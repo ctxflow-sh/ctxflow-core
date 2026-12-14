@@ -375,39 +375,68 @@ describe("OAuth for the MCP server", () => {
     expect((await rpc(token, "tools/list")).status).toBe(403);
   });
 
-  it("ends the OAuth grants of a user who leaves the organization: 401 on the MCP endpoint, refresh refused", async () => {
+  it("ends the OAuth grants of a user who leaves or is removed from the organization: 401 on the MCP endpoint, refresh refused", async () => {
     const tenant = await seedTenant(admin, "oauth-left");
-    const email = `it-${randomUUID()}@example.test`;
-    const cookie = await seedSession(
+    const leaverEmail = `it-${randomUUID()}@example.test`;
+    const removedEmail = `it-${randomUUID()}@example.test`;
+    const leaver = await seedSession(
       admin,
       tenant,
       AUTH_SECRET,
       "owner",
-      email,
+      leaverEmail,
     );
-    // A second owner, so the last-owner guard lets the first member leave.
-    await seedSession(admin, tenant);
+    // A second owner, so the last-owner guard lets the first member leave; it also removes the third.
+    const owner = await seedSession(admin, tenant);
+    const removed = await seedSession(
+      admin,
+      tenant,
+      AUTH_SECRET,
+      "member",
+      removedEmail,
+    );
     const clientId = sharedClientId;
-    const tokens = await authorize(clientId, cookie);
-    expect(await toolNames(tokens.access_token)).toHaveLength(29);
+    const grantsOf = async (email: string) => {
+      const [row] = await admin<
+        { n: number }[]
+      >`select count(*)::int as n from oauth_consent where reference_id = ${tenant.tenantId} and user_id = (select id from "user" where email = ${email})`;
+      return row?.n;
+    };
+
+    const leaverTokens = await authorize(clientId, leaver);
+    const removedTokens = await authorize(clientId, removed);
+    expect(await toolNames(leaverTokens.access_token)).toHaveLength(29);
+    expect(await toolNames(removedTokens.access_token)).toHaveLength(29);
 
     const left = await sendJson(
       server,
-      cookie,
+      leaver,
       "POST",
       "/api/auth/organization/leave",
       { organizationId: tenant.tenantId },
     );
     expect(left.status, await left.clone().text()).toBe(200);
+    const kicked = await sendJson(
+      server,
+      owner,
+      "POST",
+      "/api/auth/organization/remove-member",
+      {
+        organizationId: tenant.tenantId,
+        memberIdOrEmail: removedEmail,
+      },
+    );
+    expect(kicked.status, await kicked.clone().text()).toBe(200);
 
-    const denied = await rpc(tokens.access_token, "tools/list");
-    expect(denied.status).toBe(401);
-    const refreshed = await refresh(clientId, tokens.refresh_token ?? "");
-    expect(refreshed.status).toBe(400);
-    const [grants] = await admin<
-      { n: number }[]
-    >`select count(*)::int as n from oauth_consent where reference_id = ${tenant.tenantId} and user_id = (select id from "user" where email = ${email})`;
-    expect(grants?.n).toBe(0);
+    for (const [tokens, email] of [
+      [leaverTokens, leaverEmail],
+      [removedTokens, removedEmail],
+    ] as const) {
+      expect((await rpc(tokens.access_token, "tools/list")).status).toBe(401);
+      const refreshed = await refresh(clientId, tokens.refresh_token ?? "");
+      expect(refreshed.status).toBe(400);
+      expect(await grantsOf(email)).toBe(0);
+    }
   });
 
   it("refuses a token that was issued for another resource", async () => {

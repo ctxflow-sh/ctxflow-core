@@ -12,6 +12,7 @@ import {
 import { stripTrailingSlashes } from "#shared/oauth";
 import { organizationNameSchema } from "#shared/tenancy";
 import { oauthIdentity, parseOAuthEnv } from "../oauth/oauth.rules";
+import { revokeOrganizationGrants } from "../oauth/oauth.service";
 import {
   authDatabase,
   authDb,
@@ -313,6 +314,11 @@ function createAuth(db: AuthDb) {
               withPending: true,
             });
           },
+          // Joining starts from no OAuth grant: a revoke missed when the user left heals here.
+          afterAddMember: ({ member }) =>
+            revokeOrganizationGrants(member.userId, member.organizationId),
+          afterAcceptInvitation: ({ member }) =>
+            revokeOrganizationGrants(member.userId, member.organizationId),
           beforeCreateOrganization: ({ organization }) => {
             const name = checkOrganizationName(organization.name);
             return Promise.resolve(

@@ -68,6 +68,7 @@ export const projectsContract = {
     .meta({
       status: "done",
       audience: "public",
+      scope: "project",
       mcp: {
         expose: true,
         description:
@@ -107,7 +108,12 @@ export const projectsContract = {
     tags: projectTags,
     summary: "One project",
   })
-    .meta({ status: "done", audience: "public", mcp: { expose: false } })
+    .meta({
+      status: "done",
+      audience: "public",
+      scope: "project",
+      mcp: { expose: false },
+    })
     .input(projectParams)
     .output(projectSchema)
     .errors(lifecycleErrors),
@@ -119,7 +125,12 @@ export const projectsContract = {
     summary: "Rename a project",
     description: "The slug is its stable identifier and does not change.",
   })
-    .meta({ status: "done", audience: "public", mcp: { expose: false } })
+    .meta({
+      status: "done",
+      audience: "public",
+      scope: "project",
+      mcp: { expose: false },
+    })
     .input(projectParams.extend(createProjectSchema.shape))
     .output(projectSchema)
     .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),
@@ -145,7 +156,12 @@ export const projectsContract = {
     description:
       "«Store text» and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
   })
-    .meta({ status: "done", audience: "public", mcp: { expose: false } })
+    .meta({
+      status: "done",
+      audience: "public",
+      scope: "project",
+      mcp: { expose: false },
+    })
     .input(projectSettingsPatchSchema.safeExtend(projectParams.shape))
     .output(projectSettingsSchema)
     .errors({
@@ -226,7 +242,12 @@ export const projectsContract = {
       description:
         "Grouped by C1 `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
     })
-      .meta({ status: "done", audience: "public", mcp: { expose: true } })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "project",
+        mcp: { expose: true },
+      })
       .input(projectParams.extend(catalogQuerySchema.shape))
       .output(documentsPageSchema)
       .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),
@@ -242,6 +263,7 @@ export const projectsContract = {
       .meta({
         status: "done",
         audience: "public",
+        scope: "project",
         mcp: {
           expose: true,
           description: "Takes a `source` id from listCatalogDocuments.",

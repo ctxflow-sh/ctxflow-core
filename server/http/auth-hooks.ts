@@ -29,6 +29,7 @@ import {
   revokeOrganizationGrants,
 } from "../oauth/oauth.service";
 import { DomainError } from "../errors";
+import { log } from "../log";
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 
@@ -186,10 +187,17 @@ export function afterHook() {
     ) {
       const removed = removedMemberSchema.safeParse(ctx.context.returned);
       if (!removed.success) return;
-      await revokeOrganizationGrants(
-        removed.data.userId,
-        removed.data.organizationId,
-      );
+      const { userId, organizationId } = removed.data;
+      try {
+        await revokeOrganizationGrants(userId, organizationId);
+      } catch (error) {
+        log.error(
+          "auth: revoking OAuth grants of a removed member failed",
+          { path: ctx.path, userId, organizationId },
+          error,
+        );
+        throw error;
+      }
       return;
     }
     if (ctx.path !== "/organization/list") return;

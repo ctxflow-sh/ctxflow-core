@@ -32,8 +32,6 @@ import {
 /** Value of the project select that means no project: the key reaches the whole organization. */
 const WHOLE_ORGANIZATION = "all";
 const NOTE_ID = "service-keys-note";
-/** Expiry the create dialog starts with: within the default maximum of 90 days. */
-const DEFAULT_EXPIRY_DAYS = 30;
 
 const { can, role: myRole } = useOrgRole();
 const queryClient = useQueryClient();
@@ -59,7 +57,7 @@ const name = ref("");
 const role = ref<ServiceKeyRole>("viewer");
 const project = ref(WHOLE_ORGANIZATION);
 /** The number input gives a number once typed in, a string when empty. */
-const expiry = ref<string | number>(DEFAULT_EXPIRY_DAYS);
+const expiry = ref<string | number>("");
 
 /** Days typed in the form: undefined when empty (the server applies the instance maximum), null when not a whole number in range. */
 const expiryDays = computed<number | null | undefined>(() => {
@@ -84,7 +82,7 @@ function openCreate(): void {
   name.value = "";
   role.value = "viewer";
   project.value = WHOLE_ORGANIZATION;
-  expiry.value = DEFAULT_EXPIRY_DAYS;
+  expiry.value = "";
   createOpen.value = true;
 }
 
