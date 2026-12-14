@@ -1,4 +1,5 @@
 import { SmartCoercionPlugin } from "@orpc/json-schema";
+import { isError } from "h3";
 import { ORPCError, ValidationError, isDefinedError } from "@orpc/server";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
@@ -38,6 +39,18 @@ export const apiHandler = new OpenAPIHandler<BaseContext>(router, {
           });
         }
         if (!isDefinedError(error)) {
+          // An h3 error that escaped a procedure: a helper that throws `createError` was called
+          // outside `viaH3`. Name the procedure and the status only: message and data may hold secrets.
+          const cause = error instanceof ORPCError ? error.cause : error;
+          if (isError(cause)) {
+            log.error(
+              "h3 error escaped a procedure; wrap the helper in viaH3",
+              {
+                procedure: path.join("."),
+                h3Status: cause.statusCode,
+              },
+            );
+          }
           // Includes output validation failing: a handler that breaks its own contract.
           log.error(
             "request failed",
