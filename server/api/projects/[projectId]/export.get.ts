@@ -372,7 +372,6 @@ export default defineEventHandler(async (event) => {
   setResponseHeaders(event, {
     "content-type": contentType,
     "content-disposition": `attachment; filename="${filename}"`,
-    "cache-control": "no-store",
   });
   return readable;
 });

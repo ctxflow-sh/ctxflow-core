@@ -24,15 +24,18 @@ import {
   type LicenseSnapshot,
 } from "./service";
 
-/** Build-time constant (see `nitro.replace` in `nuxt.config.ts`): the version of this build. */
+/** Build-time constant (see `replace` in `nitro.config.ts`): the version of this build. */
 declare const __CTXFLOW_VERSION__: string;
 
 type Db = ReturnType<typeof useDb>;
 
-/** `ran` is false when nothing needed doing (the cert is fresh, or another node already did it). */
+/**
+ * `ran` is false when nothing needed doing (the cert is fresh, or another node already did it).
+ * Activation and renewal never fail with `not_found`: that is the answer for an org cert only.
+ */
 export type LifecycleResult =
   | { ok: true; status: LicenseStatus; ran: boolean }
-  | { ok: false; reason: LicenseCallFailure };
+  | { ok: false; reason: Exclude<LicenseCallFailure, "not_found"> };
 
 /** What the license server needs to know about this deployment, besides the credential. */
 function callFields(instanceId: string): {

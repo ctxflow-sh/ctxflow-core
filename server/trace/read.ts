@@ -5,6 +5,8 @@ import {
   INDEXED_SORTS,
   MAX_TRACE_WINDOW_MS,
   MAX_UNINDEXED_SORT_WINDOW_MS,
+  spanSummarySchema,
+  traceSummarySchema,
 } from "#shared/trace-read";
 import type {
   SpansQuery,
@@ -14,11 +16,14 @@ import type {
   TraceWindow,
   SpanSummary,
   TraceLinks,
+  TraceIndexing,
 } from "#shared/trace-read";
 import { conversationRefOf, turnRefOf } from "../analytics/refs";
 import { labelTraces } from "../analytics/trace-labels";
 import type { LedgerContext } from "../ledger";
+import type { TenantContext } from "../utils/require-permission";
 import type { TenantTx } from "../utils/tenant";
+import { readTraceOf } from "./index";
 import { spanLinkOf } from "./refs";
 import { latestVersionOf } from "./sql";
 
@@ -162,7 +167,7 @@ function validateBinding(
     throw bad();
 }
 /** Validate and resolve cursor before maintenance. */
-export async function prepareTraceQuery(
+async function prepareTraceQuery(
   tx: TenantTx,
   chain: LedgerContext,
   query: SpansQuery | TracesQuery,
@@ -357,36 +362,19 @@ function isoMicros(v: Date | string): string {
   return `${iso.slice(0, 19)}.${digits}Z`;
 }
 const dateString = z.union([z.date(), z.string()]).transform(isoMicros);
-const spanRow = z.object({
-  traceRef: z.string(),
-  spanRef: z.string(),
-  traceId: z.string(),
-  spanId: z.string(),
-  parentSpanId: z.string().nullable(),
-  name: z.string(),
-  kind: z.string(),
-  serviceName: z.string().nullable(),
-  scopeName: z.string().nullable(),
-  scopeVersion: z.string().nullable(),
+/** A span as the read returns it: the contract's span with its times as the driver gives them, parsed to ISO 8601. */
+const spanRow = spanSummarySchema.extend({
   startedAt: dateString.nullable(),
   endedAt: dateString.nullable(),
   receivedAt: dateString,
-  durationMs: z.number().nullable(),
-  status: z.string(),
 });
-const traceRow = z.object({
-  traceRef: z.string(),
-  traceId: z.string(),
+const traceRow = traceSummarySchema.extend({
   firstStartedAt: dateString.nullable(),
   lastEndedAt: dateString.nullable(),
   lastReceivedAt: dateString,
-  durationMs: z.number().nullable(),
   spanCount: z.coerce.number(),
   errorCount: z.coerce.number(),
   rootCount: z.coerce.number(),
-  serviceNames: z.array(z.string()),
-  spanNames: z.array(z.string()),
-  name: z.string(),
 });
 const spanColumns = sql`trace_ref as "traceRef", span_ref as "spanRef", trace_id as "traceId", span_id as "spanId", parent_span_id as "parentSpanId", name, kind, service_name as "serviceName", scope_name as "scopeName", scope_version as "scopeVersion", started_at as "startedAt", ended_at as "endedAt", received_at as "receivedAt", duration_ms as "durationMs", status`;
 /**
@@ -847,4 +835,34 @@ export async function detail(
     observation: "observed" as const,
     links: await traceLinks(tx, chain, summary.traceId),
   };
+}
+
+/**
+ * `readTraceOf` for a page of `type` (spans or traces): prepare the query, `list` it, and add the
+ * projection state to the page.
+ */
+export function readTracePageOf<
+  Q extends SpansQuery | TracesQuery,
+  T extends object,
+>(
+  ctx: TenantContext,
+  environmentId: string,
+  query: Q,
+  type: "span" | "trace",
+  list: (
+    tx: TenantTx,
+    chain: LedgerContext,
+    query: Q,
+    prepared: Prepared,
+  ) => Promise<T>,
+): Promise<T & { indexing: TraceIndexing }> {
+  return readTraceOf(
+    ctx,
+    environmentId,
+    (tx, chain) => prepareTraceQuery(tx, chain, query, type),
+    async (tx, chain, indexing, prepared) => ({
+      ...(await list(tx, chain, query, prepared)),
+      indexing,
+    }),
+  );
 }

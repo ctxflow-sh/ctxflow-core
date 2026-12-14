@@ -7,11 +7,11 @@ FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS build
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# postinstall runs `nuxt prepare`, which needs the sources; skip it here.
+# postinstall runs `nitropack prepare`, which needs the sources; skip it here (the build prepares).
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
-RUN pnpm exec nuxt prepare && pnpm build && pnpm check:bundle
+RUN pnpm build && pnpm check:bundle
 # Third-party notices (Nitro drops the LICENSE files of the packages it traces). Shipped at
 # /licenses/THIRD_PARTY_NOTICES.txt; the server route /third-party-notices.txt reads it at runtime.
 RUN node scripts/third-party-notices.ts /notices/THIRD_PARTY_NOTICES.txt

@@ -1,0 +1,340 @@
+<script setup lang="ts">
+/** Conversations of an environment: the range of the page and filters (issue, user, agent, document), keyset pagination and per-row issues. */
+import { useTitle } from "@vueuse/core";
+import { computed, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import type { ConversationSummary } from "#shared/agent-read";
+import { ISSUES, issueSlugOf } from "@/lib/issues";
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
+import RangePicker from "@/components/app/RangePicker.vue";
+import ConversationFilters from "@/components/views/ConversationFilters.vue";
+import ConversationList from "@/components/views/ConversationList.vue";
+import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
+import PaginationBar from "@/components/views/PaginationBar.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
+import ViewError from "@/components/views/ViewError.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import type { ConversationFilters as Filters } from "@/components/views/types";
+import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
+import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import { useQueryParam } from "@/composables/useQueryParam";
+import { useUrlCursor } from "@/composables/useUrlCursor";
+import { useViewLoading } from "@/composables/useViewLoading";
+import { useIssueCounts } from "@/composables/useIssueCounts";
+import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
+import { orpc } from "@/lib/orpc";
+
+const PAGE_SIZE = 20;
+
+const view = useEnvironmentView();
+useTitle(() => `Conversations · ${view.environmentName.value} · ctxflow`);
+
+const route = useRoute();
+const router = useRouter();
+const listQuery = useConversationsListQuery(view.environmentId);
+
+const param = useQueryParam();
+/** Filters of the URL query. Without S2 the user filter is dropped. */
+function fromQuery(): Filters {
+  return {
+    principalRef: userDisabled.value ? "" : param("user"),
+    agentId: param("agent") !== "" ? param("agent") : null,
+    dateMode: param("dateMode") === "active" ? "active" : "started",
+    issue: issueSlugOf(param("issue")),
+    document: param("document"),
+  };
+}
+/** The range params of the URL: a filter change keeps the range of the page. */
+function rangeParams(): Record<string, string> {
+  const q: Record<string, string> = {};
+  for (const key of ["range", "from", "to"]) {
+    const v = param(key);
+    if (v !== "") q[key] = v;
+  }
+  return q;
+}
+/** The URL query of a filter set (empty values left out); no cursor: a filter change starts at the newest page. */
+function toQuery(f: Filters): Record<string, string> {
+  const q: Record<string, string> = rangeParams();
+  if (f.principalRef !== "") q.user = f.principalRef;
+  if (f.agentId !== null) q.agent = f.agentId;
+  if (f.dateMode !== "started") q.dateMode = f.dateMode;
+  if (f.issue !== null) q.issue = f.issue;
+  if (f.document !== "") q.document = f.document;
+  return q;
+}
+/** The string params of the URL query: what the way back from a turn restores. */
+function stringParams(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(route.query).flatMap(([k, v]) =>
+      typeof v === "string" ? [[k, v]] : [],
+    ),
+  );
+}
+/** The user filter needs S2: without it the field is disabled, cleared and never sent (known once the environment loaded). */
+const userDisabled = computed(() => view.ready.value && !view.has(["S2"]));
+/** Filters and cursor live in the URL query, so Back from a turn restores the list. */
+const filters = ref<Filters>(fromQuery());
+const sameFilters = (a: Filters, b: Filters): boolean =>
+  JSON.stringify(toQuery(a)) === JSON.stringify(toQuery(b));
+/** The URL is the source of truth: Back, Forward and links change the filters. */
+watch(
+  () => route.query,
+  () => {
+    listQuery.value = stringParams();
+    const next = fromQuery();
+    if (!sameFilters(next, filters.value)) filters.value = next;
+  },
+);
+/** A filter change goes to the URL and drops the cursor (back to the newest page). */
+watch(
+  filters,
+  (f) => {
+    if (sameFilters(f, fromQuery())) return;
+    void router.replace({ query: toQuery(f) });
+  },
+  { deep: true },
+);
+// Without S2 a `?user=` of the URL is dropped from it too.
+watch(
+  userDisabled,
+  (disabled) => {
+    if (disabled && param("user") !== "") {
+      void router.replace({
+        query: Object.fromEntries(
+          Object.entries(route.query).filter(([k]) => k !== "user"),
+        ),
+      });
+    }
+  },
+  { immediate: true },
+);
+
+/** The agents seen in the range of the page: the options of the agent filter. */
+const reads = useViewReads("Conversations", view);
+const { data: agents } = useWindowRead(reads, {
+  query: () =>
+    orpc.envReads.agents.queryOptions({
+      input: { environmentId: view.environmentId, ...view.range.value },
+    }),
+  // The options of a filter: the list does not wait for them.
+  secondary: true,
+});
+
+/** Cursor of the page shown; a filter change drops it (back to the newest page). */
+const pager = useUrlCursor("cursor");
+const cursor = pager.cursor;
+listQuery.value = stringParams();
+/** The filters the list and the issue counts share (the URL's `issue` is the API's `kind`, so not here). */
+const sliceQuery = computed(() => ({
+  user:
+    userDisabled.value || filters.value.principalRef.trim() === ""
+      ? undefined
+      : filters.value.principalRef.trim(),
+  agent: filters.value.agentId ?? undefined,
+  ...view.range.value,
+  dateMode: filters.value.dateMode,
+  document: filters.value.document === "" ? undefined : filters.value.document,
+}));
+const {
+  data: page,
+  error,
+  refresh,
+} = useWindowRead(reads, {
+  query: () =>
+    orpc.envActivity.conversations.list.queryOptions({
+      input: {
+        environmentId: view.environmentId,
+        ...sliceQuery.value,
+        limit: PAGE_SIZE,
+        cursor: cursor.value,
+        kind:
+          filters.value.issue === null
+            ? undefined
+            : ISSUES[filters.value.issue].kind,
+      },
+    }),
+});
+const {
+  data: issueCounts,
+  error: countsError,
+  refresh: refreshCounts,
+} = useIssueCounts(reads, view.environmentId, sliceQuery);
+const loading = useViewLoading(reads);
+view.refreshWhenReady(refresh, refreshCounts);
+const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
+const nextCursor = computed(() => page.value?.nextCursor ?? null);
+
+function older(): void {
+  if (nextCursor.value !== null) void pager.older(nextCursor.value);
+}
+function newerPage(): void {
+  void pager.newer();
+}
+async function recheck(): Promise<void> {
+  await view.recheck();
+}
+
+/** The filters other than the issue chip: what "Only <issue>" drops. */
+const otherFilters = computed(
+  () =>
+    filters.value.principalRef !== "" ||
+    filters.value.agentId !== null ||
+    filters.value.document !== "",
+);
+const filtered = computed(
+  () => otherFilters.value || filters.value.issue !== null,
+);
+const issueSpec = computed(() =>
+  filters.value.issue === null ? null : ISSUES[filters.value.issue],
+);
+/** The chosen issue when the environment cannot compute it: says why instead of "no conversation". */
+const issueUnavailable = computed(() => {
+  const spec = issueSpec.value;
+  if (spec === null) return null;
+  const kinds =
+    page.value?.omissionKindsUnavailable ??
+    issueCounts.value?.unavailable ??
+    [];
+  return kinds.find((u) => u.kind === spec.kind) ?? null;
+});
+/** What the columns banner says is missing, in words: the user, the issues. */
+const missingParts = computed(() => {
+  const signals = missing.value.map((m) => m.signal);
+  return [
+    signals.includes("S2") ? "user" : null,
+    signals.some((s) => s !== "S2") ? "some issues" : null,
+  ].filter((p) => p !== null);
+});
+const missing = computed(() => view.missing(["S2", "S3", "S4"]));
+/** The count line says "0 conversations" only for a list that loaded and was filtered: not under an error, a not-measured state or an empty environment. */
+const showPagination = computed(
+  () =>
+    !error.value &&
+    page.value !== null &&
+    page.value !== undefined &&
+    !(issueSpec.value && issueUnavailable.value) &&
+    (rows.value.length > 0 ||
+      ((filtered.value || pager.hasNewer.value) &&
+        missingIdentity.value.length === 0)),
+);
+const missingIdentity = computed(() => view.missing(["S2"]));
+</script>
+
+<template>
+  <EnvironmentBoundary :env="view">
+    <div class="mx-auto max-w-6xl">
+      <RangePicker
+        :preset="view.rangePreset.value"
+        :range="view.range.value"
+        v-bind="loading.picker.value"
+        @select="view.setRange"
+        @apply="view.setCustomRange"
+      />
+      <ViewHeader title="Conversations" />
+      <EnvironmentGate
+        :state="view.state.value"
+        :loading="loading"
+        :caps="view.caps.value"
+        :keys-href="view.keysHref"
+        :keys="view.keys.value"
+        @check="recheck"
+      >
+        <PlainUnavailable
+          v-if="missing.length > 0"
+          class="mb-4"
+          :text="`Not measured here: ${missingParts.join(' and ')}.`"
+          label="what is not measured"
+          testid="unavailable-conversation-columns"
+          :missing="missing"
+        />
+        <ConversationFilters
+          v-model="filters"
+          :issue-counts="issueCounts ?? null"
+          :agents="agents ?? []"
+          :disabled="{ user: userDisabled }"
+        />
+        <ViewError
+          v-if="countsError"
+          class="mb-3"
+          what="the issue counts"
+          @retry="refreshCounts()"
+        />
+        <ViewError v-if="error" what="the conversations" @retry="refresh()" />
+        <template v-else-if="page === null || page === undefined">
+          <ListSkeleton v-if="loading.skeleton.value" />
+        </template>
+        <BusyRegion v-else v-bind="loading.region.value">
+          <PlainUnavailable
+            v-if="issueSpec && issueUnavailable"
+            :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
+            :label="issueSpec.label"
+            :reason="issueUnavailable.reason"
+            :unlocked-by="issueUnavailable.unlockedBy"
+            testid="unavailable-issue"
+          />
+          <ConversationList
+            v-else-if="rows.length > 0"
+            :rows="rows"
+            :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
+          />
+          <PlainUnavailable
+            v-else-if="missingIdentity.length > 0"
+            text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
+            label="conversations"
+            testid="unavailable-conversations"
+            :missing="missingIdentity"
+          />
+          <p
+            v-else-if="!filtered"
+            class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+            data-testid="conversations-none"
+          >
+            No conversations yet in this environment.
+          </p>
+          <div
+            v-else
+            class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
+            data-testid="conversations-no-match"
+          >
+            <p class="text-sm">
+              No conversation
+              {{
+                issueSpec === null
+                  ? "matches these filters"
+                  : `with ${issueSpec.label.toLowerCase()} for these filters`
+              }}.
+            </p>
+            <div class="flex flex-wrap justify-center gap-4 text-sm">
+              <RouterLink
+                v-if="otherFilters && filters.issue !== null"
+                :to="{ query: { ...rangeParams(), issue: filters.issue } }"
+                class="text-primary underline-offset-2 hover:underline"
+                data-testid="no-match-widen"
+                >Only {{ issueSpec?.label.toLowerCase() }}</RouterLink
+              >
+              <RouterLink
+                :to="{ query: rangeParams() }"
+                class="text-primary underline-offset-2 hover:underline"
+                data-testid="no-match-clear"
+                >Clear filters</RouterLink
+              >
+            </div>
+          </div>
+          <PaginationBar
+            v-if="showPagination"
+            noun="conversations"
+            :shown="rows.length"
+            :has-newer="pager.hasNewer.value"
+            :has-older="nextCursor !== null"
+            :busy="loading.busy.value"
+            @newer="newerPage"
+            @older="older"
+          />
+        </BusyRegion>
+      </EnvironmentGate>
+    </div>
+  </EnvironmentBoundary>
+</template>

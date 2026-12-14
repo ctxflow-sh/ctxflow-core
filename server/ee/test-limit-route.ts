@@ -3,7 +3,7 @@ import { checkLimit, getEntitlements } from "../entitlements/resolve";
 import { LIMIT_NAMES } from "../limits/get-limit";
 
 /**
- * Count-limit route of the test build, mounted by `nuxt.config.ts` only when `CTXFLOW_TEST_BUILD=1`.
+ * Count-limit route of the test build, mounted by `nitro.config.ts` only when `CTXFLOW_TEST_BUILD=1`.
  * `?limit=<name>&current=<n>` runs `checkLimit` with `n` items that already exist.
  */
 export default defineEventHandler(async (event) => {

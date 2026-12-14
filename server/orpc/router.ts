@@ -1,0 +1,24 @@
+import { os } from "./base";
+import { withoutLargeReadOutput, validateAllOutputs } from "./infra/output";
+import { envActivityRouter } from "./procedures/env-activity";
+import { envReadsRouter } from "./procedures/env-reads";
+import { instanceRouter } from "./procedures/instance";
+import { licenseRouter } from "./procedures/license";
+import { orgRouter } from "./procedures/org";
+import { projectEnvironmentsRouter } from "./procedures/project-environments";
+import { projectsRouter } from "./procedures/projects";
+
+const implemented = os.router({
+  instance: instanceRouter,
+  org: orgRouter,
+  license: licenseRouter,
+  projects: projectsRouter,
+  projectEnvironments: projectEnvironmentsRouter,
+  envReads: envReadsRouter,
+  envActivity: envActivityRouter,
+});
+
+/** The router that serves requests: see `withoutLargeReadOutput` for what production skips. */
+export const router = validateAllOutputs()
+  ? implemented
+  : withoutLargeReadOutput(implemented);

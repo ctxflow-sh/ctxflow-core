@@ -1,19 +1,9 @@
+import type { IngestHealth } from "#shared/instance-health";
 import { sql } from "drizzle-orm";
 import { useDb } from "./db";
 
 const STALE_ENV = "CTXFLOW_INGEST_STALE_HOURS";
 const SECONDS_PER_HOUR = 3600;
-
-/** Result of the ingest check: ages and booleans only, never tenant data. */
-export interface IngestHealth {
-  /** `off`: check disabled; `empty`: nothing ingested yet; `fresh`; `stale`. */
-  status: "off" | "empty" | "fresh" | "stale";
-  stale: boolean;
-  /** Seconds since the newest ingested event of the deployment, null when there is none. */
-  ageSeconds: number | null;
-  /** The configured threshold in hours, null when the check is off. */
-  staleAfterHours: number | null;
-}
 
 /**
  * Threshold of `CTXFLOW_INGEST_STALE_HOURS` in hours, `undefined` when unset (check off).

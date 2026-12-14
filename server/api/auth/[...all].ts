@@ -8,9 +8,18 @@ import { isLastOwnerViolation } from "../../utils/db-errors";
  */
 export default defineEventHandler(async (event) => {
   try {
-    return await useAuth().handler(
+    const response = await useAuth().handler(
       withClientIp(toWebRequest(event), event.context.clientIp),
     );
+    // A returned `Response` carries its own headers and replaces the ones set by the
+    // `/api` no-store middleware, so Better Auth's own `Cache-Control` is overridden here.
+    const headers = new Headers(response.headers);
+    headers.set("cache-control", "private, no-store");
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   } catch (error) {
     if (isLastOwnerViolation(error)) {
       throw createError({

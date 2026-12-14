@@ -4,15 +4,10 @@ import {
   parseOrgRole,
   roles,
   type OrgRole,
-  type statement,
+  type Permissions,
 } from "#shared/access";
 import { member, session as sessionTable } from "../db/schema";
 import { requireSession, type AuthSession } from "./require-session";
-
-type Statement = typeof statement;
-export type Permissions = {
-  [K in keyof Statement]?: Statement[K][number][];
-};
 
 export interface TenantContext {
   userId: string;
@@ -40,6 +35,8 @@ export async function requireTenant(
     throw createError({
       statusCode: 409,
       statusMessage: "No active organization",
+      // The marker the oRPC bridge (server/orpc/h3-bridge.ts) maps to NO_ACTIVE_ORGANIZATION.
+      data: { code: "no_active_organization" },
     });
   }
   const db = useDb();

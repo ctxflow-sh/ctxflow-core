@@ -45,6 +45,28 @@ function capBody(request: Request): {
 }
 
 /**
+ * The generated `_headers` gives every path under `/assets/*` the one-year `immutable` cache header,
+ * and Nitro's Worker answers those paths through the assets binding, so a missing file would be
+ * a 404 that browsers and the edge cache for a year (a deploy then could not fix a stale link).
+ * Only a response that exists may be immutable: a 404 gets `no-cache`.
+ */
+function withoutImmutable404(response: Response): Response {
+  if (
+    response.status !== 404 ||
+    !response.headers.get("cache-control")?.includes("immutable")
+  ) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", "no-cache");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+/**
  * Worker entry for the `cloudflare_module` build: Nitro's own handler, behind a body cap.
  * Nitro buffers the whole body (`arrayBuffer()`) before any plugin or route runs, so without
  * this cap a large POST to any route could exhaust the 128 MB isolate shared by all tenants.
@@ -61,7 +83,9 @@ export default {
     const capped = capBody(request);
     if (capped.exceeded()) return tooLarge();
     try {
-      return await handler.fetch(capped.request, env, context);
+      return withoutImmutable404(
+        await handler.fetch(capped.request, env, context),
+      );
     } catch (error) {
       if (capped.exceeded()) return tooLarge();
       throw error;

@@ -2,7 +2,7 @@ import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements } from "better-auth/plugins/organization/access";
 
 /** Resources and actions of the organization-level access model. */
-export const statement = {
+const statement = {
   ...defaultStatements,
   project: ["create", "read", "update", "delete", "export", "erase"],
   environment: ["create", "read", "update", "delete"],
@@ -10,6 +10,12 @@ export const statement = {
 } as const;
 
 export const ac = createAccessControl(statement);
+
+type Statement = typeof statement;
+/** A set of actions per resource, e.g. `{ project: ["read"] }`: what a role must allow. */
+export type Permissions = {
+  [K in keyof Statement]?: Statement[K][number][];
+};
 
 /** Roles in descending privilege order. */
 export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;

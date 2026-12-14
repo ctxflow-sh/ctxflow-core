@@ -1,13 +1,14 @@
-import { z } from "zod";
+import type { z } from "zod";
 import {
   IGNORED_ATTRIBUTES_DAYS,
   IGNORED_ATTRIBUTE_REASONS,
   IGNORED_TOP_KEYS,
   noIgnoredAttributes,
+  storedIgnoredSchema,
   type IgnoredAttributeKey,
   type IgnoredAttributeReason,
-  type IgnoredAttributes,
-} from "../../shared/capabilities";
+  type IgnoredAttributesSummary,
+} from "#shared/capabilities";
 
 /**
  * Count of the attributes the ingest left out: per request, pending in the process, and
@@ -86,24 +87,15 @@ export function mergeTally(into: IgnoredTally, from: IgnoredTally): void {
   }
 }
 
-const reasonDay = z.object({
-  count: z.number().int().min(0),
-  keys: z.record(z.string(), z.number().int().min(0)),
-});
-type ReasonDay = z.output<typeof reasonDay>;
-const storedSchema = z.object({
-  writtenAt: z.iso.datetime(),
-  days: z.record(
-    z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    z.partialRecord(z.enum(IGNORED_ATTRIBUTE_REASONS), reasonDay),
-  ),
-});
+type ReasonDay = NonNullable<
+  StoredIgnored["days"][string][IgnoredAttributeReason]
+>;
 /** Stored shape of `environment.ignored_attributes`. */
-export type StoredIgnored = z.output<typeof storedSchema>;
+export type StoredIgnored = z.output<typeof storedIgnoredSchema>;
 
 /** The stored value, or null when it is empty or malformed (it is then started again). */
 function parseStored(stored: unknown): StoredIgnored | null {
-  const parsed = storedSchema.safeParse(stored);
+  const parsed = storedIgnoredSchema.safeParse(stored);
   return parsed.success ? parsed.data : null;
 }
 
@@ -159,7 +151,7 @@ export function mergeStored(
 
 /** Adds the count and the keys of one stored day of `reason` to the summary being built. */
 function addDay(
-  out: IgnoredAttributes,
+  out: IgnoredAttributesSummary,
   keys: Map<string, IgnoredAttributeKey>,
   reason: IgnoredAttributeReason,
   day: ReasonDay,
@@ -177,7 +169,7 @@ function addDay(
 export function summarizeIgnored(
   stored: unknown,
   now: number,
-): IgnoredAttributes {
+): IgnoredAttributesSummary {
   const parsed = parseStored(stored);
   const out = noIgnoredAttributes();
   if (parsed === null) return out;

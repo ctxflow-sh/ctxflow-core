@@ -1,0 +1,133 @@
+// Contract completeness gate. Fails when a procedure of the API contract is missing what a client,
+// the server or the OpenAPI document needs: the route (method, path, operationId, tags, summary),
+// its `meta.status`, an input and an output schema, a request schema for each path parameter and
+// each query or body field in the generated document, a response for its success status and one
+// for each error it declares, and the VALIDATION error when it takes anything beyond path parameters.
+// Why: the document is the public promise of the API; a hole in it is found here, not by a user.
+// Usage: pnpm check:contract
+import type { ErrorMap } from "@orpc/contract";
+import {
+  contractEntries,
+  loadContract,
+  type ContractEntry,
+} from "./lib/load-contract.ts";
+import { generateOpenApi, type OpenApiDocument } from "./lib/openapi.ts";
+
+const failures: string[] = [];
+const fail = (entry: ContractEntry, message: string): void => {
+  failures.push(`${entry.name}: ${message}`);
+};
+
+/** The generated operation of a route, found by its method and path. */
+function operationOf(
+  document: OpenApiDocument,
+  method: string,
+  path: string,
+): unknown {
+  const item: unknown = document.paths?.[path];
+  if (typeof item !== "object" || item === null) return undefined;
+  return Object.entries(item).find(
+    ([key]) => key === method.toLowerCase(),
+  )?.[1];
+}
+
+/** Narrows an unknown JSON value to an object so a key can be read from it. */
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+}
+
+/** True when a response of the document has a JSON body schema. */
+function hasJsonSchema(response: unknown): boolean {
+  const json = record(record(record(response).content)["application/json"]);
+  return json.schema !== undefined;
+}
+
+const contract = await loadContract();
+const document = await generateOpenApi(contract, "internal").catch(
+  (error: unknown) => {
+    // The generator throws on a path parameter the input schema does not have, among others.
+    console.error(
+      `contract cannot be documented: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  },
+);
+const entries = contractEntries(contract);
+const seen = new Map<string, string>();
+
+for (const entry of entries) {
+  const def = entry.procedure["~orpc"];
+  const { method, path, operationId, tags, summary } = def.route;
+  if (method === undefined || path === undefined) {
+    fail(entry, "route needs a method and a path");
+    continue;
+  }
+  if (!operationId) fail(entry, "route needs an operationId");
+  if (!tags || tags.length === 0) fail(entry, "route needs at least one tag");
+  if (!summary) fail(entry, "route needs a summary");
+  if (def.meta.status !== "planned" && def.meta.status !== "done") {
+    fail(entry, 'meta.status must be "planned" or "done"');
+  }
+  if (def.inputSchema === undefined) {
+    fail(entry, "needs .input() (use `noInput` when it takes none)");
+  }
+  if (def.outputSchema === undefined) fail(entry, "needs .output()");
+  for (const key of [`id ${operationId}`, `route ${method} ${path}`]) {
+    const other = seen.get(key);
+    if (other !== undefined) fail(entry, `${key} is also used by ${other}`);
+    seen.set(key, entry.name);
+  }
+
+  const operation = record(operationOf(document, method, path));
+  if (Object.keys(operation).length === 0) {
+    fail(entry, `${method} ${path} is not in the generated document`);
+    continue;
+  }
+  const parameters = Array.isArray(operation.parameters)
+    ? operation.parameters.map(record)
+    : [];
+  const pathParams = path
+    .split("/")
+    .filter((part) => part.startsWith("{") && part.endsWith("}"))
+    .map((part) => part.slice(1, -1));
+  for (const name of pathParams) {
+    const found = parameters.find(
+      (p) => p.in === "path" && p.name === name && p.schema !== undefined,
+    );
+    if (!found) fail(entry, `path parameter {${name}} has no schema`);
+  }
+  const takesInput =
+    parameters.some((p) => p.in !== "path") ||
+    operation.requestBody !== undefined;
+  if (takesInput && def.errorMap.VALIDATION === undefined) {
+    fail(entry, "takes query or body fields: declare the VALIDATION error");
+  }
+  const responses = record(operation.responses);
+  const success = String(def.route.successStatus ?? 200);
+  if (!hasJsonSchema(responses[success])) {
+    fail(entry, `no response schema for status ${success}`);
+  }
+  const declared: ErrorMap = def.errorMap;
+  for (const [code, item] of Object.entries(declared)) {
+    const status = item?.status;
+    const response =
+      status === undefined ? undefined : responses[String(status)];
+    if (status === undefined) {
+      fail(entry, `error ${code} needs an explicit status`);
+    } else if (
+      !hasJsonSchema(response) ||
+      !JSON.stringify(response).includes(`"${code}"`)
+    ) {
+      fail(entry, `error ${code} (${status}) is not in the responses`);
+    }
+  }
+}
+
+if (failures.length > 0) {
+  console.error(`contract incomplete (${failures.length}):`);
+  for (const failure of failures) console.error(`  ${failure}`);
+  process.exit(1);
+}
+console.log(`contract complete: ${entries.length} procedures`);

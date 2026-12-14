@@ -6,14 +6,18 @@ ctxflow core: ingests OpenTelemetry traces from your AI agents and shows what th
 
 ## Development
 
-The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, control plane and web, in one Nuxt + Vue service (TypeScript) with Drizzle and Postgres.
+The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, control plane and web UI. The server is Nitro (TypeScript) with an oRPC API, Drizzle and Postgres; the web UI is a Vue single-page app built by Vite and served by the same server.
 
 ### Layout
 
 | Path                 | What it is                                                          |
 | -------------------- | ------------------------------------------------------------------- |
-| `app/`               | Web (Vue)                                                           |
-| `server/api/`        | HTTP API (Nitro handlers)                                           |
+| `app/`               | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                  |
+| `shared/`            | Code used by both `app/` and `server/` (types, rules, the contract) |
+| `shared/contract/`   | The API contract (oRPC): the single source of the HTTP API          |
+| `server/orpc/`       | Procedures that implement the contract, error envelope, h3 bridge   |
+| `server/api/`        | `/api` entry (catch-all for the contract) and Better Auth routes    |
+| `scripts/`           | Dev, build and CI scripts (client contract, OpenAPI, checks)        |
 | `server/utils/db.ts` | Shared Drizzle client (`useDb()`)                                   |
 | `server/log.ts`      | Logger: JSON lines in production (`log`)                            |
 | `server/auth/`       | Better Auth config and magic-link sender                            |
@@ -27,9 +31,17 @@ The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, c
 
 Core modules (`ingest`, `ledger`, `trace`, `analytics`, `control`) are added under `server/` as directories with a pure-function interface, no in-memory state and Postgres as the integration point.
 
+### Architecture of the code
+
+- **Contract first.** The HTTP API under `/api` is declared once, in `shared/contract/` (oRPC: path, method, Zod input and output, declared errors, `meta.status`). `server/orpc/procedures/` implements it; the compiler fails when a procedure is missing or its types differ. The web UI calls it through a typed client built from the same contract (`app/src/lib/orpc.ts`), so there are no hand-written request or response types.
+- **OpenAPI is generated**, never written by hand: `scripts/openapi.ts` (run by `pnpm build`) writes `openapi.internal.json` (every procedure) and `openapi.public.json` (only procedures marked `done`) to `.output/openapi/`. The server does not serve them. `pnpm check:contract` fails when a procedure lacks something a client or the document needs (route, status, input and output schemas, declared errors), and `pnpm check:routes` fails when a file route under `server/api/` would hide a contract path.
+- **Server.** Standalone Nitro (`nitro.config.ts`, `server/`): the oRPC handler (`server/api/[...].ts`), Better Auth (`/api/auth/**`), OTLP ingestion (`/v1/*`), scheduled tasks and the SPA fallback (`server/spa-renderer.ts`, which returns `index.html` for deep links).
+- **Web UI.** A Vue SPA in `app/` (`app/index.html`, `app/src/`), built by Vite into `dist/app/`, which Nitro bundles and serves (hashed assets under `/assets`, long cache).
+- **Boundaries.** `app/` and `server/` never import each other; both may import `shared/`, which imports neither. `app/` is also barred from server-only npm packages. Type checking enforces it (one `tsconfig` per area: `app/`, `server/`, `shared/`) and ESLint enforces it again (`import-x/no-restricted-paths`, `no-restricted-imports` in `eslint.config.mjs`).
+
 ### Customer docs
 
-The customer documentation is the docs site, `https://docs.ctxflow.sh`. The app links to it with absolute URLs, all built in `shared/docs.ts` (`DOCS`, `signalGuidePath`; the reason-code links in `app/lib/docs-links.ts`), and no longer serves guides itself: `server/middleware/legacy-docs-routes.ts` redirects the old `/docs`, `/docs/onboarding` and `/docs/quickstart` (301) to the site. `docs/onboarding.md` (written here) stays in the repo as the operator reference; the quickstart for customers is on the site, at `https://docs.ctxflow.sh/getting-started/quickstart/`.
+The customer documentation is the docs site, `https://docs.ctxflow.sh`. The app links to it with absolute URLs, all built in `shared/docs.ts` (`DOCS`, `signalGuidePath`; the reason-code links in `app/src/lib/docs-links.ts`), and no longer serves guides itself: `server/middleware/legacy-docs-routes.ts` redirects the old `/docs`, `/docs/onboarding` and `/docs/quickstart` (301) to the site. `docs/onboarding.md` (written here) stays in the repo as the operator reference; the quickstart for customers is on the site, at `https://docs.ctxflow.sh/getting-started/quickstart/`.
 
 ### Run locally
 
@@ -40,9 +52,11 @@ pnpm install
 cp .env.example .env
 docker compose up -d --wait postgres   # CTXFLOW_PG_PORT to change the host port
 pnpm db:migrate                        # apply migrations (as the owner role)
-pnpm dev
+pnpm dev                               # the app with hot reload at http://localhost:5173
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
+
+`pnpm dev` runs two processes: the Nitro server (API on `:3000`) and the Vite dev server (the SPA with hot reload on `:5173`, which proxies `/api` and `/v1` to Nitro). Open `:5173` to use the app. It first writes the minified API contract for the client (`node scripts/client-contract.ts`; git-ignored).
 
 The internal page `/ui-kit` (component showcase) exists in `pnpm dev` only: production builds (Node and Workers) do not route it, so it gives the 404 page.
 
@@ -74,7 +88,7 @@ docker run -d -p 3000:3000 \
 - **`migrate`.** Applies `server/db/migrations` as the owner role (`CTXFLOW_DATABASE_MIGRATION_URL`). It uses the same migrations table as `pnpm db:migrate`; it is implemented in `scripts/db-migrate.ts` (drizzle-orm migrator, bundled in the image). The server never migrates: run it before the first start and after each upgrade, then restart the server.
 - **Run time.** `CTXFLOW_DATABASE_URL` (as `ctxflow_app`), `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` (the public base URL, the origin users open), and a mail transport (`CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM`, or `CTXFLOW_MAIL_TRANSPORT=log` for a trial): the server refuses to start without the mail transport. `PORT` and `HOST` (Nitro, defaults 3000 and all interfaces) set the listener. Optional: `CTXFLOW_GOOGLE_CLIENT_ID`/`CTXFLOW_GOOGLE_CLIENT_SECRET`, `CTXFLOW_GITHUB_CLIENT_ID`/`CTXFLOW_GITHUB_CLIENT_SECRET`, `CTXFLOW_TRUSTED_IP_HEADER` (behind a proxy), `CTXFLOW_SMTP_ALLOW_PLAINTEXT`, and `CTXFLOW_NOTICES_FILE` (the third-party notices that `/third-party-notices.txt` serves; default `/licenses/THIRD_PARTY_NOTICES.txt`, as in the image).
 - **Check.** `curl <url>/api/health` answers `{"status":"ok","db":"ok"}` (plus the semconv version). `/docs` redirects to the docs site.
-- **Logs.** With `NODE_ENV=production` every line the server writes is one JSON object on stdout or stderr: `{"time","level","msg", ...fields}` (`level` is `debug`, `info`, `warn` or `error`). Errors add `error` (name and Postgres code, never the message, which can hold SQL parameters) and `stack` (frames only). Unhandled errors and every 5xx in a route are logged at `error` with `route` (path without the query string), `method` and `status`; so are failures of the ingest hook, and unhandled promise rejections. Fields are ids, counts and names, never content, API keys or tokens. Outside production the same calls print `[level] msg key=value`. Code logs with `log` from `server/log.ts` (not `console`). The server replaces Nitro's own handlers for unhandled rejections and uncaught exceptions with its own: they print a JSON line without the error message, an unhandled rejection no longer ends the process (an uncaught exception still does, with exit code 1). Nitro's own `[request error]` console print (full URL with query string and the raw error, which can hold SQL parameters) is dropped in production by a `console.error` filter in `server/plugins/process-errors.ts`; the JSON `request failed` line replaces it. Nuxt's error pages are not affected. Known exception: Nitro prints one plain `Listening on ...` line at start, so filter with `grep '^{'` before `jq`.
+- **Logs.** With `NODE_ENV=production` every line the server writes is one JSON object on stdout or stderr: `{"time","level","msg", ...fields}` (`level` is `debug`, `info`, `warn` or `error`). Errors add `error` (name and Postgres code, never the message, which can hold SQL parameters) and `stack` (frames only). Unhandled errors and every 5xx in a route are logged at `error` with `route` (path without the query string), `method` and `status`; so are failures of the ingest hook, and unhandled promise rejections. Fields are ids, counts and names, never content, API keys or tokens. Outside production the same calls print `[level] msg key=value`. Code logs with `log` from `server/log.ts` (not `console`). The server replaces Nitro's own handlers for unhandled rejections and uncaught exceptions with its own: they print a JSON line without the error message, an unhandled rejection no longer ends the process (an uncaught exception still does, with exit code 1). Nitro's own `[request error]` console print (full URL with query string and the raw error, which can hold SQL parameters) is dropped in production by a `console.error` filter in `server/plugins/process-errors.ts`; the JSON `request failed` line replaces it. Known exception: Nitro prints one plain `Listening on ...` line at start, so filter with `grep '^{'` before `jq`.
 - **Ingest health.** `/api/health` is liveness only (200 while the process and the database answer, else 503); use it for the container healthcheck. `/api/health/ingest` is for an external uptime monitor. With `CTXFLOW_INGEST_STALE_HOURS` unset it answers 200 `{"status":"off",...}`. When set to a positive number of hours, it compares the newest event of the whole ledger (all tenants, read with the `SECURITY DEFINER` function `ctxflow_last_ingest()` of migration `0037`, one primary-key lookup) with that threshold: 200 `{"status":"fresh"|"empty","stale":false,"ageSeconds":n,"staleAfterHours":h}`, and **503** `{"status":"stale","stale":true,...}` when the newest event is older. `empty` (nothing ingested yet) is 200, so a new deployment does not alert before its first trace. A database error answers 503 `{"status":"unknown"}`. The body holds a status, an age and the threshold, never tenant data. Point the monitor at `/api/health/ingest` and alert on non-200; a quiet period never restarts the container because the healthcheck uses `/api/health`. The age is the receipt time of the newest event, not a per-tenant value: one active tenant keeps it fresh. A value that is not a positive number stops the server at start.
 - **Release.** Pushing a tag `vX.Y.Z` (it must match `package.json`) runs `.github/workflows/release.yml`, which pushes `<version>` and `<major.minor>` to GHCR. CI builds the image on every pull request (amd64, no push).
 
@@ -84,7 +98,7 @@ Build once, then run the output with Node (Node ≥ 24 on the host, no `pnpm` ne
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm build                             # .output/; no environment variable is read at build time
+pnpm build                             # SPA (Vite, dist/app/) + server (Nitro, .output/) + OpenAPI; no environment variable is read at build time
 CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow pnpm db:migrate
 PORT=3000 HOST=0.0.0.0 NODE_ENV=production \
 CTXFLOW_DATABASE_URL=postgres://ctxflow_app:<app password>@<host>:5432/ctxflow \
@@ -93,14 +107,14 @@ CTXFLOW_SMTP_URL=smtps://user:pass@smtp.example.com:465 CTXFLOW_MAIL_FROM=ctxflo
 node .output/server/index.mjs
 ```
 
-The font stylesheets are fetched from Google Fonts during the build. The run-time variables are the same as for the image.
+The fonts are bundled with the app (no request to a font provider at build or run time). The run-time variables are the same as for the image. `pnpm preview` runs the same built server.
 
 ### Run on Cloudflare Workers
 
 The same code also runs on Cloudflare Workers (Paid plan) with Hyperdrive in front of Postgres (Neon, Postgres 18) and Cloudflare Email Service for mail. The Node/Docker path above is unchanged; the target is chosen at build time.
 
 ```sh
-pnpm build:workers      # NITRO_PRESET=cloudflare_module nuxt build; also writes .output/server/wrangler.json
+pnpm build:workers      # SPA + Nitro with NITRO_PRESET=cloudflare_module; also writes .output/server/wrangler.json
 pnpm exec wrangler deploy
 ```
 
@@ -195,7 +209,7 @@ On Cloudflare Workers set the variables as `vars` (or secrets) of the Cloud depl
 
 Mail: `sendMail` (`server/mail/index.ts`, nodemailer) sends magic links and invitations by SMTP (`CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM`). `CTXFLOW_MAIL_TRANSPORT=log` writes them to the server log instead (startup warning). `CTXFLOW_MAIL_TRANSPORT=cloudflare` sends through Cloudflare Email Service (the `send_email` binding `EMAIL`; Workers only; `CTXFLOW_MAIL_FROM` may be `Name <addr>`; the link is never logged). Production refuses to start with no transport; outside production the log is the default. A failed send is logged and the client gets a generic error. Magic-link tokens are stored hashed. Server code reads the session with `requireSession(event)`.
 
-Better Auth rate limiting is in memory per process; with more than one replica it needs database storage. The client address for rate limiting is the socket address; behind a reverse proxy set `CTXFLOW_TRUSTED_IP_HEADER` to a header your proxy sets and replaces (e.g. `x-real-ip`), else all clients share the proxy's bucket. The server copies it into an internal header (`server/auth/client-ip.ts`) and discards any client-sent value. `/organization/invite-member` is limited to 10 per minute. Organization names are validated server-side (1-80 characters, no control characters). A built server (`import.meta.dev` false) requires `BETTER_AUTH_URL` as an absolute URL (https unless localhost) and a mail transport, and fails at boot otherwise; only `nuxt dev` falls back to logging links.
+Better Auth rate limiting is in memory per process; with more than one replica it needs database storage. The client address for rate limiting is the socket address; behind a reverse proxy set `CTXFLOW_TRUSTED_IP_HEADER` to a header your proxy sets and replaces (e.g. `x-real-ip`), else all clients share the proxy's bucket. The server copies it into an internal header (`server/auth/client-ip.ts`) and discards any client-sent value. `/organization/invite-member` is limited to 10 per minute. Organization names are validated server-side (1-80 characters, no control characters). A built server (`import.meta.dev` false) requires `BETTER_AUTH_URL` as an absolute URL (https unless localhost) and a mail transport, and fails at boot otherwise; only `pnpm dev` falls back to logging links.
 
 After changing auth plugins, regenerate the schema with `npx @better-auth/cli generate`, then `pnpm db:generate && pnpm db:migrate`.
 
@@ -216,7 +230,7 @@ Roles are org-level and defined once in `shared/access.ts` (used by the server a
 
 Any signed-in user can create an organization (at most 10 each). Server routes call `requirePermission(event, { project: ["create"] })` (`server/utils/require-permission.ts`): 401 without session, 409 without active organization, 403 when the user is not a member of it (the active organization is then cleared, so the UI goes to onboarding) or the role lacks the permission. It returns `{ userId, tenantId, role }`: the tenant is the session's active organization, never a value from the client, and the role is read from the membership row of that same tenant, so switching the active organization concurrently cannot mix them. A new session starts in the user's oldest organization.
 
-API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments` (the `GET` rows are `{ id, projectId, name, slug, createdAt, status }`, no `tenantId`; `status` is the ingest status below); API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, the environment views `/projects/:id/environments/:environmentId/conversations`, `.../conversations/:conversationRef` (opens its first turn) and `.../turns/:turnRef` (the `ref` is the stable id of the row, see Refs below; the list of views is `app/lib/nav.ts`; the sidebar has the organization switcher, one project and environment switcher with its status glyph, the views of that environment in three groups, and Members, Projects and Docs in the footer; on organization pages it keeps the last environment viewed). Views renamed in the UX pass answer 301 from the old segment, with the rest of the path and the query string kept: `actions` to `tools`, `catalog` to `documents`, `signals` to `data-received` (`server/middleware/legacy-environment-routes.ts`). Other screens: `/members` (invite, roles, remove), `/organization` (rename, delete), `/account` (delete my account) and `/accept-invitation/:id`.
+API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/:id/environments` (the `GET` rows are `{ id, projectId, name, slug, createdAt, status }`, no `tenantId`; `status` is the ingest status below); API keys under `/api/projects/:id/environments/:environmentId/api-keys` (see API keys). Screens: `/onboarding` (first organization), `/projects`, `/projects/:id`, the environment views `/projects/:id/environments/:environmentId/conversations`, `.../conversations/:conversationRef` (opens its first turn) and `.../turns/:turnRef` (the `ref` is the stable id of the row, see Refs below; the list of views is `app/src/lib/nav.ts`; the sidebar has the organization switcher, one project and environment switcher with its status glyph, the views of that environment in three groups, and Members, Projects and Docs in the footer; on organization pages it keeps the last environment viewed). Views renamed in the UX pass answer 301 from the old segment, with the rest of the path and the query string kept: `actions` to `tools`, `catalog` to `documents`, `signals` to `data-received` (`server/middleware/legacy-environment-routes.ts`). Other screens: `/members` (invite, roles, remove), `/organization` (rename, delete), `/account` (delete my account) and `/accept-invitation/:id`.
 
 **Ingest status.** `GET /api/environments/:environmentId/status` (permission `environment:read`; contract and the pure `deriveStatus` in `shared/environment-status.ts`; 404 for another tenant's environment) also comes as `status` on every row of the environments list, computed from three queries for the whole project (environments, signals, keys). It reports the agent (S1: `waiting` before the first trace, `silent` after `SILENT_AFTER_MS` = 24 h without one, else `receiving`) and the ingestion (`ingestion`: S9, S10; `null` when it never sent anything) apart, each with its last event, plus the overall `state`: `rejected` (a pending 401 of a key, outranks the rest) or `no_key` (no live key and no data) come from the keys and cover both sides, else the agent's state. `kind` (`development`, `staging`, `production`, `other`, from the slug) decides the tone of an agent that is silent: grey in Development, amber elsewhere; a quiet observer is never an alert. `rejection` (key id and name) is null for roles without `apiKey:read`, which then also see no `rejected` state. `stopped` lists the agent signals that stopped while turns keep arriving.
 
@@ -475,9 +489,9 @@ API (shapes in `shared/lineage.ts`, `shared/metrics.ts`, `shared/agent-read.ts`)
 
 ### UI
 
-Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (served by `@nuxt/fonts`), dark by default (`@nuxtjs/color-mode`). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
+Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (bundled with `@fontsource`), the theme follows the system and falls back to dark when the system has no preference (a light/dark toggle, saved in the browser). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
 
-Add a component with `npx shadcn-vue@latest add <name>`, then align it with `/ui-kit`.
+Components are shadcn-vue (`components.json`, output in `app/src/components/ui/`). Add one with `npx shadcn-vue@latest add <name>`, then align it with `/ui-kit`.
 
 ### Semantic conventions
 
@@ -504,7 +518,7 @@ Beyond the gates, `pnpm quality` measures what types, lint and format do not see
 | Dead code (files, exports, types, dependencies)        | knip (`knip.json`)                             | 0                                                 |
 | High/critical vulnerabilities                          | `pnpm audit --audit-level high`                | 0                                                 |
 
-The eslint quality rules live in `eslint.quality.config.mjs` (extends the main config); they do not affect `pnpm lint`. Excluded from measurement: generated files (`server/semconv/generated.ts`, `server/db/migrations`, `.nuxt`, `.output`) and `app/components/ui` (vendored shadcn-vue output).
+The eslint quality rules live in `eslint.quality.config.mjs` (extends the main config); they do not affect `pnpm lint`. Excluded from measurement: generated files (`server/semconv/generated.ts`, `server/db/migrations`, `.output`) and `app/src/components/ui` (vendored shadcn-vue output).
 
 ```sh
 pnpm quality         # fail if any count rose or a new high/critical advisory appeared; prints deltas and goals
@@ -529,7 +543,7 @@ Rule for agents (boy scout): never raise a number. Fix the findings in the files
 ### Gates
 
 ```sh
-pnpm check   # eslint (0 warnings) + prettier --check + migration journal order + nuxt typecheck (vue-tsc, strict)
+pnpm check   # eslint (0 warnings) + prettier --check + migration journal order + contract and route checks + typecheck of every project (vue-tsc and tsc, strict)
 pnpm format  # fix formatting
 ```
 

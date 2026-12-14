@@ -1,4 +1,4 @@
-.nuxt
+.nitro
 .output
 node_modules
 pnpm-lock.yaml
@@ -15,3 +15,4 @@ server/ingest/otlp.generated.*
 licenses
 
 .mega/
+dist

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { SignalUnlock } from "./data-views";
 
 /** Signals, in order. Single source of the signal ids. */
 export const SIGNALS = [
@@ -99,17 +98,31 @@ export const capabilitiesParamsSchema = z.object({
 });
 
 /** Units that carry the signal over units that could: "3 of 5". Never a percentage. */
-interface SignalCoverage {
-  numerator: number;
-  denominator: number;
-}
+const signalCoverageSchema = z.object({
+  numerator: z.number().int(),
+  denominator: z.number().int(),
+});
+
+/** What a signal enables: a metric, an omission kind or a view, by its catalog id. */
+const signalUnlockSchema = z.object({
+  kind: z.enum(["metric", "omission", "view"]),
+  id: z.string(),
+  label: z.string(),
+});
+export type SignalUnlock = z.infer<typeof signalUnlockSchema>;
 
 /**
  * `active`: arriving. `stopped`: S2-S6 seen, then silent while turns keep arriving (the last
  * time it was seen is over 7 days before the last turn). `never_seen`: collected, never arrived.
  * `not_collected`: this version of the core never records it.
  */
-export type SignalState = "active" | "stopped" | "never_seen" | "not_collected";
+const signalStateSchema = z.enum([
+  "active",
+  "stopped",
+  "never_seen",
+  "not_collected",
+]);
+export type SignalState = z.infer<typeof signalStateSchema>;
 
 /** Signals that can be `stopped`: the agent-side ones, which arrive with every turn they cover. */
 export const STOPPABLE_SIGNALS: readonly SignalId[] = [
@@ -123,29 +136,30 @@ export const STOPPABLE_SIGNALS: readonly SignalId[] = [
 /** A signal is `stopped` when its last event is more than this many days before the last turn. */
 export const STOPPED_AFTER_DAYS = 7;
 
-export interface SignalCapability {
-  signal: SignalId;
-  name: string;
-  present: boolean;
+const signalCapabilitySchema = z.object({
+  signal: z.enum(SIGNALS),
+  name: z.string(),
+  present: z.boolean(),
   /** ISO 8601, event time; null while the signal is absent, or present but its rows carry no time. */
-  firstSeen: string | null;
-  lastSeen: string | null;
+  firstSeen: z.string().nullable(),
+  lastSeen: z.string().nullable(),
   /** Null when the signal has no denominator or is absent (the reader must not show 0 %). */
-  coverage: SignalCoverage | null;
+  coverage: signalCoverageSchema.nullable(),
   /** The integration that unlocks the signal; null whenever it is present (also when `stopped`). */
-  unlockedBy: string | null;
+  unlockedBy: z.string().nullable(),
   /** False in S7, S8 and S11: this version of the core never records them. */
-  collected: boolean;
-  state: SignalState;
+  collected: z.boolean(),
+  state: signalStateSchema,
   /** Whole days between this signal's `lastSeen` and the last turn; only when `stopped`. */
-  stoppedDaysAgo: number | null;
+  stoppedDaysAgo: z.number().int().nullable(),
   /** S9 and S10 arrive only when the ingestion runs: a quiet ingestion is not a stopped one. */
-  emitsOnChange: boolean;
+  emitsOnChange: z.boolean(),
   /** Section of the guide that explains the integration; null when it is active or has none. */
-  docsPath: string | null;
+  docsPath: z.string().nullable(),
   /** Metrics, omission kinds and views that need this signal, derived from the catalogs. */
-  unlocks: SignalUnlock[];
-}
+  unlocks: z.array(signalUnlockSchema),
+});
+export type SignalCapability = z.infer<typeof signalCapabilitySchema>;
 
 /**
  * Why the ingest left an attribute out instead of rejecting the request: `unknown_key`, a
@@ -153,7 +167,31 @@ export interface SignalCapability {
  * of the ingest (attributes per list, key length, value size, array length), or a URL attribute whose value is not a string.
  */
 export const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
+
 export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];
+
+/**
+ * `environment.ignored_attributes` as the ingest stores it: one bucket per UTC day, per reason the
+ * count and the most frequent keys, and when it was written. The column is `{}` until the first write.
+ */
+export const storedIgnoredSchema = z.object({
+  writtenAt: z.iso.datetime(),
+  days: z.record(
+    z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    z.partialRecord(
+      z.enum(IGNORED_ATTRIBUTE_REASONS),
+      z.object({
+        count: z.number().int().min(0),
+        keys: z.record(z.string(), z.number().int().min(0)),
+      }),
+    ),
+  ),
+});
+
+/** `environment.ignored_attributes` as the API returns it: the stored buckets, or `{}` before the first write. */
+export const ignoredAttributesSchema = storedIgnoredSchema.or(
+  z.object({}).strict(),
+);
 
 /**
  * Limits of the ingest past which an attribute is left out: attributes per list (span,
@@ -173,29 +211,33 @@ export const IGNORED_ATTRIBUTES_DAYS = 7;
 export const IGNORED_TOP_KEYS = 10;
 
 /** One of the most frequent ignored keys. */
-export interface IgnoredAttributeKey {
+const ignoredAttributeKeySchema = z.object({
   /**
    * The key as received, cut to 120 characters. An unknown key is named only when it has the
    * shape of a registry key (`ctxflow.` and `a-z 0-9 _ .`, at most 120 characters), else
    * `ctxflow.<unprintable or invalid>`; another non-printable key is a placeholder too.
    */
-  key: string;
-  reason: IgnoredAttributeReason;
-  count: number;
-}
+  key: z.string(),
+  reason: z.enum(IGNORED_ATTRIBUTE_REASONS),
+  count: z.number().int(),
+});
+export type IgnoredAttributeKey = z.infer<typeof ignoredAttributeKeySchema>;
 
 /**
  * Attributes the ingest of an environment left out in the last {@link IGNORED_ATTRIBUTES_DAYS}
  * days. Each process writes its counts at most once a minute, so a count can lag by a minute.
  */
-export interface IgnoredAttributes {
-  total: number;
-  byReason: Record<IgnoredAttributeReason, number>;
+const ignoredAttributesSummarySchema = z.object({
+  total: z.number().int(),
+  byReason: z.record(z.enum(IGNORED_ATTRIBUTE_REASONS), z.number().int()),
   /** At most {@link IGNORED_TOP_KEYS}, most frequent first. */
-  topKeys: IgnoredAttributeKey[];
+  topKeys: z.array(ignoredAttributeKeySchema),
   /** ISO 8601: the last time some were counted; null when none in the period. */
-  lastSeen: string | null;
-}
+  lastSeen: z.string().nullable(),
+});
+export type IgnoredAttributesSummary = z.infer<
+  typeof ignoredAttributesSummarySchema
+>;
 
 /** What the core derives from rows it already keeps, with no S-signal of its own (no DB enum). */
 export const DERIVED_CAPABILITY_IDS = [
@@ -231,34 +273,38 @@ export const DERIVED_CAPABILITIES: Record<
 };
 
 /** A capability derived from the rows of calls, record items or record writes (see {@link DERIVED_CAPABILITIES}). */
-export interface DerivedCapability {
-  id: DerivedCapabilityId;
-  name: string;
+const derivedCapabilitySchema = z.object({
+  id: z.enum(DERIVED_CAPABILITY_IDS),
+  name: z.string(),
   /** The group of the Data received page it belongs to. */
-  side: "agent" | "ingestion";
+  side: z.enum(["agent", "ingestion"]),
   /**
    * Calls and record reads look only at the newest 5000 spans (or activity spans) of the
    * environment: `false` means "not seen in the newest 5000", not "never seen".
    */
-  present: boolean;
+  present: z.boolean(),
   /** ISO 8601, event time of the latest row; null while absent or when the rows carry no time. */
-  lastSeen: string | null;
+  lastSeen: z.string().nullable(),
   /** The integration that unlocks it; null whenever it is present. */
-  unlockedBy: string | null;
-}
+  unlockedBy: z.string().nullable(),
+});
+export type DerivedCapability = z.infer<typeof derivedCapabilitySchema>;
 
 /** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */
-export interface EnvironmentCapabilities {
-  environmentId: string;
-  signals: SignalCapability[];
+export const environmentCapabilitiesSchema = z.object({
+  environmentId: z.string(),
+  signals: z.array(signalCapabilitySchema),
   /** Calls, record reads and record writes: derived rows, always the three of them. */
-  derived: DerivedCapability[];
+  derived: z.array(derivedCapabilitySchema),
   /** Attributes the ingest left out in the last {@link IGNORED_ATTRIBUTES_DAYS} days. */
-  ignoredAttributes: IgnoredAttributes;
-}
+  ignoredAttributes: ignoredAttributesSummarySchema,
+});
+export type EnvironmentCapabilities = z.infer<
+  typeof environmentCapabilitiesSchema
+>;
 
-/** {@link IgnoredAttributes} when nothing was ignored. */
-export function noIgnoredAttributes(): IgnoredAttributes {
+/** {@link IgnoredAttributesSummary} when nothing was ignored. */
+export function noIgnoredAttributes(): IgnoredAttributesSummary {
   return {
     total: 0,
     byReason: { unknown_key: 0, over_limit: 0 },

@@ -1,13 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 
-/** Waits until Nuxt finished hydrating, so `onMounted` hooks (the stored-version check) have run. */
+/** Waits until the terms checkbox is on screen and enabled, so the app is mounted and its `onMounted` hooks (the stored-version check) have run. */
 async function hydrated(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      (window as { useNuxtApp?: () => { isHydrating: boolean } }).useNuxtApp?.()
-        .isHydrating === false,
-  );
+  await expect(page.getByTestId("login-terms-checkbox")).toBeEnabled();
 }
 
 test("login: the sign-in link needs the terms, and the accepted version is remembered", async ({

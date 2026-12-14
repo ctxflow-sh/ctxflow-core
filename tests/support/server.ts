@@ -15,7 +15,7 @@ async function freePort(): Promise<number> {
   });
 }
 
-/** The built Nuxt server running as a child process against the test database. */
+/** The built Nitro server running as a child process against the test database. */
 export interface RunningServer {
   baseUrl: string;
   process: ChildProcess;
@@ -78,5 +78,5 @@ export async function startBuiltServer(
     await sleep(500);
   }
   child.kill("SIGTERM");
-  throw new Error("the Nuxt server did not become healthy");
+  throw new Error("the server did not become healthy");
 }

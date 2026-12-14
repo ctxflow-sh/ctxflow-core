@@ -1,8 +1,5 @@
 import { z } from "zod";
 
-/** Params of the end-user routes of a project. */
-export const endUserParamsSchema = z.object({ projectId: z.string().min(1) });
-
 /**
  * Body of the search, the erase and the cancel routes: the `user.id` (or `enduser.id`) as the
  * application sends it. Compared as is, never trimmed or lower-cased.

@@ -1,0 +1,21 @@
+{
+  // The SPA. It compiles shared/ from source and cannot see server/: no `include` or path reaches it.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "..",
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "outDir": "../node_modules/.cache/tsc/app",
+    "tsBuildInfoFile": "../node_modules/.cache/tsc/app.tsbuildinfo",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["vite/client"],
+    "paths": { "#shared/*": ["../shared/*"], "@/*": ["./src/*"] }
+  },
+  "include": [
+    "./src/**/*.ts",
+    "./src/**/*.vue",
+    "./src/generated/*.json",
+    "../shared/**/*.ts"
+  ]
+}

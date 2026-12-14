@@ -73,11 +73,15 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm check:journal
+      - run: pnpm check:contract
+      - run: pnpm check:routes
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm build
       # A production build must not hold code that exists only in the test build (test keyring, test routes).
       - run: pnpm check:bundle
+      # The Workers build (what deploy.yml ships) must build and stay free of test-build code too.
+      - run: pnpm build:workers && pnpm check:bundle
       # The committed Ajv validators must match their schemas.
       - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
       # Ratchet: fails if any count rose or the committed baseline is higher than actual.

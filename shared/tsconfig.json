@@ -1,0 +1,14 @@
+{
+  // Code that both the SPA (app/) and the server use. It may not import either of them.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "outDir": "../node_modules/.cache/tsc/shared",
+    "tsBuildInfoFile": "../node_modules/.cache/tsc/shared.tsbuildinfo",
+    "lib": ["es2024", "dom"],
+    "types": []
+  },
+  "include": ["./**/*.ts"]
+}
