@@ -52,7 +52,7 @@ import { buildCapabilities } from "#shared/signal-capabilities";
 import { turnRefOf } from "./refs";
 import { activityPredicate } from "../trace/sql";
 import type { LedgerContext } from "../ledger";
-import { canReadKeys } from "../utils/environment-status";
+import { canReadKeys } from "../environments/environments.rules";
 import type { TenantContext } from "../utils/tenant-context";
 import type { TenantTx } from "../utils/tenant";
 import { indexLag as readIndexLag, sourceFreshness } from "./data-views";

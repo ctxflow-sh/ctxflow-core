@@ -9,7 +9,7 @@ import {
   recordApiKeyRejection,
   resolveBearerKey,
   touchApiKey,
-} from "../../utils/api-key";
+} from "../../api-keys/api-keys.service";
 import { nextUtcMonthStart, retryAfterSeconds } from "#shared/limits";
 import type { H3Event } from "h3";
 import { promisify } from "node:util";
@@ -32,7 +32,7 @@ import { projectionHook } from "../../trace/project";
 import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
 import { projectStoresText, textHook } from "../../text/store";
-import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
+import { recordIgnoredAttributes } from "../../environments/environments.service";
 import { background } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);

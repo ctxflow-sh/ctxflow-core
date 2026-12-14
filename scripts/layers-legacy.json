@@ -54,14 +54,12 @@
     "server/limits/get-limit.ts",
     "server/limits/serialize.ts",
     "server/limits/usage.ts",
-    "server/middleware/legacy-id-routes.ts",
     "server/orpc/environment-read.ts",
     "server/orpc/procedures/env-activity.ts",
     "server/orpc/procedures/env-reads.ts",
     "server/orpc/procedures/instance.ts",
     "server/orpc/procedures/license.ts",
     "server/orpc/procedures/org.ts",
-    "server/orpc/procedures/project-environments.ts",
     "server/orpc/procedures/projects.ts",
     "server/purge/account.ts",
     "server/purge/impact.ts",
@@ -84,13 +82,7 @@
     "server/trace/unpack-observed.ts",
     "server/trace/unpack-step.ts",
     "server/trace/unpack.ts",
-    "server/utils/api-key.ts",
     "server/utils/catalog.ts",
-    "server/utils/environment-status.ts",
-    "server/utils/ignored-attributes.ts",
-    "server/utils/ingest-health.ts",
-    "server/utils/live-environment.ts",
-    "server/utils/pg-params.ts",
-    "server/utils/whoami.ts"
+    "server/utils/pg-params.ts"
   ]
 }

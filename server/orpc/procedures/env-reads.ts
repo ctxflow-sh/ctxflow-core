@@ -21,7 +21,7 @@ import { agentIdSql, agentRefOf, agentTurnSpan } from "../../analytics/slice";
 import { summarizeIgnored } from "../../ingest/ignored";
 import { verifyChain } from "../../ledger";
 import { listSpans } from "../../trace/read";
-import { readEnvironmentStatuses } from "../../utils/environment-status";
+import { readEnvironmentStatuses } from "../../environments/environments.repo";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
 import { viaH3 } from "../h3-bridge";

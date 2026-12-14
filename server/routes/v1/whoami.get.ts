@@ -5,8 +5,7 @@ import {
   setResponseStatus,
 } from "h3";
 import { log } from "../../log";
-import { resolveBearerKey } from "../../utils/api-key";
-import { readWhoami } from "../../utils/whoami";
+import { readWhoami, resolveBearerKey } from "../../api-keys/api-keys.service";
 
 /** google.rpc.Code values, as in the OTLP error bodies of `/v1/traces`. */
 const RPC_UNAUTHENTICATED = 16;
