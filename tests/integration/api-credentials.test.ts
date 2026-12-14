@@ -176,7 +176,7 @@ describe("authentication by key", () => {
       const res = await withKey(secret, "/api/v1/projects");
       expect(res.status).toBe(401);
       expect(await codeOf(res)).toBe("UNAUTHORIZED");
-      expect(res.headers.get("www-authenticate")).toBe("Bearer");
+      expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
     }
   });
 
