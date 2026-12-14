@@ -1,7 +1,11 @@
 /** Where a customer sends traces, and the guide that explains how. */
 import { DOCS } from "#shared/docs";
 
-/** The collector path (topology A) and the direct path (topology B). */
+/** Getting started on the docs site. */
+export const DOCS_HREF = DOCS.quickstart;
+
+/** The SDK guide; the collector path (topology A) and the direct path (topology B). */
+export const QUICKSTART_HREF = DOCS.pythonSdk;
 export const QUICKSTART_COLLECTOR_HREF = DOCS.collectorDeploy;
 export const QUICKSTART_DIRECT_HREF = DOCS.whereToSend;
 

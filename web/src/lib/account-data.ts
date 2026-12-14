@@ -97,6 +97,14 @@ export interface BlockedOrganization {
   others?: Partial<Record<OrgRole, number>>;
 }
 
+/** Row of the members table. */
+export interface MemberRow {
+  id: string;
+  userId: string;
+  email: string;
+  role: OrgRole;
+}
+
 /** Result counts of an end-user search in one environment. */
 export type EndUserCounts = EndUserSearchResult["rows"][number];
 
