@@ -27,7 +27,7 @@ import {
   activityPredicate,
   chainFilter,
 } from "../trace/trace.repo";
-import { callTwinsSql, isToolRowSql } from "./call-pairing.repo";
+import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import { c6Aggregate, type C6Aggregate } from "./lineage.repo";
 import {
   probeArms,
@@ -167,8 +167,7 @@ async function sums(
     ${callTwinsSql("pair_twin", "calls0", { parentSpanId: "parent_span_id", name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
     calls as materialized (
       select c.id, c.trace_id, c.turn_span, coalesce(c.turn_span, '') as tk, c.agent, c.kind, c.side, c.remote, c.is_tool,
-             case when c.pair_id is not null then 'pair:' || c.pair_id
-                  else 'call:' || coalesce(w.client_span_id, c.span_id) end as lkey
+             ${callKeySql("c", "w", "'call:'")} as lkey
       from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
     glob as materialized (
       select c.trace_id, c.tk, c.lkey, c.agent, bool_or(c.side = 'server') as has_server,

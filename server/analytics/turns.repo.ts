@@ -27,7 +27,7 @@ import {
   type TurnKey,
 } from "./refs.repo";
 import { agentRefOf, compareText, inChain, queryable } from "./slice.repo";
-import { isToolRowOf, twinClients } from "./call-pairing.repo";
+import { callKeys, isToolRowOf } from "./call-pairing.repo";
 import { MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
 /** The columns of `span` the turn readers use: those of `labelTrace` and what a turn page shows. */
@@ -260,12 +260,12 @@ export function isToolCallSpan(s: DetailSpan): boolean {
 }
 
 /**
- * The logical call of each tool span: rows with the same pair id are one call; a server row with no
- * pair id joins the client row that contains it (the shared rule of `call-pairing.repo.ts`); any other
- * row is its own call. Calls of one trace only.
+ * The logical call of each tool span (the shared rule of `call-pairing.repo.ts`): rows with the same pair id
+ * are one call; a server row with no pair id joins the client row that contains it; a client transport row
+ * folds into its parent; any other row is its own call. Calls of one trace only.
  */
 export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
-  const twins = twinClients(
+  return callKeys(
     calls.map((c) => ({
       spanId: c.spanId,
       parentSpanId: c.parentSpanId,
@@ -275,14 +275,7 @@ export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {
       startedAt: parseMicros(c.startedAt),
       endedAt: parseMicros(c.endedAt),
     })),
-  );
-  return new Map(
-    calls.map((c) => [
-      c.spanId,
-      c.pairId !== null
-        ? `pair:${c.pairId}`
-        : `call:${twins.get(c.spanId) ?? c.spanId}`,
-    ]),
+    "call:",
   );
 }
 

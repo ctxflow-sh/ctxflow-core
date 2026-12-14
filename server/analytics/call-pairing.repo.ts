@@ -2,17 +2,19 @@
  * The one rule that pairs the two sides of a tool call (client and server row). Every reader that
  * counts logical calls uses it: the window counts, the turn page, omissions, health and actions.
  *
- * - Rows with the same `pair_id` of a trace are one call (handled by the caller: it is a key).
+ * - Rows with the same `pair_id` of a trace are one call (it is a key).
  * - A server row with no `pair_id` joins, in this order, a client row of the same trace that has no
  *   `pair_id`: (1) the client row that is its parent (the trace context crossed the wire, so the
  *   server span is a child of the client span: the client row may carry no tool name, as the MCP
  *   client span does); (2) else the innermost client row of the same tool name (a null name is
  *   `UNNAMED_TOOL`, in both forms of the rule) that contains it in time (`started_at <=
  *   server.started_at` and `ended_at >= server.ended_at`). Rows with no times never join by time.
- * - A client transport row is part of the call of its parent: every unnamed client tool row with no
- *   `pair_id` whose parent is a client tool row with no `pair_id` folds into that parent, whatever
- *   the transport (for example the MCP client span inside the named tool call that wraps it). It is
- *   not a call of its own, and a server row that joins it joins its parent instead.
+ * - A client transport row is part of the call of its parent: every unnamed client tool row whose
+ *   parent is a client tool row folds into that parent, whatever the transport (for example the MCP
+ *   client span inside the named tool call that wraps it), with a pair id or without one on either
+ *   row. It is not a call of its own, and a server row that joins it joins its parent instead. When
+ *   the transport has a pair id, every row with that pair id (its server side) folds into the
+ *   parent too, so the call has the key of its parent.
  * - A row that pairs with nothing is a call of its own.
  *
  * Two forms of the same rule: `callTwinsSql` for the SQL readers and `twinClients` for rows in
@@ -69,8 +71,12 @@ function closerThan(c: PairRow, best: PairRow | undefined): boolean {
   return (c.startedAt ?? 0) > (best.startedAt ?? 0);
 }
 
-/** The client transport rows (see the rule above), each with the span id of the client row it is part of. */
-function transportHosts(clients: readonly PairRow[]): Map<string, string> {
+/**
+ * The client transport rows (see the rule above), each with the span id of the client row it is part of.
+ * Transport and host may carry a pair id.
+ */
+function transportHosts(rows: readonly PairRow[]): Map<string, string> {
+  const clients = rows.filter((r) => r.side === "client");
   const out = new Map<string, string>();
   for (const t of clients) {
     if (t.name !== UNNAMED_TOOL) continue;
@@ -94,13 +100,23 @@ function twinOf(s: PairRow, clients: readonly PairRow[]): PairRow | undefined {
 }
 
 /**
- * For each client transport row and each server row with no pair id, the span id of the client row
- * whose call it is part of. Rows of different traces must not be mixed: call it once per trace.
+ * For each client transport row, each row that shares the pair id of one, and each server row with no
+ * pair id, the span id of the client row whose call it is part of. Rows of different traces must not
+ * be mixed: call it once per trace. {@link callKeys} turns it into the key of each call.
  */
 export function twinClients(rows: readonly PairRow[]): Map<string, string> {
   const clients = rows.filter((r) => r.side === "client" && r.pairId === null);
-  const transports = transportHosts(clients);
+  const transports = transportHosts(rows);
   const out = new Map(transports);
+  const byPair = new Map<string, string>();
+  for (const r of rows) {
+    const host = transports.get(r.spanId);
+    if (host !== undefined && r.pairId !== null) byPair.set(r.pairId, host);
+  }
+  for (const r of rows) {
+    const host = r.pairId === null ? undefined : byPair.get(r.pairId);
+    if (host !== undefined && !out.has(r.spanId)) out.set(r.spanId, host);
+  }
   for (const s of rows) {
     if (s.side !== "server" || s.pairId !== null) continue;
     const twin = twinOf(s, clients);
@@ -109,6 +125,28 @@ export function twinClients(rows: readonly PairRow[]): Map<string, string> {
     }
   }
   return out;
+}
+
+/**
+ * The logical call of each row, as a key: the rows of one call have one key. A row that folds into a
+ * client row ({@link twinClients}) has the key of that row; any other row with a pair id has
+ * `pair:<pair id>`; a row with neither is its own call, `<own prefix><span id>`. `own` is the prefix
+ * of the keys of calls that have no pair id (each reader names its own). One trace only.
+ */
+export function callKeys(
+  rows: readonly PairRow[],
+  own: string,
+): Map<string, string> {
+  const twins = twinClients(rows);
+  const byId = new Map(rows.map((r) => [r.spanId, r]));
+  const keyOf = (r: PairRow): string =>
+    r.pairId === null ? `${own}${r.spanId}` : `pair:${r.pairId}`;
+  return new Map(
+    rows.map((r) => {
+      const host = byId.get(twins.get(r.spanId) ?? "");
+      return [r.spanId, keyOf(host ?? r)];
+    }),
+  );
 }
 
 /** Column names of the source CTE of `callTwinsSql`. */
@@ -123,7 +161,7 @@ export interface PairColumns {
 
 /**
  * The condition that the row `transport` is the client transport of the row `host` (see the rule
- * above). Both arguments are aliases of rows that have the columns of `cols`.
+ * above). Both arguments are aliases of rows that have the columns of `cols`; either may have a pair id.
  */
 export function transportOfSql(
   transport: string,
@@ -131,17 +169,20 @@ export function transportOfSql(
   cols: PairColumns,
 ): SQL {
   const c = (col: string, alias: string) => sql.raw(`${alias}.${col}`);
-  return sql`(coalesce(${c(cols.side, transport)}, 'client') = 'client' and ${c(cols.pairId, transport)} is null
+  return sql`(coalesce(${c(cols.side, transport)}, 'client') = 'client'
         and coalesce(${c(cols.name, transport)}, ${UNNAMED_TOOL}) = ${UNNAMED_TOOL}
-        and coalesce(${c(cols.side, host)}, 'client') = 'client' and ${c(cols.pairId, host)} is null
+        and coalesce(${c(cols.side, host)}, 'client') = 'client'
         and ${sql.raw(host)}.span_id = ${c(cols.parentSpanId, transport)}
         and ${sql.raw(host)}.span_id <> ${sql.raw(transport)}.span_id)`;
 }
 
 /**
- * A CTE list that ends with `<out>`: one row `(trace_id, span_id, client_span_id)` per client
- * transport row and per server row of `source` that joins a client row (same rule as `twinClients`). `source` is a CTE with the columns `trace_id`,
- * `span_id` and the ones named in `cols`. Names are fixed identifiers of the callers, not input.
+ * A CTE list that ends with `<out>`: one row `(trace_id, span_id, client_span_id, host_pair_id)` per
+ * client transport row, per row that shares the pair id of one, and per server row of `source` with
+ * no pair id that joins a client row (same rule as `twinClients`). `client_span_id` is the client row
+ * whose call the row is part of and `host_pair_id` its pair id (null when it has none).
+ * `source` is a CTE with the columns `trace_id`, `span_id` and the ones named in `cols`. Names are
+ * fixed identifiers of the callers, not input. {@link callKeySql} turns a row of `<out>` into the key of its call.
  */
 export function callTwinsSql(
   out: string,
@@ -153,6 +194,7 @@ export function callTwinsSql(
   const c = (col: string, alias: string) => sql.raw(`${alias}.${col}`);
   const raw = sql.raw(`${out}_raw`);
   const hosted = sql.raw(`${out}_transport`);
+  const partners = sql.raw(`${out}_partner`);
   return sql`${raw} as materialized (
       select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
       from ${src} s
@@ -160,13 +202,40 @@ export function callTwinsSql(
       where ${c(cols.side, "s")} = 'server' and ${c(cols.pairId, "s")} is null
       order by s.trace_id, s.span_id, (c.span_id = ${c(cols.parentSpanId, "s")}) desc, ${c(cols.startedAt, "c")} desc nulls last, c.span_id),
     ${hosted} as materialized (
-      select t.trace_id, t.span_id, h.span_id as client_span_id
+      select t.trace_id, t.span_id, h.span_id as client_span_id, ${c(cols.pairId, "h")} as host_pair_id,
+             ${c(cols.pairId, "t")} as pair_id
       from ${src} t join ${src} h on h.trace_id = t.trace_id and ${transportOfSql("t", "h", cols)}),
+    ${partners} as materialized (
+      select distinct on (p.trace_id, p.span_id) p.trace_id, p.span_id, t.client_span_id, t.host_pair_id
+      from ${hosted} t
+      join ${src} p on p.trace_id = t.trace_id and ${c(cols.pairId, "p")} = t.pair_id and p.span_id <> t.span_id
+      where t.pair_id is not null
+        and not exists (select 1 from ${hosted} x where x.trace_id = p.trace_id and x.span_id = p.span_id)
+      order by p.trace_id, p.span_id, t.span_id),
     ${o} as materialized (
-      select r.trace_id, r.span_id, coalesce(t.client_span_id, r.client_span_id) as client_span_id
+      select r.trace_id, r.span_id, coalesce(t.client_span_id, r.client_span_id) as client_span_id,
+             case when t.client_span_id is not null then t.host_pair_id end as host_pair_id
       from ${raw} r left join ${hosted} t on t.trace_id = r.trace_id and t.span_id = r.client_span_id
       union all
-      select trace_id, span_id, client_span_id from ${hosted})`;
+      select trace_id, span_id, client_span_id, host_pair_id from ${hosted}
+      union all
+      select trace_id, span_id, client_span_id, host_pair_id from ${partners})`;
+}
+
+/**
+ * The key of the logical call of the row `row`, given its (possibly missing) row `twin` of the `<out>`
+ * CTE of {@link callTwinsSql} (a left join): the call of the client row it folds into (`pair:<its pair id>`,
+ * else `<own prefix><its span id>`), else `pair:<its own pair id>`, else `<own prefix><its span id>`.
+ * `own` is the prefix of the calls with no pair id, a SQL text literal such as `'call:'`. The SQL form of {@link callKeys}.
+ */
+export function callKeySql(row: string, twin: string, own: string): SQL {
+  const r = sql.raw(row);
+  const t = sql.raw(twin);
+  const prefix = sql.raw(own);
+  return sql`(case when ${t}.client_span_id is not null
+                    then coalesce('pair:' || ${t}.host_pair_id, ${prefix} || ${t}.client_span_id)
+                   when ${r}.pair_id is not null then 'pair:' || ${r}.pair_id
+                   else ${prefix} || ${r}.span_id end)`;
 }
 
 /**

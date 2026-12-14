@@ -179,6 +179,11 @@ const compat: Dialect["compat"] = [
     transform: toInt,
   },
   {
+    source: "gen_ai.usage.cache_creation.input_tokens",
+    target: LLM_TOKENS_CACHE_WRITE,
+    transform: toInt,
+  },
+  {
     source: "gen_ai.usage.cache_write.input_tokens",
     target: LLM_TOKENS_CACHE_WRITE,
     transform: toInt,

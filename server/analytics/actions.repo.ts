@@ -54,6 +54,7 @@ import {
 import { keysetAfter } from "../utils/page.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 import {
+  callKeySql,
   callTwinsSql,
   isToolRowSql,
   transportOfSql,
@@ -260,8 +261,7 @@ function callsCtes(
     // A server row with no pair id joins the innermost client row of the same name that contains it.
     callTwinsSql("twin", "tool_rows", TWIN_COLUMNS),
     sql`keyed as (
-      select r.*, (case when r.pair_id is not null then 'pair:' || r.pair_id
-                        else 'span:' || coalesce(t.client_span_id, r.span_id) end) as call_key
+      select r.*, ${callKeySql("r", "t", "'span:'")} as call_key
       from tool_rows r
       left join twin t on t.trace_id = r.trace_id and t.span_id = r.span_id)`,
     sql`calls_base as (
@@ -629,7 +629,7 @@ const rowAgentSql = (window: Pick<SpanSlice, "from" | "to">): SQL => {
  */
 const IS_HEAD_ROW_SQL = sql`case
   when not (coalesce(${span.toolSide}, 'client') = 'server'
-    or (${span.pairId} is null and coalesce(${span.toolName}, ${UNNAMED_TOOL}) = ${UNNAMED_TOOL}
+    or (coalesce(${span.toolName}, ${UNNAMED_TOOL}) = ${UNNAMED_TOOL}
         and ${span.parentSpanId} is not null)) then true
   else not exists (
   select 1 from (${latestVersionOf(
@@ -642,7 +642,7 @@ const IS_HEAD_ROW_SQL = sql`case
     and ((coalesce(${span.toolSide}, 'client') = 'server' and c.tool_side = 'client'
           and ((${span.pairId} is not null and c.pair_id = ${span.pairId})
             or (${span.pairId} is null and ${twinMatchSql("c", "span", TWIN_COLUMNS)})))
-      or (${span.pairId} is null and ${transportOfSql("span", "c", TWIN_COLUMNS)})))
+      or ${transportOfSql("span", "c", TWIN_COLUMNS)}))
 end`;
 
 const headRowsJson = z.array(

@@ -14,7 +14,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
 import { activityPredicate } from "../trace/trace.repo";
-import { callTwinsSql, isToolRowSql } from "./call-pairing.repo";
+import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
 import { agentTurnSpan, inTracesWhere } from "./slice.repo";
@@ -100,8 +100,7 @@ calls0 as (
 ${callTwinsSql("pair_twin", "calls0", { parentSpanId: "parent_span_id", name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
 calls2 as (
   select c.*,
-         case when c.pair_id is not null then 'pair:' || c.pair_id
-              else 'call:' || coalesce(w.client_span_id, c.span_id) end as lkey
+         ${callKeySql("c", "w", "'call:'")} as lkey
   from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
 calls as materialized (
   select c.*, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
