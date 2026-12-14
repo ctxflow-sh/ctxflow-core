@@ -9,7 +9,7 @@ import { DomainError } from "../errors";
 import { h3ErrorOf } from "../http/domain-to-h3";
 import { requirePermission } from "../http/require-permission";
 import { withEnvironment, dbOf } from "../utils/tenant";
-import { turnRefsOfTrace } from "../analytics/refs";
+import { turnRefsOfTrace } from "../analytics/refs.repo";
 import type { TenantContext } from "../utils/tenant-context";
 
 /**

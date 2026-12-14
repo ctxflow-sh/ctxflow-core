@@ -19,8 +19,8 @@ import type {
   TraceLinks,
   TraceIndexing,
 } from "#shared/trace-read";
-import { conversationRefOf, turnRefOf } from "../analytics/refs";
-import { labelTraces } from "../analytics/trace-labels";
+import { conversationRefOf, turnRefOf } from "../analytics/refs.repo";
+import { labelTraces } from "../analytics/trace-labels.repo";
 import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "../utils/tenant-context";
 import type { TenantTx } from "../utils/tenant";

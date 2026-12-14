@@ -6,7 +6,10 @@
  * any turn are never counted as the user's; they are reported apart, because the erasure takes
  * them too.
  */
-import { MAX_TRACES_PER_LOAD, labelTraces } from "../analytics/trace-labels";
+import {
+  MAX_TRACES_PER_LOAD,
+  labelTraces,
+} from "../analytics/trace-labels.repo";
 import { MAX_LABELED_TRACES } from "#shared/end-user-erasure";
 import type { LedgerContext } from "../ledger";
 import type { LabelSpan, TraceLabels } from "../trace/label";

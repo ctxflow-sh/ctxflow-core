@@ -14,10 +14,10 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
 import { activityPredicate } from "../trace/sql";
-import { callTwinsSql, isToolRowSql } from "./call-pairing";
+import { callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
-import { agentTurnSpan, inTracesWhere } from "./slice";
+import { dbOf, type Tx } from "../utils/tenant";
+import { agentTurnSpan, inTracesWhere } from "./slice.repo";
 
 /**
  * The CTEs `act`, `turns`, `calls` and `tstat` of the window and agent of `query`, to follow a
@@ -152,7 +152,7 @@ export const NO_RETRIEVAL_CANDIDATE = sql`(not t.has_retrieval and not t.has_unl
   and (not t.trace_turn or t.has_client))`;
 
 /** Readers inside `withoutNestedLoops` per transaction. */
-const nestedLoopsOff = new WeakMap<TenantTx, number>();
+const nestedLoopsOff = new WeakMap<Tx, number>();
 
 /**
  * Runs a WINDOW AGGREGATE over `windowTurnCtes` with nested loops off, then restores the setting.
@@ -165,7 +165,7 @@ const nestedLoopsOff = new WeakMap<TenantTx, number>();
  * needs the nested loop.
  */
 export async function withoutNestedLoops<T>(
-  tx: TenantTx,
+  tx: Tx,
   read: () => Promise<T>,
 ): Promise<T> {
   // `set local` ends with the transaction, and the setting is put back on after a good read; a
@@ -174,7 +174,8 @@ export async function withoutNestedLoops<T>(
   // back on after the last, so none of them puts it back on under another one that still needs it.
   const running = (nestedLoopsOff.get(tx) ?? 0) + 1;
   nestedLoopsOff.set(tx, running);
-  if (running === 1) await tx.execute(sql`set local enable_nestloop = off`);
+  if (running === 1)
+    await dbOf(tx).execute(sql`set local enable_nestloop = off`);
   let out: T;
   try {
     out = await read();
@@ -182,6 +183,6 @@ export async function withoutNestedLoops<T>(
     nestedLoopsOff.set(tx, (nestedLoopsOff.get(tx) ?? 1) - 1);
   }
   const left = nestedLoopsOff.get(tx) ?? 0;
-  if (left === 0) await tx.execute(sql`set local enable_nestloop = on`);
+  if (left === 0) await dbOf(tx).execute(sql`set local enable_nestloop = on`);
   return out;
 }

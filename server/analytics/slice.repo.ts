@@ -1,11 +1,11 @@
-import { createError } from "h3";
+import { notFound } from "../errors";
 import { eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { AgentRef } from "#shared/agent-read";
 import type { MetricsQuery } from "#shared/metrics";
 import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, Tx, type TenantTx } from "../utils/tenant";
 
 /** Filters that pin a table with the chain-key columns to the environment `chain`. */
 export function inChain(
@@ -148,19 +148,24 @@ export function agentRefOf(
 }
 
 /**
- * Throws 404 unless the environment `chain` has a turn span of the agent `agent` (`agentTurnSpan`)
+ * Throws NOT_FOUND unless the environment `chain` has a turn span of the agent `agent` (`agentTurnSpan`)
  * received in the window `[from, to)` of the slice. The window narrows first, on index I1.
  */
 export async function requireAgent(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   agent: string,
   window: Pick<MetricsQuery, "from" | "to">,
 ): Promise<void> {
-  const found = await tx.execute(
+  const found = await dbOf(tx).execute(
     sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and s.received_at >= ${window.from}::timestamptz and s.received_at < ${window.to}::timestamptz and ${agentTurnSpan("s", agent)} limit 1`,
   );
   if (found.length === 0) {
-    throw createError({ statusCode: 404, statusMessage: "Agent not found" });
+    throw notFound("Agent not found");
   }
+}
+
+/** The queryable transaction of a handle, or the raw `TenantTx` that code outside the layers still passes. */
+export function queryable(tx: Tx | TenantTx): TenantTx {
+  return tx instanceof Tx ? dbOf(tx) : tx;
 }

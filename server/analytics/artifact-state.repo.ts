@@ -20,9 +20,9 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AtRead } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { chainFilter } from "../trace/sql";
-import { ISO, versionKeyOf } from "./step-lineage";
+import { ISO, versionKeyOf } from "./step-lineage.repo";
 
 /** Most artifacts judged in one read. */
 const MAX_JUDGED = 500;
@@ -67,7 +67,7 @@ const writeRows = z.array(
 
 /** The writes and deletes of the artifacts, by `kind\0ref`, narrowed to the end of `until` (micros) when given. */
 async function writesOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   artifacts: readonly { kind: string; ref: string }[],
 ): Promise<Map<string, Write[]>> {
@@ -78,7 +78,7 @@ async function writesOf(
     sql`, `,
   );
   const rows = writeRows.parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select r.direction, r.artifact_kind as kind, r.artifact_ref as ref, r.version_label, r.version_hash,
              s.step_kind, (extract(epoch from coalesce(s.ended_at, s.started_at)) * 1000000)::bigint::text as micros,
              ${ISO("coalesce(s.ended_at, s.started_at)")} as iso, s.seq, s.span_ref, s.service_name as service
@@ -194,7 +194,7 @@ const STATE_WRITERS: Readonly<Record<string, string>> = {
  * a version a step merely names as an output is then `unknown`, not `current`.
  */
 export async function artifactStatesAt(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   nodes: readonly StateNode[],
   until: string | null,
@@ -212,7 +212,7 @@ export async function artifactStatesAt(
     const [row] = z
       .array(z.object({ micros: z.string() }))
       .parse(
-        await tx.execute(
+        await dbOf(tx).execute(
           sql`select (extract(epoch from date_trunc('milliseconds', ${until}::timestamptz)) * 1000000)::bigint::text as micros`,
         ),
       );
@@ -236,7 +236,7 @@ export async function artifactStatesAt(
  * of its last write, unless that write is a delete. Distinct version keys, `''` left out.
  */
 export async function liveVersionsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   kind: string,
   ref: string,

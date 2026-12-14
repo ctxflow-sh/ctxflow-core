@@ -5,7 +5,7 @@
  * keyset is the order, so a cursor stays valid with the same filters. Pure function of the
  * database: the caller opens the tenant transaction.
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -25,21 +25,21 @@ import {
 } from "#shared/omissions";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
-import type { TenantTx } from "../utils/tenant";
-import { conversationRefOf } from "./refs";
+import { dbOf, type Tx } from "../utils/tenant";
+import { conversationRefOf } from "./refs.repo";
 import {
   conversationOmissionKinds,
   countsByKind,
   omissionCountsOf,
   omissionsOfTurns,
-} from "./omissions";
-import { endUserSpan, agentTurnSpan, inTracesWhere } from "./slice";
+} from "./omissions.repo";
+import { endUserSpan, agentTurnSpan, inTracesWhere } from "./slice.repo";
 import {
   agentFilter,
   NO_RETRIEVAL_ROW,
   windowTurnCtes,
   withoutNestedLoops,
-} from "./turn-sql";
+} from "./turn-sql.repo";
 import {
   agentRefOfTurn,
   callKindOf,
@@ -54,7 +54,7 @@ import {
   type DetailTrace,
   type ItemRow,
   type TurnView,
-} from "./turns";
+} from "./turns.repo";
 
 const NO_TOPICS: ConversationTopics = {
   documents: [],
@@ -133,14 +133,14 @@ function decodePosition(cursor: string): { first: string; key: string } {
     !validCursorTime(first) ||
     typeof key !== "string"
   ) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { first, key };
 }
 
 /** The next batch of candidates after `after`, newest first start first. */
 async function nextCandidates(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ConversationListFilters,
   after: { first: string; key: string } | null,
@@ -150,7 +150,7 @@ async function nextCandidates(
     after === null
       ? sql``
       : sql`where (c.first_seen, c.conversation_key) < (${after.first}::timestamptz, ${after.key})`;
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     select c.conversation_key, c.first_seen::text as first_seen, c.last_seen::text as last_seen
     from (${candidatesSql(chain, query)}) c ${keyset}
     order by c.first_seen desc nulls last, c.conversation_key desc limit ${limit}`);
@@ -171,13 +171,13 @@ export interface ConversationFacts {
 
 /** The trace ids that carry each key of `keys`. */
 async function tracesOfKeys(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   keys: readonly string[],
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (keys.length === 0) return out;
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     select distinct conversation_key, trace_id from span
     where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
       and environment_id = ${chain.environmentId}
@@ -202,7 +202,7 @@ async function tracesOfKeys(
  * a logical call counted once, most calls first, then name), at most {@link TOPICS_SHOWN} names each.
  */
 async function topicsOf(
-  tx: TenantTx,
+  tx: Tx,
   turnsByKey: ReadonlyMap<string, readonly TurnView[]>,
 ): Promise<Map<string, ConversationTopics>> {
   const perKey = new Map(
@@ -287,7 +287,7 @@ function topicsOfTurns(
  * traces of all of them, so the stale items of the page are judged together.
  */
 export async function conversationFacts(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   keys: readonly string[],
   kinds: readonly OmissionKind[],
@@ -457,7 +457,7 @@ function collectBatch(
 
 /** Conversations of the environment `chain` that match `query`. */
 export async function listConversations(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ConversationsQuery,
 ): Promise<ConversationPage> {
@@ -531,7 +531,7 @@ const countRow = z.object({ kind: z.string(), n: z.coerce.number() });
  * lineage of every item): it is available or not, and `?issue=stale` lists it exactly. A kind the environment cannot compute is null, never 0.
  */
 export async function conversationIssueCounts(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ConversationListFilters,
 ): Promise<IssueCounts> {
@@ -541,14 +541,14 @@ export async function conversationIssueCounts(
   );
   // `stale_context` has no per-conversation count: its chip opens the exact list.
   const countable: OmissionKind[] = kinds.filter((k) => k !== "stale_context");
-  const [total] = await tx.execute(
+  const [total] = await dbOf(tx).execute(
     sql`select count(*)::int as n from (${candidatesSql(chain, query)}) c`,
   );
   const conversations = totalRow.parse(total ?? { n: 0 }).n;
   const counts = new Map<OmissionKind, number>();
   if (countable.length > 0) {
     const rows = await withoutNestedLoops(tx, () =>
-      tx.execute(sql`
+      dbOf(tx).execute(sql`
       with ${windowTurnCtes(chain, query)},
       conv as (select conversation_key from (${candidatesSql(chain, query)}) c)
       select 'no_retrieval' as kind, count(distinct t.conv) as n from tstat t

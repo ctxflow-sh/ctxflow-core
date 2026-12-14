@@ -7,14 +7,16 @@
  */
 import type { ConversationContext, TurnSummary } from "#shared/agent-read";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
-import { conversationCounts, conversationFacts } from "./conversations";
+import type { TurnText } from "#shared/turn-text";
+import { turnText } from "../text/read";
+import { dbOf, type Tx } from "../utils/tenant";
+import { conversationCounts, conversationFacts } from "./conversations.repo";
 import {
   conversationOmissionKinds,
   countsByKind,
   omissionCountsOf,
-} from "./omissions";
-import { toTurnSummary, type TurnView } from "./turns";
+} from "./omissions.repo";
+import { loadTurn, toTurnSummary, type TurnView } from "./turns.repo";
 
 /** ISO 8601 of a timestamp text, null when absent. */
 const iso = (t: string | null): string | null =>
@@ -22,7 +24,7 @@ const iso = (t: string | null): string | null =>
 
 /** Totals, position, prev and next turn and the omissions of the whole conversation of `open`. */
 export async function conversationContext(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   open: TurnView,
 ): Promise<ConversationContext | null> {
@@ -59,8 +61,8 @@ export async function conversationContext(
 }
 
 /** Up to `radius` turns before and after `open`, and `open` itself, in order, with their omissions by kind. */
-export async function turnNeighbours(
-  tx: TenantTx,
+async function turnNeighbours(
+  tx: Tx,
   chain: LedgerContext,
   open: TurnView,
   radius: number,
@@ -83,4 +85,25 @@ export async function turnNeighbours(
         omissionCountsOf(kinds, countsByKind(facts.omissions.get(t.ref) ?? [])),
       ),
     );
+}
+
+/** The neighbours of the turn `turnRef`, or null when the environment has no such turn. */
+export async function readTurnNeighbours(
+  tx: Tx,
+  chain: LedgerContext,
+  turnRef: string,
+  radius: number,
+): Promise<TurnSummary[] | null> {
+  const open = await loadTurn(tx, chain, turnRef);
+  return open === null ? null : turnNeighbours(tx, chain, open, radius);
+}
+
+/** The text of the turn `turnRef`, or null when the environment has no such turn. */
+export async function readTurnText(
+  tx: Tx,
+  chain: LedgerContext,
+  turnRef: string,
+): Promise<TurnText | null> {
+  const view = await loadTurn(tx, chain, turnRef);
+  return view === null ? null : turnText(dbOf(tx), chain, view);
 }

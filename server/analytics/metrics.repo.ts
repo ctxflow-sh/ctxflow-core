@@ -23,14 +23,19 @@ import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
 import type { SignalSeen } from "#shared/signal-capabilities";
 import { activityOf, activityPredicate, chainFilter } from "../trace/sql";
-import { callTwinsSql, isToolRowSql } from "./call-pairing";
-import { c6Aggregate, type C6Aggregate } from "./lineage";
-import { probeArms, signalsOf, signalTimes, type SignalArms } from "./signals";
-import { agentTurnSpan, inTracesWhere } from "./slice";
-import { agentFilter, withoutNestedLoops } from "./turn-sql";
+import { callTwinsSql, isToolRowSql } from "./call-pairing.repo";
+import { c6Aggregate, type C6Aggregate } from "./lineage.repo";
+import {
+  probeArms,
+  signalsOf,
+  signalTimes,
+  type SignalArms,
+} from "./signals.repo";
+import { agentTurnSpan, inTracesWhere, queryable } from "./slice.repo";
+import { agentFilter, withoutNestedLoops } from "./turn-sql.repo";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx, type TenantTx } from "../utils/tenant";
 
 interface Sum {
   numerator: number;
@@ -102,7 +107,7 @@ const CALL_COLUMNS = sql`a.id, a.trace_id, a.span_id, a.parent_span_id, a.starte
  * `act` says nothing.
  */
 async function sums(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: MetricsQuery,
 ): Promise<Map<string, Sum>> {
@@ -120,7 +125,7 @@ async function sums(
   );
   const extraUser = extraTraces("end_user_ref", "user_flagged", chain, query);
   const rows = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
     with act as materialized (
       select distinct on (s.trace_id, s.span_id)
              s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind, s.tool_name,
@@ -237,7 +242,7 @@ function unavailableResult(
  * known.
  */
 async function c6Result(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: MetricsQuery,
   base: Pick<MetricResult, "id" | "label" | "unit" | "definition">,
@@ -278,7 +283,7 @@ async function c6Result(
  * when the caller's transaction is a snapshot.
  */
 export async function environmentMetrics(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: MetricsQuery,
   /** C6 of the same slice when the caller already has it (it is not read again). */
@@ -345,22 +350,27 @@ const retrievalMemo = new MemoKey<boolean>();
 
 /** The signals (S1-S11) present in the environment, read once per transaction. */
 export async function presentSignals(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<Set<SignalId>> {
   return new Set(signalsOf(await signalArms(tx, chain)));
 }
 
 /** The probes of each signal that hold, read once per transaction like {@link presentSignals}. */
-const signalArms = (tx: TenantTx, chain: LedgerContext): Promise<SignalArms> =>
-  signalsMemo.run(tx, chain.environmentId, () => probeArms(tx, chain));
+const signalArms = (
+  tx: Tx | TenantTx,
+  chain: LedgerContext,
+): Promise<SignalArms> =>
+  signalsMemo.run(queryable(tx), chain.environmentId, () =>
+    probeArms(tx, chain),
+  );
 
 /**
  * Every present signal of the environment `chain` with its first and last time seen, the input of
  * `buildCapabilities`. Coverage is null: a ratio over the environment is an aggregate, not a probe.
  */
 export async function signalRows(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   chain: LedgerContext,
 ): Promise<SignalSeen[]> {
   const times = await signalTimes(tx, chain, await signalArms(tx, chain));
@@ -369,11 +379,11 @@ export async function signalRows(
 
 /** True when the environment has at least one retrieval call (any time, any agent): a probe of index I1. */
 export function anyRetrievalCall(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   chain: LedgerContext,
 ): Promise<boolean> {
-  return retrievalMemo.run(tx, chain.environmentId, async () => {
-    const rows = await tx.execute(sql`
+  return retrievalMemo.run(queryable(tx), chain.environmentId, async () => {
+    const rows = await queryable(tx).execute(sql`
       select 1 from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
         and environment_id = ${chain.environmentId} and tool_kind = 'retrieval' limit 1`);
     return rows.length > 0;

@@ -19,7 +19,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { LedgerContext } from "../ledger";
 import { chainFilter, latestSpan } from "../trace/sql";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 
 /**
  * True when the environment has events of the pipeline (a chunk write or delete, or a source
@@ -27,10 +27,10 @@ import type { TenantTx } from "../utils/tenant";
  * is small; the source side probes the documents a `parse` span names.
  */
 export async function pipelineWins(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<boolean> {
-  const [row] = await tx.execute<{ wins: boolean }>(sql`
+  const [row] = await dbOf(tx).execute<{ wins: boolean }>(sql`
     select exists (
              select 1 from span_chunk c
              cross join lateral (select 1 from span sp where sp.id = c.span_id

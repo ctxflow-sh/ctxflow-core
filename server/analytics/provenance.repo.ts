@@ -6,7 +6,7 @@
  * no recursive query: the walk is a loop of bounded reads. Every read pins the chain key. Holds no
  * content: ids, versions, declared names, counts and states.
  */
-import { createError } from "h3";
+import { notFound } from "../errors";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -31,12 +31,12 @@ import { MAX_RUN_CHILDREN } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
 import { chainFilter, latestVersionOf } from "../trace/sql";
 import { stableRef } from "../utils/ref";
-import type { TenantTx } from "../utils/tenant";
-import { artifactStatesAt, liveVersionsOf } from "./artifact-state";
-import { chainFreshness } from "./chain-freshness";
-import { withoutJit } from "./lineage";
-import { isInstrumented } from "./pipelines";
-import { conversationRefOf, resolveTurnRef, turnRefOf } from "./refs";
+import { dbOf, type Tx } from "../utils/tenant";
+import { artifactStatesAt, liveVersionsOf } from "./artifact-state.repo";
+import { chainFreshness } from "./chain-freshness.repo";
+import { withoutJit } from "./lineage.repo";
+import { isInstrumented } from "./pipelines.repo";
+import { conversationRefOf, resolveTurnRef, turnRefOf } from "./refs.repo";
 import {
   declaredOfStep,
   inList,
@@ -52,14 +52,14 @@ import {
   type VersionRef,
   type StepArtifacts,
   type StepRow,
-} from "./step-lineage";
+} from "./step-lineage.repo";
 import {
   runOfSpans,
   tracesOfRunsSql,
   withRun,
   type RunOfSpan,
-} from "./run-traces";
-import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
+} from "./run-traces.repo";
+import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
 /** Edges the walk may return (the extra one only tells the cut). */
 const MAX_HOPS = 2000;
@@ -70,8 +70,7 @@ const MAX_CONSUMERS = 50;
 /** Start nodes a run gives at most. */
 const MAX_RUN_STARTS = 100;
 
-const notFound = (what: string) =>
-  createError({ statusCode: 404, statusMessage: `${what} not found` });
+const notFoundOf = (what: string) => notFound(`${what} not found`);
 
 /** A version of an artifact; `versionKey` `''` is the unknown version: it stands for every version. */
 interface Start {
@@ -107,7 +106,7 @@ const hopRows = z.array(
  * (index on kind and ref), then their latest versions and what those versions name now.
  */
 async function stepsNaming(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   wanted: readonly Start[],
   directions: readonly ("input" | "output" | "document")[],
@@ -127,7 +126,7 @@ async function stepsNaming(
   );
   // One row more than the cap tells the cut; the order makes the part kept the same on every read.
   const found = hopRows.parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select distinct s.trace_id, s.span_id
       from span_artifact_ref r join span s on s.id = r.span_id
       where ${chainFilter("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
@@ -139,7 +138,7 @@ async function stepsNaming(
   const spans = found.slice(0, MAX_HOP_SPANS);
   if (spans.length === 0) return { steps: [], cut };
   const rows = z.array(stepRow).parse(
-    await tx.execute(
+    await dbOf(tx).execute(
       stepRowsOf(
         chain,
         sql`trace_id in ${inList([...new Set(spans.map((s) => s.trace_id))])}
@@ -427,7 +426,7 @@ function walkForward(w: WalkStep, lv: WalkLevel): void {
  * an upsert names for chunks no chunk step names. Forward: the mirror image.
  */
 async function walk(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   direction: "backward" | "forward",
   starts: readonly Start[],
@@ -1094,7 +1093,7 @@ function turnNodeOf(
 
 /** The labelled traces by id, read in batches of {@link MAX_TRACES_PER_LOAD}. */
 async function loadLabelled(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Awaited<ReturnType<typeof labelTraces>>> {
@@ -1137,7 +1136,7 @@ function consumerNodeOf<N extends VersionNode>(
  * turn `labelTrace` gives each span.
  */
 async function readConsumers(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   versions: ReadonlyMap<string, VersionNode>,
 ): Promise<{ items: Consumption[]; cut: boolean }> {
@@ -1147,7 +1146,7 @@ async function readConsumers(
   if (nodes.length === 0) return { items: [], cut: false };
   const refs = [...new Set(nodes.map(([, n]) => n.ref))];
   const raw = docRows.parse(
-    await tx.execute(
+    await dbOf(tx).execute(
       latestVersionOf(
         sql`select s.*, d.item_ref, d.kind as doc_kind, d.content_hash, d.text_hash
             from span_document d join span s on s.id = d.span_id
@@ -1241,12 +1240,12 @@ const NONE = {
 
 /** True when some step names the artifact (`kind`, `ref`): an artifact no step names is in no graph. */
 async function isNamed(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   kind: string,
   ref: string,
 ): Promise<boolean> {
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     select 1 as one from span_artifact_ref r
     where ${chainFilter("r", chain)} and r.artifact_kind = ${kind} and r.artifact_ref = ${ref} limit 1`);
   return rows.length > 0;
@@ -1298,29 +1297,29 @@ function liveMatchOf(count: number): "artifact" | "live" | "ambiguous" {
 
 /** The start of an `item` query: the artifact the retrieved item stands for and the turn that read it. */
 async function itemStart(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: Extract<ProvenanceQuery, { start: "item" }>,
 ): Promise<Resolved> {
   const turn = await resolveTurnRef(tx, chain, query.turn);
-  if (turn === null) throw notFound("Turn");
+  if (turn === null) throw notFoundOf("Turn");
   const [call] = itemSpanRows.parse(
-    await tx.execute(
+    await dbOf(tx).execute(
       latestVersionOf(
         sql`select * from span where ${chainFilter("span", chain)} and trace_id = ${turn.key.traceId} and span_ref = ${query.call}`,
         sql`n.id, n.started_at::text as started_text, ${ISO("n.started_at")} as started_iso`,
       ),
     ),
   );
-  if (call === undefined) throw notFound("Tool call");
+  if (call === undefined) throw notFoundOf("Tool call");
   const [item] = itemDocRows.parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select d.kind, d.item_ref, d.content_hash, d.text_hash,
              d.declared ->> 'ctxflow.source_version' as version
       from span_document d
       where ${chainFilter("d", chain)} and d.span_id = ${call.id} and d.rank = ${query.rank}`),
   );
-  if (item === undefined) throw notFound("Item");
+  if (item === undefined) throw notFoundOf("Item");
   const readAt = readAtOf(call);
   const itemTurn = turnNodeOf(chain.environmentId, turn.key.traceId, turn.turn);
   const inGraph =
@@ -1360,7 +1359,7 @@ async function itemStart(
 
 /** The start of an `artifact` query. A version key that names no version of the artifact is a 404. */
 async function artifactStart(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: Extract<ProvenanceQuery, { start: "artifact" }>,
 ): Promise<Start> {
@@ -1373,7 +1372,7 @@ async function artifactStart(
       }),
     )
     .parse(
-      await tx.execute(sql`
+      await dbOf(tx).execute(sql`
         select r.version_label, r.version_hash
         from span_artifact_ref r join span s on s.id = r.span_id
         where ${chainFilter("r", chain)} and r.artifact_kind = ${query.kind} and r.artifact_ref = ${query.ref}
@@ -1381,10 +1380,10 @@ async function artifactStart(
         order by max(coalesce(s.ended_at, s.started_at)) desc nulls last, r.version_label nulls last, r.version_hash nulls last
         limit 500`),
     );
-  if (rows.length === 0) throw notFound("Artifact");
+  if (rows.length === 0) throw notFoundOf("Artifact");
   const keys = rows.map((r) => versionKeyOf(r.version_label, r.version_hash));
   if (query.version !== undefined && !keys.includes(query.version)) {
-    throw notFound("Version");
+    throw notFoundOf("Version");
   }
   // With no version: the newest one the steps name (a plain value has none: `''`).
   const newest = keys.find((k) => k !== "") ?? "";
@@ -1451,18 +1450,18 @@ function pickRunStarts(
  * exit steps (no outputs). With none of those (a closed cycle), every artifact of the run.
  */
 async function runStart(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   runRef: string,
   direction: "backward" | "forward",
 ): Promise<{ starts: Start[]; cut: number; stepsCut: boolean }> {
-  const known = await tx.execute(
+  const known = await dbOf(tx).execute(
     sql`select 1 from span where ${chainFilter("span", chain)} and pipeline_ref = ${runRef} limit 1`,
   );
-  if (known.length === 0) throw notFound("Run");
+  if (known.length === 0) throw notFoundOf("Run");
   // The steps and lineage spans of the run's traces: a worker's spans carry no mark.
   const inTraces = z.array(stepRow).parse(
-    await tx.execute(
+    await dbOf(tx).execute(
       stepRowsOf(
         chain,
         sql`trace_id in (${tracesOfRunsSql(chain, [runRef])})
@@ -1511,7 +1510,7 @@ const MAX_RUN_DEPTH = 5;
  * of each level and `MAX_RUN_DEPTH` levels. `cut` says a limit left child runs out.
  */
 async function runFamily(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   runRef: string,
 ): Promise<{ runs: string[]; cut: boolean }> {
@@ -1520,7 +1519,7 @@ async function runFamily(
   let cut = false;
   // The child runs of `parents` that are not in the family yet (a run that names itself as parent takes no slot).
   const childrenOf = (parents: readonly string[], limit: number) =>
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select pipeline_ref from span
       where ${chainFilter("span", chain)} and pipeline_parent_ref in ${inList(parents)}
         and pipeline_ref is not null and pipeline_ref not in ${inList([...family])}
@@ -1544,7 +1543,7 @@ async function runFamily(
 
 /** The start nodes of a query by its kind: a read item, an artifact or a run. */
 async function resolveStart(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ProvenanceQuery,
   direction: "backward" | "forward",
@@ -1633,7 +1632,7 @@ function applyAtRead(draft: Draft, atRead: ReadonlyMap<string, AtRead>): void {
  * nodes and `start.match = "none"`.
  */
 export async function readProvenance(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ProvenanceQuery,
 ): Promise<ProvenanceGraph> {

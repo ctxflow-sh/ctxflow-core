@@ -5,7 +5,7 @@ import type {
   catalogQuerySchema,
 } from "#shared/catalog";
 import type { z } from "zod";
-import { versionFactsOf } from "../analytics/display-facts";
+import { versionFactsOf } from "../analytics/display-facts.repo";
 import { notFound } from "../errors";
 import { decodeCountCursor } from "../utils/page";
 import { withTenant } from "../utils/tenant";

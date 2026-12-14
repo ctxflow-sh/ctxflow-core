@@ -27,18 +27,18 @@ import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import { versionKey } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
 import { boundKey } from "../trace/keys";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
-import { chunkEvents as chunkEventsSql } from "./index-events";
-import { presentSignals } from "./metrics";
-import { agentTurnSpan, inTracesWhere } from "./slice";
+import { chunkEvents as chunkEventsSql } from "./index-events.repo";
+import { presentSignals } from "./metrics.repo";
+import { agentTurnSpan, inTracesWhere } from "./slice.repo";
 
 const jitMemo = new MemoKey<void>();
 
 /** Turns the JIT off for the transaction: compiling the lineage queries costs more than running them. */
-export async function withoutJit(tx: TenantTx): Promise<void> {
+export async function withoutJit(tx: Tx): Promise<void> {
   await jitMemo.run(tx, "", async () => {
-    await tx.execute(sql`select set_config('jit', 'off', true)`);
+    await dbOf(tx).execute(sql`select set_config('jit', 'off', true)`);
   });
 }
 
@@ -782,7 +782,7 @@ function indexOpOf(stepKind: string, seen: boolean): IndexEvt["op"] {
  * span only. By chunk id.
  */
 async function loadIndexEvents(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   chunkIds: readonly string[],
   hasS9: boolean,
@@ -798,7 +798,7 @@ async function loadIndexEvents(
   if (!hasS9) return out;
   // The same rule as every reader of the index events: `chunkEvents` completes the C1 keys of a
   // write from the chunk span that named the chunk.
-  const rows = await tx.execute<IndexWriteRow>(sql`
+  const rows = await dbOf(tx).execute<IndexWriteRow>(sql`
     select e.seq, e.step_kind, e.service_name, e.chunk_id, e.key_seq,
            (extract(epoch from e.observed_at) * 1000000)::float8 as at,
            e.source_id, e.source_version, e.source_hash
@@ -829,7 +829,7 @@ async function loadIndexEvents(
 
 /** First event time of each of these index names (any chunk), in microseconds. */
 async function loadFirstObserved(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   indexNames: readonly string[],
   hasS9: boolean,
@@ -842,7 +842,7 @@ async function loadFirstObserved(
     sql`, `,
   );
   if (!hasS9) return out;
-  const rows = await tx.execute<{ name: string; first: number }>(sql`
+  const rows = await dbOf(tx).execute<{ name: string; first: number }>(sql`
     select s.service_name as name, min(extract(epoch from s.ended_at) * 1000000)::float8 as first
     from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
@@ -855,12 +855,12 @@ async function loadFirstObserved(
 
 /** The pipeline source events of documents: their parses and deletes (`ingest.*` steps with `step_source_id`). */
 async function loadDocumentSourceEvents(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   list: SQL,
 ): Promise<SourceEvt[]> {
   const base = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}`;
-  const rows = await tx.execute<{
+  const rows = await dbOf(tx).execute<{
     seq: number;
     step_kind: string;
     service_name: string | null;
@@ -902,11 +902,11 @@ async function loadDocumentSourceEvents(
 
 /** The pipeline source events of records: their writes (`data.write` spans with an output record ref). */
 async function loadRecordSourceEvents(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   list: SQL,
 ): Promise<SourceEvt[]> {
-  const rows = await tx.execute<{
+  const rows = await dbOf(tx).execute<{
     seq: number;
     service_name: string | null;
     ref: string;
@@ -944,7 +944,7 @@ async function loadRecordSourceEvents(
  * writes of records (`data.write`). Grouped by source id, then by source name (`""` for a record).
  */
 async function loadSourceEvents(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   sourceKeys: readonly string[],
   kind: "document" | "record",
@@ -1008,7 +1008,7 @@ const eventKindOf = (kind: string): "document" | "record" =>
 
 /** The environment facts a verdict needs, read once per call. */
 async function lineageEnv(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   chunkEvents: ReadonlyMap<string, readonly IndexEvt[]>,
   signals: { hasS9: boolean; hasS10: boolean },
@@ -1037,7 +1037,7 @@ export interface EvaluatedItem {
  * chunks, then the source events of their sources.
  */
 export async function evaluateItems(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   items: readonly LineageItem[],
 ): Promise<EvaluatedItem[]> {
@@ -1353,12 +1353,12 @@ function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
  * keeps the NEWEST items: when the slice has more than `limit`, `truncated` is true.
  */
 async function sliceItems(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: C6Scope,
   limit: number,
 ): Promise<{ items: SliceItem[]; truncated: boolean }> {
-  const rows = await tx.execute<ItemRow & { calls_cut: boolean }>(sql`
+  const rows = await dbOf(tx).execute<ItemRow & { calls_cut: boolean }>(sql`
     with calls as materialized (
       select distinct on (s.trace_id, s.span_id) s.id, s.seq, s.trace_id, s.span_id,
              s.started_at
@@ -1391,7 +1391,7 @@ const CALLS_PER_ITEM_BUDGET = 4;
  * the arrival of the tool spans, agent): one item per (turn, chunk), the turn being the trace.
  */
 export async function c6Aggregate(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: C6Scope,
   options: { staleSources?: number; turnCounts?: boolean } = {},
@@ -1492,12 +1492,12 @@ const PROBE_ITEMS = 500;
  * versions: enough to find ONE item with a known state.
  */
 async function probeItems(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: C6Scope,
   limit: number,
 ): Promise<SliceItem[]> {
-  const rows = await tx.execute<ItemRow>(sql`
+  const rows = await dbOf(tx).execute<ItemRow>(sql`
     select distinct on (s.trace_id, d.item_ref) s.trace_id, d.item_ref, d.kind, d.verifiable, d.declared,
            (extract(epoch from s.started_at) * 1000000)::float8 as t, s.started_at::text as started_at
     from (
@@ -1516,7 +1516,7 @@ async function probeItems(
  * one. Only when none of them is known and the scope holds more does it read the full aggregate.
  */
 export async function c6Availability(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   scope: C6Scope,
 ): Promise<Unavailable | null> {

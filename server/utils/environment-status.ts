@@ -11,7 +11,7 @@ import {
   type EnvironmentStatus,
 } from "#shared/environment-status";
 import type { ApiKeySummary } from "#shared/tenancy";
-import { signalRows } from "../analytics/metrics";
+import { signalRows } from "../analytics/metrics.repo";
 import { apiKey, environment } from "../db/schema";
 import { apiKeySummaryColumns, toApiKeySummary } from "./api-key";
 import type { TenantTx } from "./tenant";

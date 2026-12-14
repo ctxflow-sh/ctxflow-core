@@ -19,13 +19,13 @@ import type {
   TurnText,
 } from "#shared/turn-text";
 import { project, spanText } from "../db/schema";
-import { inChain } from "../analytics/slice";
+import { inChain } from "../analytics/slice.repo";
 import {
   callsOfTurn,
   loadItems,
   type DetailTrace,
   type TurnView,
-} from "../analytics/turns";
+} from "../analytics/turns.repo";
 import { OMITTED_TEXT_KEY, STATUS_MESSAGE_KEY } from "../ingest/text";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";

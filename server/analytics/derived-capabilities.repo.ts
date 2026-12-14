@@ -13,7 +13,7 @@ import {
 } from "#shared/capabilities";
 import type { LedgerContext } from "../ledger";
 import { activityPredicate } from "../trace/sql";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 
 /** The result of one read: whether there is a row, and the time of the latest one when it has one. */
 interface Seen {
@@ -33,12 +33,12 @@ const RECENT_SPANS = 5000;
  * seen in the newest {@link RECENT_SPANS} spans", not "never seen".
  */
 async function newestSpan(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   where: SQL,
   activityOnly = false,
 ): Promise<Seen> {
-  const [row] = await tx.execute<{ at: string | Date }>(sql`
+  const [row] = await dbOf(tx).execute<{ at: string | Date }>(sql`
     select coalesce(w.started_at, w.ended_at, w.received_at) as at
     from (
       select s.id, s.started_at, s.ended_at, s.received_at, s.app_protocol, s.tool_name, s.tool_kind
@@ -55,11 +55,11 @@ async function newestSpan(
 }
 
 /** Latest call (HTTP, database or MCP), turn or not, among the newest spans. */
-const callsSeen = (tx: TenantTx, chain: LedgerContext): Promise<Seen> =>
+const callsSeen = (tx: Tx, chain: LedgerContext): Promise<Seen> =>
   newestSpan(tx, chain, sql`w.app_protocol is not null`);
 
 /** Newest tool span that returned a `record` item, among the newest activity spans. */
-const recordReadsSeen = (tx: TenantTx, chain: LedgerContext): Promise<Seen> =>
+const recordReadsSeen = (tx: Tx, chain: LedgerContext): Promise<Seen> =>
   newestSpan(
     tx,
     chain,
@@ -70,10 +70,10 @@ const recordReadsSeen = (tx: TenantTx, chain: LedgerContext): Promise<Seen> =>
 
 /** Newest successful `data.write` span that wrote records (`step_kind` index). */
 const recordWritesSeen = async (
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<Seen> => {
-  const [row] = await tx.execute<{ at: string | Date }>(sql`
+  const [row] = await dbOf(tx).execute<{ at: string | Date }>(sql`
     select coalesce(s.started_at, s.ended_at, s.received_at) as at
     from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
@@ -89,7 +89,7 @@ const recordWritesSeen = async (
 
 /** Calls, record reads and record writes of the environment, in the order of the catalog. */
 export async function derivedCapabilities(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<DerivedCapability[]> {
   const [calls, recordReads, recordWrites] = await Promise.all([

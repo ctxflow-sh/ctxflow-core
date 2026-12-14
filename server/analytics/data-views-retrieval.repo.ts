@@ -5,7 +5,7 @@
  * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import {
@@ -36,12 +36,12 @@ import {
   encodeTimeCursor,
 } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
-import type { TenantTx } from "../utils/tenant";
-import { sourceTitles } from "./display-facts";
-import { chunkEvents } from "./index-events";
-import { spanWindowFilters } from "./slice";
-import { withoutJit } from "./lineage";
-import { presentSignals } from "./metrics";
+import { dbOf, type Tx } from "../utils/tenant";
+import { sourceTitles } from "./display-facts.repo";
+import { chunkEvents } from "./index-events.repo";
+import { spanWindowFilters } from "./slice.repo";
+import { withoutJit } from "./lineage.repo";
+import { presentSignals } from "./metrics.repo";
 
 /** Signals the view needs: S4 (what was retrieved, by id) and S9 (what the index holds). */
 const NEEDS: readonly SignalId[] = ["S4", "S9"];
@@ -64,10 +64,10 @@ const S4_COVERAGE_CALLS = 1000;
  * over calls. Narrowed to the newest spans of those kinds, then counted.
  */
 async function readS4Coverage(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<Ratio | null> {
-  const [row] = await tx.execute<{ num: string; den: string }>(sql`
+  const [row] = await dbOf(tx).execute<{ num: string; den: string }>(sql`
     with recent as (
       select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
       from span s
@@ -91,8 +91,7 @@ const iso = (value: string | Date): string => new Date(value).toISOString();
 const encodeCursor = (parts: (string | number)[]): string =>
   Buffer.from(JSON.stringify(parts)).toString("base64url");
 
-const invalidCursor = () =>
-  createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+const invalidCursor = () => validation([], "Invalid cursor");
 
 const isKey = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
@@ -197,7 +196,7 @@ interface PageRead {
  * chunks count as retrieved at this level.
  */
 async function readDocuments(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
 ): Promise<PageRead> {
@@ -213,7 +212,7 @@ async function readDocuments(
     }
     after = sql`where (g.never < ${never} or (g.never = ${never} and g.key > ${key}))`;
   }
-  const rows = await tx.execute<DocumentSql>(sql`
+  const rows = await dbOf(tx).execute<DocumentSql>(sql`
     with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total,
@@ -279,7 +278,7 @@ type ChunkSql = Totals & {
 
 /** The declared title of a `source_id` (null for none or for no source), for the rows of one page. */
 async function titlesOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   rows: readonly { source_id: string | null }[],
 ): Promise<(id: string | null) => string | null> {
@@ -293,7 +292,7 @@ async function titlesOf(
 
 /** Live chunks nobody retrieved, in the index the longest first. */
 async function readChunks(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
 ): Promise<PageRead> {
@@ -307,7 +306,7 @@ async function readChunks(
       "asc",
     )}`;
   }
-  const rows = await tx.execute<ChunkSql>(sql`
+  const rows = await dbOf(tx).execute<ChunkSql>(sql`
     with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total
@@ -363,7 +362,7 @@ const PARTIAL_REASON =
  * when either the match rate or the S4 coverage is below 100 %.
  */
 export async function readNeverRetrieved(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
 ): Promise<NeverRetrieved> {
@@ -386,7 +385,7 @@ export async function readNeverRetrieved(
   }
   await withoutJit(tx);
   // The history is sorted once per request: keep it in memory (transaction-local).
-  await tx.execute(sql`select set_config('work_mem', '64MB', true)`);
+  await dbOf(tx).execute(sql`select set_config('work_mem', '64MB', true)`);
   const read =
     query.level === "documents"
       ? await readDocuments(tx, chain, query)

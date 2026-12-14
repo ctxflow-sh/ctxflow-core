@@ -9,7 +9,7 @@
  * An event is inside the range when `from <= observed_at < to`. A chunk is live at T when its
  * last event before T is not a delete.
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { SignalId } from "#shared/capabilities";
@@ -44,9 +44,13 @@ import {
 } from "#shared/metrics";
 import { versionKey } from "#shared/version-key";
 import { decodeJsonCursor } from "../utils/page";
-import { presentSignals } from "./metrics";
-import { withoutJit } from "./lineage";
-import { sourceTitles, sourceVersions, versionFactsOf } from "./display-facts";
+import { presentSignals } from "./metrics.repo";
+import { withoutJit } from "./lineage.repo";
+import {
+  sourceTitles,
+  sourceVersions,
+  versionFactsOf,
+} from "./display-facts.repo";
 import type { LedgerContext } from "../ledger";
 import { chainFilter } from "../trace/sql";
 import {
@@ -55,9 +59,9 @@ import {
   pipelineWins,
   recordWrites,
   sourceEvents,
-} from "./index-events";
-import { spanWindowFilters } from "./slice";
-import type { TenantTx } from "../utils/tenant";
+} from "./index-events.repo";
+import { spanWindowFilters } from "./slice.repo";
+import { dbOf, type Tx } from "../utils/tenant";
 
 const DAY_MS = 86_400_000;
 /** Longest series the page draws (one bar per day). */
@@ -97,12 +101,12 @@ const eventKindsRow = z.object({
  * SQL).
  */
 async function documentSignals(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<Set<SignalId>> {
   const present = await presentSignals(tx, chain);
   const [row] = (
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select exists (
                select 1 from span s where ${chainFilter("s", chain)}
                  and s.step_kind in ('parse', 'delete') and nullif(s.step_source_id, '') is not null) as has_document,
@@ -143,12 +147,12 @@ const coverageRow = z.object({
 
 /** C1 coverage of the chunks live at `at`, per index and in total (M1). */
 async function readCoverage(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   at: string,
 ): Promise<IndexHealth["coverage"]> {
   // The last event of each chunk before `at`: the chunk is live when it is not a delete.
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     with last as (
       select distinct on (e.index_name, e.chunk_id) e.index_name, e.op, e.level,
              e.source_id, e.source_version
@@ -208,12 +212,12 @@ function seriesWindow(query: DataViewQuery): {
 
 /** Inserts, updates and deletes per UTC day over the series window; `resync` events apart. */
 async function readDaily(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: DataViewQuery,
 ): Promise<Figure<DailyChanges>> {
   const win = seriesWindow(query);
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     -- A pipeline write is an insert: it is an update when the chunk had an event before it. The
     -- history up to the end of the window is read once and each chunk's events go through one
     -- window pass; only the events inside the window are counted. (A semi-join of the chunks of
@@ -307,7 +311,7 @@ function lagFigure(
  * without its coverage and daily series, which read the chunk history and are not used there.
  */
 export async function indexLag(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<Figure<LagStats>> {
   const present = await documentSignals(tx, chain);
@@ -319,7 +323,7 @@ export async function indexLag(
  * changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive).
  */
 export async function indexHealth(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: DataViewQuery,
 ): Promise<IndexHealth> {
@@ -392,7 +396,7 @@ function decodeSourcesCursor(cursor: string): { offset: number; asOf: Date } {
     typeof asOfMs !== "number" ||
     !Number.isFinite(new Date(asOfMs).getTime())
   ) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { offset, asOf: new Date(asOfMs) };
 }
@@ -579,7 +583,7 @@ function upToDateFigure(
  * rows (the cursor carries the position and the instant, so the pages of a list agree).
  */
 export async function sourceFreshness(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: SourcesQuery,
 ): Promise<SourceFreshness> {
@@ -612,7 +616,7 @@ export async function sourceFreshness(
   const cte = sourcesQuery(chain, query.from, asOf.toISOString(), hasIndex);
   const offset = cursor?.offset ?? 0;
   // One statement: the totals and the page read the same materialized `ranked`.
-  const parts = await tx.execute(sql`${cte}
+  const parts = await dbOf(tx).execute(sql`${cte}
     select 'totals' as part, to_jsonb(t) as body from (
       select count(*)::int as observed, (count(*) filter (where changed))::int as changed,
              (count(*) filter (where deleted_indexed))::int as deleted_indexed,
@@ -725,7 +729,7 @@ const recordSourceRow = z.object({
  * start, else its `received_at`, which also covers an ETL job outside any turn).
  */
 export async function recordsRead(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RecordsQuery,
 ): Promise<RecordsRead> {
@@ -737,7 +741,7 @@ export async function recordsRead(
   const to = new Date(toMs).toISOString();
   const defaulted = from !== new Date(query.from).toISOString();
   const rows = (
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       with reads as (
         select nullif(d.declared ->> 'ctxflow.data.source', '') as data_source,
                count(distinct d.item_ref)::int as records
@@ -800,7 +804,7 @@ const recordVersionSql = z.object({
  * from the item ref without its `<source>/` prefix.
  */
 export async function recordVersions(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RecordVersionsQuery,
 ): Promise<RecordVersionsPage> {
@@ -809,7 +813,7 @@ export async function recordVersions(
   const to = new Date(query.to).toISOString();
   const source = query.source ?? null;
   const rows = (
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       with reads as (
         select d.item_ref as source_id, nullif(d.declared ->> 'ctxflow.data.source', '') as data_source,
                max(span.started_at) as last_read_at,

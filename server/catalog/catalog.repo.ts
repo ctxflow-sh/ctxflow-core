@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { catalogQuerySchema } from "#shared/catalog";
-import { sourceTitles, sourceVersions } from "../analytics/display-facts";
+import { sourceTitles, sourceVersions } from "../analytics/display-facts.repo";
 import { liveEnvironmentIds } from "../utils/live-environment";
 import { dbOf, type Tx } from "../utils/tenant";
 

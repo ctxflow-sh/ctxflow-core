@@ -2,8 +2,8 @@ import { asc, desc, inArray, and } from "drizzle-orm";
 import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { labelTrace, type LabelSpan, type TraceLabels } from "../trace/label";
-import type { TenantTx } from "../utils/tenant";
-import { inChain } from "./slice";
+import type { Tx, TenantTx } from "../utils/tenant";
+import { inChain, queryable } from "./slice.repo";
 
 /**
  * Most traces one `loadTraceSpans` call reads: the callers narrow to a page first. The worst case
@@ -49,7 +49,7 @@ export interface LabeledTrace {
  * `span_identity_idx`. A trace with no span is absent from the map.
  */
 async function loadTraceSpans(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Map<string, LabelSpan[]>> {
@@ -58,7 +58,7 @@ async function loadTraceSpans(
   if (traceIds.length > MAX_TRACES_PER_LOAD) {
     throw new Error(`loadTraceSpans: more than ${MAX_TRACES_PER_LOAD} traces`);
   }
-  const rows = await tx
+  const rows = await queryable(tx)
     .selectDistinctOn([span.traceId, span.spanId], labelColumns)
     .from(span)
     .where(and(...inChain(span, chain), inArray(span.traceId, [...traceIds])))
@@ -73,7 +73,7 @@ async function loadTraceSpans(
 
 /** `loadTraceSpans`, then `labelTrace` on each trace. Traces with no span are left out. */
 export async function labelTraces(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Map<string, LabeledTrace>> {
