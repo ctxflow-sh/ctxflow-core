@@ -43,7 +43,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/tools`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/tools.vue"),
     meta: { layout: "default" },
   },
   {
@@ -53,22 +54,26 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/conversations`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/conversations/index.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/conversations/:conversationRef`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/conversations/[conversationRef].vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/pipelines`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/pipelines/index.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/pipelines/:runRef`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/pipelines/[runRef].vue"),
     meta: { layout: "default" },
   },
   {
