@@ -76,7 +76,7 @@ export const environment = pgTable(
     /**
      * Attributes the ingest left out (unknown `ctxflow.*` keys, over a limit), one bucket
      * per UTC day of the last 7 with the count and the most frequent keys per reason, and
-     * `writtenAt`. Written at most once a minute (`server/utils/ignored-attributes.ts`).
+     * `writtenAt`. Written at most once a minute (`recordIgnoredAttributes`, `server/environments/environments.service.ts`).
      */
     ignoredAttributes: jsonb("ignored_attributes").default({}).notNull(),
     /** Soft delete, as `project.deleted_at`; a deleted environment accepts no key and no read. */

@@ -154,13 +154,6 @@ export function environmentDeleteImpact(
   );
 }
 
-/**
- * Records the attributes the ingest left out in `environment.ignored_attributes`. Each
- * process writes an environment at most once a minute: counts wait in the process until then
- * (lost if it stops, so the figure is a lower bound). The first request with drops of an
- * environment in a process writes at once. Writes of several processes are merged, never skipped.
- */
-
 /** Least time between two writes of an environment by one process. */
 const WRITE_EVERY_MS = 60_000;
 
@@ -168,6 +161,11 @@ const WRITE_EVERY_MS = 60_000;
 const pending = new Map<string, { tally: IgnoredTally; tried: number }>();
 
 /**
+ * Records the attributes the ingest left out in `environment.ignored_attributes`. Each
+ * process writes an environment at most once a minute: counts wait in the process until then
+ * (lost if it stops, so the figure is a lower bound). The first request with drops of an
+ * environment in a process writes at once. Writes of several processes are merged, never skipped.
+ *
  * Adds the drops of an accepted request and, when the environment was not written for a minute,
  * writes what waits in the background (never delays nor fails the response). Called for every
  * accepted request, so counts left waiting are written by the next one; without drops nor
