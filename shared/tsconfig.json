@@ -1,5 +1,5 @@
 {
-  // Code that both the SPA (web/) and the server use. It may not import either of them.
+  // Code that both the SPA (app/) and the server use. It may not import either of them.
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "composite": true,

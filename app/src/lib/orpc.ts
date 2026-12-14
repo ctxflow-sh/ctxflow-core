@@ -17,7 +17,7 @@ function isContractRouter(value: unknown): value is AnyContractRouter {
 }
 
 if (!isContractRouter(minified)) {
-  throw new Error("web/src/generated/contract.min.json is not a contract");
+  throw new Error("app/src/generated/contract.min.json is not a contract");
 }
 
 /**
