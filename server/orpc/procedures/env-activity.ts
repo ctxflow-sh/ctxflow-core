@@ -1,5 +1,3 @@
-import type { Permissions } from "#shared/access";
-import type { MetricsQuery } from "#shared/metrics";
 import {
   DECLARED_SOURCE_HASH,
   DECLARED_SOURCE_ID,
@@ -70,53 +68,12 @@ import { readTraceOf } from "../../trace";
 import { detail, listTraces, readTracePageOf } from "../../trace/read";
 import { spanLinkOf } from "../../trace/refs";
 import type { TenantContext } from "../../utils/require-permission";
-import { readEnvironmentSliceOf } from "../../utils/environment-slice";
 import type { TenantTx } from "../../utils/tenant";
 import { os } from "../base";
-import { viaH3 } from "../h3-bridge";
+import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
 import { viaTraceRead } from "../trace-read";
 import type { BridgeErrors } from "../h3-bridge";
 import { permission } from "../middleware";
-
-/** The permission of every read of this domain. */
-const readEnvironment: Permissions = { environment: ["read"] };
-
-/**
- * Runs `read` over the environment as the caller, in one read-only snapshot. An unknown
- * environment is a 404 (`withEnvironment`), as it was for the h3 routes.
- */
-function inEnvironment<T>(
-  errors: BridgeErrors,
-  tenant: TenantContext,
-  environmentId: string,
-  read: (tx: TenantTx, chain: LedgerContext) => Promise<T>,
-): Promise<T> {
-  return viaH3(errors, () =>
-    withEnvironment(tenant, environmentId, read, { snapshot: true }),
-  );
-}
-
-/**
- * Runs a read of an environment slice (`from`, `to`, `agent` and the rest of `query`) as the
- * caller: one read-only snapshot, and a 404 for an agent with no turn span in the window. `read`
- * also gets the caller's context (role). Another tenant's environment is a 404 as well.
- */
-function inSlice<Q extends MetricsQuery, T>(
-  errors: BridgeErrors,
-  tenant: TenantContext,
-  environmentId: string,
-  query: Q,
-  read: (
-    tx: TenantTx,
-    chain: LedgerContext,
-    query: Q,
-    ctx: TenantContext,
-  ) => Promise<T>,
-): Promise<T> {
-  return viaH3(errors, () =>
-    readEnvironmentSliceOf(tenant, environmentId, query, read),
-  );
-}
 
 /** The turn a route names, loaded in a snapshot; null when the environment has no such turn. */
 function inTurn<T>(

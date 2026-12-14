@@ -1,6 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { AgentRef } from "#shared/agent-read";
-import type { MetricsQuery } from "#shared/metrics";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import { environmentHealth } from "../../analytics/health";
 import { environment } from "../../db/schema";
@@ -21,78 +20,52 @@ import { agentIdSql, agentRefOf, agentTurnSpan } from "../../analytics/slice";
 import { summarizeIgnored } from "../../ingest/ignored";
 import { verifyChain } from "../../ledger";
 import { listSpans, readTracePageOf } from "../../trace/read";
-import {
-  readEnvironmentSliceOf,
-  type SliceRead,
-} from "../../utils/environment-slice";
-import type { TenantContext } from "../../utils/require-permission";
 import { readEnvironmentStatuses } from "../../utils/environment-status";
 import { os } from "../base";
-import { viaH3, type BridgeErrors } from "../h3-bridge";
+import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
+import { viaH3 } from "../h3-bridge";
 import { viaTraceRead } from "../trace-read";
 import { permission } from "../middleware";
 
 /** Most agents one environment lists; an environment has a handful. */
 const MAX_AGENTS = 500;
 
-/** The permission of every read of an environment. */
-const readsEnvironment = <TOutput>() =>
-  permission<TOutput>({ environment: ["read"] });
-
-/**
- * One snapshot read of an environment slice (`readEnvironmentSliceOf`) with the helpers' refusals
- * (a missing environment or agent, a bad cursor) turned into the errors the contract declares.
- */
-function slice<Q extends MetricsQuery, T>(
-  tenant: TenantContext,
-  errors: BridgeErrors,
-  environmentId: string,
-  query: Q,
-  read: SliceRead<Q, T>,
-): Promise<T> {
-  return viaH3(errors, () =>
-    readEnvironmentSliceOf(tenant, environmentId, query, read),
-  );
-}
-
 export const envReadsRouter = {
   health: os.envReads.health
-    .use(readsEnvironment())
+    .use(permission(readEnvironment))
     .handler(({ input: { environmentId, ...query }, context, errors }) =>
-      slice(context.tenant, errors, environmentId, query, environmentHealth),
+      inSlice(errors, context.tenant, environmentId, query, environmentHealth),
     ),
   metrics: os.envReads.metrics
-    .use(readsEnvironment())
+    .use(permission(readEnvironment))
     .handler(({ input: { environmentId, ...query }, context, errors }) =>
-      slice(context.tenant, errors, environmentId, query, (tx, chain, q) =>
+      inSlice(errors, context.tenant, environmentId, query, (tx, chain, q) =>
         environmentMetrics(tx, chain, q),
       ),
     ),
   status: os.envReads.status
-    .use(readsEnvironment())
+    .use(permission(readEnvironment))
     .handler(({ input, context, errors }) =>
-      viaH3(errors, () =>
-        withEnvironment(
-          context.tenant,
-          input.environmentId,
-          async (tx, chain) => {
-            const [row] = await readEnvironmentStatuses(
-              tx,
-              context.tenant,
-              chain.projectId,
-              input.environmentId,
-            );
-            if (!row) {
-              throw errors.NOT_FOUND({ message: "Environment not found" });
-            }
-            return row.status;
-          },
-          { snapshot: true },
-        ),
+      inEnvironment(
+        errors,
+        context.tenant,
+        input.environmentId,
+        async (tx, chain) => {
+          const [row] = await readEnvironmentStatuses(
+            tx,
+            context.tenant,
+            chain.projectId,
+            input.environmentId,
+          );
+          if (!row) {
+            throw errors.NOT_FOUND({ message: "Environment not found" });
+          }
+          return row.status;
+        },
       ),
     ),
   capabilities: os.envReads.capabilities
-    .use(readsEnvironment())
+    .use(permission(readEnvironment))
     .handler(async ({ input, context, errors }) => {
       const { rows, ignored, derived } = await viaH3(errors, () =>
         withEnvironment(
@@ -127,7 +100,7 @@ export const envReadsRouter = {
       );
     }),
   agents: os.envReads.agents
-    .use(readsEnvironment())
+    .use(permission(readEnvironment))
     .handler(({ input, context, errors }): Promise<AgentRef[]> => {
       const { environmentId, from, to } = input;
       return viaH3(errors, () =>
@@ -151,20 +124,15 @@ export const envReadsRouter = {
       );
     }),
   provenance: os.envReads.provenance
-    .use(readsEnvironment())
+    .use(permission(readEnvironment))
     .handler(({ input, context, errors }) => {
       const { environmentId, ...query } = input;
-      return viaH3(errors, () =>
-        withEnvironment(
-          context.tenant,
-          environmentId,
-          (tx, chain) => readProvenance(tx, chain, query),
-          { snapshot: true },
-        ),
+      return inEnvironment(errors, context.tenant, environmentId, (tx, chain) =>
+        readProvenance(tx, chain, query),
       );
     }),
   spans: os.envReads.spans
-    .use(readsEnvironment())
+    .use(permission(readEnvironment))
     .handler(async ({ input, context, errors }) => {
       const { environmentId, ...query } = input;
       return viaTraceRead(errors, () =>
@@ -200,41 +168,45 @@ export const envReadsRouter = {
     }),
   data: {
     appCalls: os.envReads.data.appCalls
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, listAppCalls),
+        inSlice(errors, context.tenant, environmentId, query, listAppCalls),
       ),
     appCallRows: os.envReads.data.appCallRows
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, listAppCallRows),
+        inSlice(errors, context.tenant, environmentId, query, listAppCallRows),
       ),
     delivered: os.envReads.data.delivered
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, readDelivered),
+        inSlice(errors, context.tenant, environmentId, query, readDelivered),
       ),
     indexHealth: os.envReads.data.indexHealth
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, indexHealth),
+        inSlice(errors, context.tenant, environmentId, query, indexHealth),
       ),
     neverRetrieved: os.envReads.data.neverRetrieved
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, readNeverRetrieved),
+        inSlice(
+          errors,
+          context.tenant,
+          environmentId,
+          query,
+          readNeverRetrieved,
+        ),
       ),
     record: os.envReads.data.record
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
         const { environmentId, ...query } = input;
-        const detail = await viaH3(errors, () =>
-          withEnvironment(
-            context.tenant,
-            environmentId,
-            (tx, chain) => readRecordDetail(tx, chain, query),
-            { snapshot: true },
-          ),
+        const detail = await inEnvironment(
+          errors,
+          context.tenant,
+          environmentId,
+          (tx, chain) => readRecordDetail(tx, chain, query),
         );
         if (detail === null) {
           throw errors.NOT_FOUND({ message: "Record not found" });
@@ -242,19 +214,19 @@ export const envReadsRouter = {
         return detail;
       }),
     records: os.envReads.data.records
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, recordsRead),
+        inSlice(errors, context.tenant, environmentId, query, recordsRead),
       ),
     recordVersions: os.envReads.data.recordVersions
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, recordVersions),
+        inSlice(errors, context.tenant, environmentId, query, recordVersions),
       ),
     sources: os.envReads.data.sources
-      .use(readsEnvironment())
+      .use(permission(readEnvironment))
       .handler(({ input: { environmentId, ...query }, context, errors }) =>
-        slice(context.tenant, errors, environmentId, query, sourceFreshness),
+        inSlice(errors, context.tenant, environmentId, query, sourceFreshness),
       ),
   },
 };
