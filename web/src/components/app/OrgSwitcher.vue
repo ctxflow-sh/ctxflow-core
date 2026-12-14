@@ -3,10 +3,8 @@
 import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { useEntitlements } from "@/composables/useEntitlements";
 import { useOrganizations } from "@/composables/useOrganizations";
-import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
-import { loadSession } from "@/composables/useSession";
+import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { useAuthClient } from "@/composables/useAuthClient";
-import { useQueryClient } from "@tanstack/vue-query";
 import { RouterLink, useRouter } from "vue-router";
 import { computed } from "vue";
 import { toast } from "vue-sonner";
@@ -32,7 +30,7 @@ const pageActive = computed(() =>
   ORGANIZATION_NAV.some((i) => i.id === props.activeItemId),
 );
 
-const queryClient = useQueryClient();
+const afterOrganizationChange = useOrganizationChange();
 const router = useRouter();
 const { entitlements } = useEntitlements();
 const items = computed(() =>
@@ -53,11 +51,9 @@ async function select(organizationId: string): Promise<void> {
     toast.error(errorMessage(error, "Could not switch organization."));
     return;
   }
-  useActiveEnvironment().clear();
-  await loadSession();
+  await afterOrganizationChange();
   await refresh();
   await router.push("/projects");
-  await queryClient.invalidateQueries();
 }
 </script>
 

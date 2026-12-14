@@ -93,6 +93,11 @@ function errorData(error: unknown, key: string): string | null {
   return typeof value === "string" ? value : null;
 }
 
+/** The stable `data.reason` of a failed license call (`invalid_credential`, `max_instances`, ...), when it has one. */
+export function errorReason(error: unknown): string | null {
+  return errorData(error, "reason");
+}
+
 /** The `data.code` a declared error carries (`limit_reached`, `feature_not_licensed`, ...), when it has one. */
 export function errorCode(error: unknown): string | null {
   return errorData(error, "code");

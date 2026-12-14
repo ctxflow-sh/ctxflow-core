@@ -12,22 +12,19 @@ import { markClientZone } from "#shared/format-time";
 import App from "@/App.vue";
 import { applyColorMode } from "@/composables/useColorMode";
 import { stashActivationTokenFromAddress } from "@/lib/license-token";
-import { router } from "@/router";
+import { createAppRouter } from "@/router";
 import "@/assets/css/main.css";
 
-// Before the router reads the address: the activation token must not be lost to a redirect.
-const clearTokenFragment = stashActivationTokenFromAddress();
+// Before the router is created (it reads the address): the activation token must reach neither a redirect nor the server.
+stashActivationTokenFromAddress();
 applyColorMode();
 // There is no server render: times show in the viewer's zone from the first paint.
 markClientZone();
 
 createApp(App)
-  .use(router)
+  .use(createAppRouter())
   // The server's answer is the truth: no automatic retries of a refused request.
   .use(VueQueryPlugin, {
     queryClientConfig: { defaultOptions: { queries: { retry: false } } },
   })
   .mount("#app");
-
-// The router rewrites the address on its first navigation; the fragment goes once it is ready.
-if (clearTokenFragment !== null) void router.isReady().then(clearTokenFragment);

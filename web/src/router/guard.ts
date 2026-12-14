@@ -20,7 +20,8 @@ export async function authGuard(
     return signedIn ? safeNext(to.query.next) : undefined;
   }
   if (!signedIn) {
-    return { path: "/login", query: { next: to.fullPath } };
+    // Never the fragment: it can hold a secret (the license activation token) and must not reach the server.
+    return { path: "/login", query: { next: to.fullPath.split("#")[0] } };
   }
   const hasOrg = session.session.activeOrganizationId != null;
   // A deleted organization can be restored before the user has any active one.
