@@ -235,7 +235,9 @@ const ignoredAttributesSummarySchema = z.object({
   /** ISO 8601: the last time some were counted; null when none in the period. */
   lastSeen: z.string().nullable(),
 });
-export type IgnoredAttributes = z.infer<typeof ignoredAttributesSummarySchema>;
+export type IgnoredAttributesSummary = z.infer<
+  typeof ignoredAttributesSummarySchema
+>;
 
 /** What the core derives from rows it already keeps, with no S-signal of its own (no DB enum). */
 export const DERIVED_CAPABILITY_IDS = [
@@ -301,8 +303,8 @@ export type EnvironmentCapabilities = z.infer<
   typeof environmentCapabilitiesSchema
 >;
 
-/** {@link IgnoredAttributes} when nothing was ignored. */
-export function noIgnoredAttributes(): IgnoredAttributes {
+/** {@link IgnoredAttributesSummary} when nothing was ignored. */
+export function noIgnoredAttributes(): IgnoredAttributesSummary {
   return {
     total: 0,
     byReason: { unknown_key: 0, over_limit: 0 },
