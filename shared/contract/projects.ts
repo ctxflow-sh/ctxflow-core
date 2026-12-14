@@ -76,7 +76,7 @@ export const projectsContract = {
     tags: projectTags,
     summary: "Create a project with its default environments",
     description:
-      "Creates the Development, Staging and Production environments with it. 409 `LIMIT_EXCEEDED` at `projects.max`; 409 `CONFLICT` when the name is in use.",
+      "Creates the Development, Staging and Production environments with it. 409 `LIMIT_EXCEEDED` at `projects.max`; 409 `CONFLICT` when the name is in use; 403 `FORBIDDEN` when the organization is pending deletion.",
   })
     .meta({ status: "done" })
     .input(createProjectSchema)
