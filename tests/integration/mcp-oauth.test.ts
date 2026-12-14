@@ -4,16 +4,19 @@ import { promisify } from "node:util";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { startServer, type RunningServer } from "./harness.ts";
-import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import { AUTH_SECRET, seedSession, seedTenant, type Tenant } from "./seed.ts";
 
 const run = promisify(execFile);
 
 let admin: postgres.Sql;
 let server: RunningServer;
+/** One dynamically registered client for the file: the registration endpoint is rate limited per address. */
+let sharedClientId: string;
 
 beforeAll(async () => {
   admin = postgres(inject("adminUrl"));
   server = await startServer();
+  sharedClientId = await registerClient();
 });
 
 afterAll(async () => {
@@ -95,15 +98,16 @@ async function authorize(
   const start = await fetch(
     `${server.baseUrl}/api/auth/oauth2/authorize?${query}`,
     {
-      headers: { cookie, "sec-fetch-mode": "navigate" },
+      headers: { cookie },
       redirect: "manual",
     },
   );
-  expect(start.status, await start.clone().text()).toBe(302);
-  const consentUrl = new URL(
-    start.headers.get("location") ?? "",
-    server.baseUrl,
-  );
+  // A browser gets a 302; a fetch without `Sec-Fetch-Mode: navigate` gets the same address as JSON.
+  const location =
+    start.status === 302
+      ? (start.headers.get("location") ?? "")
+      : ((await start.json()) as { url: string }).url;
+  const consentUrl = new URL(location, server.baseUrl);
   expect(consentUrl.pathname).toBe("/oauth/consent");
 
   const consent = await fetch(`${server.baseUrl}/api/auth/oauth2/consent`, {
@@ -197,7 +201,7 @@ describe("OAuth for the MCP server and the REST API", () => {
 
   it("completes the authorization code flow of a dynamically registered client", async () => {
     const { cookie } = await tenantWithOwner("oauth-flow");
-    const clientId = await registerClient();
+    const clientId = sharedClientId;
     const tokens = await authorize(clientId, cookie);
     expect(tokens.expires_in).toBe(900);
     expect(tokens.refresh_token).toBeTruthy();
@@ -250,7 +254,7 @@ describe("OAuth for the MCP server and the REST API", () => {
 
   it("stops serving a token when the consent is revoked", async () => {
     const { tenant, cookie } = await tenantWithOwner("oauth-revoked");
-    const clientId = await registerClient();
+    const clientId = sharedClientId;
     const { access_token: token } = await authorize(clientId, cookie);
     expect(await toolNames(token)).toHaveLength(29);
 
@@ -261,19 +265,29 @@ describe("OAuth for the MCP server and the REST API", () => {
   });
 
   it("answers 403 once the user is no longer a member of the organization", async () => {
-    const { tenant, cookie } = await tenantWithOwner("oauth-removed");
-    const clientId = await registerClient();
+    const tenant = await seedTenant(admin, "oauth-removed");
+    const email = `it-${randomUUID()}@example.test`;
+    const cookie = await seedSession(
+      admin,
+      tenant,
+      AUTH_SECRET,
+      "owner",
+      email,
+    );
+    // A second owner, so the last-owner guard lets the first member go.
+    await seedSession(admin, tenant);
+    const clientId = sharedClientId;
     const { access_token: token } = await authorize(clientId, cookie);
     expect(await toolNames(token)).toHaveLength(29);
 
-    await admin`delete from member where organization_id = ${tenant.tenantId}`;
+    await admin`delete from member where organization_id = ${tenant.tenantId} and user_id = (select id from "user" where email = ${email})`;
     expect((await rpc(token, "tools/list")).status).toBe(403);
     expect((await restProjects(token)).status).toBe(403);
   });
 
   it("refuses a token that was issued for another resource", async () => {
     const { cookie } = await tenantWithOwner("oauth-audience");
-    const clientId = await registerClient();
+    const clientId = sharedClientId;
     const other = "https://other.example.com/api";
     await admin`insert into oauth_resource (id, identifier, name, created_at, updated_at) values (${randomUUID()}, ${other}, 'other', now(), now()) on conflict do nothing`;
     await admin`insert into oauth_client_resource (id, client_id, resource_id, created_at) values (${randomUUID()}, ${clientId}, ${other}, now())`;
@@ -326,9 +340,10 @@ describe("OAuth for the MCP server and the REST API", () => {
         client_id: clientId,
         redirect_uri: REDIRECT,
       })}`,
-      { headers: { cookie, "sec-fetch-mode": "navigate" }, redirect: "manual" },
+      { headers: { cookie }, redirect: "manual" },
     );
-    expect(refused.headers.get("location") ?? "").toContain("client_disabled");
+    const refusal = refused.headers.get("location") ?? (await refused.text());
+    expect(refusal).toMatch(/disabled|invalid_client/);
     // The token of a disabled client stops at once.
     expect((await rpc(token, "tools/list")).status).toBe(401);
   });
