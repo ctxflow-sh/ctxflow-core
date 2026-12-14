@@ -1,5 +1,4 @@
 import type { RouteRecordRaw } from "vue-router";
-import PendingPortPage from "@/pages/PendingPortPage.vue";
 
 const BASE = "/projects/:id/environments/:environmentId";
 
@@ -13,7 +12,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/app-calls`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/app-calls.vue"),
     meta: { layout: "default" },
   },
   {
@@ -24,12 +24,14 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/documents`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/documents.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/index-health`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/index-health.vue"),
     meta: { layout: "default" },
   },
   {
@@ -46,7 +48,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/sources`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/sources.vue"),
     meta: { layout: "default" },
   },
   {
@@ -87,27 +90,32 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/records`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/records/index.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/records/detail`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/records/detail.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/traces`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/traces/index.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/traces/:traceRef`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/traces/[traceRef].vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/turns/:turnRef`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/turns/[turnRef].vue"),
     meta: { layout: "default" },
   },
 ];
