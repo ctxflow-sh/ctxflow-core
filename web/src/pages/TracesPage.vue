@@ -82,7 +82,8 @@ function validSortOrFilter(
     key === "sort" && tab === "spans"
       ? spansQuerySchema.shape.sort
       : tracesQuerySchema.shape[key];
-  return schema.safeParse(value).success;
+  // The URL holds text; `limit` is a number in the contract.
+  return schema.safeParse(key === "limit" ? Number(value) : value).success;
 }
 /** The range params that stay in the URL: a preset, or a pair of bounds the picker accepts (else both go, with a notice). */
 function rangeParams(raw: Record<string, string>): Record<string, string> {
