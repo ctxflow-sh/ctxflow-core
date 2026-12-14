@@ -10,7 +10,7 @@
     "tsBuildInfoFile": "../node_modules/.cache/tsc/web.tsbuildinfo",
     "lib": ["es2024", "dom", "dom.iterable"],
     "types": ["vite/client"],
-    "paths": { "#shared/*": ["../shared/*"] }
+    "paths": { "#shared/*": ["../shared/*"], "@/*": ["./src/*"] }
   },
   "include": [
     "./src/**/*.ts",
