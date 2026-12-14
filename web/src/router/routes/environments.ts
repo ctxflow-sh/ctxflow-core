@@ -5,7 +5,12 @@ const BASE = "/projects/:id/environments/:environmentId";
 
 /** The views of one environment (Health is the environment root). */
 export const environmentRoutes: RouteRecordRaw[] = [
-  { path: BASE, component: PendingPortPage, meta: { layout: "default" } },
+  {
+    path: BASE,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/index.vue"),
+    meta: { layout: "default" },
+  },
   {
     path: `${BASE}/app-calls`,
     component: PendingPortPage,
@@ -13,7 +18,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/data-received`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/data-received.vue"),
     meta: { layout: "default" },
   },
   {
@@ -28,12 +34,14 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/keys`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/keys.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/settings`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/settings.vue"),
     meta: { layout: "default" },
   },
   {
@@ -49,7 +57,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/usage`,
-    component: PendingPortPage,
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/usage.vue"),
     meta: { layout: "default" },
   },
   {

@@ -100,8 +100,7 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
 const canManage = computed(() => can({ project: ["delete"] }));
 const now = useClientNow();
 const { impact, open: deleteOpen } = useDeleteImpact(
-  orpc.projects.deleteImpact.queryKey({ input: { projectId: id } }),
-  () => orpc.projects.deleteImpact.call({ projectId: id }),
+  orpc.projects.deleteImpact.queryOptions({ input: { projectId: id } }),
 );
 const renameProject = useMutation(orpc.projects.update.mutationOptions());
 const renaming = computed(() => renameProject.isPending.value);

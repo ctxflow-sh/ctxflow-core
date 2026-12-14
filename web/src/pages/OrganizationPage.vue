@@ -30,8 +30,7 @@ const organization = computed(() => query.data.value ?? null);
 
 const canDelete = computed(() => can({ organization: ["delete"] }));
 const { impact, open: confirmOpen } = useDeleteImpact(
-  orpc.org.deleteImpact.get.queryKey(),
-  () => orpc.org.deleteImpact.get.call(),
+  orpc.org.deleteImpact.get.queryOptions(),
 );
 
 const renaming = ref(false);
