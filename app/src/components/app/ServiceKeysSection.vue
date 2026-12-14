@@ -59,7 +59,10 @@ const project = ref(WHOLE_ORGANIZATION);
 /** The number input gives a number once typed in, a string when empty. */
 const expiry = ref<string | number>("");
 
-/** Days typed in the form: undefined when empty (the server applies the instance maximum), null when not a whole number in range. */
+/**
+ * Days typed in the form: undefined when empty (the server applies the instance maximum), null
+ * when not a whole number in range.
+ */
 const expiryDays = computed<number | null | undefined>(() => {
   const text = String(expiry.value).trim();
   if (text === "") return undefined;

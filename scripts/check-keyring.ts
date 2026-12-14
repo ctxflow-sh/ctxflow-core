@@ -1,6 +1,6 @@
 // Fails when a production slot of the license keyring still has no public key.
-// Why: a slot with a `null` key is left out of the keyring (server/license/keyring-slots.ts), so a build
-// whose slots are all empty verifies no cert at all. A release must ship the real keys of the
+// Why: a slot with a `null` key is left out of the keyring (server/license/keyring-slots.ts), so a
+// build whose slots are all empty verifies no cert at all. A release must ship the real keys of the
 // signing service. This belongs to the release checklist: run it before tagging a release. It is
 // not part of `pnpm check` or CI while the keys are not in place.
 // Usage: pnpm check:keyring

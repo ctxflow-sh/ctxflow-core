@@ -1,8 +1,12 @@
 // Contract completeness gate. Fails when a procedure of the API contract is missing what a client,
 // the server or the OpenAPI document needs: the route (method, path, operationId, tags, summary),
-// its `meta.status`, `meta.audience` and (public only) `meta.mcp` (an exposed procedure is public and a read: GET, or a listed read-only POST), an input and an output schema, a request schema for each path parameter and
-// each query or body field in the generated document, a response for its success status and one
-// for each error it declares, and the VALIDATION error when it takes anything beyond path parameters.
+// its `meta.status`, `meta.audience`, an input and an output schema, a request schema for each path
+// parameter and each query or body field in the generated document, a response for its success
+// status and one for each error it declares, and the VALIDATION error when it takes anything beyond
+// path parameters.
+// A public procedure also needs `meta.scope` ("organization", "project" or "instance") and
+// `meta.mcp`. An MCP-exposed procedure (`meta.mcp.expose: true`) must be public and a read: GET, or
+// a POST listed in MCP_READ_ONLY_POST.
 // Why: the document is the public promise of the API; a hole in it is found here, not by a user.
 // Usage: pnpm check:contract
 import type { ErrorMap } from "@orpc/contract";

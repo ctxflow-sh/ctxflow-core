@@ -235,7 +235,8 @@ function fail(
 
 /**
  * Reads the request body and gunzips it when asked; null when it is over {@link MAX_BODY_BYTES}
- * (read or decompressed) or inflates over {@link MAX_GZIP_RATIO} times. Throws {@link Rejection} for a malformed gzip body.
+ * (read or decompressed) or inflates over {@link MAX_GZIP_RATIO} times. Throws {@link Rejection}
+ * for a malformed gzip body.
  */
 async function readBody(
   event: H3Event,

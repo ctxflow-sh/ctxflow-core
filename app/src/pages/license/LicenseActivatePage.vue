@@ -68,14 +68,7 @@ onMounted(async () => {
 });
 
 /** Shows the confirmation with the license that the activation would replace. */
-function askToConfirm(
-  token: string,
-  status: {
-    state: CurrentLicense["state"];
-    plan: string | null;
-    exp: number | null;
-  },
-): void {
+function askToConfirm(token: string, status: CurrentLicense): void {
   current.value = { state: status.state, plan: status.plan, exp: status.exp };
   pendingToken.value = token;
   state.value = "confirm";

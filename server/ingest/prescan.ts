@@ -25,7 +25,7 @@ const Kind = {
   Spans: 1,
   Events: 2,
   Links: 3,
-  /** Key-values, and the items of an array. */
+  /** Key-values. In JSON, also the items of an array. */
   Entries: 4,
   /** Resource and scope. */
   Headers: 5,
