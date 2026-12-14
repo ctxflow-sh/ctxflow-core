@@ -5,7 +5,7 @@
  * (the page of runs of a window, then the carriers of those runs) and computing after. Holds no
  * content. Every query pins the chain key.
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { TurnStepContext } from "#shared/agent-read";
@@ -344,7 +344,7 @@ function decodeRunCursor(cursor: string): { startedAt: string; ref: string } {
     ref.length > 400 ||
     !validCursorTime(startedAt)
   ) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { startedAt, ref };
 }
@@ -366,7 +366,7 @@ const likeOf = (text: string): string => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 function validDay(key: string): string {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(key) : Number.NaN;
   if (Number.isNaN(day) || new Date(day).toISOString().slice(0, 10) !== key) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid group" });
+    throw validation([], "Invalid group");
   }
   return key;
 }
@@ -417,7 +417,7 @@ function groupCondition(
       else if (key === "failed") exact.status = "failed";
       else if (key === "notThrough") exact.notThrough = true;
       else {
-        throw createError({ statusCode: 400, statusMessage: "Invalid group" });
+        throw validation([], "Invalid group");
       }
       break;
   }

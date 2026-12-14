@@ -1,4 +1,4 @@
-import { createError } from "h3";
+import { notFound } from "../errors";
 import { eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { AgentRef } from "#shared/agent-read";
@@ -161,6 +161,6 @@ export async function requireAgent(
     sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and s.received_at >= ${window.from}::timestamptz and s.received_at < ${window.to}::timestamptz and ${agentTurnSpan("s", agent)} limit 1`,
   );
   if (found.length === 0) {
-    throw createError({ statusCode: 404, statusMessage: "Agent not found" });
+    throw notFound("Agent not found");
   }
 }

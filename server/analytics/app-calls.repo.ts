@@ -13,7 +13,7 @@
  * groups of HTTP calls folded under a model or MCP call are no longer listed apart: they are the
  * transport of the call in the rows); a duplicated call is not merged.
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { and, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type {
@@ -225,13 +225,13 @@ function decodeRowsCursor(cursor: string): { time: string; id: number } {
     const old = decodeCursor(cursor, true);
     const time = old.time?.toISOString().replace("T", " ").replace("Z", "+00");
     if (time === undefined || !validCursorTime(time)) {
-      throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+      throw validation([], "Invalid cursor");
     }
     return { time, id: old.id };
   }
   const { time, key } = decodeTimeCursor(cursor);
   if (typeof key !== "number" || !Number.isSafeInteger(key) || key <= 0) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { time, id: key };
 }

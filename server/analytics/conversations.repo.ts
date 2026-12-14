@@ -5,7 +5,7 @@
  * keyset is the order, so a cursor stays valid with the same filters. Pure function of the
  * database: the caller opens the tenant transaction.
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -133,7 +133,7 @@ function decodePosition(cursor: string): { first: string; key: string } {
     !validCursorTime(first) ||
     typeof key !== "string"
   ) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { first, key };
 }

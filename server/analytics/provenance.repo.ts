@@ -6,7 +6,7 @@
  * no recursive query: the walk is a loop of bounded reads. Every read pins the chain key. Holds no
  * content: ids, versions, declared names, counts and states.
  */
-import { createError } from "h3";
+import { notFound } from "../errors";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -70,8 +70,7 @@ const MAX_CONSUMERS = 50;
 /** Start nodes a run gives at most. */
 const MAX_RUN_STARTS = 100;
 
-const notFound = (what: string) =>
-  createError({ statusCode: 404, statusMessage: `${what} not found` });
+const notFoundOf = (what: string) => notFound(`${what} not found`);
 
 /** A version of an artifact; `versionKey` `''` is the unknown version: it stands for every version. */
 interface Start {
@@ -1303,7 +1302,7 @@ async function itemStart(
   query: Extract<ProvenanceQuery, { start: "item" }>,
 ): Promise<Resolved> {
   const turn = await resolveTurnRef(tx, chain, query.turn);
-  if (turn === null) throw notFound("Turn");
+  if (turn === null) throw notFoundOf("Turn");
   const [call] = itemSpanRows.parse(
     await tx.execute(
       latestVersionOf(
@@ -1312,7 +1311,7 @@ async function itemStart(
       ),
     ),
   );
-  if (call === undefined) throw notFound("Tool call");
+  if (call === undefined) throw notFoundOf("Tool call");
   const [item] = itemDocRows.parse(
     await tx.execute(sql`
       select d.kind, d.item_ref, d.content_hash, d.text_hash,
@@ -1320,7 +1319,7 @@ async function itemStart(
       from span_document d
       where ${chainFilter("d", chain)} and d.span_id = ${call.id} and d.rank = ${query.rank}`),
   );
-  if (item === undefined) throw notFound("Item");
+  if (item === undefined) throw notFoundOf("Item");
   const readAt = readAtOf(call);
   const itemTurn = turnNodeOf(chain.environmentId, turn.key.traceId, turn.turn);
   const inGraph =
@@ -1381,10 +1380,10 @@ async function artifactStart(
         order by max(coalesce(s.ended_at, s.started_at)) desc nulls last, r.version_label nulls last, r.version_hash nulls last
         limit 500`),
     );
-  if (rows.length === 0) throw notFound("Artifact");
+  if (rows.length === 0) throw notFoundOf("Artifact");
   const keys = rows.map((r) => versionKeyOf(r.version_label, r.version_hash));
   if (query.version !== undefined && !keys.includes(query.version)) {
-    throw notFound("Version");
+    throw notFoundOf("Version");
   }
   // With no version: the newest one the steps name (a plain value has none: `''`).
   const newest = keys.find((k) => k !== "") ?? "";
@@ -1459,7 +1458,7 @@ async function runStart(
   const known = await tx.execute(
     sql`select 1 from span where ${chainFilter("span", chain)} and pipeline_ref = ${runRef} limit 1`,
   );
-  if (known.length === 0) throw notFound("Run");
+  if (known.length === 0) throw notFoundOf("Run");
   // The steps and lineage spans of the run's traces: a worker's spans carry no mark.
   const inTraces = z.array(stepRow).parse(
     await tx.execute(

@@ -5,7 +5,7 @@
  * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import {
@@ -91,8 +91,7 @@ const iso = (value: string | Date): string => new Date(value).toISOString();
 const encodeCursor = (parts: (string | number)[]): string =>
   Buffer.from(JSON.stringify(parts)).toString("base64url");
 
-const invalidCursor = () =>
-  createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+const invalidCursor = () => validation([], "Invalid cursor");
 
 const isKey = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{32}$/.test(v);

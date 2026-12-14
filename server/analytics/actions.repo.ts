@@ -23,7 +23,7 @@
  * - the call has no `turnSeq` (the turn is named by `turnRef`);
  * - the user of a call is read from the marks of the same window (aggregates) or trace (a page).
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { z } from "zod";
 import { and, desc, sql, type SQL } from "drizzle-orm";
 import { ACCESS_VALUES, type OperationAccess } from "#shared/operation-access";
@@ -578,7 +578,7 @@ function isSide(side: string): side is ActionSide {
 function decodeCallsCursor(cursor: string): { time: string; ref: string } {
   const { time, key: ref } = decodeTimeCursor(cursor);
   if (typeof ref !== "string") {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   // An empty ref is the boundary after a scanned range: every row strictly older than `time`.
   return { time, ref };

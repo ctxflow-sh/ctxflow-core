@@ -9,7 +9,7 @@
  * spans: the first needs the operation views of the tool reads, the second the order of a
  * conversation. Both are null.
  */
-import { createError } from "h3";
+import { validation } from "../errors";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -201,7 +201,7 @@ function decodeWritesCursor(cursor: string): {
     !Number.isSafeInteger(pos) ||
     pos < 0
   ) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { time, id, pos };
 }
