@@ -87,7 +87,7 @@ export function useShell() {
       return rememberedProject ?? null;
     return list[0]?.id ?? null;
   });
-  const { data: environments, refresh: refreshEnvironments } =
+  const { data: environments, reload: refreshEnvironments } =
     useProjectEnvironments(projectId);
   /**
    * The environment of the sidebar: the route's, else the remembered one when it is in the

@@ -17,7 +17,7 @@ import {
   WrenchOff,
 } from "@lucide/vue";
 import type { AttentionItem } from "#shared/health";
-import { documentName } from "@/lib/format";
+import { documentName, plural } from "@/lib/format";
 import { toolLabel } from "@/lib/turn-view";
 import { UNNAMED_TOOL } from "#shared/agent-read";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
@@ -43,9 +43,6 @@ interface Row {
   count: string;
   to: RouteLocationRaw;
 }
-
-const plural = (n: number, one: string): string =>
-  `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function conversations(query: Record<string, string>): RouteLocationRaw {
   return {

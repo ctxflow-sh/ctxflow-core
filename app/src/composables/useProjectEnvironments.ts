@@ -27,7 +27,6 @@ export function useProjectEnvironments(
     ),
     error: query.error,
     pending: query.isPending,
-    refresh: () => query.refetch(),
     /** Reads the environments again and updates every reader (after creating or deleting one). */
     reload: async (): Promise<void> => {
       await query.refetch();
