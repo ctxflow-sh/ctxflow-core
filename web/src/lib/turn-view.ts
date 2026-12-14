@@ -533,37 +533,3 @@ export function declaredText(
 export function formatStat(ms: number | null): string {
   return ms === null ? "" : formatMs(Math.round(ms));
 }
-
-const TARGET_FALLBACK = { http: "HTTP", db: "Database", mcp: "MCP" } as const;
-
-/** Parts after the method and target of a destination, by protocol: an MCP call names its server and resource. */
-const TARGET_PARTS = {
-  http: (head: string, t: { host: string | null }) => [head, t.host ?? ""],
-  db: (head: string, t: { system?: string | null }) => [head, t.system ?? ""],
-  mcp: (head: string, t: { host: string | null; target: string | null }) => [
-    head,
-    t.host ?? "",
-    t.target ?? "",
-  ],
-} as const;
-
-/**
- * The destination of a group of calls (Tools, App calls): `POST /customers/{id} · api.example.com`,
- * `UPDATE client.orders · postgresql`, `resources/read · files-mcp · file:///a.pdf`. A part the
- * calls did not report is left out. The caller marks a derived template.
- */
-export function targetText(t: {
-  protocol: "http" | "db" | "mcp";
-  method?: string | null;
-  host: string | null;
-  system?: string | null;
-  target: string | null;
-}): string {
-  const head = methodTarget(
-    t.method ?? null,
-    t.protocol === "mcp" ? null : t.target,
-  );
-  const parts = TARGET_PARTS[t.protocol](head, t);
-  const text = parts.filter((p) => p !== "").join(" · ");
-  return text === "" ? TARGET_FALLBACK[t.protocol] : text;
-}

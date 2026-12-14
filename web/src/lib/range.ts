@@ -210,7 +210,7 @@ export function rangePresetOf(value: unknown): RangePreset | null {
 }
 
 /** Length of a preset in ms. */
-export function presetMs(preset: RangePreset): number {
+function presetMs(preset: RangePreset): number {
   return PRESET_MS[preset];
 }
 

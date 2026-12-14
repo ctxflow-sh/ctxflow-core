@@ -70,8 +70,3 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
 
 /** Issue specs in display order. */
 export const ISSUE_LIST: IssueSpec[] = ISSUE_SLUGS.map((s) => ISSUES[s]);
-
-/** The slug of a `?issue=` value; null when absent or unknown (an unknown value is ignored). */
-export function issueSlugOf(value: unknown): IssueSlug | null {
-  return ISSUE_SLUGS.find((s) => s === value) ?? null;
-}

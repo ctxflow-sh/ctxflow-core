@@ -32,7 +32,7 @@ import { rangePhrase } from "@/lib/range";
 export type EnvironmentView = Awaited<ReturnType<typeof useEnvironmentView>>;
 
 /** State of a read, as the loading state of a view reads it. */
-export type ReadStatus = "idle" | "pending" | "success" | "error";
+type ReadStatus = "idle" | "pending" | "success" | "error";
 
 /** How long an answer is reused when the same read is asked again (a page back, a range put back). */
 const CACHE_MS = 30_000;
@@ -342,18 +342,17 @@ export function useWindowRead<T>(
   });
   /** A read ended by a cancel is no failure: it has no error and waits for the key that follows. */
   const aborted = computed(() => isAbort(query.error.value));
+  /** The state of the query as the loading state reads it. */
+  function statusOf(): ReadStatus {
+    if (query.isFetching.value) return "pending";
+    if (aborted.value) return "idle";
+    if (query.isError.value) return "error";
+    return query.isSuccess.value ? "success" : "idle";
+  }
   watch(
     [query.isFetching, query.isError, query.isSuccess, aborted],
     () => {
-      const status: ReadStatus = query.isFetching.value
-        ? "pending"
-        : aborted.value
-          ? "idle"
-          : query.isError.value
-            ? "error"
-            : query.isSuccess.value
-              ? "success"
-              : "idle";
+      const status = statusOf();
       track.status.value = status;
       if (status === "success") track.loadedOnce.value = true;
     },
