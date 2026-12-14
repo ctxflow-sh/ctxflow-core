@@ -104,18 +104,14 @@ function twinOf(s: PairRow, clients: readonly PairRow[]): PairRow | undefined {
  * pair id, the span id of the client row whose call it is part of. Rows of different traces must not
  * be mixed: call it once per trace. {@link callKeys} turns it into the key of each call.
  */
-export function twinClients(rows: readonly PairRow[]): Map<string, string> {
+function twinClients(rows: readonly PairRow[]): Map<string, string> {
   const clients = rows.filter((r) => r.side === "client" && r.pairId === null);
   const transports = transportHosts(rows);
   const out = new Map(transports);
-  const byPair = new Map<string, string>();
+  const byPair = hostsByPair(rows, transports);
   for (const r of rows) {
-    const host = transports.get(r.spanId);
-    if (host !== undefined && r.pairId !== null) byPair.set(r.pairId, host);
-  }
-  for (const r of rows) {
-    const host = r.pairId === null ? undefined : byPair.get(r.pairId);
-    if (host !== undefined && !out.has(r.spanId)) out.set(r.spanId, host);
+    const found = r.pairId === null ? undefined : byPair.get(r.pairId);
+    if (found !== undefined && !out.has(r.spanId)) out.set(r.spanId, found);
   }
   for (const s of rows) {
     if (s.side !== "server" || s.pairId !== null) continue;
@@ -125,6 +121,22 @@ export function twinClients(rows: readonly PairRow[]): Map<string, string> {
     }
   }
   return out;
+}
+
+/** The host of each pair id that a transport row carries; with several transports, the lowest span id decides (as `callTwinsSql`). */
+function hostsByPair(
+  rows: readonly PairRow[],
+  transports: ReadonlyMap<string, string>,
+): Map<string, string> {
+  const byPair = new Map<string, { transport: string; host: string }>();
+  for (const r of rows) {
+    const host = transports.get(r.spanId);
+    if (host === undefined || r.pairId === null) continue;
+    const known = byPair.get(r.pairId);
+    if (known === undefined || r.spanId < known.transport)
+      byPair.set(r.pairId, { transport: r.spanId, host });
+  }
+  return new Map([...byPair].map(([pair, v]) => [pair, v.host]));
 }
 
 /**

@@ -61,7 +61,7 @@ export function stepParentSql(
   environment: SQL,
 ): SQL {
   const i = (c: string) => col(inner, c);
-  return sql`exists (select 1 from span sp where sp.tenant_id = ${tenant} and sp.project_id = ${project} and sp.environment_id = ${environment} and sp.trace_id = ${i("trace_id")} and sp.span_id = ${i("parent_span_id")} and sp.step_kind is not null)`;
+  return sql`exists (select 1 from span sp where sp.tenant_id = ${tenant} and sp.project_id = ${project} and sp.environment_id = ${environment} and sp.trace_id = ${i("trace_id")} and sp.span_id = ${i("parent_span_id")} and sp.step_name is not null)`;
 }
 
 /**

@@ -1,7 +1,8 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { startServer, type RunningServer } from "./harness.ts";
+import { getJson, startServer, WINDOW, type RunningServer } from "./harness.ts";
 import { ingestTrace, readTurn, type SpanSpec } from "./spans-body.ts";
+import type { AgentRef } from "../../shared/agent-read";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -286,13 +287,13 @@ describe("OTel GenAI workflow invocation", () => {
         {
           id: "b000000000000001",
           parent: ROOT,
-          name: "invoke_agent support_bot",
+          name: "invoke_agent inner_agent",
           scope: "adk",
           from: 100,
           to: 2_900,
           attrs: {
             "gen_ai.operation.name": "invoke_agent",
-            "gen_ai.agent.name": "support_bot",
+            "gen_ai.agent.name": "inner_agent",
           },
         },
       ],
@@ -382,5 +383,12 @@ describe("agent nodes below a chain span of an agent turn", () => {
       turn.model,
     ]).toEqual(["support-bot", 128, 20, "gpt-4o-mini"]);
     expect(turn.toolCalls.map((c) => c.toolName)).toEqual(["lookup_policy"]);
+    // The SQL readers agree: the nodes are no agent turn, so the environment lists one agent.
+    const agents = await getJson<AgentRef[]>(
+      server,
+      read.cookie,
+      `/api/v1/environments/${read.tenant.environmentId}/agents?${WINDOW}`,
+    );
+    expect(agents.map((a) => a.id)).toEqual(["support-bot"]);
   });
 });
