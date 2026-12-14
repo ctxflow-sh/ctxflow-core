@@ -3,7 +3,12 @@
 import { displayName, type DisplayName } from "#shared/display-name";
 import type { VersionFacts } from "#shared/lineage";
 
-export { formatClock, formatDateTime, formatDay } from "#shared/format-time";
+export {
+  formatClock,
+  formatDate,
+  formatDateTime,
+  formatDay,
+} from "#shared/format-time";
 
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
@@ -80,6 +85,11 @@ export function formatTimeLeft(iso: string, now: number | null): string | null {
 /** `62 %` from a 0..1 ratio, rounded; null in, null out (callers show "not available"). */
 export function formatRatio(ratio: number | null): string | null {
   return ratio === null ? null : `${Math.round(ratio * 100)} %`;
+}
+
+/** `3.2` for chunks per turn: one decimal. */
+export function formatPerTurn(perTurn: number): string {
+  return perTurn.toFixed(1);
 }
 
 /** Mark of a span status, or null: only a failed call (`error`) is marked; `ok` and `unset` are not. */

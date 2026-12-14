@@ -32,7 +32,7 @@ import { rangePhrase } from "@/lib/range";
 export type EnvironmentView = Awaited<ReturnType<typeof useEnvironmentView>>;
 
 /** State of a read, as the loading state of a view reads it. */
-type ReadStatus = "idle" | "pending" | "success" | "error";
+export type ReadStatus = "idle" | "pending" | "success" | "error";
 
 /** How long an answer is reused when the same read is asked again (a page back, a range put back). */
 const CACHE_MS = 30_000;
