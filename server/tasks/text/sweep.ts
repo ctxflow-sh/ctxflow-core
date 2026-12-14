@@ -1,6 +1,6 @@
 import { defineTask } from "nitropack/runtime";
 import { log } from "../../log";
-import { sweepExpiredText } from "../../text/sweep";
+import { sweepExpiredText } from "../../text/text.service";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
 /** Scheduled sweep (see `nitro.scheduledTasks`): deletes the text past the retention of its project. */

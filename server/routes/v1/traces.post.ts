@@ -31,7 +31,7 @@ import {
 import { projectionHook } from "../../trace/project";
 import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
-import { projectStoresText, textHook } from "../../text/store";
+import { projectStoresText, textHook } from "../../text/text.service";
 import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
 import { background } from "../../utils/request-scope";
 

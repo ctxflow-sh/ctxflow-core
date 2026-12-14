@@ -24,10 +24,11 @@ import { serializeByLimit } from "../../limits/serialize";
 import {
   listPendingDeletions,
   markDeleted,
+  pendingImpactIn,
   purgeNow,
   restoreDeleted,
-} from "../../purge";
-import { deleteImpact, pendingImpactIn } from "../../purge/impact";
+} from "../../purge/purge.service";
+import { deleteImpact } from "../../purge/purge.repo";
 import {
   catalogPage,
   catalogRequest,
@@ -288,13 +289,11 @@ export const projectsRouter = {
       return viaH3(errors, () =>
         withTenant(
           tenant,
-          (uow) => {
-            const tx = dbOf(uow);
-            return deleteImpact(tx, "project", {
+          (uow) =>
+            deleteImpact(uow, "project", {
               tenantId: tenant.tenantId,
               projectId,
-            });
-          },
+            }),
           { projectId, snapshot: true },
         ),
       );

@@ -26,9 +26,14 @@ import {
   listPendingErasures,
   requestErasure,
   searchEndUser,
-} from "../../erasure";
-import { markDeleted, purgeNow, restoreDeleted } from "../../purge";
-import { deleteImpact, pendingImpactIn } from "../../purge/impact";
+} from "../../erasure/erasure.service";
+import {
+  markDeleted,
+  pendingImpactIn,
+  purgeNow,
+  restoreDeleted,
+} from "../../purge/purge.service";
+import { deleteImpact } from "../../purge/purge.repo";
 import {
   apiKeySummaryColumns,
   insertApiKey,
@@ -185,14 +190,12 @@ export const projectEnvironmentsRouter = {
         return viaH3(errors, () =>
           withTenant(
             ctx,
-            (uow) => {
-              const tx = dbOf(uow);
-              return deleteImpact(tx, "environment", {
+            (uow) =>
+              deleteImpact(uow, "environment", {
                 tenantId: ctx.tenantId,
                 projectId,
                 environmentId,
-              });
-            },
+              }),
             { projectId, snapshot: true },
           ),
         );

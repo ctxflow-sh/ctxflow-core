@@ -105,6 +105,13 @@ export function withTenant<T>(
   });
 }
 
+// A plain transaction with the opaque handle and no RLS settings, for the one flow that spans
+// several tenants in one unit of work (account delete): the caller sets `app.tenant_id` itself.
+/** A transaction with no tenant settings; everything but a multi-tenant unit of work uses `withTenant`. */
+export function withTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return useDb().transaction((tx) => withHandle(tx, fn));
+}
+
 /**
  * `withTenant` for a read of one environment of the caller's tenant: in one transaction it finds
  * the environment's project (404 when the tenant has no such environment), sets `app.project_id`
