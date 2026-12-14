@@ -25,7 +25,7 @@ import {
   environmentSettingsPatchSchema,
   environmentSettingsSchema,
 } from "../tenancy";
-import { errors, tenantErrors } from "./errors";
+import { errors, keyErrors } from "./errors";
 import {
   environmentParams,
   idSchema,
@@ -59,7 +59,7 @@ const envPath = `${envBase}/{environmentId}`;
 const keysPath = `${envPath}/api-keys`;
 const endUsersBase = "/projects/{projectId}/end-users";
 
-const notFoundErrors = { ...tenantErrors, NOT_FOUND: errors.NOT_FOUND };
+const notFoundErrors = { ...keyErrors, NOT_FOUND: errors.NOT_FOUND };
 const bodyErrors = { ...notFoundErrors, VALIDATION: errors.VALIDATION };
 /** Input of the end-user routes: the project and the user (the body). */
 const endUserInput = projectParams.extend(endUserBodySchema.shape);

@@ -23,7 +23,7 @@ import {
   projectSettingsPatchSchema,
   projectSettingsSchema,
 } from "../tenancy";
-import { errors, tenantErrors } from "./errors";
+import { errors, keyErrors, tenantErrors } from "./errors";
 import {
   idSchema,
   isoDateTime,
@@ -52,7 +52,7 @@ export type Project = z.infer<typeof projectSchema>;
 
 const projectTags = ["Projects"] as const;
 const lifecycleErrors = {
-  ...tenantErrors,
+  ...keyErrors,
   NOT_FOUND: errors.NOT_FOUND,
 } as const;
 
@@ -76,7 +76,7 @@ export const projectsContract = {
     })
     .input(noInput)
     .output(z.array(projectSchema))
-    .errors(tenantErrors),
+    .errors(keyErrors),
   create: route({
     method: "POST",
     path: "/projects",
@@ -90,7 +90,7 @@ export const projectsContract = {
     .input(createProjectSchema)
     .output(projectSchema)
     .errors({
-      ...tenantErrors,
+      ...keyErrors,
       VALIDATION: errors.VALIDATION,
       CONFLICT: errors.CONFLICT,
       LIMIT_EXCEEDED: errors.LIMIT_EXCEEDED,

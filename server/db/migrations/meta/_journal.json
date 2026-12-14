@@ -701,6 +701,13 @@
       "when": 1798989500000,
       "tag": "0099_api_credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1798989600000,
+      "tag": "0100_api_key_rate_window",
+      "breakpoints": true
     }
   ]
 }

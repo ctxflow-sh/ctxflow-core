@@ -164,3 +164,12 @@ export function toPersonalTokenSummary(
   const metadata = personalMetadataSchema.parse(parseStoredJson(row.metadata));
   return { ...commonFields(row), organizationId: metadata.organizationId };
 }
+
+/** Whole seconds from `nowMs` to the end of the fixed window (of `windowSeconds`) it falls in; at least 1. */
+export function secondsToWindowEnd(
+  nowMs: number,
+  windowSeconds: number,
+): number {
+  const windowMs = windowSeconds * 1000;
+  return Math.max(1, Math.ceil((windowMs - (nowMs % windowMs)) / 1000));
+}

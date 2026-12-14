@@ -172,6 +172,67 @@ describe("authentication by key", () => {
     }
   });
 
+  it("answers RATE_LIMITED with Retry-After to a key at its limit, and leaves the cookie alone", async () => {
+    const { tenant, cookie } = await tenantWithOwner("bearer-rate");
+    const service = await createServiceKey(cookie, {
+      name: "ci",
+      role: "viewer",
+    });
+    // The limit is fixed (`API_KEY_RATE_LIMIT`): put the key's counter at it, in the current window.
+    await admin`update apikey set request_count = 600, rate_prev_count = 0, rate_window_start = to_timestamp(floor(extract(epoch from now()) / 60) * 60) where id = ${service.id}`;
+
+    const limited = await withKey(service.secret, "/api/v1/projects");
+    expect(limited.status).toBe(429);
+    expect(await codeOf(limited)).toBe("RATE_LIMITED");
+    expect(limited.headers.get("www-authenticate")).toBeNull();
+    const retryAfter = Number(limited.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThanOrEqual(1);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+
+    // The export route resolves the key the same way.
+    const exported = await withKey(
+      service.secret,
+      `/api/v1/projects/${tenant.projectId}/export`,
+    );
+    expect(exported.status).toBe(429);
+
+    // A refused request is not counted, and a session is not limited at all.
+    const [row] =
+      await admin`select request_count from apikey where id = ${service.id}`;
+    expect(row?.request_count).toBe(600);
+    for (const _ of [1, 2, 3, 4]) {
+      const res = await fetch(`${server.baseUrl}/api/v1/projects`, {
+        headers: { cookie },
+      });
+      expect(res.status).toBe(200);
+    }
+  });
+
+  it("slides the window: a key that was full before is allowed again, and the count rolls", async () => {
+    const { cookie } = await tenantWithOwner("bearer-slide");
+    const service = await createServiceKey(cookie, {
+      name: "ci",
+      role: "viewer",
+    });
+    // Full two windows ago and idle since: nothing of it weighs now.
+    await admin`update apikey set request_count = 600, rate_prev_count = 600, rate_window_start = to_timestamp((floor(extract(epoch from now()) / 60) - 2) * 60) where id = ${service.id}`;
+    expect((await withKey(service.secret, "/api/v1/projects")).status).toBe(
+      200,
+    );
+    let [row] =
+      await admin`select request_count, rate_prev_count from apikey where id = ${service.id}`;
+    expect([row?.request_count, row?.rate_prev_count]).toEqual([1, 0]);
+
+    // Half full in the previous window: it weighs less than the limit, so it is allowed and rolls.
+    await admin`update apikey set request_count = 300, rate_prev_count = 0, rate_window_start = to_timestamp((floor(extract(epoch from now()) / 60) - 1) * 60) where id = ${service.id}`;
+    expect((await withKey(service.secret, "/api/v1/projects")).status).toBe(
+      200,
+    );
+    [row] =
+      await admin`select request_count, rate_prev_count from apikey where id = ${service.id}`;
+    expect([row?.request_count, row?.rate_prev_count]).toEqual([1, 300]);
+  });
+
   it("rejects a personal token with FORBIDDEN once its user left the organization", async () => {
     const { tenant, cookie } = await tenantWithOwner("bearer-left");
     const token = await createPersonalToken(cookie);

@@ -75,7 +75,11 @@ const API_KEY_DISABLED_PATHS = [
   "/api-key/list",
 ];
 
-/** Options both api-key configurations share. The plugin's own rate limit is off: a later task sets the limits. */
+/**
+ * Options both api-key configurations share. The plugin's rate limit is off: its window restarts
+ * on every accepted request, so a steady client would be refused while under the limit. Our own
+ * counter does it (`consumeKeyRate`, `API_KEY_RATE_LIMIT`).
+ */
 const API_KEY_COMMON = {
   enableMetadata: true,
   maximumNameLength: 80,

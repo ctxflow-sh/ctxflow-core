@@ -8,7 +8,7 @@ import { entitlementsResponseSchema } from "../entitlements";
 import { usageSchema } from "../limits";
 import { ingestHealthSchema } from "../instance-health";
 import { authProvidersSchema, legalLinksSchema } from "../instance";
-import { errors, tenantErrors } from "./errors";
+import { errors, keyErrors, tenantErrors } from "./errors";
 import { noInput, route } from "./conventions";
 
 export const instanceContract = {
@@ -87,7 +87,7 @@ export const instanceContract = {
       .meta({ status: "done", audience: "public", mcp: { expose: true } })
       .input(noInput)
       .output(usageSchema)
-      .errors(tenantErrors),
+      .errors(keyErrors),
   },
   entitlements: {
     get: route({

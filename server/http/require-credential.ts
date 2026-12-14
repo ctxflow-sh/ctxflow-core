@@ -1,8 +1,11 @@
 import { getRequestHeader, setResponseHeader } from "h3";
 import type { H3Event } from "h3";
 import { CREDENTIAL_PREFIXES, type CredentialKind } from "#shared/credentials";
-import { resolveCredentialContext } from "../credentials/credentials.service";
-import { DomainError, unauthorized } from "../errors";
+import {
+  consumeKeyRate,
+  resolveCredentialContext,
+} from "../credentials/credentials.service";
+import { DomainError, domainError, unauthorized } from "../errors";
 import type { TenantContext } from "../utils/tenant-context";
 import { useAuth } from "./auth";
 
@@ -35,9 +38,10 @@ export function presentedCredential(
 
 /**
  * The caller that a key stands for, or a `DomainError`: UNAUTHORIZED (with `WWW-Authenticate:
- * Bearer`) for a key that is unknown, revoked, expired or whose owner is gone; FORBIDDEN when the
+ * Bearer`) for a key that is unknown, revoked, expired or whose owner is gone; RATE_LIMITED (with
+ * `Retry-After`) for a valid key past its rate limit (`API_KEY_RATE_LIMIT`, our own counter); FORBIDDEN when the
  * key is valid but its organization, project or membership no longer allows access. The plugin
- * checks the key (enabled, not expired) and records its use; the rest is checked here on every
+ * checks the key (enabled, not expired) and records its use; the rate limit follows; the rest is checked here on every
  * request (`resolveCredentialContext`).
  */
 export async function requireCredential(
@@ -51,6 +55,13 @@ export async function requireCredential(
     });
     const key = verified.valid ? verified.key : null;
     if (key === null) throw unauthorized();
+    // Only a key that is valid counts: a dead one stays 401. Before the owner is resolved, so a
+    // client that loops on a key whose organization is gone is limited too.
+    const limited = await consumeKeyRate(key.id);
+    if (limited !== undefined) {
+      setResponseHeader(event, "retry-after", limited.retryAfterSeconds);
+      throw domainError("RATE_LIMITED", "Too many requests for this key");
+    }
     return await resolveCredentialContext({
       kind: presented.kind,
       id: key.id,

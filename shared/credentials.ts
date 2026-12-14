@@ -21,6 +21,17 @@ export type ServiceKeyRole = (typeof SERVICE_KEY_ROLES)[number];
 /** Largest expiry, in days, any service key can have: the bound of the request and of the plugin. */
 export const SERVICE_KEY_MAX_DAYS_LIMIT = 36_500;
 
+/**
+ * Rate limit of one service key or personal token, read at request time (no copy in the key's row):
+ * about `maxRequests` per sliding window of `windowSeconds`. The count is an approximation: the
+ * requests of the previous fixed window weigh by the part of the sliding window that still covers it
+ * (`server/credentials/credentials.repo.ts`, `consumeRate`).
+ */
+export const API_KEY_RATE_LIMIT = {
+  windowSeconds: 60,
+  maxRequests: 600,
+} as const;
+
 /** Longest life of a personal token, in days. */
 export const PERSONAL_TOKEN_MAX_DAYS = 365;
 

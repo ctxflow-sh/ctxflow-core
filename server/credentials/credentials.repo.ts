@@ -81,3 +81,45 @@ export async function findOrganizationState(
     .where(eq(organization.id, organizationId));
   return row;
 }
+
+/**
+ * Counts one request of the key against its rate limit, in one atomic UPDATE; false when the
+ * estimate would pass `max`. Approximate sliding window over fixed windows of `windowSeconds`
+ * aligned to the epoch (database clock, so every worker agrees):
+ *
+ *   estimated = prev_count * (1 - elapsed_in_window / windowSeconds) + current_count
+ *
+ * `request_count` is the count of the window that starts at `rate_window_start`, `rate_prev_count`
+ * that of the window before. The row rolls on the first request of a new window: the same window
+ * keeps its counts; the one right after moves `request_count` to `rate_prev_count`; an older (or no)
+ * window starts from zero. The guard is in the WHERE, so a burst of concurrent requests cannot go
+ * past `max`: the row lock makes the later statements see the earlier increments.
+ */
+export async function consumeRate(
+  id: string,
+  windowSeconds: number,
+  max: number,
+): Promise<boolean> {
+  const epoch = sql`extract(epoch from now())`;
+  const window = sql`${windowSeconds}::double precision`;
+  const current = sql`to_timestamp(floor(${epoch} / ${window}) * ${window})`;
+  const previous = sql`to_timestamp((floor(${epoch} / ${window}) - 1) * ${window})`;
+  const elapsed = sql`(${epoch} - floor(${epoch} / ${window}) * ${window}) / ${window}`;
+  const prevCount = sql`case when ${apikey.rateWindowStart} = ${current} then ${apikey.ratePrevCount} when ${apikey.rateWindowStart} = ${previous} then ${apikey.requestCount} else 0 end`;
+  const currentCount = sql`case when ${apikey.rateWindowStart} = ${current} then ${apikey.requestCount} else 0 end`;
+  const rows = await useDb()
+    .update(apikey)
+    .set({
+      ratePrevCount: prevCount,
+      requestCount: sql`${currentCount} + 1`,
+      rateWindowStart: current,
+    })
+    .where(
+      and(
+        eq(apikey.id, id),
+        sql`${prevCount} * (1 - ${elapsed}) + ${currentCount} + 1 <= ${max}`,
+      ),
+    )
+    .returning({ id: apikey.id });
+  return rows.length > 0;
+}

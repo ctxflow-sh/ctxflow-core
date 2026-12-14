@@ -44,7 +44,7 @@ import { provenanceGraphSchema, provenanceQuerySchema } from "../provenance";
 import { recordDetailQuerySchema, recordDetailSchema } from "../record-detail";
 import { spanPageSchema, spansQuerySchema } from "../trace-read";
 import { environmentParams, route } from "./conventions";
-import { errors, tenantErrors } from "./errors";
+import { errors, keyErrors } from "./errors";
 
 /** Window of the agents list: `from` inclusive, `to` exclusive. */
 const agentsQuerySchema = z
@@ -53,14 +53,14 @@ const agentsQuerySchema = z
 
 /** Errors of a read with a query: an invalid one, a missing environment (or agent, or record). */
 const readErrors = {
-  ...tenantErrors,
+  ...keyErrors,
   VALIDATION: errors.VALIDATION,
   NOT_FOUND: errors.NOT_FOUND,
 } as const;
 
 /** Errors of a read that takes only the environment in its path. */
 const environmentReadErrors = {
-  ...tenantErrors,
+  ...keyErrors,
   NOT_FOUND: errors.NOT_FOUND,
 } as const;
 

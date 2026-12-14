@@ -171,7 +171,12 @@ export const apikey = pgTable(
     rateLimitEnabled: boolean("rate_limit_enabled").default(true).notNull(),
     rateLimitTimeWindow: integer("rate_limit_time_window"),
     rateLimitMax: integer("rate_limit_max"),
+    /** Requests counted in the current rate-limit window (`rate_window_start`); the plugin's own limiter is off. */
     requestCount: integer("request_count").default(0).notNull(),
+    /** Start of the current fixed rate-limit window, aligned to the window length; null before the first request. */
+    rateWindowStart: timestamp("rate_window_start", { withTimezone: true }),
+    /** Requests counted in the window before the current one. */
+    ratePrevCount: integer("rate_prev_count").default(0).notNull(),
     remaining: integer("remaining"),
     lastRequest: timestamp("last_request", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),

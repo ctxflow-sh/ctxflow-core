@@ -1,7 +1,8 @@
-import type {
-  CreatePersonalToken,
-  CreateServiceKey,
-  CredentialKind,
+import {
+  API_KEY_RATE_LIMIT,
+  type CreatePersonalToken,
+  type CreateServiceKey,
+  type CredentialKind,
 } from "#shared/credentials";
 import { parseOrgRole } from "#shared/access";
 import { findMembership } from "../auth/auth.repo";
@@ -16,6 +17,7 @@ import {
   parseServiceKeyMaxDays,
   parseServiceMetadata,
   resolveExpiryDays,
+  secondsToWindowEnd,
   type CredentialRow,
   type PersonalTokenMetadata,
   type ServiceKeyMetadata,
@@ -223,4 +225,20 @@ export async function resolveCredentialContext(
   const role = parseOrgRole(membership.role);
   if (role === null) throw forbidden();
   return { actor: { kind: "user", userId }, tenantId, role };
+}
+
+/**
+ * Counts a request of a key against `API_KEY_RATE_LIMIT`. Undefined when it is allowed; otherwise
+ * the `Retry-After` seconds: the time to the end of the current window, an upper bound for the
+ * estimate to start falling (it may need a little longer when the previous window was full).
+ */
+export async function consumeKeyRate(
+  keyId: string,
+  nowMs: number = Date.now(),
+): Promise<{ retryAfterSeconds: number } | undefined> {
+  const { windowSeconds, maxRequests } = API_KEY_RATE_LIMIT;
+  if (await repo.consumeRate(keyId, windowSeconds, maxRequests)) {
+    return undefined;
+  }
+  return { retryAfterSeconds: secondsToWindowEnd(nowMs, windowSeconds) };
 }

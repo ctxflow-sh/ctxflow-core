@@ -50,11 +50,11 @@ import {
 } from "../trace-read";
 import { turnTextSchema } from "../turn-text";
 import { environmentParams, pageOutput, route } from "./conventions";
-import { errors, tenantErrors } from "./errors";
+import { errors, keyErrors } from "./errors";
 
 /** What every read of an environment can answer besides its data: the tenant checks, an unknown environment (or agent, turn, run) and a bad query. */
 const readErrors = {
-  ...tenantErrors,
+  ...keyErrors,
   NOT_FOUND: errors.NOT_FOUND,
   VALIDATION: errors.VALIDATION,
 } as const;
