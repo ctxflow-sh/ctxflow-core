@@ -123,9 +123,10 @@ export const EXPORT_TEXT_COLUMNS = [
 
 /**
  * One CSV field (RFC 4180): quoted when it holds a quote, comma, CR or LF; null is empty. A text
- * that starts with `=`, `+`, `-`, `@`, TAB or CR is prefixed with `'` so a spreadsheet does not
- * run it as a formula (CSV injection); this changes the value, so CSV is for reading and NDJSON
- * is the lossless format.
+ * that starts with `=`, `+`, `-`, `@`, TAB or CR, after any leading spaces, tabs, CR or LF, is
+ * prefixed with `'` so a spreadsheet does not run it as a formula (CSV injection). It applies to
+ * the string form of every value, numbers included (a negative number gets the prefix). This changes
+ * the value, so CSV is for reading and NDJSON is the lossless format.
  */
 function csvField(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -135,7 +136,7 @@ function csvField(value: unknown): string {
     typeof value === "boolean"
       ? String(value)
       : JSON.stringify(value);
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) {
+  if (/^[=+\-@\t\r]/.test(text) || /^[=+\-@]/.test(text.trimStart())) {
     text = `'${text}`;
   }
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
