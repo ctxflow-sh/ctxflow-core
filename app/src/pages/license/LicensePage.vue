@@ -72,7 +72,7 @@ async function run(
 
 const activate = (key: string) =>
   run(
-    () => activateMutation.mutateAsync({ key }),
+    () => activateMutation.mutateAsync({ key, replace: true }),
     instanceError,
     "License activated.",
   );

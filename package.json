@@ -14,6 +14,7 @@
     "format:check": "prettier --check .",
     "typecheck": "node scripts/client-contract.ts && vue-tsc -b && tsc -p tsconfig.scripts.json && tsc -p tsconfig.workers.json && tsc -p tsconfig.tests.json",
     "check": "pnpm lint && pnpm format:check && pnpm check:journal && pnpm check:contract && pnpm check:routes && pnpm typecheck",
+    "check:keyring": "node scripts/check-keyring.ts",
     "check:bundle": "node scripts/check-bundle-test-build.ts",
     "check:journal": "node scripts/check-migration-journal.ts",
     "check:contract": "node scripts/check-contract.ts",

@@ -15,6 +15,7 @@ export type LicenseBannerKind = "sub_end" | "grace" | "expired";
 /** Outcome of the email-link activation page. */
 export type ActivationState =
   | "loading"
+  | "confirm"
   | "success"
   | "invalid"
   | "full"
@@ -89,7 +90,7 @@ export function licenseErrorMessage(error: unknown): string {
 /** Outcome of the activation page for a failed call. */
 export function activationFailure(
   error: unknown,
-): Exclude<ActivationState, "loading" | "success"> {
+): Exclude<ActivationState, "loading" | "confirm" | "success"> {
   const status = errorStatus(error);
   if (status === 401 || status === 403) return "forbidden";
   switch (errorReason(error)) {

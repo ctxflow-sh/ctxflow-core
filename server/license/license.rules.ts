@@ -140,6 +140,7 @@ export function licenseFailure(
     case "busy":
     case "lease_lost":
     case "not_activated":
+    case "replace_required":
       return domainError("LICENSE_CONFLICT", message, data);
     case "invalid_credential":
     case "malformed":

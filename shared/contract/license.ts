@@ -65,7 +65,7 @@ export const licenseContract = {
       summary:
         "Activate the instance with a license key or an activation token",
       description:
-        "Instance admin only. Both go through the same call to the license server: 400 `invalid_credential`, 409 `max_instances`, 410 `license_cancelled`, 502 `unreachable`.",
+        "Instance admin only. Both go through the same call to the license server. 409 `replace_required` when the instance already holds a license and `replace` is not `true`. 400 `invalid_credential`, 409 `max_instances`, 410 `license_cancelled`, 502 `unreachable`.",
     })
       .meta({ status: "done", audience: "internal" })
       .input(activateBodySchema)
