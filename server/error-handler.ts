@@ -15,7 +15,7 @@ export default defineNitroErrorHandler((error, event) => {
   setResponseStatus(event, envelope.status);
   setResponseHeaders(event, {
     "content-type": "application/json",
-    "cache-control": "no-store",
+    "cache-control": "private, no-store",
     "x-content-type-options": "nosniff",
   });
   return send(event, JSON.stringify(envelope));

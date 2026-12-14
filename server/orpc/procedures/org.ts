@@ -31,33 +31,27 @@ const INVITATION_ID = /^[A-Za-z0-9_-]{16,64}$/;
 
 export const orgRouter = {
   invitationPreview: {
-    get: os.org.invitationPreview.get.handler(
-      async ({ input, context, errors }) => {
-        setResponseHeader(context.event, "Cache-Control", "no-store");
-        if (!INVITATION_ID.test(input.id)) {
-          throw errors.NOT_FOUND({ message: "Invitation not found" });
-        }
-        const [row] = await useDb()
-          .select({ organizationName: organization.name })
-          .from(invitation)
-          .innerJoin(
-            organization,
-            eq(organization.id, invitation.organizationId),
-          )
-          .where(
-            and(
-              eq(invitation.id, input.id),
-              eq(invitation.status, "pending"),
-              gt(invitation.expiresAt, sql`now()`),
-              sql`not ctxflow_organization_deleted(${organization.id})`,
-            ),
-          );
-        if (row === undefined) {
-          throw errors.NOT_FOUND({ message: "Invitation not found" });
-        }
-        return row;
-      },
-    ),
+    get: os.org.invitationPreview.get.handler(async ({ input, errors }) => {
+      if (!INVITATION_ID.test(input.id)) {
+        throw errors.NOT_FOUND({ message: "Invitation not found" });
+      }
+      const [row] = await useDb()
+        .select({ organizationName: organization.name })
+        .from(invitation)
+        .innerJoin(organization, eq(organization.id, invitation.organizationId))
+        .where(
+          and(
+            eq(invitation.id, input.id),
+            eq(invitation.status, "pending"),
+            gt(invitation.expiresAt, sql`now()`),
+            sql`not ctxflow_organization_deleted(${organization.id})`,
+          ),
+        );
+      if (row === undefined) {
+        throw errors.NOT_FOUND({ message: "Invitation not found" });
+      }
+      return row;
+    }),
   },
   account: {
     deleteImpact: os.org.account.deleteImpact
