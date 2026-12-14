@@ -1,6 +1,6 @@
 // Contract completeness gate. Fails when a procedure of the API contract is missing what a client,
 // the server or the OpenAPI document needs: the route (method, path, operationId, tags, summary),
-// its `meta.status`, `meta.audience` and (public only) `meta.mcp`, an input and an output schema, a request schema for each path parameter and
+// its `meta.status`, `meta.audience` and (public only) `meta.mcp` (an exposed procedure is public and a read: GET, or a listed read-only POST), an input and an output schema, a request schema for each path parameter and
 // each query or body field in the generated document, a response for its success status and one
 // for each error it declares, and the VALIDATION error when it takes anything beyond path parameters.
 // Why: the document is the public promise of the API; a hole in it is found here, not by a user.
@@ -12,6 +12,17 @@ import {
   type ContractEntry,
 } from "./lib/load-contract.ts";
 import { loadOpenApiGenerator, type OpenApiDocument } from "./lib/openapi.ts";
+
+/**
+ * Procedures that the MCP server may expose although they are not GET. The MCP tools are read-only
+ * by contract: a tool call runs with the caller's credential, and a client can be steered by the
+ * recorded text of a tool result. A POST procedure belongs here only when it changes nothing (it
+ * takes a body that does not fit a query string). Add a name with the reason; do not widen the rule.
+ */
+const MCP_READ_ONLY_POST = new Set<string>([
+  // Looks up an end user by an identifier in the body, so the identifier stays out of URLs and logs.
+  "searchEndUser",
+]);
 
 const failures: string[] = [];
 const fail = (entry: ContractEntry, message: string): void => {
@@ -75,6 +86,17 @@ for (const entry of entries) {
     fail(entry, 'meta.audience must be "public" or "internal"');
   }
   const mcp: unknown = def.meta.mcp;
+  if (def.meta.mcp?.expose === true) {
+    if (def.meta.audience !== "public") {
+      fail(entry, "an MCP-exposed procedure must have audience public");
+    }
+    if (method !== "GET" && !MCP_READ_ONLY_POST.has(operationId ?? "")) {
+      fail(
+        entry,
+        `an MCP-exposed procedure must be a read (GET), but it is ${method}; if it only reads, add its operationId to MCP_READ_ONLY_POST`,
+      );
+    }
+  }
   if (def.meta.audience === "public") {
     if (
       typeof mcp !== "object" ||
