@@ -31,6 +31,15 @@ const now = useClientNow();
 const appsQuery = useQuery(orpc.oauth.consents.list.queryOptions());
 const revokeApp = useMutation(orpc.oauth.consents.revoke.mutationOptions());
 
+/** Green dot and text while the last use is within the last day; an outline dot (and plain text) when older or never. */
+function recentlyUsed(lastUsedAt: string | null): boolean {
+  return (
+    lastUsedAt !== null &&
+    now.value !== null &&
+    now.value - Date.parse(lastUsedAt) < 24 * 60 * 60 * 1000
+  );
+}
+
 /** The app the user is about to revoke; null while the confirmation is closed. */
 const target = ref<{ id: string; name: string } | null>(null);
 
@@ -94,9 +103,9 @@ async function revoke(): Promise<void> {
           <span
             :class="[
               'size-2 rounded-full',
-              app.lastUsedAt === null
-                ? 'border-2 border-muted-foreground/60'
-                : 'bg-success',
+              recentlyUsed(app.lastUsedAt)
+                ? 'bg-success'
+                : 'border-2 border-muted-foreground/60',
             ]"
             aria-hidden="true"
           />
@@ -114,12 +123,12 @@ async function revoke(): Promise<void> {
                 >{{ app.organizationName }} · </template
               >approved {{ formatDay(app.approvedAt) }} ·
               <span
-                :class="app.lastUsedAt === null ? '' : TONE_TEXT.ok"
+                :class="recentlyUsed(app.lastUsedAt) ? TONE_TEXT.ok : ''"
                 :data-testid="`oauth-app-state-${app.id}`"
                 >{{
                   app.lastUsedAt === null
                     ? "never used"
-                    : `in use · ${
+                    : `last used · ${
                         now === null
                           ? formatDay(app.lastUsedAt)
                           : formatAgo(app.lastUsedAt, now)

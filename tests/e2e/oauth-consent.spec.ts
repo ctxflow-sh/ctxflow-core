@@ -100,3 +100,16 @@ test("a user approves an unverified app, sees it in Connected apps and revokes i
   const left = await admin`select 1 from oauth_consent where id = ${consentId}`;
   expect(left).toHaveLength(0);
 });
+
+test("a signed-in user sent to /login by a re-authentication prompt does not loop", async ({
+  page,
+  context,
+  seed,
+}) => {
+  const tenant = await seed.emptyTenant("oauth-login-loop");
+  await seed.signIn(context, tenant);
+  await page.goto(
+    "/login?client_id=x&redirect_uri=http%3A%2F%2F127.0.0.1%3A8123%2Fcallback&prompt=login&sig=abc",
+  );
+  await expect(page).toHaveURL(/\/$|\/projects|\/onboarding/);
+});

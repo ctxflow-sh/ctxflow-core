@@ -75,10 +75,19 @@ export async function approveConsent(
 /**
  * Where to go after signing in when an app sent the user here: the authorization server writes the
  * signed request in the query of the login page, and the same address on `/oauth2/authorize` resumes it.
- * Undefined when the query is not a signed request.
+ * Undefined when the query is not a signed request, and when it asks to sign in again (`prompt` with
+ * `login` or `create`, or `max_age`): the server answers such a request for a signed-in user with this
+ * same login page, so resuming it would loop. Those prompts are unsupported for a signed-in user.
  */
 export function oauthResumePath(search: string): string | undefined {
   const params = new URLSearchParams(search);
   if (!params.has("sig") || !params.has("client_id")) return undefined;
+  const prompts = (params.get("prompt") ?? "").split(" ");
+  if (
+    params.has("max_age") ||
+    prompts.some((p) => p === "login" || p === "create")
+  ) {
+    return undefined;
+  }
   return `/api/auth/oauth2/authorize?${params.toString()}`;
 }
