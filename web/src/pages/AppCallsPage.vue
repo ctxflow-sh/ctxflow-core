@@ -1,0 +1,178 @@
+<script setup lang="ts">
+/** Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped. */
+
+import { ref, computed, watch } from "vue";
+import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
+import { useAfterDelay } from "@/composables/useAfterDelay";
+import { useViewLoading } from "@/composables/useViewLoading";
+import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import { useTitle } from "@vueuse/core";
+import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
+import { Loader2Icon } from "@lucide/vue";
+import { Button } from "@/components/ui/button";
+import AppCallGroups from "@/components/views/AppCallGroups.vue";
+import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import BusyRegion from "@/components/views/BusyRegion.vue";
+import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
+import ViewError from "@/components/views/ViewError.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import WindowNote from "@/components/views/WindowNote.vue";
+import RangePicker from "@/components/app/RangePicker.vue";
+import { Badge } from "@/components/ui/badge";
+import { orpc } from "@/lib/orpc";
+import { rangeText } from "@/lib/range";
+
+const env = await useEnvironmentView();
+useTitle(() => `App calls · ${env.environmentName} · ctxflow`);
+
+const reads = useViewReads("App calls", env, { window: "calls" });
+const {
+  data: page,
+  error,
+  refresh,
+} = useWindowRead<AppCallsPage>(reads, {
+  query: () =>
+    orpc.envReads.data.appCalls.queryOptions({
+      input: { environmentId: env.environmentId, ...env.callWindow.value },
+    }),
+});
+const loading = useViewLoading(reads);
+env.refreshWhenReady(refresh);
+
+/** Groups read after the first page ("more", D1: none is out of reach); a new page of the first starts again. */
+const further = ref<AppCallGroup[]>([]);
+const nextOffset = ref<number | null>(null);
+const loadingMore = ref(false);
+const moreFailed = ref(false);
+const loadingMoreLate = useAfterDelay(loadingMore);
+watch(
+  page,
+  (p) => {
+    further.value = [];
+    nextOffset.value = p?.nextOffset ?? null;
+    moreFailed.value = false;
+  },
+  { immediate: true },
+);
+/** The first page with the groups read since. */
+const shown = computed<AppCallsPage | null>(() =>
+  page.value === null || page.value === undefined
+    ? null
+    : { ...page.value, items: [...page.value.items, ...further.value] },
+);
+
+async function loadMore(): Promise<void> {
+  const current = page.value;
+  const offset = nextOffset.value;
+  if (!current || offset === null || loadingMore.value) return;
+  loadingMore.value = true;
+  moreFailed.value = false;
+  try {
+    const next = await orpc.envReads.data.appCalls.call({
+      environmentId: env.environmentId,
+      from: current.window.from,
+      to: current.window.to,
+      offset,
+    });
+    further.value = [...further.value, ...next.items];
+    nextOffset.value = next.nextOffset;
+  } catch {
+    moreFailed.value = true;
+  } finally {
+    loadingMore.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="mx-auto max-w-6xl">
+    <RangePicker
+      :preset="env.rangePreset.value"
+      :range="env.range.value"
+      v-bind="loading.picker.value"
+      @select="env.setRange"
+      @apply="env.setCustomRange"
+    />
+    <ViewHeader
+      title="App calls"
+      info="HTTP, database and MCP calls your app made outside the turns of the agent, grouped by service, host and route."
+    />
+    <WindowNote :note="env.callWindowNote.value" />
+    <EnvironmentGate
+      :state="env.state.value"
+      :loading="loading"
+      :caps="env.caps.value"
+      :keys-href="env.keysHref"
+      :keys="env.keys.value"
+      @check="env.recheck"
+    >
+      <ViewError v-if="error" what="the app calls" @retry="refresh()" />
+      <ListSkeleton v-else-if="loading.skeleton.value && !page" />
+      <BusyRegion
+        v-else-if="page && shown"
+        v-bind="loading.region.value"
+        class="flex flex-col gap-4"
+        data-testid="app-calls-view"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <Badge
+            variant="outline"
+            class="text-muted-foreground"
+            data-testid="app-calls-window"
+            >{{ rangeText(page.window.from, page.window.to) }}</Badge
+          >
+        </div>
+        <AppCallGroups
+          v-if="shown.items.length > 0"
+          :page="shown"
+          :environment-id="env.environmentId"
+        />
+        <p
+          v-else
+          class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+          data-testid="app-calls-empty"
+        >
+          No app calls in the window.
+        </p>
+        <div
+          v-if="page.groupCount > shown.items.length"
+          class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+          data-testid="app-calls-cut"
+        >
+          <span class="tabular-nums"
+            >{{ shown.items.length }} of {{ page.groupCount }} groups · most
+            calls first</span
+          >
+          <Button
+            v-if="nextOffset !== null"
+            variant="outline"
+            size="sm"
+            :disabled="loadingMore"
+            data-testid="app-calls-more"
+            @click="loadMore"
+          >
+            <Loader2Icon
+              v-if="loadingMoreLate"
+              class="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            Show more groups
+          </Button>
+          <template v-if="moreFailed">
+            <span class="text-destructive" data-testid="app-calls-more-error"
+              >The groups could not be loaded.</span
+            >
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="app-calls-more-retry"
+              @click="loadMore"
+            >
+              Try again
+            </Button>
+          </template>
+        </div>
+      </BusyRegion>
+    </EnvironmentGate>
+  </div>
+</template>

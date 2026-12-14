@@ -1,5 +1,6 @@
 import type { RouteRecordRaw } from "vue-router";
 import PendingPortPage from "@/pages/PendingPortPage.vue";
+import { suspended } from "@/router/suspended";
 
 const BASE = "/projects/:id/environments/:environmentId";
 
@@ -8,7 +9,7 @@ export const environmentRoutes: RouteRecordRaw[] = [
   { path: BASE, component: PendingPortPage, meta: { layout: "default" } },
   {
     path: `${BASE}/app-calls`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/AppCallsPage.vue")),
     meta: { layout: "default" },
   },
   {
@@ -18,12 +19,12 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/documents`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/DocumentsPage.vue")),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/index-health`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/IndexHealthPage.vue")),
     meta: { layout: "default" },
   },
   {
@@ -38,7 +39,7 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/sources`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/SourcesPage.vue")),
     meta: { layout: "default" },
   },
   {
@@ -73,27 +74,27 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/records`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/RecordsPage.vue")),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/records/detail`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/RecordDetailPage.vue")),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/traces`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/TracesPage.vue")),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/traces/:traceRef`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/TracePage.vue")),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/turns/:turnRef`,
-    component: PendingPortPage,
+    component: suspended(() => import("@/pages/TurnPage.vue")),
     meta: { layout: "default" },
   },
 ];
