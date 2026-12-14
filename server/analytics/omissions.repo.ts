@@ -47,7 +47,7 @@ import {
   unavailableWhy,
 } from "./metrics.repo";
 import { agentTurnSpan } from "./slice.repo";
-import { activityPredicate } from "../trace/sql";
+import { activityPredicate } from "../trace/trace.repo";
 import {
   agentFilter,
   NO_RETRIEVAL_CANDIDATE,

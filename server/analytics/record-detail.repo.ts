@@ -27,7 +27,7 @@ import { dbOf, type Tx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { decodeTimeCursor, encodeTimeCursor } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
-import { chainFilter, latestSpan } from "../trace/sql";
+import { chainFilter, latestSpan } from "../trace/trace.repo";
 import { isoSql, recordWrites } from "./index-events.repo";
 import { MAX_TRACES_PER_LOAD, labelTraces } from "./trace-labels.repo";
 import { turnRefOf } from "./refs.repo";

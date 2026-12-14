@@ -32,7 +32,7 @@ import {
 } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
 import { spanLinkOf } from "../trace/refs";
-import { chainFilter } from "../trace/sql";
+import { chainFilter } from "../trace/trace.repo";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import { dbOf, type Tx } from "../utils/tenant";
 import { turnRefOf } from "./refs.repo";

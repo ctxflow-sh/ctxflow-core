@@ -52,7 +52,7 @@ import {
   versionFactsOf,
 } from "./display-facts.repo";
 import type { LedgerContext } from "../ledger";
-import { chainFilter } from "../trace/sql";
+import { chainFilter } from "../trace/trace.repo";
 import {
   chunkEvents,
   isoSql,

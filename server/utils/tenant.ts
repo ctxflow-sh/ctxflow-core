@@ -38,6 +38,14 @@ export function dbOf(tx: Tx): TenantTx {
   return db;
 }
 
+/** Runs `fn` in a nested transaction (a savepoint) of `tx`, with its own opaque handle. */
+export function nestedTransaction<T>(
+  tx: Tx,
+  fn: (inner: Tx) => Promise<T>,
+): Promise<T> {
+  return dbOf(tx).transaction((inner) => withHandle(inner, fn));
+}
+
 const TX_SNAPSHOT = sql`set transaction isolation level repeatable read read only`;
 
 /** Starts a drizzle query now (they are lazy) so postgres.js pipelines it with what follows. */

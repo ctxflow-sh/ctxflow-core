@@ -1,4 +1,4 @@
-import type { spanEvent, spanLink } from "../db/schema";
+import type { SpanEventInsert, SpanLinkInsert } from "./trace.repo";
 import type { JsonValue } from "../ledger";
 import {
   Attributes,
@@ -21,13 +21,13 @@ const orNull = <T>(value: T | undefined): T | null => value ?? null;
 
 /** A row of `span_link`, before the span id is known. */
 type SpanLinkValues = Pick<
-  typeof spanLink.$inferInsert,
+  SpanLinkInsert,
   "position" | "linkedTraceId" | "linkedSpanId" | "traceState" | "attributes"
 >;
 
 /** A row of `span_event`, before the span id is known. */
 type SpanEventValues = Pick<
-  typeof spanEvent.$inferInsert,
+  SpanEventInsert,
   | "position"
   | "name"
   | "time"

@@ -17,7 +17,7 @@ import type { VersionFacts } from "#shared/lineage";
 import { NO_VERSION } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx, type TenantTx } from "../utils/tenant";
-import { chainFilter, latestSpan } from "../trace/sql";
+import { chainFilter, latestSpan } from "../trace/trace.repo";
 import { queryable } from "./slice.repo";
 
 /** `(a, b, c)` of bound values, for an `in` list. */

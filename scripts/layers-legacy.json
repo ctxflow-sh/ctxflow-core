@@ -1,26 +1,11 @@
 {
   "files": [
-    "server/api/projects/[projectId]/export.get.ts",
     "server/auth/index.ts",
     "server/auth/member-guard.ts",
     "server/auth/member-limit.ts",
     "server/auth/send-delete-account.ts",
     "server/auth/send-invitation.ts",
     "server/auth/send-magic-link.ts",
-    "server/cli/span-rebuild.ts",
-    "server/ledger/index.ts",
-    "server/orpc/procedures/org.ts",
-    "server/text/read.ts",
-    "server/trace/app-call.ts",
-    "server/trace/index.ts",
-    "server/trace/label.ts",
-    "server/trace/project.ts",
-    "server/trace/read.ts",
-    "server/trace/rebuild.ts",
-    "server/trace/span-parts.ts",
-    "server/trace/sql.ts",
-    "server/trace/unpack-observed.ts",
-    "server/trace/unpack-step.ts",
-    "server/trace/unpack.ts"
+    "server/orpc/procedures/org.ts"
   ]
 }
