@@ -694,6 +694,13 @@
       "when": 1798989400000,
       "tag": "0098_span_tool_operation_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798989500000,
+      "tag": "0099_api_credentials",
+      "breakpoints": true
     }
   ]
 }

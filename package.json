@@ -32,6 +32,7 @@
     "proto:compile": "pbjs -t static-module -w es6 --no-create --no-verify --no-delimited -o server/ingest/otlp.generated.js server/ingest/otlp.proto && pbts -o server/ingest/otlp.generated.d.ts server/ingest/otlp.generated.js"
   },
   "dependencies": {
+    "@better-auth/api-key": "^1.7.30",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@fontsource/space-grotesk": "^5.3.1",
     "@internationalized/date": "^3.12.4",
@@ -47,7 +48,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-query": "5.108.7",
     "@vueuse/core": "^15.0.0",
-    "better-auth": "^1.7.27",
+    "better-auth": "^1.7.30",
     "canonicalize": "^5.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

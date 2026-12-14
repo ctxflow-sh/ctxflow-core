@@ -1,8 +1,13 @@
+import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
 import type { AuthProviders } from "#shared/instance";
 import { ac, roles } from "#shared/access";
+import {
+  CREDENTIAL_PREFIXES,
+  PERSONAL_TOKEN_MAX_DAYS,
+} from "#shared/credentials";
 import { organizationNameSchema } from "#shared/tenancy";
 import {
   authDatabase,
@@ -54,6 +59,32 @@ export function enabledSocialProviders(): AuthProviders {
   };
 }
 
+/**
+ * Paths of the api-key plugin that `/api/auth/*` does not serve. Keys are created, listed and
+ * revoked only by our own procedures (`server/credentials`), which apply the role ceiling and the
+ * expiry policy; the plugin's endpoints would skip both. `disabledPaths` closes the HTTP router
+ * only: `auth.api.*` calls from the server still work.
+ */
+const API_KEY_DISABLED_PATHS = [
+  "/api-key/create",
+  "/api-key/verify",
+  "/api-key/get",
+  "/api-key/update",
+  "/api-key/delete",
+  "/api-key/list",
+  "/api-key/delete-all-expired-api-keys",
+];
+
+/** Longest life of a service key the plugin accepts, in days: the instance maximum is ours (`credentials.rules.ts`). */
+const SERVICE_KEY_PLUGIN_MAX_DAYS = 36_500;
+
+/** Options both api-key configurations share. The plugin's own rate limit is off: a later task sets the limits. */
+const API_KEY_COMMON = {
+  enableMetadata: true,
+  maximumNameLength: 80,
+  rateLimit: { enabled: false },
+} as const;
+
 const MIN_SECRET_LENGTH = 32;
 
 /** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder. */
@@ -102,6 +133,18 @@ function checkOrganizationName(name: string | undefined): string | undefined {
 }
 
 /**
+ * The api-key plugin typed by what the server calls of it. The full type of the plugin (every
+ * endpoint with its OpenAPI shape and the hook context) makes the type of the Better Auth
+ * instance too large for the compiler to write in a declaration file (TS7056).
+ */
+type CredentialsPlugin = Pick<ReturnType<typeof apiKey>, "id" | "version"> & {
+  endpoints: Pick<ReturnType<typeof apiKey>["endpoints"], "createApiKey">;
+};
+const credentialsPlugin: (
+  ...args: Parameters<typeof apiKey>
+) => CredentialsPlugin = apiKey;
+
+/**
  * Builds the Better Auth instance on top of a Drizzle client.
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
  */
@@ -133,6 +176,7 @@ function createAuth(db: AuthDb) {
         "/organization/invite-member": { window: 60, max: 10 },
       },
     },
+    disabledPaths: API_KEY_DISABLED_PATHS,
     // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
     onAPIError: { throw: true },
     database: authDatabase(db),
@@ -183,6 +227,44 @@ function createAuth(db: AuthDb) {
       },
     },
     plugins: [
+      credentialsPlugin([
+        {
+          ...API_KEY_COMMON,
+          // Service key: owned by an organization, for CI.
+          configId: "service",
+          references: "organization",
+          defaultPrefix: CREDENTIAL_PREFIXES.service,
+          startingCharactersConfig: {
+            shouldStore: true,
+            charactersLength: CREDENTIAL_PREFIXES.service.length + 4,
+          },
+          keyExpiration: {
+            minExpiresIn: 1,
+            maxExpiresIn: SERVICE_KEY_PLUGIN_MAX_DAYS,
+          },
+        },
+        {
+          ...API_KEY_COMMON,
+          // Personal access token: owned by a user, for scripts; always expires.
+          configId: "personal",
+          references: "user",
+          enableSessionForAPIKeys: true,
+          // The plugin's hook turns a key found by this getter into the session of its owner on any
+          // request (`getSession`, so the oRPC procedures and every `/api/auth/*` endpoint too). No
+          // header is read for now: a personal token must not act as a full session (it could
+          // delete the account or create keys). The bearer task decides which requests accept it.
+          customAPIKeyGetter: () => null,
+          defaultPrefix: CREDENTIAL_PREFIXES.personal,
+          startingCharactersConfig: {
+            shouldStore: true,
+            charactersLength: CREDENTIAL_PREFIXES.personal.length + 4,
+          },
+          keyExpiration: {
+            minExpiresIn: 1,
+            maxExpiresIn: PERSONAL_TOKEN_MAX_DAYS,
+          },
+        },
+      ]),
       magicLink({
         sendMagicLink: (message) => asApiError(() => sendMagicLink(message)),
         storeToken: "hashed",

@@ -1,5 +1,13 @@
 import { relations } from "drizzle-orm";
-import { pgTable, text, timestamp, boolean, index } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  integer,
+  index,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -135,6 +143,58 @@ export const invitation = pgTable(
   (table) => [
     index("invitation_organizationId_idx").on(table.organizationId),
     index("invitation_email_idx").on(table.email),
+  ],
+);
+
+/**
+ * Programmatic credentials of the `@better-auth/api-key` plugin: service keys (`config_id`
+ * `service`, owned by an organization) and personal tokens (`personal`, owned by a user).
+ * `reference_id` is the organization or the user id, so it has no foreign key. The model name
+ * of the plugin is `apikey`, so the export must keep that name; the ingest keys are `apiKey`
+ * (table `api_key`) and are unrelated. Global table without RLS, like the other auth tables.
+ */
+export const apikey = pgTable(
+  "apikey",
+  {
+    id: text("id").primaryKey(),
+    configId: text("config_id").default("default").notNull(),
+    name: text("name"),
+    start: text("start"),
+    referenceId: text("reference_id").notNull(),
+    prefix: text("prefix"),
+    /** The hash of the secret, never the secret. */
+    key: text("key").notNull(),
+    refillInterval: integer("refill_interval"),
+    refillAmount: integer("refill_amount"),
+    lastRefillAt: timestamp("last_refill_at", { withTimezone: true }),
+    enabled: boolean("enabled").default(true).notNull(),
+    rateLimitEnabled: boolean("rate_limit_enabled").default(true).notNull(),
+    rateLimitTimeWindow: integer("rate_limit_time_window"),
+    rateLimitMax: integer("rate_limit_max"),
+    requestCount: integer("request_count").default(0).notNull(),
+    remaining: integer("remaining"),
+    lastRequest: timestamp("last_request", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date()),
+    /** JSON text of a permissions map; unused (the role lives in `metadata`). */
+    permissions: text("permissions"),
+    /** JSON text: `{ role, projectId?, createdBy }` of a service key, `{ organizationId }` of a personal token. */
+    metadata: text("metadata"),
+  },
+  (table) => [
+    // Verification looks a key up by the hash of the secret.
+    uniqueIndex("apikey_key_uq").on(table.key),
+    // Listing looks keys up by owner and kind.
+    index("apikey_referenceId_configId_idx").on(
+      table.referenceId,
+      table.configId,
+    ),
   ],
 );
 
