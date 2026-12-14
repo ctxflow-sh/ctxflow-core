@@ -83,11 +83,13 @@ function kindOfMatchers(
 }
 
 /**
- * Same result as {@link contentKind} of `keys.slice(from).join(".")`, for a path of keys, at a cost
- * that does not grow with the length of the path: only the matchers whose first segment is the
- * first segment of the path are tried, and only on the first keys. A pattern matches on its
- * own segments and what follows them, so the keys past `MAX_PATTERN_SEGMENTS + 2` cannot change
- * the answer (each key is at least one segment).
+ * {@link contentKind} of `keys.slice(from).join(".")`, for a path of keys, at a cost that does not
+ * grow with the length of the path: only the matchers whose first segment is the first segment of
+ * the path are tried, and only on the first keys. A pattern matches on its own segments and what
+ * follows them, so the keys past `MAX_PATTERN_SEGMENTS + 2` cannot change the answer (each key is
+ * at least one segment). One difference: the tail of a pattern (`.+`) does not match a line break,
+ * so a path whose later keys contain `\n` can match here and not in the full join. The result is
+ * stricter (more `drop`), never weaker.
  */
 export function contentKindFrom(
   keys: readonly string[],

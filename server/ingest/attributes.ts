@@ -29,16 +29,25 @@ export const MAX_SPANS = 20_000;
 export const MAX_EVENTS = 200_000;
 export const MAX_LINKS = 200_000;
 /** Most attribute entries (all levels, all lists) in one request. */
-const MAX_ATTRIBUTES = 200_000;
+export const MAX_ATTRIBUTES = 200_000;
 /** Longest attribute key the walk looks into (the same limit `limits.ts` applies to keys). */
 const MAX_KEY_LENGTH = ATTRIBUTE_LIMITS.keyChars;
 /**
+ * Most `resourceSpans` plus `scopeSpans` (and resource and scope headers) in one request. An empty
+ * container is the cheapest element an attacker can send (2 bytes) and no real batch needs more:
+ * exporters send one resource and a few scopes.
+ */
+export const MAX_RESOURCE_SCOPES = 1_000;
+/**
  * Most messages and containers (protobuf messages, JSON objects and arrays) of one request,
- * counted before decoding (`prescan.ts`). Every element costs at least 2 bytes on the wire, so
- * the 5 MiB body cap alone would allow millions of objects. The budget is the most that a request
- * inside the limits above can hold: 3 per attribute entry (key-value, value, list), one per event
- * and per link, 5 per span (span, status, three lists), plus 50,000 for the resource, scope and
- * wrapper levels. About 1.15 million, far above any real batch.
+ * counted before decoding (`prescan.ts`). The one number to tune for the memory of the runtime.
+ * It does NOT protect a small isolate (128 MB) on its own: at this size a flood of the cheapest
+ * element still decodes to hundreds of MB. What does: the per-kind caps of the pre-scan (spans,
+ * events, links, attributes, resources and scopes, each bounded by its own limit) and the schema
+ * parse that stops at the first invalid element. This total is the most that a request inside
+ * those caps can hold: 3 per attribute entry (key-value, value, list), one per event and per
+ * link, 5 per span (span, status, three lists), plus 50,000 for the resource, scope and wrapper
+ * levels. About 1.15 million, far above any real batch.
  */
 export const MAX_RAW_ELEMENTS =
   3 * MAX_ATTRIBUTES + MAX_EVENTS + MAX_LINKS + 5 * MAX_SPANS + 50_000;
