@@ -31,7 +31,7 @@ import { chainFilter, latestSpan } from "../trace/trace.repo";
 import { isoSql, recordWrites } from "./index-events.repo";
 import { MAX_TRACES_PER_LOAD, labelTraces } from "./trace-labels.repo";
 import { turnRefOf } from "./refs.repo";
-import { inList } from "./display-facts.repo";
+import { inList } from "./slice.repo";
 
 /** Ancestors the walk follows at most (a guard, not a limit anyone reaches). */
 const MAX_DEPTH = 64;

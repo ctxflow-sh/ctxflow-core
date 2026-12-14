@@ -8,6 +8,7 @@
  */
 import { notFound } from "../errors";
 import { sql } from "drizzle-orm";
+import { inList } from "./slice.repo";
 import { z } from "zod";
 import {
   MAX_EXPANDED_GROUP,
@@ -39,7 +40,6 @@ import { isInstrumented } from "./pipelines.repo";
 import { conversationRefOf, resolveTurnRef, turnRefOf } from "./refs.repo";
 import {
   declaredOfStep,
-  inList,
   ISO,
   lineageStepOf,
   loadStepArtifacts,

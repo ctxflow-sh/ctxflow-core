@@ -7,6 +7,7 @@
  */
 import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
+import { inList } from "./slice.repo";
 import { z } from "zod";
 import type { TurnStepContext } from "#shared/agent-read";
 import type { OperationView } from "#shared/call-operations";
@@ -48,7 +49,6 @@ import {
   candidatesOf,
   declaredOfStep,
   edgeFacts,
-  inList,
   lineageStepOf,
   loadStepArtifacts,
   notThroughOf,

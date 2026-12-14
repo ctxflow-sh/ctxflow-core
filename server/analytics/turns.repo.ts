@@ -26,7 +26,7 @@ import {
   turnRefOf,
   type TurnKey,
 } from "./refs.repo";
-import { agentRefOf, inChain, queryable } from "./slice.repo";
+import { agentRefOf, compareText, inChain, queryable } from "./slice.repo";
 import { isToolRowOf, twinClients } from "./call-pairing.repo";
 import { MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
@@ -174,12 +174,6 @@ export function turnViewsOf(trace: DetailTrace): TurnView[] {
 /** Turn time as the lists order it: its start, else its end; null sorts first. */
 function turnTimeOf(t: Pick<TurnView, "turn">): string | null {
   return t.turn.startedAt ?? t.turn.endedAt;
-}
-
-/** Order of two texts by code unit. */
-function compareText(x: string, y: string): number {
-  if (x === y) return 0;
-  return x < y ? -1 : 1;
 }
 
 /** Order of two different turn times: a missing one first, then by date, then by text if a date is invalid. */

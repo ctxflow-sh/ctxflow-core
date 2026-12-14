@@ -46,7 +46,7 @@ import {
   presentSignals,
   unavailableWhy,
 } from "./metrics.repo";
-import { agentTurnSpan } from "./slice.repo";
+import { agentTurnSpan, compareText } from "./slice.repo";
 import { activityPredicate } from "../trace/trace.repo";
 import {
   agentFilter,
@@ -679,12 +679,6 @@ interface PageScan {
   /** The position that says "everything from here down is still to read". */
   resume: Position | null;
   scans: number;
-}
-
-/** Orders two strings: -1, 0 or 1. */
-function compareText(a: string, b: string): number {
-  if (a < b) return -1;
-  return a > b ? 1 : 0;
 }
 
 /** The order of the rows of one turn: kind, then the md5 of the subject. */

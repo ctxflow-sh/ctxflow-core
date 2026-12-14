@@ -18,6 +18,7 @@ import {
   SOURCE_VERSION,
 } from "../semconv/generated";
 import { chainFilter, latestVersionOf } from "../trace/trace.repo";
+import { compareText, inList } from "./slice.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 
 /** SQL of a time column as ISO 8601 text with milliseconds, UTC (`column` is a fixed name of the statement, never input). */
@@ -25,14 +26,6 @@ export const ISO = (column: string) =>
   sql.raw(
     `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
   );
-
-/** `(a, b, c)` of bound values, for an `in` list. */
-export function inList(values: readonly (string | number)[]): SQL {
-  return sql`(${sql.join(
-    values.map((v) => sql`${v}`),
-    sql`, `,
-  )})`;
-}
 
 /**
  * A pipeline step: `step_name` is set only on real steps (`ctxflow.step.name`). Lineage spans
@@ -353,12 +346,6 @@ export function notThroughOf(
     if (found.length > 0) out.set(f.rowId, found);
   }
   return out;
-}
-
-/** Order of two texts by code unit. */
-function compareText(x: string, y: string): number {
-  if (x === y) return 0;
-  return x < y ? -1 : 1;
 }
 
 /** Counts of artifacts by kind on each side of a step, and the inputs it dropped by an explicit derivation. */

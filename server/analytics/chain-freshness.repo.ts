@@ -5,6 +5,7 @@
  * item, never on the hot path. Every read pins the chain key. Holds no content.
  */
 import { sql } from "drizzle-orm";
+import { inList } from "./slice.repo";
 import { z } from "zod";
 import {
   MAX_CHAIN_LISTED,
@@ -21,7 +22,6 @@ import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces.repo";
 import { artifactStatesAt, type StateNode } from "./artifact-state.repo";
 import {
   candidatesOf,
-  inList,
   lineageStepOf,
   loadStepArtifacts,
   notThroughOf,

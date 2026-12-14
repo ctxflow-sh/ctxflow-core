@@ -18,15 +18,7 @@ import { NO_VERSION } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx, type TenantTx } from "../utils/tenant";
 import { chainFilter, latestSpan } from "../trace/trace.repo";
-import { queryable } from "./slice.repo";
-
-/** `(a, b, c)` of bound values, for an `in` list. */
-export function inList(values: readonly (string | number)[]): SQL {
-  return sql`(${sql.join(
-    values.map((v) => sql`${v}`),
-    sql`, `,
-  )})`;
-}
+import { inList, queryable } from "./slice.repo";
 
 /** Key of a chunk in the maps of `chunkOrdinals`: its document (`''` when none) and its `item_ref`. */
 export function chunkKey(sourceId: string | null, itemRef: string): string {

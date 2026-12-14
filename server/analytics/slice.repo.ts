@@ -169,3 +169,17 @@ export async function requireAgent(
 export function queryable(tx: Tx | TenantTx): TenantTx {
   return tx instanceof Tx ? dbOf(tx) : tx;
 }
+
+/** `(a, b, c)` of bound values, for an `in` list. */
+export function inList(values: readonly (string | number)[]): SQL {
+  return sql`(${sql.join(
+    values.map((v) => sql`${v}`),
+    sql`, `,
+  )})`;
+}
+
+/** Order of two texts by code unit. */
+export function compareText(x: string, y: string): number {
+  if (x === y) return 0;
+  return x < y ? -1 : 1;
+}

@@ -18,7 +18,7 @@ import { dbOf, type Tx } from "../utils/tenant";
 import { PIPELINE_ID } from "../semconv/generated";
 import { spanLinkOf } from "../trace/refs";
 import { chainFilter, latestSpan } from "../trace/trace.repo";
-import { inList } from "./step-lineage.repo";
+import { inList } from "./slice.repo";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
 /** `select trace_id` of the traces that hold a span of the runs `runs` (a sub-select for `trace_id in`). */
