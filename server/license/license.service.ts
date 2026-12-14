@@ -144,7 +144,6 @@ async function installCert(raw: string, grant?: Grant): Promise<InstallResult> {
       grant === undefined
         ? undefined
         : {
-            renewalToken: storedToken,
             leaseOwner: grant.leaseOwner,
             skewSeconds: grant.skewSeconds,
           },

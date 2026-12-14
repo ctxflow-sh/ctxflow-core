@@ -113,8 +113,6 @@ export async function releaseLease(owner: string): Promise<void> {
 
 /** A cert received from the license server, stored together with its renewal token. */
 export interface GrantWrite {
-  /** The renewal token, already sealed for storage. */
-  renewalToken: string | null;
   /** Owner of the lease the write is guarded by: the cert is stored only while it still holds it. */
   leaseOwner: string;
   skewSeconds: number | null;
