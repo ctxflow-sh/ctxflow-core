@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Light/dark toggle. Dark is the brand default (nuxt.config colorMode). */
+/** Light/dark toggle. Dark is the brand default. */
 import { useThemeToggle } from "@/composables/useThemeToggle";
 import { Moon, Sun } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";

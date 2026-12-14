@@ -7,14 +7,14 @@ const at = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
 const nitro = process.env.NITRO_DEV_URL ?? "http://localhost:3000";
 
-// The SPA (web/). The build goes to dist/web; Nitro serves it (nitro.config.ts).
+// The SPA (app/). The build goes to dist/app; Nitro serves it (nitro.config.ts).
 export default defineConfig({
-  root: at("./web"),
+  root: at("./app"),
   plugins: [vue(), tailwindcss()],
-  resolve: { alias: { "#shared": at("./shared"), "@": at("./web/src") } },
+  resolve: { alias: { "#shared": at("./shared"), "@": at("./app/src") } },
   publicDir: at("./public"),
   build: {
-    outDir: at("./dist/web"),
+    outDir: at("./dist/app"),
     emptyOutDir: true,
     // Nitro serves public/ itself (nitro.config.ts); do not copy it into the SPA output.
     copyPublicDir: false,

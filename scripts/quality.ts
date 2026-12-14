@@ -18,13 +18,12 @@ import {
 import { join, relative } from "node:path";
 import ts from "typescript";
 
-// The old Nuxt app/ is frozen (reference only, deleted when the SPA in web/ is complete): not measured.
-const ROOTS = ["web", "server", "shared", "scripts"];
+const ROOTS = ["app", "server", "shared", "scripts"];
 const EXCLUDED = [
   "server/semconv/generated.ts",
   "server/ingest/otlp.generated.d.ts",
   "server/db/migrations/",
-  "web/src/components/ui/", // vendored shadcn-vue generator output
+  "app/src/components/ui/", // vendored shadcn-vue generator output
 ];
 const BASELINE_FILE = "quality-baseline.json";
 const OUT_DIR = ".quality";

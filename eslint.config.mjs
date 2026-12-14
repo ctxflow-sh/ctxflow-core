@@ -9,7 +9,7 @@ import vue from "eslint-plugin-vue";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-/** npm packages that exist only on the server: the SPA bundle (web/ and the shared/ code it compiles) must never pull them in. */
+/** npm packages that exist only on the server: the SPA bundle (app/ and the shared/ code it compiles) must never pull them in. */
 const SERVER_ONLY_PACKAGES = [
   "drizzle-orm",
   "drizzle-orm/*",
@@ -44,11 +44,8 @@ const zone = (target, from, message) => ({ target, from, message });
 export default defineConfig(
   {
     ignores: [
-      // The old Nuxt app, kept as a reference until the SPA in web/ replaces it; then it is deleted.
-      "app/**",
       ".nitro/**",
       ".output/**",
-      ".nuxt/**",
       "dist/**",
       // Standalone Ajv output (scripts/compile-validators.ts).
       "server/semconv/*.generated.mjs",
@@ -95,7 +92,7 @@ export default defineConfig(
     rules: { "no-undef": "off" },
   },
   {
-    files: ["web/**/*.{ts,vue}"],
+    files: ["app/**/*.{ts,vue}"],
     languageOptions: { globals: globals.browser },
   },
   {
@@ -124,7 +121,7 @@ export default defineConfig(
     },
   },
   {
-    // Rules the Nuxt ESLint config had on (kept so lint does not get looser), with the same severities.
+    // Baseline style and import rules for TypeScript and Vue files.
     // typescript-eslint's `eslint-recommended` override targets .ts only, so the core rules also cover .vue.
     files: ["**/*.{ts,vue}"],
     plugins: { "import-x": importX },
@@ -152,9 +149,9 @@ export default defineConfig(
     },
   },
   {
-    // The app <-> server boundary: web/ (the SPA), server/ (Nitro) and shared/ (used by both).
-    // The tsconfig projects enforce it for types too (web/tsconfig.json cannot see server/).
-    files: ["web/**/*.{ts,vue}", "server/**/*.ts", "shared/**/*.ts"],
+    // The app <-> server boundary: app/ (the SPA), server/ (Nitro) and shared/ (used by both).
+    // The tsconfig projects enforce it for types too (app/tsconfig.json cannot see server/).
+    files: ["app/**/*.{ts,vue}", "server/**/*.ts", "shared/**/*.ts"],
     plugins: { "import-x": importX },
     settings: {
       "import-x/resolver-next": [
@@ -170,18 +167,17 @@ export default defineConfig(
           basePath: import.meta.dirname,
           zones: [
             zone(
-              "./web",
+              "./app",
               "./server",
-              "web/ must not import server/: share code through shared/.",
+              "app/ must not import server/: share code through shared/.",
             ),
             zone(
               "./server",
-              "./web",
-              "server/ must not import web/: share code through shared/.",
+              "./app",
+              "server/ must not import app/: share code through shared/.",
             ),
             zone("./shared", "./server", "shared/ must not import server/."),
-            zone("./shared", "./web", "shared/ must not import web/."),
-            zone("./shared", "./app", "shared/ must not import the old app/."),
+            zone("./shared", "./app", "shared/ must not import app/."),
           ],
         },
       ],
@@ -209,7 +205,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["web/**/*.{ts,vue}", "shared/**/*.ts"],
+    files: ["app/**/*.{ts,vue}", "shared/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "error",

@@ -13,15 +13,15 @@ export default defineNitroConfig({
   srcDir: "server",
   // `#shared` -> shared/, for server code, Vite (vite.config.ts) and the tsconfig projects.
   alias: { "#shared": at("./shared") },
-  // The SPA that Vite builds into dist/web: hashed assets are public and immutable (a new build
+  // The SPA that Vite builds into dist/app: hashed assets are public and immutable (a new build
   // changes their names); the files of public/ (favicons, manifest, brand images) are served at the
   // root. index.html is a server asset that the renderer returns for deep links.
   publicAssets: [
-    { dir: at("./dist/web/assets"), baseURL: "/assets", maxAge: 31536000 },
+    { dir: at("./dist/app/assets"), baseURL: "/assets", maxAge: 31536000 },
     { dir: at("./public"), baseURL: "/", maxAge: 3600 },
   ],
   serverAssets: [
-    { baseName: "spa", dir: at("./dist/web"), pattern: "index.html" },
+    { baseName: "spa", dir: at("./dist/app"), pattern: "index.html" },
   ],
   renderer: at("./server/spa-renderer.ts"),
   // One error shape for /api (server/error-handler.ts); everything else keeps Nitro's handler.

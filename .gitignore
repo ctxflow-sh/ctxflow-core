@@ -1,5 +1,4 @@
 node_modules
-.nuxt
 .nitro
 .output
 .data
@@ -14,4 +13,4 @@ playwright-report
 .dev.vars*
 
 # Minified API contract for the SPA (scripts/client-contract.ts).
-web/src/generated
+app/src/generated

@@ -8,6 +8,6 @@ import { dirname, resolve } from "node:path";
 import { minifyContractRouter } from "@orpc/contract";
 import { loadContract, REPO_ROOT } from "./lib/load-contract.ts";
 
-const file = resolve(REPO_ROOT, "web/src/generated/contract.min.json");
+const file = resolve(REPO_ROOT, "app/src/generated/contract.min.json");
 mkdirSync(dirname(file), { recursive: true });
 writeFileSync(file, JSON.stringify(minifyContractRouter(await loadContract())));

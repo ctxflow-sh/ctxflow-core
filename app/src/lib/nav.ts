@@ -87,7 +87,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
       },
       { id: "records", segment: "records", label: "Records", icon: Database },
       { id: "sources", segment: "sources", label: "Sources", icon: RefreshCw },
-      // Segment `index-health`, not `index`: a Nuxt page named `index` is the route of the parent.
+      // Segment `index-health`, not `index`: it keeps the URL of existing links.
       { id: "index", segment: "index-health", label: "Index", icon: Activity },
     ],
   },

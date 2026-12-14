@@ -261,7 +261,7 @@ ${staticText("OFL-JetBrainsMono.txt")}`,
     ),
     section(
       "Copied sources",
-      `shadcn-vue components in app/components/ui (MIT), derived from shadcn/ui (MIT).
+      `shadcn-vue components in app/src/components/ui (MIT), derived from shadcn/ui (MIT).
 
 ${staticText("shadcn-vue-LICENSE.txt")}
 

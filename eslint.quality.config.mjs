@@ -8,7 +8,7 @@ export default [
   ...base,
   {
     files: [
-      "web/**/*.{ts,vue}",
+      "app/**/*.{ts,vue}",
       "server/**/*.ts",
       "shared/**/*.ts",
       "scripts/**/*.ts",
@@ -17,7 +17,7 @@ export default [
       "server/semconv/generated.ts",
       "server/ingest/otlp.generated.d.ts",
       "server/db/migrations/meta/**",
-      "web/src/components/ui/**",
+      "app/src/components/ui/**",
     ],
     // Rules are on here, so a stale or unneeded eslint-disable is an error (counted as eslint/unused-directive).
     linterOptions: { reportUnusedDisableDirectives: "error" },
