@@ -59,3 +59,32 @@ export function assertOnlyOwnerTouchesOwner(
     throw forbidden("Only an owner can change or remove an owner.");
   }
 }
+
+/** Who may create an account: anyone (`open`) or only invited emails and instance admins (`closed`). */
+export type SignupMode = "open" | "closed";
+
+/** Code of the error that a refused sign-up ends with (`/login?error=signup_closed`). */
+export const SIGNUP_CLOSED_CODE = "signup_closed";
+
+/** `CTXFLOW_SIGNUP`: `open` or `closed`; unset means `closed`. Throws on any other value. */
+export function parseSignupMode(value: string | undefined): SignupMode {
+  const mode = value?.trim().toLowerCase() ?? "";
+  if (mode === "") return "closed";
+  if (mode === "open" || mode === "closed") return mode;
+  throw new Error(`CTXFLOW_SIGNUP must be "open" or "closed", got "${value}"`);
+}
+
+/** Whether a new account may be created: always when open; else for an instance admin, an invited email, or the first user of an empty instance. */
+export function signupAllowed(input: {
+  mode: SignupMode;
+  instanceAdmin: boolean;
+  invited: boolean;
+  firstUser: boolean;
+}): boolean {
+  return (
+    input.mode === "open" ||
+    input.instanceAdmin ||
+    input.invited ||
+    input.firstUser
+  );
+}

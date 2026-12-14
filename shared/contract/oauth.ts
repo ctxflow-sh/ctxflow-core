@@ -16,6 +16,8 @@ const consentClientSchema = z.object({
   origin: oauthClientOriginSchema,
   /** Host of the `client_id` URL of a CIMD client (the domain "Verified by domain" vouches for); null for any other. */
   host: z.string().nullable(),
+  /** False for a CIMD client with a redirect address outside the origin of its `client_id` (loopback aside): the domain does not vouch for it. True for any other client. */
+  redirectsBound: z.boolean(),
   /** False when the redirect address of the request is not one the client registered. */
   redirectUriRegistered: z.boolean(),
   /** The organizations of the user, with the role of the user in each. */
@@ -30,6 +32,7 @@ const connectedAppSchema = z.object({
   clientName: z.string(),
   origin: oauthClientOriginSchema,
   host: z.string().nullable(),
+  redirectsBound: z.boolean(),
   organizationId: idSchema.nullable(),
   organizationName: z.string().nullable(),
   approvedAt: z.iso.datetime(),

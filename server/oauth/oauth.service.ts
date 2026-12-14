@@ -14,6 +14,7 @@ import {
   clientIdHost,
   clientOrigin,
   redirectUriRegistered,
+  redirectsBoundToClientId,
   DCR_MAX_CLIENTS,
   DCR_MAX_PER_HOUR,
   type AccessTokenClaims,
@@ -99,6 +100,11 @@ export async function consentClient(
     name: client.name ?? client.clientId,
     origin,
     host: clientIdHost(client.clientId, origin) ?? null,
+    redirectsBound: redirectsBoundToClientId(
+      client.clientId,
+      origin,
+      client.redirectUris,
+    ),
     redirectUriRegistered:
       redirectUri === undefined ||
       redirectUriRegistered(client.redirectUris, redirectUri),
@@ -116,6 +122,11 @@ export async function listConnectedApps(
     clientName: row.name ?? row.clientId,
     origin: clientOrigin(row),
     host: clientIdHost(row.clientId, clientOrigin(row)) ?? null,
+    redirectsBound: redirectsBoundToClientId(
+      row.clientId,
+      clientOrigin(row),
+      row.redirectUris,
+    ),
     organizationId: row.organizationId,
     organizationName: row.organizationName,
     approvedAt: row.createdAt.toISOString(),

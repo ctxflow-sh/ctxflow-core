@@ -20,6 +20,7 @@ type LoginErrorCode =
   | "rate_limited"
   | "expired"
   | "unverified_email"
+  | "signup_closed"
   | "load_failed";
 
 const props = withDefaults(
@@ -71,6 +72,8 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
     "Too many sign-in requests. Please wait a minute and try again.",
   unverified_email:
     "Your email at that provider is not verified. Verify it there, or sign in with an email link.",
+  signup_closed:
+    "Sign-up is closed on this instance. Ask an administrator to invite you.",
 };
 
 const email = ref("");

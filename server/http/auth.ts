@@ -18,7 +18,8 @@ import {
   findOldestLiveOrganizationId,
   type AuthDb,
 } from "../auth/auth.repo";
-import { assertMemberRoom } from "../auth/auth.service";
+import { SIGNUP_CLOSED_CODE, parseSignupMode } from "../auth/auth.rules";
+import { assertMemberRoom, isSignupAllowed } from "../auth/auth.service";
 import { CLIENT_IP_HEADER } from "../auth/client-ip";
 import { sendDeleteAccount } from "../auth/send-delete-account";
 import { sendInvitation } from "../auth/send-invitation";
@@ -28,6 +29,7 @@ import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
 import { afterHook, asApiError, beforeHook } from "./auth-hooks";
 import { oauthDisabledPaths, oauthPlugins } from "./auth-oauth";
+import { isInstanceAdmin } from "./require-instance-admin";
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
 const SOCIAL_PROVIDERS = {
@@ -100,6 +102,7 @@ const MIN_SECRET_LENGTH = 32;
 
 /** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder. */
 export function assertAuthEnv(): void {
+  parseSignupMode(process.env.CTXFLOW_SIGNUP);
   const secret = process.env.BETTER_AUTH_SECRET ?? "";
   if (secret.length < MIN_SECRET_LENGTH || secret === "change-me") {
     throw new Error(
@@ -164,6 +167,7 @@ const credentialsPlugin: (
  */
 function createAuth(db: AuthDb) {
   const oauth = parseOAuthEnv(process.env);
+  const signupMode = parseSignupMode(process.env.CTXFLOW_SIGNUP);
   const identity = oauthIdentity(publicBaseUrl());
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
@@ -221,8 +225,26 @@ function createAuth(db: AuthDb) {
           // provider) carries the provider's email_verified. An unverified one would make an
           // unverified user who could take invitations sent to that address. Returning false
           // aborts it; the callback sends the browser to `/login?error=unable_to_create_user`.
-          before: (user) =>
-            Promise.resolve(user.emailVerified ? undefined : false),
+          //
+          // With sign-up closed (`CTXFLOW_SIGNUP`), a new account also needs an invitation to its
+          // email, or to be an instance admin. This runs for every path that creates a user, so
+          // the magic link and the social callbacks are covered the same way; the browser lands
+          // on `/login?error=signup_closed`.
+          before: async (user) => {
+            if (!user.emailVerified) return false;
+            const allowed = await isSignupAllowed(
+              signupMode,
+              user.email,
+              isInstanceAdmin({ email: user.email, emailVerified: true }),
+            );
+            if (!allowed) {
+              throw new APIError("FORBIDDEN", {
+                message: "Sign-up is closed on this instance.",
+                code: SIGNUP_CLOSED_CODE,
+              });
+            }
+            return undefined;
+          },
         },
       },
       session: {
