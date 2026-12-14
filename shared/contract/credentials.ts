@@ -32,7 +32,7 @@ export const credentialsContract = {
       tags: ["Service keys"],
       summary: "Service keys of the organization, newest first",
       description:
-        "Revoked and expired keys are included. Never includes the secret or its hash.",
+        "Revoked keys are included; expired keys are removed from time to time. Never includes the secret or its hash.",
     })
       .meta({ status: "done" })
       .input(noInput)

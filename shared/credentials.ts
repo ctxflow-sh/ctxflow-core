@@ -18,6 +18,9 @@ export const CREDENTIAL_PREFIXES = {
 export const SERVICE_KEY_ROLES = ["viewer", "member", "admin"] as const;
 export type ServiceKeyRole = (typeof SERVICE_KEY_ROLES)[number];
 
+/** Largest expiry, in days, any service key can have: the bound of the request and of the plugin. */
+export const SERVICE_KEY_MAX_DAYS_LIMIT = 36_500;
+
 /** Longest life of a personal token, in days. */
 export const PERSONAL_TOKEN_MAX_DAYS = 365;
 
@@ -53,7 +56,12 @@ export const createServiceKeySchema = z.object({
   role: z.enum(SERVICE_KEY_ROLES),
   projectId: idSchema.optional(),
   /** Days until it expires; omitted = no expiry (unless the instance sets a maximum). */
-  expiresInDays: z.number().int().min(1).optional(),
+  expiresInDays: z
+    .number()
+    .int()
+    .min(1)
+    .max(SERVICE_KEY_MAX_DAYS_LIMIT)
+    .optional(),
 });
 export type CreateServiceKey = z.infer<typeof createServiceKeySchema>;
 

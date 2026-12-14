@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { OrgRole } from "#shared/access";
 import {
   PERSONAL_TOKEN_MAX_DAYS,
+  SERVICE_KEY_MAX_DAYS_LIMIT,
   SERVICE_KEY_ROLES,
   type CredentialKind,
   type PersonalTokenSummary,
@@ -30,12 +31,27 @@ export function assertRoleCeiling(
   }
 }
 
-/** The instance maximum life of a service key, in days, from `CTXFLOW_SERVICE_KEY_MAX_DAYS`; undefined when unset or not a positive integer. */
+/**
+ * The instance maximum life of a service key, in days, from `CTXFLOW_SERVICE_KEY_MAX_DAYS`;
+ * undefined when unset or empty. Throws on any other value that is not an integer from 1 to
+ * `SERVICE_KEY_MAX_DAYS_LIMIT`: a policy that is mistyped must not silently become "no maximum".
+ */
 export function parseServiceKeyMaxDays(
   raw: string | undefined,
 ): number | undefined {
-  const days = Number(raw?.trim());
-  return Number.isInteger(days) && days > 0 ? days : undefined;
+  const text = raw?.trim() ?? "";
+  if (text === "") return undefined;
+  const days = Number(text);
+  if (
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > SERVICE_KEY_MAX_DAYS_LIMIT
+  ) {
+    throw new Error(
+      `CTXFLOW_SERVICE_KEY_MAX_DAYS must be a whole number of days from 1 to ${SERVICE_KEY_MAX_DAYS_LIMIT}, or empty for no maximum (got "${text}")`,
+    );
+  }
+  return days;
 }
 
 /**

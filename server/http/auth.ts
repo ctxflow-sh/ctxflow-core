@@ -7,6 +7,7 @@ import { ac, roles } from "#shared/access";
 import {
   CREDENTIAL_PREFIXES,
   PERSONAL_TOKEN_MAX_DAYS,
+  SERVICE_KEY_MAX_DAYS_LIMIT,
 } from "#shared/credentials";
 import { organizationNameSchema } from "#shared/tenancy";
 import {
@@ -63,20 +64,16 @@ export function enabledSocialProviders(): AuthProviders {
  * Paths of the api-key plugin that `/api/auth/*` does not serve. Keys are created, listed and
  * revoked only by our own procedures (`server/credentials`), which apply the role ceiling and the
  * expiry policy; the plugin's endpoints would skip both. `disabledPaths` closes the HTTP router
- * only: `auth.api.*` calls from the server still work.
+ * only: `auth.api.*` calls from the server still work. `verify` and `delete-all-expired-api-keys`
+ * are server-only endpoints in the plugin and have no HTTP route, so they are not listed.
  */
 const API_KEY_DISABLED_PATHS = [
   "/api-key/create",
-  "/api-key/verify",
   "/api-key/get",
   "/api-key/update",
   "/api-key/delete",
   "/api-key/list",
-  "/api-key/delete-all-expired-api-keys",
 ];
-
-/** Longest life of a service key the plugin accepts, in days: the instance maximum is ours (`credentials.rules.ts`). */
-const SERVICE_KEY_PLUGIN_MAX_DAYS = 36_500;
 
 /** Options both api-key configurations share. The plugin's own rate limit is off: a later task sets the limits. */
 const API_KEY_COMMON = {
@@ -240,7 +237,7 @@ function createAuth(db: AuthDb) {
           },
           keyExpiration: {
             minExpiresIn: 1,
-            maxExpiresIn: SERVICE_KEY_PLUGIN_MAX_DAYS,
+            maxExpiresIn: SERVICE_KEY_MAX_DAYS_LIMIT,
           },
         },
         {
@@ -248,11 +245,11 @@ function createAuth(db: AuthDb) {
           // Personal access token: owned by a user, for scripts; always expires.
           configId: "personal",
           references: "user",
-          enableSessionForAPIKeys: true,
-          // The plugin's hook turns a key found by this getter into the session of its owner on any
-          // request (`getSession`, so the oRPC procedures and every `/api/auth/*` endpoint too). No
-          // header is read for now: a personal token must not act as a full session (it could
-          // delete the account or create keys). The bearer task decides which requests accept it.
+          // Off, and no getter: nothing accepts a key yet. The bearer task decides, explicitly, which
+          // requests accept a personal token and how.
+          enableSessionForAPIKeys: false,
+          // Belt and braces: were the session option switched on, the plugin would turn a key found
+          // by this getter into the full session of its owner on any request. No header is read.
           customAPIKeyGetter: () => null,
           defaultPrefix: CREDENTIAL_PREFIXES.personal,
           startingCharactersConfig: {
