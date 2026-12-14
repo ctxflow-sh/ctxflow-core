@@ -144,9 +144,18 @@ export interface ConsentRow extends Omit<ClientSummary, "redirectUris"> {
   organizationId: string | null;
   organizationName: string | null;
   createdAt: Date;
+  /** When the newest refresh token of this consent was issued; null when none was. */
+  lastUsedAt: Date | null;
 }
 
-/** The consents of `userId`, newest first, with their client and organization (an organization marked deleted is left out). */
+/**
+ * The consents of `userId`, newest first, with their client and organization (an organization marked
+ * deleted is left out). `lastUsedAt` is the issue time of the newest refresh token of the same user,
+ * client and organization: an app that is in use refreshes its 15 minute access token, so the value
+ * is accurate to about 15 minutes. It is not stored anywhere else; access tokens are not recorded.
+ * The consents are narrowed by user first (`oauthConsent_userId_idx`); the subquery is narrowed by
+ * user and client through the indexes of `oauth_refresh_token`, once per consent of that user.
+ */
 export async function listConsents(userId: string): Promise<ConsentRow[]> {
   return useDb()
     .select({
@@ -158,6 +167,10 @@ export async function listConsents(userId: string): Promise<ConsentRow[]> {
       organizationId: oauthConsent.referenceId,
       organizationName: organization.name,
       createdAt: oauthConsent.createdAt,
+      lastUsedAt:
+        sql<Date | null>`(select max(${oauthRefreshToken.createdAt}) from ${oauthRefreshToken} where ${oauthRefreshToken.userId} = ${oauthConsent.userId} and ${oauthRefreshToken.clientId} = ${oauthConsent.clientId} and ${oauthRefreshToken.referenceId} is not distinct from ${oauthConsent.referenceId})`.mapWith(
+          (value) => (value === null ? null : new Date(String(value))),
+        ),
     })
     .from(oauthConsent)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))

@@ -33,6 +33,7 @@ const connectedAppSchema = z.object({
   organizationId: idSchema.nullable(),
   organizationName: z.string().nullable(),
   approvedAt: z.iso.datetime(),
+  lastUsedAt: z.iso.datetime().nullable(),
 });
 
 const consentsPath = "/account/oauth-consents";

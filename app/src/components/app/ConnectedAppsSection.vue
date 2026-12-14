@@ -6,6 +6,8 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { ref } from "vue";
+import { useClientNow } from "@/composables/useClientNow";
+import { formatAgo } from "@/lib/api-keys";
 import { toast } from "vue-sonner";
 import OAuthOriginBadge from "@/components/app/OAuthOriginBadge.vue";
 import QueryState from "@/components/app/QueryState.vue";
@@ -22,8 +24,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/errors";
 import { formatDay } from "@/lib/format";
 import { orpc } from "@/lib/orpc";
+import { TONE_TEXT } from "@/lib/state-tone";
 
 const queryClient = useQueryClient();
+const now = useClientNow();
 const appsQuery = useQuery(orpc.oauth.consents.list.queryOptions());
 const revokeApp = useMutation(orpc.oauth.consents.revoke.mutationOptions());
 
@@ -84,9 +88,18 @@ async function revoke(): Promise<void> {
         <li
           v-for="app in appsQuery.data.value ?? []"
           :key="app.id"
-          class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 sm:px-5"
+          class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 sm:px-5"
           :data-testid="`oauth-app-row-${app.id}`"
         >
+          <span
+            :class="[
+              'size-2 rounded-full',
+              app.lastUsedAt === null
+                ? 'border-2 border-muted-foreground/60'
+                : 'bg-success',
+            ]"
+            aria-hidden="true"
+          />
           <div class="flex min-w-0 flex-col gap-0.5">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span
@@ -99,7 +112,20 @@ async function revoke(): Promise<void> {
             <p class="text-[13px] text-muted-foreground">
               <template v-if="app.organizationName !== null"
                 >{{ app.organizationName }} · </template
-              >approved {{ formatDay(app.approvedAt) }}
+              >approved {{ formatDay(app.approvedAt) }} ·
+              <span
+                :class="app.lastUsedAt === null ? '' : TONE_TEXT.ok"
+                :data-testid="`oauth-app-state-${app.id}`"
+                >{{
+                  app.lastUsedAt === null
+                    ? "never used"
+                    : `in use · ${
+                        now === null
+                          ? formatDay(app.lastUsedAt)
+                          : formatAgo(app.lastUsedAt, now)
+                      }`
+                }}</span
+              >
             </p>
           </div>
           <Button

@@ -292,6 +292,15 @@ export function clientOrigin(client: {
   return registration === "cli" ? "cli" : "dcr";
 }
 
+/** The loopback hosts of RFC 8252: `localhost`, any `127.x.x.x` and `[::1]`. */
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname)
+  );
+}
+
 /** Whether `redirectUri` is one the client registered: an exact match, or the same loopback address and path on another port (RFC 8252 section 7.3). */
 export function redirectUriRegistered(
   registered: readonly string[],
@@ -304,7 +313,7 @@ export function redirectUriRegistered(
   } catch {
     return false;
   }
-  if (target.protocol !== "http:" || !LOOPBACK_HOSTS.has(target.hostname)) {
+  if (target.protocol !== "http:" || !isLoopbackHost(target.hostname)) {
     return false;
   }
   return registered.some((uri) => {

@@ -3,7 +3,6 @@
  * of the consent page, the scopes and how a client got registered.
  */
 
-/** SPA route of the consent page (and of the choice of the organization): `oauthProvider.consentPage`. */
 /** `value` without the slashes at its end (a loop: a regex on user input can run super-linear). */
 export function stripTrailingSlashes(value: string): string {
   let end = value.length;
@@ -11,6 +10,7 @@ export function stripTrailingSlashes(value: string): string {
   return value.slice(0, end);
 }
 
+/** SPA route of the consent page (and of the choice of the organization): `oauthProvider.consentPage`. */
 export const OAUTH_CONSENT_PATH = "/oauth/consent";
 
 /**
@@ -59,4 +59,6 @@ export interface ConnectedApp {
   organizationName: string | null;
   /** ISO 8601 time of the approval. */
   approvedAt: string;
+  /** ISO 8601 time of the newest refresh of the app (accurate to about 15 minutes); null when it never got a token. */
+  lastUsedAt: string | null;
 }

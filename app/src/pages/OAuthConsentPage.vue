@@ -5,7 +5,7 @@
  * the organization (a user of several), then to approve. One screen does both: the user picks the
  * organization, reads what the app can do, and approves or denies. Needs a session (the guard).
  */
-import { AppWindow } from "@lucide/vue";
+import { AppWindow, Loader2Icon } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref } from "vue";
@@ -86,8 +86,9 @@ const organization = computed(() =>
   organizations.value.find((o) => o.id === organizationId.value),
 );
 
-/** True from the click until the browser leaves: the buttons wait. */
-const submitting = ref(false);
+/** The answer being sent, from the click until the browser leaves: the buttons wait and the answered one spins. */
+const answering = ref<"approve" | "deny" | null>(null);
+const submitting = computed(() => answering.value !== null);
 
 /** Goes to `url` (the app, with a code or an error) and keeps the buttons off while the browser leaves. */
 function leave(url: string): void {
@@ -97,34 +98,33 @@ function leave(url: string): void {
 async function approve(): Promise<void> {
   const target = organization.value;
   if (target === undefined || submitting.value) return;
-  submitting.value = true;
+  answering.value = "approve";
   try {
     const organizationChanged = target.id !== activeOrganizationId.value;
-    if (organizationChanged) {
-      const { error } = await useAuthClient().organization.setActive({
-        organizationId: target.id,
-      });
-      if (error)
-        throw new Error(error.message ?? "Could not choose the organization.");
-    }
+    // Always: the consent binds to the active organization of the session, which another tab may have changed.
+    const { error } = await useAuthClient().organization.setActive({
+      organizationId: target.id,
+    });
+    if (error)
+      throw new Error(error.message ?? "Could not choose the organization.");
     leave(
       await approveConsent(location.search, {
         resume: organizationChanged || !isApprovalStep(location.search),
       }),
     );
   } catch (e) {
-    submitting.value = false;
+    answering.value = null;
     toast.error(errorMessage(e, "Could not connect the app."));
   }
 }
 
 async function deny(): Promise<void> {
   if (submitting.value) return;
-  submitting.value = true;
+  answering.value = "deny";
   try {
     leave(await denyConsent(location.search));
   } catch (e) {
-    submitting.value = false;
+    answering.value = null;
     toast.error(errorMessage(e, "Could not answer the app."));
   }
 }
@@ -295,13 +295,21 @@ const PROBLEM_TEXT = {
           :disabled="submitting"
           data-testid="oauth-deny"
           @click="deny"
-          >Deny</Button
+          ><Loader2Icon
+            v-if="answering === 'deny'"
+            class="animate-spin"
+            aria-hidden="true"
+          />Deny</Button
         >
         <Button
           :disabled="submitting || organization === undefined"
           data-testid="oauth-approve"
           @click="approve"
-          >Approve</Button
+          ><Loader2Icon
+            v-if="answering === 'approve'"
+            class="animate-spin"
+            aria-hidden="true"
+          />Approve</Button
         >
       </div>
     </div>

@@ -119,6 +119,7 @@ export async function listConnectedApps(
     organizationId: row.organizationId,
     organizationName: row.organizationName,
     approvedAt: row.createdAt.toISOString(),
+    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
   }));
 }
 

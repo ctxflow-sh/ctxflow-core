@@ -231,6 +231,15 @@ describe("OAuth for the MCP server", () => {
     );
   });
 
+  it("forbids framing the consent page", async () => {
+    const res = await fetch(`${server.baseUrl}/oauth/consent`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'none'",
+    );
+  });
+
   it("serves the well-known documents at the root too, with the same JSON as the suffixed ones", async () => {
     const get = async (path: string): Promise<Response> =>
       fetch(`${server.baseUrl}/.well-known/${path}`);
@@ -255,6 +264,21 @@ describe("OAuth for the MCP server", () => {
     const tokens = await authorize(clientId, cookie);
     expect(tokens.expires_in).toBe(900);
     expect(tokens.refresh_token).toBeTruthy();
+
+    // The connected apps list shows the app as in use once it holds a refresh token.
+    const listed = await fetch(
+      `${server.baseUrl}/api/v1/account/oauth-consents`,
+      {
+        headers: { cookie },
+      },
+    );
+    expect(listed.status, await listed.clone().text()).toBe(200);
+    const apps = (await listed.json()) as {
+      clientName: string;
+      lastUsedAt: string | null;
+    }[];
+    expect(apps).toHaveLength(1);
+    expect(apps[0]?.lastUsedAt).not.toBeNull();
 
     expect(await toolNames(tokens.access_token)).toHaveLength(29);
     await expectRestRefuses(tokens.access_token);

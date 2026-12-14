@@ -90,6 +90,9 @@ test("a user approves an unverified app, sees it in Connected apps and revokes i
   await expect(page.getByTestId(`oauth-app-name-${consentId}`)).toHaveText(
     "E2E Connector",
   );
+  await expect(page.getByTestId(`oauth-app-state-${consentId}`)).toHaveText(
+    "never used",
+  );
   await page.getByTestId(`oauth-app-revoke-${consentId}`).click();
   await page.getByTestId("oauth-app-revoke-confirm").click();
   await expect(row).toHaveCount(0);
