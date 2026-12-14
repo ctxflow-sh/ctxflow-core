@@ -33,7 +33,7 @@ import { span, spanArtifactRef } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
-import { latestVersionOf } from "../trace/sql";
+import { latestVersionOf } from "../trace/trace.repo";
 import { isToolRowOf, twinClients } from "./call-pairing";
 import {
   isMcpClientRow,

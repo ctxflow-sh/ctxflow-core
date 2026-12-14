@@ -36,7 +36,7 @@ import {
   CALL_TARGET_TEMPLATE,
   DATA_OPERATION,
 } from "../semconv/generated";
-import type { span } from "../db/schema";
+import type { SpanInsert } from "./trace.repo";
 import type { Attributes } from "./types";
 import { mcpServerName, nonEmpty, UNKNOWN_MCP_SERVER } from "./values";
 import { requestOf } from "./request";
@@ -44,7 +44,7 @@ import { requestOf } from "./request";
 /** The `app_*` columns of `span`. */
 export type AppColumns = Required<
   Pick<
-    typeof span.$inferInsert,
+    SpanInsert,
     | "appProtocol"
     | "appOperation"
     | "appHost"

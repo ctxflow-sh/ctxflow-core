@@ -29,7 +29,7 @@ import {
 } from "#shared/provenance";
 import { MAX_RUN_CHILDREN } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
-import { chainFilter, latestVersionOf } from "../trace/sql";
+import { chainFilter, latestVersionOf } from "../trace/trace.repo";
 import { stableRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
 import { artifactStatesAt, liveVersionsOf } from "./artifact-state";

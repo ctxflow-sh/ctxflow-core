@@ -13,7 +13,7 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
-import { activityPredicate } from "../trace/sql";
+import { activityPredicate } from "../trace/trace.repo";
 import { callTwinsSql, isToolRowSql } from "./call-pairing";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";

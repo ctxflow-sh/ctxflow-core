@@ -48,7 +48,7 @@ import { presentSignals } from "./metrics";
 import { withoutJit } from "./lineage";
 import { sourceTitles, sourceVersions, versionFactsOf } from "./display-facts";
 import type { LedgerContext } from "../ledger";
-import { chainFilter } from "../trace/sql";
+import { chainFilter } from "../trace/trace.repo";
 import {
   chunkEvents,
   isoSql,

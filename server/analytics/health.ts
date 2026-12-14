@@ -50,7 +50,7 @@ import { lastEventBySide } from "#shared/environment-status";
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { buildCapabilities } from "#shared/signal-capabilities";
 import { turnRefOf } from "./refs";
-import { activityPredicate } from "../trace/sql";
+import { activityPredicate } from "../trace/trace.repo";
 import type { LedgerContext } from "../ledger";
 import { canReadKeys } from "../utils/environment-status";
 import type { TenantContext } from "../utils/tenant-context";

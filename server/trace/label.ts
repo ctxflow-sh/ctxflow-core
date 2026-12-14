@@ -1,8 +1,8 @@
-import type { span } from "../db/schema";
+import type { SpanRow } from "./trace.repo";
 
 /** The columns of the latest version of a span that the per-trace rules read. */
 export type LabelSpan = Pick<
-  typeof span.$inferSelect,
+  SpanRow,
   | "spanId"
   | "parentSpanId"
   | "startedAt"

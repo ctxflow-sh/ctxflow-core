@@ -17,7 +17,7 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { PIPELINE_ID } from "../semconv/generated";
 import { spanLinkOf } from "../trace/refs";
-import { chainFilter, latestSpan } from "../trace/sql";
+import { chainFilter, latestSpan } from "../trace/trace.repo";
 import { inList } from "./step-lineage";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 

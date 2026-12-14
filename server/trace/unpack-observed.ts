@@ -6,7 +6,7 @@
  * An observer span that misses an attribute the event cannot do without, or has an invalid one, gives no event:
  * the span keeps its other columns and the failure is counted (names only, never a value).
  */
-import type { span } from "../db/schema";
+import type { SpanInsert } from "./trace.repo";
 import { boundKey } from "./keys";
 import type { Attributes } from "./types";
 import { nonEmpty } from "./values";
@@ -37,10 +37,7 @@ import {
 
 /** The `obs_*` columns of `span`. */
 export type ObservedColumns = Required<
-  Pick<
-    typeof span.$inferInsert,
-    Extract<keyof typeof span.$inferInsert, `obs${string}`>
-  >
+  Pick<SpanInsert, Extract<keyof SpanInsert, `obs${string}`>>
 >;
 
 /** An attribute of an observer span is missing or invalid. */

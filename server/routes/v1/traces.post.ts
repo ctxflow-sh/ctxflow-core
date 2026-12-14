@@ -28,7 +28,7 @@ import {
   appendSpans,
   composeAppendHooks,
 } from "../../ledger";
-import { projectionHook } from "../../trace/project";
+import { projectionHook } from "../../trace/trace.repo";
 import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
 import { projectStoresText, textHook } from "../../text/store";

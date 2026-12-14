@@ -22,7 +22,11 @@ import {
 import { c6Unavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
 import type { SignalSeen } from "#shared/signal-capabilities";
-import { activityOf, activityPredicate, chainFilter } from "../trace/sql";
+import {
+  activityOf,
+  activityPredicate,
+  chainFilter,
+} from "../trace/trace.repo";
 import { callTwinsSql, isToolRowSql } from "./call-pairing";
 import { c6Aggregate, type C6Aggregate } from "./lineage";
 import { probeArms, signalsOf, signalTimes, type SignalArms } from "./signals";

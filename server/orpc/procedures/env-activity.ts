@@ -63,9 +63,9 @@ import {
   type TurnView,
 } from "../../analytics/turns";
 import type { LedgerContext } from "../../ledger";
-import { turnText } from "../../text/read";
-import { readTraceOf } from "../../trace";
-import { detail, listTraces } from "../../trace/read";
+import { turnText } from "../../text/text.repo";
+import { readTraceOf } from "../../trace/trace.service";
+import { detail, listTraces } from "../../trace/trace.repo";
 import { spanLinkOf } from "../../trace/refs";
 import type { TenantContext } from "../../utils/tenant-context";
 import type { TenantTx } from "../../utils/tenant";

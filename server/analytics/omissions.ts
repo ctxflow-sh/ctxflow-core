@@ -43,7 +43,7 @@ import {
 } from "./lineage";
 import { anyRetrievalCall, presentSignals, unavailableWhy } from "./metrics";
 import { agentTurnSpan } from "./slice";
-import { activityPredicate } from "../trace/sql";
+import { activityPredicate } from "../trace/trace.repo";
 import {
   agentFilter,
   NO_RETRIEVAL_CANDIDATE,

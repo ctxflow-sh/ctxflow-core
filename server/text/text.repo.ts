@@ -82,10 +82,12 @@ const ROW = {
 
 /** Rows of one key set: the span's own text rows (`span` and `status`) and its omitted marker. */
 function keyIn(keys: readonly string[]): SQL {
-  return and(
-    inArray(spanText.location, ["span", "status"]),
-    inArray(spanText.key, [...keys, OMITTED_TEXT_KEY]),
-  ) as SQL;
+  return (
+    and(
+      inArray(spanText.location, ["span", "status"]),
+      inArray(spanText.key, [...keys, OMITTED_TEXT_KEY]),
+    ) ?? sql`true`
+  );
 }
 
 const CALL_KEYS = [...INPUT_KEYS, ...OUTPUT_KEYS, STATUS_MESSAGE_KEY];

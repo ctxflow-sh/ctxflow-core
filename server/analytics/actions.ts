@@ -72,7 +72,11 @@ import {
   traceIdsWhere,
   type SpanSlice,
 } from "./slice";
-import { activityPredicate, latestSpan, latestVersionOf } from "../trace/sql";
+import {
+  activityPredicate,
+  latestSpan,
+  latestVersionOf,
+} from "../trace/trace.repo";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */

@@ -20,7 +20,7 @@ import { readRecordDetail } from "../../analytics/record-detail";
 import { agentIdSql, agentRefOf, agentTurnSpan } from "../../analytics/slice";
 import { summarizeIgnored } from "../../ingest/ignored";
 import { verifyChain } from "../../ledger";
-import { listSpans } from "../../trace/read";
+import { listSpans } from "../../trace/trace.repo";
 import { readEnvironmentStatuses } from "../../utils/environment-status";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";

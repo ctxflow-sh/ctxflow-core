@@ -36,7 +36,7 @@ import {
   evidenceEvent,
   user,
 } from "../db/schema";
-import { projectEvents } from "../trace/project";
+import { projectEvents } from "../trace/trace.repo";
 import { endUserTurns } from "./user-turns";
 import { innermostCode } from "../utils/db-errors";
 import {

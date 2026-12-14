@@ -17,7 +17,7 @@ import {
   SOURCE_ID,
   SOURCE_VERSION,
 } from "../semconv/generated";
-import { chainFilter, latestVersionOf } from "../trace/sql";
+import { chainFilter, latestVersionOf } from "../trace/trace.repo";
 import type { TenantTx } from "../utils/tenant";
 
 /** SQL of a time column as ISO 8601 text with milliseconds, UTC (`column` is a fixed name of the statement, never input). */

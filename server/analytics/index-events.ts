@@ -18,7 +18,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { LedgerContext } from "../ledger";
-import { chainFilter, latestSpan } from "../trace/sql";
+import { chainFilter, latestSpan } from "../trace/trace.repo";
 import type { TenantTx } from "../utils/tenant";
 
 /**
