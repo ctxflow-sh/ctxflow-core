@@ -277,11 +277,13 @@ export function useWindowRead<T>(
     frozen = toValue(options.query);
     return frozen;
   });
-  const queryKey = computed(() => built.value.queryKey);
-  // The state of the environment is part of the key: what was read before its first data is stale after it.
-  const key = computed(
-    () => `${reads.env.state.value}:${JSON.stringify(queryKey.value)}`,
-  );
+  // The state of the environment is part of the key: what was read before its first data is
+  // stale after it, and a read still on its way must not be joined across that change.
+  const queryKey = computed<QueryKey>(() => [
+    ...built.value.queryKey,
+    reads.env.state.value,
+  ]);
+  const key = computed(() => JSON.stringify(queryKey.value));
   const status = ref<ReadStatus>("idle");
   const track: ReadTrack = {
     status,
@@ -324,7 +326,7 @@ export function useWindowRead<T>(
           // (and revert) the query when its last observer leaves, losing the answer.
           const value = await built.value.queryFn({
             client: ctx.client,
-            queryKey: ctx.queryKey,
+            queryKey: built.value.queryKey,
             meta: ctx.meta,
             signal: entry.controller.signal,
           });
@@ -378,7 +380,11 @@ export function useWindowRead<T>(
     const running = inflight.get(key.value);
     // A first read still on its way is joined, not stopped: nothing else would answer it (Vue Query
     // only cancels a fetch for a query that has data).
-    if (running !== undefined && query.data.value !== undefined) {
+    if (
+      running !== undefined &&
+      !query.isPlaceholderData.value &&
+      query.data.value !== undefined
+    ) {
       inflight.delete(key.value);
       running.controller.abort();
     }
