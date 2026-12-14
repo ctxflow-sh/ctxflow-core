@@ -2,6 +2,7 @@
  * The API contract: the single source of truth of the wire for the server, the client and the
  * OpenAPI documents. One file per domain, so tasks that add procedures never edit the same file.
  */
+import { credentialsContract } from "./credentials";
 import { envActivityContract } from "./env-activity";
 import { envReadsContract } from "./env-reads";
 import { instanceContract } from "./instance";
@@ -18,6 +19,7 @@ export const contract = {
   projectEnvironments: projectEnvironmentsContract,
   envReads: envReadsContract,
   envActivity: envActivityContract,
+  credentials: credentialsContract,
 };
 
 export type Contract = typeof contract;
