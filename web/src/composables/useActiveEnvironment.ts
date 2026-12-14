@@ -1,4 +1,5 @@
 import { computed, ref } from "vue";
+import { forgetConversationsQuery } from "@/composables/useConversationsListQuery";
 import { readCookie, writeCookie } from "@/lib/cookie";
 
 /** The environment the user looked at last: the sidebar links its views from any page. */
@@ -38,6 +39,7 @@ export function useActiveEnvironment() {
   function clear(): void {
     stored.value = null;
     writeCookie(COOKIE, null, MAX_AGE_SECONDS);
+    forgetConversationsQuery();
   }
   return { active, set, clear };
 }

@@ -11,3 +11,11 @@ export const TONE_TEXT: Record<StateTone, string> = {
   failed: "text-destructive",
   neutral: "text-muted-foreground",
 };
+
+/** Bar colour of a tone. */
+export const TONE_BAR: Record<StateTone, string> = {
+  ok: "bg-success",
+  attention: "bg-warning",
+  failed: "bg-destructive",
+  neutral: "bg-muted-foreground/60",
+};

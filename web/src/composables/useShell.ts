@@ -18,6 +18,11 @@ interface NavOverride {
 
 const navOverride = ref<NavOverride | null>(null);
 
+/** The sidebar item a page marks instead of the one of its route (null: none). */
+export function useNavOverride() {
+  return navOverride;
+}
+
 /** How often the status line looks again (the page itself polls faster until the first data). */
 const STATUS_POLL_MS = 30_000;
 
