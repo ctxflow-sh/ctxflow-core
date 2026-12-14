@@ -94,19 +94,17 @@ function entitlementsOf(grant: GrantedEntitlements | null): Entitlements {
   };
 }
 
-/** Entitlements of a tenant (null: none) without a membership check; no grant is the `free` plan. */
+/**
+ * Entitlements of a tenant (null: none) without a membership check; no grant is the `free` plan.
+ * For trusted server code without a session (ingest) the caller passes the organization id.
+ */
 export async function entitlementsFor(
   tenantId: string | null,
 ): Promise<Entitlements> {
   return entitlementsOf(await grantOf(tenantId));
 }
 
-/** Entitlements of an organization for trusted server code without a session (ingest); no membership check. */
-export async function orgEntitlements(orgId: string): Promise<Entitlements> {
-  return entitlementsFor(orgId);
-}
-
-/** Effective value of one limit of an organization, or null; trusted server code only (see `orgEntitlements`). */
+/** Effective value of one limit of an organization, or null; trusted server code only (see `entitlementsFor`). */
 export async function getOrgLimit(
   orgId: string,
   name: LimitName,
@@ -126,7 +124,7 @@ function limitOf(ent: Entitlements, name: LimitName): number | null {
 }
 
 /**
- * 409 `limit_reached` when one more would pass a count limit; `current` is the count that exists.
+ * Throws LIMIT_EXCEEDED when one more would pass a count limit; `current` is the count that exists.
  * A limit below the current use only stops new items. Rate limits (ingest, export) are 429.
  */
 export function checkLimit(
@@ -164,7 +162,7 @@ export function capToLimit(
   return value === null ? max : Math.min(value, max);
 }
 
-/** 409 `limit_reached` when `value` is above the limit (equal passes); `Infinity` is "no end". */
+/** Throws LIMIT_EXCEEDED when `value` is above the limit (equal passes); `Infinity` is "no end". */
 export function checkCeiling(
   ent: Entitlements,
   name: LimitName,

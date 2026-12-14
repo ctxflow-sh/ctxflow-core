@@ -4,7 +4,7 @@ import {
   capToLimit,
   checkCeiling,
   checkLimit,
-  orgEntitlements,
+  entitlementsFor,
 } from "../entitlements/resolve";
 import { forbidden, notFound } from "../errors";
 import {
@@ -36,7 +36,7 @@ export async function createProject(
 ): Promise<ProjectRow> {
   const { tenantId } = ctx;
   const slug = slugOrThrow(name);
-  const entitlements = await orgEntitlements(tenantId);
+  const entitlements = await entitlementsFor(tenantId);
   return withTenant(ctx, async (uow) => {
     await projectRepo.lockOrganizationShared(uow, tenantId);
     if (await projectRepo.isOrganizationDeleted(uow, tenantId)) {
@@ -97,7 +97,7 @@ export async function updateProjectSettings(
   projectId: string,
   patch: { storeText?: boolean; textRetentionDays?: number },
 ): Promise<ProjectSettings> {
-  const entitlements = await orgEntitlements(ctx.tenantId);
+  const entitlements = await entitlementsFor(ctx.tenantId);
   return withTenant(
     ctx,
     async (uow) => {

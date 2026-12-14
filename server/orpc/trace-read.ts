@@ -2,19 +2,25 @@ import type { SpansQuery, TracesQuery } from "#shared/trace-read";
 import { isStatementTimeout } from "../trace/trace.rules";
 import { readTracePageOf } from "../trace/trace.service";
 import type { TenantContext } from "../utils/tenant-context";
-import { viaH3 } from "./h3-bridge";
-import type { BridgeErrors, Raise } from "./h3-bridge";
+
+/** The constructor of a declared error without data (`errors.UNAVAILABLE`). */
+export type Raise = (options?: { message?: string }) => Error;
+
+/** The errors a bounded trace read needs: UNAVAILABLE, the declared form of a statement timeout. */
+export interface TraceReadErrors {
+  UNAVAILABLE: Raise;
+}
 
 /**
- * `viaH3` for a bounded trace read: a statement that ran past its time limit becomes the
- * declared UNAVAILABLE (the client narrows the filters).
+ * A bounded trace read: a statement that ran past its time limit becomes the declared
+ * UNAVAILABLE (the client narrows the filters).
  */
 export async function viaTraceRead<T>(
-  errors: BridgeErrors & { UNAVAILABLE: Raise },
+  errors: TraceReadErrors,
   run: () => Promise<T>,
 ): Promise<T> {
   try {
-    return await viaH3(errors, run);
+    return await run();
   } catch (error) {
     if (isStatementTimeout(error))
       throw errors.UNAVAILABLE({
@@ -29,7 +35,7 @@ export function viaTracePage<
   Q extends SpansQuery | TracesQuery,
   T extends object,
 >(
-  errors: BridgeErrors & { UNAVAILABLE: Raise },
+  errors: TraceReadErrors,
   tenant: TenantContext,
   environmentId: string,
   query: Q,

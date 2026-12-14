@@ -2,7 +2,6 @@ import {
   createError,
   defineEventHandler,
   getRequestURL,
-  isError,
   sendRedirect,
 } from "h3";
 import { DomainError } from "../errors";
@@ -45,7 +44,14 @@ export default defineEventHandler(async (event) => {
   try {
     ctx = await requirePermission(event, { environment: ["read"] });
   } catch (error) {
-    if (isError(error) && [401, 403, 409].includes(error.statusCode)) return;
+    if (
+      error instanceof DomainError &&
+      (error.code === "UNAUTHORIZED" ||
+        error.code === "FORBIDDEN" ||
+        error.code === "NO_ACTIVE_ORGANIZATION")
+    ) {
+      return;
+    }
     throw error;
   }
   let environment: string;

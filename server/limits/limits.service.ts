@@ -1,5 +1,5 @@
 import type { LimitName } from "#shared/limits";
-import { getOrgLimit, orgEntitlements } from "../entitlements/resolve";
+import { getOrgLimit, entitlementsFor } from "../entitlements/resolve";
 import { logLine } from "../log";
 import { withTenant } from "../utils/tenant";
 import * as repo from "./limits.repo";
@@ -19,7 +19,7 @@ export function monthSpans(tenantId: string, at: Date): Promise<number> {
  */
 export async function hardCap(tenantId: string): Promise<number | null> {
   try {
-    return hardCapOf((await orgEntitlements(tenantId)).limits);
+    return hardCapOf((await entitlementsFor(tenantId)).limits);
   } catch (error) {
     logLine(
       "error",

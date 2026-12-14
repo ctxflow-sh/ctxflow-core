@@ -10,7 +10,6 @@ import {
   sessionErrors,
   tenantErrors,
 } from "#shared/contract/errors";
-import { viaH3 } from "./h3-bridge";
 import type { BaseContext } from "./base";
 import { requirePermission } from "../http/require-permission";
 import { isInstanceAdmin } from "../http/require-instance-admin";
@@ -52,8 +51,8 @@ export function session<TOutput>(): NeedsErrors<
   { auth: AuthSession },
   TOutput
 > {
-  return withSessionErrors.middleware(async ({ context, next, errors }) => {
-    const auth = await viaH3(errors, () => requireSession(context.event));
+  return withSessionErrors.middleware(async ({ context, next }) => {
+    const auth = await requireSession(context.event);
     return next({ context: { auth } });
   });
 }
@@ -69,7 +68,7 @@ export function instanceAdmin<TOutput>(): NeedsErrors<
 > {
   return withInstanceAdminErrors.middleware(
     async ({ context, next, errors }) => {
-      const auth = await viaH3(errors, () => requireSession(context.event));
+      const auth = await requireSession(context.event);
       if (!isInstanceAdmin(auth.user)) throw errors.FORBIDDEN();
       return next({ context: { auth } });
     },
@@ -84,10 +83,8 @@ export function instanceAdmin<TOutput>(): NeedsErrors<
 export function permission<TOutput>(
   permissions: Permissions,
 ): NeedsErrors<typeof tenantErrors, { tenant: TenantContext }, TOutput> {
-  return withTenantErrors.middleware(async ({ context, next, errors }) => {
-    const tenant = await viaH3(errors, () =>
-      requirePermission(context.event, permissions),
-    );
+  return withTenantErrors.middleware(async ({ context, next }) => {
+    const tenant = await requirePermission(context.event, permissions);
     return next({ context: { tenant } });
   });
 }

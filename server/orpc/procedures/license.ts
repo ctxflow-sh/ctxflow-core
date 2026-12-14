@@ -10,7 +10,6 @@ import {
 } from "../../license/license.service";
 import { isInstanceAdmin } from "../../http/require-instance-admin";
 import { os } from "../base";
-import { viaH3 } from "../h3-bridge";
 import { instanceAdmin, permission, session } from "../middleware";
 
 export const licenseRouter = {
@@ -54,10 +53,8 @@ export const licenseRouter = {
     refresh: os.license.orgCert.refresh
       // Owner only (the admin role cannot delete the organization).
       .use(permission({ organization: ["delete"] }))
-      .handler(async ({ context, errors }) => {
-        const entitlements = await viaH3(errors, () =>
-          getEntitlements(context.event),
-        );
+      .handler(async ({ context }) => {
+        const entitlements = await getEntitlements(context.event);
         // Without a license source the route does not exist: nothing is written, the license server is not called.
         return refreshOrgCert(
           context.tenant.tenantId,

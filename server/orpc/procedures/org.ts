@@ -2,7 +2,6 @@ import { toDeleteResult } from "#shared/purge";
 import * as organizations from "../../organizations/organizations.service";
 import { requireSession } from "../../http/require-session";
 import { os } from "../base";
-import { viaH3 } from "../h3-bridge";
 import { permission, session } from "../middleware";
 
 export const orgRouter = {
@@ -60,15 +59,13 @@ export const orgRouter = {
   },
   delete: os.org.delete
     .use(permission({ organization: ["delete"] }))
-    .handler(async ({ context, errors }) => {
+    .handler(async ({ context }) => {
       // 404 when the organization is already marked deleted (double submit, race).
       const { purgeAfter } = await organizations.deleteOrganization(
         context.tenant,
       );
       // `deleteOrganization` already moved this session (and every other member's) on.
-      const { session: current } = await viaH3(errors, () =>
-        requireSession(context.event),
-      );
+      const { session: current } = await requireSession(context.event);
       return {
         ...toDeleteResult(purgeAfter),
         activeOrganizationId: await organizations.getSessionActiveOrganization(

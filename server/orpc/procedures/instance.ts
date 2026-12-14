@@ -1,7 +1,7 @@
 import { getRequestURL } from "h3";
 import { enabledSocialProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
-import { orgEntitlements } from "../../entitlements/resolve";
+import { entitlementsFor } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";
 import { pingDb } from "../../instance/instance.repo";
 import { licenseSourceConfigured } from "../../license/cache";
@@ -16,7 +16,6 @@ import {
   utcMonthStart,
 } from "#shared/limits";
 import { os } from "../base";
-import { viaH3 } from "../h3-bridge";
 import { permission } from "../middleware";
 
 export const instanceRouter = {
@@ -63,7 +62,7 @@ export const instanceRouter = {
       .handler(async ({ context }) => {
         const { tenantId } = context.tenant;
         const now = new Date();
-        const { limits } = await orgEntitlements(tenantId);
+        const { limits } = await entitlementsFor(tenantId);
         return {
           month: utcMonthStart(now).toISOString().slice(0, 7),
           spans: await monthSpans(tenantId, now),
@@ -79,8 +78,8 @@ export const instanceRouter = {
       }),
   },
   entitlements: {
-    get: os.instance.entitlements.get.handler(async ({ context, errors }) => {
-      const ent = await viaH3(errors, () => getEntitlements(context.event));
+    get: os.instance.entitlements.get.handler(async ({ context }) => {
+      const ent = await getEntitlements(context.event);
       const labels = new Map(activeFeatures().map((f) => [f.name, f.label]));
       return {
         plan: ent.plan,

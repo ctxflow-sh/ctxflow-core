@@ -6,7 +6,6 @@ import {
 import { toDeleteResult } from "#shared/purge";
 import { ignoredAttributesSchema } from "#shared/capabilities";
 import { os } from "../base";
-import { viaH3 } from "../h3-bridge";
 import { permission } from "../middleware";
 import {
   createApiKey,
@@ -79,10 +78,8 @@ export const projectEnvironmentsRouter = {
       }),
     create: os.projectEnvironments.environments.create
       .use(permission({ environment: ["create"] }))
-      .handler(async ({ input, context, errors }) => {
-        const entitlements = await viaH3(errors, () =>
-          getEntitlements(context.event),
-        );
+      .handler(async ({ input, context }) => {
+        const entitlements = await getEntitlements(context.event);
         return toEnvironmentDto(
           await createEnvironment(context.tenant, input, entitlements),
         );
@@ -94,68 +91,60 @@ export const projectEnvironmentsRouter = {
       ),
     delete: os.projectEnvironments.environments.delete
       .use(permission({ environment: ["delete"] }))
-      .handler(async ({ input, context, errors }) => {
+      .handler(async ({ input, context }) => {
         const ctx = context.tenant;
-        const { purgeAfter } = await viaH3(errors, () =>
-          markDeleted(
-            "environment",
-            {
-              tenantId: ctx.tenantId,
-              projectId: input.projectId,
-              environmentId: input.environmentId,
-            },
-            ctx.userId,
-          ),
+        const { purgeAfter } = await markDeleted(
+          "environment",
+          {
+            tenantId: ctx.tenantId,
+            projectId: input.projectId,
+            environmentId: input.environmentId,
+          },
+          ctx.userId,
         );
         return toDeleteResult(purgeAfter);
       }),
     deleteImpact: os.projectEnvironments.environments.deleteImpact
       .use(permission({ environment: ["delete"] }))
-      .handler(({ input, context, errors }) =>
-        viaH3(errors, () => environmentDeleteImpact(context.tenant, input)),
+      .handler(({ input, context }) =>
+        environmentDeleteImpact(context.tenant, input),
       ),
     pendingImpact: os.projectEnvironments.environments.pendingImpact
       .use(permission({ environment: ["delete"] }))
-      .handler(({ input, context, errors }) =>
-        viaH3(errors, () =>
-          pendingImpactIn("environment", {
-            tenantId: context.tenant.tenantId,
-            projectId: input.projectId,
-            environmentId: input.environmentId,
-          }),
-        ),
+      .handler(({ input, context }) =>
+        pendingImpactIn("environment", {
+          tenantId: context.tenant.tenantId,
+          projectId: input.projectId,
+          environmentId: input.environmentId,
+        }),
       ),
     purge: os.projectEnvironments.environments.purge
       .use(permission({ environment: ["delete"] }))
-      .handler(async ({ input, context, errors }) => {
+      .handler(async ({ input, context }) => {
         const ctx = context.tenant;
-        await viaH3(errors, () =>
-          purgeNow(
-            "environment",
-            {
-              tenantId: ctx.tenantId,
-              projectId: input.projectId,
-              environmentId: input.environmentId,
-            },
-            ctx.userId,
-          ),
+        await purgeNow(
+          "environment",
+          {
+            tenantId: ctx.tenantId,
+            projectId: input.projectId,
+            environmentId: input.environmentId,
+          },
+          ctx.userId,
         );
         return { purging: true } as const;
       }),
     restore: os.projectEnvironments.environments.restore
       .use(permission({ environment: ["delete"] }))
-      .handler(async ({ input, context, errors }) => {
+      .handler(async ({ input, context }) => {
         const ctx = context.tenant;
-        await viaH3(errors, () =>
-          restoreDeleted(
-            "environment",
-            {
-              tenantId: ctx.tenantId,
-              projectId: input.projectId,
-              environmentId: input.environmentId,
-            },
-            ctx.userId,
-          ),
+        await restoreDeleted(
+          "environment",
+          {
+            tenantId: ctx.tenantId,
+            projectId: input.projectId,
+            environmentId: input.environmentId,
+          },
+          ctx.userId,
         );
         return { restored: true } as const;
       }),
@@ -167,10 +156,8 @@ export const projectEnvironmentsRouter = {
         ),
       update: os.projectEnvironments.environments.settings.update
         .use(permission({ environment: ["update"] }))
-        .handler(async ({ input, context, errors }) => {
-          const entitlements = await viaH3(errors, () =>
-            getEntitlements(context.event),
-          );
+        .handler(async ({ input, context }) => {
+          const entitlements = await getEntitlements(context.event);
           return updateEnvironmentSettings(context.tenant, input, entitlements);
         }),
     },
@@ -206,49 +193,41 @@ export const projectEnvironmentsRouter = {
   endUsers: {
     search: os.projectEnvironments.endUsers.search
       .use(permission({ project: ["erase"] }))
-      .handler(async ({ input, context, errors }) => {
+      .handler(async ({ input, context }) => {
         return endUserSearchResultSchema.parse(
-          await viaH3(errors, () =>
-            searchEndUser(
-              scopeOf(context.tenant, input.projectId),
-              input.userId,
-            ),
+          await searchEndUser(
+            scopeOf(context.tenant, input.projectId),
+            input.userId,
           ),
         );
       }),
     erase: os.projectEnvironments.endUsers.erase
       .use(permission({ project: ["erase"] }))
-      .handler(async ({ input, context, errors }) => {
+      .handler(async ({ input, context }) => {
         return endUserErasureResultSchema.parse(
-          await viaH3(errors, () =>
-            requestErasure(
-              scopeOf(context.tenant, input.projectId),
-              input.userId,
-              context.tenant.userId,
-            ),
+          await requestErasure(
+            scopeOf(context.tenant, input.projectId),
+            input.userId,
+            context.tenant.userId,
           ),
         );
       }),
     cancel: os.projectEnvironments.endUsers.cancel
       .use(permission({ project: ["erase"] }))
-      .handler(async ({ input, context, errors }) => {
+      .handler(async ({ input, context }) => {
         return endUserErasureResultSchema.parse(
-          await viaH3(errors, () =>
-            cancelErasure(
-              scopeOf(context.tenant, input.projectId),
-              input.userId,
-              context.tenant.userId,
-            ),
+          await cancelErasure(
+            scopeOf(context.tenant, input.projectId),
+            input.userId,
+            context.tenant.userId,
           ),
         );
       }),
     erasures: os.projectEnvironments.endUsers.erasures
       .use(permission({ project: ["erase"] }))
-      .handler(async ({ input, context, errors }) =>
+      .handler(async ({ input, context }) =>
         pendingErasureListSchema.parse(
-          await viaH3(errors, () =>
-            listPendingErasures(scopeOf(context.tenant, input.projectId)),
-          ),
+          await listPendingErasures(scopeOf(context.tenant, input.projectId)),
         ),
       ),
   },

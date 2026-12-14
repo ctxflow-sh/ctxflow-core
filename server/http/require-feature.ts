@@ -1,24 +1,24 @@
-import { createError, defineEventHandler } from "h3";
+import { defineEventHandler } from "h3";
 import type { H3Event } from "h3";
 import { isAlwaysFree, type Gateable } from "#shared/entitlements";
+import { domainError } from "../errors";
 import { hasFeature } from "../entitlements/resolve";
 import { getEntitlements } from "./get-entitlements";
 
-/** The check behind both wrappers: throws 500 for an always-free name, 403 when the feature is off. */
+/** The check behind both wrappers: throws 500 for an always-free name, LICENSE_REQUIRED when the feature is off. */
 async function check(event: H3Event, name: string): Promise<void> {
   if (isAlwaysFree(name)) {
     throw new Error(`"${name}" is always free and cannot be gated`);
   }
   if (!hasFeature(await getEntitlements(event), name)) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: "Feature not licensed",
-      data: { code: "feature_not_licensed", feature: name },
+    throw domainError("LICENSE_REQUIRED", undefined, {
+      code: "feature_not_licensed",
+      feature: name,
     });
   }
 }
 
-/** Throws 403 `feature_not_licensed` unless the paid feature is on. @public */
+/** Throws LICENSE_REQUIRED (`feature_not_licensed`) unless the paid feature is on. @public */
 export function requireFeature<N extends string>(
   event: H3Event,
   name: N & Gateable<N>,

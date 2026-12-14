@@ -3,7 +3,7 @@
  * rules, and the `members.max` limit. They throw `DomainError`; `server/http/auth-hooks.ts` turns
  * the ones Better Auth must answer itself into its own errors.
  */
-import { checkLimit, orgEntitlements } from "../entitlements/resolve";
+import { checkLimit, entitlementsFor } from "../entitlements/resolve";
 import { forbidden } from "../errors";
 import { assertAccountDeletable } from "../purge/purge.rules";
 import { accountOrganizations } from "../purge/purge.service";
@@ -126,7 +126,7 @@ export async function assertMemberRoom(
   organizationId: string,
   options: { withPending: boolean },
 ): Promise<void> {
-  const entitlements = await orgEntitlements(organizationId);
+  const entitlements = await entitlementsFor(organizationId);
   // No limit, no query.
   if (entitlements.limits["members.max"] === undefined) return;
   let used = await repo.countMembers(organizationId);
