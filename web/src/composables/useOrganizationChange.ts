@@ -13,8 +13,9 @@ export function useOrganizationChange() {
   return async function afterOrganizationChange(): Promise<void> {
     forgetEnvironment();
     await queryClient.cancelQueries();
+    // The session first: readers that fetch again after the reset then key on the new organization.
+    await loadSession();
     // Reset (not remove): mounted readers drop the old data and fetch again at once.
     await queryClient.resetQueries();
-    await loadSession();
   };
 }

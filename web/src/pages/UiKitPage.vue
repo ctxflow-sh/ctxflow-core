@@ -4,6 +4,8 @@ import { useTitle } from "@vueuse/core";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { useColorMode } from "@/composables/useColorMode";
+import KitAccountData from "@/components/app/KitAccountData.vue";
+import KitDeletion from "@/components/app/KitDeletion.vue";
 import KitSection from "@/components/app/KitSection.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
@@ -445,6 +447,14 @@ const progress = ref(64);
         <LoginForm sent />
         <LoginForm google-enabled github-enabled pending />
       </div>
+    </KitSection>
+
+    <KitSection title="Cuenta y datos (0.4.0)">
+      <KitAccountData />
+    </KitSection>
+
+    <KitSection title="Deletion · grace period and delete now">
+      <KitDeletion />
     </KitSection>
   </div>
 </template>
