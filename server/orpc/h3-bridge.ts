@@ -95,7 +95,7 @@ function errorFor(errors: BridgeErrors, error: H3Error): Error | undefined {
   if (gate.success) return gateError(errors, gate.data, message);
   switch (error.statusCode) {
     case 400:
-      // The old trace reader's refusal of a slow sort: the client reads `data.code`.
+      // The trace reader's refusal of a slow sort: the client reads `data.code`.
       if (dataCode(error.data) === "sort_window_too_long") {
         return errors.SORT_WINDOW_TOO_LONG?.({
           message,
