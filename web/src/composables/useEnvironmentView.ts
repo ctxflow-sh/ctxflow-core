@@ -155,6 +155,17 @@ export function useEnvironmentView() {
     await Promise.all([environments.reload(), capsQuery.refetch()]);
   }
 
+  /**
+   * Runs `run` when the first data arrives while the page watches the loaded environment: the
+   * previous state was observed with the environment ready and not yet "ready". A cold load of an
+   * environment that already has data (state moves on when its signals arrive) is not that.
+   */
+  function onFirstData(run: () => void): void {
+    watch([ready, state], ([isReady, now], [wasReady, before]) => {
+      if (isReady && now === "ready" && wasReady && before !== "ready") run();
+    });
+  }
+
   // Until the first span lands the page asks again by itself, and says so when data arrives.
   // Registered in the scope of the page, so leaving it stops the polling and the toast.
   const scope = getCurrentScope();
@@ -175,37 +186,33 @@ export function useEnvironmentView() {
     };
     sync();
     watch([visibility, ready], sync);
-    watch(state, (now, before) => {
-      sync();
-      if (ready.value && now === "ready" && before !== "ready") {
-        // What was read before the first data is stale; the views read again.
-        void queryClient.invalidateQueries({
-          queryKey: orpc.envReads.key(),
-          refetchType: "none",
-        });
-        void queryClient.invalidateQueries({
-          queryKey: orpc.envActivity.key(),
-          refetchType: "none",
-        });
-        // The status line moves on with the data without waiting for its own poll.
-        void refreshStatus();
-        toast.success("The first data has arrived.");
-      }
+    watch(state, sync);
+    onFirstData(() => {
+      // What was read before the first data is stale; the views read again.
+      void queryClient.invalidateQueries({
+        queryKey: orpc.envReads.key(),
+        refetchType: "none",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: orpc.envActivity.key(),
+        refetchType: "none",
+      });
+      // The status line moves on with the data without waiting for its own poll.
+      void refreshStatus();
+      toast.success("The first data has arrived.");
     });
   });
 
   /** Runs `refreshers` when the environment gets its first data: the page requests made before are stale. */
   function refreshWhenReady(...refreshers: (() => Promise<unknown>)[]): void {
-    watch(state, (now, before) => {
-      if (ready.value && now === "ready" && before !== "ready") {
-        // The first data is newer than the range the page asked for: move its end to now. That
-        // refetches every read whose query follows the range; when the range did not move (a
-        // custom one), the refreshers do it.
-        const keyBefore = rangeKey.value;
-        rangeAnchor.value = floorToMinute(Date.now());
-        if (rangeKey.value === keyBefore) {
-          void Promise.all(refreshers.map((r) => r()));
-        }
+    onFirstData(() => {
+      // The first data is newer than the range the page asked for: move its end to now. That
+      // refetches every read whose query follows the range; when the range did not move (a
+      // custom one), the refreshers do it.
+      const keyBefore = rangeKey.value;
+      rangeAnchor.value = floorToMinute(Date.now());
+      if (rangeKey.value === keyBefore) {
+        void Promise.all(refreshers.map((r) => r()));
       }
     });
   }
