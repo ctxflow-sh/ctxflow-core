@@ -98,25 +98,32 @@ const RESUMED_KEY = "ctxflow.oauth.resumed";
 const RESUMED_KEEP = 5;
 
 /**
- * `oauthResumePath`, once per signed request in this tab: the first call for a `sig` returns the
- * path and remembers the `sig`, any later call returns undefined. A last defence against a loop
+ * `oauthResumePath`, once per request in this tab: the first call for a request returns the
+ * path and remembers the request (client, state, challenge, redirect), any later call returns undefined. A last defence against a loop
  * between the login page and the authorization server that the prompt check did not foresee. When
  * sessionStorage is not usable (private mode) it returns undefined: no resume rather than a loop.
  */
 export function takeOAuthResume(search: string): string | undefined {
   const path = oauthResumePath(search);
-  const sig = new URLSearchParams(search).get("sig");
-  if (path === undefined || sig === null) return undefined;
+  // Not `sig`: the server signs the query again on every redirect, so it changes on each visit.
+  // The parts of the request that stay the same identify it.
+  const params = new URLSearchParams(search);
+  const requestKey = JSON.stringify(
+    ["client_id", "state", "code_challenge", "redirect_uri"].map((name) =>
+      params.get(name),
+    ),
+  );
+  if (path === undefined) return undefined;
   try {
     const raw = sessionStorage.getItem(RESUMED_KEY);
     const parsed: unknown = raw === null ? [] : JSON.parse(raw);
     const seen = Array.isArray(parsed)
       ? parsed.filter((v): v is string => typeof v === "string")
       : [];
-    if (seen.includes(sig)) return undefined;
+    if (seen.includes(requestKey)) return undefined;
     sessionStorage.setItem(
       RESUMED_KEY,
-      JSON.stringify([...seen, sig].slice(-RESUMED_KEEP)),
+      JSON.stringify([...seen, requestKey].slice(-RESUMED_KEEP)),
     );
     return path;
   } catch {
