@@ -7,7 +7,7 @@ import {
   storedIgnoredSchema,
   type IgnoredAttributeKey,
   type IgnoredAttributeReason,
-  type IgnoredAttributes,
+  type IgnoredAttributesSummary,
 } from "#shared/capabilities";
 
 /**
@@ -151,7 +151,7 @@ export function mergeStored(
 
 /** Adds the count and the keys of one stored day of `reason` to the summary being built. */
 function addDay(
-  out: IgnoredAttributes,
+  out: IgnoredAttributesSummary,
   keys: Map<string, IgnoredAttributeKey>,
   reason: IgnoredAttributeReason,
   day: ReasonDay,
@@ -169,7 +169,7 @@ function addDay(
 export function summarizeIgnored(
   stored: unknown,
   now: number,
-): IgnoredAttributes {
+): IgnoredAttributesSummary {
   const parsed = parseStored(stored);
   const out = noIgnoredAttributes();
   if (parsed === null) return out;

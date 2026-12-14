@@ -73,7 +73,8 @@ import type { TenantContext } from "../../utils/require-permission";
 import { readEnvironmentSliceOf } from "../../utils/environment-slice";
 import type { TenantTx } from "../../utils/tenant";
 import { os } from "../base";
-import { viaH3, viaTraceRead } from "../h3-bridge";
+import { viaH3 } from "../h3-bridge";
+import { viaTraceRead } from "../trace-read";
 import type { BridgeErrors } from "../h3-bridge";
 import { permission } from "../middleware";
 

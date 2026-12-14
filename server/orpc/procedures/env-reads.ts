@@ -28,7 +28,8 @@ import {
 import type { TenantContext } from "../../utils/require-permission";
 import { readEnvironmentStatuses } from "../../utils/environment-status";
 import { os } from "../base";
-import { viaH3, viaTraceRead, type BridgeErrors } from "../h3-bridge";
+import { viaH3, type BridgeErrors } from "../h3-bridge";
+import { viaTraceRead } from "../trace-read";
 import { permission } from "../middleware";
 
 /** Most agents one environment lists; an environment has a handful. */

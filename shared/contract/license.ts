@@ -10,24 +10,34 @@ import {
   licenseStatusSchema,
   pasteCertBodySchema,
 } from "../license";
-import { errors, tenantErrors } from "./errors";
+import {
+  errors,
+  instanceAdminErrors,
+  sessionErrors,
+  tenantErrors,
+} from "./errors";
 import { noInput, route } from "./conventions";
 
-/** The refusals of a request that calls the license server or installs a cert. */
+/** The refusals of an instance admin request that calls the license server or installs a cert. */
 export const licenseCallErrors = {
-  ...tenantErrors,
+  ...instanceAdminErrors,
   VALIDATION: errors.VALIDATION,
   LICENSE_REJECTED: errors.LICENSE_REJECTED,
   LICENSE_CONFLICT: errors.LICENSE_CONFLICT,
   LICENSE_CANCELLED: errors.LICENSE_CANCELLED,
   LICENSE_SERVER_UNREACHABLE: errors.LICENSE_SERVER_UNREACHABLE,
-  LICENSE_NOT_FOUND: errors.LICENSE_NOT_FOUND,
 } as const;
 
-/** The refusals of the refresh of an org cert: the above and the 404 of an instance without a license source. */
+/**
+ * The refusals of the refresh of an org cert (owner of the active organization): the license call
+ * ones, the 404 of an instance without a license source and the 404 of a license server that has
+ * no license for the organization.
+ */
 const refreshErrors = {
   ...licenseCallErrors,
+  ...tenantErrors,
   NOT_FOUND: errors.NOT_FOUND,
+  LICENSE_NOT_FOUND: errors.LICENSE_NOT_FOUND,
 } as const;
 
 export const licenseContract = {
@@ -44,7 +54,7 @@ export const licenseContract = {
       .meta({ status: "done" })
       .input(noInput)
       .output(licenseStatusResponseSchema)
-      .errors(tenantErrors),
+      .errors(sessionErrors),
   },
   activate: {
     create: route({

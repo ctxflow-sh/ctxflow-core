@@ -5,7 +5,7 @@
  * carries content: only ids, versions, declared names, counts and states.
  */
 import { z } from "zod";
-import { stepFactsSchema } from "./pipelines";
+import { stepFactsSchema } from "./steps";
 
 /** Steps the walk goes back or forward by default, and at most. */
 const DEFAULT_PROVENANCE_DEPTH = 6;
