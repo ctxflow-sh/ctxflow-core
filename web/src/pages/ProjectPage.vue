@@ -248,15 +248,19 @@ const csvHref = {
 const createEnvironment = useMutation(
   orpc.projectEnvironments.environments.create.mutationOptions(),
 );
-const pending = computed(() => createEnvironment.isPending.value);
+/** True from the submit until the environments are read again: no second submit meanwhile. */
+const pending = ref(false);
 
 async function create(envName: string): Promise<void> {
   if (pending.value) return;
+  pending.value = true;
   try {
     await createEnvironment.mutateAsync({ projectId: id, name: envName });
     await reloadEnvironments();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the environment."));
+  } finally {
+    pending.value = false;
   }
 }
 </script>

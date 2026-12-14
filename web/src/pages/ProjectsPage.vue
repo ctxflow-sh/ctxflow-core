@@ -81,7 +81,8 @@ function purge(): Promise<void> {
 
 const name = ref("");
 const createProject = useMutation(orpc.projects.create.mutationOptions());
-const pending = computed(() => createProject.isPending.value);
+/** True from the submit until the list is read again and the new project is open: no second submit meanwhile. */
+const pending = ref(false);
 /** Shown after a submit with an empty name; cleared when the user types again. */
 const nameInvalid = ref(false);
 watch(name, () => (nameInvalid.value = false));
@@ -92,6 +93,7 @@ async function create(): Promise<void> {
     nameInvalid.value = true;
     return;
   }
+  pending.value = true;
   try {
     const created = await createProject.mutateAsync({ name: name.value });
     name.value = "";
@@ -100,6 +102,8 @@ async function create(): Promise<void> {
   } catch (error) {
     toast.error(errorMessage(error, "Could not create the project."));
     await refresh();
+  } finally {
+    pending.value = false;
   }
 }
 </script>
