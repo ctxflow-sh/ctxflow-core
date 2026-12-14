@@ -30,9 +30,10 @@ const NO_TEXT_NEEDED = new Set(["Unlicense", "0BSD", "MIT-0", "CC0-1.0"]);
 const FORBIDDEN_AT_RUNTIME = /(^|[^A-Z])(A?GPL|LGPL|SSPL)/i;
 // Packages without a licence file whose standard text we carry in licenses/.
 const FALLBACK_TEXT = new Map([["Apache-2.0", "Apache-2.0.txt"]]);
-// The same for one package, by name, when its licence text carries its own copyright line.
+// The same for one package, by `name@major`, when its licence text carries its own copyright line.
+// `@vue/devtools-api@6`: the text of the vuejs/devtools-v6 repository LICENSE at tag v6.6.4.
 const FALLBACK_BY_PACKAGE = new Map([
-  ["@vue/devtools-api", "MIT-vue-devtools-api.txt"],
+  ["@vue/devtools-api@6", "MIT-vue-devtools-api.txt"],
 ]);
 
 const byCodePoint = (a: string, b: string): number => {
@@ -215,7 +216,8 @@ function noticeText(pkg: Pkg): string {
   const text = licenseText(pkg);
   if (text !== "") return text;
   const fallback =
-    FALLBACK_BY_PACKAGE.get(pkg.name) ?? FALLBACK_TEXT.get(pkg.license);
+    FALLBACK_BY_PACKAGE.get(`${pkg.name}@${pkg.version.split(".")[0]}`) ??
+    FALLBACK_TEXT.get(pkg.license);
   if (fallback !== undefined)
     return `No licence file is published in this package. Declared licence: ${pkg.license}.\n\n${staticText(fallback)}`;
   if (NO_TEXT_NEEDED.has(pkg.license))
