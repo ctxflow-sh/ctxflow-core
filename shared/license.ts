@@ -188,10 +188,20 @@ export const licenseGrantSchema = z.object({
 });
 export type LicenseGrant = z.infer<typeof licenseGrantSchema>;
 
-/** Body of `POST /api/license/activate`: the key typed in the form, or the token of the email link. */
+/**
+ * Body of `POST /api/license/activate`: the key typed in the form, or the token of the email link.
+ * `replace: true` is the explicit confirmation that the activation may replace the license the
+ * instance already holds; without it such an activation is refused (`replace_required`).
+ */
 export const activateBodySchema = z.union([
-  z.object({ key: z.string().trim().min(1).max(512) }),
-  z.object({ activation_token: z.string().trim().min(1).max(2048) }),
+  z.object({
+    key: z.string().trim().min(1).max(512),
+    replace: z.boolean().optional(),
+  }),
+  z.object({
+    activation_token: z.string().trim().min(1).max(2048),
+    replace: z.boolean().optional(),
+  }),
 ]);
 export type ActivateBody = z.infer<typeof activateBodySchema>;
 
@@ -217,6 +227,8 @@ export const LICENSE_CALL_FAILURES = [
   "not_activated",
   /** 404: the license server has no license for this organization. */
   "not_found",
+  /** The instance already holds a license and the request did not confirm the replacement. */
+  "replace_required",
 ] as const;
 export type LicenseCallFailure = (typeof LICENSE_CALL_FAILURES)[number];
 

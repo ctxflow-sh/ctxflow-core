@@ -329,6 +329,8 @@ interface ActivateOptions {
    * in the background sync). Without it the call is an explicit request.
    */
   onlyIfNeeded?: boolean;
+  /** Refuse (`replace_required`) when the instance already holds a license: the caller did not confirm a replacement. */
+  refuseReplace?: boolean;
 }
 
 /**
@@ -353,6 +355,17 @@ async function activateLicense(
         return { ok: true, status, ran: false };
       }
     }
+    if (options.refuseReplace === true) {
+      const snapshot = await loadSnapshot();
+      const status = statusOf(
+        snapshot,
+        await verifiedPayload(snapshot),
+        nowSeconds(),
+      );
+      if (status.state !== "unlicensed") {
+        return { ok: false, reason: "replace_required" };
+      }
+    }
     return store(
       await requestActivate({ ...credential, ...callFields(id) }),
       owner,
@@ -361,11 +374,17 @@ async function activateLicense(
   return run.held ? run.value : { ok: false, reason: "busy" };
 }
 
-/** Activates on the request of an instance admin. Throws the failure. */
+/**
+ * Activates on the request of an instance admin. Throws the failure. An instance that already holds
+ * a license is refused (`replace_required`) unless the admin confirmed with `replace`.
+ */
 export async function activateInstance(
   credential: { key: string } | { activation_token: string },
+  options: { replace: boolean },
 ): Promise<LicenseStatus> {
-  const result = await activateLicense(credential);
+  const result = await activateLicense(credential, {
+    refuseReplace: !options.replace,
+  });
   if (!result.ok) throw licenseFailure(result.reason, CALL_FAILED);
   return result.status;
 }

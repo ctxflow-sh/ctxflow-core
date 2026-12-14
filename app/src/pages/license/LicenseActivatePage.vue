@@ -1,19 +1,23 @@
 <script setup lang="ts">
 /**
  * Target of the email link `/license/activate#token=…`. `stashActivationTokenFromAddress` has moved
- * the token out of the address into browser storage; this page takes it once and activates. The
- * token only travels in the body of the activation request.
+ * the token out of the address into browser storage; this page takes it once and asks the admin to
+ * confirm. It never activates on its own: a link can come from anyone, and an activation can replace
+ * the license the instance holds. The token only travels in the body of the activation request.
  */
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import LicenseActivate from "@/components/app/LicenseActivate.vue";
+import LicenseActivate, {
+  type CurrentLicense,
+} from "@/components/app/LicenseActivate.vue";
 import {
   activationFailure,
   takeActivationToken,
   type ActivationState,
 } from "@/lib/license-view";
+import { errorReason } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
 useTitle("Activate license · ctxflow");
@@ -26,15 +30,18 @@ const activateMutation = useMutation(
 
 const state = ref<ActivationState>("loading");
 const plan = ref<string | null>(null);
+const current = ref<CurrentLicense | null>(null);
+/** The token waiting for the admin's confirmation (kept in memory only). */
+const pendingToken = ref<string | null>(null);
 
 /** A reload after success has no token: the page shows success when the instance is active. */
 async function showCurrentStatus(): Promise<void> {
   try {
-    const current = await queryClient.fetchQuery(
+    const status = await queryClient.fetchQuery(
       orpc.license.status.get.queryOptions(),
     );
-    plan.value = current.plan;
-    state.value = current.state === "active" ? "success" : "invalid";
+    plan.value = status.plan;
+    state.value = status.state === "active" ? "success" : "invalid";
   } catch {
     state.value = "invalid";
   }
@@ -47,8 +54,43 @@ onMounted(async () => {
     return;
   }
   try {
+    const status = await queryClient.fetchQuery(
+      orpc.license.status.get.queryOptions(),
+    );
+    if (!status.canManage) {
+      state.value = "forbidden";
+      return;
+    }
+    askToConfirm(token, status);
+  } catch (e) {
+    state.value = activationFailure(e);
+  }
+});
+
+/** Shows the confirmation with the license that the activation would replace. */
+function askToConfirm(
+  token: string,
+  status: {
+    state: CurrentLicense["state"];
+    plan: string | null;
+    exp: number | null;
+  },
+): void {
+  current.value = { state: status.state, plan: status.plan, exp: status.exp };
+  pendingToken.value = token;
+  state.value = "confirm";
+}
+
+/** Runs the activation, only after the admin clicked Activate. */
+async function confirm(): Promise<void> {
+  const token = pendingToken.value;
+  if (token === null) return;
+  pendingToken.value = null;
+  state.value = "loading";
+  try {
     const result = await activateMutation.mutateAsync({
       activation_token: token,
+      replace: current.value !== null && current.value.state !== "unlicensed",
     });
     plan.value = result.plan;
     state.value = "success";
@@ -59,9 +101,29 @@ onMounted(async () => {
       }),
     ]);
   } catch (e) {
+    if (errorReason(e) === "replace_required") {
+      // The instance got a license since the page loaded: show it and ask again, never auto-confirm.
+      try {
+        const status = await queryClient.fetchQuery({
+          ...orpc.license.status.get.queryOptions(),
+          staleTime: 0,
+        });
+        askToConfirm(token, status);
+        return;
+      } catch (reload) {
+        state.value = activationFailure(reload);
+        return;
+      }
+    }
     state.value = activationFailure(e);
   }
-});
+}
+
+/** Drops the token and leaves without activating. */
+function cancel(): void {
+  pendingToken.value = null;
+  void router.push("/license");
+}
 </script>
 
 <template>
@@ -69,7 +131,10 @@ onMounted(async () => {
     <LicenseActivate
       :state="state"
       :plan="plan"
+      :current="current"
       @action="router.push('/license')"
+      @confirm="confirm"
+      @cancel="cancel"
     />
   </div>
 </template>

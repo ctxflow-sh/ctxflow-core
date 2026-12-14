@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PRODUCTION_SLOTS } from "./keyring-slots";
 import type { Keyring, KeyringEntry } from "./verify";
 
 /**
@@ -7,21 +8,6 @@ import type { Keyring, KeyringEntry } from "./verify";
  * reads test keys is removed from the bundle (`pnpm check:bundle` fails the build if it is not).
  */
 declare const __CTXFLOW_TEST_BUILD__: boolean;
-
-/**
- * Production keys: the active one and an offline standby. Removing a key needs a new image.
- * Both slots ship without a public key. A slot with a `null` key is left out of the keyring, so
- * no cert verifies against the production keyring until the slots hold the signing service's
- * public keys (a made-up key could be a weak one, so no dummy key is used).
- */
-const PRODUCTION_SLOTS: readonly {
-  alg: string;
-  kid: string;
-  publicKey: string | null;
-}[] = [
-  { alg: "Ed25519", kid: "active", publicKey: null },
-  { alg: "Ed25519", kid: "standby", publicKey: null },
-];
 
 /** First 16 hex of the SHA-256 of the raw public key (base64url). */
 async function kidOf(publicKey: string): Promise<string> {

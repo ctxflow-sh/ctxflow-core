@@ -36,6 +36,7 @@ export const licenseRouter = {
           "key" in input
             ? { key: input.key }
             : { activation_token: input.activation_token },
+          { replace: input.replace === true },
         ),
       ),
   },

@@ -387,8 +387,14 @@ describe("license activation and renewal (V2)", () => {
     expect(kept.state).toBe("active");
     await clockAt((kept.exp ?? 0) + 1);
     expect((await status(core)).state).toBe("grace");
+    // The instance holds a license: replacing it needs the explicit confirmation.
     await expectFailure(
       await post(core, "/api/v1/license/activate", { key }),
+      409,
+      "replace_required",
+    );
+    await expectFailure(
+      await post(core, "/api/v1/license/activate", { key, replace: true }),
       410,
       "license_cancelled",
     );
