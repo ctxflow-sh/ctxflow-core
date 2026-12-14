@@ -14,7 +14,9 @@ import {
   grantsOwner,
   isOwner,
   lastOwner,
+  signupAllowed,
   type MemberRow,
+  type SignupMode,
 } from "./auth.rules";
 
 /** Where a request points at organizations: ids and slugs of its body and query. */
@@ -134,4 +136,23 @@ export async function assertMemberRoom(
     used += await repo.countPendingInvitations(organizationId);
   }
   checkLimit(entitlements, "members.max", used);
+}
+
+/**
+ * Whether a new account may be created for `email`. With sign-up closed only an instance admin, an
+ * invited email or the first user of an empty instance (who has no one to invite them) may.
+ * `instanceAdmin` is decided by the caller (the list in `CTXFLOW_INSTANCE_ADMINS`).
+ */
+export async function isSignupAllowed(
+  mode: SignupMode,
+  email: string,
+  instanceAdmin: boolean,
+): Promise<boolean> {
+  if (mode === "open" || instanceAdmin) return true;
+  return signupAllowed({
+    mode,
+    instanceAdmin,
+    invited: await repo.hasPendingInvitation(email),
+    firstUser: await repo.noUsersYet(),
+  });
 }

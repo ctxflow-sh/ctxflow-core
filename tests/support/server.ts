@@ -19,6 +19,8 @@ async function freePort(): Promise<number> {
 export interface RunningServer {
   baseUrl: string;
   process: ChildProcess;
+  /** The last 64 KB the server wrote to stdout (its JSON log lines), for a test that reads a logged link. */
+  output: () => string;
 }
 
 /**
@@ -65,8 +67,12 @@ export async function startBuiltServer(
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn("node", [".output/server/index.mjs"], {
-    stdio: ["ignore", "ignore", "inherit"],
+    stdio: ["ignore", "pipe", "inherit"],
     env: builtServerEnv(appUrl, authSecret, port, extraEnv),
+  });
+  let output = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    output = (output + chunk.toString()).slice(-65536);
   });
   for (let i = 0; i < 240; i++) {
     const ok = await fetch(`${baseUrl}/api/v1/health`)
@@ -74,7 +80,7 @@ export async function startBuiltServer(
         async (r) => ((await r.json()) as { status?: string }).status === "ok",
       )
       .catch(() => false);
-    if (ok) return { baseUrl, process: child };
+    if (ok) return { baseUrl, process: child, output: () => output };
     await sleep(500);
   }
   child.kill("SIGTERM");

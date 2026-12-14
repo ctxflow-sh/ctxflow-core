@@ -139,7 +139,7 @@ export async function listLiveMemberships(
 }
 
 /** A consent of a user with its client and organization. */
-export interface ConsentRow extends Omit<ClientSummary, "redirectUris"> {
+export interface ConsentRow extends ClientSummary {
   id: string;
   organizationId: string | null;
   organizationName: string | null;
@@ -164,6 +164,7 @@ export async function listConsents(userId: string): Promise<ConsentRow[]> {
       name: oauthClient.name,
       clientDiscoveryId: oauthClient.clientDiscoveryId,
       metadata: oauthClient.metadata,
+      redirectUris: oauthClient.redirectUris,
       organizationId: oauthConsent.referenceId,
       organizationName: organization.name,
       createdAt: oauthConsent.createdAt,
