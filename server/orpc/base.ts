@@ -4,7 +4,7 @@ import type { H3Event } from "h3";
 import { contract } from "#shared/contract";
 import { domainErrors } from "./infra/domain-errors";
 
-/** What every procedure gets from the mount (`server/api/[...].ts`): the request, as the h3 helpers read it. */
+/** What every procedure gets from the mount (`server/api/v1/[...].ts`): the request, as the h3 helpers read it. */
 export interface BaseContext {
   event: H3Event;
 }

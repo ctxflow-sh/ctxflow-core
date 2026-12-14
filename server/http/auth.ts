@@ -289,7 +289,7 @@ function createAuth(db: AuthDb) {
         ac,
         roles,
         allowUserToCreateOrganization: true,
-        // The only delete is `DELETE /api/organization`: it marks the organization (grace period,
+        // The only delete is `DELETE /api/v1/organization`: it marks the organization (grace period,
         // purge) and cancels its invitations, which the plugin's endpoint would skip.
         disableOrganizationDeletion: true,
         // Only a verified email accepts an invitation sent to it.

@@ -34,7 +34,7 @@ export const api = oc.$meta<ProcedureMeta>({ status: "planned" });
 /** What the contract needs to say about a route; every field is mandatory so none is forgotten. */
 export interface RouteDefinition {
   method: Exclude<HTTPMethod, "HEAD">;
-  /** Path under `/api`, equal to today's URL. `{name}` marks a path parameter. */
+  /** Path under `/api/v1`. `{name}` marks a path parameter. */
   path: HTTPPath;
   /** Unique, stable name of the operation (`camelCase`); it names the client method in the spec. */
   operationId: string;

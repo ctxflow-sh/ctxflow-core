@@ -1,7 +1,7 @@
 /**
  * The catalogue of every error the API declares. A procedure lists the ones it can raise with
  * `.errors()` and its handler throws only those, through the typed `errors.CODE(...)`. On the wire
- * every error of `/api` has one shape: `{ defined, code, status, message, data? }`.
+ * every error of `/api/v1` has one shape: `{ defined, code, status, message, data? }`.
  * Anything not in here (an unexpected failure, a route that does not exist) is `defined: false`.
  */
 import { z } from "zod";
@@ -94,7 +94,7 @@ export const errors = {
   PAYLOAD_TOO_LARGE: { status: 413, message: "Payload too large" },
   /** The thing existed and was retired for good. */
   GONE: { status: 410, message: "Gone" },
-  /** The service answers but a dependency does not (`GET /api/health`): the body is the health report. */
+  /** The service answers but a dependency does not (`GET /api/v1/health`): the body is the health report. */
   DEGRADED: {
     status: 503,
     message: "Database unreachable",

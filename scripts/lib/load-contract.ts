@@ -1,6 +1,7 @@
-// Loads the API contract (shared/contract) into a script. The contract imports its siblings
-// without file extensions and through `#shared`, which Node does not resolve, so esbuild bundles
-// it first (npm packages stay external) and the script imports the result.
+// Loads TypeScript modules of the repo into a script: the API contract (`loadContract`) or any
+// other entry (`loadModule`). The sources import their siblings without file extensions and
+// through `#shared`, which Node does not resolve, so esbuild bundles the entry first (npm packages
+// stay external) and the script imports the result from `node_modules/.cache/contract/`.
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
