@@ -28,7 +28,6 @@ const REDIRECT = "http://127.0.0.1:8123/callback";
 
 /** The two protected resources of the server under test. */
 const mcpResource = (): string => `${server.baseUrl}/api/v1/mcp`;
-const apiResource = (): string => `${server.baseUrl}/api/v1`;
 
 /** A tenant whose owner is signed in. */
 async function tenantWithOwner(
@@ -54,7 +53,7 @@ async function registerClient(redirectUri = REDIRECT): Promise<string> {
     token_endpoint_auth_method: "none",
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
-    scope: "api offline_access",
+    scope: "mcp offline_access",
   });
   expect(res.status, await res.clone().text()).toBe(201);
   return ((await res.json()) as { client_id: string }).client_id;
@@ -67,7 +66,7 @@ interface Tokens {
 }
 
 interface Options {
-  /** The `resource` parameters of the authorization request (default: both resources; empty: none sent). */
+  /** The `resource` parameters of the authorization request (default: the MCP resource; empty: none sent). */
   resources?: string[];
   redirectUri?: string;
 }
@@ -82,14 +81,14 @@ async function authorize(
   options: Options = {},
 ): Promise<Tokens> {
   const redirectUri = options.redirectUri ?? REDIRECT;
-  const resources = options.resources ?? [mcpResource(), apiResource()];
+  const resources = options.resources ?? [mcpResource()];
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const query = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
     redirect_uri: redirectUri,
-    scope: "api offline_access",
+    scope: "mcp offline_access",
     state: "s-1",
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -179,13 +178,22 @@ function refresh(clientId: string, refreshToken: string): Promise<Response> {
   });
 }
 
+/** The REST API answers 401 `invalid_token` to an OAuth token, and does not point to OAuth. */
+async function expectRestRefuses(token: string): Promise<void> {
+  const res = await restProjects(token);
+  expect(res.status).toBe(401);
+  expect(res.headers.get("www-authenticate")).toBe(
+    'Bearer error="invalid_token"',
+  );
+}
+
 function restProjects(token: string): Promise<Response> {
   return fetch(`${server.baseUrl}/api/v1/projects`, {
     headers: { authorization: `Bearer ${token}` },
   });
 }
 
-describe("OAuth for the MCP server and the REST API", () => {
+describe("OAuth for the MCP server", () => {
   it("answers a request with no token with 401 and the metadata of the resource", async () => {
     const res = await rpc(undefined, "tools/list");
     expect(res.status).toBe(401);
@@ -200,7 +208,7 @@ describe("OAuth for the MCP server and the REST API", () => {
     expect(await metadata.json()).toEqual({
       resource: mcpResource(),
       authorization_servers: [`${server.baseUrl}/api/auth`],
-      scopes_supported: ["api"],
+      scopes_supported: ["mcp"],
       bearer_methods_supported: ["header"],
     });
     const as = await fetch(
@@ -231,8 +239,7 @@ describe("OAuth for the MCP server and the REST API", () => {
     expect(tokens.refresh_token).toBeTruthy();
 
     expect(await toolNames(tokens.access_token)).toHaveLength(29);
-    const projects = await restProjects(tokens.access_token);
-    expect(projects.status, await projects.clone().text()).toBe(200);
+    await expectRestRefuses(tokens.access_token);
 
     // A refresh gives a token that works too.
     const refreshed = await fetch(`${server.baseUrl}/api/auth/oauth2/token`, {
@@ -246,7 +253,7 @@ describe("OAuth for the MCP server and the REST API", () => {
     });
     expect(refreshed.status, await refreshed.clone().text()).toBe(200);
     const next = (await refreshed.json()) as Tokens;
-    expect((await restProjects(next.access_token)).status).toBe(200);
+    expect(await toolNames(next.access_token)).toHaveLength(29);
   });
 
   it("refuses a dynamic registration whose redirect is not loopback or on an allowed host", async () => {
@@ -325,7 +332,6 @@ describe("OAuth for the MCP server and the REST API", () => {
 
     await admin`delete from member where organization_id = ${tenant.tenantId} and user_id = (select id from "user" where email = ${email})`;
     expect((await rpc(token, "tools/list")).status).toBe(403);
-    expect((await restProjects(token)).status).toBe(403);
   });
 
   it("refuses a token that was issued for another resource", async () => {
@@ -337,9 +343,8 @@ describe("OAuth for the MCP server and the REST API", () => {
     const { access_token: token } = await authorize(clientId, cookie, {
       resources: [other],
     });
-    // Valid and signed by this server, but not addressed to the MCP server or the REST API.
+    // Valid and signed by this server, but not addressed to the MCP server.
     expect((await rpc(token, "tools/list")).status).toBe(401);
-    expect((await restProjects(token)).status).toBe(401);
   });
 
   it("lets a client registered with the CLI complete the flow", async () => {
@@ -419,33 +424,29 @@ describe("OAuth for the MCP server and the REST API", () => {
     expect(row?.client_discovery_id).toBeTruthy();
   });
 
-  it("completes the flow of a client that sends no resource: the token works on both resources", async () => {
+  it("completes the flow of a client that sends no resource: the token is for the MCP server", async () => {
     const { cookie } = await tenantWithOwner("oauth-noresource");
     const { access_token: token } = await authorize(sharedClientId, cookie, {
       resources: [],
     });
     expect(token.split(".")).toHaveLength(3);
     expect(await toolNames(token)).toHaveLength(29);
-    expect((await restProjects(token)).status).toBe(200);
   });
 
-  it("binds a token to the resource it was issued for", async () => {
-    const { cookie } = await tenantWithOwner("oauth-bound");
-    const mcpOnly = await authorize(sharedClientId, cookie, {
-      resources: [mcpResource()],
-    });
-    expect(await toolNames(mcpOnly.access_token)).toHaveLength(29);
-    const onRest = await restProjects(mcpOnly.access_token);
-    expect(onRest.status).toBe(401);
-    expect(onRest.headers.get("www-authenticate")).toContain(
-      'error="invalid_token"',
+  it("refuses an OAuth token on the REST API, which takes keys only", async () => {
+    const { cookie } = await tenantWithOwner("oauth-rest");
+    const { access_token: token } = await authorize(sharedClientId, cookie);
+    expect(await toolNames(token)).toHaveLength(29);
+    await expectRestRefuses(token);
+    // The REST API is not an OAuth resource: no document, and the registered resource is the MCP server.
+    const document = await fetch(
+      `${server.baseUrl}/.well-known/oauth-protected-resource/api/v1`,
     );
-
-    const apiOnly = await authorize(sharedClientId, cookie, {
-      resources: [apiResource()],
-    });
-    expect((await restProjects(apiOnly.access_token)).status).toBe(200);
-    expect((await rpc(apiOnly.access_token, "tools/list")).status).toBe(401);
+    expect(document.status).toBe(404);
+    const [resources] = await admin<
+      { n: number }[]
+    >`select count(*)::int as n from oauth_client_resource where client_id = ${sharedClientId} and resource_id like ${`${server.baseUrl}%`}`;
+    expect(resources?.n).toBe(1);
   });
 
   it("answers 401, never 500, to a bearer that looks like a JWT and is not one", async () => {

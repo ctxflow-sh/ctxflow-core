@@ -72,7 +72,7 @@ async function addClient(admin: ClientAdmin, input: AddInput): Promise<number> {
     redirectUris: input.redirectUris,
     confidential: input.confidential,
     scopes: OAUTH_SCOPES,
-    resources: [identity.mcpResource, identity.apiResource],
+    resources: [identity.mcpResource],
   });
   console.log(`client_id      ${created.clientId}`);
   if (created.clientSecret !== undefined) {

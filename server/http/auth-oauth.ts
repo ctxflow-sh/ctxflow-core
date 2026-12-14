@@ -11,7 +11,7 @@ import {
   OAUTH_ACCESS_TOKEN_TTL,
   OAUTH_CONSENT_PATH,
   OAUTH_JWT_ALG,
-  OAUTH_SCOPE_API,
+  OAUTH_SCOPE_MCP,
   OAUTH_SCOPE_OFFLINE,
   OAUTH_SCOPES,
 } from "#shared/oauth";
@@ -77,7 +77,7 @@ function stringField(
 /** The plugins of the authorization server; none when `CTXFLOW_OAUTH=off`. */
 export function oauthPlugins(config: OAuthConfig, identity: OAuthIdentity) {
   if (!config.enabled) return [];
-  const resources = [identity.mcpResource, identity.apiResource];
+  const resources = [identity.mcpResource];
   return [
     // The key of the access tokens lives in `jwks`. The header with a JWT of the cookie session
     // that the plugin adds to `/get-session` is off: nothing may turn a session into a token.
@@ -97,10 +97,10 @@ export function oauthPlugins(config: OAuthConfig, identity: OAuthIdentity) {
       resources,
       // The default is one read of `oauth_resource` per request on Workers (an instance per request).
       resourceSeedScope: "process",
-      // A client registered by DCR or CIMD may ask for the two resources and nothing else.
+      // A client registered by DCR or CIMD may ask for the MCP resource and nothing else.
       clientRegistrationDefaultResources: resources,
       clientRegistrationAllowedResources: resources,
-      clientRegistrationDefaultScopes: [OAUTH_SCOPE_API],
+      clientRegistrationDefaultScopes: [OAUTH_SCOPE_MCP],
       clientRegistrationAllowedScopes: [OAUTH_SCOPE_OFFLINE],
       // Native clients (Claude Code, Cursor) register a loopback redirect and send no application_type.
       clientRegistrationDefaultApplicationType: "infer",

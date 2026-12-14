@@ -16,6 +16,9 @@ import {
   verifyAccessToken,
 } from "./oauth-token";
 
+/** Path of the MCP server, the only route that takes an OAuth token. */
+const MCP_PATH = "/api/v1/mcp";
+
 /** A credential found in the `Authorization` header, before it is checked: a key, or an OAuth access token. */
 export interface PresentedCredential {
   kind: CredentialKind | "oauth";
@@ -46,21 +49,21 @@ export function presentedCredential(
 }
 
 /**
- * The `WWW-Authenticate` challenge of a 401 for an OAuth client (RFC 9728 section 5.1): it names
- * the document that says where to authorize. The MCP server and the REST API are two resources,
- * each with its own document. `error` is added when a token was sent and refused (RFC 6750).
+ * The `WWW-Authenticate` challenge of a 401. On the MCP server it names the document that says
+ * where to authorize (RFC 9728 section 5.1), and adds `error` when a token was sent and refused
+ * (RFC 6750). The REST API takes keys only, so its challenge names no OAuth document.
  */
 export function bearerChallenge(
   pathname: string,
   invalidToken: boolean,
 ): string {
-  if (!oauthEnabled()) return "Bearer";
-  const { mcpResource, apiResource } = currentOAuthIdentity();
-  const resource = pathname === "/api/v1/mcp" ? mcpResource : apiResource;
-  const origin = new URL(resource).origin;
-  const path = new URL(resource).pathname;
-  const metadata = `${origin}/.well-known/oauth-protected-resource${path}`;
-  return `Bearer resource_metadata="${metadata}"${invalidToken ? ', error="invalid_token"' : ""}`;
+  const error = invalidToken ? 'error="invalid_token"' : "";
+  if (!oauthEnabled() || pathname !== MCP_PATH) {
+    return error === "" ? "Bearer" : `Bearer ${error}`;
+  }
+  const { mcpResource } = currentOAuthIdentity();
+  const metadata = `${new URL(mcpResource).origin}/.well-known/oauth-protected-resource${MCP_PATH}`;
+  return `Bearer resource_metadata="${metadata}"${error === "" ? "" : `, ${error}`}`;
 }
 
 /**
@@ -78,12 +81,11 @@ export async function requireCredential(
 ): Promise<TenantContext> {
   try {
     if (presented.kind === "oauth") {
-      const { mcpResource, apiResource } = currentOAuthIdentity();
+      // An OAuth token is valid on the MCP server only (RFC 8707: its audience).
+      if (getRequestURL(event).pathname !== MCP_PATH) throw unauthorized();
       const claims = await verifyAccessToken(
         presented.secret,
-        getRequestURL(event).pathname === "/api/v1/mcp"
-          ? mcpResource
-          : apiResource,
+        currentOAuthIdentity().mcpResource,
       );
       return await resolveOAuthContext(claims);
     }

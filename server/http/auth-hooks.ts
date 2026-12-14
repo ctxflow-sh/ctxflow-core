@@ -97,8 +97,7 @@ async function limitRegistration(ctx: HookContext, oauth: OAuthConfig) {
 }
 
 /**
- * An authorization request with no `resource` (RFC 8707) is made for both resources of this
- * server. Without it the plugin issues an opaque token that neither the MCP server nor the REST API
+ * An authorization request with no `resource` (RFC 8707) is made for the MCP server. Without it the plugin issues an opaque token that neither the MCP server nor the REST API
  * accepts, and most MCP clients do not send the parameter.
  */
 function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
@@ -110,7 +109,7 @@ function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
   if (given !== undefined && given !== "") return undefined;
   return {
     context: {
-      query: { resource: [identity.mcpResource, identity.apiResource] },
+      query: { resource: [identity.mcpResource] },
     },
   };
 }

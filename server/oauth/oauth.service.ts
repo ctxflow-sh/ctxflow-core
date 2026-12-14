@@ -1,4 +1,4 @@
-import { OAUTH_SCOPE_API } from "#shared/oauth";
+import { OAUTH_SCOPE_MCP } from "#shared/oauth";
 import { findMembership } from "../auth/auth.repo";
 import { resolveMemberContext } from "../credentials/credentials.service";
 import { forbidden, notFound, unauthorized } from "../errors";
@@ -27,7 +27,7 @@ const DAY_MS = 24 * HOUR_MS;
 export async function resolveOAuthContext(
   claims: AccessTokenClaims,
 ): Promise<TenantContext> {
-  if (!claims.scopes.includes(OAUTH_SCOPE_API)) {
+  if (!claims.scopes.includes(OAUTH_SCOPE_MCP)) {
     throw forbidden("The token does not carry the scope of the API");
   }
   const scopes = await repo.findLiveConsentScopes(
@@ -35,7 +35,7 @@ export async function resolveOAuthContext(
     claims.clientId,
     claims.organizationId,
   );
-  if (scopes === undefined || !scopes.includes(OAUTH_SCOPE_API)) {
+  if (scopes === undefined || !scopes.includes(OAUTH_SCOPE_MCP)) {
     throw unauthorized();
   }
   return resolveMemberContext(claims.userId, claims.organizationId);

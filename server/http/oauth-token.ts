@@ -50,8 +50,8 @@ function isKeySetFailure(error: unknown): boolean {
 /**
  * The claims of an OAuth access token this server issued, or UNAUTHORIZED: signed with one of its
  * keys (read in process from the `jwks` table) with the algorithm of the `jwt` plugin, type
- * `at+jwt`, issued by this server (`iss`), addressed to the resource that was called (`aud`, RFC 8707: a token for the MCP server is
- * refused on the REST API and the other way round), not expired, with an authorized party (`azp`) and an organization
+ * `at+jwt`, issued by this server (`iss`), addressed to `audience` (`aud`, RFC 8707: the MCP server, the only resource of a token),
+ * not expired, with an authorized party (`azp`) and an organization
  * (`org`). Whether the grant is still alive and what the user may do is checked after, on every
  * request (`resolveOAuthContext`). Any failure to read or check the token (malformed, forged,
  * expired) is a 401; only a key set that cannot be read is a 503 (UNAVAILABLE).

@@ -96,13 +96,11 @@ export function parseOAuthEnv(
   };
 }
 
-/** The identifiers of the server: the issuer (the Better Auth base URL) and the two protected resources. */
+/** The identifiers of the server: the issuer (the Better Auth base URL) and the one protected resource, the MCP server. */
 export interface OAuthIdentity {
   issuer: string;
-  /** The MCP server. */
+  /** The MCP server: the only resource an OAuth token is valid on (the REST API takes keys). */
   mcpResource: string;
-  /** The REST API. */
-  apiResource: string;
 }
 
 /** The issuer and the resources of an instance, from its public URL (`BETTER_AUTH_URL`). */
@@ -111,7 +109,6 @@ export function oauthIdentity(baseUrl: string): OAuthIdentity {
   return {
     issuer: `${base}/api/auth`,
     mcpResource: `${base}/api/v1/mcp`,
-    apiResource: `${base}/api/v1`,
   };
 }
 
