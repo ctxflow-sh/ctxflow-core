@@ -110,6 +110,17 @@ export const errors = {
   UNAVAILABLE: { status: 503, message: "Service unavailable" },
 } as const;
 
+/** The error of a request that needs a session and nothing else (`requireSession`: it only ever raises 401). */
+export const sessionErrors = {
+  UNAUTHORIZED: errors.UNAUTHORIZED,
+} as const;
+
+/** The errors of a request that needs an instance admin: the session's and the 403 for anyone else. */
+export const instanceAdminErrors = {
+  ...sessionErrors,
+  FORBIDDEN: errors.FORBIDDEN,
+} as const;
+
 /** The three errors of a request that needs a session and an active organization (`requirePermission`). */
 export const tenantErrors = {
   UNAUTHORIZED: errors.UNAUTHORIZED,

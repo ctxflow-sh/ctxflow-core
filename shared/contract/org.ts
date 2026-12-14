@@ -15,7 +15,7 @@ import {
   restoreResultSchema,
 } from "../purge";
 import { transferOwnershipSchema } from "../tenancy";
-import { errors, tenantErrors } from "./errors";
+import { errors, sessionErrors, tenantErrors } from "./errors";
 import { idSchema, noInput, route } from "./conventions";
 
 /** What the sign-in page shows of an invitation: the organization name and nothing else. */
@@ -53,7 +53,7 @@ export const orgContract = {
       .meta({ status: "done" })
       .input(noInput)
       .output(accountDeleteImpactSchema)
-      .errors(tenantErrors),
+      .errors(sessionErrors),
   },
   deleted: {
     list: route({
@@ -68,7 +68,7 @@ export const orgContract = {
       .meta({ status: "done" })
       .input(noInput)
       .output(z.array(pendingOrganizationSchema))
-      .errors(tenantErrors),
+      .errors(sessionErrors),
     projects: route({
       method: "GET",
       path: "/organization/deleted-projects",
@@ -111,7 +111,8 @@ export const orgContract = {
       .input(z.object({ organizationId: idSchema }))
       .output(deleteImpactSchema)
       .errors({
-        ...tenantErrors,
+        ...sessionErrors,
+        FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
         VALIDATION: errors.VALIDATION,
       }),
@@ -146,7 +147,8 @@ export const orgContract = {
     .input(restoreOrganizationBodySchema)
     .output(restoreResultSchema)
     .errors({
-      ...tenantErrors,
+      ...sessionErrors,
+      FORBIDDEN: errors.FORBIDDEN,
       NOT_FOUND: errors.NOT_FOUND,
       CONFLICT: errors.CONFLICT,
       VALIDATION: errors.VALIDATION,
@@ -164,7 +166,8 @@ export const orgContract = {
     .input(restoreOrganizationBodySchema)
     .output(purgeNowResultSchema)
     .errors({
-      ...tenantErrors,
+      ...sessionErrors,
+      FORBIDDEN: errors.FORBIDDEN,
       NOT_FOUND: errors.NOT_FOUND,
       CONFLICT: errors.CONFLICT,
       VALIDATION: errors.VALIDATION,

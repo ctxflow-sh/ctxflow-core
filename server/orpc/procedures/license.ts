@@ -16,10 +16,12 @@ import { installCert, nowSeconds, touchInstance } from "../../license/service";
 import { isInstanceAdmin } from "../../utils/require-instance-admin";
 import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
-import { permission, session } from "../middleware";
+import { instanceAdmin, permission, session } from "../middleware";
 
-/** The constructors of the license failures that every procedure of this domain declares. */
+/** The constructors of the license failures that every call to the license server declares. */
 type LicenseErrors = ORPCErrorConstructorMap<typeof licenseCallErrors>;
+/** What a failed call or a refused cert can be, besides the 404 that only the org cert refresh declares. */
+type LicenseFailure = Exclude<LicenseFailureReason, "not_found">;
 
 /**
  * The declared error of a failed call to the license server or a refused cert: the status of each
@@ -29,7 +31,7 @@ type LicenseErrors = ORPCErrorConstructorMap<typeof licenseCallErrors>;
  */
 function failure(
   errors: LicenseErrors,
-  reason: LicenseFailureReason,
+  reason: LicenseFailure,
   message?: string,
 ) {
   const options = { message, data: { reason } };
@@ -45,8 +47,6 @@ function failure(
     case "lease_lost":
     case "not_activated":
       return errors.LICENSE_CONFLICT(options);
-    case "not_found":
-      return errors.LICENSE_NOT_FOUND(options);
     case "invalid_credential":
     case "malformed":
     case "too_many_signatures":
@@ -70,14 +70,6 @@ function failure(
 
 function unreachable(reason: never): never {
   throw new Error(`unhandled license failure reason: ${String(reason)}`);
-}
-
-/** 403 unless the user is an instance admin (`CTXFLOW_INSTANCE_ADMINS`); the session middleware already gave the 401. */
-function assertInstanceAdmin(
-  user: Parameters<typeof isInstanceAdmin>[0],
-  forbidden: () => Error,
-): void {
-  if (!isInstanceAdmin(user)) throw forbidden();
 }
 
 const CALL_FAILED = "License request failed";
@@ -105,9 +97,8 @@ export const licenseRouter = {
   },
   activate: {
     create: os.license.activate.create
-      .use(session())
-      .handler(async ({ context, input, errors }) => {
-        assertInstanceAdmin(context.auth.user, () => errors.FORBIDDEN());
+      .use(instanceAdmin())
+      .handler(async ({ input, errors }) => {
         const result = await activateLicense(
           useDb(),
           "key" in input
@@ -120,9 +111,8 @@ export const licenseRouter = {
   },
   cert: {
     create: os.license.cert.create
-      .use(session())
-      .handler(async ({ context, input, errors }) => {
-        assertInstanceAdmin(context.auth.user, () => errors.FORBIDDEN());
+      .use(instanceAdmin())
+      .handler(async ({ input, errors }) => {
         const db = useDb();
         await touchInstance(db, nowSeconds());
         // Under the lease, so a cert cannot land between a renewal's call and its write.
@@ -136,9 +126,8 @@ export const licenseRouter = {
   },
   renew: {
     create: os.license.renew.create
-      .use(session())
-      .handler(async ({ context, errors }) => {
-        assertInstanceAdmin(context.auth.user, () => errors.FORBIDDEN());
+      .use(instanceAdmin())
+      .handler(async ({ errors }) => {
         const result = await renewLicense(useDb(), { force: true });
         if (!result.ok) throw failure(errors, result.reason, CALL_FAILED);
         return result.status;
@@ -160,7 +149,14 @@ export const licenseRouter = {
         const db = useDb();
         const { id } = await touchInstance(db, nowSeconds());
         const call = await requestOrgCert(id, tenantId);
-        if (!call.ok) throw failure(errors, call.reason, CALL_FAILED);
+        if (!call.ok) {
+          throw call.reason === "not_found"
+            ? errors.LICENSE_NOT_FOUND({
+                message: CALL_FAILED,
+                data: { reason: call.reason },
+              })
+            : failure(errors, call.reason, CALL_FAILED);
+        }
         const result = await installOrgCert(db, call.cert, tenantId);
         if (!result.ok) throw failure(errors, result.reason, CERT_REJECTED);
         return { orgId: result.orgId };
