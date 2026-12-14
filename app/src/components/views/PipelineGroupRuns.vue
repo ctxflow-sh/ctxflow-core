@@ -57,12 +57,12 @@ watch(
 );
 /** The skeleton and the spinner wait like every loading part. */
 const waitingFirst = useAfterDelay(() => status.value === "pending");
-const loadingMore = useAfterDelay(() => loading.value);
 const rows = computed(() => [
   ...(runsOf(first.value)?.items ?? []),
   ...more.value,
 ]);
 const loading = ref(false);
+const loadingMore = useAfterDelay(() => loading.value);
 const moreError = ref(false);
 async function loadMore(): Promise<void> {
   if (cursor.value === null || loading.value) return;
