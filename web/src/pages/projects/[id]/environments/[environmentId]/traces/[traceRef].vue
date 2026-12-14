@@ -11,7 +11,6 @@ import {
 } from "#shared/trace-read";
 import { turnLabel } from "#shared/display-name";
 import QueryState from "@/components/app/QueryState.vue";
-import { isNotFound } from "@/lib/errors";
 import { Badge } from "@/components/ui/badge";
 import TraceTimeline from "@/components/traces/TraceTimeline.vue";
 import TraceTree from "@/components/traces/TraceTree.vue";
@@ -76,7 +75,8 @@ const {
 );
 const failure = computed<unknown>(() => {
   if (view.error.value) return view.error.value;
-  return invalidRef || isNotFound(error.value)
+  // Only a malformed ref is a 404 of the whole page; an API error shows inline with Retry.
+  return invalidRef
     ? new ORPCError("NOT_FOUND", { status: 404, message: "Trace not found" })
     : null;
 });
