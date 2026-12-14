@@ -25,6 +25,13 @@ createApp(App)
   .use(createAppRouter())
   // The server's answer is the truth: no automatic retries of a refused request.
   .use(VueQueryPlugin, {
-    queryClientConfig: { defaultOptions: { queries: { retry: false } } },
+    queryClientConfig: {
+      defaultOptions: {
+        queries: { retry: false },
+        // A mutation's variables and result (license keys, activation tokens, API key secrets)
+        // must not outlive the component that sent it: drop it from the cache on unmount.
+        mutations: { gcTime: 0 },
+      },
+    },
   })
   .mount("#app");
