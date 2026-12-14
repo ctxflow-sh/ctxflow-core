@@ -25,7 +25,7 @@ test("an admin creates and revokes a service key and creates a personal token", 
   await page.getByTestId("service-key-create-role").click();
   await page.getByTestId("service-key-create-role-option-member").click();
   await page.getByTestId("service-key-create-project").click();
-  await page.getByRole("option", { name: "Whole organization" }).click();
+  await page.getByTestId("service-key-create-project-option-all").click();
   await page.getByTestId("service-key-create-expiry").fill("30");
   await page.getByTestId("service-key-create-submit").click();
 

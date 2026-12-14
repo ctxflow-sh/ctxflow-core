@@ -237,7 +237,9 @@ function scopeOf(row: { projectId?: string | null }): string | null {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem :value="WHOLE_ORGANIZATION"
+              <SelectItem
+                :value="WHOLE_ORGANIZATION"
+                :data-testid="`service-key-create-project-option-${WHOLE_ORGANIZATION}`"
                 >Whole organization</SelectItem
               >
               <SelectItem
