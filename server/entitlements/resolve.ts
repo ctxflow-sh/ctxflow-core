@@ -94,10 +94,7 @@ function entitlementsOf(grant: GrantedEntitlements | null): Entitlements {
   };
 }
 
-/**
- * Entitlements of a tenant (null: none) without a membership check; no grant is the `free` plan.
- * For trusted server code without a session (ingest) the caller passes the organization id.
- */
+/** Entitlements of a tenant (null: none) with no membership check (trusted server code); no grant is the `free` plan. */
 export async function entitlementsFor(
   tenantId: string | null,
 ): Promise<Entitlements> {
