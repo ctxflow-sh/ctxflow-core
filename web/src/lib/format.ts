@@ -1,6 +1,6 @@
 /** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
-export { formatDateTime, formatDay } from "#shared/format-time";
+export { formatDate, formatDateTime, formatDay } from "#shared/format-time";
 
 /**
  * Time left until an ISO 8601 purge time: `6 days left`, `5 hours left`, `Purge due`. Rounds up, so
@@ -14,4 +14,9 @@ export function formatTimeLeft(iso: string, now: number | null): string | null {
   if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} left`;
   const days = Math.ceil(ms / 86_400_000);
   return `${days} ${days === 1 ? "day" : "days"} left`;
+}
+
+/** `1 step`, `2 steps`; pass `many` for an irregular plural. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
 }

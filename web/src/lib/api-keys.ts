@@ -6,6 +6,14 @@ export const REJECTION_LABEL: Record<ApiKeyRejectionReason, string> = {
   wrong_secret: "wrong secret",
 };
 
+/** What each reason means and what to do, for the (i) popover. */
+export const REJECTION_HELP: Record<ApiKeyRejectionReason, string> = {
+  revoked:
+    "A request used a key that was revoked, so ctxflow answered 401 and the collector drops that data. Create a new key and put it in the collector.",
+  wrong_secret:
+    "A request used this key's prefix with a different secret, so ctxflow answered 401 and the collector drops that data. Copy the full key again into the collector (CTXFLOW_API_KEY).",
+};
+
 /** `just now`, `2 min ago`, `3 h ago`, `2 d ago`. */
 export function formatAgo(iso: string, nowMs: number): string {
   const seconds = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 1000));
