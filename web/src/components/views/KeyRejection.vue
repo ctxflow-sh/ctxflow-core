@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** "Rejected 2 min ago · revoked": the last 401 of a key, with the fix behind an (i). */
-import { computed } from "vue";
 import { useClientNow } from "@/composables/useClientNow";
+import { computed } from "vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
 import type { KeyRejection } from "#shared/api-keys";

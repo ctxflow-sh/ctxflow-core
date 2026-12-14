@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Shows the empty-project or waiting state instead of the view while the environment has no data. */
-import { computed } from "vue";
 import { useClientNow } from "@/composables/useClientNow";
 import type { useViewLoading } from "@/composables/useViewLoading";
+import { computed } from "vue";
 import type { EnvironmentCapabilities } from "#shared/capabilities";
 import EmptyProject from "@/components/views/EmptyProject.vue";
 import KeyRejection from "@/components/views/KeyRejection.vue";

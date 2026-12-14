@@ -4,12 +4,10 @@ import { computed, onErrorCaptured, onMounted, ref, watch } from "vue";
 import { RouterView, useRoute } from "vue-router";
 import { toast } from "vue-sonner";
 import ErrorPage from "@/components/app/ErrorPage.vue";
-import SettingsSkeleton from "@/components/app/SettingsSkeleton.vue";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AuthLayout from "@/layouts/AuthLayout.vue";
 import DefaultLayout from "@/layouts/DefaultLayout.vue";
-import { errorMessage, errorStatus } from "@/lib/errors";
 import { takeFlash } from "@/lib/flash";
 
 const route = useRoute();
@@ -40,17 +38,10 @@ onMounted(() => {
       <ErrorPage
         v-if="failure"
         inline
-        :status-code="errorStatus(failure) ?? 500"
-        :message="errorMessage(failure, 'The page could not be loaded.')"
+        :status-code="500"
         @retry="failure = null"
       />
-      <!-- A page may await its data in its setup: it shows once ready, and the one it leaves stays until then. The key remounts it when the path changes. -->
-      <RouterView v-else v-slot="{ Component, route: current }">
-        <Suspense>
-          <component :is="Component" :key="current.path" />
-          <template #fallback><SettingsSkeleton /></template>
-        </Suspense>
-      </RouterView>
+      <RouterView v-else />
     </component>
     <Toaster />
   </TooltipProvider>

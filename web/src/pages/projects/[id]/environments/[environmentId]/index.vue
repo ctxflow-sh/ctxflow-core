@@ -9,6 +9,7 @@ import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { useEnvironmentStatus } from "@/composables/useEnvironmentStatus";
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
@@ -45,8 +46,8 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 
-const env = await useEnvironmentView();
-useTitle(computed(() => `Health · ${env.environmentName} · ctxflow`));
+const env = useEnvironmentView();
+useTitle(() => `Health · ${env.environmentName.value} · ctxflow`);
 
 const reads = useViewReads("Health", env);
 const {
@@ -54,8 +55,10 @@ const {
   error,
   refresh,
 } = useWindowRead(reads, {
-  procedure: orpc.envReads.health,
-  input: () => ({ environmentId: env.environmentId, ...env.range.value }),
+  query: () =>
+    orpc.envReads.health.queryOptions({
+      input: { environmentId: env.environmentId, ...env.range.value },
+    }),
 });
 const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
@@ -63,7 +66,7 @@ env.refreshWhenReady(refresh);
 // The status the shell polls (same cache key), seeded by the environment row.
 const { status } = useEnvironmentStatus(
   env.environmentId,
-  () => env.environment.status,
+  () => env.environment.value?.status ?? null,
 );
 
 /** The range of the page, kept on every drill-down link. */
@@ -286,221 +289,223 @@ const alert = computed(() => {
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-6xl flex-col gap-4 sm:gap-5">
-    <RangePicker
-      :preset="env.rangePreset.value"
-      :range="env.range.value"
-      v-bind="loading.picker.value"
-      @select="env.setRange"
-      @apply="env.setCustomRange"
-    />
-    <h1
-      class="text-2xl font-semibold tracking-[-0.02em]"
-      data-testid="view-title"
-    >
-      Health
-    </h1>
-
-    <AlertLine
-      v-if="alert?.kind === 'rejected'"
-      tone="failed"
-      :action="{ label: 'Keys', to: env.keysHref }"
-    >
-      Data rejected: key
-      <strong class="font-medium">{{ alert.rejection.keyName }}</strong>
-      {{
-        alert.rejection.reason === "revoked"
-          ? "is revoked and still in use."
-          : "is sent with a wrong secret."
-      }}
-    </AlertLine>
-    <AlertLine
-      v-else-if="alert?.kind === 'silent'"
-      tone="attention"
-      :action="{ label: 'Data received', to: env.pathOf('data-received') }"
-    >
-      No data since {{ formatDateTime(alert.since) }}.
-    </AlertLine>
-
-    <EnvironmentGate
-      :state="env.state.value"
-      :loading="loading"
-      :caps="env.caps.value"
-      :keys-href="env.keysHref"
-      :keys="env.keys.value"
-      @check="env.recheck"
-    >
-      <ViewError v-if="error" what="the health figures" @retry="refresh()" />
-      <HealthSkeleton v-else-if="loading.skeleton.value && !health" />
-      <BusyRegion
-        v-else-if="health"
-        v-bind="loading.region.value"
-        class="flex flex-col gap-4 sm:gap-5"
+  <EnvironmentBoundary :env="env">
+    <div class="mx-auto flex max-w-6xl flex-col gap-4 sm:gap-5">
+      <RangePicker
+        :preset="env.rangePreset.value"
+        :range="env.range.value"
+        v-bind="loading.picker.value"
+        @select="env.setRange"
+        @apply="env.setCustomRange"
+      />
+      <h1
+        class="text-2xl font-semibold tracking-[-0.02em]"
+        data-testid="view-title"
       >
-        <section
-          v-if="emptyRange"
-          class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
-          data-testid="health-empty-range"
+        Health
+      </h1>
+
+      <AlertLine
+        v-if="alert?.kind === 'rejected'"
+        tone="failed"
+        :action="{ label: 'Keys', to: env.keysHref }"
+      >
+        Data rejected: key
+        <strong class="font-medium">{{ alert.rejection.keyName }}</strong>
+        {{
+          alert.rejection.reason === "revoked"
+            ? "is revoked and still in use."
+            : "is sent with a wrong secret."
+        }}
+      </AlertLine>
+      <AlertLine
+        v-else-if="alert?.kind === 'silent'"
+        tone="attention"
+        :action="{ label: 'Data received', to: env.pathOf('data-received') }"
+      >
+        No data since {{ formatDateTime(alert.since) }}.
+      </AlertLine>
+
+      <EnvironmentGate
+        :state="env.state.value"
+        :loading="loading"
+        :caps="env.caps.value"
+        :keys-href="env.keysHref"
+        :keys="env.keys.value"
+        @check="env.recheck"
+      >
+        <ViewError v-if="error" what="the health figures" @retry="refresh()" />
+        <HealthSkeleton v-else-if="loading.skeleton.value && !health" />
+        <BusyRegion
+          v-else-if="health"
+          v-bind="loading.region.value"
+          class="flex flex-col gap-4 sm:gap-5"
         >
-          <p class="flex-1 text-sm">
-            No turns {{ emptyRange.label }}.
-            <span class="text-muted-foreground"
-              >Last turn {{ formatDateTime(emptyRange.last) }}.</span
-            >
-          </p>
-          <div class="flex gap-2">
-            <Button
-              v-if="emptyRange.offer30d"
-              variant="outline"
-              size="sm"
-              data-testid="health-range-30d"
-              @click="env.setRange('30d')"
-              >Last 30 d</Button
-            >
-          </div>
-        </section>
-        <template v-else>
-          <div
-            class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4"
-            data-testid="health-tiles"
+          <section
+            v-if="emptyRange"
+            class="flex flex-col gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:px-5"
+            data-testid="health-empty-range"
           >
-            <StateCard
-              v-for="t in tiles"
-              :key="t.id"
-              :title="HEALTH_FIGURE_LABEL[t.id]"
-              :value="t.value"
-              :tone="t.tone"
-              :sub="t.sub"
-              :to="t.to"
-              :ratio="t.ratio"
-              :unavailable="
-                t.f.status === 'unavailable'
-                  ? { reason: t.f.reason }
-                  : undefined
-              "
-              :testid="`tile-${t.id}`"
+            <p class="flex-1 text-sm">
+              No turns {{ emptyRange.label }}.
+              <span class="text-muted-foreground"
+                >Last turn {{ formatDateTime(emptyRange.last) }}.</span
+              >
+            </p>
+            <div class="flex gap-2">
+              <Button
+                v-if="emptyRange.offer30d"
+                variant="outline"
+                size="sm"
+                data-testid="health-range-30d"
+                @click="env.setRange('30d')"
+                >Last 30 d</Button
+              >
+            </div>
+          </section>
+          <template v-else>
+            <div
+              class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4"
+              data-testid="health-tiles"
             >
-              <template #info>
-                <p>{{ t.spec.info }}</p>
-                <template v-if="t.f.status === 'partial'">
-                  <p class="text-muted-foreground">{{ t.f.reason }}.</p>
+              <StateCard
+                v-for="t in tiles"
+                :key="t.id"
+                :title="HEALTH_FIGURE_LABEL[t.id]"
+                :value="t.value"
+                :tone="t.tone"
+                :sub="t.sub"
+                :to="t.to"
+                :ratio="t.ratio"
+                :unavailable="
+                  t.f.status === 'unavailable'
+                    ? { reason: t.f.reason }
+                    : undefined
+                "
+                :testid="`tile-${t.id}`"
+              >
+                <template #info>
+                  <p>{{ t.spec.info }}</p>
+                  <template v-if="t.f.status === 'partial'">
+                    <p class="text-muted-foreground">{{ t.f.reason }}.</p>
+                  </template>
+                  <p v-if="t.f.status !== 'available' && t.f.unlockedBy">
+                    <span class="text-muted-foreground">Unlocked by </span
+                    ><DocLinkedText :text="t.f.unlockedBy" />
+                  </p>
                 </template>
-                <p v-if="t.f.status !== 'available' && t.f.unlockedBy">
-                  <span class="text-muted-foreground">Unlocked by </span
-                  ><DocLinkedText :text="t.f.unlockedBy" />
-                </p>
-              </template>
-            </StateCard>
+              </StateCard>
+            </div>
+
+            <ul
+              class="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-5"
+              data-testid="health-secondary"
+            >
+              <li
+                v-for="(s, i) in secondary"
+                :key="s.id"
+                :class="[
+                  'relative border-border',
+                  i % 2 === 1 && 'border-l',
+                  i >= 2 && 'border-t sm:border-t-0',
+                  i === 2 && 'sm:border-l',
+                  i === 4 && 'sm:border-l',
+                ]"
+              >
+                <InfoPopover
+                  v-if="s.why"
+                  :label="s.label"
+                  :text="s.why.text"
+                  :unlocked-by="s.why.unlockedBy"
+                  :docs-path="s.why.docsPath"
+                  class="absolute top-2.5 right-3 z-10"
+                  :testid="`secondary-${s.id}-info`"
+                />
+                <RouterLink
+                  :to="s.to"
+                  class="flex h-full items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-accent/30"
+                  :data-testid="`secondary-${s.id}`"
+                >
+                  <span class="flex flex-col">
+                    <span
+                      class="text-xs text-muted-foreground"
+                      data-testid="secondary-label"
+                      >{{ s.label }}</span
+                    >
+                    <span
+                      :class="[
+                        'text-lg font-semibold tabular-nums',
+                        s.tone === 'attention' && 'text-warning',
+                        s.tone === 'failed' && 'text-destructive',
+                      ]"
+                      data-testid="secondary-value"
+                      >{{ s.value }}</span
+                    >
+                  </span>
+                  <Sparkline
+                    v-if="s.spark"
+                    :values="s.spark"
+                    class="text-muted-foreground"
+                  />
+                </RouterLink>
+              </li>
+            </ul>
+
+            <AttentionRows
+              :items="health.attention"
+              :more="health.moreAttention"
+              :path-of="env.pathOf"
+              :range="range"
+            />
+          </template>
+
+          <div class="flex flex-col gap-4" data-testid="health-data">
+            <HealthKpiGroup v-for="g in groups" :key="g.id" :group="g" />
           </div>
 
-          <ul
-            class="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-5"
-            data-testid="health-secondary"
+          <details
+            v-if="health.notMeasured.length > 0"
+            class="group rounded-lg border border-border px-4 py-2.5 text-sm sm:px-5"
+            data-testid="not-measured"
           >
-            <li
-              v-for="(s, i) in secondary"
-              :key="s.id"
-              :class="[
-                'relative border-border',
-                i % 2 === 1 && 'border-l',
-                i >= 2 && 'border-t sm:border-t-0',
-                i === 2 && 'sm:border-l',
-                i === 4 && 'sm:border-l',
-              ]"
+            <summary
+              class="flex cursor-pointer list-none flex-wrap items-center gap-1.5 text-muted-foreground"
             >
-              <InfoPopover
-                v-if="s.why"
-                :label="s.label"
-                :text="s.why.text"
-                :unlocked-by="s.why.unlockedBy"
-                :docs-path="s.why.docsPath"
-                class="absolute top-2.5 right-3 z-10"
-                :testid="`secondary-${s.id}-info`"
+              <span
+                class="size-2 rounded-full bg-muted-foreground/60"
+                aria-hidden="true"
               />
-              <RouterLink
-                :to="s.to"
-                class="flex h-full items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-accent/30"
-                :data-testid="`secondary-${s.id}`"
+              Not measured:
+              {{ health.notMeasured.map((n) => n.label).join(", ") }}
+              <span class="text-primary">— how to enable</span>
+              <InfoPopover
+                label="not measured"
+                text="Each figure needs data your environment does not send yet."
+              />
+            </summary>
+            <ul class="mt-2 flex flex-col gap-1 pl-3.5">
+              <li
+                v-for="n in health.notMeasured"
+                :key="n.figure"
+                :data-testid="`not-measured-${n.figure}`"
               >
-                <span class="flex flex-col">
-                  <span
-                    class="text-xs text-muted-foreground"
-                    data-testid="secondary-label"
-                    >{{ s.label }}</span
-                  >
-                  <span
-                    :class="[
-                      'text-lg font-semibold tabular-nums',
-                      s.tone === 'attention' && 'text-warning',
-                      s.tone === 'failed' && 'text-destructive',
-                    ]"
-                    data-testid="secondary-value"
-                    >{{ s.value }}</span
-                  >
-                </span>
-                <Sparkline
-                  v-if="s.spark"
-                  :values="s.spark"
-                  class="text-muted-foreground"
-                />
-              </RouterLink>
-            </li>
-          </ul>
-
-          <AttentionRows
-            :items="health.attention"
-            :more="health.moreAttention"
-            :path-of="env.pathOf"
-            :range="range"
-          />
-        </template>
-
-        <div class="flex flex-col gap-4" data-testid="health-data">
-          <HealthKpiGroup v-for="g in groups" :key="g.id" :group="g" />
-        </div>
-
-        <details
-          v-if="health.notMeasured.length > 0"
-          class="group rounded-lg border border-border px-4 py-2.5 text-sm sm:px-5"
-          data-testid="not-measured"
-        >
-          <summary
-            class="flex cursor-pointer list-none flex-wrap items-center gap-1.5 text-muted-foreground"
-          >
-            <span
-              class="size-2 rounded-full bg-muted-foreground/60"
-              aria-hidden="true"
-            />
-            Not measured:
-            {{ health.notMeasured.map((n) => n.label).join(", ") }}
-            <span class="text-primary">— how to enable</span>
-            <InfoPopover
-              label="not measured"
-              text="Each figure needs data your environment does not send yet."
-            />
-          </summary>
-          <ul class="mt-2 flex flex-col gap-1 pl-3.5">
-            <li
-              v-for="n in health.notMeasured"
-              :key="n.figure"
-              :data-testid="`not-measured-${n.figure}`"
-            >
-              {{ n.label }}:
-              <a
-                v-if="n.docsPath"
-                :href="n.docsPath"
-                target="_blank"
-                rel="noopener"
-                class="text-primary underline-offset-2 hover:underline"
-                >{{ SIGNAL_CATALOG[n.signal].name }} guide</a
-              >
-              <span v-else class="text-muted-foreground">{{
-                SIGNAL_CATALOG[n.signal].name
-              }}</span>
-            </li>
-          </ul>
-        </details>
-      </BusyRegion>
-    </EnvironmentGate>
-  </div>
+                {{ n.label }}:
+                <a
+                  v-if="n.docsPath"
+                  :href="n.docsPath"
+                  target="_blank"
+                  rel="noopener"
+                  class="text-primary underline-offset-2 hover:underline"
+                  >{{ SIGNAL_CATALOG[n.signal].name }} guide</a
+                >
+                <span v-else class="text-muted-foreground">{{
+                  SIGNAL_CATALOG[n.signal].name
+                }}</span>
+              </li>
+            </ul>
+          </details>
+        </BusyRegion>
+      </EnvironmentGate>
+    </div>
+  </EnvironmentBoundary>
 </template>

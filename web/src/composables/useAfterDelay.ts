@@ -1,4 +1,3 @@
-/** A wait shorter than this shows nothing: a fast answer must not flash a loading state. */
 import {
   ref,
   watch,
@@ -7,6 +6,8 @@ import {
   type Ref,
   type MaybeRefOrGetter,
 } from "vue";
+
+/** A wait shorter than this shows nothing: a fast answer must not flash a loading state. */
 export const INDICATOR_AFTER_MS = 300;
 
 /**

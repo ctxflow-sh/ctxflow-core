@@ -4,8 +4,8 @@
  * source reads linked to the guide. When the text names no such signal, `code` (a signal id or a lineage
  * reason code) adds a "guide" link if one exists.
  */
-import { RouterLink } from "vue-router";
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
 import { guideHref, linkSignals } from "@/lib/docs-links";
 
 const props = defineProps<{ text: string; code?: string | null }>();

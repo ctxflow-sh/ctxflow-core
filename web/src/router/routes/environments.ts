@@ -7,7 +7,8 @@ const BASE = "/projects/:id/environments/:environmentId";
 export const environmentRoutes: RouteRecordRaw[] = [
   {
     path: BASE,
-    component: () => import("@/pages/environment/HealthPage.vue"),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/index.vue"),
     meta: { layout: "default" },
   },
   {
@@ -17,7 +18,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/data-received`,
-    component: () => import("@/pages/environment/DataReceivedPage.vue"),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/data-received.vue"),
     meta: { layout: "default" },
   },
   {
@@ -32,12 +34,14 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/keys`,
-    component: () => import("@/pages/environment/KeysPage.vue"),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/keys.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/settings`,
-    component: () => import("@/pages/environment/SettingsPage.vue"),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/settings.vue"),
     meta: { layout: "default" },
   },
   {
@@ -52,7 +56,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/usage`,
-    component: () => import("@/pages/environment/UsagePage.vue"),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/usage.vue"),
     meta: { layout: "default" },
   },
   {

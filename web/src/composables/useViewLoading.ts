@@ -1,8 +1,4 @@
-import {
-  useQueryClient,
-  type QueryClient,
-  type QueryKey,
-} from "@tanstack/vue-query";
+import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { INDICATOR_AFTER_MS } from "@/composables/useAfterDelay";
 import { useViewBusy } from "@/composables/useViewBusy";
@@ -17,17 +13,6 @@ const BACKGROUND_AFTER_MS = 30_000;
 const TICK_MS = 250;
 
 let nextOwner = 1;
-
-/** Marks the answers of the query keys `keys` as recent: the cache serves them when they are asked for again. */
-function keepAnswers(
-  queryClient: QueryClient,
-  keys: readonly QueryKey[],
-): void {
-  for (const queryKey of keys) {
-    const data = queryClient.getQueryData(queryKey);
-    if (data !== undefined) queryClient.setQueryData(queryKey, data);
-  }
-}
 
 /**
  * The loading state of a view, from its reads (`useViewReads`): nothing for a fast read, then
@@ -133,8 +118,12 @@ export function useViewLoading(reads: ViewReads) {
     if (point === null) return;
     reads.hold.value = true;
     try {
-      keepAnswers(queryClient, point.keys);
-      await cancelReads(reads, queryClient);
+      // Their answers count as recent again: the cache shows them at once, with no new request.
+      for (const key of point.keys) {
+        const answer = queryClient.getQueryData(key);
+        if (answer !== undefined) queryClient.setQueryData(key, answer);
+      }
+      cancelReads(reads);
       await reads.env.restoreRange(point.range, () => {
         for (const restore of point.extras) restore();
       });

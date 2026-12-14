@@ -3,6 +3,7 @@
  * "Not available" state of a view or a part of it. Says what is missing and which integration
  * unlocks it (`unlockedBy` of the capabilities, or the `reason` of a metric). Never a zero.
  */
+import { withDefaults } from "vue";
 import { PlugZap } from "@lucide/vue";
 import type { SignalId } from "#shared/capabilities";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
