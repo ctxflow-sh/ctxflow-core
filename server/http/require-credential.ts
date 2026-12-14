@@ -63,7 +63,8 @@ export function bearerChallenge(
   }
   const { mcpResource } = currentOAuthIdentity();
   const metadata = `${new URL(mcpResource).origin}/.well-known/oauth-protected-resource${MCP_PATH}`;
-  return `Bearer resource_metadata="${metadata}"${error === "" ? "" : `, ${error}`}`;
+  const parts = [`resource_metadata="${metadata}"`, error];
+  return `Bearer ${parts.filter((part) => part !== "").join(", ")}`;
 }
 
 /**
