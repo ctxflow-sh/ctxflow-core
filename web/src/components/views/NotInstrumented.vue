@@ -14,7 +14,7 @@ defineProps<{ testid: string }>();
       :href="DOCS.ingestion"
       class="text-primary underline-offset-2 hover:underline"
       target="_blank"
-      rel="noopener"
+      rel="noopener noreferrer"
       >How to instrument</a
     >
   </PlainUnavailable>

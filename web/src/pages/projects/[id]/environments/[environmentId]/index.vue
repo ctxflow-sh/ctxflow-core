@@ -494,7 +494,7 @@ const alert = computed(() => {
                   v-if="n.docsPath"
                   :href="n.docsPath"
                   target="_blank"
-                  rel="noopener"
+                  rel="noopener noreferrer"
                   class="text-primary underline-offset-2 hover:underline"
                   >{{ SIGNAL_CATALOG[n.signal].name }} guide</a
                 >

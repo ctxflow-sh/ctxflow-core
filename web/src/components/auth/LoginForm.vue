@@ -289,7 +289,7 @@ function social(provider: "google" | "github"): void {
               <a
                 :href="termsUrl"
                 target="_blank"
-                rel="noopener"
+                rel="noopener noreferrer"
                 class="text-foreground underline"
                 data-testid="login-terms-link"
                 @click.stop
@@ -300,7 +300,7 @@ function social(provider: "google" | "github"): void {
                 <a
                   :href="privacyUrl"
                   target="_blank"
-                  rel="noopener"
+                  rel="noopener noreferrer"
                   class="text-foreground underline"
                   data-testid="login-privacy-link"
                   @click.stop

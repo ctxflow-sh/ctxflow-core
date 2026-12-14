@@ -165,6 +165,7 @@ void resolve();
             <a
               :href="DOCS_HREF"
               target="_blank"
+              rel="noopener noreferrer"
               class="text-primary underline-offset-4 hover:underline"
               data-testid="home-docs-onboarding"
               >Getting started</a
@@ -174,6 +175,7 @@ void resolve();
             <a
               :href="QUICKSTART_HREF"
               target="_blank"
+              rel="noopener noreferrer"
               class="text-primary underline-offset-4 hover:underline"
               data-testid="home-docs-quickstart"
               >Send data from your agent (SDK and collector)</a

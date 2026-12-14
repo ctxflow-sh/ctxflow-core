@@ -70,7 +70,7 @@ const rows = computed(() =>
           <a
             :href="DOCS_HREF"
             target="_blank"
-            rel="noopener"
+            rel="noopener noreferrer"
             class="inline-flex items-center gap-1 text-primary underline underline-offset-2"
             data-testid="waiting-docs-link"
             ><BookOpen class="size-3.5" aria-hidden="true" />guide</a

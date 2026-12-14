@@ -69,7 +69,7 @@ const snippet = otlpSnippet(endpoint, "<your API key>");
       <a
         :href="DOCS_HREF"
         target="_blank"
-        rel="noopener"
+        rel="noopener noreferrer"
         class="text-primary underline-offset-4 hover:underline"
         data-testid="empty-docs-link"
         >Getting started guide</a
