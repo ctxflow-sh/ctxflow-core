@@ -1,4 +1,7 @@
+import type { SpansQuery, TracesQuery } from "#shared/trace-read";
 import { isStatementTimeout } from "../trace";
+import { readTracePageOf } from "../trace/read";
+import type { TenantContext } from "../utils/require-permission";
 import { viaH3 } from "./h3-bridge";
 import type { BridgeErrors, Raise } from "./h3-bridge";
 
@@ -19,4 +22,21 @@ export async function viaTraceRead<T>(
       });
     throw error;
   }
+}
+
+/** `readTracePageOf` through `viaTraceRead`: a page of spans or traces of an environment. */
+export function viaTracePage<
+  Q extends SpansQuery | TracesQuery,
+  T extends object,
+>(
+  errors: BridgeErrors & { UNAVAILABLE: Raise },
+  tenant: TenantContext,
+  environmentId: string,
+  query: Q,
+  type: "span" | "trace",
+  list: Parameters<typeof readTracePageOf<Q, T>>[4],
+): ReturnType<typeof readTracePageOf<Q, T>> {
+  return viaTraceRead(errors, () =>
+    readTracePageOf(tenant, environmentId, query, type, list),
+  );
 }

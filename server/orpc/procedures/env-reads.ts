@@ -19,12 +19,12 @@ import { readRecordDetail } from "../../analytics/record-detail";
 import { agentIdSql, agentRefOf, agentTurnSpan } from "../../analytics/slice";
 import { summarizeIgnored } from "../../ingest/ignored";
 import { verifyChain } from "../../ledger";
-import { listSpans, readTracePageOf } from "../../trace/read";
+import { listSpans } from "../../trace/read";
 import { readEnvironmentStatuses } from "../../utils/environment-status";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
 import { viaH3 } from "../h3-bridge";
-import { viaTraceRead } from "../trace-read";
+import { viaTracePage } from "../trace-read";
 import { permission } from "../middleware";
 
 /** Most agents one environment lists; an environment has a handful. */
@@ -135,14 +135,13 @@ export const envReadsRouter = {
     .use(permission(readEnvironment))
     .handler(async ({ input, context, errors }) => {
       const { environmentId, ...query } = input;
-      return viaTraceRead(errors, () =>
-        readTracePageOf(
-          context.tenant,
-          environmentId,
-          query,
-          "span",
-          listSpans,
-        ),
+      return viaTracePage(
+        errors,
+        context.tenant,
+        environmentId,
+        query,
+        "span",
+        listSpans,
       );
     }),
   chainVerify: os.envReads.chainVerify

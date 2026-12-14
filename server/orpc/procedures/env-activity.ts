@@ -65,13 +65,13 @@ import {
 import type { LedgerContext } from "../../ledger";
 import { turnText } from "../../text/read";
 import { readTraceOf } from "../../trace";
-import { detail, listTraces, readTracePageOf } from "../../trace/read";
+import { detail, listTraces } from "../../trace/read";
 import { spanLinkOf } from "../../trace/refs";
 import type { TenantContext } from "../../utils/require-permission";
 import type { TenantTx } from "../../utils/tenant";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
-import { viaTraceRead } from "../trace-read";
+import { viaTraceRead, viaTracePage } from "../trace-read";
 import type { BridgeErrors } from "../h3-bridge";
 import { permission } from "../middleware";
 
@@ -279,14 +279,13 @@ export const envActivityRouter = {
       .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
         const { environmentId, ...query } = input;
-        return viaTraceRead(errors, () =>
-          readTracePageOf(
-            context.tenant,
-            environmentId,
-            query,
-            "trace",
-            listTraces,
-          ),
+        return viaTracePage(
+          errors,
+          context.tenant,
+          environmentId,
+          query,
+          "trace",
+          listTraces,
         );
       }),
     get: os.envActivity.traces.get
