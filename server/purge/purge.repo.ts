@@ -25,7 +25,7 @@ import {
 import * as schema from "../db/schema";
 import { invitation, member, project } from "../db/schema";
 import { useDb } from "../utils/db";
-import { dbOf, type TenantTx, type Tx } from "../utils/tenant";
+import { dbOf, inProject, type TenantTx, type Tx } from "../utils/tenant";
 import {
   argsOf,
   assertPendingImpact,
@@ -114,16 +114,6 @@ export async function listPendingDeletions(
       purging: row.purging,
     };
   });
-}
-
-/**
- * Sets `app.tenant_id` on a transaction that is not scoped to one tenant (`withTransaction`): the
- * account delete marks several organizations in one transaction, which `withTenant` cannot do.
- */
-export async function setTenant(uow: Tx, tenantId: string): Promise<void> {
-  await dbOf(uow).execute(
-    sql`select set_config('app.tenant_id', ${tenantId}, true)`,
-  );
 }
 
 /** Cancels the pending invitations of an organization. */
@@ -339,7 +329,7 @@ async function countOrganization(
     .where(and(eq(project.tenantId, tenantId), isNull(project.deletedAt)));
   let counts: Counts = { environments: 0, spans: 0, keys: 0, last: null };
   for (const { id } of live) {
-    await tx.execute(sql`select set_config('app.project_id', ${id}, true)`);
+    await inProject(tx, id);
     const part = await countCovered(tx, { tenantId, projectId: id });
     const last = [counts.last, part.last].filter((d) => d !== null).sort();
     counts = {

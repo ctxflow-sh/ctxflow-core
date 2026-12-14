@@ -8,8 +8,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { organization, project, spanText } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { useDb } from "../utils/db";
-import { dbOf, type TenantTx, type Tx } from "../utils/tenant";
-import type { SpanTextRow } from "./text.rules";
+import { dbOf, inProject, type TenantTx, type Tx } from "../utils/tenant";
 
 /** «Store text» of the project of `chain` (false when the project is gone). */
 export async function storesText(
@@ -55,7 +54,7 @@ const INSERT_BATCH = 500;
 /** Inserts the rows, queued together on the transaction's connection: one round trip for the lot. */
 export async function insertTexts(
   tx: TenantTx,
-  rows: readonly SpanTextRow[],
+  rows: readonly (typeof spanText.$inferInsert)[],
 ): Promise<void> {
   const writes: PromiseLike<unknown>[] = [];
   for (let i = 0; i < rows.length; i += INSERT_BATCH) {
@@ -77,13 +76,6 @@ function due(tenantId: string, p: Retention) {
     eq(spanText.projectId, p.id),
     sql`${spanText.value} is not null`,
     lt(spanText.receivedAt, sql`now() - make_interval(days => ${p.days})`),
-  );
-}
-
-/** Sets `app.project_id` for the RLS of `span_text` (transaction-local). */
-export function inProject(tx: TenantTx, projectId: string) {
-  return tx.execute(
-    sql`select set_config('app.project_id', ${projectId}, true)`,
   );
 }
 

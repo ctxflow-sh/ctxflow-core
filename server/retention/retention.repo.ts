@@ -17,8 +17,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { inChain } from "../analytics/slice";
 import { environment, span, spanText } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { inProject } from "../text/text.repo";
-import { dbOf, type Tx } from "../utils/tenant";
+import { dbOf, inProject, type Tx } from "../utils/tenant";
 
 /** An environment with a retention, and the cut of its ledger. */
 export interface Cut {

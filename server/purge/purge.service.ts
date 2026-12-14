@@ -20,7 +20,7 @@ import { log } from "../log";
 import { isLastOwnerViolation } from "../utils/db-errors";
 import { deadlineReached } from "../utils/request-scope";
 import { rotatedNow } from "../utils/rotated";
-import { withTenant, withTransaction, type Tx } from "../utils/tenant";
+import { withTenant, withTenantSwitch, type Tx } from "../utils/tenant";
 import { kickPurgeSweep } from "./kick";
 import * as purgeRepo from "./purge.repo";
 import {
@@ -126,7 +126,7 @@ export function pendingImpactIn(
  * had it active to the next live organization of its user (or none). 404 when it is missing or
  * already marked. Members keep their rows until the purge (`restoreOrganization` can still undo it
  * within the grace period) but lose access at once: every organization-scoped read checks the marker.
- * `uow` must have `app.tenant_id` set to the organization (`withTenant`, or `setTenant` inside the
+ * `uow` must have `app.tenant_id` set to the organization (`withTenant`, or `enter` of `withTenantSwitch` inside the
  * account delete).
  */
 async function deleteOrganizationIn(
@@ -260,13 +260,13 @@ export function accountOrganizations(
  */
 export async function prepareAccountDelete(userId: string): Promise<void> {
   try {
-    await withTransaction(async (uow) => {
+    await withTenantSwitch(async (uow, enter) => {
       await purgeRepo.lockOrganizationsOf(uow, userId);
       const found = await purgeRepo.accountOrganizationsIn(uow, userId);
       assertAccountDeletable(found);
       for (const org of found.alone) {
         // One transaction for several tenants: `withTenant` cannot nest, so the tenant is set here.
-        await purgeRepo.setTenant(uow, org.id);
+        await enter(org.id);
         await deleteOrganizationIn(uow, org.id, userId);
       }
     });
