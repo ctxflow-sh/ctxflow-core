@@ -34,8 +34,8 @@ import {
   decodeJsonCursor,
   decodeTimeCursor,
   encodeTimeCursor,
-  keysetAfter,
 } from "../utils/page";
+import { keysetAfter } from "../utils/page.repo";
 import type { TenantTx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts";
 import { chunkEvents } from "./index-events";

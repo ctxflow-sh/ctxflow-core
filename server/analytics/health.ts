@@ -53,7 +53,7 @@ import { turnRefOf } from "./refs";
 import { activityPredicate } from "../trace/sql";
 import type { LedgerContext } from "../ledger";
 import { canReadKeys } from "../utils/environment-status";
-import type { TenantContext } from "../utils/require-permission";
+import type { TenantContext } from "../utils/tenant-context";
 import type { TenantTx } from "../utils/tenant";
 import { indexLag as readIndexLag, sourceFreshness } from "./data-views";
 import { readNeverRetrieved } from "./data-views-retrieval";

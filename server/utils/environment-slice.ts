@@ -2,7 +2,7 @@ import { withEnvironment, dbOf } from "./tenant";
 import type { MetricsQuery } from "#shared/metrics";
 import { requireAgent } from "../analytics/slice";
 import type { LedgerContext } from "../ledger";
-import type { TenantContext } from "./require-permission";
+import type { TenantContext } from "./tenant-context";
 import type { TenantTx } from "./tenant";
 
 /** A read of an environment slice: the transaction, the chain, the validated query and the caller. */

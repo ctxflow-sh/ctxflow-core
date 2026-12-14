@@ -21,7 +21,7 @@ import {
   purgeOrganizationNow,
   restoreOrganization,
 } from "../../purge/organization";
-import { requireSession } from "../../utils/require-session";
+import { requireSession } from "../../http/require-session";
 import { toDeleteResult } from "#shared/purge";
 import type { DeleteImpact } from "#shared/purge";
 import { os } from "../base";

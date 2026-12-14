@@ -5,7 +5,7 @@ import {
   readEnvironmentSliceOf,
   type SliceRead,
 } from "../utils/environment-slice";
-import type { TenantContext } from "../utils/require-permission";
+import type { TenantContext } from "../utils/tenant-context";
 import { dbOf, withEnvironment } from "../utils/tenant";
 import type { TenantTx } from "../utils/tenant";
 import { viaH3 } from "./h3-bridge";

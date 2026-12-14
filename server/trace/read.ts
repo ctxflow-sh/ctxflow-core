@@ -22,7 +22,7 @@ import type {
 import { conversationRefOf, turnRefOf } from "../analytics/refs";
 import { labelTraces } from "../analytics/trace-labels";
 import type { LedgerContext } from "../ledger";
-import type { TenantContext } from "../utils/require-permission";
+import type { TenantContext } from "../utils/tenant-context";
 import type { TenantTx } from "../utils/tenant";
 import { readTraceOf } from "./index";
 import { spanLinkOf } from "./refs";

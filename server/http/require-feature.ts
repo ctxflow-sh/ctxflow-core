@@ -1,7 +1,8 @@
 import { createError, defineEventHandler } from "h3";
 import type { H3Event } from "h3";
 import { isAlwaysFree, type Gateable } from "#shared/entitlements";
-import { getEntitlements, hasFeature } from "../entitlements/resolve";
+import { hasFeature } from "../entitlements/resolve";
+import { getEntitlements } from "./get-entitlements";
 
 /** The check behind both wrappers: throws 500 for an always-free name, 403 when the feature is off. */
 async function check(event: H3Event, name: string): Promise<void> {

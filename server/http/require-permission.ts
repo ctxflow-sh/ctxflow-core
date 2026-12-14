@@ -1,23 +1,9 @@
 import { createError } from "h3";
-import { useDb } from "./db";
-import { and, eq, sql } from "drizzle-orm";
 import type { H3Event } from "h3";
-import {
-  parseOrgRole,
-  roles,
-  type OrgRole,
-  type Permissions,
-} from "#shared/access";
-import { member, session as sessionTable } from "../db/schema";
+import { parseOrgRole, roles, type Permissions } from "#shared/access";
+import { clearActiveOrganization, findMembership } from "../auth/members.repo";
+import type { TenantContext } from "../utils/tenant-context";
 import { requireSession, type AuthSession } from "./require-session";
-
-export interface TenantContext {
-  userId: string;
-  /** Active organization of the session: the tenant of every query. Never read from the client. */
-  tenantId: string;
-  /** Role of the user in `tenantId`, read from the same snapshot that authorized the request. */
-  role: OrgRole;
-}
 
 /**
  * Returns the caller's user, tenant and role, or throws 401 (no session),
@@ -41,28 +27,11 @@ export async function requireTenant(
       data: { code: "no_active_organization" },
     });
   }
-  const db = useDb();
-  const [row] = await db
-    .select({
-      role: member.role,
-      deleted: sql<boolean>`ctxflow_organization_deleted(${member.organizationId})`,
-    })
-    .from(member)
-    .where(
-      and(eq(member.userId, user.id), eq(member.organizationId, tenantId)),
-    );
+  const row = await findMembership(user.id, tenantId);
   if (!row || row.deleted) {
     // Removed from the organization, or the organization was deleted (purged after the grace
     // period): drop it from the session so the UI re-onboards.
-    await db
-      .update(sessionTable)
-      .set({ activeOrganizationId: null })
-      .where(
-        and(
-          eq(sessionTable.id, session.id),
-          eq(sessionTable.activeOrganizationId, tenantId),
-        ),
-      );
+    await clearActiveOrganization(session.id, tenantId);
     throw createError({
       statusCode: 403,
       statusMessage: row

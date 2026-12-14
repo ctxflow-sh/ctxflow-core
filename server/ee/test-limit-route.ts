@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-ctxflow-SUL
 import { createError, defineEventHandler, getQuery } from "h3";
-import { checkLimit, getEntitlements } from "../entitlements/resolve";
+import { checkLimit } from "../entitlements/resolve";
+import { getEntitlements } from "../http/get-entitlements";
 import { LIMIT_NAMES } from "../limits/get-limit";
 
 /**

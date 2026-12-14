@@ -1,6 +1,6 @@
-import { clientKey, limitRate } from "../../../utils/rate-limit";
+import { clientKey, limitRate } from "../../../http/rate-limit";
 import { defineEventHandler } from "h3";
-import { readCappedJson } from "../../../utils/read-capped-json";
+import { readCappedJson } from "../../../http/read-capped-json";
 import { useDb } from "../../../utils/db";
 import { orgCertBodySchema } from "#shared/license";
 import { certRejectedError } from "../../../license/http";

@@ -32,9 +32,9 @@ import {
   decodeJsonCursor,
   decodeTimeCursor,
   encodeTimeCursor,
-  keysetAfter,
   validCursorTime,
 } from "../utils/page";
+import { keysetAfter } from "../utils/page.repo";
 import type { TenantTx } from "../utils/tenant";
 import {
   activityOf,

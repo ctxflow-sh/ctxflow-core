@@ -3,7 +3,7 @@ import { licenseStatusReducedSchema } from "#shared/license";
 import type { ORPCErrorConstructorMap } from "@orpc/server";
 import type { licenseCallErrors } from "#shared/contract/license";
 import type { LicenseFailureReason } from "#shared/license";
-import { getEntitlements } from "../../entitlements/resolve";
+import { getEntitlements } from "../../http/get-entitlements";
 import {
   dropLicenseCache,
   getLicenseStatus,
@@ -14,7 +14,7 @@ import { withLease } from "../../license/lease";
 import { activateLicense, renewLicense } from "../../license/lifecycle";
 import { installOrgCert } from "../../license/org-cert";
 import { installCert, nowSeconds, touchInstance } from "../../license/service";
-import { isInstanceAdmin } from "../../utils/require-instance-admin";
+import { isInstanceAdmin } from "../../http/require-instance-admin";
 import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
 import { instanceAdmin, permission, session } from "../middleware";

@@ -1,7 +1,7 @@
 import { withEnvironment, dbOf } from "../utils/tenant";
 import { sql } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";
-import type { TenantContext } from "../utils/require-permission";
+import type { TenantContext } from "../utils/tenant-context";
 import type { TenantTx } from "../utils/tenant";
 import type { TraceIndexing } from "#shared/trace-read";
 import { rebuildState } from "./rebuild";

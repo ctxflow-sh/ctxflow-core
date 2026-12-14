@@ -1,6 +1,6 @@
 import { getRequestHeader, readRawBody } from "h3";
 import type { H3Event } from "h3";
-import { isWorkers } from "./request-scope";
+import { isWorkers } from "../utils/request-scope";
 
 /**
  * Reads the request body, or returns null when it exceeds `maxBytes`: by its `content-length`

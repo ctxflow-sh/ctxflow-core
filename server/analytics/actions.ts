@@ -50,8 +50,8 @@ import {
   decodeTimeCursor,
   encodeCountCursor,
   encodeTimeCursor,
-  keysetAfter,
 } from "../utils/page";
+import { keysetAfter } from "../utils/page.repo";
 import type { TenantTx } from "../utils/tenant";
 import {
   callTwinsSql,

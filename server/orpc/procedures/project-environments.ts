@@ -12,18 +12,15 @@ import {
   endUserSearchResultSchema,
   pendingErasureListSchema,
 } from "#shared/end-user-erasure";
-import { slugOf } from "../slug";
+import { slugOrThrow } from "../../utils/slug";
 import { toDeleteResult } from "#shared/purge";
 import { ignoredAttributesSchema } from "#shared/capabilities";
 import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
 import { permission } from "../middleware";
 import { apiKey, environment } from "../../db/schema";
-import {
-  capToLimit,
-  checkCeiling,
-  getEntitlements,
-} from "../../entitlements/resolve";
+import { capToLimit, checkCeiling } from "../../entitlements/resolve";
+import { getEntitlements } from "../../http/get-entitlements";
 import {
   cancelErasure,
   listPendingErasures,
@@ -92,7 +89,7 @@ export const projectEnvironmentsRouter = {
         const entitlements = await viaH3(errors, () =>
           getEntitlements(context.event),
         );
-        const slug = slugOf(errors, name);
+        const slug = slugOrThrow(name);
         try {
           const created = await viaH3(errors, () =>
             withTenant(

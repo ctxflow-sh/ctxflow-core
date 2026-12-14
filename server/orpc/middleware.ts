@@ -12,11 +12,11 @@ import {
 } from "#shared/contract/errors";
 import { viaH3 } from "./h3-bridge";
 import type { BaseContext } from "./base";
-import { requirePermission } from "../utils/require-permission";
-import { isInstanceAdmin } from "../utils/require-instance-admin";
-import { requireSession } from "../utils/require-session";
-import type { AuthSession } from "../utils/require-session";
-import type { TenantContext } from "../utils/require-permission";
+import { requirePermission } from "../http/require-permission";
+import { isInstanceAdmin } from "../http/require-instance-admin";
+import { requireSession } from "../http/require-session";
+import type { AuthSession } from "../http/require-session";
+import type { TenantContext } from "../utils/tenant-context";
 import type { ProcedureMeta } from "#shared/contract/conventions";
 
 /**

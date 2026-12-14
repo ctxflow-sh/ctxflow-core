@@ -1,15 +1,12 @@
-import { createError } from "h3";
-import type { H3Event } from "h3";
 import {
   grantedEntitlementsSchema,
   type EntitlementLicense,
   type GrantedEntitlements,
 } from "#shared/entitlements";
 import type { LimitName } from "#shared/limits";
+import { limitExceeded } from "../errors";
 import { log } from "../log";
 import { LIMIT_NAMES, getLimit } from "../limits/get-limit";
-import { requireSession } from "../utils/require-session";
-import { requireTenant } from "../utils/require-permission";
 import { activeFeatures } from "./catalog";
 import { grantedEntitlements } from "./source";
 
@@ -97,24 +94,16 @@ function entitlementsOf(grant: GrantedEntitlements | null): Entitlements {
   };
 }
 
-/**
- * Entitlements of a request. The session is read first (401); a session with an active
- * organization is always membership-checked (`requireTenant`: 409 or 403), on every path, so a
- * removed member never gets the plan of the organization. Then the granting seam
- * (`grantedEntitlements`) decides; with no grant the plan is `free`. Limits are the license's
- * value for a name it sets, else the configured one.
- */
-export async function getEntitlements(event: H3Event): Promise<Entitlements> {
-  const auth = await requireSession(event);
-  const tenantId = auth.session.activeOrganizationId
-    ? (await requireTenant(event, auth)).tenantId
-    : null;
+/** Entitlements of a tenant (null: none) without a membership check; no grant is the `free` plan. */
+export async function entitlementsFor(
+  tenantId: string | null,
+): Promise<Entitlements> {
   return entitlementsOf(await grantOf(tenantId));
 }
 
 /** Entitlements of an organization for trusted server code without a session (ingest); no membership check. */
 export async function orgEntitlements(orgId: string): Promise<Entitlements> {
-  return entitlementsOf(await grantOf(orgId));
+  return entitlementsFor(orgId);
 }
 
 /** Effective value of one limit of an organization, or null; trusted server code only (see `orgEntitlements`). */
@@ -136,15 +125,6 @@ function limitOf(ent: Entitlements, name: LimitName): number | null {
   return ent.limits[name] ?? null;
 }
 
-/** The 409 `limit_reached` refusal of a limit (the body `gateErrorSchema` describes). */
-function limitReached(name: LimitName, max: number): never {
-  throw createError({
-    statusCode: 409,
-    statusMessage: "Limit reached",
-    data: { code: "limit_reached", limit: name, max },
-  });
-}
-
 /**
  * 409 `limit_reached` when one more would pass a count limit; `current` is the count that exists.
  * A limit below the current use only stops new items. Rate limits (ingest, export) are 429.
@@ -155,7 +135,9 @@ export function checkLimit(
   current: number,
 ): void {
   const max = limitOf(ent, name);
-  if (max !== null && current >= max) limitReached(name, max);
+  if (max !== null && current >= max) {
+    throw limitExceeded({ limit: name, max });
+  }
 }
 
 /**
@@ -189,5 +171,5 @@ export function checkCeiling(
   value: number,
 ): void {
   const max = limitOf(ent, name);
-  if (max !== null && value > max) limitReached(name, max);
+  if (max !== null && value > max) throw limitExceeded({ limit: name, max });
 }

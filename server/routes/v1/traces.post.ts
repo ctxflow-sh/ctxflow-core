@@ -4,7 +4,7 @@ import {
   setResponseHeader,
   setResponseStatus,
 } from "h3";
-import { readLimitedBody } from "../../utils/read-limited-body";
+import { readLimitedBody } from "../../http/read-limited-body";
 import {
   recordApiKeyRejection,
   resolveBearerKey,

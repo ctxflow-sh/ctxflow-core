@@ -6,7 +6,7 @@ import {
   setResponseHeader,
   setResponseHeaders,
 } from "h3";
-import { requirePermission } from "../../../utils/require-permission";
+import { requirePermission } from "../../../http/require-permission";
 import { dbOf, withTenant } from "../../../utils/tenant";
 import type { TenantTx } from "../../../utils/tenant";
 import { and, asc, eq, gt, inArray, lte, max } from "drizzle-orm";

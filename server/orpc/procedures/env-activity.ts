@@ -67,7 +67,7 @@ import { turnText } from "../../text/read";
 import { readTraceOf } from "../../trace";
 import { detail, listTraces } from "../../trace/read";
 import { spanLinkOf } from "../../trace/refs";
-import type { TenantContext } from "../../utils/require-permission";
+import type { TenantContext } from "../../utils/tenant-context";
 import type { TenantTx } from "../../utils/tenant";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";

@@ -25,7 +25,8 @@ import {
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
-import { decodeTimeCursor, encodeTimeCursor, keysetAfter } from "../utils/page";
+import { decodeTimeCursor, encodeTimeCursor } from "../utils/page";
+import { keysetAfter } from "../utils/page.repo";
 import { chainFilter, latestSpan } from "../trace/sql";
 import { isoSql, recordWrites } from "./index-events";
 import { MAX_TRACES_PER_LOAD, labelTraces } from "./trace-labels";

@@ -1,17 +1,16 @@
-import { eq } from "drizzle-orm";
 import type {
   EntitlementLicense,
   GrantedEntitlements,
 } from "#shared/entitlements";
 import type { CertPayload } from "#shared/license";
-import { orgLicense } from "../db/schema";
 import { getLicenseCert } from "../license/cache";
 import { activeKeyring } from "../license/keyring";
 import { nowSeconds } from "../license/service";
 import { licenseState } from "../license/state";
 import { verifyCert } from "../license/verify";
 import { envSeconds } from "../utils/env";
-import { withTenant, dbOf } from "../utils/tenant";
+import { withTenant } from "../utils/tenant";
+import { orgCertRaw } from "./entitlements.repo";
 
 /** The cert facts the UI shows, with the state at `now`; null for an `unlicensed` state. */
 function licenseInfo(
@@ -85,14 +84,9 @@ async function orgCertOf(
   ) {
     return hit.payload;
   }
-  const [row] = await withTenant({ tenantId: orgId }, (uow) => {
-    const tx = dbOf(uow);
-    return tx
-      .select({ certRaw: orgLicense.certRaw })
-      .from(orgLicense)
-      .where(eq(orgLicense.orgId, orgId));
-  });
-  const raw = row?.certRaw ?? null;
+  const raw = await withTenant({ tenantId: orgId }, (uow) =>
+    orgCertRaw(uow, orgId),
+  );
   let payload: CertPayload | null;
   if (hit !== undefined && hit.raw === raw && hit.instanceId === instanceId) {
     payload = hit.payload;

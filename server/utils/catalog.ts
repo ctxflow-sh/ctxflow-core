@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { catalogQuerySchema } from "#shared/catalog";
 import { decodeCountCursor, encodeCountCursor } from "./page";
-import type { TenantContext } from "./require-permission";
+import type { TenantContext } from "./tenant-context";
 import { liveEnvironmentIds } from "./live-environment";
 import { withTenant, dbOf } from "./tenant";
 

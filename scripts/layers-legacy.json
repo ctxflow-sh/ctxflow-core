@@ -40,8 +40,6 @@
     "server/auth/send-invitation.ts",
     "server/auth/send-magic-link.ts",
     "server/cli/span-rebuild.ts",
-    "server/entitlements/resolve.ts",
-    "server/entitlements/source.ts",
     "server/erasure/index.ts",
     "server/erasure/sweep.ts",
     "server/erasure/user-turns.ts",
@@ -92,15 +90,7 @@
     "server/utils/ignored-attributes.ts",
     "server/utils/ingest-health.ts",
     "server/utils/live-environment.ts",
-    "server/utils/page.ts",
     "server/utils/pg-params.ts",
-    "server/utils/rate-limit.ts",
-    "server/utils/read-capped-json.ts",
-    "server/utils/read-limited-body.ts",
-    "server/utils/require-feature.ts",
-    "server/utils/require-permission.ts",
-    "server/utils/require-session.ts",
-    "server/utils/tenant.ts",
     "server/utils/whoami.ts"
   ]
 }

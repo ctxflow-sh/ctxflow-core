@@ -5,7 +5,7 @@ import {
   DEFAULT_TEXT_RETENTION_DAYS,
 } from "#shared/tenancy";
 import { toDeleteResult } from "#shared/purge";
-import { slugOf } from "../slug";
+import { slugOrThrow } from "../../utils/slug";
 import { versionKey } from "#shared/version-key";
 import type { Project } from "#shared/contract/projects";
 import { environment, organization, project } from "../../db/schema";
@@ -81,7 +81,7 @@ export const projectsRouter = {
     .handler(async ({ context, input, errors }) => {
       const { tenant } = context;
       const { name } = input;
-      const slug = slugOf(errors, name);
+      const slug = slugOrThrow(name);
       const entitlements = await orgEntitlements(tenant.tenantId);
       try {
         const created = await withTenant(tenant, async (uow) => {

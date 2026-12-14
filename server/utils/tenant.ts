@@ -1,10 +1,10 @@
-import { createError } from "h3";
+import { notFound } from "../errors";
 import { useDb } from "./db";
 import { and, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import type { TenantContext } from "./require-permission";
+import type { TenantContext } from "./tenant-context";
 
 type Db = PostgresJsDatabase<typeof schema>;
 /** Transaction handle on which the RLS settings of `withTenant` are active. */
@@ -141,10 +141,7 @@ export function withEnvironment<T>(
       ),
     );
     if (!env) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: "Environment not found",
-      });
+      throw notFound("Environment not found");
     }
     return withHandle(tx, (handle) =>
       fn(handle, {
@@ -180,6 +177,6 @@ export async function assertProjectInTenant(
     );
   const [parent] = options.lock ? await query.for("share") : await query;
   if (!parent) {
-    throw createError({ statusCode: 404, statusMessage: "Project not found" });
+    throw notFound("Project not found");
   }
 }

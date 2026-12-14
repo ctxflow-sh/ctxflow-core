@@ -1,7 +1,7 @@
 import type { SpansQuery, TracesQuery } from "#shared/trace-read";
 import { isStatementTimeout } from "../trace";
 import { readTracePageOf } from "../trace/read";
-import type { TenantContext } from "../utils/require-permission";
+import type { TenantContext } from "../utils/tenant-context";
 import { viaH3 } from "./h3-bridge";
 import type { BridgeErrors, Raise } from "./h3-bridge";
 
