@@ -34,14 +34,14 @@ import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { latestVersionOf } from "../trace/sql";
-import { isToolRowOf, twinClients } from "./call-pairing";
+import { isToolRowOf, twinClients } from "./call-pairing.repo";
 import {
   isMcpClientRow,
   isModelCallRow,
   transportCarrierOf,
-} from "./transport";
-import { inChain } from "./slice";
-import type { LabeledTrace } from "./trace-labels";
+} from "./transport.repo";
+import { inChain } from "./slice.repo";
+import type { LabeledTrace } from "./trace-labels.repo";
 
 /** A row of `span`: the source of every operation and tool call. */
 export type SpanRow = typeof span.$inferSelect;

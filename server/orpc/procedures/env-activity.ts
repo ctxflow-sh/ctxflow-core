@@ -14,12 +14,12 @@ import {
   listActionUsers,
   listToolStats,
   listToolTargets,
-} from "../../analytics/actions";
+} from "../../analytics/actions.repo";
 import {
   conversationFacts,
   conversationIssueCounts,
   listConversations,
-} from "../../analytics/conversations";
+} from "../../analytics/conversations.repo";
 import {
   chunkKey,
   chunkOrdinals,
@@ -28,12 +28,12 @@ import {
   type SourceEventKind,
   type SourceVersions,
   versionFactsOf,
-} from "../../analytics/display-facts";
+} from "../../analytics/display-facts.repo";
 import {
   evaluateItems,
   toItemLineage,
   type LineageItem,
-} from "../../analytics/lineage";
+} from "../../analytics/lineage.repo";
 import {
   conversationOmissionKinds,
   countsByKind,
@@ -41,19 +41,19 @@ import {
   omissionCountsOf,
   omissionSummary,
   turnOmissions,
-} from "../../analytics/omissions";
+} from "../../analytics/omissions.repo";
 import {
   pipelineFacets,
   readRun,
   readRuns,
   stepContextOf,
-} from "../../analytics/pipelines";
-import { resolveConversationRef } from "../../analytics/refs";
+} from "../../analytics/pipelines.repo";
+import { resolveConversationRef } from "../../analytics/refs.repo";
 import {
   conversationContext,
   turnNeighbours,
-} from "../../analytics/turn-context";
-import { readTurnCalls } from "../../analytics/turn-operations";
+} from "../../analytics/turn-context.repo";
+import { readTurnCalls } from "../../analytics/turn-operations.repo";
 import {
   agentRefOfTurn,
   loadItems,
@@ -61,7 +61,7 @@ import {
   parseMicros,
   toTurnSummary,
   type TurnView,
-} from "../../analytics/turns";
+} from "../../analytics/turns.repo";
 import type { LedgerContext } from "../../ledger";
 import { turnText } from "../../text/read";
 import { readTraceOf } from "../../trace";

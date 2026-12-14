@@ -42,15 +42,15 @@ import {
   chainFilter,
   latestVersionOf,
 } from "../trace/sql";
-import { withoutJit } from "./lineage";
-import { inChain, isoWindow, spanWindowFilters } from "./slice";
-import { isTransportCarrierSql } from "./transport";
+import { withoutJit } from "./lineage.repo";
+import { inChain, isoWindow, spanWindowFilters } from "./slice.repo";
+import { isTransportCarrierSql } from "./transport.repo";
 import {
   operationRowOf,
   operationViews,
   parseSpanTime,
   type OperationRow,
-} from "./turn-operations";
+} from "./turn-operations.repo";
 
 /** The host of a group: the MCP server by name, else the address the span reported. */
 const hostOf = (alias: string): SQL => {

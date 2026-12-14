@@ -1,6 +1,6 @@
 import { withEnvironment, dbOf } from "./tenant";
 import type { MetricsQuery } from "#shared/metrics";
-import { requireAgent } from "../analytics/slice";
+import { requireAgent } from "../analytics/slice.repo";
 import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "./tenant-context";
 import type { TenantTx } from "./tenant";

@@ -2,22 +2,26 @@ import { withEnvironment, dbOf } from "../../utils/tenant";
 import { and, eq, sql } from "drizzle-orm";
 import type { AgentRef } from "#shared/agent-read";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import { environmentHealth } from "../../analytics/health";
+import { environmentHealth } from "../../analytics/health.repo";
 import { environment } from "../../db/schema";
-import { derivedCapabilities } from "../../analytics/derived-capabilities";
-import { listAppCallRows, listAppCalls } from "../../analytics/app-calls";
+import { derivedCapabilities } from "../../analytics/derived-capabilities.repo";
+import { listAppCallRows, listAppCalls } from "../../analytics/app-calls.repo";
 import {
   indexHealth,
   recordVersions,
   recordsRead,
   sourceFreshness,
-} from "../../analytics/data-views";
-import { readNeverRetrieved } from "../../analytics/data-views-retrieval";
-import { readDelivered } from "../../analytics/delivered";
-import { environmentMetrics, signalRows } from "../../analytics/metrics";
-import { readProvenance } from "../../analytics/provenance";
-import { readRecordDetail } from "../../analytics/record-detail";
-import { agentIdSql, agentRefOf, agentTurnSpan } from "../../analytics/slice";
+} from "../../analytics/data-views.repo";
+import { readNeverRetrieved } from "../../analytics/data-views-retrieval.repo";
+import { readDelivered } from "../../analytics/delivered.repo";
+import { environmentMetrics, signalRows } from "../../analytics/metrics.repo";
+import { readProvenance } from "../../analytics/provenance.repo";
+import { readRecordDetail } from "../../analytics/record-detail.repo";
+import {
+  agentIdSql,
+  agentRefOf,
+  agentTurnSpan,
+} from "../../analytics/slice.repo";
 import { summarizeIgnored } from "../../ingest/ignored";
 import { verifyChain } from "../../ledger";
 import { listSpans } from "../../trace/read";

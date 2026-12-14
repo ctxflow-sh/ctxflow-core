@@ -40,9 +40,13 @@ import {
   withoutJit,
   type C6Scope,
   type LineageItem,
-} from "./lineage";
-import { anyRetrievalCall, presentSignals, unavailableWhy } from "./metrics";
-import { agentTurnSpan } from "./slice";
+} from "./lineage.repo";
+import {
+  anyRetrievalCall,
+  presentSignals,
+  unavailableWhy,
+} from "./metrics.repo";
+import { agentTurnSpan } from "./slice.repo";
 import { activityPredicate } from "../trace/sql";
 import {
   agentFilter,
@@ -50,7 +54,7 @@ import {
   NO_RETRIEVAL_ROW,
   windowTurnCtes,
   withoutNestedLoops,
-} from "./turn-sql";
+} from "./turn-sql.repo";
 import {
   callFailed,
   callKindOf,
@@ -64,7 +68,7 @@ import {
   turnViewsOf,
   type DetailSpan,
   type TurnView,
-} from "./turns";
+} from "./turns.repo";
 
 /** The reason of each kind, null when it is available. */
 type KindReasons = Map<OmissionKind, Unavailable | null>;

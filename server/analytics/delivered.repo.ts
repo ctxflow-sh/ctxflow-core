@@ -24,9 +24,9 @@ import {
 } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { presentSignals } from "./metrics";
-import { spanWindowFilters } from "./slice";
-import { windowTurnCtes } from "./turn-sql";
+import { presentSignals } from "./metrics.repo";
+import { spanWindowFilters } from "./slice.repo";
+import { windowTurnCtes } from "./turn-sql.repo";
 
 /** Buckets of chunks per turn, in display order: the label and the inclusive bounds. */
 const BUCKETS = [

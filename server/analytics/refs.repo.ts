@@ -14,8 +14,8 @@ import type { TraceTurn } from "../trace/label";
 import { conversationRefOf } from "../trace/refs";
 import { turnRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
-import { inChain } from "./slice";
-import { labelTraces, type LabeledTrace } from "./trace-labels";
+import { inChain } from "./slice.repo";
+import { labelTraces, type LabeledTrace } from "./trace-labels.repo";
 
 /** The natural key of a turn: its trace and its turn span. */
 export interface TurnKey {

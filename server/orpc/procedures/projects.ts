@@ -13,7 +13,7 @@ import {
   sourceTitles,
   sourceVersions,
   versionFactsOf,
-} from "../../analytics/display-facts";
+} from "../../analytics/display-facts.repo";
 import {
   capToLimit,
   checkCeiling,

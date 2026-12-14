@@ -37,11 +37,11 @@ import {
 } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
 import type { TenantTx } from "../utils/tenant";
-import { sourceTitles } from "./display-facts";
-import { chunkEvents } from "./index-events";
-import { spanWindowFilters } from "./slice";
-import { withoutJit } from "./lineage";
-import { presentSignals } from "./metrics";
+import { sourceTitles } from "./display-facts.repo";
+import { chunkEvents } from "./index-events.repo";
+import { spanWindowFilters } from "./slice.repo";
+import { withoutJit } from "./lineage.repo";
+import { presentSignals } from "./metrics.repo";
 
 /** Signals the view needs: S4 (what was retrieved, by id) and S9 (what the index holds). */
 const NEEDS: readonly SignalId[] = ["S4", "S9"];

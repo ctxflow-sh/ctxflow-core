@@ -3,7 +3,7 @@ import { span } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { labelTrace, type LabelSpan, type TraceLabels } from "../trace/label";
 import type { TenantTx } from "../utils/tenant";
-import { inChain } from "./slice";
+import { inChain } from "./slice.repo";
 
 /**
  * Most traces one `loadTraceSpans` call reads: the callers narrow to a page first. The worst case

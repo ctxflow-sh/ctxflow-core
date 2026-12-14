@@ -35,15 +35,15 @@ import { spanLinkOf } from "../trace/refs";
 import { chainFilter } from "../trace/sql";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { turnRefOf } from "./refs";
+import { turnRefOf } from "./refs.repo";
 import {
   runErrorsOf,
   runOfSpans,
   runsWithErrorEvents,
   tracesOfRunsSql,
   withRun,
-} from "./run-traces";
-import { readOperationViews } from "./turn-operations";
+} from "./run-traces.repo";
+import { readOperationViews } from "./turn-operations.repo";
 import {
   candidatesOf,
   declaredOfStep,
@@ -61,13 +61,13 @@ import {
   type NotThrough,
   type StepArtifacts,
   type StepRow,
-} from "./step-lineage";
+} from "./step-lineage.repo";
 import {
   labelTraces,
   MAX_TRACES_PER_LOAD,
   type LabeledTrace,
-} from "./trace-labels";
-import { withoutJit } from "./lineage";
+} from "./trace-labels.repo";
+import { withoutJit } from "./lineage.repo";
 
 /** A pipelines query whose window is optional: the health summary also reads runs of the whole environment. */
 export type RunsQuery = Omit<PipelinesQuery, "from" | "to"> &

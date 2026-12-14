@@ -17,8 +17,8 @@ import {
 } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces";
-import { artifactStatesAt, type StateNode } from "./artifact-state";
+import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces.repo";
+import { artifactStatesAt, type StateNode } from "./artifact-state.repo";
 import {
   candidatesOf,
   inList,
@@ -31,7 +31,7 @@ import {
   type LineageStep,
   type StepArtifacts,
   type StepRow,
-} from "./step-lineage";
+} from "./step-lineage.repo";
 
 /** What the verdict needs of the read and of the walk. */
 export interface ChainInput {

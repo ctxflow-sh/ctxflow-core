@@ -32,11 +32,11 @@ import type { LedgerContext } from "../ledger";
 import { chainFilter, latestVersionOf } from "../trace/sql";
 import { stableRef } from "../utils/ref";
 import type { TenantTx } from "../utils/tenant";
-import { artifactStatesAt, liveVersionsOf } from "./artifact-state";
-import { chainFreshness } from "./chain-freshness";
-import { withoutJit } from "./lineage";
-import { isInstrumented } from "./pipelines";
-import { conversationRefOf, resolveTurnRef, turnRefOf } from "./refs";
+import { artifactStatesAt, liveVersionsOf } from "./artifact-state.repo";
+import { chainFreshness } from "./chain-freshness.repo";
+import { withoutJit } from "./lineage.repo";
+import { isInstrumented } from "./pipelines.repo";
+import { conversationRefOf, resolveTurnRef, turnRefOf } from "./refs.repo";
 import {
   declaredOfStep,
   inList,
@@ -52,14 +52,14 @@ import {
   type VersionRef,
   type StepArtifacts,
   type StepRow,
-} from "./step-lineage";
+} from "./step-lineage.repo";
 import {
   runOfSpans,
   tracesOfRunsSql,
   withRun,
   type RunOfSpan,
-} from "./run-traces";
-import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
+} from "./run-traces.repo";
+import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
 /** Edges the walk may return (the extra one only tells the cut). */
 const MAX_HOPS = 2000;

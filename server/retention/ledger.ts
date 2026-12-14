@@ -33,7 +33,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { environment, span, spanText } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { log } from "../log";
-import { inChain } from "../analytics/slice";
+import { inChain } from "../analytics/slice.repo";
 import { inProject, rotatedTenantIds } from "../text/sweep";
 import { rotatedNow } from "../utils/rotated";
 import { deadlineReached } from "../utils/request-scope";

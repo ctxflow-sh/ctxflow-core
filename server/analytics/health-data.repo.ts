@@ -47,14 +47,14 @@ import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { chainFilter } from "../trace/sql";
-import { chunkEvents } from "./index-events";
+import { chunkEvents } from "./index-events.repo";
 import {
   isInstrumented,
   readLastRuns,
   readRun,
   readRuns,
   type RunsQuery,
-} from "./pipelines";
+} from "./pipelines.repo";
 
 const DAY_MS = 86_400_000;
 

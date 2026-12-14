@@ -29,9 +29,9 @@ import type { LedgerContext } from "../ledger";
 import { boundKey } from "../trace/keys";
 import type { TenantTx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
-import { chunkEvents as chunkEventsSql } from "./index-events";
-import { presentSignals } from "./metrics";
-import { agentTurnSpan, inTracesWhere } from "./slice";
+import { chunkEvents as chunkEventsSql } from "./index-events.repo";
+import { presentSignals } from "./metrics.repo";
+import { agentTurnSpan, inTracesWhere } from "./slice.repo";
 
 const jitMemo = new MemoKey<void>();
 

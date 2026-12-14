@@ -26,20 +26,20 @@ import {
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import type { TenantTx } from "../utils/tenant";
-import { conversationRefOf } from "./refs";
+import { conversationRefOf } from "./refs.repo";
 import {
   conversationOmissionKinds,
   countsByKind,
   omissionCountsOf,
   omissionsOfTurns,
-} from "./omissions";
-import { endUserSpan, agentTurnSpan, inTracesWhere } from "./slice";
+} from "./omissions.repo";
+import { endUserSpan, agentTurnSpan, inTracesWhere } from "./slice.repo";
 import {
   agentFilter,
   NO_RETRIEVAL_ROW,
   windowTurnCtes,
   withoutNestedLoops,
-} from "./turn-sql";
+} from "./turn-sql.repo";
 import {
   agentRefOfTurn,
   callKindOf,
@@ -54,7 +54,7 @@ import {
   type DetailTrace,
   type ItemRow,
   type TurnView,
-} from "./turns";
+} from "./turns.repo";
 
 const NO_TOPICS: ConversationTopics = {
   documents: [],

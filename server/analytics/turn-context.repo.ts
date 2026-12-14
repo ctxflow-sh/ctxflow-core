@@ -8,13 +8,13 @@
 import type { ConversationContext, TurnSummary } from "#shared/agent-read";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { conversationCounts, conversationFacts } from "./conversations";
+import { conversationCounts, conversationFacts } from "./conversations.repo";
 import {
   conversationOmissionKinds,
   countsByKind,
   omissionCountsOf,
-} from "./omissions";
-import { toTurnSummary, type TurnView } from "./turns";
+} from "./omissions.repo";
+import { toTurnSummary, type TurnView } from "./turns.repo";
 
 /** ISO 8601 of a timestamp text, null when absent. */
 const iso = (t: string | null): string | null =>

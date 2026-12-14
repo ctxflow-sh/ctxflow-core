@@ -59,10 +59,10 @@ import {
   transportOfSql,
   twinMatchSql,
   type PairColumns,
-} from "./call-pairing";
-import { carrierSql } from "./transport";
-import { conversationRefOf, turnRefOf } from "./refs";
-import { presentSignals, unavailableReason } from "./metrics";
+} from "./call-pairing.repo";
+import { carrierSql } from "./transport.repo";
+import { conversationRefOf, turnRefOf } from "./refs.repo";
+import { presentSignals, unavailableReason } from "./metrics.repo";
 import {
   agentIdSql,
   agentTurnSpan,
@@ -71,9 +71,9 @@ import {
   spanWindowFilters,
   traceIdsWhere,
   type SpanSlice,
-} from "./slice";
+} from "./slice.repo";
 import { activityPredicate, latestSpan, latestVersionOf } from "../trace/sql";
-import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels";
+import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
 const NEEDS_CALLS = { requires: ["S3"] } as const;

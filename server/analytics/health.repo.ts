@@ -5,7 +5,7 @@
  * links to. A figure whose signals are missing is `unavailable` with the reason, never 0. Pure
  * function of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
-import { sourceTitles } from "./display-facts";
+import { sourceTitles } from "./display-facts.repo";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { UNNAMED_TOOL, type AgentRef } from "#shared/agent-read";
@@ -49,30 +49,30 @@ import {
 import { lastEventBySide } from "#shared/environment-status";
 import { OMISSION_CATALOG } from "#shared/omissions";
 import { buildCapabilities } from "#shared/signal-capabilities";
-import { turnRefOf } from "./refs";
+import { turnRefOf } from "./refs.repo";
 import { activityPredicate } from "../trace/sql";
 import type { LedgerContext } from "../ledger";
 import { canReadKeys } from "../utils/environment-status";
 import type { TenantContext } from "../utils/tenant-context";
 import type { TenantTx } from "../utils/tenant";
-import { indexLag as readIndexLag, sourceFreshness } from "./data-views";
-import { readNeverRetrieved } from "./data-views-retrieval";
-import { readDelivered } from "./delivered";
-import { healthData, seriesDays } from "./health-data";
-import { c6Aggregate, withoutJit, type C6Aggregate } from "./lineage";
+import { indexLag as readIndexLag, sourceFreshness } from "./data-views.repo";
+import { readNeverRetrieved } from "./data-views-retrieval.repo";
+import { readDelivered } from "./delivered.repo";
+import { healthData, seriesDays } from "./health-data.repo";
+import { c6Aggregate, withoutJit, type C6Aggregate } from "./lineage.repo";
 import {
   anyRetrievalCall,
   environmentMetrics,
   presentSignals,
   signalRows,
   unavailableWhy,
-} from "./metrics";
-import { agentRefOf } from "./slice";
+} from "./metrics.repo";
+import { agentRefOf } from "./slice.repo";
 import {
   NO_RETRIEVAL_ROW,
   windowTurnCtes,
   withoutNestedLoops,
-} from "./turn-sql";
+} from "./turn-sql.repo";
 
 const DAY_MS = 86_400_000;
 

@@ -14,10 +14,10 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
 import { activityPredicate } from "../trace/sql";
-import { callTwinsSql, isToolRowSql } from "./call-pairing";
+import { callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
-import { agentTurnSpan, inTracesWhere } from "./slice";
+import { agentTurnSpan, inTracesWhere } from "./slice.repo";
 
 /**
  * The CTEs `act`, `turns`, `calls` and `tstat` of the window and agent of `query`, to follow a

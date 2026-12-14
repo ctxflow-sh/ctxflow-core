@@ -44,9 +44,13 @@ import {
 } from "#shared/metrics";
 import { versionKey } from "#shared/version-key";
 import { decodeJsonCursor } from "../utils/page";
-import { presentSignals } from "./metrics";
-import { withoutJit } from "./lineage";
-import { sourceTitles, sourceVersions, versionFactsOf } from "./display-facts";
+import { presentSignals } from "./metrics.repo";
+import { withoutJit } from "./lineage.repo";
+import {
+  sourceTitles,
+  sourceVersions,
+  versionFactsOf,
+} from "./display-facts.repo";
 import type { LedgerContext } from "../ledger";
 import { chainFilter } from "../trace/sql";
 import {
@@ -55,8 +59,8 @@ import {
   pipelineWins,
   recordWrites,
   sourceEvents,
-} from "./index-events";
-import { spanWindowFilters } from "./slice";
+} from "./index-events.repo";
+import { spanWindowFilters } from "./slice.repo";
 import type { TenantTx } from "../utils/tenant";
 
 const DAY_MS = 86_400_000;

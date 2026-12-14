@@ -22,7 +22,7 @@ import type { AtRead } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
 import type { TenantTx } from "../utils/tenant";
 import { chainFilter } from "../trace/sql";
-import { ISO, versionKeyOf } from "./step-lineage";
+import { ISO, versionKeyOf } from "./step-lineage.repo";
 
 /** Most artifacts judged in one read. */
 const MAX_JUDGED = 500;

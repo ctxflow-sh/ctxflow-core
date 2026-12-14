@@ -25,10 +25,10 @@ import {
   parseTurnRef,
   turnRefOf,
   type TurnKey,
-} from "./refs";
-import { agentRefOf, inChain } from "./slice";
-import { isToolRowOf, twinClients } from "./call-pairing";
-import { MAX_TRACES_PER_LOAD } from "./trace-labels";
+} from "./refs.repo";
+import { agentRefOf, inChain } from "./slice.repo";
+import { isToolRowOf, twinClients } from "./call-pairing.repo";
+import { MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
 /** The columns of `span` the turn readers use: those of `labelTrace` and what a turn page shows. */
 const detailColumns = {
