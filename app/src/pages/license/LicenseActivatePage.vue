@@ -17,6 +17,7 @@ import {
   takeActivationToken,
   type ActivationState,
 } from "@/lib/license-view";
+import { errorReason } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
 useTitle("Activate license · ctxflow");
@@ -60,17 +61,25 @@ onMounted(async () => {
       state.value = "forbidden";
       return;
     }
-    current.value = {
-      state: status.state,
-      plan: status.plan,
-      exp: status.exp,
-    };
-    pendingToken.value = token;
-    state.value = "confirm";
+    askToConfirm(token, status);
   } catch (e) {
     state.value = activationFailure(e);
   }
 });
+
+/** Shows the confirmation with the license that the activation would replace. */
+function askToConfirm(
+  token: string,
+  status: {
+    state: CurrentLicense["state"];
+    plan: string | null;
+    exp: number | null;
+  },
+): void {
+  current.value = { state: status.state, plan: status.plan, exp: status.exp };
+  pendingToken.value = token;
+  state.value = "confirm";
+}
 
 /** Runs the activation, only after the admin clicked Activate. */
 async function confirm(): Promise<void> {
@@ -92,6 +101,20 @@ async function confirm(): Promise<void> {
       }),
     ]);
   } catch (e) {
+    if (errorReason(e) === "replace_required") {
+      // The instance got a license since the page loaded: show it and ask again, never auto-confirm.
+      try {
+        const status = await queryClient.fetchQuery({
+          ...orpc.license.status.get.queryOptions(),
+          staleTime: 0,
+        });
+        askToConfirm(token, status);
+        return;
+      } catch (reload) {
+        state.value = activationFailure(reload);
+        return;
+      }
+    }
     state.value = activationFailure(e);
   }
 }

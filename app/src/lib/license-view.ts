@@ -69,6 +69,8 @@ const REASON_COPY: Record<string, string> = {
   lease_lost: "Another request is in progress. Try again in a moment.",
   not_activated: "This instance has no license to renew yet.",
   not_found: "The license server has no license for this organization.",
+  replace_required:
+    "This instance already has a license. Confirm the replacement.",
   malformed: "This is not a certificate.",
   bad_signature: "The signature of the certificate is not valid.",
   wrong_instance: "This certificate is for a different instance.",
