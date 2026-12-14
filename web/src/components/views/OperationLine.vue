@@ -5,9 +5,8 @@
  * a failed call and "server side, unpaired" for an MCP call seen only from its server. The
  * JSON-RPC transport of an MCP call is folded under it. Never content: the DTO carries none.
  */
-
-import { RouterLink } from "vue-router";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
+import { RouterLink } from "vue-router";
 import type { OperationView } from "#shared/call-operations";
 import { formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";

@@ -4,7 +4,6 @@
  * range of whole days picked on a calendar. A preset applies at once; a custom range applies with
  * "Apply". The choice is the page's (`setRange`, `setCustomRange`).
  */
-
 import { ref, computed, watch, useId } from "vue";
 import { ChevronDown, Loader2Icon } from "@lucide/vue";
 import { parseDate, type DateValue } from "@internationalized/date";

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped. */
 
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useAfterDelay } from "@/composables/useAfterDelay";
@@ -22,8 +23,8 @@ import { Badge } from "@/components/ui/badge";
 import { orpc } from "@/lib/orpc";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView();
-useTitle(() => `App calls · ${env.environmentName} · ctxflow`);
+const env = useEnvironmentView();
+useTitle(() => `App calls · ${env.environmentName.value} · ctxflow`);
 
 const reads = useViewReads("App calls", env, { window: "calls" });
 const {
@@ -85,94 +86,96 @@ async function loadMore(): Promise<void> {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <RangePicker
-      :preset="env.rangePreset.value"
-      :range="env.range.value"
-      v-bind="loading.picker.value"
-      @select="env.setRange"
-      @apply="env.setCustomRange"
-    />
-    <ViewHeader
-      title="App calls"
-      info="HTTP, database and MCP calls your app made outside the turns of the agent, grouped by service, host and route."
-    />
-    <WindowNote :note="env.callWindowNote.value" />
-    <EnvironmentGate
-      :state="env.state.value"
-      :loading="loading"
-      :caps="env.caps.value"
-      :keys-href="env.keysHref"
-      :keys="env.keys.value"
-      @check="env.recheck"
-    >
-      <ViewError v-if="error" what="the app calls" @retry="refresh()" />
-      <ListSkeleton v-else-if="loading.skeleton.value && !page" />
-      <BusyRegion
-        v-else-if="page && shown"
-        v-bind="loading.region.value"
-        class="flex flex-col gap-4"
-        data-testid="app-calls-view"
+  <EnvironmentBoundary :env="env">
+    <div class="mx-auto max-w-6xl">
+      <RangePicker
+        :preset="env.rangePreset.value"
+        :range="env.range.value"
+        v-bind="loading.picker.value"
+        @select="env.setRange"
+        @apply="env.setCustomRange"
+      />
+      <ViewHeader
+        title="App calls"
+        info="HTTP, database and MCP calls your app made outside the turns of the agent, grouped by service, host and route."
+      />
+      <WindowNote :note="env.callWindowNote.value" />
+      <EnvironmentGate
+        :state="env.state.value"
+        :loading="loading"
+        :caps="env.caps.value"
+        :keys-href="env.keysHref"
+        :keys="env.keys.value"
+        @check="env.recheck"
       >
-        <div class="flex flex-wrap items-center gap-2">
-          <Badge
-            variant="outline"
-            class="text-muted-foreground"
-            data-testid="app-calls-window"
-            >{{ rangeText(page.window.from, page.window.to) }}</Badge
-          >
-        </div>
-        <AppCallGroups
-          v-if="shown.items.length > 0"
-          :page="shown"
-          :environment-id="env.environmentId"
-        />
-        <p
-          v-else
-          class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-          data-testid="app-calls-empty"
+        <ViewError v-if="error" what="the app calls" @retry="refresh()" />
+        <ListSkeleton v-else-if="loading.skeleton.value && !page" />
+        <BusyRegion
+          v-else-if="page && shown"
+          v-bind="loading.region.value"
+          class="flex flex-col gap-4"
+          data-testid="app-calls-view"
         >
-          No app calls in the window.
-        </p>
-        <div
-          v-if="page.groupCount > shown.items.length"
-          class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
-          data-testid="app-calls-cut"
-        >
-          <span class="tabular-nums"
-            >{{ shown.items.length }} of {{ page.groupCount }} groups · most
-            calls first</span
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="outline"
+              class="text-muted-foreground"
+              data-testid="app-calls-window"
+              >{{ rangeText(page.window.from, page.window.to) }}</Badge
+            >
+          </div>
+          <AppCallGroups
+            v-if="shown.items.length > 0"
+            :page="shown"
+            :environment-id="env.environmentId"
+          />
+          <p
+            v-else
+            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+            data-testid="app-calls-empty"
           >
-          <Button
-            v-if="nextOffset !== null"
-            variant="outline"
-            size="sm"
-            :disabled="loadingMore"
-            data-testid="app-calls-more"
-            @click="loadMore"
+            No app calls in the window.
+          </p>
+          <div
+            v-if="page.groupCount > shown.items.length"
+            class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+            data-testid="app-calls-cut"
           >
-            <Loader2Icon
-              v-if="loadingMoreLate"
-              class="animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            Show more groups
-          </Button>
-          <template v-if="moreFailed">
-            <span class="text-destructive" data-testid="app-calls-more-error"
-              >The groups could not be loaded.</span
+            <span class="tabular-nums"
+              >{{ shown.items.length }} of {{ page.groupCount }} groups · most
+              calls first</span
             >
             <Button
+              v-if="nextOffset !== null"
               variant="outline"
               size="sm"
-              data-testid="app-calls-more-retry"
+              :disabled="loadingMore"
+              data-testid="app-calls-more"
               @click="loadMore"
             >
-              Try again
+              <Loader2Icon
+                v-if="loadingMoreLate"
+                class="animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              Show more groups
             </Button>
-          </template>
-        </div>
-      </BusyRegion>
-    </EnvironmentGate>
-  </div>
+            <template v-if="moreFailed">
+              <span class="text-destructive" data-testid="app-calls-more-error"
+                >The groups could not be loaded.</span
+              >
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="app-calls-more-retry"
+                @click="loadMore"
+              >
+                Try again
+              </Button>
+            </template>
+          </div>
+        </BusyRegion>
+      </EnvironmentGate>
+    </div>
+  </EnvironmentBoundary>
 </template>

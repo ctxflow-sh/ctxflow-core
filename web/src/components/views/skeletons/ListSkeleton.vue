@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Placeholder of a list or table (rows of one line each) while its first read runs. */
+import { withDefaults } from "vue";
 import { Skeleton } from "@/components/ui/skeleton";
 
 withDefaults(defineProps<{ rows?: number }>(), { rows: 6 });

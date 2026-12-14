@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Records read by the tools of an environment, by data source. */
 
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { watch } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import { usePagedDataView } from "@/composables/usePagedDataView";
@@ -22,8 +23,8 @@ import { Badge } from "@/components/ui/badge";
 import { orpc } from "@/lib/orpc";
 import { rangeText } from "@/lib/range";
 
-const env = await useEnvironmentView();
-useTitle(() => `Records · ${env.environmentName} · ctxflow`);
+const env = useEnvironmentView();
+useTitle(() => `Records · ${env.environmentName.value} · ctxflow`);
 
 const reads = useViewReads("Records", env);
 const {
@@ -68,66 +69,70 @@ function olderVersions(): void {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <RangePicker
-      :preset="env.rangePreset.value"
-      :range="env.range.value"
-      v-bind="loading.picker.value"
-      @select="env.setRange"
-      @apply="env.setCustomRange"
-    />
-    <ViewHeader title="Records" />
-    <WindowNote :note="env.callWindowNote.value" />
-    <EnvironmentGate
-      :state="env.state.value"
-      :loading="loading"
-      :caps="env.caps.value"
-      :keys-href="env.keysHref"
-      :keys="env.keys.value"
-      @check="env.recheck"
-    >
-      <ViewError
-        v-if="error || versionsError"
-        what="the records"
-        @retry="retry"
+  <EnvironmentBoundary :env="env">
+    <div class="mx-auto max-w-6xl">
+      <RangePicker
+        :preset="env.rangePreset.value"
+        :range="env.range.value"
+        v-bind="loading.picker.value"
+        @select="env.setRange"
+        @apply="env.setCustomRange"
       />
-      <ListSkeleton v-else-if="loading.skeleton.value && !records" />
-      <BusyRegion v-else v-bind="loading.region.value">
-        <RecordsBySource
-          v-if="records"
-          :data="records"
-          :has-newer="pager.hasNewer.value"
-          :busy="loading.busy.value"
-          @newer="pager.newer"
-          @older="older"
+      <ViewHeader title="Records" />
+      <WindowNote :note="env.callWindowNote.value" />
+      <EnvironmentGate
+        :state="env.state.value"
+        :loading="loading"
+        :caps="env.caps.value"
+        :keys-href="env.keysHref"
+        :keys="env.keys.value"
+        @check="env.recheck"
+      >
+        <ViewError
+          v-if="error || versionsError"
+          what="the records"
+          @retry="retry"
         />
-        <template v-if="versions">
-          <div class="mt-6 mb-2 flex flex-wrap items-center gap-2">
-            <h2 class="text-sm font-medium">Per record</h2>
-            <Badge
-              variant="outline"
-              class="text-muted-foreground"
-              data-testid="record-versions-window"
-              >{{ rangeText(versions.window.from, versions.window.to) }}</Badge
-            >
-          </div>
-          <RecordVersionsTable
-            v-if="versions.items.length > 0 || versionsPager.hasNewer.value"
-            :page="versions"
-            :has-newer="versionsPager.hasNewer.value"
+        <ListSkeleton v-else-if="loading.skeleton.value && !records" />
+        <BusyRegion v-else v-bind="loading.region.value">
+          <RecordsBySource
+            v-if="records"
+            :data="records"
+            :has-newer="pager.hasNewer.value"
             :busy="loading.busy.value"
-            @newer="versionsPager.newer"
-            @older="olderVersions"
+            @newer="pager.newer"
+            @older="older"
           />
-          <p
-            v-else
-            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-            data-testid="record-versions-empty"
-          >
-            No records in the window.
-          </p>
-        </template>
-      </BusyRegion>
-    </EnvironmentGate>
-  </div>
+          <template v-if="versions">
+            <div class="mt-6 mb-2 flex flex-wrap items-center gap-2">
+              <h2 class="text-sm font-medium">Per record</h2>
+              <Badge
+                variant="outline"
+                class="text-muted-foreground"
+                data-testid="record-versions-window"
+                >{{
+                  rangeText(versions.window.from, versions.window.to)
+                }}</Badge
+              >
+            </div>
+            <RecordVersionsTable
+              v-if="versions.items.length > 0 || versionsPager.hasNewer.value"
+              :page="versions"
+              :has-newer="versionsPager.hasNewer.value"
+              :busy="loading.busy.value"
+              @newer="versionsPager.newer"
+              @older="olderVersions"
+            />
+            <p
+              v-else
+              class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+              data-testid="record-versions-empty"
+            >
+              No records in the window.
+            </p>
+          </template>
+        </BusyRegion>
+      </EnvironmentGate>
+    </div>
+  </EnvironmentBoundary>
 </template>

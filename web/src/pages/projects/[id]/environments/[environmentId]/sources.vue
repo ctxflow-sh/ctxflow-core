@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useViewReads } from "@/composables/useWindowRead";
 /** Source freshness of an environment: each source against the index. */
 
@@ -16,8 +17,8 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { orpc } from "@/lib/orpc";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
-const env = await useEnvironmentView();
-useTitle(() => `Sources · ${env.environmentName} · ctxflow`);
+const env = useEnvironmentView();
+useTitle(() => `Sources · ${env.environmentName.value} · ctxflow`);
 
 const reads = useViewReads("Sources", env);
 const {
@@ -33,34 +34,36 @@ const loading = useViewLoading(reads);
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <RangePicker
-      :preset="env.rangePreset.value"
-      :range="env.range.value"
-      v-bind="loading.picker.value"
-      @select="env.setRange"
-      @apply="env.setCustomRange"
-    />
-    <ViewHeader title="Sources" />
-    <EnvironmentGate
-      :state="env.state.value"
-      :loading="loading"
-      :caps="env.caps.value"
-      :keys-href="env.keysHref"
-      :keys="env.keys.value"
-      @check="env.recheck"
-    >
-      <ViewError v-if="error" what="the sources" @retry="refresh()" />
-      <ListSkeleton v-else-if="loading.skeleton.value && !sources" />
-      <BusyRegion v-else-if="sources" v-bind="loading.region.value">
-        <SourceFreshness
-          :data="sources"
-          :has-newer="pager.hasNewer.value"
-          :busy="loading.busy.value"
-          @newer="pager.newer"
-          @older="older"
-        />
-      </BusyRegion>
-    </EnvironmentGate>
-  </div>
+  <EnvironmentBoundary :env="env">
+    <div class="mx-auto max-w-6xl">
+      <RangePicker
+        :preset="env.rangePreset.value"
+        :range="env.range.value"
+        v-bind="loading.picker.value"
+        @select="env.setRange"
+        @apply="env.setCustomRange"
+      />
+      <ViewHeader title="Sources" />
+      <EnvironmentGate
+        :state="env.state.value"
+        :loading="loading"
+        :caps="env.caps.value"
+        :keys-href="env.keysHref"
+        :keys="env.keys.value"
+        @check="env.recheck"
+      >
+        <ViewError v-if="error" what="the sources" @retry="refresh()" />
+        <ListSkeleton v-else-if="loading.skeleton.value && !sources" />
+        <BusyRegion v-else-if="sources" v-bind="loading.region.value">
+          <SourceFreshness
+            :data="sources"
+            :has-newer="pager.hasNewer.value"
+            :busy="loading.busy.value"
+            @newer="pager.newer"
+            @older="older"
+          />
+        </BusyRegion>
+      </EnvironmentGate>
+    </div>
+  </EnvironmentBoundary>
 </template>

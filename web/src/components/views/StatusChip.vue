@@ -1,6 +1,5 @@
 <script setup lang="ts">
 /** A coloured state chip (icon + one word) for the states every data view repeats. */
-
 import { computed } from "vue";
 import {
   CircleCheck,

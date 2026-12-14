@@ -1,7 +1,14 @@
 import { ORPCError } from "@orpc/client";
-import { useQuery } from "@tanstack/vue-query";
-import { until, useDocumentVisibility, useIntervalFn } from "@vueuse/core";
-import { computed, getCurrentScope, nextTick, ref, watch } from "vue";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
+import {
+  computed,
+  getCurrentScope,
+  ref,
+  watch,
+  nextTick,
+  type ComputedRef,
+} from "vue";
 import { useRoute, useRouter, type LocationQuery } from "vue-router";
 import { toast } from "vue-sonner";
 import {
@@ -27,15 +34,14 @@ import {
 } from "@/lib/range";
 import { hasSignals, missingSignals } from "@/lib/signals";
 
-/** Cookie that remembers the range the user picked last. */
-const RANGE_COOKIE = "ctxflow-range";
-const RANGE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
-
 /** `ms` rounded down to the minute. */
 const floorToMinute = (ms: number): number => ms - (ms % 60_000);
 
 /** How often an environment without data looks for its first spans. */
 const POLL_MS = 5000;
+
+const RANGE_COOKIE = "ctxflow-range";
+const RANGE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 /** A range as the user left it: what `restoreRange` puts back. */
 export interface RangeSnapshot {
@@ -47,84 +53,88 @@ export interface RangeSnapshot {
 /** What the environment has received: no key traffic, a key but no span yet, or data. */
 export type EnvironmentState = "empty" | "waiting" | "ready";
 
+/** What `useEnvironmentView` returns. */
+export type EnvironmentView = ReturnType<typeof useEnvironmentView>;
+
 /**
  * Context of an environment-scoped data view (`/projects/:id/environments/:environmentId/...`):
  * route ids, the environment, its signals (views say what is missing instead of showing zeros),
- * the empty / waiting state and the range (`?range=`, or `?from=&to=`). Throws a 404 for an environment
- * that is not in the caller's project.
+ * the empty / waiting state and the range (`?range=`, or `?from=&to=`). While the environment
+ * loads, `pending` is true; an environment that is not in the caller's project (or any failed
+ * load) is `error`, which a page shows through `QueryState`.
  */
-export async function useEnvironmentView() {
+export function useEnvironmentView() {
   const route = useRoute();
   const router = useRouter();
-  // The effect scope of the page is lost after the first await: keep it for what must die with the page.
-  const scope = getCurrentScope();
+  const queryClient = useQueryClient();
   const projectId = String(route.params.id);
   const environmentId = String(route.params.environmentId);
   const activeEnvironment = useActiveEnvironment();
-  // The range the user picked last, and the instant presets count back from. Each instance keeps its
-  // own anchor: a navigation reads up to now, and the page it leaves, which stays mounted until the
-  // new one is ready, never sees its range change.
+  // The range the user picked last, and the instant presets count back from.
+  // Each page keeps its own anchor: a client navigation reads up to now.
   const rangeCookie = ref<unknown>(readCookie(RANGE_COOKIE));
-  const rememberRange = (value: unknown): void => {
-    rangeCookie.value = value;
-    writeCookie(RANGE_COOKIE, value ?? null, RANGE_COOKIE_MAX_AGE);
-  };
   const rangeAnchor = ref(floorToMinute(Date.now()));
 
-  // All the reads start before the first await: the page context is lost after one in a composable.
-  const environmentsRead = useProjectEnvironments(projectId);
-  const { refresh: refreshStatus } = useEnvironmentStatus(
-    environmentId,
-    () => null,
-  );
-  const capsRead = useQuery(
+  const environments = useProjectEnvironments(projectId);
+  const capsQuery = useQuery(
     orpc.envReads.capabilities.queryOptions({ input: { environmentId } }),
   );
   // Needs `apiKey:read`; a role without it gets no keys, which reads as "no key".
-  const keysRead = useQuery(
-    orpc.projectEnvironments.apiKeys.list.queryOptions({
+  const keysQuery = useQuery({
+    ...orpc.projectEnvironments.apiKeys.list.queryOptions({
       input: { projectId, environmentId },
     }),
+    retry: false,
+  });
+  const keys = computed(() => keysQuery.data.value ?? []);
+  const { refresh: refreshStatus } = useEnvironmentStatus(environmentId, null);
+
+  const row = computed(() =>
+    environments.data.value?.find((e) => e.id === environmentId),
   );
-  await Promise.all([
-    until(environmentsRead.pending).toBe(false),
-    until(capsRead.isPending).toBe(false),
-    until(keysRead.isPending).toBe(false),
-  ]);
-  const environments = environmentsRead.data;
-  const caps = capsRead.data;
-  const keys = computed(() => keysRead.data.value ?? []);
-  const notFound = () =>
-    new ORPCError("NOT_FOUND", {
-      status: 404,
-      message: "Environment not found",
-    });
+  const pending = computed(
+    () =>
+      (environments.data.value === null && environments.error.value === null) ||
+      (capsQuery.data.value === undefined && capsQuery.error.value === null),
+  );
   // A missing project or environment is a 404; any other failure is an error the user can retry.
-  for (const failure of [environmentsRead.error.value, capsRead.error.value]) {
-    if (failure === undefined || failure === null) continue;
-    if (isNotFound(failure)) throw notFound();
-    throw new ORPCError("BAD_GATEWAY", {
-      status: errorStatus(failure) ?? 502,
-      message: "Could not load the environment",
-    });
-  }
-  const first = environments.value?.find((e) => e.id === environmentId);
-  if (first === undefined) throw notFound();
-  if (caps.value === null || caps.value === undefined) {
-    throw new ORPCError("BAD_GATEWAY", {
-      status: 502,
-      message: "Could not load the environment signals",
-    });
-  }
-  activeEnvironment.set({ projectId, environmentId });
-  // Follows the shared environments key, so a rename (or any refresh) reaches the views at once.
-  const current = computed(
-    () => environments.value?.find((e) => e.id === environmentId) ?? first,
+  const error = computed<unknown>(() => {
+    const failure = environments.error.value ?? capsQuery.error.value;
+    if (failure !== null && failure !== undefined) {
+      return isNotFound(failure)
+        ? new ORPCError("NOT_FOUND", {
+            status: 404,
+            message: "Environment not found",
+          })
+        : new ORPCError("INTERNAL_SERVER_ERROR", {
+            status: errorStatus(failure) ?? 502,
+            message: "Could not load the environment",
+          });
+    }
+    if (environments.data.value !== null && row.value === undefined) {
+      return new ORPCError("NOT_FOUND", {
+        status: 404,
+        message: "Environment not found",
+      });
+    }
+    return null;
+  });
+  /** True once the environment and its signals are loaded: the reads of a view wait for it. */
+  const ready = computed(() => !pending.value && error.value === null);
+  // The last environment viewed, for the sidebar, once it is known to be the caller's.
+  watch(
+    ready,
+    (ok) => {
+      if (ok) activeEnvironment.set({ projectId, environmentId });
+    },
+    { immediate: true },
   );
+  // Follows the shared environments key, so a rename (or any refresh) reaches the views at once.
+  const environment = computed(() => row.value);
 
   const capabilities = computed<EnvironmentCapabilities>(
     () =>
-      caps.value ?? {
+      capsQuery.data.value ?? {
         environmentId,
         signals: [],
         derived: [],
@@ -138,11 +148,16 @@ export async function useEnvironmentView() {
 
   /** Reloads the signals and the keys: the "check again" action. The status line has its own poller (the shell). */
   async function recheck(): Promise<void> {
-    await Promise.all([capsRead.refetch(), keysRead.refetch()]);
+    await Promise.all([capsQuery.refetch(), keysQuery.refetch()]);
+  }
+  /** Reads the environment again after a failed load. */
+  async function reload(): Promise<void> {
+    await Promise.all([environments.reload(), capsQuery.refetch()]);
   }
 
   // Until the first span lands the page asks again by itself, and says so when data arrives.
-  // Registered in the page scope, so leaving the page stops the polling and the toast.
+  // Registered in the scope of the page, so leaving it stops the polling and the toast.
+  const scope = getCurrentScope();
   scope?.run(() => {
     const poll = useIntervalFn(() => void recheck(), POLL_MS, {
       immediate: false,
@@ -150,15 +165,28 @@ export async function useEnvironmentView() {
     const visibility = useDocumentVisibility();
     /** Polls only while there is no data and the tab is visible. */
     const sync = (): void => {
-      if (state.value !== "ready" && visibility.value === "visible")
+      if (
+        ready.value &&
+        state.value !== "ready" &&
+        visibility.value === "visible"
+      )
         poll.resume();
       else poll.pause();
     };
     sync();
-    watch(visibility, sync);
+    watch([visibility, ready], sync);
     watch(state, (now, before) => {
       sync();
-      if (now === "ready" && before !== "ready") {
+      if (ready.value && now === "ready" && before !== "ready") {
+        // What was read before the first data is stale; the views read again.
+        void queryClient.invalidateQueries({
+          queryKey: orpc.envReads.key(),
+          refetchType: "none",
+        });
+        void queryClient.invalidateQueries({
+          queryKey: orpc.envActivity.key(),
+          refetchType: "none",
+        });
         // The status line moves on with the data without waiting for its own poll.
         void refreshStatus();
         toast.success("The first data has arrived.");
@@ -169,7 +197,7 @@ export async function useEnvironmentView() {
   /** Runs `refreshers` when the environment gets its first data: the page requests made before are stale. */
   function refreshWhenReady(...refreshers: (() => Promise<unknown>)[]): void {
     watch(state, (now, before) => {
-      if (now === "ready" && before !== "ready") {
+      if (ready.value && now === "ready" && before !== "ready") {
         // The first data is newer than the range the page asked for: move its end to now. That
         // refetches every read whose query follows the range; when the range did not move (a
         // custom one), the refreshers do it.
@@ -238,6 +266,12 @@ export async function useEnvironmentView() {
           !key.endsWith("cursor"),
       ),
     );
+  }
+
+  /** Remembers the picked preset for the next visits (a year). */
+  function rememberRange(value: unknown): void {
+    rangeCookie.value = value;
+    writeCookie(RANGE_COOKIE, value, RANGE_COOKIE_MAX_AGE);
   }
 
   /** Picks a preset: remembered for the next visits and written in the URL (cursors reset). */
@@ -310,19 +344,27 @@ export async function useEnvironmentView() {
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
   const rangeKey = computed(() => `${range.value.from}|${range.value.to}`);
 
+  const environmentName: ComputedRef<string> = computed(
+    () => environment.value?.name ?? "",
+  );
+
   return {
     projectId,
     environmentId,
-    /** The environment row, always the latest one of the shared environments key. */
-    get environment() {
-      return current.value;
-    },
-    /** Current name of the environment (changes after a rename). */
-    get environmentName(): string {
-      return current.value.name;
-    },
+    /** True while the environment and its signals load. */
+    pending,
+    /** The failure of the load (a 404 for an environment that is not the caller's), null when there is none. */
+    error,
+    /** True once the environment is loaded: a view's reads wait for it. */
+    ready,
+    /** Reads the environment again after a failed load. */
+    reload,
+    /** The environment row, always the latest one of the shared environments key; undefined while it loads. */
+    environment,
+    /** Current name of the environment (changes after a rename); empty while it loads. */
+    environmentName,
     /** Reads the project's environments again into the shared key (after a rename). */
-    reloadEnvironments: environmentsRead.reload,
+    reloadEnvironments: environments.reload,
     caps: capabilities,
     state,
     /** API keys of the environment (empty without `apiKey:read`): the gate reads their last 401. */

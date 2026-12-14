@@ -3,6 +3,7 @@
  * An (i) button that opens the "why" and "how to fix" of an item. The explanation
  * and the guide link live here, never inline. `unlockedBy` gets its index-writes and source-reads mentions linked.
  */
+import { RouterLink } from "vue-router";
 import { BookOpen, Info } from "@lucide/vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import {
@@ -48,14 +49,13 @@ defineProps<{
         <span class="text-muted-foreground">Unlocked by </span
         ><DocLinkedText :text="unlockedBy" :code="code" />
       </p>
-      <a
+      <RouterLink
         v-if="docsPath"
-        :href="docsPath"
+        :to="docsPath"
         target="_blank"
-        rel="noopener noreferrer"
         class="inline-flex items-center gap-1 text-primary underline underline-offset-2"
         data-testid="doc-link"
-        ><BookOpen class="size-3.5" aria-hidden="true" />guide</a
+        ><BookOpen class="size-3.5" aria-hidden="true" />guide</RouterLink
       >
     </PopoverContent>
   </Popover>

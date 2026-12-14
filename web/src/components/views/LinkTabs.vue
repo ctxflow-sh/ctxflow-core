@@ -1,6 +1,5 @@
 <script setup lang="ts">
 /** A row of pill links where one is current; each link's route is given by the caller. */
-
 import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
 

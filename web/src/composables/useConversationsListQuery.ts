@@ -5,10 +5,10 @@ interface Remembered {
   query: Record<string, string>;
 }
 
-/** The query last shown, for one environment at a time (cleared with the active environment). */
+/** The query remembered for the list, one environment at a time. */
 const remembered = ref<Remembered | null>(null);
 
-/** Forgets the remembered query (sign-out, organization switch). */
+/** Forgets the remembered query (the active environment is cleared: sign-out, organization switch). */
 export function forgetConversationsQuery(): void {
   remembered.value = null;
 }

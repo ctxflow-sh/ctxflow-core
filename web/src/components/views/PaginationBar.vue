@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
 /** Newer / older controls for keyset (cursor) pagination: the API has no page numbers or totals. */
-
 import { useAfterDelay } from "@/composables/useAfterDelay";
+import { ref, watch, withDefaults } from "vue";
 import { ChevronLeft, ChevronRight, Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 

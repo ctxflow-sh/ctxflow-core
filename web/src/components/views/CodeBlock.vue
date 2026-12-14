@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Terminal-style code block with a copy button. */
+import { withDefaults } from "vue";
 import { Copy } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/clipboard";

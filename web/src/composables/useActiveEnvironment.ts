@@ -35,11 +35,11 @@ export function useActiveEnvironment() {
     stored.value = env;
     writeCookie(COOKIE, env, MAX_AGE_SECONDS);
   }
-  /** Forgets it (sign-out, organization switch). */
+  /** Forgets it, and the remembered conversations query (sign-out, organization switch). */
   function clear(): void {
     stored.value = null;
-    writeCookie(COOKIE, null, MAX_AGE_SECONDS);
     forgetConversationsQuery();
+    writeCookie(COOKIE, null, MAX_AGE_SECONDS);
   }
   return { active, set, clear };
 }

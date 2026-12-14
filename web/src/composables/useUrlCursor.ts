@@ -1,6 +1,6 @@
+import { useQueryParam } from "@/composables/useQueryParam";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useQueryParam } from "@/composables/useQueryParam";
 
 /**
  * Keyset cursor of one list held in the URL query (`name`), so Back / Forward and reloads keep the

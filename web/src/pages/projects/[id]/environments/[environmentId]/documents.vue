@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** What the agent consulted: the project catalog filtered by this environment. */
 
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useKeysetPager } from "@/composables/useKeysetPager";
@@ -25,10 +26,10 @@ import { catalogTabOf } from "@/lib/catalog-tabs";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
-const env = await useEnvironmentView();
+const env = useEnvironmentView();
 const route = useRoute();
 const tab = computed(() => catalogTabOf(route.query.tab));
-useTitle(() => `Documents · ${env.environmentName} · ctxflow`);
+useTitle(() => `Documents · ${env.environmentName.value} · ctxflow`);
 
 const slice = computed(() => ({
   ...env.range.value,
@@ -142,102 +143,108 @@ function changePage(move: () => void): void {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <RangePicker
-      :preset="env.rangePreset.value"
-      :range="env.range.value"
-      v-bind="loading.picker.value"
-      @select="env.setRange"
-      @apply="env.setCustomRange"
-    />
-    <ViewHeader
-      title="Documents"
-      info="Which documents and chunks the agent was handed, and how often."
-    />
-    <EnvironmentGate
-      :state="env.state.value"
-      :loading="loading"
-      :caps="env.caps.value"
-      :keys-href="env.keysHref"
-      :keys="env.keys.value"
-      @check="env.recheck"
-    >
-      <NeverRetrievedPanel
-        v-if="tab === 'never-retrieved'"
-        :reads="reads"
-        v-bind="loading.region.value"
-        :environment-id="env.environmentId"
+  <EnvironmentBoundary :env="env">
+    <div class="mx-auto max-w-6xl">
+      <RangePicker
+        :preset="env.rangePreset.value"
         :range="env.range.value"
-        :range-key="env.rangeKey.value"
-        :restoring="env.restoring.value"
+        v-bind="loading.picker.value"
+        @select="env.setRange"
+        @apply="env.setCustomRange"
+      />
+      <ViewHeader
+        title="Documents"
+        info="Which documents and chunks the agent was handed, and how often."
+      />
+      <EnvironmentGate
+        :state="env.state.value"
+        :loading="loading"
+        :caps="env.caps.value"
+        :keys-href="env.keysHref"
+        :keys="env.keys.value"
+        @check="env.recheck"
       >
-        <template #tabs
-          ><CatalogTabs :current="tab" :query="route.query"
-        /></template>
-      </NeverRetrievedPanel>
-      <template v-else>
-        <CatalogTabs class="mb-4" :current="tab" :query="route.query" />
-        <UnavailableBanner
-          v-if="!available"
-          what="Documents"
-          :missing="env.missing(['S4'])"
-          testid="unavailable-catalog"
-        />
-        <ViewError v-else-if="error" what="the documents" @retry="refresh()" />
-        <ListSkeleton v-else-if="loading.skeleton.value && !page" />
-        <BusyRegion v-else-if="page" v-bind="loading.region.value">
-          <p
-            v-if="page.items.length === 0"
-            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-            data-testid="catalog-empty"
-          >
-            No retrievals in this environment for the range.
-          </p>
-          <template v-else>
-            <UnavailableBanner
-              v-if="env.missing(['S5']).length > 0"
-              class="mb-4"
-              what="Document names and versions"
-              :missing="env.missing(['S5'])"
-              testid="unavailable-catalog-metadata"
-            />
-            <CatalogTable
-              :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
-              :page="page"
-              :chunks="chunks"
-              :loading-more="loadingChunks"
-              :conversations-path="env.pathOf('conversations')"
-              @expand="expand"
-              @more-chunks="moreChunks"
-            />
-            <div
-              v-if="chunksError"
-              class="flex items-center gap-3 pt-2 text-sm"
-              data-testid="catalog-chunks-error"
+        <NeverRetrievedPanel
+          v-if="tab === 'never-retrieved'"
+          :reads="reads"
+          v-bind="loading.region.value"
+          :environment-id="env.environmentId"
+          :range="env.range.value"
+          :range-key="env.rangeKey.value"
+          :restoring="env.restoring.value"
+        >
+          <template #tabs
+            ><CatalogTabs :current="tab" :query="route.query"
+          /></template>
+        </NeverRetrievedPanel>
+        <template v-else>
+          <CatalogTabs class="mb-4" :current="tab" :query="route.query" />
+          <UnavailableBanner
+            v-if="!available"
+            what="Documents"
+            :missing="env.missing(['S4'])"
+            testid="unavailable-catalog"
+          />
+          <ViewError
+            v-else-if="error"
+            what="the documents"
+            @retry="refresh()"
+          />
+          <ListSkeleton v-else-if="loading.skeleton.value && !page" />
+          <BusyRegion v-else-if="page" v-bind="loading.region.value">
+            <p
+              v-if="page.items.length === 0"
+              class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+              data-testid="catalog-empty"
             >
-              <span class="text-destructive">{{ chunksError }}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="catalog-chunks-retry"
-                @click="retryChunks"
+              No retrievals in this environment for the range.
+            </p>
+            <template v-else>
+              <UnavailableBanner
+                v-if="env.missing(['S5']).length > 0"
+                class="mb-4"
+                what="Document names and versions"
+                :missing="env.missing(['S5'])"
+                testid="unavailable-catalog-metadata"
+              />
+              <CatalogTable
+                :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
+                :page="page"
+                :chunks="chunks"
+                :loading-more="loadingChunks"
+                :conversations-path="env.pathOf('conversations')"
+                @expand="expand"
+                @more-chunks="moreChunks"
+              />
+              <div
+                v-if="chunksError"
+                class="flex items-center gap-3 pt-2 text-sm"
+                data-testid="catalog-chunks-error"
               >
-                Try again
-              </Button>
-            </div>
-            <PaginationBar
-              :shown="page.items.length"
-              noun="documents"
-              order="most retrieved first, unattributed last"
-              :has-newer="pager.hasNewer.value"
-              :has-older="page.nextCursor !== null"
-              :busy="loading.busy.value"
-              @newer="changePage(pager.newer)"
-              @older="older"
-            />
-          </template>
-        </BusyRegion>
-      </template>
-    </EnvironmentGate>
-  </div>
+                <span class="text-destructive">{{ chunksError }}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="catalog-chunks-retry"
+                  @click="retryChunks"
+                >
+                  Try again
+                </Button>
+              </div>
+              <PaginationBar
+                :shown="page.items.length"
+                noun="documents"
+                order="most retrieved first, unattributed last"
+                :has-newer="pager.hasNewer.value"
+                :has-older="page.nextCursor !== null"
+                :busy="loading.busy.value"
+                @newer="changePage(pager.newer)"
+                @older="older"
+              />
+            </template>
+          </BusyRegion>
+        </template>
+      </EnvironmentGate>
+    </div>
+  </EnvironmentBoundary>
 </template>

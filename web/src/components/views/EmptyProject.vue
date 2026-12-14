@@ -1,6 +1,5 @@
 <script setup lang="ts">
 /** Empty project: no data has ever arrived. Tells how to connect (endpoint + API key) and links the docs. */
-
 import { RouterLink } from "vue-router";
 import { BookOpen, KeyRound } from "@lucide/vue";
 import CodeBlock from "@/components/views/CodeBlock.vue";

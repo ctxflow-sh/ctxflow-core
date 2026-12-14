@@ -2,7 +2,6 @@
 /**
  * The issues of one conversation as icon + count, in the fixed state palette.
  */
-
 import { computed } from "vue";
 import type { OmissionCounts } from "#shared/agent-read";
 import { ISSUE_LIST } from "@/lib/issues";

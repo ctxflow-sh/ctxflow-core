@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useQueryParam } from "@/composables/useQueryParam";
@@ -42,8 +43,8 @@ import { formatDateTime } from "@/lib/format";
 import { errorCode, errorStatus } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
-const view = await useEnvironmentView();
-useTitle(() => `Traces · ${view.environment.name} · ctxflow`);
+const view = useEnvironmentView();
+useTitle(() => `Traces · ${view.environmentName.value} · ctxflow`);
 const route = useRoute();
 const router = useRouter();
 const param = useQueryParam();
@@ -167,7 +168,7 @@ async function normalizeUrl(): Promise<boolean> {
   await router.replace({ query: canonical });
   return true;
 }
-await normalizeUrl();
+void normalizeUrl();
 /** The valid filters of the URL and the range params: what a filter change keeps. */
 const validQuery = computed<Record<string, string>>(() => {
   const q = stringQuery.value;
@@ -390,227 +391,234 @@ const order = computed(
 );
 </script>
 <template>
-  <div class="mx-auto min-w-0 max-w-6xl space-y-4" data-testid="trace-explorer">
-    <RangePicker
-      :preset="view.rangePreset.value"
-      :range="view.range.value"
-      v-bind="loading.picker.value"
-      @select="view.setRange"
-      @apply="view.setCustomRange"
-    />
-    <ViewHeader title="Traces" />
-    <EnvironmentGate
-      :state="view.state.value"
-      :loading="loading"
-      :caps="view.caps.value"
-      :keys-href="view.keysHref"
-      :keys="view.keys.value"
-      @check="view.recheck"
+  <EnvironmentBoundary :env="view">
+    <div
+      class="mx-auto min-w-0 max-w-6xl space-y-4"
+      data-testid="trace-explorer"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div
-          class="inline-flex rounded-lg bg-muted p-1"
-          role="tablist"
-          aria-label="Telemetry type"
-        >
-          <button
-            v-for="t in ['traces', 'spans']"
-            :key="t"
-            type="button"
-            role="tab"
-            :aria-selected="tab === t"
-            :data-testid="`trace-tab-${t}`"
-            class="rounded-md px-4 py-1.5 text-sm capitalize focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            :class="
-              tab === t
-                ? 'bg-background font-medium shadow-sm'
-                : 'text-muted-foreground'
-            "
-            @click="switchTab(t)"
+      <RangePicker
+        :preset="view.rangePreset.value"
+        :range="view.range.value"
+        v-bind="loading.picker.value"
+        @select="view.setRange"
+        @apply="view.setCustomRange"
+      />
+      <ViewHeader title="Traces" />
+      <EnvironmentGate
+        :state="view.state.value"
+        :loading="loading"
+        :caps="view.caps.value"
+        :keys-href="view.keysHref"
+        :keys="view.keys.value"
+        @check="view.recheck"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div
+            class="inline-flex rounded-lg bg-muted p-1"
+            role="tablist"
+            aria-label="Telemetry type"
           >
-            {{ t }}
-          </button>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          data-testid="trace-refresh"
-          @click="refreshPage()"
-          >Refresh</Button
-        >
-      </div>
-      <div class="rounded-lg border bg-card p-4">
-        <TraceExplorerFilters
-          v-if="!sheetOpen"
-          v-model="draft"
-          class="max-lg:hidden"
-          @apply="apply"
-          @reset="reset"
-        />
-        <Sheet v-model:open="sheetOpen"
-          ><SheetTrigger as-child
-            ><Button
-              variant="outline"
-              class="lg:hidden"
-              data-testid="trace-filters-open"
-              >Filters</Button
-            ></SheetTrigger
-          ><SheetContent
-            side="bottom"
-            class="max-h-[85dvh] overflow-y-auto rounded-t-2xl"
-            data-testid="trace-filters-sheet"
-            ><SheetHeader
-              ><SheetTitle>Filters</SheetTitle
-              ><SheetDescription
-                >Filter received telemetry.</SheetDescription
-              ></SheetHeader
-            >
-            <div class="px-4 pb-6">
-              <TraceExplorerFilters
-                v-model="draft"
-                @apply="apply"
-                @reset="reset"
-              /></div></SheetContent
-        ></Sheet>
-        <div class="mt-4 flex flex-wrap items-end gap-3">
-          <label class="space-y-1 text-sm"
-            ><span class="block">Sort</span
-            ><select
-              :value="query.sort ?? 'newest'"
-              class="h-9 max-w-full rounded-md border border-input bg-background px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              data-testid="trace-sort"
-              @change="
-                change('sort', ($event.target as HTMLSelectElement).value)
+            <button
+              v-for="t in ['traces', 'spans']"
+              :key="t"
+              type="button"
+              role="tab"
+              :aria-selected="tab === t"
+              :data-testid="`trace-tab-${t}`"
+              class="rounded-md px-4 py-1.5 text-sm capitalize focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              :class="
+                tab === t
+                  ? 'bg-background font-medium shadow-sm'
+                  : 'text-muted-foreground'
               "
+              @click="switchTab(t)"
             >
-              <option
-                v-for="option in sortOptions"
-                :key="option.value"
-                :value="option.value"
-                :disabled="longForSort && !INDEXED_SORTS.includes(option.value)"
-              >
-                {{ option.label }}
-              </option>
-            </select></label
-          ><span
-            v-if="longForSort"
-            class="pb-2 text-xs text-muted-foreground"
-            data-testid="trace-sort-hint"
-            >{{ LONG_WINDOW_SORT_HINT }}</span
-          ><label class="space-y-1 text-sm"
-            ><span class="block">Rows per page</span
-            ><select
-              :value="query.limit ?? '25'"
-              class="h-9 rounded-md border border-input bg-background px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              data-testid="trace-limit"
-              @change="
-                change('limit', ($event.target as HTMLSelectElement).value)
-              "
-            >
-              <option
-                v-for="n in [10, 25, 50, 100]"
-                :key="n"
-                :value="String(n)"
-              >
-                {{ n }}
-              </option>
-            </select></label
+              {{ t }}
+            </button>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="trace-refresh"
+            @click="refreshPage()"
+            >Refresh</Button
           >
         </div>
-      </div>
-      <p
-        v-if="dateNotice !== '' && normalizationReady"
-        role="alert"
-        class="text-sm text-warning"
-      >
-        The received range in the link {{ dateNotice }} and was reset to the
-        default range.
-      </p>
-      <p
-        v-if="page && !error && !windowTooLong"
-        class="text-sm text-muted-foreground"
-      >
-        {{
-          `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
-        }}
-      </p>
-      <Alert
-        v-if="!windowTooLong && page?.indexing.state === 'building'"
-        status="warning"
-        data-testid="trace-indexing"
-        ><AlertTitle>Older telemetry is not indexed yet</AlertTitle
-        ><AlertDescription
-          >It appears here after the operator rebuilds the span
-          index.</AlertDescription
-        ></Alert
-      >
-      <p
-        v-if="windowTooLong"
-        class="text-sm text-destructive"
-        data-testid="trace-window-error"
-      >
-        This range is longer than the explorer reads. Pick a range of at most
-        {{ MAX_WINDOW_DAYS }} days.
-      </p>
-      <template v-else-if="error"
-        ><p
-          v-if="errorCode(error) === 'sort_window_too_long'"
-          class="text-sm text-destructive"
-          data-testid="trace-sort-window-error"
+        <div class="rounded-lg border bg-card p-4">
+          <TraceExplorerFilters
+            v-if="!sheetOpen"
+            v-model="draft"
+            class="max-lg:hidden"
+            @apply="apply"
+            @reset="reset"
+          />
+          <Sheet v-model:open="sheetOpen"
+            ><SheetTrigger as-child
+              ><Button
+                variant="outline"
+                class="lg:hidden"
+                data-testid="trace-filters-open"
+                >Filters</Button
+              ></SheetTrigger
+            ><SheetContent
+              side="bottom"
+              class="max-h-[85dvh] overflow-y-auto rounded-t-2xl"
+              data-testid="trace-filters-sheet"
+              ><SheetHeader
+                ><SheetTitle>Filters</SheetTitle
+                ><SheetDescription
+                  >Filter received telemetry.</SheetDescription
+                ></SheetHeader
+              >
+              <div class="px-4 pb-6">
+                <TraceExplorerFilters
+                  v-model="draft"
+                  @apply="apply"
+                  @reset="reset"
+                /></div></SheetContent
+          ></Sheet>
+          <div class="mt-4 flex flex-wrap items-end gap-3">
+            <label class="space-y-1 text-sm"
+              ><span class="block">Sort</span
+              ><select
+                :value="query.sort ?? 'newest'"
+                class="h-9 max-w-full rounded-md border border-input bg-background px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                data-testid="trace-sort"
+                @change="
+                  change('sort', ($event.target as HTMLSelectElement).value)
+                "
+              >
+                <option
+                  v-for="option in sortOptions"
+                  :key="option.value"
+                  :value="option.value"
+                  :disabled="
+                    longForSort && !INDEXED_SORTS.includes(option.value)
+                  "
+                >
+                  {{ option.label }}
+                </option>
+              </select></label
+            ><span
+              v-if="longForSort"
+              class="pb-2 text-xs text-muted-foreground"
+              data-testid="trace-sort-hint"
+              >{{ LONG_WINDOW_SORT_HINT }}</span
+            ><label class="space-y-1 text-sm"
+              ><span class="block">Rows per page</span
+              ><select
+                :value="query.limit ?? '25'"
+                class="h-9 rounded-md border border-input bg-background px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                data-testid="trace-limit"
+                @change="
+                  change('limit', ($event.target as HTMLSelectElement).value)
+                "
+              >
+                <option
+                  v-for="n in [10, 25, 50, 100]"
+                  :key="n"
+                  :value="String(n)"
+                >
+                  {{ n }}
+                </option>
+              </select></label
+            >
+          </div>
+        </div>
+        <p
+          v-if="dateNotice !== '' && normalizationReady"
+          role="alert"
+          class="text-sm text-warning"
         >
-          This sort needs a received range of at most 1 day. Pick a range of one
-          day or sort by newest.
+          The received range in the link {{ dateNotice }} and was reset to the
+          default range.
         </p>
         <p
-          v-else-if="errorStatus(error) === 503"
-          class="text-sm text-destructive"
+          v-if="page && !error && !windowTooLong"
+          class="text-sm text-muted-foreground"
         >
-          This view took too long. Pick a shorter range and retry.
+          {{
+            `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
+          }}
         </p>
-        <ViewError v-else what="the telemetry" @retry="refresh()"
-      /></template>
-      <template v-else-if="!page"
-        ><ListSkeleton v-if="loading.skeleton.value"
-      /></template>
-      <BusyRegion v-else v-bind="loading.region.value"
-        ><template v-if="page.items.length"
-          ><TraceList
-            v-if="tab === 'traces'"
-            :rows="traceRows"
-            :base="base"
-            :query="stringQuery"
-            :sort="query.sort ?? 'newest'"
-            :long-window="longForSort"
-            @sort="change('sort', $event)" /><SpanList
-            v-else
-            :rows="spanRows"
-            :base="base"
-            :query="stringQuery"
-            :sort="query.sort ?? 'newest'"
-            :long-window="longForSort"
-            @sort="change('sort', $event)" /><PaginationBar
-            :shown="page.items.length"
-            :noun="tab"
-            :order="order"
-            :has-newer="pager.hasNewer.value"
-            :has-older="page.nextCursor !== null"
-            :busy="loading.busy.value"
-            @newer="newer"
-            @older="older"
-        /></template>
-        <div
-          v-else
-          class="rounded-lg border border-dashed p-10 text-center text-sm"
+        <Alert
+          v-if="!windowTooLong && page?.indexing.state === 'building'"
+          status="warning"
+          data-testid="trace-indexing"
+          ><AlertTitle>Older telemetry is not indexed yet</AlertTitle
+          ><AlertDescription
+            >It appears here after the operator rebuilds the span
+            index.</AlertDescription
+          ></Alert
         >
-          <p>
-            No {{ tab }}
-            {{ filtered ? "match these filters" : "received in this range" }}
-          </p>
-          <Button v-if="filtered" variant="link" @click="reset"
-            >Reset filters</Button
+        <p
+          v-if="windowTooLong"
+          class="text-sm text-destructive"
+          data-testid="trace-window-error"
+        >
+          This range is longer than the explorer reads. Pick a range of at most
+          {{ MAX_WINDOW_DAYS }} days.
+        </p>
+        <template v-else-if="error"
+          ><p
+            v-if="errorCode(error) === 'sort_window_too_long'"
+            class="text-sm text-destructive"
+            data-testid="trace-sort-window-error"
           >
-        </div></BusyRegion
-      >
-    </EnvironmentGate>
-  </div>
+            This sort needs a received range of at most 1 day. Pick a range of
+            one day or sort by newest.
+          </p>
+          <p
+            v-else-if="errorStatus(error) === 503"
+            class="text-sm text-destructive"
+          >
+            This view took too long. Pick a shorter range and retry.
+          </p>
+          <ViewError v-else what="the telemetry" @retry="refresh()"
+        /></template>
+        <template v-else-if="!page"
+          ><ListSkeleton v-if="loading.skeleton.value"
+        /></template>
+        <BusyRegion v-else v-bind="loading.region.value"
+          ><template v-if="page.items.length"
+            ><TraceList
+              v-if="tab === 'traces'"
+              :rows="traceRows"
+              :base="base"
+              :query="stringQuery"
+              :sort="query.sort ?? 'newest'"
+              :long-window="longForSort"
+              @sort="change('sort', $event)" /><SpanList
+              v-else
+              :rows="spanRows"
+              :base="base"
+              :query="stringQuery"
+              :sort="query.sort ?? 'newest'"
+              :long-window="longForSort"
+              @sort="change('sort', $event)" /><PaginationBar
+              :shown="page.items.length"
+              :noun="tab"
+              :order="order"
+              :has-newer="pager.hasNewer.value"
+              :has-older="page.nextCursor !== null"
+              :busy="loading.busy.value"
+              @newer="newer"
+              @older="older"
+          /></template>
+          <div
+            v-else
+            class="rounded-lg border border-dashed p-10 text-center text-sm"
+          >
+            <p>
+              No {{ tab }}
+              {{ filtered ? "match these filters" : "received in this range" }}
+            </p>
+            <Button v-if="filtered" variant="link" @click="reset"
+              >Reset filters</Button
+            >
+          </div></BusyRegion
+        >
+      </EnvironmentGate>
+    </div>
+  </EnvironmentBoundary>
 </template>

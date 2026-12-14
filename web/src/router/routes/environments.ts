@@ -1,6 +1,5 @@
 import type { RouteRecordRaw } from "vue-router";
 import PendingPortPage from "@/pages/PendingPortPage.vue";
-import { suspended } from "@/router/suspended";
 
 const BASE = "/projects/:id/environments/:environmentId";
 
@@ -9,7 +8,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   { path: BASE, component: PendingPortPage, meta: { layout: "default" } },
   {
     path: `${BASE}/app-calls`,
-    component: suspended(() => import("@/pages/AppCallsPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/app-calls.vue"),
     meta: { layout: "default" },
   },
   {
@@ -19,12 +19,14 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/documents`,
-    component: suspended(() => import("@/pages/DocumentsPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/documents.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/index-health`,
-    component: suspended(() => import("@/pages/IndexHealthPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/index-health.vue"),
     meta: { layout: "default" },
   },
   {
@@ -39,7 +41,8 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/sources`,
-    component: suspended(() => import("@/pages/SourcesPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/sources.vue"),
     meta: { layout: "default" },
   },
   {
@@ -74,27 +77,32 @@ export const environmentRoutes: RouteRecordRaw[] = [
   },
   {
     path: `${BASE}/records`,
-    component: suspended(() => import("@/pages/RecordsPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/records/index.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/records/detail`,
-    component: suspended(() => import("@/pages/RecordDetailPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/records/detail.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/traces`,
-    component: suspended(() => import("@/pages/TracesPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/traces/index.vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/traces/:traceRef`,
-    component: suspended(() => import("@/pages/TracePage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/traces/[traceRef].vue"),
     meta: { layout: "default" },
   },
   {
     path: `${BASE}/turns/:turnRef`,
-    component: suspended(() => import("@/pages/TurnPage.vue")),
+    component: () =>
+      import("@/pages/projects/[id]/environments/[environmentId]/turns/[turnRef].vue"),
     meta: { layout: "default" },
   },
 ];

@@ -1,5 +1,4 @@
 <script setup lang="ts" generic="N extends CanvasNode, E extends CanvasEdge">
-import { ref, computed, nextTick } from "vue";
 /**
  * The canvas of a graph: nodes are HTML boxes over an SVG of edges, so they
  * keep native focus, names and truncation. The model places the nodes (`build`, told how much room
@@ -8,9 +7,9 @@ import { ref, computed, nextTick } from "vue";
  * Node content and look come from the owner; the entrance animation is the owner's too (the
  * `lg-animating` class on an ancestor).
  */
-
-import { RouterLink } from "vue-router";
 import { useElementSize } from "@vueuse/core";
+import { computed, nextTick, ref } from "vue";
+import { RouterLink } from "vue-router";
 import type {
   CanvasEdge,
   CanvasLayout,

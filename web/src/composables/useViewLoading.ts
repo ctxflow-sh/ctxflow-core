@@ -1,11 +1,8 @@
+import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { INDICATOR_AFTER_MS } from "@/composables/useAfterDelay";
 import { useViewBusy } from "@/composables/useViewBusy";
-import {
-  cancelReads,
-  keepAnswers,
-  type ViewReads,
-} from "@/composables/useWindowRead";
+import { cancelReads, type ViewReads } from "@/composables/useWindowRead";
 
 /** From this wait the view says what it is doing. */
 const STEP_AFTER_MS = 3000;
@@ -23,6 +20,7 @@ let nextOwner = 1;
  * the user can leave. Every part starts only after its wait, so a quick answer shows none of them.
  */
 export function useViewLoading(reads: ViewReads) {
+  const queryClient = useQueryClient();
   const primary = computed(() =>
     reads.reads.filter((r) => !r.secondary && r.active.value),
   );
@@ -120,7 +118,11 @@ export function useViewLoading(reads: ViewReads) {
     if (point === null) return;
     reads.hold.value = true;
     try {
-      keepAnswers(reads.client, point.keys);
+      // Their answers count as recent again: the cache shows them at once, with no new request.
+      for (const key of point.keys) {
+        const answer = queryClient.getQueryData(key);
+        if (answer !== undefined) queryClient.setQueryData(key, answer);
+      }
       cancelReads(reads);
       await reads.env.restoreRange(point.range, () => {
         for (const restore of point.extras) restore();

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 /** The one alert of a screen: a single line in a state colour, an optional (i) and one action. */
-
 import { RouterLink } from "vue-router";
 import { CircleX, TriangleAlert } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";

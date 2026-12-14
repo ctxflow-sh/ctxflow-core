@@ -1,4 +1,5 @@
-import { ref, computed, watch, onMounted, type Ref } from "vue";
+import { useQuery } from "@tanstack/vue-query";
+import { ref, computed, watch, type Ref } from "vue";
 import type { ArtifactNode, ProvenanceGraph } from "#shared/provenance";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
@@ -30,37 +31,42 @@ export function useProvenanceGraph(
   const way = ref<Direction>(direction);
   const depth = ref(DEFAULT_DEPTH);
   const expanded = ref<string[]>([]);
-  const graph = ref<ProvenanceGraph | null>(null);
-  const error = ref<string | null>(null);
-  const pending = ref(false);
-  let latest = 0;
 
   const start = computed(() => centre.value ?? base.value);
 
+  // One read per change of the walk: the query key holds the start, the direction, the depth and
+  // the opened groups, so only the latest request counts.
+  const query = useQuery(
+    computed(() => {
+      const from = start.value;
+      return {
+        ...orpc.envReads.provenance.queryOptions({
+          input: {
+            environmentId,
+            ...(from ?? { start: "run" as const, run: "" }),
+            direction: way.value,
+            depth: depth.value,
+            expand:
+              expanded.value.length === 0
+                ? undefined
+                : expanded.value.join(","),
+          },
+        }),
+        enabled: from !== null,
+      };
+    }),
+  );
+  const graph = computed<ProvenanceGraph | null>(
+    () => query.data.value ?? null,
+  );
+  const error = computed<string | null>(() =>
+    query.error.value === null
+      ? null
+      : errorMessage(query.error.value, "Could not load the chain."),
+  );
+
   async function load(): Promise<void> {
-    const from = start.value;
-    if (from === null) return;
-    const mine = ++latest;
-    pending.value = true;
-    error.value = null;
-    try {
-      const result = await orpc.envReads.provenance.call({
-        environmentId,
-        ...from,
-        direction: way.value,
-        depth: depth.value,
-        expand:
-          expanded.value.length === 0 ? undefined : expanded.value.join(","),
-      });
-      if (mine === latest) graph.value = result;
-    } catch (e) {
-      if (mine === latest) {
-        graph.value = null;
-        error.value = errorMessage(e, "Could not load the chain.");
-      }
-    } finally {
-      if (mine === latest) pending.value = false;
-    }
+    if (start.value !== null) await query.refetch();
   }
 
   function reset(): void {
@@ -68,18 +74,13 @@ export function useProvenanceGraph(
     way.value = direction;
     depth.value = DEFAULT_DEPTH;
     expanded.value = [];
-    graph.value = null;
   }
-  // One read per change: `reset()` moves the refs below, and their watcher is the only one that reads.
   watch(base, reset);
-  watch([start, way, depth, expanded], () => void load());
-  // A view that opens with a start (a deep link) reads at once.
-  onMounted(() => void load());
 
   return {
     graph,
     error,
-    pending,
+    pending: query.isFetching,
     /** Reads again (a retry, or the first read of a lazy view). */
     load,
     /** The walk was moved away from `base`. */

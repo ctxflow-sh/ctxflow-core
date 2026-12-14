@@ -28,7 +28,6 @@ export function useAfterDelay(
         late.value = false;
         return;
       }
-
       timer = setTimeout(() => (late.value = true), ms);
     },
     { immediate: true },

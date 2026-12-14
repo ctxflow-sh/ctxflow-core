@@ -1,12 +1,26 @@
-import { watch } from "vue";
+import type { QueryFunction, QueryKey } from "@tanstack/vue-query";
+import { watch, type ComputedRef, type Ref, type ShallowRef } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import {
   useWindowRead,
   type EnvironmentView,
+  type ReadStatus,
   type ViewReads,
-  type WindowCall,
-  type WindowRead,
 } from "@/composables/useWindowRead";
+
+/** A contract call as a read takes it: what `orpc.<domain>.<procedure>.queryOptions({ input })` returns. */
+export interface WindowCall<T> {
+  queryKey: QueryKey;
+  queryFn: QueryFunction<T, QueryKey>;
+}
+
+/** What a read gives the page. */
+export interface WindowRead<T> {
+  data: ShallowRef<T | null | undefined>;
+  error: ComputedRef<Error | null>;
+  status: Ref<ReadStatus>;
+  refresh: () => Promise<void>;
+}
 
 /** What a paged data view asks: the environment, the range and the cursor of the page. */
 interface PagedInput {

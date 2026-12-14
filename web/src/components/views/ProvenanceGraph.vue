@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
 /**
  * The provenance graph: artifacts, the steps that made them and the turns that
  * received them, on the shared canvas. Confidence is a stroke (solid declared, dashed matched, dotted
@@ -7,7 +6,7 @@ import { ref, computed, watch } from "vue";
  * is the text equivalent and the detail of the selected node sits between. It only shows the graph it
  * is given; reading it, the depth and the opened groups are the owner's (`useProvenanceGraph`).
  */
-
+import { ref, computed, watch } from "vue";
 import { RouterLink } from "vue-router";
 import {
   CircleCheck,

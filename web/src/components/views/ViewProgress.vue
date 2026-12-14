@@ -4,7 +4,6 @@
  * several), how long it has run and a way out. After a long wait it also says the user can
  * leave the page.
  */
-
 import { ref, computed, watch } from "vue";
 import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";

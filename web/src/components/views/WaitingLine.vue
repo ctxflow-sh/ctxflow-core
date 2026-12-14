@@ -3,7 +3,6 @@
  * Waiting for the first data: one line, the four first signals as dots, and the how-to behind an
  * (i). No signal codes on screen.
  */
-
 import { computed } from "vue";
 import { BookOpen, Copy, RefreshCw } from "@lucide/vue";
 import type { EnvironmentCapabilities } from "#shared/capabilities";
