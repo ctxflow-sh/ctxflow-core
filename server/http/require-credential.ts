@@ -78,9 +78,12 @@ export async function requireCredential(
 ): Promise<TenantContext> {
   try {
     if (presented.kind === "oauth") {
+      const { mcpResource, apiResource } = currentOAuthIdentity();
       const claims = await verifyAccessToken(
         presented.secret,
-        currentOAuthIdentity(),
+        getRequestURL(event).pathname === "/api/v1/mcp"
+          ? mcpResource
+          : apiResource,
       );
       return await resolveOAuthContext(claims);
     }

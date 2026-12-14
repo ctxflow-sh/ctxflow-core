@@ -164,6 +164,7 @@ const credentialsPlugin: (
  */
 function createAuth(db: AuthDb) {
   const oauth = parseOAuthEnv(process.env);
+  const identity = oauthIdentity(publicBaseUrl());
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
   return betterAuth({
@@ -211,7 +212,7 @@ function createAuth(db: AuthDb) {
         beforeDelete: (user) => asApiError(() => prepareAccountDelete(user.id)),
       },
     },
-    hooks: { before: beforeHook(oauth), after: afterHook() },
+    hooks: { before: beforeHook(oauth, identity), after: afterHook() },
     databaseHooks: {
       user: {
         create: {
@@ -338,7 +339,7 @@ function createAuth(db: AuthDb) {
             }),
           ),
       }),
-      ...oauthPlugins(oauth, oauthIdentity(publicBaseUrl())),
+      ...oauthPlugins(oauth, identity),
     ],
   });
 }

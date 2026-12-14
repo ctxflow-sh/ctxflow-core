@@ -1,5 +1,6 @@
 import { verifyJwsAccessToken } from "better-auth/oauth2";
-import { unauthorized } from "../errors";
+import { OAUTH_JWT_ALG } from "#shared/oauth";
+import { DomainError, domainError, unauthorized } from "../errors";
 import {
   oauthIdentity,
   parseOAuthEnv,
@@ -37,39 +38,46 @@ const KEY_SET_ERRORS = new Set([
   "ERR_JWKS_MULTIPLE_MATCHING_KEYS",
 ]);
 
-/** True when `error` is a `jose` refusal of the token itself: bad signature, expired, wrong issuer or audience, unknown key. */
-function isInvalidToken(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return false;
+/** True when `error` says that the signing keys could not be read (they are ours, so the fault is ours). */
+function isKeySetFailure(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  if ("code" in error && typeof error.code === "string") {
+    if (KEY_SET_ERRORS.has(error.code)) return true;
   }
-  const { code } = error;
-  return (
-    typeof code === "string" &&
-    code.startsWith("ERR_J") &&
-    !KEY_SET_ERRORS.has(code)
-  );
+  return error instanceof Error && error.message.includes("JWKS fetch failed");
 }
 
 /**
  * The claims of an OAuth access token this server issued, or UNAUTHORIZED: signed with one of its
- * keys (read in process from the `jwks` table), type `at+jwt`, issued by this server (`iss`),
- * addressed to one of its two resources (`aud`: the MCP server or the REST API), not expired, with
- * an authorized party (`azp`) and an organization (`org`). Whether the grant is still alive and
- * what the user may do is checked after, on every request (`resolveOAuthContext`).
+ * keys (read in process from the `jwks` table) with the algorithm of the `jwt` plugin, type
+ * `at+jwt`, issued by this server (`iss`), addressed to the resource that was called (`aud`, RFC 8707: a token for the MCP server is
+ * refused on the REST API and the other way round), not expired, with an authorized party (`azp`) and an organization
+ * (`org`). Whether the grant is still alive and what the user may do is checked after, on every
+ * request (`resolveOAuthContext`). Any failure to read or check the token (malformed, forged,
+ * expired) is a 401; only a key set that cannot be read is a 503 (UNAVAILABLE).
  */
 export async function verifyAccessToken(
   token: string,
-  identity: OAuthIdentity,
+  audience: string,
 ): Promise<AccessTokenClaims> {
   const auth = useAuth();
+  let keySetFailed = false;
   try {
     const payload = await verifyJwsAccessToken(token, {
-      jwksFetch: () => auth.api.getJwks(),
+      jwksFetch: async () => {
+        try {
+          return await auth.api.getJwks();
+        } catch (error) {
+          keySetFailed = true;
+          throw error;
+        }
+      },
       jwksCacheKey: JWKS_CACHE_KEY,
       verifyOptions: {
-        issuer: identity.issuer,
-        audience: [identity.mcpResource, identity.apiResource],
+        issuer: currentOAuthIdentity().issuer,
+        audience,
         typ: "at+jwt",
+        algorithms: [OAUTH_JWT_ALG],
         requiredClaims: ["azp", "sub", "exp"],
       },
     });
@@ -77,7 +85,10 @@ export async function verifyAccessToken(
     if (claims === undefined) throw unauthorized();
     return claims;
   } catch (error) {
-    if (isInvalidToken(error)) throw unauthorized();
-    throw error;
+    if (error instanceof DomainError) throw error;
+    if (keySetFailed || isKeySetFailure(error)) {
+      throw domainError("UNAVAILABLE", "The signing keys cannot be read");
+    }
+    throw unauthorized();
   }
 }

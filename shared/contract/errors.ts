@@ -130,9 +130,10 @@ export const tenantErrors = {
 
 /**
  * `tenantErrors` plus the 429 of the per-key rate limit: the base of every public procedure, which
- * a service key or personal token may call (`requireCredential`). A cookie never gets it.
+ * a service key, personal token or OAuth token may call (`requireCredential`), and the 503 of an OAuth key set that cannot be read. A cookie never gets them.
  */
 export const keyErrors = {
   ...tenantErrors,
   RATE_LIMITED: errors.RATE_LIMITED,
+  UNAVAILABLE: errors.UNAVAILABLE,
 } as const;

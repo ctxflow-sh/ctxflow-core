@@ -1,7 +1,7 @@
 import { OAUTH_SCOPE_API } from "#shared/oauth";
 import { findMembership } from "../auth/auth.repo";
 import { resolveMemberContext } from "../credentials/credentials.service";
-import { forbidden, unauthorized } from "../errors";
+import { forbidden, notFound, unauthorized } from "../errors";
 import { log } from "../log";
 import { deadlineReached } from "../utils/request-scope";
 import type { TenantContext } from "../utils/tenant-context";
@@ -39,6 +39,20 @@ export async function resolveOAuthContext(
     throw unauthorized();
   }
   return resolveMemberContext(claims.userId, claims.organizationId);
+}
+
+/**
+ * Revokes a consent of the user: the access ends at the next request (the access token is checked
+ * against the consent) and the refresh tokens of that client and organization are deleted, so no new
+ * token can be issued. NOT_FOUND when the user has no such consent.
+ */
+export async function revokeConsent(
+  userId: string,
+  consentId: string,
+): Promise<void> {
+  if (!(await repo.deleteConsentWithRefreshTokens(userId, consentId))) {
+    throw notFound();
+  }
 }
 
 /**

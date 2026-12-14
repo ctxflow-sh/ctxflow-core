@@ -13,11 +13,17 @@ export function stripTrailingSlashes(value: string): string {
 
 export const OAUTH_CONSENT_PATH = "/oauth/consent";
 
-/** Scope that opens `/api/v1` and `/api/v1/mcp`; the role comes from the membership, never from a scope. */
-export const OAUTH_SCOPE_API = "mcp:read";
+/**
+ * The one scope of the API: the token acts as the user, with the role the user has now, on the public
+ * procedures of `/api/v1` and `/api/v1/mcp`, writes included. The role comes from the membership, never from a scope.
+ */
+export const OAUTH_SCOPE_API = "api";
 /** Scope that asks for a refresh token. */
 export const OAUTH_SCOPE_OFFLINE = "offline_access";
 export const OAUTH_SCOPES = [OAUTH_SCOPE_API, OAUTH_SCOPE_OFFLINE] as const;
+
+/** Signing algorithm of the access tokens (the `jwt` plugin key pair), pinned when they are verified. */
+export const OAUTH_JWT_ALG = "EdDSA";
 
 /** Life of an access token, in seconds. */
 export const OAUTH_ACCESS_TOKEN_TTL = 15 * 60;

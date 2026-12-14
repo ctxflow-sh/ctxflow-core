@@ -22,6 +22,7 @@ import { MailDeliveryError } from "../auth/mail-delivery-error";
 import {
   limitDynamicRegistration,
   type OAuthConfig,
+  type OAuthIdentity,
 } from "../oauth/oauth.rules";
 import { dynamicRegistrationRoom } from "../oauth/oauth.service";
 import { DomainError } from "../errors";
@@ -95,11 +96,33 @@ async function limitRegistration(ctx: HookContext, oauth: OAuthConfig) {
   return { context: { body: limited.overrides } };
 }
 
-/** The `before` hook: the limits of a dynamic registration, the sole-owner rule of an account delete, deleted organizations, the member-change rules. */
-export function beforeHook(oauth: OAuthConfig) {
+/**
+ * An authorization request with no `resource` (RFC 8707) is made for both resources of this
+ * server. Without it the plugin issues an opaque token that neither the MCP server nor the REST API
+ * accepts, and most MCP clients do not send the parameter.
+ */
+function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
+  const query: unknown = ctx.query;
+  const given =
+    typeof query === "object" && query !== null && "resource" in query
+      ? query.resource
+      : undefined;
+  if (given !== undefined && given !== "") return undefined;
+  return {
+    context: {
+      query: { resource: [identity.mcpResource, identity.apiResource] },
+    },
+  };
+}
+
+/** The `before` hook: the limits of a dynamic registration, the default resources of an authorization, the sole-owner rule of an account delete, deleted organizations, the member-change rules. */
+export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
   return createAuthMiddleware((ctx) =>
     asApiError(async () => {
       if (ctx.path === "/oauth2/register") return limitRegistration(ctx, oauth);
+      if (ctx.path === "/oauth2/authorize") {
+        return defaultResources(ctx, identity);
+      }
       // the sole-owner rule at the request, so the user learns it before an email is sent.
       if (ctx.path === "/delete-user") {
         const current = await getSessionFromCtx(ctx);

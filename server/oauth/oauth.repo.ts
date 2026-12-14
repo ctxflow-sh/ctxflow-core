@@ -9,7 +9,6 @@ import {
   isNotNull,
   isNull,
   lt,
-  not,
   or,
   sql,
 } from "drizzle-orm";
@@ -44,10 +43,45 @@ export async function findLiveConsentScopes(
         eq(oauthConsent.userId, userId),
         eq(oauthConsent.clientId, clientId),
         eq(oauthConsent.referenceId, organizationId),
-        not(eq(oauthClient.disabled, true)),
+        or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false)),
       ),
     );
   return row?.scopes;
+}
+
+/**
+ * Deletes the consent `consentId` of `userId`, and the refresh tokens of that user, client and
+ * organization, in one transaction (the opaque access tokens go with their refresh token). False
+ * when the user has no such consent.
+ */
+export async function deleteConsentWithRefreshTokens(
+  userId: string,
+  consentId: string,
+): Promise<boolean> {
+  return useDb().transaction(async (tx) => {
+    const [consent] = await tx
+      .delete(oauthConsent)
+      .where(
+        and(eq(oauthConsent.id, consentId), eq(oauthConsent.userId, userId)),
+      )
+      .returning({
+        clientId: oauthConsent.clientId,
+        referenceId: oauthConsent.referenceId,
+      });
+    if (consent === undefined) return false;
+    await tx
+      .delete(oauthRefreshToken)
+      .where(
+        and(
+          eq(oauthRefreshToken.userId, userId),
+          eq(oauthRefreshToken.clientId, consent.clientId),
+          consent.referenceId === null
+            ? isNull(oauthRefreshToken.referenceId)
+            : eq(oauthRefreshToken.referenceId, consent.referenceId),
+        ),
+      );
+    return true;
+  });
 }
 
 /** How many organizations of the user are not marked deleted (the consent page asks for a choice above one). */

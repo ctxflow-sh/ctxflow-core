@@ -10,13 +10,14 @@ const DEFAULT_DCR_REDIRECT_HOSTS = [
 /** Most redirect URIs, and longest client name, that a dynamic registration may carry. */
 const MAX_REDIRECT_URIS = 5;
 const MAX_TEXT_LENGTH = 200;
+const MAX_URI_LENGTH = 2048;
 
 /** Dynamic registrations accepted in one hour, and live dynamic clients, before the endpoint answers 429. */
 export const DCR_MAX_PER_HOUR = 100;
 export const DCR_MAX_CLIENTS = 5_000;
 
 /** Days a client that registered itself (CIMD or DCR) may go without a consent or a token before the sweep deletes it. */
-const DEFAULT_CLIENT_IDLE_DAYS = 30;
+const DEFAULT_CLIENT_IDLE_DAYS = 90;
 
 /** What the operator switched on, from the environment. */
 export interface OAuthConfig {
@@ -162,14 +163,20 @@ const DCR_FORBIDDEN_FIELDS = [
   "dpop_bound_access_tokens",
 ];
 
-/** Display fields cut to `MAX_TEXT_LENGTH`. */
-const DCR_TEXT_FIELDS = [
-  "client_name",
-  "client_uri",
-  "logo_uri",
-  "tos_uri",
-  "policy_uri",
-];
+/** Text fields of a dynamic registration and their longest value; a longer one is refused. */
+const DCR_TEXT_LIMITS: Record<string, number> = {
+  client_name: MAX_TEXT_LENGTH,
+  software_id: MAX_TEXT_LENGTH,
+  software_version: MAX_TEXT_LENGTH,
+  client_uri: MAX_URI_LENGTH,
+  logo_uri: MAX_URI_LENGTH,
+  tos_uri: MAX_URI_LENGTH,
+  policy_uri: MAX_URI_LENGTH,
+};
+
+/** Most contacts, and longest one, of a dynamic registration. */
+const MAX_CONTACTS = 5;
+const MAX_CONTACT_LENGTH = 320;
 
 function strings(value: unknown): string[] | undefined {
   return Array.isArray(value) && value.every((v) => typeof v === "string")
@@ -182,7 +189,7 @@ function strings(value: unknown): string[] | undefined {
  * or the refusal. Only public clients (`token_endpoint_auth_method` none, which is also the value
  * set when the request omits it: the default of RFC 7591 would hand out a secret), only the
  * authorization code and refresh grants, a redirect that `isAllowedDcrRedirect` accepts, no key
- * material, and display texts of bounded length. PKCE is required for a public client by the
+ * material, and text fields of bounded length (refused above the caps). PKCE is required for a public client by the
  * plugin. The plugin's own schema drops `metadata`, so a client cannot claim to be one of the CLI.
  */
 export function limitDynamicRegistration(
@@ -239,16 +246,33 @@ export function limitDynamicRegistration(
       "a redirect URI must be http on localhost, 127.0.0.1 or [::1] (any port), or https on a host this server allows",
     );
   }
+  const tooLong = Object.entries(DCR_TEXT_LIMITS).find(([key, max]) => {
+    const value = input[key];
+    return typeof value === "string" && value.length > max;
+  });
+  if (tooLong !== undefined) {
+    return refuse(
+      "invalid_client_metadata",
+      `${tooLong[0]} is longer than ${tooLong[1]} characters`,
+    );
+  }
+  const contacts = strings(input.contacts);
+  if (
+    input.contacts !== undefined &&
+    (contacts === undefined ||
+      contacts.length > MAX_CONTACTS ||
+      contacts.some((c) => c.length > MAX_CONTACT_LENGTH))
+  ) {
+    return refuse(
+      "invalid_client_metadata",
+      `contacts lists at most ${MAX_CONTACTS} values of ${MAX_CONTACT_LENGTH} characters`,
+    );
+  }
   const overrides: Record<string, unknown> = {
     token_endpoint_auth_method: "none",
     grant_types: grants,
     response_types: ["code"],
   };
-  for (const key of DCR_TEXT_FIELDS) {
-    const value = input[key];
-    if (typeof value === "string")
-      overrides[key] = value.slice(0, MAX_TEXT_LENGTH);
-  }
   return { ok: true, overrides };
 }
 
@@ -295,4 +319,45 @@ export function readAccessTokenClaims(payload: {
     organizationId: org,
     scopes: scope.split(" ").filter((s) => s !== ""),
   };
+}
+
+/** Metadata members that name an endpoint we close (see `OAUTH_DISABLED_PATHS`) or a feature we do not use. */
+const UNSERVED_METADATA = [
+  "introspection_endpoint",
+  "introspection_endpoint_auth_methods_supported",
+  "introspection_endpoint_auth_signing_alg_values_supported",
+  "userinfo_endpoint",
+  "end_session_endpoint",
+  "backchannel_logout_supported",
+  "backchannel_logout_session_supported",
+];
+
+/**
+ * The authorization server metadata (RFC 8414) that the plugin wrote, without what this server does
+ * not serve: the closed endpoints and logout. `private_key_jwt` stays only when CIMD is on: a CIMD
+ * client may publish keys, a dynamic or CLI client never has any.
+ */
+export function trimAuthServerMetadata(
+  metadata: Record<string, unknown>,
+  config: OAuthConfig,
+): Record<string, unknown> {
+  const trimmed = Object.fromEntries(
+    Object.entries(metadata).filter(
+      ([key]) => !UNSERVED_METADATA.includes(key),
+    ),
+  );
+  if (config.cimd.enabled) return trimmed;
+  return Object.fromEntries(
+    Object.entries(trimmed)
+      .filter(
+        ([key]) => key !== "token_endpoint_auth_signing_alg_values_supported",
+      )
+      .filter(([key]) => !key.startsWith("revocation_endpoint_auth_signing"))
+      .map(([key, value]) => [
+        key,
+        Array.isArray(value)
+          ? value.filter((item) => item !== "private_key_jwt")
+          : value,
+      ]),
+  );
 }

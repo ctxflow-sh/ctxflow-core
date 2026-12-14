@@ -64,6 +64,11 @@ export default defineNitroConfig({
           handler: at("./server/test-build/cimd-documents.ts"),
         },
         {
+          route: "/api/_test/revoke-consent",
+          method: "post",
+          handler: at("./server/test-build/revoke-consent-route.ts"),
+        },
+        {
           route: "/api/_test/tasks/:name",
           method: "post",
           handler: at("./server/test-build/run-task-route.ts"),

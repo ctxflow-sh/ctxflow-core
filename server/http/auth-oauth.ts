@@ -10,6 +10,7 @@ import { jwt } from "better-auth/plugins";
 import {
   OAUTH_ACCESS_TOKEN_TTL,
   OAUTH_CONSENT_PATH,
+  OAUTH_JWT_ALG,
   OAUTH_SCOPE_API,
   OAUTH_SCOPE_OFFLINE,
   OAUTH_SCOPES,
@@ -80,7 +81,10 @@ export function oauthPlugins(config: OAuthConfig, identity: OAuthIdentity) {
   return [
     // The key of the access tokens lives in `jwks`. The header with a JWT of the cookie session
     // that the plugin adds to `/get-session` is off: nothing may turn a session into a token.
-    jwt({ disableSettingJwtHeader: true }),
+    jwt({
+      disableSettingJwtHeader: true,
+      jwks: { keyPairConfig: { alg: OAUTH_JWT_ALG } },
+    }),
     oauthProvider({
       loginPage: "/login",
       consentPage: OAUTH_CONSENT_PATH,
