@@ -2,7 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { catalogQuerySchema } from "#shared/catalog";
 import { sourceTitles, sourceVersions } from "../analytics/display-facts.repo";
-import { liveEnvironmentIds } from "../utils/live-environment";
+import { liveEnvironmentIds } from "../environments/environments.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 
 type CatalogQuery = z.infer<typeof catalogQuerySchema>;

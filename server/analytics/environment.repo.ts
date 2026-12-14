@@ -6,7 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { AgentRef } from "#shared/agent-read";
 import { environment } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import { readEnvironmentStatuses } from "../utils/environment-status";
+import { readEnvironmentStatuses } from "../environments/environments.repo";
 import type { TenantContext } from "../utils/tenant-context";
 import { dbOf, type Tx } from "../utils/tenant";
 import { derivedCapabilities } from "./derived-capabilities.repo";
