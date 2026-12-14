@@ -79,7 +79,16 @@ function domainEnvelope(error: DomainError): ErrorEnvelope {
     status: domainStatus(error),
     message: error.message || catalogue[error.code].message,
   };
-  if (error.data !== undefined) envelope.data = error.data;
+  if (error.data !== undefined) {
+    envelope.data = error.data;
+  } else {
+    // A code with no data schema that old h3 helpers marked with `data.code` keeps that marker on
+    // the h3 path (the oRPC wire of the same code has no data).
+    const marker = Object.keys(CODE_BY_DATA_CODE).find(
+      (key) => CODE_BY_DATA_CODE[key] === error.code,
+    );
+    if (marker !== undefined) envelope.data = { code: marker };
+  }
   return envelope;
 }
 
