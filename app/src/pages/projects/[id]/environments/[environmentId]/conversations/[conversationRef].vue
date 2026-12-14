@@ -6,8 +6,11 @@ import { computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import QueryState from "@/components/app/QueryState.vue";
 import ViewError from "@/components/views/ViewError.vue";
-import { useEnvironmentView } from "@/composables/useEnvironmentView";
-import { isAbort, isNotFound } from "@/lib/errors";
+import {
+  pageFailure,
+  useEnvironmentView,
+} from "@/composables/useEnvironmentView";
+import { isAbort } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
@@ -41,9 +44,7 @@ async function openFirst(): Promise<void> {
 }
 watch(first, () => void openFirst(), { immediate: true });
 /** A conversation that does not exist is a 404 of the whole page, like an unknown environment. */
-const failure = computed<unknown>(
-  () => view.error.value ?? (isNotFound(error.value) ? error.value : null),
-);
+const failure = pageFailure(view, error);
 useTitle("Conversation · ctxflow");
 </script>
 

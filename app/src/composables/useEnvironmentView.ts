@@ -8,6 +8,7 @@ import {
   watch,
   nextTick,
   type ComputedRef,
+  type Ref,
 } from "vue";
 import { useRoute, useRouter, type LocationQuery } from "vue-router";
 import { toast } from "vue-sonner";
@@ -52,6 +53,19 @@ export interface RangeSnapshot {
 
 /** What the environment has received: no key traffic, a key but no span yet, or data. */
 export type EnvironmentState = "empty" | "waiting" | "ready";
+
+/**
+ * The failure a detail page shows as a whole-page error: the environment's own, else the page's
+ * read when the entity does not exist (404). Other read failures stay inline.
+ */
+export function pageFailure(
+  view: { error: Readonly<Ref<unknown>> },
+  error: Readonly<Ref<unknown>>,
+): ComputedRef<unknown> {
+  return computed(
+    () => view.error.value ?? (isNotFound(error.value) ? error.value : null),
+  );
+}
 
 /** What `useEnvironmentView` returns. */
 export type EnvironmentView = ReturnType<typeof useEnvironmentView>;

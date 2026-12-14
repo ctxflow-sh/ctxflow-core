@@ -5,11 +5,14 @@ import { computed, watch } from "vue";
 import { useRoute, RouterLink } from "vue-router";
 import { useNavOverride } from "@/composables/useShell";
 import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
-import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import {
+  pageFailure,
+  useEnvironmentView,
+} from "@/composables/useEnvironmentView";
 import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { ChevronLeft, CircleCheck, CircleX, Workflow } from "@lucide/vue";
-import { isAbort, isNotFound } from "@/lib/errors";
+import { isAbort } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import type { TurnSummary } from "#shared/agent-read";
 import QueryState from "@/components/app/QueryState.vue";
@@ -43,9 +46,7 @@ const {
   })),
 );
 /** A turn that does not exist is a 404 of the whole page, like an unknown environment. */
-const failure = computed<unknown>(
-  () => view.error.value ?? (isNotFound(error.value) ? error.value : null),
-);
+const failure = pageFailure(view, error);
 const turn = computed(() => detail.value ?? null);
 /** The turn of a pipeline step goes back to its run, and the sidebar marks Pipelines. */
 const step = computed(() => detail.value?.step ?? null);

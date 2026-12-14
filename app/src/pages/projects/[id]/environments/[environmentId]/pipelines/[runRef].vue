@@ -17,9 +17,12 @@ import ProvenanceGraph from "@/components/views/ProvenanceGraph.vue";
 import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import {
+  pageFailure,
+  useEnvironmentView,
+} from "@/composables/useEnvironmentView";
 import { useProvenanceGraph } from "@/composables/useProvenanceGraph";
-import { isAbort, isNotFound } from "@/lib/errors";
+import { isAbort } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { formatDateTime, formatSpan } from "@/lib/format";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
@@ -48,9 +51,7 @@ const {
   })),
 );
 /** A run that does not exist is a 404 of the whole page, like an unknown environment. */
-const failure = computed<unknown>(
-  () => view.error.value ?? (isNotFound(error.value) ? error.value : null),
-);
+const failure = pageFailure(view, error);
 const failed = computed(() => error.value !== null && !isAbort(error.value));
 const name = computed(() =>
   run.value === undefined

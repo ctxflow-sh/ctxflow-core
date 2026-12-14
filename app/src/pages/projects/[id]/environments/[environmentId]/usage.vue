@@ -5,6 +5,7 @@ import { computed } from "vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
+import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { orpc } from "@/lib/orpc";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -59,18 +60,10 @@ const {
   data: issueCounts,
   error: countsError,
   refresh: refreshCounts,
-} = useWindowRead(reads, {
-  query: () =>
-    orpc.envActivity.conversations.issueCounts.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...env.range.value,
-        dateMode: "active" as const,
-      },
-    }),
-  // The bars fill in when they arrive: the figures do not wait for them.
-  secondary: true,
-});
+} = useIssueCounts(reads, env.environmentId, () => ({
+  ...env.range.value,
+  dateMode: "active" as const,
+}));
 const loading = useViewLoading(reads);
 
 env.refreshWhenReady(

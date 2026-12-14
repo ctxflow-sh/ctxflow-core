@@ -22,6 +22,7 @@ import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
+import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { orpc } from "@/lib/orpc";
 
@@ -160,13 +161,7 @@ const {
   data: issueCounts,
   error: countsError,
   refresh: refreshCounts,
-} = useWindowRead(reads, {
-  query: () =>
-    orpc.envActivity.conversations.issueCounts.queryOptions({
-      input: { environmentId: view.environmentId, ...sliceQuery.value },
-    }),
-  secondary: true,
-});
+} = useIssueCounts(reads, view.environmentId, sliceQuery);
 const loading = useViewLoading(reads);
 view.refreshWhenReady(refresh, refreshCounts);
 const rows = computed<ConversationSummary[]>(() => page.value?.items ?? []);
