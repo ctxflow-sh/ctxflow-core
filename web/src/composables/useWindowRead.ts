@@ -207,6 +207,12 @@ function settle(reads: ViewReads, outcome: "ok" | "failed" | "aborted"): void {
   });
 }
 
+/** Stops every request on its way: what was asked for an account or organization that is gone. */
+export function abortWindowReads(): void {
+  for (const entry of inflight.values()) entry.controller.abort();
+  inflight.clear();
+}
+
 /** The view stops waiting for `entry` and the request stops. */
 function release(reads: ViewReads, entry: Entry): void {
   reads.active.delete(entry);
@@ -314,8 +320,12 @@ export function useWindowRead<T>(
         reads.running += 1;
         let outcome: "ok" | "failed" | "aborted" = "failed";
         try {
+          // Not `{ ...ctx }`: reading the `signal` getter of the context makes query-core cancel
+          // (and revert) the query when its last observer leaves, losing the answer.
           const value = await built.value.queryFn({
-            ...ctx,
+            client: ctx.client,
+            queryKey: ctx.queryKey,
+            meta: ctx.meta,
             signal: entry.controller.signal,
           });
           outcome = "ok";

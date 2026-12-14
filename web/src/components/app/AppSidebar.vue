@@ -11,6 +11,7 @@ import { useThemeToggle } from "@/composables/useThemeToggle";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
+import { abortWindowReads } from "@/composables/useWindowRead";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { useQueryClient } from "@tanstack/vue-query";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -123,6 +124,7 @@ async function signOut(): Promise<void> {
     return;
   }
   forgetEnvironment();
+  abortWindowReads();
   queryClient.clear();
   session.value = null;
   await router.push("/login");
