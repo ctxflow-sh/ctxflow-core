@@ -1,33 +1,24 @@
 import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import {
-  APIError,
-  createAuthMiddleware,
-  getSessionFromCtx,
-} from "better-auth/api";
+import { APIError } from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { z } from "zod";
 import type { AuthProviders } from "#shared/instance";
-import * as schema from "../db/schema";
 import { ac, roles } from "#shared/access";
+import { organizationNameSchema } from "#shared/tenancy";
 import {
-  memberChangeBodySchema,
-  organizationNameSchema,
-} from "#shared/tenancy";
+  authDatabase,
+  authDb,
+  findOldestLiveOrganizationId,
+  type AuthDb,
+} from "../auth/auth.repo";
+import { assertMemberRoom } from "../auth/auth.service";
+import { CLIENT_IP_HEADER } from "../auth/client-ip";
+import { sendDeleteAccount } from "../auth/send-delete-account";
+import { sendInvitation } from "../auth/send-invitation";
+import { sendMagicLink } from "../auth/send-magic-link";
 import { logLine } from "../log";
-import { CLIENT_IP_HEADER } from "./client-ip";
-import { sendInvitation } from "./send-invitation";
-import { assertMemberChangeAllowed, MEMBER_ENDPOINTS } from "./member-guard";
-import { assertMemberRoom } from "./member-limit";
-import { sendMagicLink } from "./send-magic-link";
-import { sendDeleteAccount } from "./send-delete-account";
-import {
-  accountOrganizations,
-  assertAccountDeletable,
-  prepareAccountDelete,
-} from "../purge/account";
+import { prepareAccountDelete } from "../purge/account";
+import { perRequest } from "../utils/request-scope";
+import { afterHook, asApiError, beforeHook } from "./auth-hooks";
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
 const SOCIAL_PROVIDERS = {
@@ -110,70 +101,11 @@ function checkOrganizationName(name: string | undefined): string | undefined {
   return parsed.data;
 }
 
-const organizationListSchema = z.array(z.looseObject({ id: z.string() }));
-
-/** Ids of `ids` that are marked deleted. */
-async function deletedOrganizationIds(
-  db: PostgresJsDatabase<typeof schema>,
-  ids: string[],
-): Promise<Set<string>> {
-  const rows = await db
-    .select({ id: schema.organization.id })
-    .from(schema.organization)
-    .where(
-      and(
-        inArray(schema.organization.id, ids),
-        sql`ctxflow_organization_deleted(${schema.organization.id})`,
-      ),
-    );
-  return new Set(rows.map((r) => r.id));
-}
-
-const orgRefSchema = z.object({
-  organizationId: z.string().optional(),
-  organizationSlug: z.string().optional(),
-});
-
-/**
- * 403 when an organization endpoint points at an organization marked deleted: by id or slug (body
- * or query; Better Auth resolves either) or, with neither, the session's active one. A request
- * that names both is refused if either points at a marked organization.
- */
-async function assertOrganizationLive(
-  db: PostgresJsDatabase<typeof schema>,
-  ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0],
-): Promise<void> {
-  const body = orgRefSchema.safeParse(ctx.body);
-  const query = orgRefSchema.safeParse(ctx.query);
-  const refs = [body, query].flatMap((r) => (r.success ? [r.data] : []));
-  const ids = refs.flatMap((r) => (r.organizationId ? [r.organizationId] : []));
-  const slugs = refs.flatMap((r) =>
-    r.organizationSlug ? [r.organizationSlug] : [],
-  );
-  if (slugs.length > 0) {
-    const rows = await db
-      .select({ id: schema.organization.id })
-      .from(schema.organization)
-      .where(inArray(schema.organization.slug, slugs));
-    ids.push(...rows.map((r) => r.id));
-  }
-  if (ids.length === 0) {
-    const active = (await getSessionFromCtx(ctx))?.session.activeOrganizationId;
-    if (active) ids.push(active);
-  }
-  if (ids.length === 0) return;
-  if ((await deletedOrganizationIds(db, ids)).size > 0) {
-    throw new APIError("FORBIDDEN", {
-      message: "This organization was deleted.",
-    });
-  }
-}
-
 /**
  * Builds the Better Auth instance on top of a Drizzle client.
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
  */
-export function createAuth(db: PostgresJsDatabase<typeof schema>) {
+function createAuth(db: AuthDb) {
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
   return betterAuth({
@@ -203,7 +135,7 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
     },
     // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
     onAPIError: { throw: true },
-    database: drizzleAdapter(db, { provider: "pg", schema }),
+    database: authDatabase(db),
     socialProviders: {
       ...(google === null ? {} : { google }),
       ...(github === null ? {} : { github }),
@@ -214,59 +146,14 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         enabled: true,
         // The link goes by email: magic-link users have no password to confirm with.
         sendDeleteAccountVerification: ({ user, url }) =>
-          sendDeleteAccount({ email: user.email, url }),
+          asApiError(() => sendDeleteAccount({ email: user.email, url })),
         // 409 when the user is the only owner of an organization with other members; the
         // organizations they are alone in are deleted first (purge, grace period).
-        beforeDelete: (user) => prepareAccountDelete(db, user.id),
+        beforeDelete: (user) =>
+          asApiError(() => prepareAccountDelete(db, user.id)),
       },
     },
-    hooks: {
-      before: createAuthMiddleware(async (ctx) => {
-        // the sole-owner rule at the request, so the user learns it before an email is sent.
-        if (ctx.path === "/delete-user") {
-          const current = await getSessionFromCtx(ctx);
-          if (current) {
-            assertAccountDeletable(
-              await accountOrganizations(db, current.user.id),
-            );
-          }
-          return;
-        }
-        // An organization marked deleted answers no organization endpoint (its members lose
-        // access at once).
-        if (ctx.path.startsWith("/organization/")) {
-          await assertOrganizationLive(db, ctx);
-        }
-        // the last-owner and admin-owner rules run before Better Auth's own checks, which answer 400 or 401 instead.
-        if (!MEMBER_ENDPOINTS.some((p) => p === ctx.path)) return;
-        const current = await getSessionFromCtx(ctx);
-        const body = memberChangeBodySchema.safeParse(ctx.body);
-        // Without a session or a valid body Better Auth answers 401 / 400 itself.
-        if (!current || !body.success) return;
-        // Better Auth treats an empty id as missing and falls back to the active organization.
-        const organizationId =
-          body.data.organizationId || current.session.activeOrganizationId;
-        if (!organizationId) return;
-        await assertMemberChangeAllowed(db, {
-          ...body.data,
-          path: ctx.path,
-          actorUserId: current.user.id,
-          organizationId,
-        });
-      }),
-      // A deleted organization stays out of the user's list until the purge removes its rows.
-      after: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/organization/list") return;
-        const returned = organizationListSchema.safeParse(ctx.context.returned);
-        if (!returned.success || returned.data.length === 0) return;
-        const deleted = await deletedOrganizationIds(
-          db,
-          returned.data.map((o) => o.id),
-        );
-        if (deleted.size === 0) return;
-        return ctx.json(returned.data.filter((o) => !deleted.has(o.id)));
-      }),
-    },
+    hooks: { before: beforeHook(db), after: afterHook(db) },
     databaseHooks: {
       user: {
         create: {
@@ -283,21 +170,14 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
         create: {
           // Start every session in the user's oldest organization, if any.
           before: async (session) => {
-            const [first] = await db
-              .select({ organizationId: schema.member.organizationId })
-              .from(schema.member)
-              .where(
-                and(
-                  eq(schema.member.userId, session.userId),
-                  sql`not ctxflow_organization_deleted(${schema.member.organizationId})`,
-                ),
-              )
-              .orderBy(asc(schema.member.createdAt))
-              .limit(1);
+            const organizationId = await findOldestLiveOrganizationId(
+              db,
+              session.userId,
+            );
             return {
               data: {
                 ...session,
-                activeOrganizationId: first?.organizationId ?? null,
+                activeOrganizationId: organizationId ?? null,
               },
             };
           },
@@ -305,7 +185,10 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
       },
     },
     plugins: [
-      magicLink({ sendMagicLink, storeToken: "hashed" }),
+      magicLink({
+        sendMagicLink: (message) => asApiError(() => sendMagicLink(message)),
+        storeToken: "hashed",
+      }),
       organization({
         ac,
         roles,
@@ -350,16 +233,21 @@ export function createAuth(db: PostgresJsDatabase<typeof schema>) {
           },
         },
         sendInvitationEmail: ({ id, email, role, organization }) =>
-          sendInvitation({
-            id,
-            email,
-            role,
-            organizationName: organization.name,
-            url: `${(process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "")}/accept-invitation/${id}`,
-          }),
+          asApiError(() =>
+            sendInvitation({
+              id,
+              email,
+              role,
+              organizationName: organization.name,
+              url: `${(process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "")}/accept-invitation/${id}`,
+            }),
+          ),
       }),
     ],
   });
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/** Better Auth instance: shared on Node, one per request on Workers (its adapter holds the DB client). */
+export const useAuth: () => Auth = perRequest(() => createAuth(authDb()));

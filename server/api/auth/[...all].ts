@@ -1,5 +1,5 @@
 import { createError, defineEventHandler, toWebRequest } from "h3";
-import { useAuth } from "../../utils/auth";
+import { useAuth } from "../../http/auth";
 import { withClientIp } from "../../auth/client-ip";
 import { isLastOwnerViolation } from "../../utils/db-errors";
 import { DomainError } from "../../errors";

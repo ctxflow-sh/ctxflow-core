@@ -1,6 +1,6 @@
-import { APIError } from "better-auth/api";
 import { sendMail } from "../mail";
 import { log } from "../log";
+import { MailDeliveryError } from "./mail-delivery-error";
 
 /** Payload handed to the delete-account sender by Better Auth. */
 export interface DeleteAccountMessage {
@@ -22,8 +22,8 @@ export async function sendDeleteAccount({
     });
   } catch (error) {
     log.error("auth: could not send the delete-account link", {}, error);
-    throw new APIError("INTERNAL_SERVER_ERROR", {
-      message: "We could not send the confirmation email. Try again later.",
-    });
+    throw new MailDeliveryError(
+      "We could not send the confirmation email. Try again later.",
+    );
   }
 }

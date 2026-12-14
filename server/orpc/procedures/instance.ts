@@ -1,7 +1,7 @@
 import { getRequestURL } from "h3";
 import { useDb } from "../../utils/db";
 import { sql } from "drizzle-orm";
-import { enabledSocialProviders } from "../../auth";
+import { enabledSocialProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { orgEntitlements } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";

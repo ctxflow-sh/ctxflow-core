@@ -1,7 +1,7 @@
 import { createError } from "h3";
 import type { H3Event } from "h3";
 import { parseOrgRole, roles, type Permissions } from "#shared/access";
-import { clearActiveOrganization, findMembership } from "../auth/members.repo";
+import { clearActiveOrganization, findMembership } from "../auth/auth.repo";
 import type { TenantContext } from "../utils/tenant-context";
 import { requireSession, type AuthSession } from "./require-session";
 

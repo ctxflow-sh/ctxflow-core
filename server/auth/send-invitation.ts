@@ -1,6 +1,6 @@
-import { APIError } from "better-auth/api";
 import { sendMail } from "../mail";
 import { log } from "../log";
+import { MailDeliveryError } from "./mail-delivery-error";
 
 /** Payload handed to the invitation sender by the organization plugin. */
 export interface InvitationMessage {
@@ -25,8 +25,8 @@ export async function sendInvitation(
     });
   } catch (error) {
     log.error("auth: could not send the invitation", {}, error);
-    throw new APIError("INTERNAL_SERVER_ERROR", {
-      message: "We could not send the invitation email. Try again later.",
-    });
+    throw new MailDeliveryError(
+      "We could not send the invitation email. Try again later.",
+    );
   }
 }
