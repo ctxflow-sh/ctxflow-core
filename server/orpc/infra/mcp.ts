@@ -7,6 +7,7 @@
  * Stateless: a server is built per request, which also works on Workers.
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
   CallToolRequestSchema,
@@ -27,6 +28,13 @@ import type { H3Event } from "h3";
 import type { BaseContext } from "../base";
 import { toApiError } from "./handler";
 
+/**
+ * One validator for every request: the SDK builds an AJV one per server otherwise. This one needs no
+ * code generation, so it also runs on Workers. (The server never validates tool input with it:
+ * oRPC does; the SDK only needs one to exist.)
+ */
+const validator = new CfWorkerJsonSchemaValidator();
+
 /** A tool and the procedure that runs it. */
 interface McpTool {
   tool: Tool;
@@ -37,7 +45,31 @@ interface McpTool {
 /** The JSON Schema object the converter returns. */
 type JsonSchema = ReturnType<ZodToJsonSchemaConverter["convert"]>[1];
 
-/** The properties and required names of an object schema, with its `allOf` members (`a.and(b)`) merged in. */
+/** The values a property fixes: its `const` or `enum`, or undefined when it is free. */
+function literalsOf(schema: object): unknown[] | undefined {
+  if ("const" in schema) return [schema.const];
+  return "enum" in schema && Array.isArray(schema.enum)
+    ? schema.enum
+    : undefined;
+}
+
+/** Two schemas of the same property from different branches: fixed values join as an `enum`, otherwise the first stays. */
+function mergeProperty(first: object, second: object): object {
+  const a = literalsOf(first);
+  const b = literalsOf(second);
+  if (a === undefined || b === undefined) return first;
+  const rest = Object.fromEntries(
+    Object.entries(first).filter(([key]) => key !== "const" && key !== "enum"),
+  );
+  return { ...rest, enum: [...new Set([...a, ...b])] };
+}
+
+/**
+ * The properties and required names of an object schema, flat. An `allOf` (`a.and(b)`) is merged in.
+ * A union (`anyOf` / `oneOf`, a discriminated union) offers the properties of every branch and
+ * requires only what every branch requires; a property that is a literal in each branch (the
+ * discriminator) becomes an `enum` of them.
+ */
 function flattenObject(json: JsonSchema | boolean): {
   properties: Record<string, object>;
   required: string[];
@@ -53,6 +85,22 @@ function flattenObject(json: JsonSchema | boolean): {
     const merged = flattenObject(member);
     Object.assign(properties, merged.properties);
     required.push(...merged.required);
+  }
+  const branches = (json.anyOf ?? json.oneOf ?? []).map(flattenObject);
+  for (const branch of branches) {
+    for (const [name, value] of Object.entries(branch.properties)) {
+      const known = properties[name];
+      properties[name] =
+        known === undefined ? value : mergeProperty(known, value);
+    }
+  }
+  const first = branches[0];
+  if (first !== undefined) {
+    required.push(
+      ...first.required.filter((name) =>
+        branches.every((branch) => branch.required.includes(name)),
+      ),
+    );
   }
   return { properties, required };
 }
@@ -159,7 +207,7 @@ function createMcpServer(
 ): Server {
   const server = new Server(
     { name: "ctxflow", version },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {} }, jsonSchemaValidator: validator },
   );
   const byName = new Map(tools.map((entry) => [entry.tool.name, entry]));
   server.setRequestHandler(ListToolsRequestSchema, () => ({

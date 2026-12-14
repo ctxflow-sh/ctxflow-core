@@ -149,6 +149,13 @@ describe("MCP server", () => {
       "span",
       "traceRef",
     ]);
+    const provenance = tools.find(
+      (t) => t.name === "getProvenance",
+    )?.inputSchema;
+    expect(Object.keys(provenance?.properties ?? {})).toEqual(
+      expect.arrayContaining(["environmentId", "start", "turn", "run", "ref"]),
+    );
+    expect(provenance?.required?.sort()).toEqual(["environmentId", "start"]);
     expect(trace?.required?.sort()).toEqual(["environmentId", "traceRef"]);
     expect(
       tools.find((t) => t.name === "searchEndUser")?.annotations?.readOnlyHint,
@@ -190,6 +197,17 @@ describe("MCP server", () => {
     expect(
       (JSON.parse(invalid.content[0]?.text ?? "{}") as { code: string }).code,
     ).toBe("VALIDATION");
+  });
+
+  it("serves only POST", async () => {
+    const { secret } = await tenantWithKey("mcp-method");
+    for (const method of ["GET", "DELETE"]) {
+      const res = await fetch(`${server.baseUrl}/api/v1/mcp`, {
+        method,
+        headers: { authorization: `Bearer ${secret}` },
+      });
+      expect(res.status, method).toBe(405);
+    }
   });
 
   it("requires a key", async () => {

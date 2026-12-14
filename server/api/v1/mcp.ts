@@ -27,6 +27,11 @@ const tools = buildMcpTools(contract, router);
  * runs the procedure with its own `permission()` check.
  */
 export default defineEventHandler(async (event) => {
+  // Stateless: there is no session to stream to or to close, so only POST is served.
+  if (event.method !== "POST") {
+    setResponseHeader(event, "allow", "POST");
+    throw createError({ statusCode: 405, statusMessage: "Method not allowed" });
+  }
   const presented = presentedCredential(event);
   if (presented === undefined) {
     setResponseHeader(event, "www-authenticate", "Bearer");
