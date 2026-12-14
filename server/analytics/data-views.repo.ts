@@ -1,6 +1,6 @@
 /**
  * Data views of an environment: index health and source freshness, computed at read time
- * from the chunk and source events of `span` (`index-events.ts`: the ingestion's write, delete and
+ * from the chunk and source events of `span` (`index-events.repo.ts`: the ingestion's write, delete and
  * parse spans, and the observer's `obs_*` rows), signals S9 and S10. A figure whose signal is
  * missing is `unavailable` with the signal that unlocks it, never 0. Pure functions of the
  * database: the caller opens the tenant transaction (`withTenant`, with the project).

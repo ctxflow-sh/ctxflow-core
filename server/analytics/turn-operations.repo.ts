@@ -6,7 +6,7 @@
  * the records written: the `record_write` spans of the turn and the `record` artifacts they
  * declared as output (`span_artifact_ref`). An operation or a record belongs to the innermost
  * call that contains it in time, the one rule of the tool reads of `actions.ts`; the two sides
- * of a call pair by `call-pairing.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads.
+ * of a call pair by `call-pairing.repo.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads.
  * Never carries content: the columns hold none.
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
@@ -288,7 +288,7 @@ function stepRowOf(r: SpanRow): TraceStepRow | null {
  * trace, so no window). The client and server rows of one call share their `access`: rows with the
  * same `pair_id` are one call, and a server row with no pair id joins the innermost client row of
  * the same name that contains it in time (the rule of the tool reads of `actions.ts`). An operation
- * runs in its nearest tool ancestor; an HTTP call that is a child of a model call is its transport (`transport.ts`).
+ * runs in its nearest tool ancestor; an HTTP call that is a child of a model call is its transport (`transport.repo.ts`).
  */
 export async function readTurnCalls(
   tx: Tx,
@@ -315,7 +315,7 @@ export async function readTurnCalls(
   const tools = rows.filter((r) => r.toolKind !== null && inTurn(r));
   const carriers = rows.filter((r) => isModelCallRow(r) || isMcpClientRow(r));
   // The call of each tool row: its pair id, else the client row that holds a server row (the
-  // shared rule of `call-pairing.ts`).
+  // shared rule of `call-pairing.repo.ts`).
   const twins = twinClients(
     tools.map((t) => ({
       spanId: t.spanId,

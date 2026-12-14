@@ -1,7 +1,7 @@
 /**
  * Omissions: what a turn shows it lacks. There is no view: a turn's omissions are computed from the
  * spans of its trace (`labelTrace` gives the turn and its calls), a window's counts from the SQL turn
- * set of `turn-sql.ts`. A kind whose signals are missing in the environment is `unavailable` with the
+ * set of `turn-sql.repo.ts`. A kind whose signals are missing in the environment is `unavailable` with the
  * reason, never 0, and its rows are hidden. Kinds:
  * - `no_retrieval`: an agent turn with no retrieval call and no remote client call without a server
  *   twin, of an agent that retrieves at all; low confidence (listed, not counted) when it used tools;

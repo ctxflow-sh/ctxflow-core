@@ -111,7 +111,7 @@ async function unavailableActions(
 // The logical calls of a narrowed set of spans
 // ---------------------------------------------------------------------------------------------
 
-/** The kinds of transport carrier, over unqualified columns (`transport.ts`). */
+/** The kinds of transport carrier, over unqualified columns (`transport.repo.ts`). */
 const CARRIER = carrierSql();
 
 /** `chain` as a SQL predicate on unqualified `span` columns. */
@@ -131,7 +131,7 @@ const IS_TOOL_ROW_SQL = isToolRowSql(
   sql`${span.toolName}`,
 );
 
-/** The columns of a tool row that the pairing rule (`call-pairing.ts`) reads. */
+/** The columns of a tool row that the pairing rule (`call-pairing.repo.ts`) reads. */
 const TWIN_COLUMNS: PairColumns = {
   parentSpanId: "parent_span_id",
   name: "tool_name",
@@ -275,7 +275,7 @@ function callsCtes(
       // The operation spans in `siblingsNarrow` (the window of the read, or the traces of a page). They are
       // joined to the calls by trace id; a span outside the window is not seen, the same edge as the tool rows
       // have. An HTTP span whose parent is a carrier is transport, never an operation of the tool
-      // (`transport.ts`), as an anti join against the carriers of the window.
+      // (`transport.repo.ts`), as an anti join against the carriers of the window.
       sql`ops as (
         select distinct on (trace_id, span_id)
                trace_id, span_id, parent_span_id, started_at, ended_at, app_protocol, app_operation, app_host,

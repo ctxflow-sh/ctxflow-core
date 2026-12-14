@@ -1,6 +1,6 @@
 /**
  * Environment analytics: M3, M4 and M5 of an environment, as numerator and denominator, from
- * `span` and its child tables (SQL over the window turn set of `turn-sql.ts`; C6 from
+ * `span` and its child tables (SQL over the window turn set of `turn-sql.repo.ts`; C6 from
  * `lineage.ts`). A metric whose signals (S1-S11, computed at read time by `signals.ts`) are
  * missing is `unavailable`, never 0. Pure function of the database: no state, the caller opens
  * the tenant transaction (`withTenant`, with the project).

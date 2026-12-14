@@ -169,7 +169,7 @@ export async function updateSettings(
   return updated;
 }
 
-/** What deleting the project takes with it (read-model counts; see `server/purge/impact`). */
+/** What deleting the project takes with it (read-model counts; see `purge.repo.ts` and `purge.rules.ts` in `server/purge`). */
 export function projectDeleteImpact(
   uow: Tx,
   ids: PurgeIds["project"],

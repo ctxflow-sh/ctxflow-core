@@ -261,7 +261,7 @@ export function isToolCallSpan(s: DetailSpan): boolean {
 
 /**
  * The logical call of each tool span: rows with the same pair id are one call; a server row with no
- * pair id joins the client row that contains it (the shared rule of `call-pairing.ts`); any other
+ * pair id joins the client row that contains it (the shared rule of `call-pairing.repo.ts`); any other
  * row is its own call. Calls of one trace only.
  */
 export function logicalKeys(calls: readonly DetailSpan[]): Map<string, string> {

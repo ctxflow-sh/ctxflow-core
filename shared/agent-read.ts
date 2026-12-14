@@ -259,7 +259,7 @@ const toolCallViewSchema = z.object({
   status: z.string().nullable(),
   /** Links the client and server side of the same call. */
   pairId: z.string().nullable(),
-  /** Rows with the same key are one call (`call-pairing.ts`); the client groups the rows of a call by it. */
+  /** Rows with the same key are one call (the server's call-pairing rule); the client groups the rows of a call by it. */
   callKey: z.string(),
   /** The call crosses a process boundary (span kind CLIENT, MCP or RPC), as the span says; Tools adds a server span. */
   remote: z.boolean(),
