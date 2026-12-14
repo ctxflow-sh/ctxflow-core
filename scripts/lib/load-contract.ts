@@ -20,12 +20,15 @@ function isContractRouter(value: unknown): value is AnyContractRouter {
   );
 }
 
-/** The `contract` export of `shared/contract/index.ts`. Throws when it is not a contract router. */
-export async function loadContract(): Promise<AnyContractRouter> {
-  const outfile = resolve(ROOT, "node_modules/.cache/contract/contract.mjs");
+/** Bundles a module of the repo (see the header) and imports it; `name` names the bundle in the cache. */
+export async function loadModule(
+  entry: string,
+  name: string,
+): Promise<unknown> {
+  const outfile = resolve(ROOT, `node_modules/.cache/contract/${name}.mjs`);
   mkdirSync(dirname(outfile), { recursive: true });
   await build({
-    entryPoints: [resolve(ROOT, "shared/contract/index.ts")],
+    entryPoints: [resolve(ROOT, entry)],
     outfile,
     bundle: true,
     platform: "node",
@@ -35,7 +38,12 @@ export async function loadContract(): Promise<AnyContractRouter> {
     alias: { "#shared": resolve(ROOT, "shared") },
     logLevel: "warning",
   });
-  const loaded: unknown = await import(pathToFileURL(outfile).href);
+  return import(pathToFileURL(outfile).href);
+}
+
+/** The `contract` export of `shared/contract/index.ts`. Throws when it is not a contract router. */
+export async function loadContract(): Promise<AnyContractRouter> {
+  const loaded = await loadModule("shared/contract/index.ts", "contract");
   const contract =
     typeof loaded === "object" && loaded !== null && "contract" in loaded
       ? loaded.contract

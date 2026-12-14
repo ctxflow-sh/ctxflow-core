@@ -92,15 +92,15 @@ describe("L1 invite, accept, remove", () => {
     expect(added?.role).toBe("member");
 
     // The invitee works in the organization (the session became active on accept).
-    expect((await getRaw(server, invitee.cookie, "/api/projects")).status).toBe(
-      200,
-    );
+    expect(
+      (await getRaw(server, invitee.cookie, "/api/v1/projects")).status,
+    ).toBe(200);
     // A key the member creates belongs to the environment, not to the member.
     const createdKey = await sendJson(
       server,
       invitee.cookie,
       "POST",
-      `/api/projects/${t.projectId}/environments/${t.environmentId}/api-keys`,
+      `/api/v1/projects/${t.projectId}/environments/${t.environmentId}/api-keys`,
       { name: "by-member" },
     );
     expect(createdKey.status).toBe(200);
@@ -120,9 +120,9 @@ describe("L1 invite, accept, remove", () => {
     );
     expect(removed.status).toBe(200);
 
-    expect((await getRaw(server, invitee.cookie, "/api/projects")).status).toBe(
-      403,
-    );
+    expect(
+      (await getRaw(server, invitee.cookie, "/api/v1/projects")).status,
+    ).toBe(403);
     expect((await postTraces(server, t.secret, OTLP)).status).toBe(200);
     expect((await postTraces(server, memberKey, OTLP)).status).toBe(200);
   });
@@ -220,7 +220,7 @@ describe("L4 roles and the last owner", () => {
       server,
       owner,
       "POST",
-      "/api/organization/transfer-ownership",
+      "/api/v1/organization/transfer-ownership",
       {
         memberId: targetMember,
       },
@@ -236,7 +236,7 @@ describe("L4 roles and the last owner", () => {
       server,
       owner,
       "POST",
-      "/api/organization/transfer-ownership",
+      "/api/v1/organization/transfer-ownership",
       {
         memberId: targetMember,
       },
@@ -281,7 +281,7 @@ describe("members part: member and viewer", () => {
         server,
         actor,
         "POST",
-        "/api/organization/transfer-ownership",
+        "/api/v1/organization/transfer-ownership",
         {
           memberId: otherMember,
         },

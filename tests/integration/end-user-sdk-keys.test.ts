@@ -122,7 +122,7 @@ async function post<T>(
     server,
     cookie,
     "POST",
-    `/api/projects/${t.projectId}/end-users/${path}`,
+    `/api/v1/projects/${t.projectId}/end-users/${path}`,
     { userId },
   );
   return { status: res.status, body: (await res.json()) as T };
@@ -152,7 +152,7 @@ describe("end-user erasure of users sent as ctxflow.end_user.id", () => {
         )
       ).status,
     ).toBe(200);
-    const env = `/api/environments/${t.environmentId}`;
+    const env = `/api/v1/environments/${t.environmentId}`;
     const actionUsers = async () =>
       (
         await get<ActionUsersPage>(
@@ -201,7 +201,7 @@ describe("end-user erasure of users sent as ctxflow.end_user.id", () => {
     expect(convs.items.map((c) => c.principalRef)).toEqual([OTHER]);
     expect(await actionUsers()).toEqual([OTHER]);
     const exported = await (
-      await getRaw(server, cookie, `/api/projects/${t.projectId}/export`)
+      await getRaw(server, cookie, `/api/v1/projects/${t.projectId}/export`)
     ).text();
     for (const u of Object.values(users)) expect(exported).not.toContain(u.id);
     expect(exported).toContain(OTHER);

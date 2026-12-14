@@ -96,13 +96,13 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
 
   /** Environment reads, as paths for the environment `e` with a conversation and a turn of it. */
   const envPaths = (e: Tenant, conv: Row, turn: Row) => [
-    `/api/environments/${e.environmentId}/conversations?${WINDOW}`,
-    `/api/environments/${e.environmentId}/conversations/${conv.ref}/turns`,
-    `/api/environments/${e.environmentId}/turns/${turn.ref}`,
-    `/api/environments/${e.environmentId}/capabilities`,
-    `/api/environments/${e.environmentId}/metrics?${WINDOW}`,
-    `/api/environments/${e.environmentId}/omissions?${WINDOW}`,
-    `/api/environments/${e.environmentId}/omissions/summary?${WINDOW}`,
+    `/api/v1/environments/${e.environmentId}/conversations?${WINDOW}`,
+    `/api/v1/environments/${e.environmentId}/conversations/${conv.ref}/turns`,
+    `/api/v1/environments/${e.environmentId}/turns/${turn.ref}`,
+    `/api/v1/environments/${e.environmentId}/capabilities`,
+    `/api/v1/environments/${e.environmentId}/metrics?${WINDOW}`,
+    `/api/v1/environments/${e.environmentId}/omissions?${WINDOW}`,
+    `/api/v1/environments/${e.environmentId}/omissions/summary?${WINDOW}`,
   ];
 
   it("answers 404 for every environment read of org B", async () => {
@@ -113,7 +113,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
   });
 
   it("requires both bounds of the window on /metrics and /health", async () => {
-    const base = `/api/environments/${a.environmentId}`;
+    const base = `/api/v1/environments/${a.environmentId}`;
     const from = "from=1970-01-01T00:00:00Z";
     const to = "to=2100-01-01T00:00:00Z";
     for (const endpoint of ["metrics", "health"]) {
@@ -136,8 +136,8 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
 
   it("answers 404 for a conversation and a turn of org B asked through the environment of org A", async () => {
     for (const path of [
-      `/api/environments/${a.environmentId}/conversations/${convB.ref}/turns`,
-      `/api/environments/${a.environmentId}/turns/${turnB.ref}`,
+      `/api/v1/environments/${a.environmentId}/conversations/${convB.ref}/turns`,
+      `/api/v1/environments/${a.environmentId}/turns/${turnB.ref}`,
     ]) {
       const res = await getRaw(server, cookieA, path);
       expect([path, res.status]).toEqual([path, 404]);
@@ -145,7 +145,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
   });
 
   it("returns the data of org A on the same endpoints", async () => {
-    const base = `/api/environments/${a.environmentId}`;
+    const base = `/api/v1/environments/${a.environmentId}`;
     const conversations = await getJson<Page<ConversationSummary>>(
       server,
       cookieA,
@@ -199,14 +199,14 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     const documents = await getJson<DocumentsPage>(
       server,
       cookieA,
-      `/api/projects/${a.projectId}/catalog/documents`,
+      `/api/v1/projects/${a.projectId}/catalog/documents`,
     );
     expect(documents.items.length).toBeGreaterThan(0);
     const first = documents.items[0];
     const chunks = await getJson<CatalogPage<CatalogChunk>>(
       server,
       cookieA,
-      `/api/projects/${a.projectId}/catalog/chunks?${
+      `/api/v1/projects/${a.projectId}/catalog/chunks?${
         first?.sourceId == null
           ? "unknownSource=true"
           : `source=${encodeURIComponent(first.sourceId)}`
@@ -337,9 +337,9 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   });
 
   const documentsPath = (query = "") =>
-    `/api/projects/${seed.tenant.projectId}/catalog/documents${query}`;
+    `/api/v1/projects/${seed.tenant.projectId}/catalog/documents${query}`;
   const chunksPath = (query: string) =>
-    `/api/projects/${seed.tenant.projectId}/catalog/chunks?${query}`;
+    `/api/v1/projects/${seed.tenant.projectId}/catalog/chunks?${query}`;
 
   /** Reads every page of `path` with `limit=1`; returns the items in order. */
   async function readAll<T>(
@@ -370,7 +370,7 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   });
 
   it("answers 404 for the catalog of the project of another org, and never counts its items", async () => {
-    const base = `/api/projects/${other.tenant.projectId}/catalog`;
+    const base = `/api/v1/projects/${other.tenant.projectId}/catalog`;
     for (const path of [
       `${base}/documents`,
       `${base}/chunks?unknownSource=true`,
@@ -511,7 +511,7 @@ describe("lineage tenant isolation (HTTP): ingest events of another environment 
     const result = await getJson<TurnDetail>(
       server,
       cookieA,
-      `/api/environments/${a.environmentId}/turns/${turnRef}`,
+      `/api/v1/environments/${a.environmentId}/turns/${turnRef}`,
     );
     const found = result.toolCalls
       .flatMap((c) => c.contextItems)

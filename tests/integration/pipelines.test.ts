@@ -93,7 +93,7 @@ async function runsOf(tenant: Tenant) {
   const page = await getJson<PipelineRunPage>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/pipelines?${WINDOW}&limit=50`,
+    `/api/v1/environments/${tenant.environmentId}/pipelines?${WINDOW}&limit=50`,
   );
   return page.items
     .map((r) => ({
@@ -948,7 +948,7 @@ describe("steps, pipelines and step turns from the SDK spans (POST /v1/traces)",
 // The reads of the provenance graph and of the runs, over the HTTP API (POST /v1/traces, then GET)
 // ---------------------------------------------------------------------------------------------
 
-const api = (tenant: Tenant) => `/api/environments/${tenant.environmentId}`;
+const api = (tenant: Tenant) => `/api/v1/environments/${tenant.environmentId}`;
 
 /** A node as one line: `kind:ref@version` for an artifact (`*` start, state when known), the name of a step, `turn`, `group:<n> <kind>`. */
 function nodeLabel(n: ProvenanceNode): string {

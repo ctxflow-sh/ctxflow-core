@@ -45,9 +45,9 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    If the image package on GHCR is private, run `docker login ghcr.io` first (a token with `read:packages`).
 
-   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), `migrate` (as the owner role), then `core` (healthy when `/api/health` answers), then Caddy. Both one-shot services must exit with code 0.
+   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), `migrate` (as the owner role), then `core` (healthy when `/api/v1/health` answers), then Caddy. Both one-shot services must exit with code 0.
 
-3. Check: `curl https://app.ctxflow.sh/api/health` gives `{"status":"ok","db":"ok",...}`. Open the site, sign in with your email, create the organization, a project and an API key (see the core `docs/onboarding.md`).
+3. Check: `curl https://app.ctxflow.sh/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site, sign in with your email, create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
 
 To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
@@ -135,7 +135,7 @@ Limits to know in `cloudflare` mode:
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
+`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/v1/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
 
 ## Undo a deletion without the app
 
@@ -227,7 +227,7 @@ Do First deploy up to the `.env` (same passwords and secrets, same kit version a
 ## Logs and monitoring
 
 - Logs: `docker compose logs -f core` (the app; magic links appear here only with `CTXFLOW_MAIL_TRANSPORT=log`), `caddy` (JSON access log and certificate events), `backup`, `postgres`. Docker keeps 5 files of 10 MB per service (`json-file` driver); ship them to a log service if you need more history.
-- Uptime monitor, two probes: `https://<domain>/api/health` (liveness: 200 while the process and the database answer, else 503) and `https://<domain>/api/health/ingest` (**503 means ingest stopped**: no trace for `CTXFLOW_INGEST_STALE_HOURS` hours; 200 `fresh`, or `empty` when no trace arrived yet). Alert on any non-200. Without `CTXFLOW_INGEST_STALE_HOURS` the ingest probe always answers 200 `off`.
+- Uptime monitor, two probes: `https://<domain>/api/v1/health` (liveness: 200 while the process and the database answer, else 503) and `https://<domain>/api/v1/health/ingest` (**503 means ingest stopped**: no trace for `CTXFLOW_INGEST_STALE_HOURS` hours; 200 `fresh`, or `empty` when no trace arrived yet). Alert on any non-200. Without `CTXFLOW_INGEST_STALE_HOURS` the ingest probe always answers 200 `off`.
 - Client IP and IPv6: Caddy gives the core the client address for rate limits. Docker publishes IPv4 only by default; an IPv6 client then reaches Caddy through the Docker proxy and all IPv6 clients share one rate-limit bucket. Enable Docker IPv6 (`ipv6` and `ip6tables` in `/etc/docker/daemon.json`) or accept it.
 - Magic-link tokens are removed from the Caddy access log (the `token` query parameter).
 - Disk: watch the free space of the Docker volume (`pgdata`), and the backup bucket size.

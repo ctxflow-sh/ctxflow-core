@@ -100,7 +100,7 @@ async function upload(
     expect(response.status).toBe(200);
   }
 }
-const base = (t: Tenant) => `/api/environments/${t.environmentId}`;
+const base = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
 async function page(cookie: string, path: string): Promise<Page> {
   const response = await getRaw(server, cookie, path);
   expect(response.status).toBe(200);

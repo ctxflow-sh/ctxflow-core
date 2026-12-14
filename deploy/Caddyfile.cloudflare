@@ -32,7 +32,7 @@
 		# While the core restarts (an upgrade), wait for it up to 30 s instead of answering 503.
 		lb_try_duration 30s
 		lb_try_interval 500ms
-		health_uri /api/health
+		health_uri /api/v1/health
 		health_interval 5s
 	}
 

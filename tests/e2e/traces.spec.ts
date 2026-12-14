@@ -191,7 +191,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
 
   const isTraceResponse = (url: string) =>
     new URL(url).pathname ===
-    `/api/environments/${tenant.environmentId}/traces`;
+    `/api/v1/environments/${tenant.environmentId}/traces`;
   const firstResponse = page.waitForResponse((response) =>
     isTraceResponse(response.url()),
   );
@@ -323,7 +323,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   const observeSpan = (request: import("@playwright/test").Request) => {
     if (
       new URL(request.url()).pathname ===
-      `/api/environments/${tenant.environmentId}/spans`
+      `/api/v1/environments/${tenant.environmentId}/spans`
     )
       spanRequests.push(request.url());
   };
@@ -715,7 +715,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   expect(byName.get("gantt.inverted")!.duration_ms).toBeNull();
   const ganttRef = byName.get("gantt.root")!.trace_ref;
   const detailResponse = await page.request.get(
-    `/api/environments/${tenant.environmentId}/traces/${ganttRef}`,
+    `/api/v1/environments/${tenant.environmentId}/traces/${ganttRef}`,
   );
   expect(detailResponse.status()).toBe(200);
   const detail = (await detailResponse.json()) as {
@@ -921,7 +921,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     // The API says the same before the browser does.
     const detail = (await (
       await page.request.get(
-        `/api/environments/${tenant.environmentId}/traces/${step?.trace_ref}`,
+        `/api/v1/environments/${tenant.environmentId}/traces/${step?.trace_ref}`,
       )
     ).json()) as { links: { steps: { spanRef: string; runRef: string }[] } };
     expect(detail.links.steps).toEqual([
@@ -985,7 +985,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     expect(last?.n).toBe(1001);
     expect(last?.name).toBe("big.1000");
     // Without `span`, the last span is cut; with it, it is kept.
-    const apiBase = `/api/environments/${tenant.environmentId}/traces/${last?.trace_ref}`;
+    const apiBase = `/api/v1/environments/${tenant.environmentId}/traces/${last?.trace_ref}`;
     const plain = (await (await page.request.get(apiBase)).json()) as {
       truncated: boolean;
       spans: { spanRef: string }[];

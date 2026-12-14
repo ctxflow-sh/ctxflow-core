@@ -11,7 +11,7 @@ import {
   loadContract,
   type ContractEntry,
 } from "./lib/load-contract.ts";
-import { generateOpenApi, type OpenApiDocument } from "./lib/openapi.ts";
+import { loadOpenApiGenerator, type OpenApiDocument } from "./lib/openapi.ts";
 
 const failures: string[] = [];
 const fail = (entry: ContractEntry, message: string): void => {
@@ -45,7 +45,8 @@ function hasJsonSchema(response: unknown): boolean {
 }
 
 const contract = await loadContract();
-const document = await generateOpenApi(contract, "internal").catch(
+const generateOpenApi = await loadOpenApiGenerator();
+const document = await generateOpenApi(contract, "internal", "0.0.0").catch(
   (error: unknown) => {
     // The generator throws on a path parameter the input schema does not have, among others.
     console.error(

@@ -92,7 +92,7 @@ async function unlockedByApi(
   tenant: Tenant,
 ): Promise<(signal: string) => string> {
   const res = await page.request.get(
-    `/api/environments/${tenant.environmentId}/capabilities`,
+    `/api/v1/environments/${tenant.environmentId}/capabilities`,
   );
   expect(res.status()).toBe(200);
   const body = capabilitiesBody.parse(await res.json());
@@ -378,7 +378,7 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   await seed.signIn(context, tenant);
   await page.goto("/");
   const unlockedBy = await unlockedByApi(page, tenant);
-  const api = `/api/environments/${tenant.environmentId}`;
+  const api = `/api/v1/environments/${tenant.environmentId}`;
 
   // Never retrieved (tab of Catalog): n/a, and the popover says what unlocks it.
   const neverUnlock = await figureUnlockedBy(
@@ -448,7 +448,7 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   expect(res.status).toBe(200);
   await seed.signIn(context, tenant);
   await page.goto("/");
-  const api = `/api/environments/${tenant.environmentId}`;
+  const api = `/api/v1/environments/${tenant.environmentId}`;
 
   const indexUnlock = await figureUnlockedBy(
     page,

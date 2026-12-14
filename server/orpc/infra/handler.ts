@@ -9,7 +9,7 @@ import { router } from "../router";
 import { toPublicIssues } from "./issues";
 
 /**
- * The oRPC handler of `/api`: REST routes as the contract declares them.
+ * The oRPC handler of `/api/v1`: REST routes as the contract declares them.
  * - `SmartCoercionPlugin` turns query strings into what the schema says (`"true"` into a boolean,
  *   `"25"` into a number), so contracts use `z.boolean()` and `z.number()`.
  * - Input that fails its schema becomes the catalogue's VALIDATION error (400, with `data.issues`)

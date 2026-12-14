@@ -93,7 +93,7 @@ Everything the web views show is also available through the API. Every read endp
 
 The API uses your browser session cookie. Read tokens for scripts are not available. Use one of these:
 
-- **In the browser** (simplest): sign in, open any page of `<core>`, open the developer console and call `fetch` with the same session, for example `await (await fetch("/api/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z")).json()`.
+- **In the browser** (simplest): sign in, open any page of `<core>`, open the developer console and call `fetch` with the same session, for example `await (await fetch("/api/v1/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z")).json()`.
 - **With `curl`**: the cookie is HttpOnly, so the console cannot read it. Copy it from the developer tools (Application, Cookies, `<core>`). The name depends on the protocol: `better-auth.session_token` over `http`, `__Secure-better-auth.session_token` over `https`. Send it as `-H "Cookie: <cookie name>=<cookie value>"`.
 
 The examples below use `<cookie>` for that `<cookie name>=<cookie value>` pair.
@@ -101,10 +101,10 @@ The examples below use `<cookie>` for that `<cookie name>=<cookie value>` pair.
 ### Where the ids are
 
 - **Project id**: shown on the project page (`<core>/projects`, open the project), with a copy button, and in its URL (`<core>/projects/<projectId>`). The environment views have the environment id in the URL too (`<core>/projects/<projectId>/environments/<environmentId>/conversations`).
-- **Environment id**: shown on the same page, in the list of environments, with a copy button. The API gives it too: `GET <core>/api/projects/<projectId>/environments` returns the environments in creation order (Development, Staging, Production, then yours), each with its `id` and `slug`. The web app lists them in the same order.
+- **Environment id**: shown on the same page, in the list of environments, with a copy button. The API gives it too: `GET <core>/api/v1/projects/<projectId>/environments` returns the environments in creation order (Development, Staging, Production, then yours), each with its `id` and `slug`. The web app lists them in the same order.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
+curl -H "Cookie: <cookie>" "<core>/api/v1/projects/<projectId>/environments"
 ```
 
 ### When data appears
@@ -126,7 +126,7 @@ To check what has arrived, ask the capabilities endpoint. It lists signals S1 to
 The response has a `derived` list too, with three rows that are no S-signal: `calls` (HTTP, database and MCP calls), `record_reads` and `record_writes`, each `{ id, name, side, present, lastSeen, unlockedBy }`. The Data received page shows them in the group of their `side` (`agent` or `ingestion`).
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities"
+curl -H "Cookie: <cookie>" "<core>/api/v1/environments/<environmentId>/capabilities"
 # {"environmentId":"...",
 #  "signals":[{"signal":"S10","name":"Source reads","present":false,
 #   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"ingest.parse spans of the ctxflow SDK ...",
@@ -143,7 +143,7 @@ List the conversations of an environment, newest first (the user id is shown as 
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
+  "<core>/api/v1/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
 # {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"luis",
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
@@ -151,7 +151,7 @@ curl -H "Cookie: <cookie>" \
 `from` (inclusive) and `to` (exclusive) are required, ISO 8601 with `Z` or an offset. Optional filters, which combine: `user` (the user id as received), `agent` (numeric agent id). `dateMode` says what the dates bound: `started` (default) the first time the conversation was seen, `active` any activity in the range. The agents of an environment, for the `agent` filter:
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/agents?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
+curl -H "Cookie: <cookie>" "<core>/api/v1/environments/<environmentId>/agents?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
 # [{"id":3,"serviceName":"my-agent","name":null}]
 ```
 
@@ -161,14 +161,14 @@ Turns of a conversation, in time order (`conversationRef` is the `ref` of the co
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/conversations/<conversationRef>/turns"
+  "<core>/api/v1/environments/<environmentId>/conversations/<conversationRef>/turns"
 ```
 
 One turn with its tokens, model, status, tool calls (`side` client or server, `kind`, `pairId` linking both sides of a call), the context items they returned (`ref`, `score`, `declaredC1`, `hasContentHash`) and its `omissions` (see below):
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/turns/<turnRef>"
+  "<core>/api/v1/environments/<environmentId>/turns/<turnRef>"
 ```
 
 Two turn fields need a note:
@@ -180,7 +180,7 @@ The text of a turn (prompt, answer, the input, result and error of each tool cal
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/turns/<turnRef>/text"
+  "<core>/api/v1/environments/<environmentId>/turns/<turnRef>/text"
 ```
 
 ### Metrics
@@ -189,7 +189,7 @@ Metrics of an environment. Every metric is a numerator over a denominator; the `
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&agent=3"
+  "<core>/api/v1/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&agent=3"
 # {"environmentId":"...","range":{"from":"...","to":"..."},"agentId":3,
 #  "metrics":[{"id":"M3","label":"...","unit":"retrieval calls","definition":"...","status":"available",
 #              "numerator":3,"denominator":4,"ratio":0.75,"reason":null}, ...]}
@@ -227,7 +227,7 @@ Summary of the kinds, with the count of each in the slice (`count` is `null` whe
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/omissions/summary?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
+  "<core>/api/v1/environments/<environmentId>/omissions/summary?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
 # {"environmentId":"...","range":{...},"agentId":null,
 #  "kinds":[{"kind":"no_retrieval","label":"...","definition":"...","status":"available","count":2,"reason":null}, ...]}
 ```
@@ -236,7 +236,7 @@ The list, newest first:
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/omissions?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&kind=tool_failed&limit=20"
+  "<core>/api/v1/environments/<environmentId>/omissions?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&kind=tool_failed&limit=20"
 # {"items":[{"turnId":7,"turnRef":"<trace id>-<span id>","conversationId":2,"conversationRef":"...","agentId":3,"occurredAt":"...","kind":"tool_failed",
 #   "subject":"pair:...","reasonCode":"tool_error","reason":"...","confidence":"high",
 #   "evidence":{"toolCallIds":[5],"contextItemIds":[],"evidenceIds":[41,42]}}],
@@ -275,7 +275,7 @@ What to send to unlock each part:
 Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval and rerank calls are not actions. Needs S3 (tools); the user needs S2, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/users?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
+curl -H "Cookie: <cookie>" "<core>/api/v1/environments/<environmentId>/actions/users?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
 # {"items":[{"userRef":"luis","calls":5,"failures":1,"remoteCalls":3,"localCalls":2,"lastCallAt":"..."}],
 #  "nextCursor":null,"summary":{"totals":{...},"users":1,"byTool":[{"toolName":"write_note","calls":5,"failures":1}]},
 #  "unattributed":{"calls":0,...},"unavailable":null}
@@ -284,7 +284,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/user
 The calls themselves, newest first. `user=<id>` keeps one user, `unattributed=true` the calls with no user (both together answer `400`):
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/calls?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&user=luis&limit=20"
+curl -H "Cookie: <cookie>" "<core>/api/v1/environments/<environmentId>/actions/calls?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&user=luis&limit=20"
 # {"items":[{"id":5,"toolName":"write_note","status":"error","remote":true,"sides":["client","server"],
 #            "userRef":"luis","agentId":3,"conversationId":2,"conversationRef":"...","turnId":7,"turnRef":"...","conversationKey":"...","occurredAt":"..."}],
 #  "nextCursor":null,"unavailable":null}
@@ -300,13 +300,13 @@ Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `
 
 | View            | Endpoint                                                            | Needs                           | Figures                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index health    | `GET /api/environments/<environmentId>/data/index-health`           | S9 (lag also S10 with hashes)   | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
+| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | S9 (lag also S10 with hashes)   | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
 | Sources         | `GET .../data/sources?cursor&limit`                                 | S10 (the index columns also S9) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`            |
 | Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | S4 and S9                       | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                              |
 | Data received   | `GET .../capabilities`                                              | none                            | see "When data appears"                                                                                                                            |
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z"
+curl -H "Cookie: <cookie>" "<core>/api/v1/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z"
 # {"environmentId":"...","asOf":"...","range":{"from":"2027-01-01T00:00:00.000Z","to":"2027-02-01T00:00:00.000Z","defaulted":false,"label":"..."},
 #  "coverage":{"indexes":[{"indexName":"kb_chunks","level":"N2","liveChunks":120,
 #     "coverage":{"status":"available","value":{"numerator":114,"denominator":120,"ratio":0.95},"reason":null,"unlockedBy":null,"docsPath":null}}],
@@ -321,7 +321,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/index-h
 Without hashes on both sides the lag is `unavailable` (it needs `ctxflow.source_hash` on the source reads and on the chunks; the SDK ingestion sends both). ID stability is `partial` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=20"
+curl -H "Cookie: <cookie>" "<core>/api/v1/environments/<environmentId>/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=20"
 # {"environmentId":"...","range":{...},"sort":"deleted_indexed_first",
 #  "totals":{"observed":{"status":"available","value":50,...},"changedInRange":{...},
 #            "deletedStillIndexed":{...},"indexBehind":{...}},
@@ -335,7 +335,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/sources
 The order is: deleted in the source but still indexed, then index behind the source, then the latest change. `lastChangedAt` ignores baselines (`resync`); it is `null` when only baselines exist, and `firstObservedAt` is shown instead. `hash` is `null` when the source read had no hash, and `indexUpToDate` is then `unknown`.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/never-retrieved?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&level=documents"
+curl -H "Cookie: <cookie>" "<core>/api/v1/environments/<environmentId>/data/never-retrieved?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&level=documents"
 # {"environmentId":"...","range":{...},"result":{"status":"partial","reason":"...","value":{
 #   "guard":{"matchRate":{"numerator":9,"denominator":10,"ratio":0.9},"s4Coverage":{...},"complete":false},
 #   "total":{"numerator":30,"denominator":120,"ratio":0.25},
@@ -351,7 +351,7 @@ What the agent retrieves (the context delivered to the model), per project: the 
 
 ```sh
 curl -H "Cookie: <cookie>" \
-  "<core>/api/projects/<projectId>/catalog/documents?environment=<environmentId>&limit=20"
+  "<core>/api/v1/projects/<projectId>/catalog/documents?environment=<environmentId>&limit=20"
 # {"items":[{"sourceId":"kb/refunds","chunks":2,"retrieved":3,"turns":3
 #            "lastRetrievedAt":"...","versions":["v2"],"versionsCount":1}],"nextCursor":null,
 #  "coverage":{"retrieved":6,"withoutSource":0}}
@@ -359,7 +359,7 @@ curl -H "Cookie: <cookie>" \
 # chunks of one document (URL-encode the source id; unknownSource=true = items with no source_id)
 curl -G -H "Cookie: <cookie>" \
   --data-urlencode "source=kb/refunds" \
-  "<core>/api/projects/<projectId>/catalog/chunks"
+  "<core>/api/v1/projects/<projectId>/catalog/chunks"
 ```
 
 `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts. The core states which chunks were delivered to the model (retrieved in the turn); it does not judge whether the model used them.

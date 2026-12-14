@@ -111,11 +111,11 @@ function payload(over: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 const postCert = (cert: string) =>
-  sendJson(server, cookie, "POST", "/api/license/cert", { cert });
+  sendJson(server, cookie, "POST", "/api/v1/license/cert", { cert });
 
 async function status(): Promise<LicenseStatus> {
   return (await (
-    await getRaw(server, cookie, "/api/license")
+    await getRaw(server, cookie, "/api/v1/license")
   ).json()) as LicenseStatus;
 }
 
@@ -322,7 +322,7 @@ describe("license cert (V1)", () => {
   });
 
   it("needs a signed-in session", async () => {
-    const res = await fetch(`${server.baseUrl}/api/license`);
+    const res = await fetch(`${server.baseUrl}/api/v1/license`);
     expect(res.status).toBe(401);
   });
 });

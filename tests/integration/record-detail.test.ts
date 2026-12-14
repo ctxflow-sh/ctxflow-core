@@ -46,7 +46,7 @@ function write(
 }
 
 const recordUrl = (t: Tenant, query: string) =>
-  `/api/environments/${t.environmentId}/data/record?source=crm&id=c1${query}`;
+  `/api/v1/environments/${t.environmentId}/data/record?source=crm&id=c1${query}`;
 
 describe("record detail: the writes of one record, paged by keyset", () => {
   it("pages through the writes with a small limit: none skipped, none repeated, ties on the write time included", async () => {

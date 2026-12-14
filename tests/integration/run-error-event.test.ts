@@ -80,7 +80,7 @@ describe("a run-level error on the exception event", () => {
   it("the crm-sync-003 shape is failed in the list, the filter, the groups, the detail and Health", async () => {
     const tenant = await seedTenant(admin, "rt-run-error");
     const cookie = await seedSession(admin, tenant);
-    const api = `/api/environments/${tenant.environmentId}`;
+    const api = `/api/v1/environments/${tenant.environmentId}`;
     const pipeline = { id: "crm-sync-003", name: "crm-sync" };
     const ok = { id: "crm-sync-004", name: "crm-sync" };
     const send = async (...spans: OtlpSpan[]) =>
@@ -202,7 +202,7 @@ describe("a run-level error on the exception event", () => {
   it("a run whose only span is a failed job span with no step is failed, has zero steps and counts in Health", async () => {
     const tenant = await seedTenant(admin, "rt-run-no-step");
     const cookie = await seedSession(admin, tenant);
-    const api = `/api/environments/${tenant.environmentId}`;
+    const api = `/api/v1/environments/${tenant.environmentId}`;
     const marked = (span: OtlpSpan): OtlpSpan => ({
       ...span,
       attributes: [
@@ -263,7 +263,7 @@ describe("a run-level error on the exception event", () => {
   it("a non-agent span marked with the conversation id does not add a turn next to the agent turn", async () => {
     const tenant = await seedTenant(admin, "rt-conv-marked-root");
     const cookie = await seedSession(admin, tenant);
-    const api = `/api/environments/${tenant.environmentId}`;
+    const api = `/api/v1/environments/${tenant.environmentId}`;
     const conversation = attribute("ctxflow.conversation.id", "s-marked");
     const root: OtlpSpan = otlpSpan({
       name: "GET /chat",

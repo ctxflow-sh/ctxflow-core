@@ -112,7 +112,7 @@ jobs:
             echo "FAIL $* (want $expected)" >&2
             return 1
           }
-          check 200 "$base/api/health"
+          check 200 "$base/api/v1/health"
           check 200 "$base/login"
           check 401 -X POST "$base/v1/traces"
           check 410 "$base/v1/adapters"

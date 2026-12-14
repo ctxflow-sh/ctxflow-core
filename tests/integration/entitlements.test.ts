@@ -127,7 +127,7 @@ beforeAll(async () => {
   cookieB = await seedSession(admin, tenantB);
   instanceId = (
     (await (
-      await getRaw(server, cookieA, "/api/license")
+      await getRaw(server, cookieA, "/api/v1/license")
     ).json()) as LicenseStatus
   ).instanceId;
 });
@@ -141,7 +141,7 @@ afterAll(async () => {
 });
 
 async function entitlements(server: RunningServer, session: string) {
-  const res = await getRaw(server, session, "/api/entitlements");
+  const res = await getRaw(server, session, "/api/v1/entitlements");
   expect(res.status).toBe(200);
   return entitlementsResponseSchema.parse(await res.json());
 }
@@ -201,7 +201,7 @@ describe("entitlements over HTTP", () => {
     expect(unset.status).toBe(200);
   });
 
-  it("a user who is not a member of the active org gets 403 on /api/entitlements and on a gated route", async () => {
+  it("a user who is not a member of the active org gets 403 on /api/v1/entitlements and on a gated route", async () => {
     const tenant = await seedTenant(admin, "ent-removed");
     await seedSession(admin, tenant); // the owner the organization must keep
     // One session per route: the first refusal clears the active org of its session.
@@ -211,7 +211,7 @@ describe("entitlements over HTTP", () => {
     ];
     await admin`delete from member where organization_id = ${tenant.tenantId} and role = 'member'`;
     for (const [session, path] of [
-      [sessions[0] ?? "", "/api/entitlements"],
+      [sessions[0] ?? "", "/api/v1/entitlements"],
       [sessions[1] ?? "", PAID_ROUTE],
     ] as const) {
       const res = await getRaw(plain, session, path);
@@ -250,7 +250,7 @@ function makeCert(over: Record<string, unknown>): string {
 }
 
 async function pasteCert(cert: string): Promise<void> {
-  const res = await sendJson(server, cookieA, "POST", "/api/license/cert", {
+  const res = await sendJson(server, cookieA, "POST", "/api/v1/license/cert", {
     cert,
   });
   expect(res.status).toBe(200);
@@ -287,7 +287,7 @@ async function expectNotLicensed(cookie: string): Promise<void> {
 
 async function licensed(cookie: string): Promise<EntitlementsResponse> {
   return (await (
-    await getRaw(server, cookie, "/api/entitlements")
+    await getRaw(server, cookie, "/api/v1/entitlements")
   ).json()) as EntitlementsResponse;
 }
 
@@ -335,7 +335,7 @@ describe("entitlements with a license cert over HTTP", () => {
 
   it("requires a session", async () => {
     expect((await fetch(`${server.baseUrl}${PAID_ROUTE}`)).status).toBe(401);
-    expect((await fetch(`${server.baseUrl}/api/entitlements`)).status).toBe(
+    expect((await fetch(`${server.baseUrl}/api/v1/entitlements`)).status).toBe(
       401,
     );
   });
@@ -374,7 +374,7 @@ describe("entitlements with a license cert over HTTP", () => {
 
   it("cloud: the owner pulls the org cert, a member cannot, and a cert of another org is refused", async () => {
     const refresh = (cookie: string) =>
-      sendJson(server, cookie, "POST", "/api/license/org-cert/refresh", {});
+      sendJson(server, cookie, "POST", "/api/v1/license/org-cert/refresh", {});
     const memberOfA = await seedSession(
       admin,
       tenantAForSessions,
@@ -461,7 +461,7 @@ describe("entitlements with a license cert over HTTP", () => {
       req.end('"}');
     });
     expect(status).toBe(413);
-    expect((await fetch(`${server.baseUrl}/api/health`)).status).toBe(200);
+    expect((await fetch(`${server.baseUrl}/api/v1/health`)).status).toBe(200);
   });
 
   it("cloud: an org cert older than the stored one is refused, for the same license and for another", async () => {
@@ -498,7 +498,7 @@ describe("entitlements with a license cert over HTTP", () => {
     expect((await paid(stillMember)).status).toBe(200);
     await admin`delete from member where organization_id = ${orgA} and role = 'member'`;
     for (const [cookie, path] of [
-      [onEntitlements, "/api/entitlements"],
+      [onEntitlements, "/api/v1/entitlements"],
       [onRoute, PAID_ROUTE],
     ] as const) {
       const res = await getRaw(server, cookie, path);
@@ -580,7 +580,7 @@ describe("license limits replace the configured ones, name by name", () => {
       const res = await getRaw(
         limited,
         cookie,
-        `/api/projects/${t.projectId}/export`,
+        `/api/v1/projects/${t.projectId}/export`,
       );
       await res.text();
       return res.status;
@@ -621,9 +621,15 @@ describe("license limits replace the configured ones, name by name", () => {
       limit: "members.max",
       max: 2,
     });
-    const project = await sendJson(limited, cookie, "POST", "/api/projects", {
-      name: "Second project",
-    });
+    const project = await sendJson(
+      limited,
+      cookie,
+      "POST",
+      "/api/v1/projects",
+      {
+        name: "Second project",
+      },
+    );
     expect(project.status).toBe(409);
     expect(refusalSchema.parse(await project.json()).data).toEqual({
       code: "limit_reached",
@@ -634,7 +640,7 @@ describe("license limits replace the configured ones, name by name", () => {
       select count(*)::int as n from member where organization_id = ${tenant.tenantId}`;
     expect(members?.n).toBe(1);
     const projects = (await (
-      await getRaw(limited, cookie, "/api/projects")
+      await getRaw(limited, cookie, "/api/v1/projects")
     ).json()) as { id: string }[];
     expect(projects.map((p) => p.id)).toEqual([tenant.projectId]);
   });
@@ -643,7 +649,7 @@ describe("license limits replace the configured ones, name by name", () => {
     const { tenant, cookie } = await licensedTenant("lim-retention", {
       "retention.max_days": 30,
     });
-    const path = `/api/projects/${tenant.projectId}/environments/${tenant.environmentId}/settings`;
+    const path = `/api/v1/projects/${tenant.projectId}/environments/${tenant.environmentId}/settings`;
     const above = await sendJson(limited, cookie, "PATCH", path, {
       ledgerRetentionDays: 31,
     });
@@ -659,7 +665,7 @@ describe("license limits replace the configured ones, name by name", () => {
     expect(equal.status).toBe(200);
     expect(await equal.json()).toEqual({ ledgerRetentionDays: 30 });
     // The text retention of the project has the same ceiling.
-    const textPath = `/api/projects/${tenant.projectId}/settings`;
+    const textPath = `/api/v1/projects/${tenant.projectId}/settings`;
     const textAbove = await sendJson(limited, cookie, "PATCH", textPath, {
       textRetentionDays: 31,
     });

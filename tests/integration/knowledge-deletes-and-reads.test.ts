@@ -45,7 +45,7 @@ async function send(tenant: Tenant, body: unknown): Promise<void> {
   expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
 }
 
-const api = (t: Tenant) => `/api/environments/${t.environmentId}`;
+const api = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
 
 async function turnOf(tenant: Tenant, cookie: string, label: string) {
   const conversations = await getJson<Page<ConversationSummary>>(

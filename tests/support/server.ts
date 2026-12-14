@@ -55,7 +55,7 @@ export function builtServerEnv(
 
 /**
  * Starts the built server (`.output`) as the app role (`appUrl`), signing sessions with
- * `authSecret`, and waits until `/api/health` is ok. `extraEnv` adds variables to the child.
+ * `authSecret`, and waits until `/api/v1/health` is ok. `extraEnv` adds variables to the child.
  */
 export async function startBuiltServer(
   appUrl: string,
@@ -69,7 +69,7 @@ export async function startBuiltServer(
     env: builtServerEnv(appUrl, authSecret, port, extraEnv),
   });
   for (let i = 0; i < 240; i++) {
-    const ok = await fetch(`${baseUrl}/api/health`)
+    const ok = await fetch(`${baseUrl}/api/v1/health`)
       .then(
         async (r) => ((await r.json()) as { status?: string }).status === "ok",
       )

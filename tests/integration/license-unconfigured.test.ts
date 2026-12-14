@@ -33,7 +33,7 @@ afterAll(async () => {
 
 describe("a deployment with no license source", () => {
   it("reports no license source, refuses the org cert refresh and writes nothing", async () => {
-    const res = await getRaw(server, cookie, "/api/entitlements");
+    const res = await getRaw(server, cookie, "/api/v1/entitlements");
     expect(res.status).toBe(200);
     expect(entitlementsResponseSchema.parse(await res.json())).toMatchObject({
       plan: "free",
@@ -45,12 +45,12 @@ describe("a deployment with no license source", () => {
       server,
       cookie,
       "POST",
-      "/api/license/org-cert/refresh",
+      "/api/v1/license/org-cert/refresh",
       {},
     );
     expect(refresh.status).toBe(404);
 
-    expect((await getRaw(server, cookie, "/api/license")).status).toBe(200);
+    expect((await getRaw(server, cookie, "/api/v1/license")).status).toBe(200);
     await ingestFixtureInto(admin, server, tenant, "ctxobs");
 
     const [rows] = await admin<{ n: number }[]>`
