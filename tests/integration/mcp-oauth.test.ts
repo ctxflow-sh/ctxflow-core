@@ -1,0 +1,363 @@
+import { execFile } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { promisify } from "node:util";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { startServer, type RunningServer } from "./harness.ts";
+import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+
+const run = promisify(execFile);
+
+let admin: postgres.Sql;
+let server: RunningServer;
+
+beforeAll(async () => {
+  admin = postgres(inject("adminUrl"));
+  server = await startServer();
+});
+
+afterAll(async () => {
+  server?.process.kill("SIGTERM");
+  await admin.end();
+});
+
+const REDIRECT = "http://127.0.0.1:8123/callback";
+
+/** The two protected resources of the server under test. */
+const mcpResource = (): string => `${server.baseUrl}/api/v1/mcp`;
+const apiResource = (): string => `${server.baseUrl}/api/v1`;
+
+/** A tenant whose owner is signed in. */
+async function tenantWithOwner(
+  label: string,
+): Promise<{ tenant: Tenant; cookie: string }> {
+  const tenant = await seedTenant(admin, label);
+  return { tenant, cookie: await seedSession(admin, tenant) };
+}
+
+/** Registers a public client dynamically (RFC 7591), as a client does: no session, no cookie. */
+function register(body: Record<string, unknown>): Promise<Response> {
+  return fetch(`${server.baseUrl}/api/auth/oauth2/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function registerClient(redirectUri = REDIRECT): Promise<string> {
+  const res = await register({
+    client_name: "Test MCP client",
+    redirect_uris: [redirectUri],
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    scope: "mcp:read offline_access",
+  });
+  expect(res.status, await res.clone().text()).toBe(201);
+  return ((await res.json()) as { client_id: string }).client_id;
+}
+
+interface Tokens {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+}
+
+interface Options {
+  /** The `resource` parameters of the authorization request (default: both resources). */
+  resources?: string[];
+  redirectUri?: string;
+}
+
+/**
+ * The authorization code flow with PKCE of a native client, as the signed-in user of `cookie`:
+ * authorize (a redirect to the consent page), the approval the page sends, and the token request.
+ */
+async function authorize(
+  clientId: string,
+  cookie: string,
+  options: Options = {},
+): Promise<Tokens> {
+  const redirectUri = options.redirectUri ?? REDIRECT;
+  const resources = options.resources ?? [mcpResource(), apiResource()];
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope: "mcp:read offline_access",
+    state: "s-1",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  for (const resource of resources) query.append("resource", resource);
+  const start = await fetch(
+    `${server.baseUrl}/api/auth/oauth2/authorize?${query}`,
+    {
+      headers: { cookie, "sec-fetch-mode": "navigate" },
+      redirect: "manual",
+    },
+  );
+  expect(start.status, await start.clone().text()).toBe(302);
+  const consentUrl = new URL(
+    start.headers.get("location") ?? "",
+    server.baseUrl,
+  );
+  expect(consentUrl.pathname).toBe("/oauth/consent");
+
+  const consent = await fetch(`${server.baseUrl}/api/auth/oauth2/consent`, {
+    method: "POST",
+    headers: {
+      cookie,
+      origin: server.baseUrl,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      accept: true,
+      oauth_query: consentUrl.search.slice(1),
+    }),
+  });
+  expect(consent.status, await consent.clone().text()).toBe(200);
+  const { url } = (await consent.json()) as { url: string };
+  const redirected = new URL(url);
+  expect(`${redirected.origin}${redirected.pathname}`).toBe(redirectUri);
+  expect(redirected.searchParams.get("state")).toBe("s-1");
+  const code = redirected.searchParams.get("code") ?? "";
+
+  const form = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: clientId,
+    code_verifier: verifier,
+  });
+  for (const resource of resources) form.append("resource", resource);
+  const token = await fetch(`${server.baseUrl}/api/auth/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  expect(token.status, await token.clone().text()).toBe(200);
+  return (await token.json()) as Tokens;
+}
+
+/** One JSON-RPC call to `/api/v1/mcp` with an OAuth access token. */
+function rpc(token: string | undefined, method: string): Promise<Response> {
+  return fetch(mcpResource(), {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: {} }),
+  });
+}
+
+async function toolNames(token: string): Promise<string[]> {
+  const res = await rpc(token, "tools/list");
+  expect(res.status, await res.clone().text()).toBe(200);
+  const body = (await res.json()) as { result: { tools: { name: string }[] } };
+  return body.result.tools.map((t) => t.name);
+}
+
+function restProjects(token: string): Promise<Response> {
+  return fetch(`${server.baseUrl}/api/v1/projects`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+}
+
+describe("OAuth for the MCP server and the REST API", () => {
+  it("answers a request with no token with 401 and the metadata of the resource", async () => {
+    const res = await rpc(undefined, "tools/list");
+    expect(res.status).toBe(401);
+    const challenge = res.headers.get("www-authenticate") ?? "";
+    expect(challenge).toContain(
+      `resource_metadata="${server.baseUrl}/.well-known/oauth-protected-resource/api/v1/mcp"`,
+    );
+    const metadata = await fetch(
+      `${server.baseUrl}/.well-known/oauth-protected-resource/api/v1/mcp`,
+    );
+    expect(metadata.status).toBe(200);
+    expect(await metadata.json()).toEqual({
+      resource: mcpResource(),
+      authorization_servers: [`${server.baseUrl}/api/auth`],
+      scopes_supported: ["mcp:read"],
+      bearer_methods_supported: ["header"],
+    });
+    const as = await fetch(
+      `${server.baseUrl}/.well-known/oauth-authorization-server/api/auth`,
+    );
+    expect(as.status).toBe(200);
+    const doc = (await as.json()) as Record<string, unknown>;
+    expect(doc.issuer).toBe(`${server.baseUrl}/api/auth`);
+    expect(doc.code_challenge_methods_supported).toEqual(["S256"]);
+  });
+
+  it("completes the authorization code flow of a dynamically registered client", async () => {
+    const { cookie } = await tenantWithOwner("oauth-flow");
+    const clientId = await registerClient();
+    const tokens = await authorize(clientId, cookie);
+    expect(tokens.expires_in).toBe(900);
+    expect(tokens.refresh_token).toBeTruthy();
+
+    expect(await toolNames(tokens.access_token)).toHaveLength(29);
+    const projects = await restProjects(tokens.access_token);
+    expect(projects.status, await projects.clone().text()).toBe(200);
+
+    // A refresh gives a token that works too.
+    const refreshed = await fetch(`${server.baseUrl}/api/auth/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token ?? "",
+        client_id: clientId,
+      }),
+    });
+    expect(refreshed.status, await refreshed.clone().text()).toBe(200);
+    const next = (await refreshed.json()) as Tokens;
+    expect((await restProjects(next.access_token)).status).toBe(200);
+  });
+
+  it("refuses a dynamic registration whose redirect is not loopback or on an allowed host", async () => {
+    for (const redirect of [
+      "https://evil.example.com/callback",
+      "http://evil.example.com/callback",
+      "myapp://callback",
+    ]) {
+      const res = await register({
+        client_name: "Bad",
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+      });
+      expect(res.status, redirect).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe(
+        "invalid_redirect_uri",
+      );
+    }
+    // A client with a secret does not register itself either.
+    const confidential = await register({
+      client_name: "Secret",
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_method: "client_secret_basic",
+    });
+    expect(confidential.status).toBe(400);
+  });
+
+  it("stops serving a token when the consent is revoked", async () => {
+    const { tenant, cookie } = await tenantWithOwner("oauth-revoked");
+    const clientId = await registerClient();
+    const { access_token: token } = await authorize(clientId, cookie);
+    expect(await toolNames(token)).toHaveLength(29);
+
+    await admin`delete from oauth_consent where client_id = ${clientId} and reference_id = ${tenant.tenantId}`;
+    const res = await rpc(token, "tools/list");
+    expect(res.status).toBe(401);
+    expect((await restProjects(token)).status).toBe(401);
+  });
+
+  it("answers 403 once the user is no longer a member of the organization", async () => {
+    const { tenant, cookie } = await tenantWithOwner("oauth-removed");
+    const clientId = await registerClient();
+    const { access_token: token } = await authorize(clientId, cookie);
+    expect(await toolNames(token)).toHaveLength(29);
+
+    await admin`delete from member where organization_id = ${tenant.tenantId}`;
+    expect((await rpc(token, "tools/list")).status).toBe(403);
+    expect((await restProjects(token)).status).toBe(403);
+  });
+
+  it("refuses a token that was issued for another resource", async () => {
+    const { cookie } = await tenantWithOwner("oauth-audience");
+    const clientId = await registerClient();
+    const other = "https://other.example.com/api";
+    await admin`insert into oauth_resource (id, identifier, name, created_at, updated_at) values (${randomUUID()}, ${other}, 'other', now(), now()) on conflict do nothing`;
+    await admin`insert into oauth_client_resource (id, client_id, resource_id, created_at) values (${randomUUID()}, ${clientId}, ${other}, now())`;
+    const { access_token: token } = await authorize(clientId, cookie, {
+      resources: [other],
+    });
+    // Valid and signed by this server, but not addressed to the MCP server or the REST API.
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+    expect((await restProjects(token)).status).toBe(401);
+  });
+
+  it("lets a client registered with the CLI complete the flow", async () => {
+    const { cookie } = await tenantWithOwner("oauth-cli");
+    const env = {
+      ...process.env,
+      CTXFLOW_DATABASE_URL: inject("appUrl"),
+      BETTER_AUTH_URL: server.baseUrl,
+    };
+    const added = await run(
+      "pnpm",
+      [
+        "-s",
+        "oauth:client",
+        "add",
+        "--name",
+        "Registered by hand",
+        "--redirect-uri",
+        "http://127.0.0.1/callback",
+      ],
+      { env },
+    );
+    const clientId = /client_id\s+(\S+)/.exec(added.stdout)?.[1] ?? "";
+    expect(clientId).not.toBe("");
+
+    const listed = await run("pnpm", ["-s", "oauth:client", "list"], { env });
+    expect(listed.stdout).toContain(
+      `${clientId}\tcli\tactive\tRegistered by hand`,
+    );
+
+    // Loopback redirects match on any port (RFC 8252).
+    const { access_token: token } = await authorize(clientId, cookie, {
+      redirectUri: "http://127.0.0.1:51789/callback",
+    });
+    expect(await toolNames(token)).toHaveLength(29);
+
+    await run("pnpm", ["-s", "oauth:client", "disable", clientId], { env });
+    const refused = await fetch(
+      `${server.baseUrl}/api/auth/oauth2/authorize?${new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: REDIRECT,
+      })}`,
+      { headers: { cookie, "sec-fetch-mode": "navigate" }, redirect: "manual" },
+    );
+    expect(refused.headers.get("location") ?? "").toContain("client_disabled");
+    // The token of a disabled client stops at once.
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+  });
+
+  it("lets a client that publishes its own metadata document complete the flow", async () => {
+    const { cookie } = await tenantWithOwner("oauth-cimd");
+    const clientId = `https://cimd.example.com/${randomUUID()}.json`;
+    const document = await fetch(`${server.baseUrl}/api/_test/cimd-document`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: server.baseUrl },
+      body: JSON.stringify({
+        clientId,
+        document: {
+          client_id: clientId,
+          client_name: "CIMD client",
+          redirect_uris: [REDIRECT],
+          token_endpoint_auth_method: "none",
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+        },
+      }),
+    });
+    expect(document.status).toBe(200);
+
+    const { access_token: token } = await authorize(clientId, cookie);
+    expect(await toolNames(token)).toHaveLength(29);
+    const [row] = await admin<
+      { client_discovery_id: string | null }[]
+    >`select client_discovery_id from oauth_client where client_id = ${clientId}`;
+    expect(row?.client_discovery_id).toBeTruthy();
+  });
+});

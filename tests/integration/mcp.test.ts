@@ -213,7 +213,9 @@ describe("MCP server", () => {
   it("requires a key", async () => {
     const none = await rpc(undefined, "tools/list", {});
     expect(none.status).toBe(401);
-    expect(none.headers.get("www-authenticate")).toBe("Bearer");
+    expect(none.headers.get("www-authenticate")).toContain(
+      "Bearer resource_metadata=",
+    );
     const bad = await rpc("ctxs_unknown", "tools/list", {});
     expect(bad.status).toBe(401);
   });

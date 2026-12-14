@@ -10,6 +10,7 @@ import {
   SERVICE_KEY_MAX_DAYS_LIMIT,
 } from "#shared/credentials";
 import { organizationNameSchema } from "#shared/tenancy";
+import { oauthIdentity, parseOAuthEnv } from "../oauth/oauth.rules";
 import {
   authDatabase,
   authDb,
@@ -25,6 +26,7 @@ import { logLine } from "../log";
 import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
 import { afterHook, asApiError, beforeHook } from "./auth-hooks";
+import { oauthDisabledPaths, oauthPlugins } from "./auth-oauth";
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
 const SOCIAL_PROVIDERS = {
@@ -85,6 +87,14 @@ const API_KEY_COMMON = {
   maximumNameLength: 80,
   rateLimit: { enabled: false },
 } as const;
+
+/** The public URL of the app (`BETTER_AUTH_URL`); the dev server may run without it. */
+export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return (env.BETTER_AUTH_URL?.trim() || "http://localhost:3000").replace(
+    /\/+$/,
+    "",
+  );
+}
 
 const MIN_SECRET_LENGTH = 32;
 
@@ -153,6 +163,7 @@ const credentialsPlugin: (
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
  */
 function createAuth(db: AuthDb) {
+  const oauth = parseOAuthEnv(process.env);
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
   return betterAuth({
@@ -180,7 +191,7 @@ function createAuth(db: AuthDb) {
         "/organization/invite-member": { window: 60, max: 10 },
       },
     },
-    disabledPaths: API_KEY_DISABLED_PATHS,
+    disabledPaths: [...API_KEY_DISABLED_PATHS, ...oauthDisabledPaths(oauth)],
     // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
     onAPIError: { throw: true },
     database: authDatabase(db),
@@ -200,7 +211,7 @@ function createAuth(db: AuthDb) {
         beforeDelete: (user) => asApiError(() => prepareAccountDelete(user.id)),
       },
     },
-    hooks: { before: beforeHook(), after: afterHook() },
+    hooks: { before: beforeHook(oauth), after: afterHook() },
     databaseHooks: {
       user: {
         create: {
@@ -327,6 +338,7 @@ function createAuth(db: AuthDb) {
             }),
           ),
       }),
+      ...oauthPlugins(oauth, oauthIdentity(publicBaseUrl())),
     ],
   });
 }

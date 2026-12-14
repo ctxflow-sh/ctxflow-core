@@ -18,6 +18,7 @@
     "check:journal": "node scripts/check-migration-journal.ts",
     "check:contract": "node scripts/check-contract.ts",
     "check:routes": "node scripts/check-route-collisions.ts",
+    "oauth:client": "sh -c 'esbuild server/cli/oauth-client.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:#shared=./shared --log-level=warning --outfile=node_modules/.cache/oauth-client.mjs && node --env-file-if-exists=.env node_modules/.cache/oauth-client.mjs \"$@\"' oauth:client",
     "span:rebuild": "sh -c 'esbuild server/cli/span-rebuild.ts --bundle --platform=node --format=esm --target=node24 --packages=external --alias:#shared=./shared --log-level=warning --outfile=node_modules/.cache/span-rebuild.mjs && node --env-file-if-exists=.env node_modules/.cache/span-rebuild.mjs \"$@\"' span:rebuild",
     "semconv:sync": "sh -c 'node scripts/semconv-sync.ts \"$@\" && pnpm schemas:compile' semconv:sync",
     "schemas:compile": "node scripts/compile-validators.ts && pnpm proto:compile",
@@ -33,6 +34,8 @@
   },
   "dependencies": {
     "@better-auth/api-key": "^1.7.30",
+    "@better-auth/cimd": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
     "@cfworker/json-schema": "^4.1.8",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@fontsource/space-grotesk": "^5.3.1",

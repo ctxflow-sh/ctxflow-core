@@ -41,24 +41,28 @@ export async function requireTenant(
   return { actor: { kind: "user", userId: user.id }, tenantId, role };
 }
 
-/** Who a request is, and how it proved it: a session cookie, or a service key or personal token (`Authorization: Bearer`). */
+/** Who a request is, and how it proved it: a session cookie, a service key or personal token, or an OAuth access token (`Authorization: Bearer`). */
 export interface Caller {
   tenant: TenantContext;
-  /** `key` for a service key or a personal token; only the procedures meant for the public API accept it. */
-  credential: "session" | "key";
+  /**
+   * `key` for a service key or a personal token, `oauth` for an OAuth access token; only the
+   * procedures meant for the public API accept either.
+   */
+  credential: "session" | "key" | "oauth";
 }
 
 /**
  * The one place that tells who calls a route of the API. A request with `Authorization: Bearer
- * ctxs_...|ctxp_...` is a key (checked on every request: `requireCredential`); anything else takes
- * the cookie path (`requireTenant`), unchanged. A key and a cookie together: the key wins.
+ * ctxs_...|ctxp_...` is a key and one with a JWT is an OAuth access token (both checked on every
+ * request: `requireCredential`); anything else takes the cookie path (`requireTenant`), unchanged.
+ * A bearer credential and a cookie together: the bearer credential wins.
  */
 async function requireCaller(event: H3Event): Promise<Caller> {
   const presented = presentedCredential(event);
   if (presented !== undefined) {
     return {
       tenant: await requireCredential(event, presented),
-      credential: "key",
+      credential: presented.kind === "oauth" ? "oauth" : "key",
     };
   }
   return { tenant: await requireTenant(event), credential: "session" };

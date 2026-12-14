@@ -8,6 +8,7 @@ import { contract } from "#shared/contract";
 import { DomainError } from "../../errors";
 import { h3ErrorOf } from "../../http/domain-to-h3";
 import {
+  bearerChallenge,
   presentedCredential,
   requireCredential,
 } from "../../http/require-credential";
@@ -21,8 +22,8 @@ const tools = buildMcpTools(contract, router);
 
 /**
  * The MCP server (Streamable HTTP), generated from the contract; outside it, because it is not a
- * REST route. It needs `Authorization: Bearer` with a service key or a personal token: MCP clients
- * are not browsers, so a cookie session is not accepted here. The key is checked before the request
+ * REST route. It needs `Authorization: Bearer` with a service key, a personal token or an OAuth
+ * access token: MCP clients are not browsers, so a cookie session is not accepted here. The key is checked before the request
  * reaches the protocol, so a missing or bad key is a 401 and not a tool error; each tool call then
  * runs the procedure with its own `permission()` check.
  */
@@ -34,7 +35,12 @@ export default defineEventHandler(async (event) => {
   }
   const presented = presentedCredential(event);
   if (presented === undefined) {
-    setResponseHeader(event, "www-authenticate", "Bearer");
+    // No credential: the challenge names the document that tells an OAuth client where to authorize.
+    setResponseHeader(
+      event,
+      "www-authenticate",
+      bearerChallenge("/api/v1/mcp", false),
+    );
     throw createError({ statusCode: 401, statusMessage: "Unauthorized" });
   }
   try {

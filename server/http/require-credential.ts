@@ -1,4 +1,4 @@
-import { getRequestHeader, setResponseHeader } from "h3";
+import { getRequestHeader, getRequestURL, setResponseHeader } from "h3";
 import type { H3Event } from "h3";
 import { CREDENTIAL_PREFIXES, type CredentialKind } from "#shared/credentials";
 import {
@@ -6,19 +6,27 @@ import {
   resolveCredentialContext,
 } from "../credentials/credentials.service";
 import { DomainError, domainError, unauthorized } from "../errors";
+import { resolveOAuthContext } from "../oauth/oauth.service";
 import type { TenantContext } from "../utils/tenant-context";
 import { useAuth } from "./auth";
+import {
+  currentOAuthIdentity,
+  looksLikeJwt,
+  oauthEnabled,
+  verifyAccessToken,
+} from "./oauth-token";
 
-/** A key found in the `Authorization` header, before it is checked. */
+/** A credential found in the `Authorization` header, before it is checked: a key, or an OAuth access token. */
 export interface PresentedCredential {
-  kind: CredentialKind;
+  kind: CredentialKind | "oauth";
   secret: string;
 }
 
 /**
- * The service key or personal token of `Authorization: Bearer <key>`, by its prefix. Undefined for
- * no header, another scheme, or another kind of key (an ingest key `ctx_...` is not one of these:
- * it never opens `/api/v1`, and the request is treated as having no credential of ours).
+ * The credential of `Authorization: Bearer <secret>`: a service key or personal token by its prefix,
+ * else an OAuth access token by its shape (a JWT) while OAuth is on. Undefined for no header,
+ * another scheme, or another kind of secret (an ingest key `ctx_...` is not one of these: it never
+ * opens `/api/v1`, and the request is treated as having no credential of ours).
  */
 export function presentedCredential(
   event: H3Event,
@@ -33,22 +41,49 @@ export function presentedCredential(
   if (secret.startsWith(CREDENTIAL_PREFIXES.personal)) {
     return { kind: "personal", secret };
   }
+  if (looksLikeJwt(secret) && oauthEnabled()) return { kind: "oauth", secret };
   return undefined;
 }
 
 /**
- * The caller that a key stands for, or a `DomainError`: UNAUTHORIZED (with `WWW-Authenticate:
- * Bearer`) for a key that is unknown, revoked, expired or whose owner is gone; RATE_LIMITED (with
- * `Retry-After`) for a valid key past its rate limit (`API_KEY_RATE_LIMIT`, our own counter); FORBIDDEN when the
- * key is valid but its organization, project or membership no longer allows access. The plugin
- * checks the key (enabled, not expired) and records its use; the rate limit follows; the rest is checked here on every
- * request (`resolveCredentialContext`).
+ * The `WWW-Authenticate` challenge of a 401 for an OAuth client (RFC 9728 section 5.1): it names
+ * the document that says where to authorize. The MCP server and the REST API are two resources,
+ * each with its own document. `error` is added when a token was sent and refused (RFC 6750).
+ */
+export function bearerChallenge(
+  pathname: string,
+  invalidToken: boolean,
+): string {
+  if (!oauthEnabled()) return "Bearer";
+  const { mcpResource, apiResource } = currentOAuthIdentity();
+  const resource = pathname === "/api/v1/mcp" ? mcpResource : apiResource;
+  const origin = new URL(resource).origin;
+  const path = new URL(resource).pathname;
+  const metadata = `${origin}/.well-known/oauth-protected-resource${path}`;
+  return `Bearer resource_metadata="${metadata}"${invalidToken ? ', error="invalid_token"' : ""}`;
+}
+
+/**
+ * The caller that a credential stands for, or a `DomainError`: UNAUTHORIZED (with `WWW-Authenticate`)
+ * for a key that is unknown, revoked, expired or whose owner is gone, or an OAuth token that is
+ * invalid or whose consent was revoked; FORBIDDEN when the credential is valid but its
+ * organization, project or membership no longer allows access. For a key the plugin checks it
+ * (enabled, not expired) and records its use; for an OAuth token the signature and claims are
+ * checked here; the rest is checked on every request (`resolveCredentialContext`,
+ * `resolveOAuthContext`).
  */
 export async function requireCredential(
   event: H3Event,
   presented: PresentedCredential,
 ): Promise<TenantContext> {
   try {
+    if (presented.kind === "oauth") {
+      const claims = await verifyAccessToken(
+        presented.secret,
+        currentOAuthIdentity(),
+      );
+      return await resolveOAuthContext(claims);
+    }
     const verified = await useAuth().api.verifyApiKey({
       // The kind picks the configuration: a service key cannot pass as a personal token.
       body: { key: presented.secret, configId: presented.kind },
@@ -70,7 +105,14 @@ export async function requireCredential(
     });
   } catch (error) {
     if (error instanceof DomainError && error.code === "UNAUTHORIZED") {
-      setResponseHeader(event, "www-authenticate", "Bearer");
+      setResponseHeader(
+        event,
+        "www-authenticate",
+        bearerChallenge(
+          getRequestURL(event).pathname,
+          presented.kind === "oauth",
+        ),
+      );
     }
     throw error;
   }

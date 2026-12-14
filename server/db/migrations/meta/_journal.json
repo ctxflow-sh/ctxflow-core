@@ -708,6 +708,13 @@
       "when": 1798989600000,
       "tag": "0100_api_key_rate_window",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798989700000,
+      "tag": "0101_oauth_provider",
+      "breakpoints": true
     }
   ]
 }

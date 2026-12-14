@@ -31,9 +31,9 @@ export default defineNitroConfig({
   esbuild: { options: { target: "es2022" } },
   experimental: { tasks: true },
   // The text retention sweep, the purge of deleted environments, projects and
-  // organizations and the ledger retention sweep.
+  // organizations, the ledger retention sweep and the sweep of expired OAuth and auth rows.
   scheduledTasks: {
-    "* * * * *": ["text:sweep", "purge:sweep", "ledger:sweep"],
+    "* * * * *": ["text:sweep", "purge:sweep", "ledger:sweep", "auth:sweep"],
   },
   // Used by the `cloudflare_module` preset only (`pnpm build:workers`): the Worker config is
   // `wrangler.jsonc`; Nitro merges it into `.output/server/wrangler.json`.
@@ -57,6 +57,11 @@ export default defineNitroConfig({
           route: "/api/_test/limit",
           method: "get",
           handler: at("./server/ee/test-limit-route.ts"),
+        },
+        {
+          route: "/api/_test/cimd-document",
+          method: "post",
+          handler: at("./server/test-build/cimd-documents.ts"),
         },
         {
           route: "/api/_test/tasks/:name",

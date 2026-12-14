@@ -99,9 +99,9 @@ function projectIdOf(input: unknown): string | undefined {
  * without an active organization, 403 for a non-member or a role that lacks them. It is
  * `requireCallerPermission` of the h3 routes, not a copy.
  *
- * A request that proves who it is with a key (service key or personal token) only reaches a
- * procedure whose `audience` is `public`: any other one is a 403 (the key is valid but this is not
- * an endpoint for keys). A key limited to a project (`tenant.projectId`) gets a 404 for any other
+ * A request that proves who it is with a key (service key or personal token) or an OAuth access
+ * token only reaches a procedure whose `audience` is `public`: any other one is a 403 (the
+ * credential is valid but this is not an endpoint for them). A key limited to a project (`tenant.projectId`) gets a 404 for any other
  * project in the input, the same answer as for a project that does not exist; environments are
  * checked where they are read (`withEnvironment`) and the project list is filtered.
  */
@@ -114,7 +114,7 @@ export function permission<TOutput>(
         context.event,
         permissions,
       );
-      if (credential === "key") {
+      if (credential !== "session") {
         if (audienceOf(procedure["~orpc"].meta) !== "public") {
           throw forbidden("This endpoint does not accept API keys");
         }
