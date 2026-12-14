@@ -4,7 +4,7 @@ import type { DeleteImpact, PurgeIds } from "#shared/purge";
 import { environment, organization, project } from "../db/schema";
 import { conflict } from "../errors";
 import type { Entitlements } from "../entitlements/resolve";
-import { serializeByLimit } from "../limits/serialize";
+import { serializeByLimit } from "../limits/limits.repo";
 import { deleteImpact } from "../purge/impact";
 import { isUniqueViolation } from "../utils/db-errors";
 import { dbOf, type Tx } from "../utils/tenant";

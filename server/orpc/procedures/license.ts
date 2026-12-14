@@ -1,80 +1,17 @@
-import { useDb } from "../../utils/db";
 import { licenseStatusReducedSchema } from "#shared/license";
-import type { ORPCErrorConstructorMap } from "@orpc/server";
-import type { licenseCallErrors } from "#shared/contract/license";
-import type { LicenseFailureReason } from "#shared/license";
 import { getEntitlements } from "../../http/get-entitlements";
+import { getLicenseStatus } from "../../license/cache";
 import {
-  dropLicenseCache,
-  getLicenseStatus,
-  licenseSourceConfigured,
-} from "../../license/cache";
-import { requestOrgCert } from "../../license/client";
-import { withLease } from "../../license/lease";
-import { activateLicense, renewLicense } from "../../license/lifecycle";
-import { installOrgCert } from "../../license/org-cert";
-import { installCert, nowSeconds, touchInstance } from "../../license/service";
+  activateInstance,
+  initializeInstance,
+  installInstanceCert,
+  refreshOrgCert,
+  renewInstance,
+} from "../../license/license.service";
 import { isInstanceAdmin } from "../../http/require-instance-admin";
 import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
 import { instanceAdmin, permission, session } from "../middleware";
-
-/** The constructors of the license failures that every call to the license server declares. */
-type LicenseErrors = ORPCErrorConstructorMap<typeof licenseCallErrors>;
-/** What a failed call or a refused cert can be, besides the 404 that only the org cert refresh declares. */
-type LicenseFailure = Exclude<LicenseFailureReason, "not_found">;
-
-/**
- * The declared error of a failed call to the license server or a refused cert: the status of each
- * reason as before, with the stable `data.reason` that the UI switches on. `message` is the old
- * status message ("License request failed" for a call, "Certificate rejected" for a cert).
- * A new reason fails to compile.
- */
-function failure(
-  errors: LicenseErrors,
-  reason: LicenseFailure,
-  message?: string,
-) {
-  const options = { message, data: { reason } };
-  switch (reason) {
-    case "unreachable":
-    case "bad_grant":
-      return errors.LICENSE_SERVER_UNREACHABLE(options);
-    case "license_cancelled":
-      return errors.LICENSE_CANCELLED(options);
-    case "max_instances":
-    case "older_cert":
-    case "busy":
-    case "lease_lost":
-    case "not_activated":
-      return errors.LICENSE_CONFLICT(options);
-    case "invalid_credential":
-    case "malformed":
-    case "too_many_signatures":
-    case "duplicate_signature":
-    case "payload_values":
-    case "bad_signature":
-    case "missing_signature":
-    case "unknown_version":
-    case "invalid_payload":
-    case "iat_after_exp":
-    case "wrong_instance":
-    case "wrong_scope":
-    case "wrong_org":
-    case "unknown_org":
-    case "not_initialized":
-      return errors.LICENSE_REJECTED(options);
-    default:
-      return unreachable(reason);
-  }
-}
-
-function unreachable(reason: never): never {
-  throw new Error(`unhandled license failure reason: ${String(reason)}`);
-}
-
-const CALL_FAILED = "License request failed";
-const CERT_REJECTED = "Certificate rejected";
 
 export const licenseRouter = {
   status: {
@@ -83,11 +20,7 @@ export const licenseRouter = {
       let status = await getLicenseStatus();
       if (isInstanceAdmin(user)) {
         // An instance that never stored a license has no id yet: an admin looking at the page creates it.
-        if (status.instanceId === "") {
-          await touchInstance(useDb(), nowSeconds());
-          dropLicenseCache();
-          status = await getLicenseStatus();
-        }
+        if (status.instanceId === "") status = await initializeInstance();
         return { ...status, canManage: true as const };
       }
       return {
@@ -99,68 +32,37 @@ export const licenseRouter = {
   activate: {
     create: os.license.activate.create
       .use(instanceAdmin())
-      .handler(async ({ input, errors }) => {
-        const result = await activateLicense(
-          useDb(),
+      .handler(({ input }) =>
+        activateInstance(
           "key" in input
             ? { key: input.key }
             : { activation_token: input.activation_token },
-        );
-        if (!result.ok) throw failure(errors, result.reason, CALL_FAILED);
-        return result.status;
-      }),
+        ),
+      ),
   },
   cert: {
     create: os.license.cert.create
       .use(instanceAdmin())
-      .handler(async ({ input, errors }) => {
-        const db = useDb();
-        await touchInstance(db, nowSeconds());
-        // Under the lease, so a cert cannot land between a renewal's call and its write.
-        const run = await withLease(db, () => installCert(db, input.cert));
-        if (!run.held) throw failure(errors, "busy", CALL_FAILED);
-        const result = run.value;
-        dropLicenseCache();
-        if (!result.ok) throw failure(errors, result.reason, CERT_REJECTED);
-        return result.status;
-      }),
+      .handler(({ input }) => installInstanceCert(input.cert)),
   },
   renew: {
     create: os.license.renew.create
       .use(instanceAdmin())
-      .handler(async ({ errors }) => {
-        const result = await renewLicense(useDb(), { force: true });
-        if (!result.ok) throw failure(errors, result.reason, CALL_FAILED);
-        return result.status;
-      }),
+      .handler(() => renewInstance()),
   },
   orgCert: {
     refresh: os.license.orgCert.refresh
       // Owner only (the admin role cannot delete the organization).
       .use(permission({ organization: ["delete"] }))
       .handler(async ({ context, errors }) => {
-        const { tenantId } = context.tenant;
         const entitlements = await viaH3(errors, () =>
           getEntitlements(context.event),
         );
         // Without a license source the route does not exist: nothing is written, the license server is not called.
-        if (!(await licenseSourceConfigured(entitlements.license !== null))) {
-          throw errors.NOT_FOUND();
-        }
-        const db = useDb();
-        const { id } = await touchInstance(db, nowSeconds());
-        const call = await requestOrgCert(id, tenantId);
-        if (!call.ok) {
-          throw call.reason === "not_found"
-            ? errors.LICENSE_NOT_FOUND({
-                message: CALL_FAILED,
-                data: { reason: call.reason },
-              })
-            : failure(errors, call.reason, CALL_FAILED);
-        }
-        const result = await installOrgCert(db, call.cert, tenantId);
-        if (!result.ok) throw failure(errors, result.reason, CERT_REJECTED);
-        return { orgId: result.orgId };
+        return refreshOrgCert(
+          context.tenant.tenantId,
+          entitlements.license !== null,
+        );
       }),
   },
 };
