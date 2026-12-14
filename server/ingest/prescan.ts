@@ -107,6 +107,55 @@ function listKind(body: Uint8Array, start: number, end: number): Kind {
   return Kind.Other;
 }
 
+/** Index of the closing quote of the string that starts at `start` (`body.length` if unclosed). */
+function closingQuote(body: Uint8Array, start: number): number {
+  let i = start;
+  while (i < body.length && body[i] !== QUOTE) {
+    if (body[i] === BACKSLASH) i++;
+    i++;
+  }
+  return i;
+}
+
+/** Whether the next non-whitespace byte at or after `from` is a colon: the string was a key. */
+function isKey(body: Uint8Array, from: number): boolean {
+  let next = from;
+  while (
+    next < body.length &&
+    (body[next] === 0x20 ||
+      body[next] === 0x0a ||
+      body[next] === 0x0d ||
+      body[next] === 0x09)
+  )
+    next++;
+  return body[next] === COLON;
+}
+
+/** Whether `body[start, end)` holds a backslash. */
+function hasBackslash(body: Uint8Array, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) if (body[i] === BACKSLASH) return true;
+  return false;
+}
+
+/** Counts a container opened at `depth` and records the kind of its items in `stack`. */
+function openContainer(
+  counts: Int32Array,
+  stack: Int8Array,
+  depth: number,
+  isList: boolean,
+  pending: Kind,
+): void {
+  // The parent's item kind when it is a list (an item is counted by kind), -1 when an object.
+  const parent = depth > 0 ? stack[depth - 1]! : -1;
+  if (parent >= 0) count(counts, parent);
+  else countTotal(counts);
+  if (depth >= MAX_JSON_DEPTH)
+    throw new Rejection("attribute value is nested too deeply");
+  // A list under an object key holds the items of that key; a list inside a list, `Other`.
+  const items = parent >= 0 ? Kind.Other : pending;
+  stack[depth] = isList ? items : -1;
+}
+
 /**
  * Counts the objects and arrays of a JSON body outside strings, and the items of each list field
  * of the OTLP mapping by kind. An object key written with an escape is refused: the fields of OTLP
@@ -118,44 +167,26 @@ function scanJson(body: Uint8Array): void {
   const stack = new Int8Array(MAX_JSON_DEPTH);
   let depth = 0;
   let pending: Kind = Kind.Other;
-  for (let i = 0; i < body.length; i++) {
+  let i = 0;
+  while (i < body.length) {
     const byte = body[i];
     if (byte === QUOTE) {
       const start = i + 1;
-      let escaped = false;
-      for (i = start; i < body.length && body[i] !== QUOTE; i++) {
-        if (body[i] === BACKSLASH) {
-          escaped = true;
-          i++;
-        }
+      const end = closingQuote(body, start);
+      if (isKey(body, end + 1)) {
+        if (hasBackslash(body, start, end))
+          throw new Rejection("malformed json request");
+        pending = listKind(body, start, end);
       }
-      let next = i + 1;
-      while (
-        next < body.length &&
-        (body[next] === 0x20 ||
-          body[next] === 0x0a ||
-          body[next] === 0x0d ||
-          body[next] === 0x09)
-      )
-        next++;
-      if (body[next] === COLON) {
-        if (escaped) throw new Rejection("malformed json request");
-        pending = listKind(body, start, i);
-      }
+      i = end;
     } else if (byte === OPEN_BRACE || byte === OPEN_BRACKET) {
-      // The parent's item kind when it is a list (an item is counted by kind), -1 when an object.
-      const parent = depth > 0 ? stack[depth - 1]! : -1;
-      if (parent >= 0) count(counts, parent);
-      else countTotal(counts);
-      if (depth >= MAX_JSON_DEPTH)
-        throw new Rejection("attribute value is nested too deeply");
-      // A list under an object key holds the items of that key; a list inside a list, `Other`.
-      const items = parent >= 0 ? Kind.Other : pending;
-      stack[depth++] = byte === OPEN_BRACKET ? items : -1;
+      openContainer(counts, stack, depth, byte === OPEN_BRACKET, pending);
+      depth++;
       pending = Kind.Other;
     } else if (byte === CLOSE_BRACE || byte === CLOSE_BRACKET) {
       if (depth > 0) depth--;
     }
+    i++;
   }
 }
 
@@ -227,6 +258,25 @@ function readVarint(c: Cursor): number {
   throw new Rejection("malformed protobuf request");
 }
 
+/** Scans one length-delimited field: skips it, or counts and recurses when it is a known message. */
+function scanLengthDelimited(
+  c: Cursor,
+  type: MessageType,
+  field: number,
+  end: number,
+  depth: number,
+): void {
+  const length = readVarint(c);
+  if (length > end - c.pos) throw new Rejection("malformed protobuf request");
+  const child = type.children[field];
+  if (child === undefined) {
+    c.pos += length;
+  } else {
+    count(c.counts, child.kind);
+    scanMessage(c, child, c.pos + length, depth + 1);
+  }
+}
+
 /** Scans the fields of one message in `[c.pos, end)`, recursing into the known message fields. */
 function scanMessage(
   c: Cursor,
@@ -239,27 +289,12 @@ function scanMessage(
   while (c.pos < end) {
     const tag = readVarint(c);
     const wire = tag % 8;
-    const field = Math.floor(tag / 8);
-    if (wire === 0) {
-      readVarint(c);
-    } else if (wire === 1) {
-      c.pos += 8;
-    } else if (wire === 5) {
-      c.pos += 4;
-    } else if (wire === 2) {
-      const length = readVarint(c);
-      if (length > end - c.pos)
-        throw new Rejection("malformed protobuf request");
-      const child = type.children[field];
-      if (child === undefined) {
-        c.pos += length;
-      } else {
-        count(c.counts, child.kind);
-        scanMessage(c, child, c.pos + length, depth + 1);
-      }
-    } else {
-      throw new Rejection("malformed protobuf request");
-    }
+    if (wire === 0) readVarint(c);
+    else if (wire === 1) c.pos += 8;
+    else if (wire === 5) c.pos += 4;
+    else if (wire === 2)
+      scanLengthDelimited(c, type, Math.floor(tag / 8), end, depth);
+    else throw new Rejection("malformed protobuf request");
     if (c.pos > end) throw new Rejection("malformed protobuf request");
   }
 }
@@ -271,10 +306,8 @@ function scanProtobuf(body: Uint8Array): void {
 }
 
 /**
- * Throws {@link TooLarge} when a request body holds more than {@link MAX_RAW_ELEMENTS} messages
- * (protobuf) or objects and arrays (JSON), or more of one kind than a request inside the limits
- * of `attributes.ts` can, and {@link Rejection} for protobuf that is not well-formed. Linear in
- * the body size, no allocation per element.
+ * Throws {@link TooLarge} over {@link MAX_RAW_ELEMENTS} elements or a per-kind cap, and
+ * {@link Rejection} for malformed protobuf. Linear in the body size, no allocation per element.
  */
 export function assertElementBudget(
   body: Uint8Array,

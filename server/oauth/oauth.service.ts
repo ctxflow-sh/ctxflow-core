@@ -63,11 +63,7 @@ export async function revokeConsent(
   }
 }
 
-/**
- * Ends every OAuth grant of the user in an organization they left or were removed from: the
- * consents and the refresh and access tokens, so the access ends at the next request and joining
- * again needs a new approval.
- */
+/** Ends every OAuth grant (consents and tokens) of the user in an organization they left. */
 export function revokeOrganizationGrants(
   userId: string,
   organizationId: string,
