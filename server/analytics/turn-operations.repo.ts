@@ -31,7 +31,7 @@ import {
 } from "#shared/operation-access";
 import { span, spanArtifactRef } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { latestVersionOf } from "../trace/sql";
 import { isToolRowOf, twinClients } from "./call-pairing.repo";
@@ -218,14 +218,14 @@ function contains(outer: SpanRow, inner: SpanRow): boolean {
  * narrowed further by `extra` (a predicate on unqualified `span` columns).
  */
 async function readLatestSpans(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceId: string,
   extra: SQL,
 ): Promise<SpanRow[]> {
   const narrowed = sql`select * from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId} and trace_id = ${traceId} and ${extra}`;
   const latest = latestVersionOf(narrowed, sql`n.id`);
-  return tx
+  return dbOf(tx)
     .select()
     .from(span)
     .where(
@@ -291,7 +291,7 @@ function stepRowOf(r: SpanRow): TraceStepRow | null {
  * runs in its nearest tool ancestor; an HTTP call that is a child of a model call is its transport (`transport.ts`).
  */
 export async function readTurnCalls(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   trace: LabeledTrace,
   turnSpanId: string,
@@ -379,7 +379,7 @@ export async function readTurnCalls(
   const artifactRows =
     writeSpans.length === 0
       ? []
-      : await tx
+      : await dbOf(tx)
           .select()
           .from(spanArtifactRef)
           .where(
@@ -817,7 +817,7 @@ export type OperationScope =
  * are one view. At most `limit` views, in start order; `truncated` says there were more.
  */
 export async function readOperationViews(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceId: string,
   scope: OperationScope,

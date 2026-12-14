@@ -54,7 +54,7 @@ import { activityPredicate } from "../trace/sql";
 import type { LedgerContext } from "../ledger";
 import { canReadKeys } from "../utils/environment-status";
 import type { TenantContext } from "../utils/tenant-context";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { indexLag as readIndexLag, sourceFreshness } from "./data-views.repo";
 import { readNeverRetrieved } from "./data-views-retrieval.repo";
 import { readDelivered } from "./delivered.repo";
@@ -138,7 +138,7 @@ const lastRow = z.object({ at: z.string().nullable() });
  * spans were received, the days are the start of the turn.
  */
 async function turnsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
   total: number,
@@ -148,7 +148,7 @@ async function turnsOf(
   lastTurnAt: Date | null;
 }> {
   // The newest activity span of the environment: one probe of index I1 in descending order.
-  const [lastSpan] = await tx.execute(sql`
+  const [lastSpan] = await dbOf(tx).execute(sql`
     select s.started_at::text as at from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
       and s.environment_id = ${chain.environmentId} and ${activityPredicate}
@@ -167,7 +167,7 @@ async function turnsOf(
     total === 0
       ? []
       : await withoutNestedLoops(tx, () =>
-          tx.execute(sql`
+          dbOf(tx).execute(sql`
           with ${windowTurnCtes(chain, {
             from: new Date(firstDay).toISOString(),
             to: new Date(lastDay + DAY_MS).toISOString(),
@@ -231,14 +231,14 @@ const noText = sql`null::text`;
  * were six statements, each one evaluating the window again).
  */
 async function windowFigures(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<WindowFigures> {
   // The name of a logical call: its tool-call row first, then its server row, as in the Tools view (`actions.ts`).
   const rows = (
     await withoutNestedLoops(tx, () =>
-      tx.execute(sql`
+      dbOf(tx).execute(sql`
     with ${windowTurnCtes(chain, query)},
     g as (select bool_or(c.is_tool) as tool, bool_or(c.status = 'error') as errored
           from calls c group by c.trace_id, c.turn_span, c.lkey),
@@ -279,7 +279,7 @@ async function windowFigures(
   const roots = new Map<string, string>();
   for (const r of failed) {
     if (r.trace_turn !== true || r.trace_id === null) continue;
-    const [root] = await tx.execute(sql`
+    const [root] = await dbOf(tx).execute(sql`
       select s.span_id from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
         and s.environment_id = ${chain.environmentId} and s.trace_id = ${r.trace_id}
@@ -317,7 +317,7 @@ async function windowFigures(
 
 /** Signals active over the signals this version collects, and the stopped ones. */
 async function capabilitiesOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<EnvironmentCapabilities> {
   return buildCapabilities(
@@ -397,7 +397,7 @@ const ATTENTION_RANK: Record<AttentionItem["kind"], number> = {
 
 /** Health of the environment `chain` over `from` (inclusive) and `to` (exclusive). */
 export async function environmentHealth(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
   ctx: Pick<TenantContext, "role">,

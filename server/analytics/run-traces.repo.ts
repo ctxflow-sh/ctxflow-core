@@ -14,7 +14,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { PipelineRunError } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { PIPELINE_ID } from "../semconv/generated";
 import { spanLinkOf } from "../trace/refs";
 import { chainFilter, latestSpan } from "../trace/sql";
@@ -42,7 +42,7 @@ const refRows = z.array(
  * run.
  */
 export async function runOfSpans(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Map<string, RunOfSpan>> {
@@ -52,7 +52,7 @@ export async function runOfSpans(
   // One probe of `span_identity_idx` per trace (a lateral join, not an `in` list: a long list can
   // flip the plan to a scan of every marked span of the environment); the latest version of each span.
   const rows = refRows.parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select u.trace_id, array_agg(distinct v.pipeline_ref) as refs
       from unnest(${sql.param(unique)}::text[]) as u(trace_id)
       cross join lateral (
@@ -141,7 +141,7 @@ const runErrorRow = z.object({
  * spans of the environment. An error recorded outside every trace of its run is not found here.
  */
 export async function runErrorsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   refs: readonly string[],
 ): Promise<Map<string, PipelineRunError[]>> {
@@ -150,14 +150,14 @@ export async function runErrorsOf(
   const traces = z
     .array(z.object({ trace_id: z.string() }))
     .parse(
-      await tx.execute(
+      await dbOf(tx).execute(
         sql`select distinct t.trace_id from span t where ${chainFilter("t", chain)} and t.pipeline_ref in ${inList(refs)}`,
       ),
     )
     .map((r) => r.trace_id);
   if (traces.length === 0) return out;
   const rows = z.array(runErrorRow).parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select e.run, e.exception_type as type, e.exception_message as message,
         e.time::text as time, f.trace_id, f.span_id
       from unnest(${sql.param(traces)}::text[]) as u(trace_id)
@@ -190,7 +190,7 @@ export async function runErrorsOf(
  * is on the span that holds the error, which arrives with the run's other spans.
  */
 export async function runsWithErrorEvents(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   window: { from?: string; to?: string },
 ): Promise<string[]> {
@@ -202,7 +202,7 @@ export async function runsWithErrorEvents(
     bounds.push(sql`and f.received_at < ${window.to}::timestamptz`);
   }
   const rows = z.array(z.object({ run: z.string() })).parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select distinct e.run
       from span f ${ERROR_EVENTS_OF_SPAN(chain)}
       where ${chainFilter("f", chain)} and ${RUN_ERROR_SPAN} ${sql.join(bounds, sql.raw(" "))}`),

@@ -45,7 +45,7 @@ import { MAX_STEP_NOT_THROUGH } from "#shared/pipelines";
 import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { chainFilter } from "../trace/sql";
 import { chunkEvents } from "./index-events.repo";
 import {
@@ -110,14 +110,14 @@ function perDay<T extends { day: string }, U>(
  * first span is its smallest day (sorted as `C`, hex ids need no collation).
  */
 async function ingestReceived(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
   days: readonly string[],
 ): Promise<Figure<IngestReceived>> {
   const win = (column: string) => inRange(column, query);
   const [rows, ever] = await Promise.all([
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       with pt as materialized (
         select e.trace_id collate "C" as trace_id,
                date_trunc('day', e.received_at at time zone 'UTC') as day, count(*) as n
@@ -130,7 +130,7 @@ async function ingestReceived(
       select 'traces', to_char(t.first_day, 'YYYY-MM-DD'), count(*)
       from (select min(p.day) as first_day from pt p group by p.trace_id) t
       group by t.first_day`),
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select exists (select 1 from span e where ${chainFilter("e", chain)}
                      order by e.received_at limit 1) as found`),
   ]);
@@ -153,12 +153,12 @@ async function ingestReceived(
 
 /** The last rejection of each key that has one, newest first. Only the last one is stored. */
 async function keyRejections(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   canReadKeys: boolean,
 ): Promise<Figure<KeyLastRejection[]>> {
   if (!canReadKeys) return unavailable("Your role cannot read API keys", null);
-  const rows = await tx
+  const rows = await dbOf(tx)
     .select({
       id: apiKey.id,
       name: apiKey.name,
@@ -217,11 +217,11 @@ const runDayRows = z.array(z.object({ day: z.string(), runs: count }));
  * `span_pipeline_idx`.
  */
 async function runCountsByDay(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<Map<string, number>> {
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     select to_char(m.s at time zone 'UTC', 'YYYY-MM-DD') as day, count(*)::int as runs
     from (
       select distinct pipeline_ref from span
@@ -246,7 +246,7 @@ function noneFigure<T>(reason: string): Figure<T> {
 
 /** The newest runs of the range (optionally of one status), paged up to the sample cap. */
 async function pagedRuns(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   range: RunRange,
   extra: Partial<RunsQuery>,
@@ -293,7 +293,7 @@ function durationFigure(
 
 /** The distinct inputs not through across `sample`: the union of the keys the run details list. */
 async function notThroughInputs(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   sample: readonly PipelineRunSummary[],
 ): Promise<{ inputs: number; listCut: boolean }> {
@@ -314,7 +314,7 @@ async function notThroughInputs(
 
 /** The last run of each of the first pipelines, newest first (`readLastRuns`: one read of the run groups). */
 async function lastRunsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<{ runs: PipelineLastRun[]; groups: number }> {
   const { runs, groups } = await readLastRuns(tx, chain, MAX_LAST_RUNS);
@@ -366,7 +366,7 @@ function notThroughFigure(
 
 /** The pipeline figures of the range, from the run readers of the pipelines page (`span`). */
 async function pipelineFigures(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
   days: readonly string[],
@@ -476,7 +476,7 @@ const kindDayRows = z.array(
  * versions pass also lists the documents updated.
  */
 async function artifactFigures(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
   days: readonly string[],
@@ -485,15 +485,15 @@ async function artifactFigures(
   documentsUpdated: Figure<number>;
 }> {
   const [any, artifactRows, versionRows] = await Promise.all([
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select exists (select 1 from span_artifact_ref a
                      where ${chainFilter("a", chain)} and a.artifact_kind <> '') as found,
              exists (select 1 from span_artifact_ref a
                      where ${chainFilter("a", chain)} and a.artifact_kind = 'document') as documents`),
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select n.kind, ${dayOf("n.first_at")} as day, count(*)::int as n, null::text[] as updated
       from (${newArtifacts(chain, query, false)}) n group by 1, 2`),
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select n.kind, ${dayOf("n.first_at")} as day, count(*)::int as n,
              array_agg(distinct n.ref) filter (where n.kind = 'document' and exists (
                select 1 from span_artifact_ref p join span sp on sp.id = p.span_id
@@ -560,7 +560,7 @@ const chunkRow = z.object({ written: count, deleted: count });
 
 /** Chunk writes and deletes of the index events received in the range; a baseline (`resync`) is no change. */
 async function chunkWrites(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
 ): Promise<Figure<ChunkWrites>> {
@@ -572,7 +572,7 @@ async function chunkWrites(
     },
   });
   const [row] = (
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select (count(*) filter (where i.op in ('insert', 'update') and not i.resync))::int as written,
              (count(*) filter (where i.op = 'delete' and not i.resync))::int as deleted,
              (count(*) > 0) as found
@@ -580,7 +580,7 @@ async function chunkWrites(
   ).map((r) => chunkRow.extend({ found: z.boolean() }).parse(r));
   if (row === undefined || !row.found) {
     // No event in the range: tell "nothing in the range" from "nothing ever".
-    const [ever] = await tx.execute<{ found: boolean }>(sql`
+    const [ever] = await dbOf(tx).execute<{ found: boolean }>(sql`
       select exists (select 1 from (${chunkEvents(chain, { keys: false })}) i) as found`);
     if (ever?.found === true) return available({ written: 0, deleted: 0 });
     return unavailable(
@@ -599,7 +599,7 @@ export interface HealthDataAccess {
 
 /** The data figures that need no C6 (ingestion, pipelines, artifacts and chunks), in one batch. */
 export async function healthData(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: HealthQuery,
   access: HealthDataAccess,

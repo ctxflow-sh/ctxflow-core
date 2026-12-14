@@ -36,7 +36,7 @@ import {
   encodeTimeCursor,
 } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { sourceTitles } from "./display-facts.repo";
 import { chunkEvents } from "./index-events.repo";
 import { spanWindowFilters } from "./slice.repo";
@@ -64,10 +64,10 @@ const S4_COVERAGE_CALLS = 1000;
  * over calls. Narrowed to the newest spans of those kinds, then counted.
  */
 async function readS4Coverage(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<Ratio | null> {
-  const [row] = await tx.execute<{ num: string; den: string }>(sql`
+  const [row] = await dbOf(tx).execute<{ num: string; den: string }>(sql`
     with recent as (
       select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
       from span s
@@ -196,7 +196,7 @@ interface PageRead {
  * chunks count as retrieved at this level.
  */
 async function readDocuments(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
 ): Promise<PageRead> {
@@ -212,7 +212,7 @@ async function readDocuments(
     }
     after = sql`where (g.never < ${never} or (g.never = ${never} and g.key > ${key}))`;
   }
-  const rows = await tx.execute<DocumentSql>(sql`
+  const rows = await dbOf(tx).execute<DocumentSql>(sql`
     with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total,
@@ -278,7 +278,7 @@ type ChunkSql = Totals & {
 
 /** The declared title of a `source_id` (null for none or for no source), for the rows of one page. */
 async function titlesOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   rows: readonly { source_id: string | null }[],
 ): Promise<(id: string | null) => string | null> {
@@ -292,7 +292,7 @@ async function titlesOf(
 
 /** Live chunks nobody retrieved, in the index the longest first. */
 async function readChunks(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
 ): Promise<PageRead> {
@@ -306,7 +306,7 @@ async function readChunks(
       "asc",
     )}`;
   }
-  const rows = await tx.execute<ChunkSql>(sql`
+  const rows = await dbOf(tx).execute<ChunkSql>(sql`
     with ${liveCtes(chain, query)},
     tot as (
       select count(*)::int as total, (count(*) filter (where not retrieved))::int as never_total
@@ -362,7 +362,7 @@ const PARTIAL_REASON =
  * when either the match rate or the S4 coverage is below 100 %.
  */
 export async function readNeverRetrieved(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: NeverRetrievedQuery,
 ): Promise<NeverRetrieved> {
@@ -385,7 +385,7 @@ export async function readNeverRetrieved(
   }
   await withoutJit(tx);
   // The history is sorted once per request: keep it in memory (transaction-local).
-  await tx.execute(sql`select set_config('work_mem', '64MB', true)`);
+  await dbOf(tx).execute(sql`select set_config('work_mem', '64MB', true)`);
   const read =
     query.level === "documents"
       ? await readDocuments(tx, chain, query)

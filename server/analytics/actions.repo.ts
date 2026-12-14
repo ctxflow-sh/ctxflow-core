@@ -52,7 +52,7 @@ import {
   encodeTimeCursor,
 } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import {
   callTwinsSql,
   isToolRowSql,
@@ -88,7 +88,7 @@ const S2_NOTE =
 
 /** Reason the actions are unavailable in the environment, null when they can be computed. */
 async function unavailableActions(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   byUser: boolean,
 ): Promise<string | null> {
@@ -389,16 +389,16 @@ function callsCtes(
  * {@link agentHeads} only; never wrap a page read in it (a page needs the nested loop).
  */
 async function withoutNestedLoops<T>(
-  tx: TenantTx,
+  tx: Tx,
   read: () => Promise<T>,
 ): Promise<T> {
-  await tx.execute(sql`set local enable_nestloop = off`);
-  await tx.execute(sql`set local jit = off`);
+  await dbOf(tx).execute(sql`set local enable_nestloop = off`);
+  await dbOf(tx).execute(sql`set local jit = off`);
   try {
     return await read();
   } finally {
-    await tx.execute(sql`reset enable_nestloop`);
-    await tx.execute(sql`reset jit`);
+    await dbOf(tx).execute(sql`reset enable_nestloop`);
+    await dbOf(tx).execute(sql`reset jit`);
   }
 }
 
@@ -478,11 +478,8 @@ const totalsSql = (alias: string) => {
  * are not in a paged read. It is a bound on `received_at`, so it narrows on the same index as the
  * window.
  */
-async function arrivalHead(
-  tx: TenantTx,
-  chain: LedgerContext,
-): Promise<number> {
-  const [row] = await tx.execute<{ head: number | null }>(
+async function arrivalHead(tx: Tx, chain: LedgerContext): Promise<number> {
+  const [row] = await dbOf(tx).execute<{ head: number | null }>(
     sql`select ceil(extract(epoch from max(received_at)) * 1000)::float8 as head from ${span} where ${chainSql(chain)}`,
   );
   return row?.head ?? 0;
@@ -496,7 +493,7 @@ async function arrivalHead(
  * computed on the first page (no cursor): later pages have `summary: null`.
  */
 export async function listActionUsers(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ActionUsersQuery,
 ): Promise<ActionUsersPage> {
@@ -529,7 +526,7 @@ export async function listActionUsers(
     ? sql`(select coalesce(json_agg(t), '[]'::json) from (select c.tool_name as "toolName", count(*)::int as "calls", (count(*) filter (where c.failed))::int as "failures" from ${cte} c group by c.tool_name order by count(*) desc, c.tool_name limit ${TOP_TOOLS}) t)`
     : sql`null::json`;
   const [row] = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
     with ${callsCtes(
       chain,
       narrow,
@@ -672,7 +669,7 @@ const callRowsJson = z.array(
 
 /** The titles the conversations of a page declared, by conversation key (one probe of `span_conversation_idx` per key). */
 async function conversationTitles(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   keys: readonly string[],
 ): Promise<Map<string, string>> {
@@ -680,7 +677,7 @@ async function conversationTitles(
   const rows = z
     .array(z.object({ key: z.string(), title: z.string().nullable() }))
     .parse(
-      await tx.execute(sql`
+      await dbOf(tx).execute(sql`
         select k.key as key, (select conversation_title from ${span}
                  where ${chainSql(chain)} and conversation_key = k.key and conversation_title is not null
                  limit 1) as title
@@ -735,7 +732,7 @@ type HeadsOf = (
  * The exact per-row agent test runs in every step.
  */
 async function agentHeads(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   window: Pick<SpanSlice, "from" | "to">,
   cursorTime: string | null,
@@ -774,7 +771,7 @@ async function agentHeads(
       .array(z.object({ trace_id: z.string(), received_at: z.string() }))
       .parse(
         await withoutNestedLoops(tx, () =>
-          tx.execute(sql`
+          dbOf(tx).execute(sql`
             select s.trace_id, s.received_at::text as received_at
             from span s
             join (select distinct m.trace_id, m.started_at, m.ended_at from span m
@@ -832,7 +829,7 @@ function nextCallsCursor(
 
 /** The labels of the traces, loaded in parts of {@link MAX_TRACES_PER_LOAD}. */
 async function labelAllTraces(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceIds: string[],
 ): Promise<TraceLabels> {
@@ -889,7 +886,7 @@ function actionCallOf(
 
 /** The user (`user_ref`) of each call of the traces, by `trace|span id` of each of its rows. */
 async function callUsers(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Map<string, string | null>> {
@@ -908,7 +905,7 @@ async function callUsers(
         }),
       )
       .parse(
-        await tx.execute(sql`
+        await dbOf(tx).execute(sql`
           with ${callsCtes(chain, narrow, { operations: false, user: true }, narrow)}
           select trace_id, span_ids, user_ref from calls`),
       );
@@ -933,7 +930,7 @@ const USER_HEADS_BUDGET = 5000;
  * For a user, the rows are narrowed to the traces that name it first.
  */
 async function matchingHeads(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ActionCallsQuery,
   headsOf: HeadsOf,
@@ -985,7 +982,7 @@ async function matchingHeads(
  * slice alone.
  */
 async function readCallHeads(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ActionCallsQuery,
   after: KeysetPosition | null,
@@ -1047,7 +1044,7 @@ async function readCallHeads(
  * built, and the traces are labelled for the conversation and the turn of each call.
  */
 export async function listActionCalls(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ActionCallsQuery,
 ): Promise<ActionCallPage> {
@@ -1091,7 +1088,7 @@ export async function listActionCalls(
     at: { time: string; ref: string } | null = after,
   ): Promise<z.infer<typeof headRowsJson>> =>
     headRowsJson.parse(
-      await tx.execute(sql`
+      await dbOf(tx).execute(sql`
         select ${span.traceId} as trace_id, ${span.spanId} as span_id, ${span.spanRef} as span_ref,
                ${span.receivedAt}::text as received_at
         from ${source}
@@ -1111,7 +1108,7 @@ export async function listActionCalls(
 
   const traceIds = [...new Set(page.map((h) => h.trace_id))];
   const calls = callRowsJson.parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       with ${callsCtes(chain, tracesNarrow(chain, traceIds), { operations: true, user: true }, tracesNarrow(chain, traceIds))}
       select trace_id, span_ref, span_ids, trace_ref, started_at_text, tool_name, sides, remote,
              status, duration_ms, access, user_ref
@@ -1280,7 +1277,7 @@ const toTarget = (t: z.infer<typeof targetRowsJson>[number]): ToolTarget => ({
  * tool spans.
  */
 export async function listToolStats(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ToolStatsQuery,
 ): Promise<ToolStatsPage> {
@@ -1291,7 +1288,7 @@ export async function listToolStats(
   }
   // One statement: the calls are built once and feed the stats and the first targets of each tool.
   const [row] = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
     with ${toolCallsCtes(chain, window, query.agent)}
     select
       (select coalesce(json_agg(t order by t.calls desc, t.tool_name), '[]'::json) from (
@@ -1355,14 +1352,14 @@ export async function listToolStats(
  * unreachable).
  */
 export async function listToolTargets(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: ToolTargetsQuery,
 ): Promise<ToolTargetsPage> {
   const window = isoWindow(query);
   const rows = targetRowsJson.parse(
     await withoutNestedLoops(tx, () =>
-      tx.execute(sql`
+      dbOf(tx).execute(sql`
       with ${toolCallsCtes(chain, window, query.agent, query.toolName)}
       ${targetsSelect({ toolName: query.toolName, offset: query.offset, limit: query.limit })}
       order by tool_name, pos`),

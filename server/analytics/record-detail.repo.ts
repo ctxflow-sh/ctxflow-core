@@ -23,7 +23,7 @@ import {
   type RecordWriteStep,
 } from "#shared/record-detail";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { decodeTimeCursor, encodeTimeCursor } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
@@ -92,13 +92,13 @@ const isStep = (s: Around): boolean =>
 
 /** The latest version of every span of `traceIds`, with the columns the page needs, by trace. */
 async function readAround(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Map<string, Map<string, Around>>> {
   const out = new Map<string, Map<string, Around>>();
   if (traceIds.length === 0) return out;
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, s.parent_span_id, s.name,
            s.kind, s.status, ${isoSql("s.started_at")} as started_at, s.seq, s.step_name, s.step_kind,
            s.step_attempt, s.tool_name, s.service_name, s.app_protocol, s.app_operation,
@@ -173,7 +173,7 @@ function originOf(
 
 /** The turn of a span in a trace and the nearest tool above it, from `labelTrace`. */
 async function turnsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Map<string, Awaited<ReturnType<typeof labelTraces>>>> {
@@ -208,7 +208,7 @@ function decodeWritesCursor(cursor: string): {
 
 /** The facts of the record and the turns that read it (first page only). */
 async function readSummary(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   sourceId: string,
   source: string | null,
@@ -217,13 +217,13 @@ async function readSummary(
   reads: z.infer<typeof readRow>[];
 }> {
   const [summary, readRows] = await Promise.all([
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select count(*)::int as writes,
              (array_agg(se.version order by se.observed_at desc, se.id desc, se.pos desc))[1] as last_version,
              ${isoSql("max(se.observed_at)")} as last_written_at
       from (${recordWrites(chain, { sourceId })}) se
       where se.data_source is not distinct from ${source}::text`),
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select (count(*) over ())::int as total, s.trace_id, s.span_id, s.tool_name,
              ${isoSql("s.started_at")} as started_at,
              nullif(d.declared ->> 'ctxflow.source_version', '') as version
@@ -247,7 +247,7 @@ async function readSummary(
  * writes of the record are narrowed by `span_artifact_ref_artifact_idx`, then sorted and cut.
  */
 export async function readRecordDetail(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RecordDetailQuery,
 ): Promise<RecordDetail | null> {
@@ -268,7 +268,7 @@ export async function readRecordDetail(
           "desc",
         )}`;
   const [writeRows, first] = await Promise.all([
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select se.version, se.source_name as writer, ${isoSql("se.observed_at")} as written_at,
              se.trace_id, se.span_id, se.observed_at::text as at, se.id, se.pos
       from (${recordWrites(chain, { sourceId })}) se

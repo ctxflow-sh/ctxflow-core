@@ -16,8 +16,9 @@ import { z } from "zod";
 import type { VersionFacts } from "#shared/lineage";
 import { NO_VERSION } from "#shared/version-key";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx, type TenantTx } from "../utils/tenant";
 import { chainFilter, latestSpan } from "../trace/sql";
+import { queryable } from "./slice.repo";
 
 /** `(a, b, c)` of bound values, for an `in` list. */
 export function inList(values: readonly (string | number)[]): SQL {
@@ -52,7 +53,7 @@ export interface ChunkRef {
  * of the catalog (`identified`) and get no number; a record is no chunk and is never numbered.
  */
 export async function chunkOrdinals(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   refs: readonly ChunkRef[],
 ): Promise<Map<string, number>> {
@@ -62,7 +63,7 @@ export async function chunkOrdinals(
   ];
   if (sources.length === 0) return result;
   const itemRefs = [...new Set(refs.map((r) => r.itemRef))];
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     select source_id, item_ref, ordinal from (
       select source_id, item_ref,
         (row_number() over (partition by source_id order by first_at nulls last, item_ref))::int as ordinal
@@ -130,7 +131,7 @@ function chainOfScope(scope: VersionScope): LedgerContext | null {
  * there is no entry. One statement scoped to those sources; never a computed name.
  */
 export async function sourceTitles(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   scope: VersionScope,
   sourceIds: readonly string[],
 ): Promise<Map<string, string>> {
@@ -138,7 +139,7 @@ export async function sourceTitles(
   const ids = [...new Set(sourceIds)];
   const chain = chainOfScope(scope);
   if (ids.length === 0 || chain === null) return result;
-  const rows = await tx.execute(sql`
+  const rows = await queryable(tx).execute(sql`
     select distinct on (k.source_id) k.source_id as source_key, t.title
     from (
       select distinct r.artifact_ref as source_id, c.chunk_id
@@ -178,16 +179,16 @@ function versionKeySql(version: SQL, hash: SQL): SQL {
  * and as a record never mixes.
  */
 export async function sourceVersions(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   scope: VersionScope,
   sourceIds: readonly string[],
   kind: SourceEventKind,
 ): Promise<Map<string, SourceVersions>> {
-  const result = new Map<string, SourceVersions>();
   const ids = [...new Set(sourceIds)];
   const chain = chainOfScope(scope);
+  const result = new Map<string, SourceVersions>();
   if (ids.length === 0 || chain === null) return result;
-  const rows = await tx.execute(sql`
+  const rows = await queryable(tx).execute(sql`
     with seen as (
       select r.artifact_ref as source_key,
         nullif(nullif(coalesce(nullif(r.version_label, ''), sp.step_version_label), ''), ${NO_VERSION}) as version,

@@ -29,7 +29,8 @@ import type { SignalId } from "#shared/capabilities";
 import type { LedgerContext } from "../ledger";
 import { RETRIEVAL_SPAN } from "../semconv/generated";
 import { activityPredicate } from "../trace/sql";
-import type { TenantTx } from "../utils/tenant";
+import type { Tx, TenantTx } from "../utils/tenant";
+import { queryable } from "./slice.repo";
 
 /** Separator of the select list of a probe statement. */
 const COMMA = sql`, `;
@@ -123,7 +124,7 @@ export type SignalArms = ReadonlyMap<SignalId, readonly boolean[]>;
 
 /** The probes of S1-S10 that hold: one statement, one `exists` per probe. */
 export async function probeArms(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   chain: LedgerContext,
 ): Promise<SignalArms> {
   const probes = probesOf(chain);
@@ -133,7 +134,7 @@ export async function probeArms(
       return sql`exists (${p.present} limit 1) as ${alias}`;
     }),
   );
-  const [row] = await tx.execute<Record<string, boolean>>(
+  const [row] = await queryable(tx).execute<Record<string, boolean>>(
     sql`select ${sql.join(columns, COMMA)}`,
   );
   return new Map(
@@ -162,7 +163,7 @@ export interface SignalSeenAt {
  * start. The receipt order stands for the event order: out-of-order arrival can shift it.
  */
 export async function signalTimes(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   chain: LedgerContext,
   arms: SignalArms,
 ): Promise<SignalSeenAt[]> {
@@ -192,9 +193,9 @@ export async function signalTimes(
       sql`${edge(signal, "desc")} as ${last}`,
     ];
   });
-  const [row] = await tx.execute<Record<string, string | Date | null>>(
-    sql`select ${sql.join(columns, COMMA)}`,
-  );
+  const [row] = await queryable(tx).execute<
+    Record<string, string | Date | null>
+  >(sql`select ${sql.join(columns, COMMA)}`);
   const at = (v: string | Date | null | undefined): Date | null =>
     v === null || v === undefined ? null : new Date(v);
   return wanted.map((signal) => ({

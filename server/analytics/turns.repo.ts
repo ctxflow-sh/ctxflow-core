@@ -19,14 +19,14 @@ import {
   type TraceLabels,
   type TraceTurn,
 } from "../trace/label";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx, type TenantTx } from "../utils/tenant";
 import {
   conversationRefOf,
   parseTurnRef,
   turnRefOf,
   type TurnKey,
 } from "./refs.repo";
-import { agentRefOf, inChain } from "./slice.repo";
+import { agentRefOf, inChain, queryable } from "./slice.repo";
 import { isToolRowOf, twinClients } from "./call-pairing.repo";
 import { MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
@@ -105,7 +105,7 @@ export interface DetailTrace {
  * trace through `span_identity_idx`. A trace with no span is absent from the map.
  */
 export async function loadDetailTraces(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceIds: readonly string[],
 ): Promise<Map<string, DetailTrace>> {
@@ -113,7 +113,7 @@ export async function loadDetailTraces(
   const unique = [...new Set(traceIds)];
   for (let i = 0; i < unique.length; i += MAX_TRACES_PER_LOAD) {
     const batch = unique.slice(i, i + MAX_TRACES_PER_LOAD);
-    const rows = await tx
+    const rows = await dbOf(tx)
       .selectDistinctOn([span.traceId, span.spanId], detailColumns)
       .from(span)
       .where(and(...inChain(span, chain), inArray(span.traceId, batch)))
@@ -226,7 +226,7 @@ export function toTurnSummary(
 
 /** The turn of a ref and its trace, labelled; null when the ref is no turn of the environment. */
 export async function loadTurn(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   ref: string,
 ): Promise<TurnView | null> {
@@ -351,14 +351,14 @@ export interface ItemRow {
  * id. One query over `span_document` by span row id.
  */
 export async function loadItems(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   calls: readonly DetailSpan[],
   perCall: number,
 ): Promise<Map<string, ItemRow[]>> {
   const out = new Map<string, ItemRow[]>();
   if (calls.length === 0) return out;
   const byRow = new Map(calls.map((c) => [c.id, c.spanId]));
-  const rows = await tx.execute<{
+  const rows = await queryable(tx).execute<{
     span_id: number;
     rank: number;
     item_ref: string;

@@ -13,7 +13,7 @@ import type { LedgerContext } from "../ledger";
 import type { TraceTurn } from "../trace/label";
 import { conversationRefOf } from "../trace/refs";
 import { turnRef } from "../utils/ref";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx, type TenantTx } from "../utils/tenant";
 import { inChain } from "./slice.repo";
 import { labelTraces, type LabeledTrace } from "./trace-labels.repo";
 
@@ -42,11 +42,11 @@ export { conversationRefOf };
  * One probe of index `span_conversation_ref_idx` (the ref is a hash, stored in `span.conversation_ref`).
  */
 export async function resolveConversationRef(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   ref: string,
 ): Promise<string | null> {
-  const [found] = await tx
+  const [found] = await dbOf(tx)
     .select({ key: span.conversationKey })
     .from(span)
     .where(and(...inChain(span, chain), eq(span.conversationRef, ref)))
@@ -68,7 +68,7 @@ export interface ResolvedTurn {
  * is one.
  */
 export async function resolveTurnRef(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   ref: string,
 ): Promise<ResolvedTurn | null> {
@@ -83,7 +83,7 @@ export async function resolveTurnRef(
 
 /** The refs of the turns of a trace, in turn order (start time); empty for an unknown trace. */
 export async function turnRefsOfTrace(
-  tx: TenantTx,
+  tx: Tx | TenantTx,
   chain: LedgerContext,
   traceId: string,
 ): Promise<string[]> {

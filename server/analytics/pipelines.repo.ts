@@ -34,7 +34,7 @@ import type { LedgerContext } from "../ledger";
 import { spanLinkOf } from "../trace/refs";
 import { chainFilter } from "../trace/sql";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { turnRefOf } from "./refs.repo";
 import {
   runErrorsOf,
@@ -84,13 +84,13 @@ const MAX_LABELED_TRACES = 500;
 
 /** True when the environment has a pipeline run or a span that names an artifact (`ingest.*` included): a client with none is not instrumented. */
 export async function isInstrumented(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<boolean> {
   const rows = z
     .array(z.object({ found: z.boolean() }))
     .parse(
-      await tx.execute(
+      await dbOf(tx).execute(
         sql`select (exists (select 1 from span where ${chainFilter("span", chain)} and pipeline_ref is not null) or exists (select 1 from span_artifact_ref r where ${chainFilter("r", chain)})) as found`,
       ),
     );
@@ -167,13 +167,13 @@ function factsOf(rows: readonly StepRow[]): Map<string, RunFacts> {
  * marked ones do. Narrow first (the traces of the runs, `span_pipeline_idx`), then label.
  */
 async function unmarkedUnitsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   refs: readonly string[],
 ): Promise<Map<string, StepRow[]>> {
   const out = new Map<string, StepRow[]>();
   const rows = z.array(stepRow).parse(
-    await tx.execute(
+    await dbOf(tx).execute(
       stepRowsOf(
         chain,
         sql`trace_id in (${tracesOfRunsSql(chain, refs)})
@@ -217,7 +217,7 @@ interface RunRow extends RunFacts {
  * of the steps that may have taken them over. `refs` is a page already narrowed.
  */
 async function readRunRows(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   refs: readonly string[],
 ): Promise<Map<string, RunRow>> {
@@ -229,7 +229,7 @@ async function readRunRows(
     const rows = z
       .array(stepRow)
       .parse(
-        await tx.execute(
+        await dbOf(tx).execute(
           stepRowsOf(
             chain,
             sql`pipeline_ref in ${inList(chunk)} and ${LATEST_ONLY}`,
@@ -296,7 +296,7 @@ async function readRunRows(
 
 /** The names of the runs `refs`: the smallest name any of their carriers gives. One probe of `span_pipeline_idx` per run. */
 async function runNames(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   refs: readonly string[],
 ): Promise<Map<string, string>> {
@@ -305,7 +305,7 @@ async function runNames(
   const rows = z
     .array(z.object({ pipeline_ref: z.string(), name: z.string() }))
     .parse(
-      await tx.execute(sql`
+      await dbOf(tx).execute(sql`
         select pipeline_ref, min(pipeline_name) as name from span
         where ${chainFilter("span", chain)} and pipeline_ref in ${inList([...new Set(refs)])}
           and pipeline_name is not null
@@ -435,7 +435,7 @@ const offCarrierCache = new WeakMap<object, Map<string, string[]>>();
  * the mark can arrive outside it.
  */
 async function failedRunsOffCarrier(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RunsQuery,
 ): Promise<string[]> {
@@ -451,7 +451,7 @@ async function failedRunsOffCarrier(
   const marked = z
     .array(z.object({ pipeline_ref: z.string() }))
     .parse(
-      await tx.execute(sql`
+      await dbOf(tx).execute(sql`
         select distinct s.pipeline_ref
         from (
           select distinct f.trace_id from span f
@@ -554,7 +554,7 @@ const ORDER_AT = sql`coalesce(min(started_at), 'epoch'::timestamptz)`;
  * `span_pipeline_received_idx`), with the filters on their aggregates. Compute nothing else.
  */
 async function pageOfRuns(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RunsQuery,
   conditions: { where: SQL[]; having: SQL[] },
@@ -571,7 +571,7 @@ async function pageOfRuns(
     having.length === 0 ? NOTHING : sql`having ${sql.join(having, AND)}`;
   const limitSql = limit === null ? NOTHING : sql`limit ${limit}`;
   const rows = pageRows.parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       select pipeline_ref, (${ORDER_AT})::text as order_at
       from span
       where ${chainFilter("span", chain)} and pipeline_ref is not null
@@ -612,7 +612,7 @@ function passingRuns(
  * is full.
  */
 async function listRuns(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RunsQuery,
 ): Promise<PipelineRunPage> {
@@ -734,7 +734,7 @@ function keysOf(r: RunRow, groupBy: PipelineGroupBy, zone: string): string[] {
 
 /** The runs of a grouped read (newest first) and the groups they fall in, as `listRunGroups` builds them. */
 async function groupedRuns(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RunsQuery,
   groupBy: PipelineGroupBy,
@@ -798,7 +798,7 @@ async function groupedRuns(
  * `groupsTruncated`.
  */
 async function listRunGroups(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RunsQuery,
   groupBy: PipelineGroupBy,
@@ -820,7 +820,7 @@ async function listRunGroups(
  * differ only when a carrier is renamed between versions.
  */
 export async function readLastRuns(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   count: number,
 ): Promise<{ runs: PipelineRunSummary[]; groups: number }> {
@@ -844,7 +844,7 @@ export async function readLastRuns(
 
 /** The runs of a query: the groups when it groups with no group chosen, else a page of runs. */
 export async function readRuns(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: RunsQuery,
 ): Promise<PipelineRunPage | PipelineGroupPage> {
@@ -855,16 +855,16 @@ export async function readRuns(
 }
 
 /** Distinct values of one text column, sorted, one past the cap. */
-async function distinctTexts(tx: TenantTx, query: SQL): Promise<string[]> {
+async function distinctTexts(tx: Tx, query: SQL): Promise<string[]> {
   return z
     .array(z.object({ value: z.string() }))
-    .parse(await tx.execute(query))
+    .parse(await dbOf(tx).execute(query))
     .map((r) => r.value);
 }
 
 /** Pipeline names, workers, step names and artifact kinds of the environment: what the filter pickers offer. */
 export async function pipelineFacets(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<PipelineFacets> {
   const cap = sql`limit ${MAX_FACET_VALUES + 1}`;
@@ -929,7 +929,7 @@ function enclosingStep(
 
 /** The labelled traces of the steps, at most `MAX_LABELED_TRACES`. */
 async function labelStepTraces(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   steps: readonly StepRow[],
 ): Promise<Map<string, LabeledTrace>> {
@@ -958,7 +958,7 @@ const MAX_CALL_STEPS = 100;
 
 /** HTTP, database and MCP calls of each step that belong to no turn, by `trace/span` of the step. */
 async function stepCalls(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   steps: readonly StepRow[],
   traces: ReadonlyMap<string, LabeledTrace>,
@@ -1008,7 +1008,7 @@ function stepTurns(
 
 /** The run `runRef` with its children and steps; null when the environment has no such run. */
 export async function readRun(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   runRef: string,
 ): Promise<PipelineRunDetail | null> {
@@ -1019,7 +1019,7 @@ export async function readRun(
   const childRefs = z
     .array(z.object({ pipeline_ref: z.string() }))
     .parse(
-      await tx.execute(sql`
+      await dbOf(tx).execute(sql`
         select pipeline_ref from span
         where ${chainFilter("span", chain)} and pipeline_parent_ref = ${runRef}
           and pipeline_ref is not null and pipeline_ref <> ${runRef}
@@ -1096,7 +1096,7 @@ export async function readRun(
  * none). `stepSpanId` is the span id of the step span of the turn (`TraceTurn.step.value`).
  */
 export async function stepContextOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   traceId: string,
   stepSpanId: string,
@@ -1104,7 +1104,7 @@ export async function stepContextOf(
   const rows = z
     .array(stepRow)
     .parse(
-      await tx.execute(
+      await dbOf(tx).execute(
         stepRowsOf(
           chain,
           sql`trace_id = ${traceId} and span_id = ${stepSpanId}`,

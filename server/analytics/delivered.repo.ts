@@ -23,7 +23,7 @@ import {
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { presentSignals } from "./metrics.repo";
 import { spanWindowFilters } from "./slice.repo";
 import { windowTurnCtes } from "./turn-sql.repo";
@@ -70,7 +70,7 @@ function deliveredBySpan(chain: LedgerContext, query: DataViewQuery): SQL {
  * items with ids.
  */
 export async function readDelivered(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: DataViewQuery,
 ): Promise<Delivered> {
@@ -100,7 +100,7 @@ export async function readDelivered(
     sql`, `,
   );
   // One pass: `d` is read once and feeds both aggregates.
-  const rows = await tx.execute(sql`
+  const rows = await dbOf(tx).execute(sql`
     with ${windowTurnCtes(chain, query)},
     d1 as materialized (${deliveredBySpan(chain, query)}),
     -- The turn of each call: the one that started last before it (as the turn SQL assigns calls).

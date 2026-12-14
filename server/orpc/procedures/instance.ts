@@ -1,10 +1,9 @@
 import { getRequestURL } from "h3";
-import { useDb } from "../../utils/db";
-import { sql } from "drizzle-orm";
 import { enabledSocialProviders } from "../../auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { orgEntitlements } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";
+import { pingDb } from "../../instance/instance.repo";
 import { licenseSourceConfigured } from "../../license/cache";
 import { dailyUsed, hardCapOf, monthSpans } from "../../limits";
 import { log } from "../../log";
@@ -24,7 +23,7 @@ export const instanceRouter = {
   health: {
     get: os.instance.health.get.handler(async ({ errors }) => {
       try {
-        await useDb().execute(sql`select 1`);
+        await pingDb();
       } catch {
         throw errors.DEGRADED({
           data: {

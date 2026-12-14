@@ -35,7 +35,7 @@ import {
   validCursorTime,
 } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import {
   activityOf,
   activityPredicate,
@@ -131,7 +131,7 @@ const groupRows = z.array(
  * latest version, then the per-trace test of app traffic, then the groups.
  */
 export async function listAppCalls(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: AppCallsQuery,
 ): Promise<AppCallsPage> {
@@ -142,7 +142,7 @@ export async function listAppCalls(
     sql`${span.appProtocol} in ('http', 'db', 'mcp')`,
   );
   const rows = groupRows.parse(
-    await tx.execute(sql`
+    await dbOf(tx).execute(sql`
       with busy as materialized (${busyTraces(chain, window)}),
       ids as materialized (
         select distinct on (trace_id, span_id) id
@@ -243,7 +243,7 @@ function decodeRowsCursor(cursor: string): { time: string; id: number } {
  * exists: it has no calls.
  */
 export async function listAppCallRows(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: AppCallRowsQuery,
 ): Promise<AppCallRowsPage> {
@@ -278,7 +278,7 @@ export async function listAppCallRows(
   const ids = z
     .array(z.object({ id: z.coerce.number(), received_at: z.string() }))
     .parse(
-      await tx.execute(sql`
+      await dbOf(tx).execute(sql`
         select s.id, s.received_at::text as received_at from span s
         where ${inGroup("s")} and ${keyset}
           and not exists (select 1 from span y where ${inGroup("y")}
@@ -292,7 +292,7 @@ export async function listAppCallRows(
   const found = (
     ids.length === 0
       ? []
-      : await tx
+      : await dbOf(tx)
           .select()
           .from(span)
           .where(
@@ -315,7 +315,7 @@ export async function listAppCallRows(
   const related =
     traces.length === 0
       ? []
-      : await tx
+      : await dbOf(tx)
           .select()
           .from(span)
           .where(

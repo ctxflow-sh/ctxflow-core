@@ -31,7 +31,7 @@ import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import { z } from "zod";
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import {
   c6Aggregate,
@@ -79,7 +79,7 @@ type KindReasons = Map<OmissionKind, Unavailable | null>;
  * by its signals alone), a reason when no item is known, null when some is.
  */
 async function kindReasons(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   known?: ReadonlySet<SignalId>,
   c6?: Unavailable | null,
@@ -100,7 +100,7 @@ async function kindReasons(
 
 /** Whether C6 can be shown for `stale_context` in the scope: undefined when not wanted or lacking signals. */
 async function scopeC6(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   scope: C6Scope,
   present: ReadonlySet<SignalId>,
@@ -141,7 +141,7 @@ const agentRetrievesMemo = new MemoKey<boolean>();
  * span of the environment first.
  */
 async function agentRetrieves(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   agent: string,
 ): Promise<boolean> {
@@ -149,7 +149,7 @@ async function agentRetrieves(
     tx,
     `${chain.environmentId}\0${agent}`,
     async () => {
-      const rows = await tx.execute(sql`
+      const rows = await dbOf(tx).execute(sql`
       select 1 from span t
       where t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
         and t.environment_id = ${chain.environmentId} and ${agentTurnSpan("t", agent)}
@@ -210,7 +210,7 @@ function originOf(
  * judged together, so the events are read once.
  */
 async function staleItemsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   views: readonly TurnView[],
 ): Promise<Map<string, StaleItem[]>> {
@@ -420,7 +420,7 @@ function omissionsOfTurn(
  * trace; the stale items of all of them are judged in one pass.
  */
 export async function omissionsOfTurns(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   views: readonly TurnView[],
   kinds: readonly OmissionKind[],
@@ -483,7 +483,7 @@ export function omissionCountsOf(
 
 /** Omissions of one turn (available kinds only) and the kinds left out with their reason. */
 export async function turnOmissions(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   view: TurnView,
 ): Promise<{ omissions: Omission[]; unavailable: UnavailableOmissionKind[] }> {
@@ -502,7 +502,7 @@ const kindsMemo = new MemoKey<{
  * those it cannot, with their reason. A kind that is not available is "n/a", never a count of 0.
  */
 export function conversationOmissionKinds(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
 ): Promise<{
   available: OmissionKind[];
@@ -534,7 +534,7 @@ const countRow = z.object({ kind: z.string(), n: z.coerce.number() });
  * here: it needs the lineage of every item (`c6Aggregate`).
  */
 async function sliceCounts(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: MetricsQuery,
   kinds: readonly OmissionKind[],
@@ -543,7 +543,7 @@ async function sliceCounts(
   const wanted = kinds.filter((k) => k !== "stale_context");
   if (wanted.length === 0) return out;
   const rows = await withoutNestedLoops(tx, () =>
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
     with ${windowTurnCtes(chain, query)},
     failed as (
       select bool_or(c.is_tool) as tool from calls c where true${agentFilter("c", query)}
@@ -565,7 +565,7 @@ async function sliceCounts(
  * count.
  */
 export async function omissionSummary(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: MetricsQuery,
 ): Promise<OmissionSummary> {
@@ -667,7 +667,7 @@ type Candidate = z.infer<typeof candidateRow>;
 
 /** What the reads of one page share, and what they have found so far. */
 interface PageScan {
-  tx: TenantTx;
+  tx: Tx;
   chain: LedgerContext;
   query: OmissionsQuery;
   available: OmissionKind[];
@@ -770,7 +770,7 @@ async function candidatesOf(
   keyset: Keyset | null,
 ): Promise<Candidate[]> {
   const rows = await withoutNestedLoops(s.tx, () =>
-    s.tx.execute(sql`
+    dbOf(s.tx).execute(sql`
         with ${windowTurnCtes(s.chain, s.query, traces)}
         select t.trace_id, t.turn_span, t.started_at::text as at from tstat t
         where (${sql.join(s.conditions, sql` or `)})${agentFilter("t", s.query)} and ${slice}${keysetOf(keyset, true)}
@@ -783,7 +783,7 @@ async function candidatesOf(
 /** The traces that have an activity span in the slice. */
 async function tracesInSlice(s: PageScan, slice: SQL): Promise<string[]> {
   return (
-    await s.tx.execute(sql`
+    await dbOf(s.tx).execute(sql`
         select distinct s.trace_id from span s
         where ${s.chainWhere} and ${activityPredicate} and ${slice}`)
   ).map((r) => z.object({ trace_id: z.string() }).parse(r).trace_id);
@@ -879,7 +879,7 @@ async function scanDated(
 ): Promise<void> {
   const { after } = s;
   // The first slice ends just after the cursor (the cursor turn is read again for its later rows).
-  const [start] = await s.tx.execute(
+  const [start] = await dbOf(s.tx).execute(
     sql`select (${after?.at ?? range.hi}::timestamptz + interval '1 microsecond')::text as hi`,
   );
   let hi = z.object({ hi: z.string() }).parse(start).hi;
@@ -889,7 +889,7 @@ async function scanDated(
       ? null
       : { at: after.at, trace: after.trace, turn: after.turn, strict: false };
   while (s.items.length <= s.query.limit) {
-    const [floor] = await s.tx.execute(
+    const [floor] = await dbOf(s.tx).execute(
       sql`select (${hi}::timestamptz <= ${range.lo}::timestamptz) as done`,
     );
     if (z.object({ done: z.boolean() }).parse(floor).done) break;
@@ -897,7 +897,7 @@ async function scanDated(
       s.resume = { at: hi, trace: "", turn: "", kind: "", subject: "" };
       break;
     }
-    const [lowRow] = await s.tx.execute(
+    const [lowRow] = await dbOf(s.tx).execute(
       sql`select (${hi}::timestamptz - ${width}::float8 * interval '1 second')::text as lo`,
     );
     const lo = z.object({ lo: z.string() }).parse(lowRow).lo;
@@ -934,7 +934,7 @@ async function scanUndated(s: PageScan): Promise<void> {
  * items found with the cursor of where it stopped (a short page, never a lost one).
  */
 export async function listOmissions(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   query: OmissionsQuery,
 ): Promise<OmissionPage> {
@@ -968,7 +968,7 @@ export async function listOmissions(
   // reads the traces that have an activity span in it, completes them (the whole trace inside the
   // window) and keeps the turns that start in the slice, so no turn is read twice and the cost of
   // one slice does not depend on the size of the window. The slice doubles while it finds nothing.
-  const [bounds] = await tx.execute(sql`
+  const [bounds] = await dbOf(tx).execute(sql`
     select min(s.started_at)::text as lo, max(s.started_at)::text as hi from span s
     where ${s.chainWhere} and ${activityPredicate}`);
   const range = boundsRow.parse(bounds ?? { lo: null, hi: null });

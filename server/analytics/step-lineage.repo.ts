@@ -18,7 +18,7 @@ import {
   SOURCE_VERSION,
 } from "../semconv/generated";
 import { chainFilter, latestVersionOf } from "../trace/sql";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 
 /** SQL of a time column as ISO 8601 text with milliseconds, UTC (`column` is a fixed name of the statement, never input). */
 export const ISO = (column: string) =>
@@ -97,7 +97,7 @@ const pairRows = z.array(
 
 /** The artifacts named by the span rows `rowIds` (`span.id`), by row id. One read of each child table, by span id. */
 export async function loadStepArtifacts(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   rowIds: readonly number[],
 ): Promise<Map<number, StepArtifacts>> {
@@ -105,12 +105,12 @@ export async function loadStepArtifacts(
   if (rowIds.length === 0) return out;
   const ids = inList(rowIds);
   const [refs, pairs] = await Promise.all([
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select r.span_id, r.direction, r.position, r.artifact_kind, r.artifact_ref, r.version_label, r.version_hash
       from span_artifact_ref r
       where ${chainFilter("r", chain)} and r.span_id in ${ids}
       order by r.span_id, r.direction, r.position`),
-    tx.execute(sql`
+    dbOf(tx).execute(sql`
       select p.span_id, p.input_position, p.output_position
       from span_artifact_pair p
       where ${chainFilter("p", chain)} and p.span_id in ${ids}`),

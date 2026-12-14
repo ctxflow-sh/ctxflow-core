@@ -16,7 +16,7 @@ import {
   type LinkReason,
 } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
-import type { TenantTx } from "../utils/tenant";
+import { dbOf, type Tx } from "../utils/tenant";
 import { runOfSpans, tracesOfRunsSql, withRun } from "./run-traces.repo";
 import { artifactStatesAt, type StateNode } from "./artifact-state.repo";
 import {
@@ -53,7 +53,7 @@ export interface ChainInput {
 
 /** Failed steps of the runs of the steps the walk met, with inputs that did not get through, oldest first. */
 async function gapsOf(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   input: ChainInput,
 ): Promise<ChainGap[]> {
@@ -77,7 +77,7 @@ async function gapsOf(
   const scopeSql = sql`((${either}) and (step_name is not null or step_kind is not null))`;
   const rows = z
     .array(stepRow)
-    .parse(await tx.execute(stepRowsOf(chain, scopeSql)));
+    .parse(await dbOf(tx).execute(stepRowsOf(chain, scopeSql)));
   // A worker's span carries no mark: its run is the one its trace gives it, so a later attempt can take it over.
   const unmarked = rows.filter((r) => r.pipeline_ref === null);
   const ofRun = await runOfSpans(tx, chain, [
@@ -116,7 +116,7 @@ const UNCLEAR: readonly LinkReason[] = [
  * `unjudged`.
  */
 export async function chainFreshness(
-  tx: TenantTx,
+  tx: Tx,
   chain: LedgerContext,
   input: ChainInput,
 ): Promise<{ freshness: ChainFreshness; atRead: Map<string, AtRead> }> {
