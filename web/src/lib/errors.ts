@@ -61,15 +61,59 @@ function isBareForbidden(error: ORPCError<string, unknown>): boolean {
 }
 
 /**
- * Human-readable message of a failed API call. It reads the error envelope of `/api` only
+ * Human-readable message of a failed call. For `/api` it reads the error envelope
  * (`{ defined, code, status, message, data? }`, as an `ORPCError`): the issues of a VALIDATION
- * error, a text for a bare 403, else the server's message. Anything else (a network failure, a
- * bug in the page) gets `fallback`.
+ * error, a text for a bare 403, else the server's message. A Better Auth client error (a plain
+ * `{ status, message }` object) gives its message. Anything else (a network failure, a bug in the
+ * page) gets `fallback`.
  */
 export function errorMessage(error: unknown, fallback: string): string {
-  if (!(error instanceof ORPCError)) return fallback;
-  const validation = validationMessage(error);
-  if (validation !== null) return validation;
-  if (isBareForbidden(error)) return FORBIDDEN_MESSAGE;
-  return error.message !== "" ? error.message : fallback;
+  if (error instanceof ORPCError) {
+    const validation = validationMessage(error);
+    if (validation !== null) return validation;
+    if (isBareForbidden(error)) return FORBIDDEN_MESSAGE;
+    return error.message !== "" ? error.message : fallback;
+  }
+  if (error instanceof Error) return fallback;
+  const { message } = asRecord(error);
+  return typeof message === "string" && message !== "" ? message : fallback;
+}
+
+/** HTTP status of a failed call (the envelope's `status`, or the `status` of a Better Auth error), when it has one. */
+export function errorStatus(error: unknown): number | null {
+  if (error instanceof ORPCError) return error.status;
+  const { status } = asRecord(error);
+  return typeof status === "number" ? status : null;
+}
+
+/** A string field of the `data` of an API error envelope (`code`, `reason`, ...), or null. */
+function errorData(error: unknown, key: string): string | null {
+  if (!(error instanceof ORPCError)) return null;
+  const value = asRecord(error.data)[key];
+  return typeof value === "string" ? value : null;
+}
+
+/** The stable `data.reason` of a failed license call (`invalid_credential`, `max_instances`, ...), when it has one. */
+export function errorReason(error: unknown): string | null {
+  return errorData(error, "reason");
+}
+
+/** The `data.code` a declared error carries (`limit_reached`, `feature_not_licensed`, ...), when it has one. */
+export function errorCode(error: unknown): string | null {
+  return errorData(error, "code");
+}
+
+/** True for a call that does not exist or is malformed (404, 400): a page of it is "not found", not a retry. */
+export function isNotFound(error: unknown): boolean {
+  const status = errorStatus(error);
+  return status === 404 || status === 400;
+}
+
+/** True for a request cancelled by the browser (navigation away): not a failure to show. */
+export function isAbort(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    error.name === "AbortError" ||
+    (error.cause instanceof Error && error.cause.name === "AbortError")
+  );
 }

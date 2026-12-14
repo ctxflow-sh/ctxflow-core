@@ -11,7 +11,7 @@ const nitro = process.env.NITRO_DEV_URL ?? "http://localhost:3000";
 export default defineConfig({
   root: at("./web"),
   plugins: [vue(), tailwindcss()],
-  resolve: { alias: { "#shared": at("./shared") } },
+  resolve: { alias: { "#shared": at("./shared"), "@": at("./web/src") } },
   publicDir: at("./public"),
   build: {
     outDir: at("./dist/web"),

@@ -251,7 +251,7 @@ Alpine Linux and Node.js (in the image, not in this file)
     ),
     section(
       "Fonts (SIL Open Font License 1.1)",
-      `Space Grotesk and JetBrains Mono, self-hosted as woff2 files in /_nuxt/fonts.
+      `Space Grotesk and JetBrains Mono, self-hosted as woff2 files in /assets (bundled from the @fontsource packages).
 
 ${staticText("OFL-SpaceGrotesk.txt")}
 
