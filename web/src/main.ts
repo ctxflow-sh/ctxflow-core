@@ -21,17 +21,28 @@ applyColorMode();
 // There is no server render: times show in the viewer's zone from the first paint.
 markClientZone();
 
-createApp(App)
-  .use(createAppRouter())
+const router = createAppRouter();
+
+const app = createApp(App)
+  .use(router)
   // The server's answer is the truth: no automatic retries of a refused request.
   .use(VueQueryPlugin, {
     queryClientConfig: {
       defaultOptions: {
-        queries: { retry: false },
+        // No refetch on focus or reconnect: the analytic reads are heavy and the views say when to read again.
+        queries: {
+          retry: false,
+          refetchOnWindowFocus: false,
+          refetchOnReconnect: false,
+        },
         // A mutation's variables and result (license keys, activation tokens, API key secrets)
         // must not outlive the component that sent it: drop it from the cache on unmount.
         mutations: { gcTime: 0 },
       },
     },
-  })
-  .mount("#app");
+  });
+
+// Mounted once the first navigation (and its guard) ended: before it the route is the start
+// location, which would pick the default layout on a login page.
+await router.isReady();
+app.mount("#app");
