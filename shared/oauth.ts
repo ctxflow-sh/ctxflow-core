@@ -35,3 +35,28 @@ export const OAUTH_ACCESS_TOKEN_TTL = 15 * 60;
  * - `dcr`: it registered itself (RFC 7591), anyone could ("Unverified app").
  */
 export type OAuthClientOrigin = "cimd" | "cli" | "dcr";
+
+/** What the consent page shows about the client of an authorization request and about the user. */
+export interface ConsentClient {
+  clientId: string;
+  name: string;
+  origin: OAuthClientOrigin;
+  /** Host of the `client_id` URL of a CIMD client (the domain "Verified by domain" vouches for); null for any other. */
+  host: string | null;
+  /** False when the redirect address of the request is not one the client registered. */
+  redirectUriRegistered: boolean;
+  /** The organizations of the user, with the role of the user in each. */
+  organizations: { id: string; name: string; role: string }[];
+}
+
+/** An app the user approved for an organization. */
+export interface ConnectedApp {
+  id: string;
+  clientName: string;
+  origin: OAuthClientOrigin;
+  host: string | null;
+  organizationId: string | null;
+  organizationName: string | null;
+  /** ISO 8601 time of the approval. */
+  approvedAt: string;
+}

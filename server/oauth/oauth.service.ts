@@ -1,4 +1,8 @@
-import { OAUTH_SCOPE_MCP } from "#shared/oauth";
+import {
+  OAUTH_SCOPE_MCP,
+  type ConnectedApp,
+  type ConsentClient,
+} from "#shared/oauth";
 import { findMembership } from "../auth/auth.repo";
 import { resolveMemberContext } from "../credentials/credentials.service";
 import { forbidden, notFound, unauthorized } from "../errors";
@@ -7,6 +11,9 @@ import { deadlineReached } from "../utils/request-scope";
 import type { TenantContext } from "../utils/tenant-context";
 import * as repo from "./oauth.repo";
 import {
+  clientIdHost,
+  clientOrigin,
+  redirectUriRegistered,
   DCR_MAX_CLIENTS,
   DCR_MAX_PER_HOUR,
   type AccessTokenClaims,
@@ -72,6 +79,47 @@ export async function consentOrganization(
     throw forbidden("Not a member of the chosen organization");
   }
   return activeOrganizationId;
+}
+
+/**
+ * What the consent page shows about the client of an authorization request: who it is and how it
+ * registered, whether the redirect address is one it registered, and the organizations the user can
+ * pick. NOT_FOUND when the client does not exist or is disabled.
+ */
+export async function consentClient(
+  userId: string,
+  clientId: string,
+  redirectUri: string | undefined,
+): Promise<ConsentClient> {
+  const client = await repo.findActiveClient(clientId);
+  if (client === undefined) throw notFound();
+  const origin = clientOrigin(client);
+  return {
+    clientId: client.clientId,
+    name: client.name ?? client.clientId,
+    origin,
+    host: clientIdHost(client.clientId, origin) ?? null,
+    redirectUriRegistered:
+      redirectUri === undefined ||
+      redirectUriRegistered(client.redirectUris, redirectUri),
+    organizations: await repo.listLiveMemberships(userId),
+  };
+}
+
+/** The apps the user approved, newest first. */
+export async function listConnectedApps(
+  userId: string,
+): Promise<ConnectedApp[]> {
+  const rows = await repo.listConsents(userId);
+  return rows.map((row) => ({
+    id: row.id,
+    clientName: row.name ?? row.clientId,
+    origin: clientOrigin(row),
+    host: clientIdHost(row.clientId, clientOrigin(row)) ?? null,
+    organizationId: row.organizationId,
+    organizationName: row.organizationName,
+    approvedAt: row.createdAt.toISOString(),
+  }));
 }
 
 /** Whether the user must choose the organization of a new consent: they belong to more than one. */

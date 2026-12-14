@@ -292,6 +292,49 @@ export function clientOrigin(client: {
   return registration === "cli" ? "cli" : "dcr";
 }
 
+/** Whether `redirectUri` is one the client registered: an exact match, or the same loopback address and path on another port (RFC 8252 section 7.3). */
+export function redirectUriRegistered(
+  registered: readonly string[],
+  redirectUri: string,
+): boolean {
+  if (registered.includes(redirectUri)) return true;
+  let target: URL;
+  try {
+    target = new URL(redirectUri);
+  } catch {
+    return false;
+  }
+  if (target.protocol !== "http:" || !LOOPBACK_HOSTS.has(target.hostname)) {
+    return false;
+  }
+  return registered.some((uri) => {
+    try {
+      const known = new URL(uri);
+      return (
+        known.protocol === "http:" &&
+        known.hostname === target.hostname &&
+        known.pathname === target.pathname &&
+        known.search === target.search
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The host of a CIMD `client_id` (a URL), which is what "Verified by domain" vouches for; undefined for any other client. */
+export function clientIdHost(
+  clientId: string,
+  origin: OAuthClientOrigin,
+): string | undefined {
+  if (origin !== "cimd") return undefined;
+  try {
+    return new URL(clientId).host;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The claims of a verified access token that the server reads. */
 export interface AccessTokenClaims {
   userId: string;

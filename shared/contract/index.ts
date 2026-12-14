@@ -7,6 +7,7 @@ import { envActivityContract } from "./env-activity";
 import { envReadsContract } from "./env-reads";
 import { instanceContract } from "./instance";
 import { licenseContract } from "./license";
+import { oauthContract } from "./oauth";
 import { orgContract } from "./org";
 import { projectEnvironmentsContract } from "./project-environments";
 import { projectsContract } from "./projects";
@@ -20,6 +21,7 @@ export const contract = {
   envReads: envReadsContract,
   envActivity: envActivityContract,
   credentials: credentialsContract,
+  oauth: oauthContract,
 };
 
 export type Contract = typeof contract;

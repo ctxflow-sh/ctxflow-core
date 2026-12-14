@@ -1,0 +1,84 @@
+import { OAUTH_CONSENT_PATH } from "#shared/oauth";
+
+/** Query parameter the authorization server sets once the organization step is done: the page then asks for the approval. */
+const POST_LOGIN_CLEARED_PARAM = "ba_pl";
+
+/** The text of a string member of an unknown JSON value, or undefined. */
+function textOf(value: unknown, key: string): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const member: unknown = Object.fromEntries(Object.entries(value))[key];
+  return typeof member === "string" && member !== "" ? member : undefined;
+}
+
+/** True when the page was opened for the approval, false when it was opened to choose the organization first. */
+export function isApprovalStep(search: string): boolean {
+  return new URLSearchParams(search).has(POST_LOGIN_CLEARED_PARAM);
+}
+
+/**
+ * POSTs one step to the authorization server and returns the address to go to next. `search` is the
+ * signed query of the page (`location.search`): it is what ties the answer to the request of the app.
+ * A plain `fetch`: the auth client would follow the redirect on its own, and the page decides where to go.
+ */
+async function post(
+  path: string,
+  body: { accept?: boolean; postLogin?: boolean },
+  search: string,
+): Promise<string> {
+  const res = await fetch(`/api/auth${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...body, oauth_query: search.replace(/^\?/, "") }),
+  });
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(
+      textOf(data, "error_description") ??
+        textOf(data, "message") ??
+        `The server answered ${res.status}.`,
+    );
+  }
+  const url = textOf(data, "url");
+  if (url === undefined) throw new Error("The server sent no next step.");
+  return url;
+}
+
+/** The user said no: the address to go back to, with `error=access_denied`. */
+export function denyConsent(search: string): Promise<string> {
+  return post("/oauth2/consent", { accept: false }, search);
+}
+
+/**
+ * The user approved: the address of the app, with the code. On the approval step it accepts. On the
+ * organization step, or when the user changed the organization, it first resumes the request with the
+ * chosen organization (the server comes back to this page) and then accepts: one click, one approval.
+ */
+export async function approveConsent(
+  search: string,
+  options: { resume: boolean },
+): Promise<string> {
+  if (!options.resume) {
+    return post("/oauth2/consent", { accept: true }, search);
+  }
+  const next = await post("/oauth2/continue", { postLogin: true }, search);
+  const target = new URL(next, location.origin);
+  if (
+    target.origin !== location.origin ||
+    target.pathname !== OAUTH_CONSENT_PATH
+  ) {
+    // The user had approved this app for the organization before: the code is already on its way.
+    return next;
+  }
+  return post("/oauth2/consent", { accept: true }, target.search);
+}
+
+/**
+ * Where to go after signing in when an app sent the user here: the authorization server writes the
+ * signed request in the query of the login page, and the same address on `/oauth2/authorize` resumes it.
+ * Undefined when the query is not a signed request.
+ */
+export function oauthResumePath(search: string): string | undefined {
+  const params = new URLSearchParams(search);
+  if (!params.has("sig") || !params.has("client_id")) return undefined;
+  return `/api/auth/oauth2/authorize?${params.toString()}`;
+}

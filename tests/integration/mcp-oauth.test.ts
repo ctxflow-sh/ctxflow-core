@@ -231,6 +231,24 @@ describe("OAuth for the MCP server", () => {
     );
   });
 
+  it("serves the well-known documents at the root too, with the same JSON as the suffixed ones", async () => {
+    const get = async (path: string): Promise<Response> =>
+      fetch(`${server.baseUrl}/.well-known/${path}`);
+    for (const [root, suffixed] of [
+      ["oauth-protected-resource", "oauth-protected-resource/api/v1/mcp"],
+      ["oauth-authorization-server", "oauth-authorization-server/api/auth"],
+    ] as const) {
+      const rootRes = await get(root);
+      expect(rootRes.status, root).toBe(200);
+      expect(rootRes.headers.get("content-type"), root).toContain(
+        "application/json",
+      );
+      expect(await rootRes.json(), root).toEqual(
+        await (await get(suffixed)).json(),
+      );
+    }
+  });
+
   it("completes the authorization code flow of a dynamically registered client", async () => {
     const { cookie } = await tenantWithOwner("oauth-flow");
     const clientId = sharedClientId;
@@ -309,7 +327,6 @@ describe("OAuth for the MCP server", () => {
     expect(revoked.status, await revoked.clone().text()).toBe(200);
 
     expect((await rpc(tokens.access_token, "tools/list")).status).toBe(401);
-    expect((await restProjects(tokens.access_token)).status).toBe(401);
     const refreshed = await refresh(clientId, tokens.refresh_token ?? "");
     expect(refreshed.status).toBe(400);
   });

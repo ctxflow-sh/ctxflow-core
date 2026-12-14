@@ -8,6 +8,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { orpc } from "@/lib/orpc";
+import { oauthResumePath } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
 
 useTitle("Sign in · ctxflow");
@@ -57,7 +58,13 @@ function rememberTerms(): void {
   }
 }
 
-const next = computed(() => safeNext(route.query.next));
+/** `?next`, or the resumption of the authorization request of an app that sent the user to sign in. */
+const next = computed(
+  () =>
+    (route.query.next === undefined
+      ? oauthResumePath(location.search)
+      : undefined) ?? safeNext(route.query.next),
+);
 
 /** Organization of the invitation behind `?next=/accept-invitation/<id>`; without it the page stays generic. */
 const invitationId = computed(

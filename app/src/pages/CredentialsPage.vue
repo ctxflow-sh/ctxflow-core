@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * Credentials of the active organization: service keys (CI and automation), the personal access
- * tokens of the user, and a way to the ingest keys, which are managed per environment.
+ * tokens of the user, the apps the user approved over OAuth, and a way to the ingest keys, which are managed per environment.
  */
 import { useTitle } from "@vueuse/core";
+import ConnectedAppsSection from "@/components/app/ConnectedAppsSection.vue";
 import IngestKeysSection from "@/components/app/IngestKeysSection.vue";
 import PersonalTokensSection from "@/components/app/PersonalTokensSection.vue";
 import ServiceKeysSection from "@/components/app/ServiceKeysSection.vue";
@@ -24,6 +25,7 @@ useTitle("Credentials · ctxflow");
     </div>
     <ServiceKeysSection />
     <PersonalTokensSection />
+    <ConnectedAppsSection />
     <IngestKeysSection />
   </section>
 </template>

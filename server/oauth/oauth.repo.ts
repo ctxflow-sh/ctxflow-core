@@ -3,6 +3,7 @@ import {
   and,
   asc,
   count,
+  desc,
   eq,
   gt,
   inArray,
@@ -24,6 +25,7 @@ import {
   oauthConsent,
   oauthRefreshToken,
   oauthResource,
+  organization,
   verification,
 } from "../db/schema";
 import { useDb } from "../utils/db";
@@ -82,6 +84,94 @@ export async function deleteConsentWithRefreshTokens(
       );
     return true;
   });
+}
+
+/** A client as the consent page and the connected apps list need it. */
+export interface ClientSummary {
+  clientId: string;
+  name: string | null;
+  clientDiscoveryId: string | null;
+  metadata: unknown;
+  redirectUris: string[];
+}
+
+/** The client `clientId`, or undefined when there is none or it is disabled. */
+export async function findActiveClient(
+  clientId: string,
+): Promise<ClientSummary | undefined> {
+  const [row] = await useDb()
+    .select({
+      clientId: oauthClient.clientId,
+      name: oauthClient.name,
+      clientDiscoveryId: oauthClient.clientDiscoveryId,
+      metadata: oauthClient.metadata,
+      redirectUris: oauthClient.redirectUris,
+    })
+    .from(oauthClient)
+    .where(
+      and(
+        eq(oauthClient.clientId, clientId),
+        or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false)),
+      ),
+    );
+  return row;
+}
+
+/** The organizations of the user that are not marked deleted, with the role of the user in each. */
+export async function listLiveMemberships(
+  userId: string,
+): Promise<{ id: string; name: string; role: string }[]> {
+  return useDb()
+    .select({
+      id: organization.id,
+      name: organization.name,
+      role: member.role,
+    })
+    .from(member)
+    .innerJoin(organization, eq(organization.id, member.organizationId))
+    .where(
+      and(
+        eq(member.userId, userId),
+        sql`not ctxflow_organization_deleted(${member.organizationId})`,
+      ),
+    )
+    .orderBy(asc(organization.name));
+}
+
+/** A consent of a user with its client and organization. */
+export interface ConsentRow extends Omit<ClientSummary, "redirectUris"> {
+  id: string;
+  organizationId: string | null;
+  organizationName: string | null;
+  createdAt: Date;
+}
+
+/** The consents of `userId`, newest first, with their client and organization (an organization marked deleted is left out). */
+export async function listConsents(userId: string): Promise<ConsentRow[]> {
+  return useDb()
+    .select({
+      id: oauthConsent.id,
+      clientId: oauthClient.clientId,
+      name: oauthClient.name,
+      clientDiscoveryId: oauthClient.clientDiscoveryId,
+      metadata: oauthClient.metadata,
+      organizationId: oauthConsent.referenceId,
+      organizationName: organization.name,
+      createdAt: oauthConsent.createdAt,
+    })
+    .from(oauthConsent)
+    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .leftJoin(organization, eq(organization.id, oauthConsent.referenceId))
+    .where(
+      and(
+        eq(oauthConsent.userId, userId),
+        or(
+          isNull(oauthConsent.referenceId),
+          sql`not ctxflow_organization_deleted(${oauthConsent.referenceId})`,
+        ),
+      ),
+    )
+    .orderBy(desc(oauthConsent.createdAt));
 }
 
 /** How many organizations of the user are not marked deleted (the consent page asks for a choice above one). */

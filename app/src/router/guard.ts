@@ -3,7 +3,7 @@ import { loadSession } from "@/composables/useSession";
 import { safeNext } from "@/lib/safe-next";
 
 const PUBLIC_PATHS = new Set(["/login"]);
-const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/"];
+const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/", "/oauth/consent"];
 
 /**
  * Session guard. Every page needs a session except `/login`, which sends a signed-in user to
