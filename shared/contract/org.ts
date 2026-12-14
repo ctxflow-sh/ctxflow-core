@@ -32,7 +32,7 @@ export const orgContract = {
       description:
         "Public (no session): for the sign-in page of a user who opened an invitation link. It returns the organization name and nothing else. The id is the secret; every miss (bad shape, unknown, expired, answered, organization deleted) is the same 404.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(z.object({ id: z.string() }))
       .output(invitationPreviewSchema)
       .errors({
@@ -50,7 +50,7 @@ export const orgContract = {
       description:
         "The organizations the user is the only member of go with the account (their counts are summed). One where they are the only owner of other members blocks it.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(accountDeleteImpactSchema)
       .errors(sessionErrors),
@@ -65,7 +65,7 @@ export const orgContract = {
       description:
         "The organizations of the caller, as owner, that are deleted and inside their grace period, with when each one is purged.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(z.array(pendingOrganizationSchema))
       .errors(sessionErrors),
@@ -78,7 +78,7 @@ export const orgContract = {
         "Deleted projects of the active organization that can be restored",
       description: "Owner and admin.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(z.array(pendingDeletionSchema))
       .errors(tenantErrors),
@@ -92,7 +92,7 @@ export const orgContract = {
       summary: "What deleting the active organization removes",
       description: "With the members who lose access, by role. Owner only.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(deleteImpactSchema)
       .errors(tenantErrors),
@@ -107,7 +107,7 @@ export const orgContract = {
       description:
         "Owner only, as the purge: counts only, with the members by role. A deleted organization is never the active one, so the id comes from the query. 403 for a member who is not an owner, 404 when it is not pending.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(z.object({ organizationId: idSchema }))
       .output(deleteImpactSchema)
       .errors({
@@ -126,7 +126,7 @@ export const orgContract = {
     description:
       "Owner only. It disappears at once for every member, its API keys stop working (401), its pending invitations are cancelled and its data is purged after the grace period. Every member's session moves to their next organization, if any.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(noInput)
     .output(deleteOrganizationResultSchema)
     .errors({
@@ -143,7 +143,7 @@ export const orgContract = {
     description:
       "Owner only, as the delete. The organization comes back with its projects, environments and API keys that the delete took; the caller switches to it with `set-active`. 403 for who is not an owner of it, 404 when it is not marked deleted, 409 once the grace period is over or its purge has started.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(restoreOrganizationBodySchema)
     .output(restoreResultSchema)
     .errors({
@@ -162,7 +162,7 @@ export const orgContract = {
     description:
       "Owner only, as the restore: marks it and everything under it to be purged without waiting for the grace period and starts the purge. It cannot be undone. 403 for who is not an owner of it, 404 when it is not marked deleted.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(restoreOrganizationBodySchema)
     .output(purgeNowResultSchema)
     .errors({
@@ -181,7 +181,7 @@ export const orgContract = {
     description:
       "Owner only. The caller becomes an admin, in one transaction. 404 when the member is not in the organization, 409 when it is already an owner.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(transferOwnershipSchema)
     .output(z.object({ ok: z.literal(true) }))
     .errors({

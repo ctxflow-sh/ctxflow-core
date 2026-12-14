@@ -1,6 +1,6 @@
 // Contract completeness gate. Fails when a procedure of the API contract is missing what a client,
 // the server or the OpenAPI document needs: the route (method, path, operationId, tags, summary),
-// its `meta.status`, an input and an output schema, a request schema for each path parameter and
+// its `meta.status` and `meta.audience`, an input and an output schema, a request schema for each path parameter and
 // each query or body field in the generated document, a response for its success status and one
 // for each error it declares, and the VALIDATION error when it takes anything beyond path parameters.
 // Why: the document is the public promise of the API; a hole in it is found here, not by a user.
@@ -69,6 +69,9 @@ for (const entry of entries) {
   if (!summary) fail(entry, "route needs a summary");
   if (def.meta.status !== "planned" && def.meta.status !== "done") {
     fail(entry, 'meta.status must be "planned" or "done"');
+  }
+  if (def.meta.audience !== "public" && def.meta.audience !== "internal") {
+    fail(entry, 'meta.audience must be "public" or "internal"');
   }
   if (def.inputSchema === undefined) {
     fail(entry, "needs .input() (use `noInput` when it takes none)");

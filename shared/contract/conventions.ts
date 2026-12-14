@@ -9,16 +9,20 @@ import { z } from "zod";
 
 /**
  * Metadata of a procedure, read by the OpenAPI script and by the output validation of the server.
- * - `status`: `planned` until the procedure is released; only `done` ones reach the public spec.
+ * - `status`: `planned` until the procedure is released; only `done` ones can reach the public spec.
+ * - `audience`: who the procedure is for. Only `public` ones reach the public spec (together with
+ *   `status: "done"`); `internal` ones (the web UI's own, such as organization or licence
+ *   management) are only in the internal spec. Every procedure declares it; there is no default.
  * - `largeRead`: the response is big (long lists, exports): its output is validated in dev and
  *   test builds, but not in production, where validation costs as much as the read itself.
  */
 export interface ProcedureMeta {
   status: "planned" | "done";
+  audience?: "public" | "internal";
   largeRead?: boolean;
 }
 
-/** The contract builder: every procedure starts `planned`, so a new one never leaks into the public spec. */
+/** The contract builder: every procedure starts `planned`, so a new one never leaks into the public spec (and `check:contract` makes it declare its `audience`). */
 export const api = oc.$meta<ProcedureMeta>({ status: "planned" });
 
 /** What the contract needs to say about a route; every field is mandatory so none is forgotten. */

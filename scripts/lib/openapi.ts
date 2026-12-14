@@ -9,10 +9,10 @@ import { REPO_ROOT } from "./load-contract.ts";
 /** The OpenAPI document type the generator returns. */
 export type OpenApiDocument = Awaited<ReturnType<OpenAPIGenerator["generate"]>>;
 
-/** `meta.status` of a procedure: only `done` procedures are in the public document. */
+/** Which document to build: the public one has only `done` procedures with `meta.audience` `public`. */
 type Audience = "internal" | "public";
 
-/** The document of every procedure (`internal`) or only the released ones (`public`), served under `/api`. */
+/** The document of every procedure (`internal`) or only the released public ones (`public`), served under `/api`. */
 export async function generateOpenApi(
   contract: AnyContractRouter,
   audience: Audience,
@@ -34,6 +34,8 @@ export async function generateOpenApi(
     info: { title: "ctxflow API", version },
     servers: [{ url: "/api" }],
     filter: ({ contract: procedure }) =>
-      audience === "internal" || procedure["~orpc"].meta.status === "done",
+      audience === "internal" ||
+      (procedure["~orpc"].meta.status === "done" &&
+        procedure["~orpc"].meta.audience === "public"),
   });
 }

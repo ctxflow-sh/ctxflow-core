@@ -1,5 +1,5 @@
 // Writes the OpenAPI documents of the API contract: `openapi.internal.json` (every procedure) and
-// `openapi.public.json` (only `meta.status === "done"`). Run by `pnpm build` after Nitro, which
+// `openapi.public.json` (only `meta.status === "done"` and `meta.audience === "public"`). Run by `pnpm build` after Nitro, which
 // empties the output directory first. The app does not serve them.
 // Usage: node scripts/openapi.ts [outDir]   (default: .output/openapi)
 import { mkdirSync, writeFileSync } from "node:fs";
