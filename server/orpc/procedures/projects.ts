@@ -20,7 +20,7 @@ import {
   checkLimit,
   orgEntitlements,
 } from "../../entitlements/resolve";
-import { serializeByLimit } from "../../limits/serialize";
+import { serializeByLimit } from "../../limits/limits.repo";
 import {
   listPendingDeletions,
   markDeleted,

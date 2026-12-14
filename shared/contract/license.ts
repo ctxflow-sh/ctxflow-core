@@ -19,7 +19,7 @@ import {
 import { noInput, route } from "./conventions";
 
 /** The refusals of an instance admin request that calls the license server or installs a cert. */
-export const licenseCallErrors = {
+const licenseCallErrors = {
   ...instanceAdminErrors,
   VALIDATION: errors.VALIDATION,
   LICENSE_REJECTED: errors.LICENSE_REJECTED,

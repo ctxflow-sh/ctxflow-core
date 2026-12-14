@@ -43,8 +43,11 @@ const CONFIG: Record<
   },
 };
 
+const isLimitName = (name: string): name is LimitName => name in CONFIG;
+
 /** The limit names, to validate them all. */
-export const LIMIT_NAMES = Object.keys(CONFIG) as LimitName[];
+export const LIMIT_NAMES: readonly LimitName[] =
+  Object.keys(CONFIG).filter(isLimitName);
 
 /**
  * Value of a named limit from the process environment (read at request time, so it also works on
@@ -81,4 +84,18 @@ export function assertLimits(): void {
   if (errors.length > 0) {
     throw new Error(`Invalid limits configuration: ${errors.join("; ")}`);
   }
+}
+
+/** `YYYY-MM-DD` of a UTC instant, the value of a `date` column. */
+export const dateOf = (at: Date): string => at.toISOString().slice(0, 10);
+
+/** Spans at which ingest stops (`spans.per_month` x `spans.hard_cap_factor`) given effective limits, or null (no cap). */
+export function hardCapOf(
+  limits: Readonly<Record<string, number>>,
+): number | null {
+  const quota = limits["spans.per_month"];
+  const factor = limits["spans.hard_cap_factor"];
+  return quota === undefined || factor === undefined
+    ? null
+    : Math.ceil(quota * factor);
 }

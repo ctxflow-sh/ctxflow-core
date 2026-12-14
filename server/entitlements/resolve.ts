@@ -6,7 +6,7 @@ import {
 import type { LimitName } from "#shared/limits";
 import { limitExceeded } from "../errors";
 import { log } from "../log";
-import { LIMIT_NAMES, getLimit } from "../limits/get-limit";
+import { LIMIT_NAMES, getLimit } from "../limits/limits.rules";
 import { activeFeatures } from "./catalog";
 import { grantedEntitlements } from "./source";
 
