@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Showcase of the "Cuenta y datos (0.4.0)" components with mock data, for `/ui-kit`. */
+/** Showcase of the "Account and data" components with mock data, for `/ui-kit`. */
 import { computed, ref } from "vue";
 import AccountSettings from "@/components/app/AccountSettings.vue";
 import ConfirmDialog from "@/components/app/ConfirmDialog.vue";

@@ -56,7 +56,7 @@ pnpm dev                               # the app with hot reload at http://local
 curl localhost:3000/api/health         # {"status":"ok","db":"ok"}
 ```
 
-`pnpm dev` runs two processes: the Nitro server (API on `:3000`) and the Vite dev server (the SPA with hot reload on `:5173`, which proxies `/api` and `/v1` to Nitro). Open `:5173` to use the app. It first writes the minified API contract for the client (`pnpm exec node scripts/client-contract.ts`; git-ignored).
+`pnpm dev` runs two processes: the Nitro server (API on `:3000`) and the Vite dev server (the SPA with hot reload on `:5173`, which proxies `/api` and `/v1` to Nitro). Open `:5173` to use the app. It first writes the minified API contract for the client (`node scripts/client-contract.ts`; git-ignored).
 
 The internal page `/ui-kit` (component showcase) exists in `pnpm dev` only: production builds (Node and Workers) do not route it, so it gives the 404 page.
 
@@ -489,7 +489,7 @@ API (shapes in `shared/lineage.ts`, `shared/metrics.ts`, `shared/agent-read.ts`)
 
 ### UI
 
-Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (bundled with `@fontsource`), dark by default (a light/dark toggle, saved in the browser). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
+Brand: aqua flow on obsidian, Space Grotesk + JetBrains Mono (bundled with `@fontsource`), the theme follows the system and falls back to dark when the system has no preference (a light/dark toggle, saved in the browser). Use tokens (`bg-primary`, `text-muted-foreground`, `border-border`, `bg-success`…), never literal colors. Keep the gradient (`.text-gradient-brand`) and glow (`.shadow-glow`) for the logo, hero headline and primary CTA.
 
 Components are shadcn-vue (`components.json`, output in `app/src/components/ui/`). Add one with `npx shadcn-vue@latest add <name>`, then align it with `/ui-kit`.
 

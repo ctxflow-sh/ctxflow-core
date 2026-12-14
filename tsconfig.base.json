@@ -1,5 +1,5 @@
 {
-  // Strictness shared by the shared, server and web projects.
+  // Strictness shared by the shared, server and app projects.
   "compilerOptions": {
     "strict": true,
     "noUncheckedIndexedAccess": true,

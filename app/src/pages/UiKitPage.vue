@@ -454,7 +454,7 @@ const progress = ref(64);
       </div>
     </KitSection>
 
-    <KitSection title="Cuenta y datos (0.4.0)">
+    <KitSection title="Account and data">
       <KitAccountData />
     </KitSection>
 

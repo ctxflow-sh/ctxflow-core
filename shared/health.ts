@@ -1,7 +1,7 @@
 /**
  * Health of an environment (UX pass, phase 3, B1): the landing view. Four primary tiles, a row of
  * secondary figures, at most 5 "Needs attention" rows and the figures that are not measured. The
- * contract of `GET /api/environments/:environmentId/health`, one definition for server and web.
+ * contract of `GET /api/environments/:environmentId/health`, one definition for server and app.
  */
 import { z } from "zod";
 import { agentRefSchema } from "./agent-read";

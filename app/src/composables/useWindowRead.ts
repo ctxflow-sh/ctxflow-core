@@ -36,7 +36,7 @@ const CACHE_MS = 30_000;
 /** A read that took at least this long tells the user when it ends after they left the page. */
 const NOTIFY_AFTER_MS = 3000;
 
-/** The state of a read as the loading state of a view sees it (the vocabulary of `useAsyncData`). */
+/** The state of a read as the loading state of a view sees it. */
 export type ReadStatus = "idle" | "pending" | "success" | "error";
 
 /** A request on its way, so the user's Cancel can stop it. */
