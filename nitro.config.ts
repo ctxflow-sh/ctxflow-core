@@ -29,8 +29,6 @@ export default defineNitroConfig({
   // No auto-imports: every h3, Nitro runtime and server/utils dependency is an explicit import.
   imports: false,
   esbuild: { options: { target: "es2022" } },
-  // The public image ships no source comments.
-  minify: true,
   experimental: { tasks: true },
   // The text retention sweep, the purge of deleted environments, projects and
   // organizations, the ledger retention sweep and the sweep of expired OAuth and auth rows.
