@@ -216,6 +216,8 @@ export async function deleteIdleSelfRegisteredClients(
   limit: number,
 ): Promise<number> {
   const db = useDb();
+  // A raw Date does not go through a `sql` template: the driver wants a string.
+  const cutoffIso = cutoff.toISOString();
   const idle = db
     .select({ id: oauthClient.id })
     .from(oauthClient)
@@ -223,8 +225,8 @@ export async function deleteIdleSelfRegisteredClients(
       and(
         selfRegistered,
         lt(oauthClient.createdAt, cutoff),
-        sql`not exists (select 1 from ${oauthConsent} where ${oauthConsent.clientId} = ${oauthClient.clientId} and ${oauthConsent.updatedAt} >= ${cutoff})`,
-        sql`not exists (select 1 from ${oauthRefreshToken} where ${oauthRefreshToken.clientId} = ${oauthClient.clientId} and ${oauthRefreshToken.createdAt} >= ${cutoff})`,
+        sql`not exists (select 1 from ${oauthConsent} where ${oauthConsent.clientId} = ${oauthClient.clientId} and ${oauthConsent.updatedAt} >= ${cutoffIso}::timestamptz)`,
+        sql`not exists (select 1 from ${oauthRefreshToken} where ${oauthRefreshToken.clientId} = ${oauthClient.clientId} and ${oauthRefreshToken.createdAt} >= ${cutoffIso}::timestamptz)`,
       ),
     )
     .limit(limit);
