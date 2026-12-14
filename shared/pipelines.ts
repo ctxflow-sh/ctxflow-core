@@ -7,6 +7,7 @@ import { z } from "zod";
 import { metricsQuerySchema } from "./metrics";
 import { isoDateTime, pageOutput } from "./contract/conventions";
 import { operationViewSchema } from "./call-operations";
+import { isoOrEmpty, stepFactsSchema } from "./steps";
 import { spanLinkSchema } from "./trace-read";
 
 /** Largest page of runs. */
@@ -47,9 +48,6 @@ function isTimeZone(name: string): boolean {
     return false;
   }
 }
-
-/** An ISO 8601 time, or `""` for a step with no start time (the ingest stores none when the span has none). */
-const isoOrEmpty = isoDateTime.or(z.literal(""));
 
 const filterText = z.string().trim().min(1).max(MAX_FILTER_TEXT);
 
@@ -179,25 +177,6 @@ const artifactCountSchema = z.object({
   count: z.number(),
 });
 export type ArtifactCount = z.infer<typeof artifactCountSchema>;
-
-/** What a step is, as the run page and the provenance graph both show it. */
-export const stepFactsSchema = z.object({
-  /** Declared name, else the span name (`ingest.chunk`...). */
-  name: z.string(),
-  status: z.enum(["ok", "failed"]),
-  /** A failed attempt a later one took over. */
-  superseded: z.boolean(),
-  attempt: z.number().int().nullable(),
-  startedAt: isoOrEmpty,
-  endedAt: isoDateTime.nullable(),
-  serviceName: z.string().nullable(),
-  /** Ref of the run page this step belongs to; null when it has none (a step with no pipeline in a trace that has some). */
-  runRef: z.string().nullable(),
-  traceId: z.string(),
-  spanId: z.string(),
-  /** The C1 and C2 keys the span declared, as received (text only). */
-  declared: z.record(z.string(), z.string()),
-});
 
 const stepViewSchema = stepFactsSchema.extend({
   /** The received span of the step, for the trace explorer. */
