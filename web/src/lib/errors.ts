@@ -44,11 +44,27 @@ function issueText(issue: Issue): string {
   return field === "" ? capitalize(rule) : `${field}: ${rule}`;
 }
 
-/** `<field>: <rule>` for each issue of a VALIDATION error (up to 3), or null when it carries none. */
+/** True when the text of an issue already names its field (`invalid name` for `name`): a prefix would repeat it. */
+function namesItsField(issue: Issue): boolean {
+  const last = issue.path.at(-1);
+  return (
+    typeof last === "string" &&
+    issue.message.toLowerCase().includes(fieldLabel([last]).toLowerCase())
+  );
+}
+
+/**
+ * `<field>: <rule>` for each issue of a VALIDATION error (up to 3), or null when it carries none.
+ * A single issue whose text already names its field is shown as it is (`Invalid name`).
+ */
 function validationMessage(error: ORPCError<string, unknown>): string | null {
   const issues = asRecord(error.data).issues;
   if (!Array.isArray(issues)) return null;
   const valid = issues.filter(isIssue);
+  const [only] = valid;
+  if (valid.length === 1 && only !== undefined && namesItsField(only)) {
+    return capitalize(only.message);
+  }
   return valid.length > 0 ? valid.slice(0, 3).map(issueText).join("; ") : null;
 }
 
