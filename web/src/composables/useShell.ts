@@ -18,16 +18,11 @@ interface NavOverride {
 
 const navOverride = ref<NavOverride | null>(null);
 
-/** The override of the page on screen (the turn of a step marks another sidebar item); its path keeps a leaving page from marking the next one. */
-export function useNavOverride() {
-  return navOverride;
-}
-
 /** How often the status line looks again (the page itself polls faster until the first data). */
 const STATUS_POLL_MS = 30_000;
 
 /** The projects of the active organization (switcher, sidebar fallback). */
-export function useShellProjects() {
+function useShellProjects() {
   return useQuery(orpc.projects.list.queryOptions());
 }
 

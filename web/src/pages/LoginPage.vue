@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import QueryState from "@/components/app/QueryState.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { orpc } from "@/lib/orpc";
@@ -145,20 +146,21 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
 </script>
 
 <template>
-  <span v-if="legalPending || providersPending" class="sr-only">Loading…</span>
-  <LoginForm
-    v-else
-    v-model:accepted="accepted"
-    :error="error"
-    :sent="sent"
-    :pending="pending || legalFailed"
-    :terms-url="termsUrl"
-    :privacy-url="privacyUrl"
-    :google-enabled="providers?.google ?? false"
-    :github-enabled="providers?.github ?? false"
-    :join-organization="invitationPreview?.organizationName"
-    @magic-link="onMagicLink"
-    @google="onSocial('google')"
-    @github="onSocial('github')"
-  />
+  <QueryState :pending="legalPending || providersPending" :error="null">
+    <template #loading><span class="sr-only">Loading…</span></template>
+    <LoginForm
+      v-model:accepted="accepted"
+      :error="error"
+      :sent="sent"
+      :pending="pending || legalFailed"
+      :terms-url="termsUrl"
+      :privacy-url="privacyUrl"
+      :google-enabled="providers?.google ?? false"
+      :github-enabled="providers?.github ?? false"
+      :join-organization="invitationPreview?.organizationName"
+      @magic-link="onMagicLink"
+      @google="onSocial('google')"
+      @github="onSocial('github')"
+    />
+  </QueryState>
 </template>

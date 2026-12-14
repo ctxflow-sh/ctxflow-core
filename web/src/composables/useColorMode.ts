@@ -2,7 +2,7 @@ import { computed, watchEffect } from "vue";
 import { usePreferredColorScheme, useStorage } from "@vueuse/core";
 
 /** What the user chose: a theme, or the operating system's. Stored under the key the Nuxt app used, so a saved theme carries over. */
-export type ColorPreference = "system" | "light" | "dark";
+type ColorPreference = "system" | "light" | "dark";
 
 const preference = useStorage<ColorPreference>("ctxflow-color-mode", "system");
 const scheme = usePreferredColorScheme();

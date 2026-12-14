@@ -87,7 +87,7 @@ export function errorStatus(error: unknown): number | null {
 }
 
 /** A string field of the `data` of an API error envelope (`code`, `reason`, ...), or null. */
-export function errorData(error: unknown, key: string): string | null {
+function errorData(error: unknown, key: string): string | null {
   if (!(error instanceof ORPCError)) return null;
   const value = asRecord(error.data)[key];
   return typeof value === "string" ? value : null;
