@@ -11,10 +11,14 @@ export const organizationRoutes: RouteRecordRaw[] = [
   },
   { path: "/members", component: PendingPortPage, meta: { layout: "default" } },
   { path: "/account", component: PendingPortPage, meta: { layout: "default" } },
-  { path: "/license", component: PendingPortPage, meta: { layout: "default" } },
+  {
+    path: "/license",
+    component: () => import("@/pages/license/LicensePage.vue"),
+    meta: { layout: "default" },
+  },
   {
     path: "/license/activate",
-    component: PendingPortPage,
+    component: () => import("@/pages/license/LicenseActivatePage.vue"),
     meta: { layout: "default" },
   },
 ];

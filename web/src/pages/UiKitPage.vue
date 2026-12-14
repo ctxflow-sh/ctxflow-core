@@ -4,6 +4,7 @@ import { useTitle } from "@vueuse/core";
 import { nextTick, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { useColorMode } from "@/composables/useColorMode";
+import KitLicense from "@/components/app/KitLicense.vue";
 import KitSection from "@/components/app/KitSection.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
@@ -434,6 +435,10 @@ const progress = ref(64);
           <span class="font-mono text-[10px] text-muted-foreground">Mono</span>
         </div>
       </div>
+    </KitSection>
+
+    <KitSection title="License">
+      <KitLicense />
     </KitSection>
 
     <KitSection title="Sign in · states">
