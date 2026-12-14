@@ -137,7 +137,7 @@ const declared = (s: StepView): [string, string][] =>
       >
       <span
         class="hidden text-sm text-muted-foreground tabular-nums sm:block"
-        >{{ duration(step) ?? "open" }}</span
+        >{{ duration(step) ?? (step.endedAt === null ? "open" : "—") }}</span
       >
       <span
         class="col-start-1 row-start-3 min-w-0 truncate pl-6 text-sm tabular-nums sm:col-start-auto sm:row-start-auto sm:pl-0"

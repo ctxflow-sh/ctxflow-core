@@ -8,6 +8,9 @@
  */
 import { ref } from "vue";
 
+/** What a formatter returns for an empty or invalid time instead of throwing. */
+const NO_TIME = "—";
+
 const localZone = ref(false);
 
 /** Switches every time-of-day formatter to the viewer's zone; called once, after the app mounts. */
@@ -64,9 +67,10 @@ export function hourMinuteOf(at: Date): string {
   }).format(at);
 }
 
-/** `22 Nov, 09:41 CET` from an ISO 8601 string. */
+/** `22 Nov, 09:41 CET` from an ISO 8601 string; `—` for an empty or invalid one. */
 export function formatDateTime(iso: string): string {
   const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return NO_TIME;
   const text = formatter("dateTime", {
     day: "2-digit",
     month: "short",
@@ -77,9 +81,10 @@ export function formatDateTime(iso: string): string {
   return `${text} ${zoneLabel(at)}`;
 }
 
-/** Hours, minutes and seconds in the active zone, with the fraction of a second when present: `09:46:41.2 CET`. */
+/** Hours, minutes and seconds in the active zone, with the fraction of a second when present: `09:46:41.2 CET`; `—` for an empty or invalid time. */
 export function formatClock(iso: string): string {
   const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return NO_TIME;
   const base = formatter("clock", {
     hour: "2-digit",
     minute: "2-digit",
@@ -91,18 +96,20 @@ export function formatClock(iso: string): string {
   return `${base}${frac} ${zoneLabel(at)}`;
 }
 
-/** `15 Nov` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration). */
+/** `15 Nov` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration); `—` for an empty or invalid one. */
 export function formatDay(iso: string): string {
-  return formatter("day", { day: "numeric", month: "short" }).format(
-    new Date(iso),
-  );
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return NO_TIME;
+  return formatter("day", { day: "numeric", month: "short" }).format(at);
 }
 
-/** `15 Nov 2026` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration). */
+/** `15 Nov 2026` from an ISO 8601 string: the day in the viewer's zone (UTC before hydration); `—` for an empty or invalid one. */
 export function formatDate(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return NO_TIME;
   return formatter("date", {
     day: "numeric",
     month: "short",
     year: "numeric",
-  }).format(new Date(iso));
+  }).format(at);
 }
