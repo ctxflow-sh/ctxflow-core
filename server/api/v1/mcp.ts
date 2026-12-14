@@ -9,6 +9,7 @@ import { DomainError } from "../../errors";
 import { h3ErrorOf } from "../../http/domain-to-h3";
 import {
   bearerChallenge,
+  MCP_PATH,
   presentedCredential,
   requireCredential,
 } from "../../http/require-credential";
@@ -39,7 +40,7 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(
       event,
       "www-authenticate",
-      bearerChallenge("/api/v1/mcp", false),
+      bearerChallenge(MCP_PATH, false),
     );
     throw createError({ statusCode: 401, statusMessage: "Unauthorized" });
   }

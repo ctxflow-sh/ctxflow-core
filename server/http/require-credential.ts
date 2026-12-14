@@ -17,7 +17,7 @@ import {
 } from "./oauth-token";
 
 /** Path of the MCP server, the only route that takes an OAuth token. */
-const MCP_PATH = "/api/v1/mcp";
+export const MCP_PATH = "/api/v1/mcp";
 
 /** A credential found in the `Authorization` header, before it is checked: a key, or an OAuth access token. */
 export interface PresentedCredential {
