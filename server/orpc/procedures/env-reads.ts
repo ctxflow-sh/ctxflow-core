@@ -1,4 +1,4 @@
-import { withEnvironment } from "../../utils/tenant";
+import { withEnvironment, dbOf } from "../../utils/tenant";
 import { and, eq, sql } from "drizzle-orm";
 import type { AgentRef } from "#shared/agent-read";
 import { buildCapabilities } from "#shared/signal-capabilities";
@@ -73,7 +73,8 @@ export const envReadsRouter = {
           context.tenant,
           input.environmentId,
           // The reads are queued together on the transaction's connection (one round trip).
-          async (tx, chain) => {
+          async (uow, chain) => {
+            const tx = dbOf(uow);
             const rowsQuery = signalRows(tx, chain);
             const ignoredQuery = tx
               .select({ ignored: environment.ignoredAttributes })
@@ -105,7 +106,8 @@ export const envReadsRouter = {
     .handler(({ input, context, errors }): Promise<AgentRef[]> => {
       const { environmentId, from, to } = input;
       return viaH3(errors, () =>
-        withEnvironment(context.tenant, environmentId, async (tx, chain) => {
+        withEnvironment(context.tenant, environmentId, async (uow, chain) => {
+          const tx = dbOf(uow);
           const rows = await tx.execute<{
             id: string;
             serviceName: string | null;

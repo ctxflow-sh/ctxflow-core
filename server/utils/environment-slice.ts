@@ -1,4 +1,4 @@
-import { withEnvironment } from "./tenant";
+import { withEnvironment, dbOf } from "./tenant";
 import type { MetricsQuery } from "#shared/metrics";
 import { requireAgent } from "../analytics/slice";
 import type { LedgerContext } from "../ledger";
@@ -27,7 +27,8 @@ export async function readEnvironmentSliceOf<Q extends MetricsQuery, T>(
   return withEnvironment(
     ctx,
     environmentId,
-    async (tx, chain) => {
+    async (uow, chain) => {
+      const tx = dbOf(uow);
       // Both are queued on the transaction's connection together: one round trip, not two.
       const [, result] = await Promise.all([
         query.agent === undefined

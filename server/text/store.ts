@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { project, spanText } from "../db/schema";
 import type { IngestBatch } from "../ingest";
 import type { AppendHook, LedgerContext } from "../ledger";
-import { withTenant } from "../utils/tenant";
+import { withTenant, dbOf } from "../utils/tenant";
 
 /** «Store text» of the project of `chain` (false when the project is gone). One short read. */
 export async function projectStoresText(
@@ -16,8 +16,9 @@ export async function projectStoresText(
 ): Promise<boolean> {
   const [row] = await withTenant(
     chain,
-    (tx) =>
-      tx
+    (uow) => {
+      const tx = dbOf(uow);
+      return tx
         .select({ storeText: project.storeText })
         .from(project)
         .where(
@@ -25,7 +26,8 @@ export async function projectStoresText(
             eq(project.tenantId, chain.tenantId),
             eq(project.id, chain.projectId),
           ),
-        ),
+        );
+    },
     { projectId: chain.projectId },
   );
   return row?.storeText === true;

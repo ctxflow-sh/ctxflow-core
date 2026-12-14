@@ -3,7 +3,7 @@ import { environmentKindOf } from "#shared/environment-status";
 import { whoamiResponseSchema, type WhoamiResponse } from "#shared/whoami";
 import { environment, evidenceEvent, project } from "../db/schema";
 import type { ApiKeyContext } from "./api-key";
-import { withTenant } from "./tenant";
+import { withTenant, dbOf } from "./tenant";
 
 /**
  * Project name, environment name and kind, and the time of the newest event of the key's environment.
@@ -13,7 +13,8 @@ import { withTenant } from "./tenant";
 export async function readWhoami(key: ApiKeyContext): Promise<WhoamiResponse> {
   return withTenant(
     { tenantId: key.tenantId },
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const [[env], [last]] = await Promise.all([
         tx
           .select({

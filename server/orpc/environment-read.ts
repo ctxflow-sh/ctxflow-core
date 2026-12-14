@@ -6,7 +6,7 @@ import {
   type SliceRead,
 } from "../utils/environment-slice";
 import type { TenantContext } from "../utils/require-permission";
-import { withEnvironment } from "../utils/tenant";
+import { dbOf, withEnvironment } from "../utils/tenant";
 import type { TenantTx } from "../utils/tenant";
 import { viaH3 } from "./h3-bridge";
 import type { BridgeErrors } from "./h3-bridge";
@@ -25,7 +25,12 @@ export function inEnvironment<T>(
   read: (tx: TenantTx, chain: LedgerContext) => Promise<T>,
 ): Promise<T> {
   return viaH3(errors, () =>
-    withEnvironment(tenant, environmentId, read, { snapshot: true }),
+    withEnvironment(
+      tenant,
+      environmentId,
+      (uow, chain) => read(dbOf(uow), chain),
+      { snapshot: true },
+    ),
   );
 }
 

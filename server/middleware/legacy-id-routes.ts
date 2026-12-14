@@ -6,7 +6,7 @@ import {
   sendRedirect,
 } from "h3";
 import { requirePermission } from "../utils/require-permission";
-import { withEnvironment } from "../utils/tenant";
+import { withEnvironment, dbOf } from "../utils/tenant";
 import { turnRefsOfTrace } from "../analytics/refs";
 import type { TenantContext } from "../utils/require-permission";
 
@@ -56,11 +56,12 @@ export default defineEventHandler(async (event) => {
     // A malformed percent escape names no environment.
     throw createError({ statusCode: 404, statusMessage: "Not found" });
   }
-  const [ref] = await withEnvironment(ctx, environment, async (tx, chain) =>
-    chain.projectId === project
+  const [ref] = await withEnvironment(ctx, environment, async (uow, chain) => {
+    const tx = dbOf(uow);
+    return chain.projectId === project
       ? turnRefsOfTrace(tx, chain, traceId.toLowerCase())
-      : [],
-  );
+      : [];
+  });
   if (ref === undefined) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }

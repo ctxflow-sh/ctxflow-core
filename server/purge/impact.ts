@@ -10,7 +10,7 @@ import { z } from "zod";
 import { countByRole } from "#shared/access";
 import type { DeleteImpact, PurgeIds, PurgeScope } from "#shared/purge";
 import { invitation, member, project } from "../db/schema";
-import { withTenant, type TenantTx } from "../utils/tenant";
+import { withTenant, type TenantTx, dbOf } from "../utils/tenant";
 import { notFoundError } from "./index";
 
 const countsRow = z.object({
@@ -195,7 +195,14 @@ export function pendingImpactIn(
   scope: "project" | "environment",
   ids: PurgeIds["project"] | PurgeIds["environment"],
 ): Promise<DeleteImpact> {
-  return withTenant(ids, (tx) => pendingImpact(tx, scope, ids, null), {
-    snapshot: true,
-  });
+  return withTenant(
+    ids,
+    (uow) => {
+      const tx = dbOf(uow);
+      return pendingImpact(tx, scope, ids, null);
+    },
+    {
+      snapshot: true,
+    },
+  );
 }

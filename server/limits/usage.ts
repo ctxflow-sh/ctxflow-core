@@ -1,6 +1,6 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { limitCounter, usageCounter } from "../db/schema";
-import { withTenant } from "../utils/tenant";
+import { withTenant, dbOf } from "../utils/tenant";
 import {
   nextUtcMonthStart,
   utcMonthStart,
@@ -12,7 +12,8 @@ import { dateOf } from "./counters";
 
 /** Spans an organization ingested in the UTC month of `at` (sum of its environment counters). */
 export function monthSpans(tenantId: string, at: Date): Promise<number> {
-  return withTenant({ tenantId }, async (tx) => {
+  return withTenant({ tenantId }, async (uow) => {
+    const tx = dbOf(uow);
     const [row] = await tx
       .select({ total: sql<string>`coalesce(sum(${usageCounter.spans}), 0)` })
       .from(usageCounter)
@@ -63,8 +64,9 @@ export async function dailyUsed(
   name: LimitName,
   at: Date,
 ): Promise<number> {
-  const [row] = await withTenant({ tenantId }, (tx) =>
-    tx
+  const [row] = await withTenant({ tenantId }, (uow) => {
+    const tx = dbOf(uow);
+    return tx
       .select({ used: limitCounter.used })
       .from(limitCounter)
       .where(
@@ -73,8 +75,8 @@ export async function dailyUsed(
           eq(limitCounter.name, name),
           eq(limitCounter.period, dateOf(at)),
         ),
-      ),
-  );
+      );
+  });
   return row?.used ?? 0;
 }
 
@@ -90,8 +92,9 @@ export async function consumeDaily(
 ): Promise<boolean> {
   const limit = await getOrgLimit(tenantId, name);
   if (limit === null) return true;
-  const rows = await withTenant({ tenantId }, (tx) =>
-    tx
+  const rows = await withTenant({ tenantId }, (uow) => {
+    const tx = dbOf(uow);
+    return tx
       .insert(limitCounter)
       .values({ tenantId, name, period: dateOf(at), used: 1 })
       .onConflictDoUpdate({
@@ -99,7 +102,7 @@ export async function consumeDaily(
         set: { used: sql`${limitCounter.used} + 1` },
         setWhere: sql`${limitCounter.used} < ${limit}`,
       })
-      .returning({ used: limitCounter.used }),
-  );
+      .returning({ used: limitCounter.used });
+  });
   return rows.length > 0;
 }

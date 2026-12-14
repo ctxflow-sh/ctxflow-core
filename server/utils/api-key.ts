@@ -1,5 +1,5 @@
 import { useDb } from "./db";
-import { withTenant } from "./tenant";
+import { withTenant, dbOf } from "./tenant";
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -185,7 +185,8 @@ export async function recordApiKeyRejection(
 export async function touchApiKey(key: ApiKeyContext): Promise<void> {
   await withTenant(
     { tenantId: key.tenantId },
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       await tx.execute(
         sql`update api_key set last_used_at = now()
           where id = ${key.keyId} and (

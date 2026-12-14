@@ -37,7 +37,7 @@ import { inChain } from "../analytics/slice";
 import { inProject, rotatedTenantIds } from "../text/sweep";
 import { rotatedNow } from "../utils/rotated";
 import { deadlineReached } from "../utils/request-scope";
-import { withTenant } from "../utils/tenant";
+import { withTenant, dbOf } from "../utils/tenant";
 
 /** Rows of a table one transaction deletes. */
 const BATCH = 1000;
@@ -75,7 +75,8 @@ function chainSql(alias: string, chain: LedgerContext): SQL {
 function dueCuts(tenantId: string): Promise<Cut[]> {
   return withTenant(
     { tenantId },
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const envs = await tx
         .select({
           id: environment.id,
@@ -158,7 +159,8 @@ async function deleteSeqBatch(
 ): Promise<number> {
   return withTenant(
     chain,
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const rows = await tx
         .delete(table)
         .where(
@@ -184,7 +186,8 @@ async function deleteSeqBatch(
 async function trimLedgerBatch({ chain, upTo }: Cut): Promise<number> {
   return withTenant(
     chain,
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const [row] = await tx.execute<{ n: number }>(
         sql`select ctxflow_ledger_trim(${chain.tenantId}, ${chain.projectId}, ${chain.environmentId}, ${upTo}::bigint, ${LEDGER_BATCH}::integer) as n`,
       );

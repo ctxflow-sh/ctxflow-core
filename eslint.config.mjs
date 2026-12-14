@@ -6,8 +6,18 @@ import jsdoc from "eslint-plugin-jsdoc";
 import { createNodeResolver, importX } from "eslint-plugin-import-x";
 import sonarjs from "eslint-plugin-sonarjs";
 import vue from "eslint-plugin-vue";
+import { readFileSync } from "node:fs";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+import { BOUNDARY_ZONES, layerConfigs } from "./eslint.layers.mjs";
+
+/** Files exempt from the layer rules while they are migrated: the list can only shrink (scripts/check-layers.ts). */
+const LAYERS_LEGACY = JSON.parse(
+  readFileSync(
+    new URL("./scripts/layers-legacy.json", import.meta.url),
+    "utf8",
+  ),
+).files;
 
 /** npm packages that exist only on the server: the SPA bundle (app/ and the shared/ code it compiles) must never pull them in. */
 const SERVER_ONLY_PACKAGES = [
@@ -37,9 +47,6 @@ const SERVER_ONLY_PACKAGES = [
   "better-auth/db",
   "better-auth/db/*",
 ];
-
-/** A `no-restricted-paths` zone: files in `target` may not import from `from`. */
-const zone = (target, from, message) => ({ target, from, message });
 
 export default defineConfig(
   {
@@ -165,20 +172,7 @@ export default defineConfig(
         "error",
         {
           basePath: import.meta.dirname,
-          zones: [
-            zone(
-              "./app",
-              "./server",
-              "app/ must not import server/: share code through shared/.",
-            ),
-            zone(
-              "./server",
-              "./app",
-              "server/ must not import app/: share code through shared/.",
-            ),
-            zone("./shared", "./server", "shared/ must not import server/."),
-            zone("./shared", "./app", "shared/ must not import app/."),
-          ],
+          zones: BOUNDARY_ZONES,
         },
       ],
     },
@@ -226,4 +220,6 @@ export default defineConfig(
       ],
     },
   },
+  // The layers of server/ (AGENTS.md); after everything else because a rule's options are replaced, not merged.
+  ...layerConfigs(LAYERS_LEGACY),
 );

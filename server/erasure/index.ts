@@ -43,6 +43,7 @@ import {
   assertProjectInTenant,
   withTenant,
   type TenantTx,
+  dbOf,
 } from "../utils/tenant";
 
 /** Who asks, for what: the tenant is the caller's, never the client's. */
@@ -74,7 +75,8 @@ async function pendingOf(tx: TenantTx, scope: Scope, userId: string) {
 export function listPendingErasures(scope: Scope): Promise<PendingErasureList> {
   return withTenant(
     scope,
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
       const rows = await tx
         .select({
@@ -142,7 +144,8 @@ export function searchEndUser(
 ): Promise<EndUserSearchResult> {
   return withTenant(
     scope,
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
       const pending = await pendingOf(tx, scope, userId);
       const { tenantId: t, projectId: p } = scope;
@@ -247,7 +250,8 @@ export async function requestErasure(
   try {
     ({ environments, requestedAt } = await withTenant(
       scope,
-      async (tx) => {
+      async (uow) => {
+        const tx = dbOf(uow);
         await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
         const rows = await tx.execute<RequestRow>(
           sql`select erasure_id, environment_id
@@ -293,7 +297,8 @@ export async function cancelErasure(
   try {
     environments = await withTenant(
       scope,
-      async (tx) => {
+      async (uow) => {
+        const tx = dbOf(uow);
         await assertProjectInTenant(tx, scope.tenantId, scope.projectId);
         // Read before the cancel forgets them.
         const pending = await pendingOf(tx, scope, userId);

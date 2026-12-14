@@ -10,6 +10,27 @@ type Db = PostgresJsDatabase<typeof schema>;
 /** Transaction handle on which the RLS settings of `withTenant` are active. */
 export type TenantTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+/** The transaction as services see it: opaque, no members. Only `dbOf` gets the queryable handle behind it. */
+export class Tx {
+  declare private readonly nominal: true;
+}
+
+const handles = new WeakMap<Tx, TenantTx>();
+
+/** Wraps a transaction in its opaque handle. */
+function opaque(tx: TenantTx): Tx {
+  const handle = new Tx();
+  handles.set(handle, tx);
+  return handle;
+}
+
+/** The queryable transaction behind a `Tx`. For repos and the data layer only (an ESLint rule enforces it). */
+export function dbOf(tx: Tx): TenantTx {
+  const db = handles.get(tx);
+  if (db === undefined) throw new Error("dbOf: not a transaction handle");
+  return db;
+}
+
 const TX_SNAPSHOT = sql`set transaction isolation level repeatable read read only`;
 
 /** Starts a drizzle query now (they are lazy) so postgres.js pipelines it with what follows. */
@@ -59,7 +80,7 @@ function tenantSettings(tx: TenantTx, tenantId: string, projectId?: string) {
  */
 export function withTenant<T>(
   ctx: Pick<TenantContext, "tenantId">,
-  fn: (tx: TenantTx) => Promise<T>,
+  fn: (tx: Tx) => Promise<T>,
   options: {
     projectId?: string;
     /** Run as a read-only REPEATABLE READ transaction: one consistent snapshot for many reads. */
@@ -73,7 +94,7 @@ export function withTenant<T>(
       options.snapshot ? start(tx.execute(TX_SNAPSHOT)) : undefined,
       tenantSettings(tx, ctx.tenantId, options.projectId),
     ]);
-    return afterPrelude(prelude, () => fn(tx));
+    return afterPrelude(prelude, () => fn(opaque(tx)));
   });
 }
 
@@ -86,7 +107,7 @@ export function withTenant<T>(
 export function withEnvironment<T>(
   ctx: Pick<TenantContext, "tenantId">,
   environmentId: string,
-  fn: (tx: TenantTx, chain: LedgerContext) => Promise<T>,
+  fn: (tx: Tx, chain: LedgerContext) => Promise<T>,
   options: { snapshot?: boolean } = {},
 ): Promise<T> {
   if (ctx.tenantId === "") throw new Error("withTenant: empty tenantId");
@@ -118,7 +139,7 @@ export function withEnvironment<T>(
         statusMessage: "Environment not found",
       });
     }
-    return fn(tx, {
+    return fn(opaque(tx), {
       tenantId: ctx.tenantId,
       projectId: env.projectId,
       environmentId,

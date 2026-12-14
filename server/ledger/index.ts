@@ -18,7 +18,7 @@ import {
 } from "../db/schema";
 import { countSpans } from "../limits/counters";
 import { endUserKeys } from "../semconv/dialects";
-import { withTenant, type TenantTx } from "../utils/tenant";
+import { withTenant, type TenantTx, dbOf } from "../utils/tenant";
 import {
   canonicalJson,
   chainHash,
@@ -296,7 +296,8 @@ export function appendSpans(
   const prepared = prepare(batch);
   return withTenant(
     ctx,
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const head = await lockHead(tx, ctx);
       // Read after the lock is taken. The head row is locked `FOR UPDATE` until commit and every
       // append of the chain (the insert of its events and the bump of the head) runs under it,
@@ -497,7 +498,8 @@ function verifyRow(
 export function verifyChain(ctx: LedgerContext): Promise<ChainVerification> {
   return withTenant(
     ctx,
-    async (tx): Promise<ChainVerification> => {
+    async (uow): Promise<ChainVerification> => {
+      const tx = dbOf(uow);
       const [floor] = await tx
         .select()
         .from(evidenceChainFloor)

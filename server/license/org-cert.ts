@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import type { CertRejection } from "#shared/license";
 import { dropOrgCertCache } from "../entitlements/source";
 import { orgLicense, organization } from "../db/schema";
-import { withTenant } from "../utils/tenant";
+import { withTenant, dbOf } from "../utils/tenant";
 import { activeKeyring } from "./keyring";
 import { readInstanceId, recordIat } from "./service";
 import { verifyCert } from "./verify";
@@ -52,7 +52,8 @@ export async function installOrgCert(
   if (!known) return { ok: false, reason: "unknown_org" };
   const { license_id: licenseId, iat } = payload;
   try {
-    await withTenant({ tenantId: orgId }, async (tx) => {
+    await withTenant({ tenantId: orgId }, async (uow) => {
+      const tx = dbOf(uow);
       // Same high-water `iat` per license as the instance cert.
       const seen = await recordIat(tx, licenseId, iat);
       // And never older than the cert this org holds, whatever license it came from.

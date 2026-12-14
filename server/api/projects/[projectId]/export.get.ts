@@ -7,7 +7,8 @@ import {
   setResponseHeaders,
 } from "h3";
 import { requirePermission } from "../../../utils/require-permission";
-import { withTenant } from "../../../utils/tenant";
+import { dbOf, withTenant } from "../../../utils/tenant";
+import type { TenantTx } from "../../../utils/tenant";
 import { and, asc, eq, gt, inArray, lte, max } from "drizzle-orm";
 import {
   EXPORT_FORMAT_VERSION,
@@ -47,11 +48,11 @@ interface Ctx {
 type Cut = ReadonlyMap<string, number>;
 
 /** Reads one page inside its own snapshot transaction (RLS on: tenant and project set). */
-function page<T>(
-  ctx: Ctx,
-  fn: Parameters<typeof withTenant<T>>[1],
-): Promise<T> {
-  return withTenant(ctx, fn, { projectId: ctx.projectId, snapshot: true });
+function page<T>(ctx: Ctx, fn: (tx: TenantTx) => Promise<T>): Promise<T> {
+  return withTenant(ctx, (uow) => fn(dbOf(uow)), {
+    projectId: ctx.projectId,
+    snapshot: true,
+  });
 }
 
 /**

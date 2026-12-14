@@ -1,4 +1,4 @@
-import { withEnvironment } from "../utils/tenant";
+import { withEnvironment, dbOf } from "../utils/tenant";
 import { sql } from "drizzle-orm";
 import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "../utils/require-permission";
@@ -53,7 +53,8 @@ export async function readTraceOf<P, T>(
   const result = await withEnvironment(
     ctx,
     environmentId,
-    async (tx, chain) => {
+    async (uow, chain) => {
+      const tx = dbOf(uow);
       await tx.execute(sql`set local statement_timeout = '3s'`);
       const prepared = await prepare(tx, chain);
       const indexing = await traceIndexing(tx, chain);

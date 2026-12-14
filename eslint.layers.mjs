@@ -1,0 +1,297 @@
+// @ts-check
+// The layering rules of server/ (see AGENTS.md): which zone may import what. Shared by
+// eslint.config.mjs (with the legacy list as exemptions) and eslint.layers.config.mjs (without any,
+// what scripts/check-layers.ts lints the legacy files with). Do not edit to make code pass.
+import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
+import jsdoc from "eslint-plugin-jsdoc";
+import { createNodeResolver, importX } from "eslint-plugin-import-x";
+import sonarjs from "eslint-plugin-sonarjs";
+import tseslint from "typescript-eslint";
+
+/** Zone "transport": adapts the protocol (h3, oRPC) to services. */
+export const TRANSPORT = [
+  "server/orpc/**",
+  "server/api/**",
+  "server/routes/**",
+  "server/middleware/**",
+  "server/plugins/**",
+  "server/tasks/**",
+  "server/http/**",
+  "server/cli/**",
+  "server/error-handler.ts",
+  "server/spa-renderer.ts",
+  "server/test-build/**",
+  "server/ee/**",
+];
+
+/** Zone "data": the only code that talks to Postgres. */
+export const DATA = [
+  "**/*.repo.ts",
+  "server/db/**",
+  "server/utils/db.ts",
+  "server/utils/tenant.ts",
+];
+
+/** Zone "domain": everything else under server/ (services, rules, helpers). */
+const SERVER = ["server/**/*.ts"];
+/** The error class of the domain reads the catalogue's types, the one allowed import of shared/contract. */
+const DOMAIN_ERRORS = "server/errors.ts";
+
+/** The packages and paths of the data layer. */
+const SQL_PATHS = ["drizzle-orm", "postgres"].map((name) => ({
+  name,
+  message: "SQL and drivers belong to the data layer (*.repo.ts).",
+}));
+const SQL_PATTERNS = {
+  group: ["drizzle-orm/*"],
+  message: "SQL and drivers belong to the data layer (*.repo.ts).",
+};
+const SCHEMA_PATTERN = {
+  group: ["**/db/schema", "**/db/schema/*"],
+  message: "The table definitions belong to the data layer (*.repo.ts).",
+};
+const DB_HANDLES = [
+  {
+    group: ["**/utils/db", "**/utils/db.ts"],
+    importNames: ["useDb"],
+    message: "Only the data layer opens a connection: use a repo.",
+  },
+  {
+    group: ["**/utils/tenant", "**/utils/tenant.ts"],
+    importNames: ["dbOf", "TenantTx"],
+    message: "Only the data layer (*.repo.ts) reads a transaction: use a repo.",
+  },
+];
+const PROTOCOL_PATHS = ["h3", "better-auth", "better-auth/api"].map((name) => ({
+  name,
+  message: "The protocol belongs to transport (server/orpc, server/api, ...).",
+}));
+const NO_ORPC = {
+  group: ["@orpc/*"],
+  message: "oRPC belongs to transport (server/orpc).",
+};
+const NO_SERVICE = {
+  group: ["**/*.service", "**/*.service.ts"],
+  message: "The data layer does not call use cases: services call repos.",
+};
+const NO_REPO = {
+  group: ["**/*.repo", "**/*.repo.ts"],
+  message: "Rules are pure: they do not read or write.",
+};
+const NO_CONTRACT = {
+  group: ["#shared/contract", "#shared/contract/*", "**/shared/contract/*"],
+  message:
+    "The domain does not know the wire: DTOs are the contract; map them in transport.",
+};
+
+/** @param {string[]} target @param {string[]} from @param {string} message */
+const zone = (target, from, message) => ({ target, from, message });
+
+/**
+ * The boundary zones of `import-x/no-restricted-paths` that hold for every file (app/, server/,
+ * shared/); each layer block repeats them because a rule's options are replaced, not merged.
+ */
+export const BOUNDARY_ZONES = [
+  zone(
+    ["./app"],
+    ["./server"],
+    "app/ must not import server/: share code through shared/.",
+  ),
+  zone(
+    ["./server"],
+    ["./app"],
+    "server/ must not import app/: share code through shared/.",
+  ),
+  zone(["./shared"], ["./server"], "shared/ must not import server/."),
+  zone(["./shared"], ["./app"], "shared/ must not import app/."),
+];
+
+const call = (/** @type {string} */ name, /** @type {string} */ message) => ({
+  selector: `CallExpression[callee.name='${name}']`,
+  message,
+});
+const NO_CREATE_ERROR = call(
+  "createError",
+  "Throw a DomainError (server/errors.ts); transport maps it once.",
+);
+const NO_NEW = [
+  ["ORPCError", "oRPC errors belong to transport."],
+  ["APIError", "Better Auth errors belong to transport."],
+].map(([name, message]) => ({
+  selector: `NewExpression[callee.name='${name}']`,
+  message,
+}));
+
+/** Disabling a layer rule inline is itself an error. */
+const LAYER_RULES = [
+  "no-restricted-imports",
+  "no-restricted-syntax",
+  "import-x/no-restricted-paths",
+  "@typescript-eslint/consistent-type-assertions",
+];
+
+/**
+ * @param {string[]} legacyFiles files exempt from every layer rule (scripts/layers-legacy.json)
+ * @returns {import("eslint").Linter.Config[]}
+ */
+export function layerConfigs(legacyFiles) {
+  // Route files have brackets in their names (`[projectId]`), which are glob syntax.
+  const legacy = legacyFiles.map((file) => file.replace(/[[\]()!{}]/g, "\\$&"));
+  const paths = (
+    /** @type {string[]} */ target,
+    /** @type {string[]} */ from,
+    /** @type {string} */ message,
+  ) => [
+    "error",
+    {
+      basePath: import.meta.dirname,
+      zones: [
+        ...BOUNDARY_ZONES,
+        ...from.map((f) => zone(target, [f], message)),
+      ],
+    },
+  ];
+  const imports = (
+    /** @type {{ paths?: object[]; patterns?: object[] }} */ o,
+  ) => ["error", o];
+  const domainPatterns = [SQL_PATTERNS, NO_ORPC, SCHEMA_PATTERN, ...DB_HANDLES];
+  const domainRules = {
+    "no-restricted-imports": imports({
+      paths: [...SQL_PATHS, ...PROTOCOL_PATHS],
+      patterns: [...domainPatterns, NO_CONTRACT],
+    }),
+    "no-restricted-syntax": ["error", NO_CREATE_ERROR, ...NO_NEW],
+    "@typescript-eslint/consistent-type-assertions": [
+      "error",
+      { assertionStyle: "never" },
+    ],
+  };
+  const domainPaths = paths(
+    SERVER,
+    [
+      "./server/orpc",
+      "./server/http",
+      "./shared/contract",
+      "./server/db/schema",
+    ],
+    "A domain file may not import transport, the wire contract or the tables.",
+  );
+  const exempt = { ignores: legacy };
+  return [
+    {
+      files: SERVER,
+      plugins: {
+        "import-x": importX,
+        // Registered (no rules) so that `eslint-disable sonarjs/...` comments of the code are valid here.
+        jsdoc,
+        sonarjs,
+        "@typescript-eslint": tseslint.plugin,
+        "@eslint-community/eslint-comments": eslintComments,
+      },
+      languageOptions: { parser: tseslint.parser },
+      settings: {
+        "import-x/resolver-next": [
+          createNodeResolver({
+            extensions: [".ts", ".vue", ".js", ".mjs", ".json"],
+          }),
+        ],
+      },
+      linterOptions: { reportUnusedDisableDirectives: "off" },
+    },
+    {
+      // Nothing may switch a layer rule off from a comment.
+      files: SERVER,
+      ...exempt,
+      rules: {
+        "@eslint-community/eslint-comments/no-unlimited-disable": "error",
+        "@eslint-community/eslint-comments/no-restricted-disable": [
+          "error",
+          ...LAYER_RULES,
+        ],
+      },
+    },
+    {
+      // Domain: services, rules and helpers. No protocol, no SQL, no wire types.
+      files: SERVER,
+      ignores: [...TRANSPORT, ...DATA, DOMAIN_ERRORS, ...legacy],
+      rules: { ...domainRules, "import-x/no-restricted-paths": domainPaths },
+    },
+    {
+      files: [DOMAIN_ERRORS],
+      ...exempt,
+      rules: {
+        ...domainRules,
+        "no-restricted-imports": imports({
+          paths: [...SQL_PATHS, ...PROTOCOL_PATHS],
+          patterns: domainPatterns,
+        }),
+        "import-x/no-restricted-paths": paths(
+          [DOMAIN_ERRORS],
+          ["./server/orpc", "./server/http", "./server/db/schema"],
+          "A domain file may not import transport or the tables.",
+        ),
+      },
+    },
+    {
+      // Rules: pure functions, on top of the domain restrictions.
+      files: ["server/**/*.rules.ts"],
+      ignores: [...TRANSPORT, ...DATA, ...legacy],
+      rules: {
+        "no-restricted-imports": imports({
+          paths: [...SQL_PATHS, ...PROTOCOL_PATHS],
+          patterns: [
+            ...domainPatterns,
+            NO_CONTRACT,
+            NO_REPO,
+            {
+              group: ["**/*.service", "**/*.service.ts"],
+              message: "Rules are pure: they do not call use cases.",
+            },
+            {
+              group: ["**/utils/tenant", "**/utils/tenant.ts"],
+              importNames: ["withTenant", "withEnvironment"],
+              message: "Rules are pure: they do not open transactions.",
+            },
+            {
+              group: ["**/utils/db", "**/utils/db.ts"],
+              message: "Rules are pure: they do not use the database.",
+            },
+          ],
+        }),
+      },
+    },
+    {
+      // Transport: protocol in, services out. No SQL.
+      files: TRANSPORT,
+      ...exempt,
+      rules: {
+        "no-restricted-imports": imports({
+          paths: SQL_PATHS,
+          patterns: [SQL_PATTERNS, SCHEMA_PATTERN, ...DB_HANDLES],
+        }),
+        "import-x/no-restricted-paths": paths(
+          TRANSPORT,
+          ["./server/db/schema"],
+          "Transport does not know the tables: take entities from services and repos.",
+        ),
+      },
+    },
+    {
+      // Data: SQL lives here and knows nothing of the protocol or of use cases.
+      files: DATA,
+      ...exempt,
+      rules: {
+        "no-restricted-imports": imports({
+          paths: PROTOCOL_PATHS,
+          patterns: [NO_ORPC, NO_SERVICE],
+        }),
+        "no-restricted-syntax": ["error", NO_CREATE_ERROR],
+        "import-x/no-restricted-paths": paths(
+          DATA,
+          ["./server/orpc", "./server/http"],
+          "The data layer does not import transport.",
+        ),
+      },
+    },
+  ];
+}

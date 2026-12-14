@@ -18,7 +18,7 @@ import { log } from "../log";
 import { deadlineReached } from "../utils/request-scope";
 import { rotatedNow } from "../utils/rotated";
 import { useDb } from "../utils/db";
-import { withTenant, type TenantTx } from "../utils/tenant";
+import { withTenant, type TenantTx, dbOf } from "../utils/tenant";
 
 /** Rows one transaction expires. */
 const SWEEP_BATCH = 1000;
@@ -63,7 +63,8 @@ export function inProject(tx: TenantTx, projectId: string) {
 function dueProjects(tenantId: string): Promise<Retention[]> {
   return withTenant(
     { tenantId },
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const projects = await tx
         .select({ id: project.id, days: project.textRetentionDays })
         .from(project)
@@ -90,8 +91,9 @@ function dueProjects(tenantId: string): Promise<Retention[]> {
 async function expireBatch(tenantId: string, p: Retention): Promise<number> {
   const rows = await withTenant(
     { tenantId },
-    (tx) =>
-      tx
+    (uow) => {
+      const tx = dbOf(uow);
+      return tx
         .update(spanText)
         .set({ value: null, expiredAt: sql`now()` })
         .where(
@@ -108,7 +110,8 @@ async function expireBatch(tenantId: string, p: Retention): Promise<number> {
             ),
           ),
         )
-        .returning({ id: spanText.id }),
+        .returning({ id: spanText.id });
+    },
     { projectId: p.id },
   );
   return rows.length;

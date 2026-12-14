@@ -75,6 +75,7 @@ jobs:
       - run: pnpm check:journal
       - run: pnpm check:contract
       - run: pnpm check:routes
+      - run: pnpm check:layers
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm build

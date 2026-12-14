@@ -39,7 +39,7 @@ import {
 } from "../../utils/catalog";
 import { isUniqueViolation } from "../../utils/db-errors";
 import { defaultLedgerRetentionDays } from "../../utils/ledger-retention";
-import { withTenant } from "../../utils/tenant";
+import { withTenant, dbOf } from "../../utils/tenant";
 import { os } from "../base";
 import { viaH3 } from "../h3-bridge";
 import { permission } from "../middleware";
@@ -66,13 +66,14 @@ export const projectsRouter = {
     .use(permission({ project: ["read"] }))
     .handler(async ({ context }) => {
       const { tenant } = context;
-      const rows = await withTenant(tenant, (tx) =>
-        tx
+      const rows = await withTenant(tenant, (uow) => {
+        const tx = dbOf(uow);
+        return tx
           .select()
           .from(project)
           .where(eq(project.tenantId, tenant.tenantId))
-          .orderBy(desc(project.createdAt)),
-      );
+          .orderBy(desc(project.createdAt));
+      });
       return rows.map(toProject);
     }),
   create: os.projects.create
@@ -83,7 +84,8 @@ export const projectsRouter = {
       const slug = slugOf(errors, name);
       const entitlements = await orgEntitlements(tenant.tenantId);
       try {
-        const created = await withTenant(tenant, async (tx) => {
+        const created = await withTenant(tenant, async (uow) => {
+          const tx = dbOf(uow);
           // Share-lock the organization row: deleting the organization takes it `FOR UPDATE` before it
           // marks the projects, so a project created now is either marked with the rest or refused.
           await tx
@@ -171,8 +173,9 @@ export const projectsRouter = {
       const { projectId } = input;
       const [found] = await withTenant(
         tenant,
-        (tx) =>
-          tx
+        (uow) => {
+          const tx = dbOf(uow);
+          return tx
             .select()
             .from(project)
             .where(
@@ -180,7 +183,8 @@ export const projectsRouter = {
                 eq(project.tenantId, tenant.tenantId),
                 eq(project.id, projectId),
               ),
-            ),
+            );
+        },
         { projectId },
       );
       if (!found) throw errors.NOT_FOUND({ message: "Project not found" });
@@ -193,8 +197,9 @@ export const projectsRouter = {
       const { projectId, name } = input;
       const [updated] = await withTenant(
         tenant,
-        (tx) =>
-          tx
+        (uow) => {
+          const tx = dbOf(uow);
+          return tx
             .update(project)
             .set({ name })
             .where(
@@ -203,7 +208,8 @@ export const projectsRouter = {
                 eq(project.id, projectId),
               ),
             )
-            .returning(),
+            .returning();
+        },
         { projectId },
       );
       if (!updated) throw errors.NOT_FOUND({ message: "Project not found" });
@@ -234,7 +240,8 @@ export const projectsRouter = {
       );
       return withTenant(
         tenant,
-        async (tx) => {
+        async (uow) => {
+          const tx = dbOf(uow);
           // 404 for a missing project comes before the limit check.
           const [found] = await tx
             .select({ id: project.id })
@@ -281,11 +288,13 @@ export const projectsRouter = {
       return viaH3(errors, () =>
         withTenant(
           tenant,
-          (tx) =>
-            deleteImpact(tx, "project", {
+          (uow) => {
+            const tx = dbOf(uow);
+            return deleteImpact(tx, "project", {
               tenantId: tenant.tenantId,
               projectId,
-            }),
+            });
+          },
           { projectId, snapshot: true },
         ),
       );
@@ -342,7 +351,8 @@ export const projectsRouter = {
     group by coalesce(source_id, '')`;
         const [rows, versions, titles] = await withTenant(
           tenant,
-          async (tx) => {
+          async (uow) => {
+            const tx = dbOf(uow);
             const pageRows = await tx.execute(
               pageSql(
                 items,
@@ -422,10 +432,12 @@ export const projectsRouter = {
       group by item_ref`;
         const rows = await withTenant(
           tenant,
-          (tx) =>
-            tx.execute(
+          (uow) => {
+            const tx = dbOf(uow);
+            return tx.execute(
               pageSql(items, groups, after, query.limit, sql`md5(item_ref)`),
-            ),
+            );
+          },
           { projectId, snapshot: true },
         );
         const { page, nextCursor } = catalogPage(

@@ -11,7 +11,7 @@ import { nowSeconds } from "../license/service";
 import { licenseState } from "../license/state";
 import { verifyCert } from "../license/verify";
 import { envSeconds } from "../utils/env";
-import { withTenant } from "../utils/tenant";
+import { withTenant, dbOf } from "../utils/tenant";
 
 /** The cert facts the UI shows, with the state at `now`; null for an `unlicensed` state. */
 function licenseInfo(
@@ -85,12 +85,13 @@ async function orgCertOf(
   ) {
     return hit.payload;
   }
-  const [row] = await withTenant({ tenantId: orgId }, (tx) =>
-    tx
+  const [row] = await withTenant({ tenantId: orgId }, (uow) => {
+    const tx = dbOf(uow);
+    return tx
       .select({ certRaw: orgLicense.certRaw })
       .from(orgLicense)
-      .where(eq(orgLicense.orgId, orgId)),
-  );
+      .where(eq(orgLicense.orgId, orgId));
+  });
   const raw = row?.certRaw ?? null;
   let payload: CertPayload | null;
   if (hit !== undefined && hit.raw === raw && hit.instanceId === instanceId) {

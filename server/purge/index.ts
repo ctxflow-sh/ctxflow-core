@@ -19,7 +19,7 @@ import {
   type PurgeScope,
   type RestoreStatus,
 } from "#shared/purge";
-import { withTenant, type TenantTx } from "../utils/tenant";
+import { withTenant, type TenantTx, dbOf } from "../utils/tenant";
 import { kickPurgeSweep } from "./kick";
 
 /** When the physical purge may start for something deleted now. */
@@ -89,7 +89,8 @@ export function markDeleted<S extends PurgeScope>(
   ids: PurgeIds[S],
   requestedBy: string,
 ): Promise<MarkedDeleted> {
-  return withTenant({ tenantId: ids.tenantId }, async (tx) => {
+  return withTenant({ tenantId: ids.tenantId }, async (uow) => {
+    const tx = dbOf(uow);
     const marked = await markDeletedIn(tx, scope, ids, requestedBy);
     if (marked === null) throw notFoundError(scope);
     return marked;
@@ -150,7 +151,8 @@ export function restoreDeleted<S extends PurgeScope>(
   ids: PurgeIds[S],
   cancelledBy: string,
 ): Promise<void> {
-  return withTenant({ tenantId: ids.tenantId }, async (tx) => {
+  return withTenant({ tenantId: ids.tenantId }, async (uow) => {
+    const tx = dbOf(uow);
     assertRestored(scope, await restoreDeletedIn(tx, scope, ids, cancelledBy));
   });
 }
@@ -205,7 +207,8 @@ export async function purgeNow<S extends PurgeScope>(
   ids: PurgeIds[S],
   expeditedBy: string,
 ): Promise<void> {
-  await withTenant({ tenantId: ids.tenantId }, async (tx) => {
+  await withTenant({ tenantId: ids.tenantId }, async (uow) => {
+    const tx = dbOf(uow);
     assertExpedited(
       scope,
       await expediteDeletionIn(tx, scope, ids, expeditedBy),
@@ -231,7 +234,8 @@ export function listPendingDeletions(
   tenantId: string,
   projectId: string | null,
 ): Promise<PendingDeletion[]> {
-  return withTenant({ tenantId }, async (tx) => {
+  return withTenant({ tenantId }, async (uow) => {
+    const tx = dbOf(uow);
     const rows = await tx.execute(
       sql`select id, name, deleted_at, purging from ctxflow_pending_deletions(${scope}, ${tenantId}, ${projectId})`,
     );

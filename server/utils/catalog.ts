@@ -5,7 +5,7 @@ import type { catalogQuerySchema } from "#shared/catalog";
 import { decodeCountCursor, encodeCountCursor } from "./page";
 import type { TenantContext } from "./require-permission";
 import { liveEnvironmentIds } from "./live-environment";
-import { withTenant } from "./tenant";
+import { withTenant, dbOf } from "./tenant";
 
 /** Counters of one catalog row as Postgres returns them. */
 const rowCounts = {
@@ -105,7 +105,8 @@ export async function catalogRequest<
 ) {
   const found = await withTenant(
     ctx,
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const rows = await tx.execute(sql`
         select 1 from project p
         where p.tenant_id = ${ctx.tenantId} and p.id = ${projectId}

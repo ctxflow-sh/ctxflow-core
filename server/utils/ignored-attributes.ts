@@ -10,7 +10,7 @@ import {
 import type { LedgerContext } from "../ledger";
 import { log } from "../log";
 import { background } from "./request-scope";
-import { withTenant } from "./tenant";
+import { withTenant, dbOf } from "./tenant";
 
 /**
  * Records the attributes the ingest left out in `environment.ignored_attributes`. Each
@@ -68,7 +68,8 @@ async function write(
 ): Promise<void> {
   return withTenant(
     chain,
-    async (tx) => {
+    async (uow) => {
+      const tx = dbOf(uow);
       const own = and(
         eq(environment.tenantId, chain.tenantId),
         eq(environment.id, chain.environmentId),

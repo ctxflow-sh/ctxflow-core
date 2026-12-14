@@ -2,6 +2,7 @@ import {
   assertProjectInTenant,
   withEnvironment,
   withTenant,
+  dbOf,
 } from "../../utils/tenant";
 import { defaultLedgerRetentionDays } from "../../utils/ledger-retention";
 import { isUniqueViolation } from "../../utils/db-errors";
@@ -70,7 +71,8 @@ export const projectEnvironmentsRouter = {
         return viaH3(errors, () =>
           withTenant(
             ctx,
-            async (tx) => {
+            async (uow) => {
+              const tx = dbOf(uow);
               await assertProjectInTenant(tx, ctx.tenantId, projectId);
               const rows = await readEnvironmentStatuses(tx, ctx, projectId);
               return rows.map((row) => ({
@@ -95,7 +97,8 @@ export const projectEnvironmentsRouter = {
           const created = await viaH3(errors, () =>
             withTenant(
               ctx,
-              async (tx) => {
+              async (uow) => {
+                const tx = dbOf(uow);
                 await assertProjectInTenant(tx, ctx.tenantId, projectId, {
                   lock: true,
                 });
@@ -138,8 +141,9 @@ export const projectEnvironmentsRouter = {
         const [updated] = await viaH3(errors, () =>
           withTenant(
             ctx,
-            (tx) =>
-              tx
+            (uow) => {
+              const tx = dbOf(uow);
+              return tx
                 .update(environment)
                 .set({ name })
                 .where(
@@ -149,7 +153,8 @@ export const projectEnvironmentsRouter = {
                     eq(environment.id, environmentId),
                   ),
                 )
-                .returning(),
+                .returning();
+            },
             { projectId },
           ),
         );
@@ -183,12 +188,14 @@ export const projectEnvironmentsRouter = {
         return viaH3(errors, () =>
           withTenant(
             ctx,
-            (tx) =>
-              deleteImpact(tx, "environment", {
+            (uow) => {
+              const tx = dbOf(uow);
+              return deleteImpact(tx, "environment", {
                 tenantId: ctx.tenantId,
                 projectId,
                 environmentId,
-              }),
+              });
+            },
             { projectId, snapshot: true },
           ),
         );
@@ -247,8 +254,9 @@ export const projectEnvironmentsRouter = {
           const [found] = await viaH3(errors, () =>
             withTenant(
               ctx,
-              (tx) =>
-                tx
+              (uow) => {
+                const tx = dbOf(uow);
+                return tx
                   .select({
                     ledgerRetentionDays: environment.ledgerRetentionDays,
                   })
@@ -259,7 +267,8 @@ export const projectEnvironmentsRouter = {
                       eq(environment.projectId, projectId),
                       eq(environment.id, environmentId),
                     ),
-                  ),
+                  );
+              },
               { projectId },
             ),
           );
@@ -284,7 +293,8 @@ export const projectEnvironmentsRouter = {
           return viaH3(errors, () =>
             withTenant(
               ctx,
-              async (tx) => {
+              async (uow) => {
+                const tx = dbOf(uow);
                 // 404 for a missing environment comes before the limit check.
                 const [found] = await tx
                   .select({ id: environment.id })
@@ -323,7 +333,8 @@ export const projectEnvironmentsRouter = {
         const ctx = context.tenant;
         const { projectId, environmentId } = input;
         const rows = await viaH3(errors, () =>
-          withEnvironment(ctx, environmentId, (tx, chain) => {
+          withEnvironment(ctx, environmentId, (uow, chain) => {
+            const tx = dbOf(uow);
             // A live environment of another project is a 404 too.
             if (chain.projectId !== projectId) {
               throw errors.NOT_FOUND({ message: "Environment not found" });
@@ -351,7 +362,8 @@ export const projectEnvironmentsRouter = {
         return viaH3(errors, () =>
           withTenant(
             ctx,
-            async (tx) => {
+            async (uow) => {
+              const tx = dbOf(uow);
               const [env] = await tx
                 .select({ id: environment.id })
                 .from(environment)
@@ -390,7 +402,8 @@ export const projectEnvironmentsRouter = {
         const [revoked] = await viaH3(errors, () =>
           withTenant(
             ctx,
-            async (tx) => {
+            async (uow) => {
+              const tx = dbOf(uow);
               const rows = await tx
                 .update(apiKey)
                 .set({ revokedAt: sql`now()` })
@@ -431,7 +444,8 @@ export const projectEnvironmentsRouter = {
         return viaH3(errors, () =>
           withTenant(
             ctx,
-            async (tx) => {
+            async (uow) => {
+              const tx = dbOf(uow);
               const ofKey = and(
                 eq(apiKey.tenantId, ctx.tenantId),
                 eq(apiKey.projectId, projectId),

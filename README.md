@@ -37,6 +37,7 @@ Core modules (`ingest`, `ledger`, `trace`, `analytics`, `control`) are added und
 - **OpenAPI is generated**, never written by hand: `scripts/openapi.ts` (run by `pnpm build`) writes `openapi.internal.json` (every procedure) and `openapi.public.json` (only procedures marked `done`) to `.output/openapi/`. The server does not serve them. `pnpm check:contract` fails when a procedure lacks something a client or the document needs (route, status, input and output schemas, declared errors), and `pnpm check:routes` fails when a file route under `server/api/` would hide a contract path.
 - **Server.** Standalone Nitro (`nitro.config.ts`, `server/`): the oRPC handler (`server/api/[...].ts`), Better Auth (`/api/auth/**`), OTLP ingestion (`/v1/*`), scheduled tasks and the SPA fallback (`server/spa-renderer.ts`, which returns `index.html` for deep links).
 - **Web UI.** A Vue SPA in `app/` (`app/index.html`, `app/src/`), built by Vite into `dist/app/`, which Nitro bundles and serves (hashed assets under `/assets`, long cache).
+- **Layers of `server/`.** Transport, services, repos and rules, how errors travel and how it is enforced: [AGENTS.md](AGENTS.md).
 - **Boundaries.** `app/` and `server/` never import each other; both may import `shared/`, which imports neither. `app/` is also barred from server-only npm packages. Type checking enforces it (one `tsconfig` per area: `app/`, `server/`, `shared/`) and ESLint enforces it again (`import-x/no-restricted-paths`, `no-restricted-imports` in `eslint.config.mjs`).
 
 ### Customer docs

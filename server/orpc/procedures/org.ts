@@ -1,5 +1,5 @@
 import { useDb } from "../../utils/db";
-import { withTenant } from "../../utils/tenant";
+import { withTenant, dbOf } from "../../utils/tenant";
 import { and, eq, gt, or, sql } from "drizzle-orm";
 import {
   invitation,
@@ -72,7 +72,10 @@ export const orgRouter = {
         for (const org of found.alone) {
           const impact = await withTenant(
             { tenantId: org.id },
-            (tx) => deleteImpact(tx, "organization", { tenantId: org.id }),
+            (uow) => {
+              const tx = dbOf(uow);
+              return deleteImpact(tx, "organization", { tenantId: org.id });
+            },
             { snapshot: true },
           );
           total.projects = (total.projects ?? 0) + (impact.projects ?? 0);
@@ -118,13 +121,19 @@ export const orgRouter = {
         const ctx = context.tenant;
         return withTenant(
           ctx,
-          async (tx) => ({
-            ...(await deleteImpact(tx, "organization", {
-              tenantId: ctx.tenantId,
-            })),
-            membersLosingAccess: await membersByRole(tx, ctx.tenantId),
-            pendingInvitations: await pendingInvitationCount(tx, ctx.tenantId),
-          }),
+          async (uow) => {
+            const tx = dbOf(uow);
+            return {
+              ...(await deleteImpact(tx, "organization", {
+                tenantId: ctx.tenantId,
+              })),
+              membersLosingAccess: await membersByRole(tx, ctx.tenantId),
+              pendingInvitations: await pendingInvitationCount(
+                tx,
+                ctx.tenantId,
+              ),
+            };
+          },
           { snapshot: true },
         );
       }),
