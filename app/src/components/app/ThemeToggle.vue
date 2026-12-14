@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Light/dark toggle. Dark is the brand default. */
 import { useThemeToggle } from "@/composables/useThemeToggle";
-import { Moon, Sun } from "lucide-vue-next";
+import { Moon, Sun } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 
 const { isDark, toggle } = useThemeToggle();

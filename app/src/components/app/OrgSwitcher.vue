@@ -8,7 +8,7 @@ import { useAuthClient } from "@/composables/useAuthClient";
 import { RouterLink, useRouter } from "vue-router";
 import { computed } from "vue";
 import { toast } from "vue-sonner";
-import { Building2, Check, ChevronsUpDown, Plus } from "lucide-vue-next";
+import { Building2, Check, ChevronsUpDown, Plus } from "@lucide/vue";
 import { ORGANIZATION_NAV } from "@/lib/nav";
 import {
   DropdownMenu,

@@ -53,7 +53,6 @@
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "h3": "^1.15.11",
-    "lucide-vue-next": "^1.0.0",
     "nitropack": "2.14.0",
     "nodemailer": "^10.6.1",
     "postgres": "4.1.1",
