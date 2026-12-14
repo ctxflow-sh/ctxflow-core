@@ -8,8 +8,7 @@ import {
 import { DomainError } from "../errors";
 import { h3ErrorOf } from "../http/domain-to-h3";
 import { requirePermission } from "../http/require-permission";
-import { withEnvironment, dbOf } from "../utils/tenant";
-import { turnRefsOfTrace } from "../analytics/refs";
+import { traceTurnRefs } from "../environments/environments.service";
 import type { TenantContext } from "../utils/tenant-context";
 
 /**
@@ -58,11 +57,10 @@ export default defineEventHandler(async (event) => {
     // A malformed percent escape names no environment.
     throw createError({ statusCode: 404, statusMessage: "Not found" });
   }
-  const refs = await withEnvironment(ctx, environment, async (uow, chain) => {
-    const tx = dbOf(uow);
-    return chain.projectId === project
-      ? turnRefsOfTrace(tx, chain, traceId.toLowerCase())
-      : [];
+  const refs = await traceTurnRefs(ctx, {
+    projectId: project,
+    environmentId: environment,
+    traceId: traceId.toLowerCase(),
   }).catch((error: unknown) => {
     // This page URL is outside the `/api` envelope: a refusal leaves as an h3 error.
     throw error instanceof DomainError ? h3ErrorOf(error) : error;

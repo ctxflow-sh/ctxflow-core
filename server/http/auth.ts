@@ -16,7 +16,7 @@ import { sendDeleteAccount } from "../auth/send-delete-account";
 import { sendInvitation } from "../auth/send-invitation";
 import { sendMagicLink } from "../auth/send-magic-link";
 import { logLine } from "../log";
-import { prepareAccountDelete } from "../purge/account";
+import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
 import { afterHook, asApiError, beforeHook } from "./auth-hooks";
 
@@ -149,11 +149,10 @@ function createAuth(db: AuthDb) {
           asApiError(() => sendDeleteAccount({ email: user.email, url })),
         // 409 when the user is the only owner of an organization with other members; the
         // organizations they are alone in are deleted first (purge, grace period).
-        beforeDelete: (user) =>
-          asApiError(() => prepareAccountDelete(db, user.id)),
+        beforeDelete: (user) => asApiError(() => prepareAccountDelete(user.id)),
       },
     },
-    hooks: { before: beforeHook(db), after: afterHook(db) },
+    hooks: { before: beforeHook(), after: afterHook() },
     databaseHooks: {
       user: {
         create: {
@@ -171,7 +170,6 @@ function createAuth(db: AuthDb) {
           // Start every session in the user's oldest organization, if any.
           before: async (session) => {
             const organizationId = await findOldestLiveOrganizationId(
-              db,
               session.userId,
             );
             return {
@@ -203,17 +201,17 @@ function createAuth(db: AuthDb) {
           // `members.max`: an invitation holds a seat while pending; a member who joins by an
           // invitation takes the seat it already holds, and a direct add takes a new one.
           beforeCreateInvitation: async ({ invitation }) => {
-            await assertMemberRoom(db, invitation.organizationId, {
+            await assertMemberRoom(invitation.organizationId, {
               withPending: true,
             });
           },
           beforeAcceptInvitation: async ({ invitation }) => {
-            await assertMemberRoom(db, invitation.organizationId, {
+            await assertMemberRoom(invitation.organizationId, {
               withPending: false,
             });
           },
           beforeAddMember: async ({ member }) => {
-            await assertMemberRoom(db, member.organizationId, {
+            await assertMemberRoom(member.organizationId, {
               withPending: true,
             });
           },

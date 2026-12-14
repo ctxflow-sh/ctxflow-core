@@ -3,7 +3,7 @@
  * mass store can replace Postgres behind `appendSpans` and `verifyChain` later. Appends are
  * serialized per chain (tenant, project, environment) by a row lock on the chain head.
  *
- * Retention deletes a prefix of a chain (`server/retention/ledger.ts`) and stores the
+ * Retention deletes a prefix of a chain (`server/retention/retention.service.ts`) and stores the
  * floor (`evidence_chain_floor`); `verifyChain` starts there. Resources and scopes are stored once
  * per UTC day (see `knownContent`), so a prefix cut at a day boundary keeps every remaining span
  * next to its resource and scope.
@@ -16,7 +16,7 @@ import {
   evidenceChainHead,
   evidenceEvent,
 } from "../db/schema";
-import { countSpans } from "../limits/counters";
+import { countSpans } from "../limits/limits.repo";
 import { endUserKeys } from "../semconv/dialects";
 import { withTenant, type TenantTx, dbOf } from "../utils/tenant";
 import {

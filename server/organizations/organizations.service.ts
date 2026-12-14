@@ -1,5 +1,6 @@
 /** Use cases of organizations: invitations, ownership transfer, and delete / restore / purge. */
 import type { DeleteImpact } from "#shared/purge";
+import * as purge from "../purge/purge.service";
 import { forbidden, notFound } from "../errors";
 import type { TenantContext } from "../utils/tenant-context";
 import { withTenant } from "../utils/tenant";
@@ -49,7 +50,7 @@ export async function transferOwnership(
  * each) and the organizations that block it.
  */
 export async function getAccountDeleteImpact(userId: string) {
-  const found = await repo.findAccountOrganizations(userId);
+  const found = await purge.accountOrganizations(userId);
   const impacts: DeleteImpact[] = [];
   for (const org of found.alone) {
     impacts.push(
@@ -90,7 +91,7 @@ export function getOrganizationDeleteImpact(ctx: TenantContext) {
 
 /** Deletes the organization (404 when already marked) and moves every session that had it active. */
 export function deleteOrganization(ctx: TenantContext) {
-  return repo.markOrganizationDeleted(ctx.tenantId, ctx.userId);
+  return purge.deleteOrganization(ctx.tenantId, ctx.userId);
 }
 
 /** The active organization of a session, null for none. */
@@ -105,7 +106,7 @@ export function restoreOrganization(
   organizationId: string,
   userId: string,
 ): Promise<void> {
-  return repo.restoreDeletedOrganization(organizationId, userId);
+  return purge.restoreOrganization(organizationId, userId);
 }
 
 /** "Delete now" of an organization pending deletion; the database checks that the user is an owner. */
@@ -113,5 +114,23 @@ export function purgeOrganization(
   organizationId: string,
   userId: string,
 ): Promise<void> {
-  return repo.purgeDeletedOrganization(organizationId, userId);
+  return purge.purgeOrganizationNow(organizationId, userId);
+}
+
+/** The organizations the user owns that are in their grace period. */
+export function listDeletedOrganizations(userId: string) {
+  return purge.listPendingOrganizations(userId);
+}
+
+/** What "Delete now" takes with a pending organization. */
+export function getDeletedOrganizationImpact(
+  organizationId: string,
+  userId: string,
+) {
+  return purge.pendingOrganizationImpact(organizationId, userId);
+}
+
+/** The projects of the organization that are pending deletion. */
+export function listDeletedProjects(tenantId: string) {
+  return purge.listPendingDeletions("project", tenantId, null);
 }

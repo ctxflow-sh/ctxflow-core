@@ -5,7 +5,7 @@ import type {
 import type { CertPayload } from "#shared/license";
 import { getLicenseCert } from "../license/cache";
 import { activeKeyring } from "../license/keyring";
-import { nowSeconds } from "../license/service";
+import { nowSeconds } from "../license/license.rules";
 import { licenseState } from "../license/state";
 import { verifyCert } from "../license/verify";
 import { envSeconds } from "../utils/env";

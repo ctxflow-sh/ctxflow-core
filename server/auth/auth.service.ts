@@ -5,8 +5,8 @@
  */
 import { checkLimit, orgEntitlements } from "../entitlements/resolve";
 import { forbidden } from "../errors";
-import { accountOrganizations, assertAccountDeletable } from "../purge/account";
-import type { AuthDb } from "./auth.repo";
+import { assertAccountDeletable } from "../purge/purge.rules";
+import { accountOrganizations } from "../purge/purge.service";
 import * as repo from "./auth.repo";
 import {
   assertActorMayChangeMembers,
@@ -29,30 +29,28 @@ export interface OrganizationRefs {
  * that names both is refused if either points at a marked organization.
  */
 export async function assertOrganizationsLive(
-  db: AuthDb,
   refs: OrganizationRefs,
   activeOrganizationId: () => Promise<string | undefined>,
 ): Promise<void> {
   const ids = [...refs.ids];
   if (refs.slugs.length > 0) {
-    ids.push(...(await repo.findOrganizationIdsBySlug(db, refs.slugs)));
+    ids.push(...(await repo.findOrganizationIdsBySlug(refs.slugs)));
   }
   if (ids.length === 0) {
     const active = await activeOrganizationId();
     if (active) ids.push(active);
   }
   if (ids.length === 0) return;
-  if ((await repo.findDeletedOrganizationIds(db, ids)).size > 0) {
+  if ((await repo.findDeletedOrganizationIds(ids)).size > 0) {
     throw forbidden("This organization was deleted.");
   }
 }
 
 /** Throws the sole-owner 409 when the user is the only owner of an organization that has other members. */
 export async function assertUserAccountDeletable(
-  db: AuthDb,
   userId: string,
 ): Promise<void> {
-  assertAccountDeletable(await accountOrganizations(db, userId));
+  assertAccountDeletable(await accountOrganizations(userId));
 }
 
 /** A change to the members of an organization, as the request states it. */
@@ -77,10 +75,9 @@ export interface MemberChange {
  * (unknown member, no membership) is left to Better Auth.
  */
 export async function assertMemberChangeAllowed(
-  db: AuthDb,
   change: MemberChange,
 ): Promise<void> {
-  const members = await repo.listOrganizationMembers(db, change.organizationId);
+  const members = await repo.listOrganizationMembers(change.organizationId);
   const actor = members.find((m) => m.userId === change.actorUserId);
   if (!actor) return;
   const ownerCount = members.filter(isOwner).length;
@@ -92,7 +89,6 @@ export async function assertMemberChangeAllowed(
   }
 
   const target = await findTarget(
-    db,
     members,
     change.memberIdOrEmail || change.memberId,
   );
@@ -108,13 +104,12 @@ export async function assertMemberChangeAllowed(
 
 /** The member of `members` that `idOrEmail` (a member id or an email) points at. */
 async function findTarget(
-  db: AuthDb,
   members: MemberRow[],
   idOrEmail: string | undefined,
 ): Promise<MemberRow | undefined> {
   const byId = members.find((m) => m.id === idOrEmail);
   if (byId || !idOrEmail?.includes("@")) return byId;
-  const userId = await repo.findUserIdByEmail(db, idOrEmail.toLowerCase());
+  const userId = await repo.findUserIdByEmail(idOrEmail.toLowerCase());
   return members.find((m) => m.userId === userId);
 }
 
@@ -128,16 +123,15 @@ async function findTarget(
  * invite endpoint is rate limited per client).
  */
 export async function assertMemberRoom(
-  db: AuthDb,
   organizationId: string,
   options: { withPending: boolean },
 ): Promise<void> {
   const entitlements = await orgEntitlements(organizationId);
   // No limit, no query.
   if (entitlements.limits["members.max"] === undefined) return;
-  let used = await repo.countMembers(db, organizationId);
+  let used = await repo.countMembers(organizationId);
   if (options.withPending) {
-    used += await repo.countPendingInvitations(db, organizationId);
+    used += await repo.countPendingInvitations(organizationId);
   }
   checkLimit(entitlements, "members.max", used);
 }

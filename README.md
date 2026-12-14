@@ -20,7 +20,7 @@ The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, c
 | `scripts/`           | Dev, build and CI scripts (client contract, OpenAPI, checks)        |
 | `server/utils/db.ts` | Shared Drizzle client (`useDb()`)                                   |
 | `server/log.ts`      | Logger: JSON lines in production (`log`)                            |
-| `server/auth/`       | Better Auth config and magic-link sender                            |
+| `server/auth/`       | Auth checks and mail senders; config: `server/http/auth.ts`         |
 | `server/db/schema/`  | Drizzle schema; migrations go to `server/db/migrations/`            |
 | `server/routes/v1/`  | OTLP ingestion (`POST /v1/traces`), `GET /v1/whoami`                |
 | `server/ingest/`     | OTLP decoding, text split, content checks and semconv               |
@@ -237,7 +237,7 @@ API: `GET/POST /api/projects`, `GET /api/projects/:id`, `GET/POST /api/projects/
 
 Invitations: `sendInvitation` (`server/auth/send-invitation.ts`) sends the link with `sendMail`; the link is built from `BETTER_AUTH_URL`. An invited user signs in first (the login keeps `?next`), then accepts.
 
-Members: `/members` changes roles, removes members, transfers ownership and leaves; `/organization` renames the organization (owner and admin). The rules are enforced on the server, in a Better Auth `hooks.before` (`server/auth/member-guard.ts`) on `update-member-role`, `remove-member` and `leave` (the organization hooks `beforeUpdateMemberRole` and `beforeRemoveMember` run after Better Auth's own checks, which answer 400 or 401, and there is no hook for `leave`):
+Members: `/members` changes roles, removes members, transfers ownership and leaves; `/organization` renames the organization (owner and admin). The rules are enforced on the server, in a Better Auth `hooks.before` (`server/http/auth-hooks.ts`, rules in `server/auth/auth.service.ts`) on `update-member-role`, `remove-member` and `leave` (the organization hooks `beforeUpdateMemberRole` and `beforeRemoveMember` run after Better Auth's own checks, which answer 400 or 401, and there is no hook for `leave`):
 
 - **Last owner.** An organization always has an owner: removing, demoting or leaving as the last owner answers 409.
 - **Co-owners and admins.** An owner can make another member an owner (co-owner). An admin cannot change or remove an owner, nor grant `owner`: 403. Member and viewer get 403 on every member change.

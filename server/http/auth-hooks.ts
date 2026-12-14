@@ -10,7 +10,6 @@ import {
 } from "better-auth/api";
 import { z } from "zod";
 import { memberChangeBodySchema } from "#shared/tenancy";
-import type { AuthDb } from "../auth/auth.repo";
 import { findDeletedOrganizationIds } from "../auth/auth.repo";
 import { MEMBER_ENDPOINTS } from "../auth/auth.rules";
 import {
@@ -69,20 +68,19 @@ function organizationRefs(ctx: HookContext): OrganizationRefs {
 }
 
 /** The `before` hook: the sole-owner rule of an account delete, deleted organizations, the member-change rules. */
-export function beforeHook(db: AuthDb) {
+export function beforeHook() {
   return createAuthMiddleware((ctx) =>
     asApiError(async () => {
       // the sole-owner rule at the request, so the user learns it before an email is sent.
       if (ctx.path === "/delete-user") {
         const current = await getSessionFromCtx(ctx);
-        if (current) await assertUserAccountDeletable(db, current.user.id);
+        if (current) await assertUserAccountDeletable(current.user.id);
         return;
       }
       // An organization marked deleted answers no organization endpoint (its members lose
       // access at once).
       if (ctx.path.startsWith("/organization/")) {
         await assertOrganizationsLive(
-          db,
           organizationRefs(ctx),
           async () =>
             (await getSessionFromCtx(ctx))?.session.activeOrganizationId ??
@@ -99,7 +97,7 @@ export function beforeHook(db: AuthDb) {
       const organizationId =
         body.data.organizationId || current.session.activeOrganizationId;
       if (!organizationId) return;
-      await assertMemberChangeAllowed(db, {
+      await assertMemberChangeAllowed({
         ...body.data,
         path: ctx.path,
         actorUserId: current.user.id,
@@ -112,13 +110,12 @@ export function beforeHook(db: AuthDb) {
 const organizationListSchema = z.array(z.looseObject({ id: z.string() }));
 
 /** The `after` hook: a deleted organization stays out of the user's list until the purge removes its rows. */
-export function afterHook(db: AuthDb) {
+export function afterHook() {
   return createAuthMiddleware(async (ctx) => {
     if (ctx.path !== "/organization/list") return;
     const returned = organizationListSchema.safeParse(ctx.context.returned);
     if (!returned.success || returned.data.length === 0) return;
     const deleted = await findDeletedOrganizationIds(
-      db,
       returned.data.map((o) => o.id),
     );
     if (deleted.size === 0) return;

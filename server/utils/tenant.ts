@@ -106,6 +106,32 @@ export function withTenant<T>(
 }
 
 /**
+ * ONLY for one multi-tenant unit of work (the account delete): one transaction with no tenant set
+ * at the start, where `enter(tenantId)` sets `app.tenant_id` (same setting as `withTenant`) for the
+ * statements that follow. Everything else uses `withTenant`.
+ */
+export function withTenantSwitch<T>(
+  fn: (uow: Tx, enter: (tenantId: string) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  return useDb().transaction((tx) =>
+    withHandle(tx, (handle) =>
+      fn(handle, async (tenantId) => {
+        if (tenantId === "")
+          throw new Error("withTenantSwitch: empty tenantId");
+        await tenantSettings(tx, tenantId);
+      }),
+    ),
+  );
+}
+
+/** Sets `app.project_id` for the RLS of the ledger tables and `span_text` (transaction-local). */
+export function inProject(tx: TenantTx, projectId: string) {
+  return tx.execute(
+    sql`select set_config('app.project_id', ${projectId}, true)`,
+  );
+}
+
+/**
  * `withTenant` for a read of one environment of the caller's tenant: in one transaction it finds
  * the environment's project (404 when the tenant has no such environment), sets `app.project_id`
  * to it and runs `fn`. Replaces `requireEnvironmentProject` + `withTenant`, which used two

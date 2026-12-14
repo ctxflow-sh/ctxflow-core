@@ -1,15 +1,13 @@
-import { useDb } from "../utils/db";
 import { envSeconds } from "../utils/env";
 import type { CertPayload, LicenseStatus } from "#shared/license";
 import { activeKeyring } from "./keyring";
-import { syncLicenseInBackground } from "./lifecycle";
+import { readSnapshot, syncLicenseInBackground } from "./license.service";
 import {
   licenseEnvConfigured,
   nowSeconds,
-  readSnapshot,
   statusOf,
-} from "./service";
-import type { LicenseSnapshot } from "./service";
+  type LicenseSnapshot,
+} from "./license.rules";
 import { verifyCert } from "./verify";
 
 /** A cert as stored, and the payload it verified to (null when it did not): the signature is checked once per cert. */
@@ -70,7 +68,7 @@ export async function getLicenseCert(): Promise<{
 }> {
   const ttlMs = envSeconds("CTXFLOW_LICENSE_CACHE_SECONDS", 60) * 1000;
   if (cached === undefined || Date.now() - cached.at >= ttlMs) {
-    const snapshot = await readSnapshot(useDb());
+    const snapshot = await readSnapshot();
     const payload = await payloadOf(snapshot);
     cached = { at: Date.now(), snapshot, payload };
     syncLicenseInBackground(snapshot, payload);

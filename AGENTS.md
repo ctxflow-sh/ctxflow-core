@@ -23,6 +23,8 @@ Writes go procedure -> service -> repo. Reads (CQRS-lite) may go procedure -> re
 
 **SQL only in `*.repo.ts`.** A service opens a transaction with `withTenant` or `withEnvironment` and gets an opaque `Tx`. Only the data layer turns it into a queryable handle (`dbOf(tx)`).
 
+Exception: `withTenantSwitch` (`server/utils/tenant.ts`) opens one transaction that can enter several tenants with `enter(tenantId)`. It exists only for the account delete, which marks every organization the user is alone in, or none. Do not use it for anything else; `set_config` of the tenant lives only in `tenant.ts`.
+
 Enterprise code (`ee/` folders and `*.ee.*` files) follows the same layers and suffixes (`x.ee.repo.ts` is a repo, `x.ee.service.ts` a service, `server/orpc/procedures/x.ee.ts` transport). Only the test-build routes in `server/ee/` are transport.
 
 ## Errors

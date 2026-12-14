@@ -1,9 +1,4 @@
 import { toDeleteResult } from "#shared/purge";
-import {
-  deletedOrganizationImpact,
-  listDeletedOrganizations,
-  listDeletedProjects,
-} from "../../organizations/organizations.repo";
 import * as organizations from "../../organizations/organizations.service";
 import { requireSession } from "../../http/require-session";
 import { os } from "../base";
@@ -37,10 +32,14 @@ export const orgRouter = {
   deleted: {
     list: os.org.deleted.list
       .use(session())
-      .handler(({ context }) => listDeletedOrganizations(context.auth.user.id)),
+      .handler(({ context }) =>
+        organizations.listDeletedOrganizations(context.auth.user.id),
+      ),
     projects: os.org.deleted.projects
       .use(permission({ project: ["delete"] }))
-      .handler(({ context }) => listDeletedProjects(context.tenant.tenantId)),
+      .handler(({ context }) =>
+        organizations.listDeletedProjects(context.tenant.tenantId),
+      ),
   },
   deleteImpact: {
     get: os.org.deleteImpact.get
@@ -52,9 +51,10 @@ export const orgRouter = {
   pendingImpact: {
     get: os.org.pendingImpact.get
       .use(session())
-      .handler(({ input, context, errors }) =>
-        viaH3(errors, () =>
-          deletedOrganizationImpact(input.organizationId, context.auth.user.id),
+      .handler(({ input, context }) =>
+        organizations.getDeletedOrganizationImpact(
+          input.organizationId,
+          context.auth.user.id,
         ),
       ),
   },
@@ -62,8 +62,8 @@ export const orgRouter = {
     .use(permission({ organization: ["delete"] }))
     .handler(async ({ context, errors }) => {
       // 404 when the organization is already marked deleted (double submit, race).
-      const { purgeAfter } = await viaH3(errors, () =>
-        organizations.deleteOrganization(context.tenant),
+      const { purgeAfter } = await organizations.deleteOrganization(
+        context.tenant,
       );
       // `deleteOrganization` already moved this session (and every other member's) on.
       const { session: current } = await viaH3(errors, () =>
@@ -76,30 +76,22 @@ export const orgRouter = {
         ),
       };
     }),
-  restore: os.org.restore
-    .use(session())
-    .handler(async ({ input, context, errors }) => {
-      // A deleted organization is never the active one; the database checks that the user is an owner.
-      await viaH3(errors, () =>
-        organizations.restoreOrganization(
-          input.organizationId,
-          context.auth.user.id,
-        ),
-      );
-      return { restored: true } as const;
-    }),
-  purge: os.org.purge
-    .use(session())
-    .handler(async ({ input, context, errors }) => {
-      // A deleted organization is never the active one; the database checks that the user is an owner.
-      await viaH3(errors, () =>
-        organizations.purgeOrganization(
-          input.organizationId,
-          context.auth.user.id,
-        ),
-      );
-      return { purging: true } as const;
-    }),
+  restore: os.org.restore.use(session()).handler(async ({ input, context }) => {
+    // A deleted organization is never the active one; the database checks that the user is an owner.
+    await organizations.restoreOrganization(
+      input.organizationId,
+      context.auth.user.id,
+    );
+    return { restored: true } as const;
+  }),
+  purge: os.org.purge.use(session()).handler(async ({ input, context }) => {
+    // A deleted organization is never the active one; the database checks that the user is an owner.
+    await organizations.purgeOrganization(
+      input.organizationId,
+      context.auth.user.id,
+    );
+    return { purging: true } as const;
+  }),
   transferOwnership: os.org.transferOwnership
     .use(permission({ member: ["update"] }))
     .handler(async ({ input, context }) => {

@@ -54,10 +54,9 @@ export function authDatabase(db: AuthDb) {
 
 /** Ids of `ids` that are marked deleted. */
 export async function findDeletedOrganizationIds(
-  db: AuthDb,
   ids: string[],
 ): Promise<Set<string>> {
-  const rows = await db
+  const rows = await useDb()
     .select({ id: schema.organization.id })
     .from(schema.organization)
     .where(
@@ -71,10 +70,9 @@ export async function findDeletedOrganizationIds(
 
 /** Ids of the organizations with one of `slugs`. */
 export async function findOrganizationIdsBySlug(
-  db: AuthDb,
   slugs: string[],
 ): Promise<string[]> {
-  const rows = await db
+  const rows = await useDb()
     .select({ id: schema.organization.id })
     .from(schema.organization)
     .where(inArray(schema.organization.slug, slugs));
@@ -83,10 +81,9 @@ export async function findOrganizationIdsBySlug(
 
 /** The oldest organization of a user that is not marked deleted; undefined for none. */
 export async function findOldestLiveOrganizationId(
-  db: AuthDb,
   userId: string,
 ): Promise<string | undefined> {
-  const [first] = await db
+  const [first] = await useDb()
     .select({ organizationId: schema.member.organizationId })
     .from(schema.member)
     .where(
@@ -102,10 +99,9 @@ export async function findOldestLiveOrganizationId(
 
 /** The members of an organization: id, user and role. */
 export function listOrganizationMembers(
-  db: AuthDb,
   organizationId: string,
 ): Promise<MemberRow[]> {
-  return db
+  return useDb()
     .select({
       id: schema.member.id,
       userId: schema.member.userId,
@@ -117,10 +113,9 @@ export function listOrganizationMembers(
 
 /** The id of the user with `email` (compared as given), undefined for none. */
 export async function findUserIdByEmail(
-  db: AuthDb,
   email: string,
 ): Promise<string | undefined> {
-  const [user] = await db
+  const [user] = await useDb()
     .select({ id: schema.user.id })
     .from(schema.user)
     .where(eq(schema.user.email, email));
@@ -128,11 +123,8 @@ export async function findUserIdByEmail(
 }
 
 /** The number of members of an organization. */
-export async function countMembers(
-  db: AuthDb,
-  organizationId: string,
-): Promise<number> {
-  const [row] = await db
+export async function countMembers(organizationId: string): Promise<number> {
+  const [row] = await useDb()
     .select({ n: count() })
     .from(schema.member)
     .where(eq(schema.member.organizationId, organizationId));
@@ -141,10 +133,9 @@ export async function countMembers(
 
 /** The number of invitations of an organization that are pending and not expired. */
 export async function countPendingInvitations(
-  db: AuthDb,
   organizationId: string,
 ): Promise<number> {
-  const [row] = await db
+  const [row] = await useDb()
     .select({ n: count() })
     .from(schema.invitation)
     .where(

@@ -1,7 +1,7 @@
 import { defineTask } from "nitropack/runtime";
-import { sweepErasures } from "../../erasure/sweep";
+import { sweepErasures } from "../../erasure/erasure.service";
 import { log } from "../../log";
-import { purgeDeleted } from "../../purge/sweep";
+import { purgeDeleted } from "../../purge/purge.service";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
 /** Scheduled sweep (see `nitro.scheduledTasks`): purges what was deleted, and erases the end-user data requested, more than 7 days ago. */
