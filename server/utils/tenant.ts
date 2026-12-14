@@ -17,11 +17,18 @@ export class Tx {
 
 const handles = new WeakMap<Tx, TenantTx>();
 
-/** Wraps a transaction in its opaque handle. */
-function opaque(tx: TenantTx): Tx {
+/** Runs `fn` with the opaque handle of `tx`; the handle stops working when `fn` ends (`dbOf` throws on it). */
+async function withHandle<T>(
+  tx: TenantTx,
+  fn: (handle: Tx) => Promise<T>,
+): Promise<T> {
   const handle = new Tx();
   handles.set(handle, tx);
-  return handle;
+  try {
+    return await fn(handle);
+  } finally {
+    handles.delete(handle);
+  }
 }
 
 /** The queryable transaction behind a `Tx`. For repos and the data layer only (an ESLint rule enforces it). */
@@ -94,7 +101,7 @@ export function withTenant<T>(
       options.snapshot ? start(tx.execute(TX_SNAPSHOT)) : undefined,
       tenantSettings(tx, ctx.tenantId, options.projectId),
     ]);
-    return afterPrelude(prelude, () => fn(opaque(tx)));
+    return afterPrelude(prelude, () => withHandle(tx, fn));
   });
 }
 
@@ -139,11 +146,13 @@ export function withEnvironment<T>(
         statusMessage: "Environment not found",
       });
     }
-    return fn(opaque(tx), {
-      tenantId: ctx.tenantId,
-      projectId: env.projectId,
-      environmentId,
-    });
+    return withHandle(tx, (handle) =>
+      fn(handle, {
+        tenantId: ctx.tenantId,
+        projectId: env.projectId,
+        environmentId,
+      }),
+    );
   });
 }
 

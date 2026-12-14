@@ -178,27 +178,6 @@ export default defineConfig(
     },
   },
   {
-    // Procedures fail only with the errors their contract declares (`errors.CODE(...)`, typed and
-    // documented in the spec). `server/orpc/infra/` builds the envelope and may use the raw ones.
-    files: ["server/orpc/**/*.ts"],
-    ignores: ["server/orpc/infra/**"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "CallExpression[callee.name='createError']",
-          message:
-            "Throw a declared error (`errors.CODE(...)`), not an h3 createError.",
-        },
-        {
-          selector: "NewExpression[callee.name='ORPCError']",
-          message:
-            "Throw a declared error (`errors.CODE(...)`), not a bare ORPCError.",
-        },
-      ],
-    },
-  },
-  {
     files: ["app/**/*.{ts,vue}", "shared/**/*.ts"],
     rules: {
       "no-restricted-imports": [

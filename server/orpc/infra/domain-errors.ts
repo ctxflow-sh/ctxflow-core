@@ -29,9 +29,8 @@ export const domainErrors: AnyDeclared = async ({ next, errors }) => {
     return await next();
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    const raise = errors[error.code];
-    if (raise === undefined) throw error;
-    const mapped = raise({
+    // The index type allows `undefined`, but oRPC builds a constructor for every code.
+    const mapped = errors[error.code]?.({
       message: error.message === "" ? undefined : error.message,
       data: error.data,
     });

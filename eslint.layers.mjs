@@ -21,7 +21,8 @@ export const TRANSPORT = [
   "server/error-handler.ts",
   "server/spa-renderer.ts",
   "server/test-build/**",
-  "server/ee/**",
+  // Only the routes of the test build; other `ee` code is classified by its role like any other.
+  "server/ee/test-*.ts",
 ];
 
 /** Zone "data": the only code that talks to Postgres. */
@@ -33,7 +34,7 @@ export const DATA = [
 ];
 
 /** Zone "domain": everything else under server/ (services, rules, helpers). */
-const SERVER = ["server/**/*.ts"];
+const SERVER = ["server/**/*.{ts,mts,cts}"];
 /** The error class of the domain reads the catalogue's types, the one allowed import of shared/contract. */
 const DOMAIN_ERRORS = "server/errors.ts";
 
@@ -79,7 +80,8 @@ const NO_REPO = {
   message: "Rules are pure: they do not read or write.",
 };
 const NO_CONTRACT = {
-  group: ["#shared/contract", "#shared/contract/*", "**/shared/contract/*"],
+  // A regex: in gitignore syntax a pattern that starts with `#` is a comment, so `#shared/...` would never match.
+  regex: "(?:^|[/#])shared/contract(?:/|$)",
   message:
     "The domain does not know the wire: DTOs are the contract; map them in transport.",
 };
@@ -122,6 +124,23 @@ const NO_NEW = [
   message,
 }));
 
+/** `import("x")` is an import too: the same packages are banned as in the static form. */
+const dynamicImport = (
+  /** @type {string} */ names,
+  /** @type {string} */ message,
+) => ({
+  selector: `ImportExpression[source.value=/^(?:${names})/]`,
+  message,
+});
+const NO_DYNAMIC_SQL = dynamicImport(
+  "drizzle-orm|postgres|.*\\/db\\/schema",
+  "SQL and the tables belong to the data layer (*.repo.ts).",
+);
+const NO_DYNAMIC_PROTOCOL = dynamicImport(
+  "h3|@orpc\\/|better-auth",
+  "The protocol belongs to transport.",
+);
+
 /** Disabling a layer rule inline is itself an error. */
 const LAYER_RULES = [
   "no-restricted-imports",
@@ -160,7 +179,13 @@ export function layerConfigs(legacyFiles) {
       paths: [...SQL_PATHS, ...PROTOCOL_PATHS],
       patterns: [...domainPatterns, NO_CONTRACT],
     }),
-    "no-restricted-syntax": ["error", NO_CREATE_ERROR, ...NO_NEW],
+    "no-restricted-syntax": [
+      "error",
+      NO_CREATE_ERROR,
+      ...NO_NEW,
+      NO_DYNAMIC_SQL,
+      NO_DYNAMIC_PROTOCOL,
+    ],
     "@typescript-eslint/consistent-type-assertions": [
       "error",
       { assertionStyle: "never" },
@@ -171,6 +196,11 @@ export function layerConfigs(legacyFiles) {
     [
       "./server/orpc",
       "./server/http",
+      "./server/api",
+      "./server/routes",
+      "./server/middleware",
+      "./server/plugins",
+      "./server/tasks",
       "./shared/contract",
       "./server/db/schema",
     ],
@@ -269,11 +299,35 @@ export function layerConfigs(legacyFiles) {
           paths: SQL_PATHS,
           patterns: [SQL_PATTERNS, SCHEMA_PATTERN, ...DB_HANDLES],
         }),
+        "no-restricted-syntax": ["error", NO_DYNAMIC_SQL],
         "import-x/no-restricted-paths": paths(
           TRANSPORT,
           ["./server/db/schema"],
           "Transport does not know the tables: take entities from services and repos.",
         ),
+      },
+    },
+    {
+      // Procedures fail only with the errors their contract declares (`errors.CODE(...)`, typed and
+      // documented in the spec). `server/orpc/infra/` builds the envelope and may use the raw ones.
+      // Not exempted for legacy files: this rule existed before the layers.
+      files: ["server/orpc/**/*.{ts,mts,cts}"],
+      ignores: ["server/orpc/infra/**"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          NO_DYNAMIC_SQL,
+          {
+            selector: "CallExpression[callee.name='createError']",
+            message:
+              "Throw a declared error (`errors.CODE(...)`), not an h3 createError.",
+          },
+          {
+            selector: "NewExpression[callee.name='ORPCError']",
+            message:
+              "Throw a declared error (`errors.CODE(...)`), not a bare ORPCError.",
+          },
+        ],
       },
     },
     {
@@ -285,7 +339,7 @@ export function layerConfigs(legacyFiles) {
           paths: PROTOCOL_PATHS,
           patterns: [NO_ORPC, NO_SERVICE],
         }),
-        "no-restricted-syntax": ["error", NO_CREATE_ERROR],
+        "no-restricted-syntax": ["error", NO_CREATE_ERROR, NO_DYNAMIC_PROTOCOL],
         "import-x/no-restricted-paths": paths(
           DATA,
           ["./server/orpc", "./server/http"],

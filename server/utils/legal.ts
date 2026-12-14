@@ -1,4 +1,4 @@
-import type { LegalLinks } from "#shared/contract/instance";
+import type { LegalLinks } from "#shared/instance";
 
 const TERMS_URL_ENV = "CTXFLOW_LEGAL_TERMS_URL";
 const PRIVACY_URL_ENV = "CTXFLOW_LEGAL_PRIVACY_URL";

@@ -49,7 +49,10 @@ if (sorted.length !== legacy.length || sorted.some((f, i) => f !== legacy[i])) {
 }
 
 const existing = legacy.filter((file) => {
-  if (!/^server\/.+\.ts$/.test(file) || !existsSync(resolve(REPO_ROOT, file))) {
+  if (
+    !/^server\/.+\.(?:ts|mts|cts)$/.test(file) ||
+    !existsSync(resolve(REPO_ROOT, file))
+  ) {
     failures.push(`${file}: not a file of server/ (remove it from the list)`);
     return false;
   }
