@@ -26,6 +26,10 @@ export default defineEventHandler((event) => {
   // The license server pushes org certs here, with no browser and no cookie: the signature of the
   // cert is the authentication (see `server/api/license/org-cert/index.post.ts`).
   if (pathname === "/api/license/org-cert") return;
+  // The MCP server only accepts `Authorization: Bearer` (its handler never reads a cookie), so there
+  // is no ambient credential to protect. Exempt, so a client with no key gets the 401 that starts its
+  // authentication and not a 403 for the origin it never sends.
+  if (pathname === "/api/v1/mcp") return;
 
   // A key in `Authorization: Bearer` is no ambient credential: a browser never adds it on its own,
   // so a cross-site page cannot make a request that carries it. It is exempt from the origin check

@@ -1,0 +1,47 @@
+import {
+  createError,
+  defineEventHandler,
+  setResponseHeader,
+  toWebRequest,
+} from "h3";
+import { contract } from "#shared/contract";
+import { DomainError } from "../../errors";
+import { h3ErrorOf } from "../../http/domain-to-h3";
+import {
+  presentedCredential,
+  requireCredential,
+} from "../../http/require-credential";
+import { buildMcpTools, handleMcpRequest } from "../../orpc/infra/mcp";
+import { router } from "../../orpc/router";
+
+/** Build-time constant (see `replace` in `nitro.config.ts`): the version of this build. */
+declare const __CTXFLOW_VERSION__: string;
+
+const tools = buildMcpTools(contract, router);
+
+/**
+ * The MCP server (Streamable HTTP), generated from the contract; outside it, because it is not a
+ * REST route. It needs `Authorization: Bearer` with a service key or a personal token: MCP clients
+ * are not browsers, so a cookie session is not accepted here. The key is checked before the request
+ * reaches the protocol, so a missing or bad key is a 401 and not a tool error; each tool call then
+ * runs the procedure with its own `permission()` check.
+ */
+export default defineEventHandler(async (event) => {
+  const presented = presentedCredential(event);
+  if (presented === undefined) {
+    setResponseHeader(event, "www-authenticate", "Bearer");
+    throw createError({ statusCode: 401, statusMessage: "Unauthorized" });
+  }
+  try {
+    await requireCredential(event, presented);
+  } catch (error) {
+    if (error instanceof DomainError) throw h3ErrorOf(error);
+    throw error;
+  }
+  return handleMcpRequest(
+    tools,
+    event,
+    toWebRequest(event),
+    __CTXFLOW_VERSION__,
+  );
+});
