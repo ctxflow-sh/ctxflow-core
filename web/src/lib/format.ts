@@ -15,3 +15,8 @@ export function formatTimeLeft(iso: string, now: number | null): string | null {
   const days = Math.ceil(ms / 86_400_000);
   return `${days} ${days === 1 ? "day" : "days"} left`;
 }
+
+/** `1 step`, `2 steps`; pass `many` for an irregular plural. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
