@@ -21,7 +21,7 @@ import { z } from "zod";
 import type { AtRead } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
-import { chainFilter } from "../trace/sql";
+import { chainFilter } from "../trace/trace.repo";
 import { ISO, versionKeyOf } from "./step-lineage.repo";
 
 /** Most artifacts judged in one read. */

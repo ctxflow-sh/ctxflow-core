@@ -41,7 +41,7 @@ import {
   activityPredicate,
   chainFilter,
   latestVersionOf,
-} from "../trace/sql";
+} from "../trace/trace.repo";
 import { withoutJit } from "./lineage.repo";
 import { inChain, isoWindow, spanWindowFilters } from "./slice.repo";
 import { isTransportCarrierSql } from "./transport.repo";

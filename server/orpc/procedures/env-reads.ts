@@ -21,7 +21,7 @@ import { readProvenance } from "../../analytics/provenance.repo";
 import { readRecordDetail } from "../../analytics/record-detail.repo";
 import { summarizeIgnored } from "../../ingest/ignored";
 import { verifyChain } from "../../ledger";
-import { listSpans } from "../../trace/read";
+import { listSpans } from "../../trace/trace.repo";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
 import { viaTracePage } from "../trace-read";

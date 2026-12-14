@@ -46,7 +46,7 @@ import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
-import { chainFilter } from "../trace/sql";
+import { chainFilter } from "../trace/trace.repo";
 import { chunkEvents } from "./index-events.repo";
 import {
   isInstrumented,

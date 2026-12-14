@@ -8,7 +8,7 @@
 import type { ConversationContext, TurnSummary } from "#shared/agent-read";
 import type { LedgerContext } from "../ledger";
 import type { TurnText } from "#shared/turn-text";
-import { turnText } from "../text/read";
+import { turnText } from "../text/text.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 import { conversationCounts, conversationFacts } from "./conversations.repo";
 import {

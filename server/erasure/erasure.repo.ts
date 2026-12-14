@@ -19,7 +19,7 @@ import {
 } from "../db/schema";
 import { conflict, notFound } from "../errors";
 import type { LedgerContext } from "../ledger";
-import { projectEvents } from "../trace/project";
+import { projectEvents } from "../trace/trace.repo";
 import { innermostCode } from "../utils/db-errors";
 import { useDb } from "../utils/db";
 import {

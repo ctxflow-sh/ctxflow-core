@@ -12,7 +12,7 @@ import {
   type DerivedCapabilityId,
 } from "#shared/capabilities";
 import type { LedgerContext } from "../ledger";
-import { activityPredicate } from "../trace/sql";
+import { activityPredicate } from "../trace/trace.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 
 /** The result of one read: whether there is a row, and the time of the latest one when it has one. */

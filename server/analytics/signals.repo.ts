@@ -28,7 +28,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import type { LedgerContext } from "../ledger";
 import { RETRIEVAL_SPAN } from "../semconv/generated";
-import { activityPredicate } from "../trace/sql";
+import { activityPredicate } from "../trace/trace.repo";
 import type { Tx, TenantTx } from "../utils/tenant";
 import { queryable } from "./slice.repo";
 

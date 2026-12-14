@@ -28,8 +28,8 @@ import {
 } from "../../analytics/turn-context.repo";
 import { toTurnSummary } from "../../analytics/turns.repo";
 import { readTurnDetail } from "../../analytics/turns.service";
-import { readTraceOf } from "../../trace";
-import { detail, listTraces } from "../../trace/read";
+import { readTraceOf } from "../../trace/trace.service";
+import { detail, listTraces } from "../../trace/trace.repo";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
 import { viaTraceRead, viaTracePage } from "../trace-read";
