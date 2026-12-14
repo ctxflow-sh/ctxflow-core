@@ -1,7 +1,7 @@
 {
   // Nitro server. It compiles shared/ from source (a `references` entry would give it shared's
-  // emitted .d.ts, where the better-auth role types of shared/access.ts lose their identity). `.nitro/types` (pnpm postinstall: `nitropack prepare`) declares the auto-imports
-  // (defineEventHandler, createError, ...) and the routes.
+  // emitted .d.ts, where the better-auth role types of shared/access.ts lose their identity). `.nitro/types` (pnpm postinstall: `nitropack prepare`) declares the routes; there are
+  // no auto-imports (`imports: false` in nitro.config.ts).
   "extends": ["../.nitro/types/tsconfig.json", "../tsconfig.base.json"],
   "compilerOptions": {
     "composite": true,

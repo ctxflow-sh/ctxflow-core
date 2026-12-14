@@ -26,6 +26,8 @@ export default defineNitroConfig({
   renderer: at("./server/spa-renderer.ts"),
   // One error shape for /api (server/error-handler.ts); everything else keeps Nitro's handler.
   errorHandler: at("./server/error-handler.ts"),
+  // No auto-imports: every h3, Nitro runtime and server/utils dependency is an explicit import.
+  imports: false,
   esbuild: { options: { target: "es2022" } },
   experimental: { tasks: true },
   // The text retention sweep, the purge of deleted environments, projects and

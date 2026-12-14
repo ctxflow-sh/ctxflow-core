@@ -1,185 +1,79 @@
 import {
-  DECLARED_SOURCE_HASH,
-  DECLARED_SOURCE_ID,
-  DECLARED_SOURCE_VERSION,
-  MAX_ITEMS_PER_CALL,
-  type ContextItemView,
-  type ToolCallView,
-  type TurnDetail,
-} from "#shared/agent-read";
-import { OMISSION_KINDS } from "#shared/omissions";
-import { versionKey } from "#shared/version-key";
-import {
   listActionCalls,
   listActionUsers,
   listToolStats,
   listToolTargets,
-} from "../../analytics/actions";
+} from "../../analytics/actions.repo";
 import {
   conversationFacts,
   conversationIssueCounts,
   listConversations,
-} from "../../analytics/conversations";
-import {
-  chunkKey,
-  chunkOrdinals,
-  sourceTitles,
-  sourceVersions,
-  type SourceEventKind,
-  type SourceVersions,
-  versionFactsOf,
-} from "../../analytics/display-facts";
-import {
-  evaluateItems,
-  toItemLineage,
-  type LineageItem,
-} from "../../analytics/lineage";
+} from "../../analytics/conversations.repo";
 import {
   conversationOmissionKinds,
   countsByKind,
   listOmissions,
   omissionCountsOf,
   omissionSummary,
-  turnOmissions,
-} from "../../analytics/omissions";
+} from "../../analytics/omissions.repo";
 import {
   pipelineFacets,
   readRun,
   readRuns,
-  stepContextOf,
-} from "../../analytics/pipelines";
-import { resolveConversationRef } from "../../analytics/refs";
+} from "../../analytics/pipelines.repo";
+import { resolveConversationRef } from "../../analytics/refs.repo";
 import {
-  conversationContext,
-  turnNeighbours,
-} from "../../analytics/turn-context";
-import { readTurnCalls } from "../../analytics/turn-operations";
-import {
-  agentRefOfTurn,
-  loadItems,
-  loadTurn,
-  parseMicros,
-  toTurnSummary,
-  type TurnView,
-} from "../../analytics/turns";
-import type { LedgerContext } from "../../ledger";
-import { turnText } from "../../text/read";
-import { readTraceOf } from "../../trace";
-import { detail, listTraces } from "../../trace/read";
-import { spanLinkOf } from "../../trace/refs";
-import type { TenantContext } from "../../utils/require-permission";
-import type { TenantTx } from "../../utils/tenant";
+  readTurnNeighbours,
+  readTurnText,
+} from "../../analytics/turn-context.repo";
+import { toTurnSummary } from "../../analytics/turns.repo";
+import { readTurnDetail } from "../../analytics/turns.service";
+import { readTraceOf } from "../../trace/trace.service";
+import { detail, listTraces } from "../../trace/trace.repo";
 import { os } from "../base";
 import { inEnvironment, inSlice, readEnvironment } from "../environment-read";
 import { viaTraceRead, viaTracePage } from "../trace-read";
-import type { BridgeErrors } from "../h3-bridge";
 import { permission } from "../middleware";
-
-/** The turn a route names, loaded in a snapshot; null when the environment has no such turn. */
-function inTurn<T>(
-  errors: BridgeErrors,
-  tenant: TenantContext,
-  environmentId: string,
-  turnRef: string,
-  read: (tx: TenantTx, chain: LedgerContext, view: TurnView) => Promise<T>,
-): Promise<T | null> {
-  return inEnvironment(errors, tenant, environmentId, async (tx, chain) => {
-    const view = await loadTurn(tx, chain, turnRef);
-    return view === null ? null : read(tx, chain, view);
-  });
-}
-
-/** A non-empty value the span declared for `key` (C1), else null. */
-function declaredOf(
-  declared: Record<string, string> | null,
-  key: string,
-): string | null {
-  const value = declared?.[key];
-  return value === undefined || value === "" ? null : value;
-}
-
-type VersionsByKind = Record<SourceEventKind, Map<string, SourceVersions>>;
-
-/** The series of the source of an item: a `record` reads the record series, any other item the document one. */
-function seriesOf(
-  versions: VersionsByKind,
-  itemKind: string,
-  sourceId: string | null,
-): SourceVersions | undefined {
-  if (sourceId === null) return undefined;
-  return versions[itemKind === "record" ? "record" : "document"].get(sourceId);
-}
 
 export const envActivityRouter = {
   actions: {
     calls: os.envActivity.actions.calls
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(
-          errors,
-          context.tenant,
-          environmentId,
-          query,
-          listActionCalls,
-        );
+        return inSlice(context.tenant, environmentId, query, listActionCalls);
       }),
     tools: os.envActivity.actions.tools
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(
-          errors,
-          context.tenant,
-          environmentId,
-          query,
-          listToolStats,
-        );
+        return inSlice(context.tenant, environmentId, query, listToolStats);
       }),
     toolTargets: os.envActivity.actions.toolTargets
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(
-          errors,
-          context.tenant,
-          environmentId,
-          query,
-          listToolTargets,
-        );
+        return inSlice(context.tenant, environmentId, query, listToolTargets);
       }),
     users: os.envActivity.actions.users
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(
-          errors,
-          context.tenant,
-          environmentId,
-          query,
-          listActionUsers,
-        );
+        return inSlice(context.tenant, environmentId, query, listActionUsers);
       }),
   },
   conversations: {
     list: os.envActivity.conversations.list
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(
-          errors,
-          context.tenant,
-          environmentId,
-          query,
-          listConversations,
-        );
+        return inSlice(context.tenant, environmentId, query, listConversations);
       }),
     issueCounts: os.envActivity.conversations.issueCounts
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
         return inSlice(
-          errors,
           context.tenant,
           environmentId,
           query,
@@ -192,7 +86,6 @@ export const envActivityRouter = {
       .handler(async ({ input, context, errors }) => {
         const { environmentId, conversationRef, limit, cursor } = input;
         const found = await inEnvironment(
-          errors,
           context.tenant,
           environmentId,
           async (tx, chain) => {
@@ -247,25 +140,19 @@ export const envActivityRouter = {
   pipelines: {
     list: os.envActivity.pipelines.list
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(errors, context.tenant, environmentId, query, readRuns);
+        return inSlice(context.tenant, environmentId, query, readRuns);
       }),
     facets: os.envActivity.pipelines.facets
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) =>
-        inEnvironment(
-          errors,
-          context.tenant,
-          input.environmentId,
-          pipelineFacets,
-        ),
+      .handler(({ input, context }) =>
+        inEnvironment(context.tenant, input.environmentId, pipelineFacets),
       ),
     get: os.envActivity.pipelines.get
       .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
         const run = await inEnvironment(
-          errors,
           context.tenant,
           input.environmentId,
           (tx, chain) => readRun(tx, chain, input.runRef),
@@ -307,212 +194,23 @@ export const envActivityRouter = {
     get: os.envActivity.turns.get
       .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
-        const found = await inTurn(
-          errors,
+        const turn = await readTurnDetail(
           context.tenant,
           input.environmentId,
           input.turnRef,
-          async (tx, chain, view) => {
-            const activity = await readTurnCalls(
-              tx,
-              chain,
-              view.trace,
-              view.key.spanId,
-              view.turn.step.value,
-            );
-            const calls = activity.calls.flatMap((c) => {
-              const span = view.trace.byId.get(c.id);
-              return span === undefined ? [] : [span];
-            });
-            const [items, { omissions, unavailable }, context] =
-              await Promise.all([
-                loadItems(tx, calls, MAX_ITEMS_PER_CALL + 1),
-                turnOmissions(tx, chain, view),
-                conversationContext(tx, chain, view),
-              ]);
-            const kept = new Map(
-              [...items].map(([id, rows]) => [
-                id,
-                rows.slice(0, MAX_ITEMS_PER_CALL),
-              ]),
-            );
-            const flat = calls.flatMap((c) =>
-              (kept.get(c.spanId) ?? []).map((row) => ({ call: c, row })),
-            );
-            const sourceOf = (row: {
-              declared: Record<string, string> | null;
-            }) => declaredOf(row.declared, DECLARED_SOURCE_ID);
-            // Titles and version series cover records too; only the chunk numbers are chunk-only. A record
-            // reads the series of `record` events and a document the one of `document` events.
-            const idsOf = (record: boolean) =>
-              flat.flatMap(({ row }) => {
-                const id = sourceOf(row);
-                return id !== null && (row.kind === "record") === record
-                  ? [id]
-                  : [];
-              });
-            const versions: VersionsByKind = {
-              document: await sourceVersions(
-                tx,
-                chain,
-                idsOf(false),
-                "document",
-              ),
-              record: await sourceVersions(tx, chain, idsOf(true), "record"),
-            };
-            const callStart = (c: (typeof calls)[number]) =>
-              parseMicros(c.startedAt);
-            const subjects: LineageItem[] = flat.map(({ call, row }) => {
-              const callT = callStart(call);
-              const t = callT ?? parseMicros(view.turn.startedAt);
-              const tOrigin = callT === null ? "turn" : "tool_call";
-              return {
-                kind: row.kind,
-                itemRef: row.itemRef,
-                verifiable: row.verifiable,
-                declared: row.declared,
-                t,
-                tOrigin: t === null ? null : tOrigin,
-              };
-            });
-            const [titles, ordinals, evaluated] = await Promise.all([
-              sourceTitles(
-                tx,
-                chain,
-                flat.flatMap(({ row }) => sourceOf(row) ?? []),
-              ),
-              chunkOrdinals(
-                tx,
-                chain,
-                flat
-                  .filter(({ row }) => row.identified && row.kind === "chunk")
-                  .map(({ row }) => ({
-                    sourceId: sourceOf(row),
-                    itemRef: row.itemRef,
-                  })),
-              ),
-              evaluateItems(tx, chain, subjects),
-            ]);
-            // The step the turn runs in, as the run page reader gives it.
-            const stepSpan = view.turn.step.value;
-            const step =
-              stepSpan === null
-                ? null
-                : await stepContextOf(tx, chain, view.key.traceId, stepSpan);
-            return {
-              environmentId: chain.environmentId,
-              view,
-              step,
-              activity,
-              calls,
-              items,
-              flat,
-              subjects,
-              evaluated,
-              omissions,
-              unavailable,
-              context,
-              versions,
-              titles,
-              ordinals,
-            };
-          },
         );
-        if (found === null)
+        if (turn === null)
           throw errors.NOT_FOUND({ message: "Turn not found" });
-        const {
-          view,
-          step,
-          activity,
-          flat,
-          subjects,
-          evaluated,
-          versions,
-          titles,
-          ordinals,
-        } = found;
-        const byCall = new Map<string, ContextItemView[]>();
-        flat.forEach(({ call, row }, n) => {
-          const sourceId = declaredOf(row.declared, DECLARED_SOURCE_ID);
-          const series = seriesOf(versions, row.kind, sourceId);
-          const versionOf = (key: string | null) => versionFactsOf(series, key);
-          const list = byCall.get(call.spanId) ?? [];
-          list.push({
-            rank: row.rank,
-            kind: row.kind,
-            ref: row.itemRef,
-            score: row.score,
-            declaredC1: row.declared,
-            hasContentHash: row.contentHash !== null,
-            chunkOrdinal:
-              row.kind === "chunk" && row.identified
-                ? (ordinals.get(chunkKey(sourceId, row.itemRef)) ?? null)
-                : null,
-            version: versionOf(
-              versionKey(
-                declaredOf(row.declared, DECLARED_SOURCE_VERSION),
-                declaredOf(row.declared, DECLARED_SOURCE_HASH),
-              ),
-            ),
-            sourceTitle:
-              sourceId === null ? null : (titles.get(sourceId) ?? null),
-            lineage: toItemLineage(
-              subjects[n]!,
-              evaluated[n]!,
-              versionOf,
-              sourceId !== null,
-            ),
-          });
-          byCall.set(call.spanId, list);
-        });
-        const toolCalls: ToolCallView[] = activity.calls.map((c) => ({
-          ...c,
-          contextItems: byCall.get(c.id) ?? [],
-          contextItemsTruncated:
-            (found.items.get(c.id)?.length ?? 0) > MAX_ITEMS_PER_CALL,
-        }));
-        const unavailableKinds = new Set(found.unavailable.map((u) => u.kind));
-        const counts = omissionCountsOf(
-          new Set(OMISSION_KINDS.filter((k) => !unavailableKinds.has(k))),
-          // Low-confidence omissions are listed in `omissions` but never counted.
-          countsByKind(found.omissions),
-        );
-        const span = spanLinkOf(
-          found.environmentId,
-          view.key.traceId,
-          view.key.spanId,
-        );
-        const turn: TurnDetail = {
-          ...toTurnSummary(view, found.context?.position ?? null, counts),
-          span,
-          step,
-          conversationKey: view.conversationKey,
-          conversation: found.context,
-          agent: agentRefOfTurn(view),
-          principalRef: view.turn.endUser,
-          closed: view.turn.endedAt !== null,
-          toolCalls,
-          outsideTool: activity.outsideTool,
-          protocolCalls: activity.protocolCalls,
-          modelTransport: activity.modelTransport,
-          omissions: found.omissions,
-          unavailableOmissions: found.unavailable,
-        };
         return turn;
       }),
     neighbours: os.envActivity.turns.neighbours
       .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
         const found = await inEnvironment(
-          errors,
           context.tenant,
           input.environmentId,
-          async (tx, chain) => {
-            const open = await loadTurn(tx, chain, input.turnRef);
-            return open === null
-              ? null
-              : turnNeighbours(tx, chain, open, input.radius);
-          },
+          (tx, chain) =>
+            readTurnNeighbours(tx, chain, input.turnRef, input.radius),
         );
         if (found === null)
           throw errors.NOT_FOUND({ message: "Turn not found" });
@@ -521,12 +219,10 @@ export const envActivityRouter = {
     text: os.envActivity.turns.text
       .use(permission(readEnvironment))
       .handler(async ({ input, context, errors }) => {
-        const text = await inTurn(
-          errors,
+        const text = await inEnvironment(
           context.tenant,
           input.environmentId,
-          input.turnRef,
-          (tx, chain, view) => turnText(tx, chain, view),
+          (tx, chain) => readTurnText(tx, chain, input.turnRef),
         );
         if (text === null)
           throw errors.NOT_FOUND({ message: "Turn not found" });
@@ -536,27 +232,15 @@ export const envActivityRouter = {
   omissions: {
     list: os.envActivity.omissions.list
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(
-          errors,
-          context.tenant,
-          environmentId,
-          query,
-          listOmissions,
-        );
+        return inSlice(context.tenant, environmentId, query, listOmissions);
       }),
     summary: os.envActivity.omissions.summary
       .use(permission(readEnvironment))
-      .handler(({ input, context, errors }) => {
+      .handler(({ input, context }) => {
         const { environmentId, ...query } = input;
-        return inSlice(
-          errors,
-          context.tenant,
-          environmentId,
-          query,
-          omissionSummary,
-        );
+        return inSlice(context.tenant, environmentId, query, omissionSummary);
       }),
   },
 };

@@ -1,3 +1,15 @@
+import {
+  defineEventHandler,
+  getRequestHeader,
+  setResponseHeader,
+  setResponseStatus,
+} from "h3";
+import { readLimitedBody } from "../../http/read-limited-body";
+import {
+  recordApiKeyRejection,
+  resolveBearerKey,
+  touchApiKey,
+} from "../../api-keys/api-keys.service";
 import { nextUtcMonthStart, retryAfterSeconds } from "#shared/limits";
 import type { H3Event } from "h3";
 import { promisify } from "node:util";
@@ -16,11 +28,11 @@ import {
   appendSpans,
   composeAppendHooks,
 } from "../../ledger";
-import { projectionHook } from "../../trace/project";
+import { projectionHook } from "../../trace/trace.repo";
 import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
-import { projectStoresText, textHook } from "../../text/store";
-import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
+import { projectStoresText, textHook } from "../../text/text.service";
+import { recordIgnoredAttributes } from "../../environments/environments.service";
 import { background } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);

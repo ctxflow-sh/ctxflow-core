@@ -7,24 +7,9 @@ import { z } from "zod";
 import { entitlementsResponseSchema } from "../entitlements";
 import { usageSchema } from "../limits";
 import { ingestHealthSchema } from "../instance-health";
+import { authProvidersSchema, legalLinksSchema } from "../instance";
 import { errors, tenantErrors } from "./errors";
 import { noInput, route } from "./conventions";
-
-/** Terms and privacy links of the login screen (`CTXFLOW_LEGAL_*`). `privacyUrl` is empty when not configured. */
-const legalLinksSchema = z.object({
-  termsUrl: z.string(),
-  privacyUrl: z.string(),
-  termsVersion: z.string(),
-});
-
-/** Which optional sign-in methods are configured. */
-const authProvidersSchema = z.object({
-  google: z.boolean(),
-  github: z.boolean(),
-});
-
-export type LegalLinks = z.infer<typeof legalLinksSchema>;
-export type AuthProviders = z.infer<typeof authProvidersSchema>;
 
 export const instanceContract = {
   health: {

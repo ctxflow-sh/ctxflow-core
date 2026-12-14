@@ -1,3 +1,5 @@
+import { defineNitroErrorHandler } from "nitropack/runtime";
+import { getRequestURL, send, setResponseHeaders, setResponseStatus } from "h3";
 import { toEnvelope } from "./orpc/infra/envelope";
 
 /** `/api` and below, except Better Auth (`/api/auth`), which speaks its own error format. */

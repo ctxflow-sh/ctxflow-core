@@ -7,7 +7,7 @@ import { SIGNAL_CATALOG } from "./capabilities";
  * at the time of the retrieval (C4) and was its source still the published one (C6). Computed at
  * read time from the observer events; every verdict that is not certain says so with a reason,
  * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the reader
- * (`server/analytics/lineage.ts`) returns these codes and the API returns this shape.
+ * (`server/analytics/lineage.repo.ts`) returns these codes and the API returns this shape.
  */
 
 /** C4: validity of the chunk in the index at t. */

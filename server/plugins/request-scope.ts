@@ -1,3 +1,4 @@
+import { defineNitroPlugin } from "nitropack/runtime";
 import { isWorkers, runInScope } from "../utils/request-scope";
 
 /**

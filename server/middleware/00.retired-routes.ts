@@ -1,3 +1,10 @@
+import {
+  createError,
+  defineEventHandler,
+  getRequestURL,
+  setResponseHeader,
+  setResponseStatus,
+} from "h3";
 import { DOCS } from "#shared/docs";
 
 /** Endpoints of the retired edge worker: the adapter control plane and its signing key. */

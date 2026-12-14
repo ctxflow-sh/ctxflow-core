@@ -1,6 +1,5 @@
 import type { IngestHealth } from "#shared/instance-health";
-import { sql } from "drizzle-orm";
-import { useDb } from "./db";
+import { ingestAgeSeconds } from "../environments/environments.repo";
 
 const STALE_ENV = "CTXFLOW_INGEST_STALE_HOURS";
 const SECONDS_PER_HOUR = 3600;
@@ -37,10 +36,7 @@ export async function checkIngest(
       staleAfterHours: null,
     };
   }
-  const [row] = await useDb().execute<{ age: number | null }>(
-    sql`select extract(epoch from (now() - ctxflow_last_ingest()))::float8 as age`,
-  );
-  const age = row?.age ?? null;
+  const age = await ingestAgeSeconds();
   if (age === null) {
     return {
       status: "empty",

@@ -1,6 +1,6 @@
-import { APIError } from "better-auth/api";
 import { sendMail } from "../mail";
 import { log } from "../log";
+import { MailDeliveryError } from "./mail-delivery-error";
 
 /** Payload handed to the magic-link sender by the auth plugin. */
 export interface MagicLinkMessage {
@@ -21,8 +21,8 @@ export async function sendMagicLink({
     });
   } catch (error) {
     log.error("auth: could not send the magic link", {}, error);
-    throw new APIError("INTERNAL_SERVER_ERROR", {
-      message: "We could not send the sign-in email. Try again later.",
-    });
+    throw new MailDeliveryError(
+      "We could not send the sign-in email. Try again later.",
+    );
   }
 }

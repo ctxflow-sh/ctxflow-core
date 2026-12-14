@@ -1,3 +1,4 @@
+import { defineEventHandler, getRequestURL, sendRedirect } from "h3";
 import { LEGACY_SEGMENTS } from "#shared/legacy-routes";
 
 /** `/projects/:id/environments/:environmentId/<old segment>[/rest]` of a view renamed in the UX pass. */

@@ -2,7 +2,7 @@ import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../db/schema";
 import { cloudflareBinding, isHyperdrive } from "./cloudflare-env";
-import { withServerTypedParams } from "./pg-params";
+import { withServerTypedParams } from "../db/pg-params";
 import { isWorkers, onScopeEnd, perRequest } from "./request-scope";
 
 /** Hyperdrive binding name (see `wrangler.jsonc`). */

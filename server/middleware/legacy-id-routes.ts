@@ -1,5 +1,14 @@
-import { turnRefsOfTrace } from "../analytics/refs";
-import type { TenantContext } from "../utils/require-permission";
+import {
+  createError,
+  defineEventHandler,
+  getRequestURL,
+  sendRedirect,
+} from "h3";
+import { DomainError } from "../errors";
+import { h3ErrorOf } from "../http/domain-to-h3";
+import { requirePermission } from "../http/require-permission";
+import { traceTurnRefs } from "../environments/environments.service";
+import type { TenantContext } from "../utils/tenant-context";
 
 /**
  * `/projects/:id/environments/:environmentId/turns/<trace id>[/rest]`, a bare 32-hex OTel trace id
@@ -35,7 +44,14 @@ export default defineEventHandler(async (event) => {
   try {
     ctx = await requirePermission(event, { environment: ["read"] });
   } catch (error) {
-    if (isError(error) && [401, 403, 409].includes(error.statusCode)) return;
+    if (
+      error instanceof DomainError &&
+      (error.code === "UNAUTHORIZED" ||
+        error.code === "FORBIDDEN" ||
+        error.code === "NO_ACTIVE_ORGANIZATION")
+    ) {
+      return;
+    }
     throw error;
   }
   let environment: string;
@@ -47,11 +63,15 @@ export default defineEventHandler(async (event) => {
     // A malformed percent escape names no environment.
     throw createError({ statusCode: 404, statusMessage: "Not found" });
   }
-  const [ref] = await withEnvironment(ctx, environment, async (tx, chain) =>
-    chain.projectId === project
-      ? turnRefsOfTrace(tx, chain, traceId.toLowerCase())
-      : [],
-  );
+  const refs = await traceTurnRefs(ctx, {
+    projectId: project,
+    environmentId: environment,
+    traceId: traceId.toLowerCase(),
+  }).catch((error: unknown) => {
+    // This page URL is outside the `/api` envelope: a refusal leaves as an h3 error.
+    throw error instanceof DomainError ? h3ErrorOf(error) : error;
+  });
+  const [ref] = refs;
   if (ref === undefined) {
     throw createError({ statusCode: 404, statusMessage: "Turn not found" });
   }

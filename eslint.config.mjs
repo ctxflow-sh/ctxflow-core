@@ -8,6 +8,7 @@ import sonarjs from "eslint-plugin-sonarjs";
 import vue from "eslint-plugin-vue";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+import { BOUNDARY_ZONES, layerConfigs } from "./eslint.layers.mjs";
 
 /** npm packages that exist only on the server: the SPA bundle (app/ and the shared/ code it compiles) must never pull them in. */
 const SERVER_ONLY_PACKAGES = [
@@ -37,9 +38,6 @@ const SERVER_ONLY_PACKAGES = [
   "better-auth/db",
   "better-auth/db/*",
 ];
-
-/** A `no-restricted-paths` zone: files in `target` may not import from `from`. */
-const zone = (target, from, message) => ({ target, from, message });
 
 export default defineConfig(
   {
@@ -87,7 +85,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["**/*.{ts,vue}"],
+    files: ["**/*.{ts,mts,cts,vue}"],
     // TypeScript reports undefined names itself.
     rules: { "no-undef": "off" },
   },
@@ -96,7 +94,7 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ["**/*.mjs", "scripts/**/*.ts", "server/**/*.ts"],
+    files: ["**/*.mjs", "scripts/**/*.ts", "server/**/*.{ts,mts,cts}"],
     languageOptions: { globals: globals.node },
   },
   {
@@ -123,7 +121,7 @@ export default defineConfig(
   {
     // Baseline style and import rules for TypeScript and Vue files.
     // typescript-eslint's `eslint-recommended` override targets .ts only, so the core rules also cover .vue.
-    files: ["**/*.{ts,vue}"],
+    files: ["**/*.{ts,mts,cts,vue}"],
     plugins: { "import-x": importX },
     rules: {
       "no-var": "error",
@@ -151,7 +149,7 @@ export default defineConfig(
   {
     // The app <-> server boundary: app/ (the SPA), server/ (Nitro) and shared/ (used by both).
     // The tsconfig projects enforce it for types too (app/tsconfig.json cannot see server/).
-    files: ["app/**/*.{ts,vue}", "server/**/*.ts", "shared/**/*.ts"],
+    files: ["app/**/*.{ts,vue}", "server/**/*.{ts,mts,cts}", "shared/**/*.ts"],
     plugins: { "import-x": importX },
     settings: {
       "import-x/resolver-next": [
@@ -165,41 +163,7 @@ export default defineConfig(
         "error",
         {
           basePath: import.meta.dirname,
-          zones: [
-            zone(
-              "./app",
-              "./server",
-              "app/ must not import server/: share code through shared/.",
-            ),
-            zone(
-              "./server",
-              "./app",
-              "server/ must not import app/: share code through shared/.",
-            ),
-            zone("./shared", "./server", "shared/ must not import server/."),
-            zone("./shared", "./app", "shared/ must not import app/."),
-          ],
-        },
-      ],
-    },
-  },
-  {
-    // Procedures fail only with the errors their contract declares (`errors.CODE(...)`, typed and
-    // documented in the spec). `server/orpc/infra/` builds the envelope and may use the raw ones.
-    files: ["server/orpc/**/*.ts"],
-    ignores: ["server/orpc/infra/**"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "CallExpression[callee.name='createError']",
-          message:
-            "Throw a declared error (`errors.CODE(...)`), not an h3 createError.",
-        },
-        {
-          selector: "NewExpression[callee.name='ORPCError']",
-          message:
-            "Throw a declared error (`errors.CODE(...)`), not a bare ORPCError.",
+          zones: BOUNDARY_ZONES,
         },
       ],
     },
@@ -226,4 +190,6 @@ export default defineConfig(
       ],
     },
   },
+  // The layers of server/ (AGENTS.md); after everything else because a rule's options are replaced, not merged.
+  ...layerConfigs(),
 );

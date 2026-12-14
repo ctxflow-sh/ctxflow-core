@@ -1,4 +1,7 @@
+import { defineNitroPlugin } from "nitropack/runtime";
+import { getRequestURL } from "h3";
 import { log } from "../log";
+import { domainErrorOf, domainStatus } from "../orpc/infra/envelope";
 import { isWorkers } from "../utils/request-scope";
 
 /**
@@ -12,6 +15,9 @@ export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook("error", (error, context) => {
     const status =
       "statusCode" in error ? Number(error.statusCode) || 500 : 500;
+    // A refusal of the domain (h3 wraps it as a 500) is an answer, not a bug: only its 5xx are logged.
+    const domain = domainErrorOf(error);
+    if (domain && domainStatus(domain) < 500) return;
     const unhandled = "unhandled" in error && error.unhandled === true;
     if (!unhandled && status < 500) return;
     const event = context.event;

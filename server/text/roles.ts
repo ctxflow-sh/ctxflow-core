@@ -41,12 +41,11 @@ const ITEM_CONTENT_KEY = new RegExp(
   ).join("|")})$`,
 );
 
+const IO_KEYS: ReadonlySet<string> = new Set([...INPUT_KEYS, ...OUTPUT_KEYS]);
+
 /** True for an input or output key (prompt, answer, tool arguments and results). */
 export function isInputOutputKey(key: string): boolean {
-  return (
-    (INPUT_KEYS as readonly string[]).includes(key) ||
-    (OUTPUT_KEYS as readonly string[]).includes(key)
-  );
+  return IO_KEYS.has(key);
 }
 
 /** True for the key of an item text, any rank. */

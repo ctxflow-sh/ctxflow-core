@@ -1,3 +1,4 @@
+import { defineNitroPlugin } from "nitropack/runtime";
 import { assertLimits } from "../limits";
 import { isWorkers } from "../utils/request-scope";
 

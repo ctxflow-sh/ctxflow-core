@@ -1,5 +1,9 @@
+import { createError, defineEventHandler, toWebRequest } from "h3";
+import { useAuth } from "../../http/auth";
 import { withClientIp } from "../../auth/client-ip";
 import { isLastOwnerViolation } from "../../utils/db-errors";
+import { DomainError } from "../../errors";
+import { h3ErrorOf } from "../../http/domain-to-h3";
 
 /**
  * Better Auth handler: every /api/auth/* request. Better Auth rethrows what is not its own API
@@ -27,6 +31,11 @@ export default defineEventHandler(async (event) => {
         statusMessage:
           "The organization needs at least one owner: transfer ownership first.",
       });
+    }
+    // A hook of Better Auth (`members.max`) refused with a `DomainError`: this route is outside
+    // the oRPC envelope, so it leaves as the h3 error of the same status, message and data.
+    if (error instanceof DomainError) {
+      throw h3ErrorOf(error);
     }
     throw error;
   }

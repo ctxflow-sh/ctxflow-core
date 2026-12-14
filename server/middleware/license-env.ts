@@ -1,5 +1,5 @@
-import { installEnvCert } from "../license/service";
-import { startEnvActivation } from "../license/lifecycle";
+import { defineEventHandler } from "h3";
+import { installEnvCert, startEnvActivation } from "../license/license.service";
 import { background, isWorkers } from "../utils/request-scope";
 
 /**

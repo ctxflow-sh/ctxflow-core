@@ -1,8 +1,2 @@
-export { assertLimits } from "./get-limit";
-export {
-  hardCap,
-  hardCapOf,
-  monthSpans,
-  consumeDaily,
-  dailyUsed,
-} from "./usage";
+export { assertLimits, hardCapOf } from "./limits.rules";
+export { hardCap, monthSpans, consumeDaily, dailyUsed } from "./limits.service";

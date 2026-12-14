@@ -1,3 +1,10 @@
+import {
+  createError,
+  defineEventHandler,
+  getRequestHeader,
+  getRequestURL,
+} from "h3";
+
 /**
  * CSRF guard for our own mutating API routes. A state-changing request to `/api/**` must come
  * from the app origin (`Origin`, or `Referer` when the browser sends no `Origin`) and, when it has

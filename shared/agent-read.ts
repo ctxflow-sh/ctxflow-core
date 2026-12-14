@@ -80,7 +80,7 @@ export type IssueCounts = z.infer<typeof issueCountsSchema>;
 
 /**
  * A ref in a path: the id of a conversation or a turn, computed from the spans with no table
- * behind it (`server/analytics/refs.ts`). A turn ref is `<trace id>-<turn span id>`; a conversation
+ * behind it (`server/analytics/refs.repo.ts`). A turn ref is `<trace id>-<turn span id>`; a conversation
  * ref is a hash of its environment and key (22 characters), so a URL never shows the key. A numeric
  * row id is not a ref: it matches nothing here (404).
  */
@@ -259,7 +259,7 @@ const toolCallViewSchema = z.object({
   status: z.string().nullable(),
   /** Links the client and server side of the same call. */
   pairId: z.string().nullable(),
-  /** Rows with the same key are one call (`call-pairing.ts`); the client groups the rows of a call by it. */
+  /** Rows with the same key are one call (the server's call-pairing rule); the client groups the rows of a call by it. */
   callKey: z.string(),
   /** The call crosses a process boundary (span kind CLIENT, MCP or RPC), as the span says; Tools adds a server span. */
   remote: z.boolean(),
