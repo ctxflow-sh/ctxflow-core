@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { startServer, type RunningServer } from "./harness.ts";
+import { sendJson, startServer, type RunningServer } from "./harness.ts";
 import { AUTH_SECRET, seedSession, seedTenant, type Tenant } from "./seed.ts";
 
 const run = promisify(execFile);
@@ -373,6 +373,41 @@ describe("OAuth for the MCP server", () => {
 
     await admin`delete from member where organization_id = ${tenant.tenantId} and user_id = (select id from "user" where email = ${email})`;
     expect((await rpc(token, "tools/list")).status).toBe(403);
+  });
+
+  it("ends the OAuth grants of a user who leaves the organization: 401 on the MCP endpoint, refresh refused", async () => {
+    const tenant = await seedTenant(admin, "oauth-left");
+    const email = `it-${randomUUID()}@example.test`;
+    const cookie = await seedSession(
+      admin,
+      tenant,
+      AUTH_SECRET,
+      "owner",
+      email,
+    );
+    // A second owner, so the last-owner guard lets the first member leave.
+    await seedSession(admin, tenant);
+    const clientId = sharedClientId;
+    const tokens = await authorize(clientId, cookie);
+    expect(await toolNames(tokens.access_token)).toHaveLength(29);
+
+    const left = await sendJson(
+      server,
+      cookie,
+      "POST",
+      "/api/auth/organization/leave",
+      { organizationId: tenant.tenantId },
+    );
+    expect(left.status, await left.clone().text()).toBe(200);
+
+    const denied = await rpc(tokens.access_token, "tools/list");
+    expect(denied.status).toBe(401);
+    const refreshed = await refresh(clientId, tokens.refresh_token ?? "");
+    expect(refreshed.status).toBe(400);
+    const [grants] = await admin<
+      { n: number }[]
+    >`select count(*)::int as n from oauth_consent where reference_id = ${tenant.tenantId} and user_id = (select id from "user" where email = ${email})`;
+    expect(grants?.n).toBe(0);
   });
 
   it("refuses a token that was issued for another resource", async () => {

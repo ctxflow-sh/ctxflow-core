@@ -86,7 +86,12 @@ export const projectsContract = {
     description:
       "Creates the Development, Staging and Production environments with it. 409 `LIMIT_EXCEEDED` at `projects.max`; 409 `CONFLICT` when the name is in use; 403 `FORBIDDEN` when the organization is pending deletion.",
   })
-    .meta({ status: "done", audience: "public", mcp: { expose: false } })
+    .meta({
+      status: "done",
+      audience: "public",
+      scope: "organization",
+      mcp: { expose: false },
+    })
     .input(createProjectSchema)
     .output(projectSchema)
     .errors({

@@ -32,6 +32,8 @@ import {
 /** Value of the project select that means no project: the key reaches the whole organization. */
 const WHOLE_ORGANIZATION = "all";
 const NOTE_ID = "service-keys-note";
+/** Expiry the create dialog starts with: within the default maximum of 90 days. */
+const DEFAULT_EXPIRY_DAYS = 30;
 
 const { can, role: myRole } = useOrgRole();
 const queryClient = useQueryClient();
@@ -57,9 +59,9 @@ const name = ref("");
 const role = ref<ServiceKeyRole>("viewer");
 const project = ref(WHOLE_ORGANIZATION);
 /** The number input gives a number once typed in, a string when empty. */
-const expiry = ref<string | number>("");
+const expiry = ref<string | number>(DEFAULT_EXPIRY_DAYS);
 
-/** Days typed in the form: undefined when empty, null when not a whole number in range. */
+/** Days typed in the form: undefined when empty (the server applies the instance maximum), null when not a whole number in range. */
 const expiryDays = computed<number | null | undefined>(() => {
   const text = String(expiry.value).trim();
   if (text === "") return undefined;
@@ -82,7 +84,7 @@ function openCreate(): void {
   name.value = "";
   role.value = "viewer";
   project.value = WHOLE_ORGANIZATION;
-  expiry.value = "";
+  expiry.value = DEFAULT_EXPIRY_DAYS;
   createOpen.value = true;
 }
 
@@ -259,7 +261,7 @@ function scopeOf(row: { projectId?: string | null }): string | null {
             type="number"
             min="1"
             :max="SERVICE_KEY_MAX_DAYS_LIMIT"
-            placeholder="No expiry"
+            placeholder="Instance maximum"
             aria-describedby="service-key-create-expiry-hint"
             :aria-invalid="expiryDays === null"
             data-testid="service-key-create-expiry"
@@ -269,7 +271,8 @@ function scopeOf(row: { projectId?: string | null }): string | null {
             id="service-key-create-expiry-hint"
             class="text-[13px] text-muted-foreground"
           >
-            Leave empty for no expiry.
+            A key always expires. Empty uses the instance maximum (90 days by
+            default).
           </p>
         </div>
       </template>

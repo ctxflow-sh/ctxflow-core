@@ -63,6 +63,18 @@ export async function revokeConsent(
 }
 
 /**
+ * Ends every OAuth grant of the user in an organization they left or were removed from: the
+ * consents and the refresh and access tokens, so the access ends at the next request and joining
+ * again needs a new approval.
+ */
+export function revokeOrganizationGrants(
+  userId: string,
+  organizationId: string,
+): Promise<void> {
+  return repo.deleteOrganizationGrants(userId, organizationId);
+}
+
+/**
  * The organization a consent binds to: the active organization of the session, as long as the
  * user is a live member of it. FORBIDDEN otherwise, which aborts the authorization (the consent
  * page makes the user choose an organization first).

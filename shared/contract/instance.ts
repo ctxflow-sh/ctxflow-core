@@ -84,7 +84,12 @@ export const instanceContract = {
       description:
         "Counted against its effective limits (license first, then configuration). Any member may read it.",
     })
-      .meta({ status: "done", audience: "public", mcp: { expose: true } })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "organization",
+        mcp: { expose: true },
+      })
       .input(noInput)
       .output(usageSchema)
       .errors(keyErrors),

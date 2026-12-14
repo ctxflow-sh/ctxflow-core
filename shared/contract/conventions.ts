@@ -13,6 +13,10 @@ import { z } from "zod";
  * - `audience`: who the procedure is for. Only `public` ones reach the public spec (together with
  *   `status: "done"`); `internal` ones (the web UI's own, such as organization or licence
  *   management) are only in the internal spec. Every procedure declares it; there is no default.
+ * - `scope`: `organization` marks a procedure that acts on the organization as a whole (it is not
+ *   about one project: creating a project, organization usage). A credential limited to one
+ *   project is refused there with 403; omitted = the procedure is about a project or an environment
+ *   and its input names it.
  * - `mcp`: whether the MCP server exposes the procedure as a tool (the server is generated from the
  *   contract: tool name from `operationId`, description from `summary` and `description`, input from
  *   `.input()`, read-only hint from GET). A `public` procedure declares it explicitly, with
@@ -24,6 +28,7 @@ import { z } from "zod";
 export interface ProcedureMeta {
   status: "planned" | "done";
   audience?: "public" | "internal";
+  scope?: "organization";
   mcp?: { expose: boolean; description?: string };
   largeRead?: boolean;
 }

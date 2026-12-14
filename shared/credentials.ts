@@ -18,6 +18,9 @@ export const CREDENTIAL_PREFIXES = {
 export const SERVICE_KEY_ROLES = ["viewer", "member", "admin"] as const;
 export type ServiceKeyRole = (typeof SERVICE_KEY_ROLES)[number];
 
+/** Longest life of a service key, in days, when the instance does not set `CTXFLOW_SERVICE_KEY_MAX_DAYS`; also the expiry of a key created without one. */
+export const SERVICE_KEY_DEFAULT_MAX_DAYS = 90;
+
 /** Largest expiry, in days, any service key can have: the bound of the request and of the plugin. */
 export const SERVICE_KEY_MAX_DAYS_LIMIT = 36_500;
 
@@ -66,7 +69,7 @@ export const createServiceKeySchema = z.object({
   name: nameSchema,
   role: z.enum(SERVICE_KEY_ROLES),
   projectId: idSchema.optional(),
-  /** Days until it expires; omitted = no expiry (unless the instance sets a maximum). */
+  /** Days until it expires; omitted = the instance maximum (90 days unless `CTXFLOW_SERVICE_KEY_MAX_DAYS` sets another). */
   expiresInDays: z
     .number()
     .int()
