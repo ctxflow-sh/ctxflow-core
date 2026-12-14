@@ -3,7 +3,7 @@ import { whoamiResponseSchema, type WhoamiResponse } from "#shared/whoami";
 import { notFound, conflict } from "../errors";
 import * as environmentRepo from "../environments/environments.repo";
 import { withEnvironment, withTenant, type Tx } from "../utils/tenant";
-import type { TenantContext } from "../utils/tenant-context";
+import { actorUserId, type TenantContext } from "../utils/tenant-context";
 import * as repo from "./api-keys.repo";
 import {
   bearerSecret,
@@ -47,7 +47,7 @@ async function insertKey(
   uow: Tx,
   scope: repo.KeyScope,
   name: string,
-  createdBy: string,
+  createdBy: string | null,
 ): Promise<CreatedKey> {
   const { secret, prefix, hash } = generateApiKey();
   const row = await repo.insert(uow, {
@@ -79,7 +79,7 @@ export function createApiKey(
         uow,
         { tenantId: ctx.tenantId, projectId, environmentId },
         name,
-        ctx.userId,
+        actorUserId(ctx),
       );
     },
     { projectId },
@@ -126,7 +126,7 @@ export function rotateApiKey(
       if (old.revokedAt !== null || old.replacedById !== null) {
         throw conflict("API key already revoked or replaced");
       }
-      const created = await insertKey(uow, scope, name, ctx.userId);
+      const created = await insertKey(uow, scope, name, actorUserId(ctx));
       await repo.linkReplacement(uow, scope, keyId, created.row.id);
       return created;
     },

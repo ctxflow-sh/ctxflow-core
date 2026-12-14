@@ -110,6 +110,20 @@ export interface CredentialRow {
   metadata: string | null;
 }
 
+/** The metadata of a service key as the plugin returns it, or null when it is not what we store. */
+export function parseServiceMetadata(raw: unknown): ServiceKeyMetadata | null {
+  const parsed = serviceMetadataSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The metadata of a personal token as the plugin returns it, or null when it is not what we store. */
+export function parsePersonalMetadata(
+  raw: unknown,
+): PersonalTokenMetadata | null {
+  const parsed = personalMetadataSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
 /** The plugin stores metadata as JSON text; a legacy row may hold it stringified twice. */
 function parseStoredJson(value: string | null): unknown {
   if (value === null) return null;

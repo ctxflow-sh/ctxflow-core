@@ -25,6 +25,7 @@ import {
   type EnvironmentRow,
 } from "../../environments/environments.service";
 import { getEntitlements } from "../../http/get-entitlements";
+import { auditRef } from "../../utils/tenant-context";
 import {
   cancelErasure,
   listPendingErasures,
@@ -100,7 +101,7 @@ export const projectEnvironmentsRouter = {
             projectId: input.projectId,
             environmentId: input.environmentId,
           },
-          ctx.userId,
+          auditRef(ctx),
         );
         return toDeleteResult(purgeAfter);
       }),
@@ -129,7 +130,7 @@ export const projectEnvironmentsRouter = {
             projectId: input.projectId,
             environmentId: input.environmentId,
           },
-          ctx.userId,
+          auditRef(ctx),
         );
         return { purging: true } as const;
       }),
@@ -144,7 +145,7 @@ export const projectEnvironmentsRouter = {
             projectId: input.projectId,
             environmentId: input.environmentId,
           },
-          ctx.userId,
+          auditRef(ctx),
         );
         return { restored: true } as const;
       }),
@@ -208,7 +209,7 @@ export const projectEnvironmentsRouter = {
           await requestErasure(
             scopeOf(context.tenant, input.projectId),
             input.userId,
-            context.tenant.userId,
+            auditRef(context.tenant),
           ),
         );
       }),
@@ -219,7 +220,7 @@ export const projectEnvironmentsRouter = {
           await cancelErasure(
             scopeOf(context.tenant, input.projectId),
             input.userId,
-            context.tenant.userId,
+            auditRef(context.tenant),
           ),
         );
       }),

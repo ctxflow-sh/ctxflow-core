@@ -143,10 +143,11 @@ export function inProject(tx: TenantTx, projectId: string) {
  * `withTenant` for a read of one environment of the caller's tenant: in one transaction it finds
  * the environment's project (404 when the tenant has no such environment), sets `app.project_id`
  * to it and runs `fn`. Replaces `requireEnvironmentProject` + `withTenant`, which used two
- * transactions.
+ * transactions. A caller limited to one project (`ctx.projectId`, a service key) gets a 404 for
+ * an environment of any other project, the same as for one that does not exist.
  */
 export function withEnvironment<T>(
-  ctx: Pick<TenantContext, "tenantId">,
+  ctx: Pick<TenantContext, "tenantId" | "projectId">,
   environmentId: string,
   fn: (tx: Tx, chain: LedgerContext) => Promise<T>,
   options: { snapshot?: boolean } = {},
@@ -170,6 +171,9 @@ export function withEnvironment<T>(
             and(
               eq(schema.environment.tenantId, ctx.tenantId),
               eq(schema.environment.id, environmentId),
+              ctx.projectId === undefined
+                ? undefined
+                : eq(schema.environment.projectId, ctx.projectId),
             ),
           ),
       ),

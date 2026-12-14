@@ -8,10 +8,14 @@ import {
 /**
  * CSRF guard for our own mutating API routes. A state-changing request to `/api/**` must come
  * from the app origin (`Origin`, or `Referer` when the browser sends no `Origin`) and, when it has
- * a body, be `application/json` (which a cross-site form cannot send). Better Auth keeps its own
+ * a body, be `application/json` (which a cross-site form cannot send). A request to `/api/v1/**` that
+ * carries `Authorization: Bearer` and no session cookie skips the origin check. Better Auth keeps its own
  * checks on `/api/auth/**` (its GET magic-link verify and OAuth callback are untouched).
  */
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** The Better Auth session cookie, with or without the `__Secure-` prefix it gets over https. */
+const SESSION_COOKIE = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/;
 
 export default defineEventHandler((event) => {
   const { pathname, origin: requestOrigin } = getRequestURL(event);
@@ -23,11 +27,19 @@ export default defineEventHandler((event) => {
   // cert is the authentication (see `server/api/license/org-cert/index.post.ts`).
   if (pathname === "/api/license/org-cert") return;
 
+  // A key in `Authorization: Bearer` is no ambient credential: a browser never adds it on its own,
+  // so a cross-site page cannot make a request that carries it. It is exempt from the origin check
+  // only when no session cookie rides along (with a cookie, the cookie could be what authenticates).
+  const keyOnly =
+    pathname.startsWith("/api/v1/") &&
+    /^Bearer +\S+$/i.test(getRequestHeader(event, "authorization") ?? "") &&
+    !SESSION_COOKIE.test(getRequestHeader(event, "cookie") ?? "");
+
   const appOrigin = origin(process.env.BETTER_AUTH_URL) ?? requestOrigin;
   const sender =
     getRequestHeader(event, "origin") ??
     origin(getRequestHeader(event, "referer"));
-  if (sender === undefined || sender !== appOrigin) {
+  if (!keyOnly && (sender === undefined || sender !== appOrigin)) {
     throw createError({ statusCode: 403, statusMessage: "Forbidden origin" });
   }
 

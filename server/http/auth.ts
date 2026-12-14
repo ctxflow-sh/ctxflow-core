@@ -135,7 +135,10 @@ function checkOrganizationName(name: string | undefined): string | undefined {
  * instance too large for the compiler to write in a declaration file (TS7056).
  */
 type CredentialsPlugin = Pick<ReturnType<typeof apiKey>, "id" | "version"> & {
-  endpoints: Pick<ReturnType<typeof apiKey>["endpoints"], "createApiKey">;
+  endpoints: Pick<
+    ReturnType<typeof apiKey>["endpoints"],
+    "createApiKey" | "verifyApiKey"
+  >;
 };
 const credentialsPlugin: (
   ...args: Parameters<typeof apiKey>
@@ -245,8 +248,8 @@ function createAuth(db: AuthDb) {
           // Personal access token: owned by a user, for scripts; always expires.
           configId: "personal",
           references: "user",
-          // Off, and no getter: nothing accepts a key yet. The bearer task decides, explicitly, which
-          // requests accept a personal token and how.
+          // Off, and no getter: a personal token never becomes a session. `requireCredential`
+          // (`server/http/require-credential.ts`) verifies it on the public procedures only.
           enableSessionForAPIKeys: false,
           // Belt and braces: were the session option switched on, the plugin would turn a key found
           // by this getter into the full session of its owner on any request. No header is read.

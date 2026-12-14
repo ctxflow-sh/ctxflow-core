@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { CredentialKind } from "#shared/credentials";
-import { apikey } from "../db/schema";
+import { apikey, organization } from "../db/schema";
 import { useDb } from "../utils/db";
 import type { CredentialRow } from "./credentials.rules";
 
@@ -63,5 +63,21 @@ export async function disableOwned(
     })
     .where(and(ownedBy(kind, referenceId), eq(apikey.id, id)))
     .returning(columns);
+  return row;
+}
+
+/**
+ * Whether the organization exists and whether it carries the deleted marker (the same rule as
+ * `findMembership`); undefined when there is no such organization.
+ */
+export async function findOrganizationState(
+  organizationId: string,
+): Promise<{ deleted: boolean } | undefined> {
+  const [row] = await useDb()
+    .select({
+      deleted: sql<boolean>`ctxflow_organization_deleted(${organization.id})`,
+    })
+    .from(organization)
+    .where(eq(organization.id, organizationId));
   return row;
 }

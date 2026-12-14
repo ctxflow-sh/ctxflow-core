@@ -38,7 +38,7 @@ export const projectsRouter = {
     .handler(async ({ context }) => {
       const { tenant } = context;
       const rows = await withTenant(tenant, (uow) =>
-        projectRepo.list(uow, tenant.tenantId),
+        projectRepo.list(uow, tenant.tenantId, tenant.projectId),
       );
       return rows.map(toProject);
     }),

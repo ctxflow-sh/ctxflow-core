@@ -3,14 +3,18 @@ import type {
   CreateServiceKey,
   CredentialKind,
 } from "#shared/credentials";
-import { notFound } from "../errors";
+import { parseOrgRole } from "#shared/access";
+import { findMembership } from "../auth/auth.repo";
+import { DomainError, forbidden, notFound, unauthorized } from "../errors";
 import { assertProjectLive } from "../environments/environments.repo";
 import { withTenant } from "../utils/tenant";
-import type { TenantContext } from "../utils/tenant-context";
+import { requireUserId, type TenantContext } from "../utils/tenant-context";
 import * as repo from "./credentials.repo";
 import {
   assertRoleCeiling,
+  parsePersonalMetadata,
   parseServiceKeyMaxDays,
+  parseServiceMetadata,
   resolveExpiryDays,
   type CredentialRow,
   type PersonalTokenMetadata,
@@ -81,6 +85,7 @@ export async function createServiceKey(
   input: CreateServiceKey,
   issuer: KeyIssuer,
 ): Promise<CreatedCredential> {
+  const userId = requireUserId(ctx);
   assertRoleCeiling(ctx.role, input.role);
   const days = resolveExpiryDays(
     "service",
@@ -97,14 +102,14 @@ export async function createServiceKey(
     issuer,
     {
       kind: "service",
-      userId: ctx.userId,
+      userId,
       organizationId: ctx.tenantId,
       name: input.name,
       expiresInSeconds: days === null ? null : days * SECONDS_PER_DAY,
       metadata: {
         role: input.role,
         ...(projectId === undefined ? {} : { projectId }),
-        createdBy: ctx.userId,
+        createdBy: userId,
       },
     },
     ctx.tenantId,
@@ -132,18 +137,19 @@ export function createPersonalToken(
   input: CreatePersonalToken,
   issuer: KeyIssuer,
 ): Promise<CreatedCredential> {
+  const userId = requireUserId(ctx);
   const days = resolveExpiryDays("personal", input.expiresInDays, undefined);
   return mint(
     issuer,
     {
       kind: "personal",
-      userId: ctx.userId,
+      userId,
       organizationId: ctx.tenantId,
       name: input.name,
       expiresInSeconds: days === null ? null : days * SECONDS_PER_DAY,
       metadata: { organizationId: ctx.tenantId },
     },
-    ctx.userId,
+    userId,
   );
 }
 
@@ -155,4 +161,66 @@ export async function revokePersonalToken(
   const row = await repo.disableOwned("personal", userId, keyId);
   if (!row) throw notFound("Token not found");
   return row;
+}
+
+/** A key the plugin verified (enabled, not expired), as far as the use case needs it. */
+export interface VerifiedCredential {
+  kind: CredentialKind;
+  /** The id of the key. */
+  id: string;
+  /** The organization (service key) or the user (personal token) that owns it. */
+  referenceId: string;
+  /** The metadata as the plugin returned it. */
+  metadata: unknown;
+}
+
+/**
+ * The caller a verified key stands for, checked against the database now, on every request:
+ * - service key: the organization exists and is not deleted, and a key limited to a project still
+ *   has that live project in the organization. The role is the one fixed in the key.
+ * - personal token: the user is still a member of the organization of the token, which is not
+ *   deleted. The role is read from the membership now, never from the token.
+ * UNAUTHORIZED when the key is not usable at all (unreadable metadata, its organization is gone);
+ * FORBIDDEN when it is valid but what it points to no longer allows access.
+ */
+export async function resolveCredentialContext(
+  credential: VerifiedCredential,
+): Promise<TenantContext> {
+  if (credential.kind === "service") {
+    const metadata = parseServiceMetadata(credential.metadata);
+    if (metadata === null) throw unauthorized();
+    const tenantId = credential.referenceId;
+    const organization = await repo.findOrganizationState(tenantId);
+    if (organization === undefined) throw unauthorized();
+    if (organization.deleted) throw forbidden("This organization was deleted");
+    const { projectId } = metadata;
+    if (projectId !== undefined) {
+      await withTenant({ tenantId }, (uow) =>
+        assertProjectLive(uow, tenantId, projectId),
+      ).catch((error: unknown) => {
+        if (error instanceof DomainError && error.code === "NOT_FOUND") {
+          throw forbidden("The project of this key no longer exists");
+        }
+        throw error;
+      });
+    }
+    return {
+      actor: { kind: "service", tokenId: credential.id },
+      tenantId,
+      role: metadata.role,
+      ...(projectId === undefined ? {} : { projectId }),
+    };
+  }
+  const metadata = parsePersonalMetadata(credential.metadata);
+  if (metadata === null) throw unauthorized();
+  const userId = credential.referenceId;
+  const tenantId = metadata.organizationId;
+  const membership = await findMembership(userId, tenantId);
+  if (membership === undefined) {
+    throw forbidden("Not a member of the organization of this token");
+  }
+  if (membership.deleted) throw forbidden("This organization was deleted");
+  const role = parseOrgRole(membership.role);
+  if (role === null) throw forbidden();
+  return { actor: { kind: "user", userId }, tenantId, role };
 }

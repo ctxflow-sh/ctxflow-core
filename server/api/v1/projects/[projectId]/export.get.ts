@@ -6,6 +6,7 @@ import {
   setResponseHeader,
   setResponseHeaders,
 } from "h3";
+import { notFound } from "../../../../errors";
 import { requirePermission } from "../../../../http/require-permission";
 import {
   csvRecord,
@@ -105,6 +106,10 @@ export default defineEventHandler(async (event) => {
     event,
     exportParamsSchema.parse,
   );
+  // A service key limited to another project sees no such project.
+  if (ctx.projectId !== undefined && ctx.projectId !== projectId) {
+    throw notFound("Project not found");
+  }
   const query = await getValidatedQuery(event, exportQuerySchema.parse);
   const scope: Ctx = { tenantId: ctx.tenantId, projectId };
   const exportedAt = new Date();
