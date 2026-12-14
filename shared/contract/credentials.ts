@@ -34,7 +34,7 @@ export const credentialsContract = {
       description:
         "Revoked keys are included; expired keys are removed from time to time. Never includes the secret or its hash.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(z.array(serviceKeySummarySchema))
       .errors(tenantErrors),
@@ -47,7 +47,7 @@ export const credentialsContract = {
       description:
         "A key owned by the organization, with a role (`viewer`, `member` or `admin`, never above the creator's) and, optionally, one project it is limited to. The full secret is in this response only.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(createServiceKeySchema)
       .output(createdServiceKeySchema)
       .errors({ ...bodyErrors, NOT_FOUND: errors.NOT_FOUND }),
@@ -60,7 +60,7 @@ export const credentialsContract = {
       description:
         "The key stops working at once, even when its creator has left the organization.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(keyParams)
       .output(serviceKeySummarySchema)
       .errors({ ...notFoundErrors, VALIDATION: errors.VALIDATION }),
@@ -75,7 +75,7 @@ export const credentialsContract = {
       description:
         "Every token of the user, in any organization. Never includes the secret or its hash.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(z.array(personalTokenSummarySchema))
       .errors(sessionErrors),
@@ -88,7 +88,7 @@ export const credentialsContract = {
       description:
         "Fixed to the active organization of the session and acting with the caller's role there. It expires in 1 to 365 days. The full secret is in this response only.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(createPersonalTokenSchema)
       .output(createdPersonalTokenSchema)
       .errors(bodyErrors),
@@ -100,7 +100,7 @@ export const credentialsContract = {
       summary: "Revokes a personal access token of the caller",
       description: "Only the owner of the token can revoke it.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(keyParams)
       .output(personalTokenSummarySchema)
       .errors({ ...sessionErrors, NOT_FOUND: errors.NOT_FOUND }),
