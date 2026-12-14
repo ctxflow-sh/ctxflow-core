@@ -2,7 +2,10 @@ import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import { useAuthClient } from "@/composables/useAuthClient";
-import { useOrganizationChange } from "@/composables/useOrganizationChange";
+import {
+  keepQueries,
+  useOrganizationChange,
+} from "@/composables/useOrganizationChange";
 import { errorMessage } from "@/lib/errors";
 
 export type InvitationAnswer = "accepted" | "declined" | "failed";
@@ -34,7 +37,8 @@ export function useAnswerInvitation() {
         return "failed";
       }
       if (!accept) return "declined";
-      await afterOrganizationChange();
+      // The invitation page still shows this invitation until the navigation.
+      await afterOrganizationChange(keepQueries(["invitation", invitationId]));
       await router.push("/projects");
       toast.success(`You joined ${organizationName}.`);
       return "accepted";

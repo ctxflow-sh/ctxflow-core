@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/vue-query";
 import { useDocumentVisibility, useIntervalFn, useMounted } from "@vueuse/core";
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import { useRoute } from "vue-router";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useClientNow } from "@/composables/useClientNow";
@@ -26,9 +26,9 @@ export function useNavOverride() {
 /** How often the status line looks again (the page itself polls faster until the first data). */
 const STATUS_POLL_MS = 30_000;
 
-/** The projects of the active organization (switcher, sidebar fallback). */
-function useShellProjects() {
-  return useQuery(orpc.projects.list.queryOptions());
+/** The projects of the active organization (switcher, sidebar fallback); not read without one. */
+function useShellProjects(enabled: Ref<boolean>) {
+  return useQuery({ ...orpc.projects.list.queryOptions(), enabled });
 }
 
 /**
@@ -54,7 +54,9 @@ export function useShell() {
   const routeProjectId = computed(() =>
     typeof route.params.id === "string" ? route.params.id : null,
   );
-  const { data: projects } = useShellProjects();
+  const { data: projects } = useShellProjects(
+    computed(() => activeOrganizationId.value != null),
+  );
   // The organization the loaded list belongs to: after a switch the old list stays until the new one lands and must not be used.
   const listOrganization = ref<string | null>(null);
   watch(

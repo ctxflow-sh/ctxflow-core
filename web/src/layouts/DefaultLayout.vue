@@ -28,10 +28,15 @@ function focusMain(): void {
 
 const session = useSession();
 const router = useRouter();
-const { load: loadRole } = useOrgRole();
+const { load: loadRole, role } = useOrgRole();
+/** The role in the active organization; none when there is no active organization. */
+async function readRole(): Promise<void> {
+  if (session.value?.session.activeOrganizationId == null) role.value = null;
+  else await loadRole();
+}
 // Roles are read once the shell is up and again whenever the active org changes.
-onMounted(loadRole);
-watch(() => session.value?.session.activeOrganizationId, loadRole);
+onMounted(readRole);
+watch(() => session.value?.session.activeOrganizationId, readRole);
 
 const shell = useShell();
 
@@ -70,6 +75,7 @@ const { data: usage, refetch: refreshUsage } = useQuery({
     ...usageOptions.queryKey,
     session.value?.session.activeOrganizationId ?? null,
   ]),
+  enabled: computed(() => session.value?.session.activeOrganizationId != null),
   refetchInterval: USAGE_REFRESH_MS,
 });
 useEventListener("focus", () => void refreshUsage());

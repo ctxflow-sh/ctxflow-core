@@ -4,6 +4,7 @@
  * its own page on the bare layout: the organization is never the active one, so nothing of the
  * shell (which reads the active organization) may load until it is restored.
  */
+import { useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -13,7 +14,10 @@ import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { useCancelDeletion } from "@/composables/useCancelDeletion";
 import { useClientNow } from "@/composables/useClientNow";
-import { useOrganizationChange } from "@/composables/useOrganizationChange";
+import {
+  keepQueries,
+  useOrganizationChange,
+} from "@/composables/useOrganizationChange";
 import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { usePurgeNow } from "@/composables/usePurgeNow";
 import { useSession } from "@/composables/useSession";
@@ -25,7 +29,10 @@ useTitle("Pending deletion · ctxflow");
 const router = useRouter();
 const id = String(useRoute().params.id);
 const session = useSession();
+const queryClient = useQueryClient();
 const afterOrganizationChange = useOrganizationChange();
+// The list stays as it is until the navigation: a reset would show "not pending deletion" first.
+const keepPendingList = keepQueries(orpc.org.deleted.list.queryKey());
 const hasActiveOrganization = computed(
   () => session.value?.session.activeOrganizationId != null,
 );
@@ -54,7 +61,7 @@ const purgeNow = usePurgeNow({
   refresh: refreshPending,
   // The organization is gone: leave the page the way an organization delete does.
   onGone: async () => {
-    await afterOrganizationChange();
+    await afterOrganizationChange(keepPendingList);
     await router.push(
       hasActiveOrganization.value ? "/projects" : "/onboarding",
     );
@@ -82,8 +89,12 @@ async function cancelDeletion(): Promise<void> {
     toast.error(errorMessage(error, "Could not switch organization."));
     return;
   }
-  await afterOrganizationChange();
+  await afterOrganizationChange(keepPendingList);
   await router.push("/projects");
+  // Spared above, so it still lists the organization just restored.
+  void queryClient.invalidateQueries({
+    queryKey: orpc.org.deleted.list.queryKey(),
+  });
 }
 </script>
 
