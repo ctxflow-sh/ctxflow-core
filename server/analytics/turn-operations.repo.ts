@@ -9,6 +9,7 @@
  * of a call pair by `call-pairing.repo.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads.
  * Never carries content: the columns hold none.
  */
+import { shownStatus } from "../trace/values";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type {
   CallActivity,
@@ -457,7 +458,7 @@ export async function readTurnCalls(
       side: t.toolSide ?? "client",
       kind: t.toolKind,
       tool: isToolRow(t),
-      status: t.toolStatus,
+      status: shownStatus(t.toolStatus, t.endedAt),
       pairId: t.pairId,
       callKey: group,
       remote: t.toolRemote ?? false,

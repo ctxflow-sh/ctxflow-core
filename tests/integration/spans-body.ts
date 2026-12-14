@@ -18,6 +18,8 @@ export interface SpanSpec {
   from: number;
   to: number;
   attrs: Record<string, Attr>;
+  /** OTLP status code: 0 unset (default), 1 ok, 2 error. */
+  status?: number;
 }
 
 const T0 = 1_800_000_000_000n;
@@ -50,7 +52,7 @@ export function spansBody(traceId: string, spans: SpanSpec[], service: string) {
               attributes: Object.entries(s.attrs).map(([k, v]) =>
                 attribute(k, v),
               ),
-              status: { code: 0 },
+              status: { code: s.status ?? 0 },
             })),
         })),
       },

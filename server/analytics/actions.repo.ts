@@ -198,7 +198,7 @@ function callBaseColumns(parts: CallParts, full: boolean): SQL {
       sql`coalesce(bool_or(k.tool_status = 'error'), false) as failed`,
       ...(full
         ? [
-            sql`(case when bool_or(k.tool_status = 'error') then 'error' when bool_or(k.tool_status = 'ok') then 'ok' else max(k.tool_status) end) as status`,
+            sql`(case when bool_or(k.tool_status = 'error') then 'error' when bool_or(k.tool_status = 'ok' or (k.tool_status = 'unset' and k.ended_at is not null)) then 'ok' else max(k.tool_status) end) as status`,
           ]
         : []),
       ...(parts.user

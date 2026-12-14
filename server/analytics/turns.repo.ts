@@ -4,6 +4,7 @@
  * `labelTrace` returns; it has no row. Every read here starts from a narrowed set of trace ids
  * (a page, one conversation), never from a window.
  */
+import { shownStatus } from "../trace/values";
 import { and, asc, desc, inArray, sql } from "drizzle-orm";
 import {
   UNNAMED_TOOL,
@@ -213,7 +214,7 @@ export function toTurnSummary(
     tokensIn: t.turn.tokensIn,
     tokensOut: t.turn.tokensOut,
     model: t.turn.model,
-    status: t.turn.status,
+    status: shownStatus(t.turn.status, t.turn.endedAt),
     omissionsByKind,
   };
 }

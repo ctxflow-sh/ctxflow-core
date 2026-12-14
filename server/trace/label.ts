@@ -263,21 +263,39 @@ function byStartOf(times: Times) {
 }
 
 /**
- * Turn spans: an agent span whose direct parent is not an agent or a tool span (the one-hop
- * sub-agent rule: an agent under an agent or a tool is a sub-agent, not a turn).
+ * Turn spans: an agent span that is not a sub-agent. An agent is a sub-agent when its direct parent
+ * is an agent or a tool span (the one-hop rule), or when another agent span of the trace contains it in
+ * time (unless its parent is a step span) (an agent below a chain span of another agent, as the nodes of a LangGraph graph are). Of two agent
+ * spans with the same interval the one with the lower id contains the other.
  * A trace with no turn span but with activity is one turn on its earliest parentless span.
  */
 function turnMarks(
   spans: LabelSpan[],
   byId: Map<string, LabelSpan>,
   byStart: (a: LabelSpan, b: LabelSpan) => number,
+  times: Times,
 ): { marks: LabelSpan[]; traceTurn: boolean } {
-  const agents = spans.filter(
+  const allAgents = spans.filter(isAgent);
+  const containedInAgent = (s: LabelSpan): boolean => {
+    // An agent that starts a step is a turn of the step.
+    const parent =
+      s.parentSpanId === null ? undefined : byId.get(s.parentSpanId);
+    if (parent !== undefined && isStep(parent)) return false;
+    const t = times.get(s.spanId)!;
+    if (t.start === null || t.end === null) return false;
+    return allAgents.some((c) => {
+      const o = times.get(c.spanId)!;
+      if (c.spanId === s.spanId || o.start === null || o.end === null)
+        return false;
+      if (o.start > t.start! || o.end < t.end!) return false;
+      return o.start < t.start! || o.end > t.end! || c.spanId < s.spanId;
+    });
+  };
+  const agents = allAgents.filter(
     (s) =>
-      isAgent(s) &&
       !((p) => p !== undefined && (isAgent(p) || isTool(p)))(
         s.parentSpanId === null ? undefined : byId.get(s.parentSpanId),
-      ),
+      ) && !containedInAgent(s),
   );
   if (agents.length > 0) return { marks: agents, traceTurn: false };
   if (!spans.some((s) => isAgent(s) || isLlm(s) || isTool(s))) {
@@ -341,7 +359,12 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
   const userSet = markSet(userMarks);
 
   // Conversation and turn, per segment (the steps split the trace).
-  const { marks: turnSpans, traceTurn } = turnMarks(spans, byId, byStart);
+  const { marks: turnSpans, traceTurn } = turnMarks(
+    spans,
+    byId,
+    byStart,
+    times,
+  );
   const convAll = ordered
     .filter((s) => s.conversationKey !== null)
     .map((s) => markOf(s, s.conversationKey!));

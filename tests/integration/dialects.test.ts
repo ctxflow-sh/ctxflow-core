@@ -262,3 +262,125 @@ describe("Langfuse observations", () => {
     ]);
   });
 });
+
+describe("OTel GenAI workflow invocation", () => {
+  it("names the turn of an invoke_workflow root by its workflow name", async () => {
+    const read = await ingestTrace(
+      admin,
+      server,
+      "dialect-workflow-name",
+      "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+      [
+        {
+          id: ROOT,
+          name: "invoke_workflow support_bot",
+          scope: "adk",
+          from: 0,
+          to: 3_000,
+          attrs: {
+            "gen_ai.operation.name": "invoke_workflow",
+            "gen_ai.workflow.name": "support_bot",
+            "gen_ai.conversation.id": "adk-conversation",
+          },
+        },
+        {
+          id: "b000000000000001",
+          parent: ROOT,
+          name: "invoke_agent support_bot",
+          scope: "adk",
+          from: 100,
+          to: 2_900,
+          attrs: {
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": "support_bot",
+          },
+        },
+      ],
+      "adk-app",
+    );
+    const turn = await readTurn(server, read);
+    expect(turn.agent?.name).toBe("support_bot");
+  });
+});
+
+describe("agent nodes below a chain span of an agent turn", () => {
+  it("is one turn: an agent span another agent contains in time is no turn of its own", async () => {
+    const OI = "openinference.instrumentation.langchain";
+    const node = (id: string, from: number, to: number): SpanSpec[] => [
+      {
+        id,
+        parent: "b000000000000001",
+        name: "agent",
+        scope: OI,
+        from,
+        to,
+        attrs: { "openinference.span.kind": "AGENT" },
+      },
+      {
+        id: `${id.slice(0, 15)}9`,
+        parent: id,
+        name: "ChatOpenAI",
+        scope: OI,
+        from: from + 10,
+        to: to - 10,
+        attrs: {
+          "openinference.span.kind": "LLM",
+          "llm.model_name": "gpt-4o-mini",
+          "llm.token_count.prompt": from === 100 ? 40 : 88,
+          "llm.token_count.completion": from === 100 ? 9 : 11,
+        },
+      },
+    ];
+    const read = await ingestTrace(
+      admin,
+      server,
+      "dialect-agent-nodes",
+      "c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6",
+      [
+        {
+          id: ROOT,
+          name: "invoke_agent support-bot",
+          scope: "ctxflow",
+          from: 0,
+          to: 4_000,
+          attrs: {
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": "support-bot",
+          },
+        },
+        {
+          id: "b000000000000001",
+          parent: ROOT,
+          name: "support-bot",
+          scope: OI,
+          from: 50,
+          to: 3_900,
+          attrs: { "openinference.span.kind": "CHAIN" },
+        },
+        ...node("b000000000000010", 100, 1_000),
+        {
+          id: "b000000000000020",
+          parent: "b000000000000001",
+          name: "lookup_policy",
+          scope: OI,
+          from: 1_100,
+          to: 1_900,
+          attrs: {
+            "openinference.span.kind": "TOOL",
+            "tool.name": "lookup_policy",
+          },
+        },
+        ...node("b000000000000030", 2_000, 3_000),
+      ],
+      "langgraph-app",
+    );
+    const turn = await readTurn(server, read);
+    expect([
+      turn.agent?.name,
+      turn.tokensIn,
+      turn.tokensOut,
+      turn.model,
+    ]).toEqual(["support-bot", 128, 20, "gpt-4o-mini"]);
+    expect(turn.toolCalls.map((c) => c.toolName)).toEqual(["lookup_policy"]);
+  });
+});

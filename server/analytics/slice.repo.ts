@@ -39,17 +39,45 @@ export function agentIdSql(alias: string): SQL {
 }
 
 /**
+ * The agent span `outer` contains the span `inner` in time (both aliases of `span` rows, `outer` an agent): a
+ * different span whose interval holds the other's; of two equal intervals the lower span id contains. Null times
+ * contain nothing.
+ */
+export function agentContainsSql(outer: string, inner: string): SQL {
+  const o = (c: string) => col(outer, c);
+  const i = (c: string) => col(inner, c);
+  return sql`(${o("span_id")} <> ${i("span_id")} and ${o("started_at")} <= ${i("started_at")} and ${o("ended_at")} >= ${i("ended_at")}
+    and (${o("started_at")} < ${i("started_at")} or ${o("ended_at")} > ${i("ended_at")} or ${o("span_id")} < ${i("span_id")}))`;
+}
+
+/**
+ * The direct parent of the span of the alias `inner` is a pipeline step span: an agent that starts a step is a
+ * turn of the step even when another agent contains the step in time.
+ */
+export function stepParentSql(
+  inner: string,
+  tenant: SQL,
+  project: SQL,
+  environment: SQL,
+): SQL {
+  const i = (c: string) => col(inner, c);
+  return sql`exists (select 1 from span sp where sp.tenant_id = ${tenant} and sp.project_id = ${project} and sp.environment_id = ${environment} and sp.trace_id = ${i("trace_id")} and sp.span_id = ${i("parent_span_id")} and sp.step_kind is not null)`;
+}
+
+/**
  * THE definition of "turn span of an agent", for every SQL read: an agent span (`turn_kind =
  * 'agent'`, the first term of index I1, `span_activity_received_idx`) whose direct parent is not an
- * agent or a tool span (the one-hop sub-agent rule of `labelTrace`: that one is a sub-agent). With `agent`, only the
- * agent with that id (`agentIdSql`). `alias` is the alias of the `span` row it tests.
+ * agent or a tool span (the one-hop sub-agent rule of `labelTrace`: that one is a sub-agent) and that no other agent
+ * span of its trace contains in time (the containment rule of `labelTrace`: the lower span id contains an equal interval).
+ * With `agent`, only the agent with that id (`agentIdSql`). `alias` is the alias of the `span` row it tests.
  */
 export function agentTurnSpan(alias: string, agent?: string): SQL {
   const a = (c: string) => col(alias, c);
   const parent = sql`not exists (select 1 from span p where p.tenant_id = ${a("tenant_id")} and p.project_id = ${a("project_id")} and p.environment_id = ${a("environment_id")} and p.trace_id = ${a("trace_id")} and p.span_id = ${a("parent_span_id")} and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null))`;
+  const container = sql`not exists (select 1 from span c where c.tenant_id = ${a("tenant_id")} and c.project_id = ${a("project_id")} and c.environment_id = ${a("environment_id")} and c.trace_id = ${a("trace_id")} and c.turn_kind = 'agent' and ${agentContainsSql("c", alias)} and not ${stepParentSql(alias, a("tenant_id"), a("project_id"), a("environment_id"))})`;
   return agent === undefined
-    ? sql`(${a("turn_kind")} = 'agent' and ${parent})`
-    : sql`(${a("turn_kind")} = 'agent' and ${agentIdSql(alias)} = ${agent} and ${parent})`;
+    ? sql`(${a("turn_kind")} = 'agent' and ${parent} and ${container})`
+    : sql`(${a("turn_kind")} = 'agent' and ${agentIdSql(alias)} = ${agent} and ${parent} and ${container})`;
 }
 
 /** A span of the alias `alias` that names the end user `user` (`end_user_ref`). */

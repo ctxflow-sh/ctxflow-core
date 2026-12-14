@@ -371,3 +371,36 @@ describe("a GenAI execute_tool span that wraps an MCP request", () => {
     );
   });
 });
+
+describe("the status of a finished turn and tool call", () => {
+  it("reads ok when the span left its status unset, and error when it failed", async () => {
+    const tool = (id: string, name: string, status: number): SpanSpec => ({
+      id,
+      parent: "a000000000000001",
+      name: `execute_tool ${name}`,
+      scope: "genai",
+      from: 100,
+      to: 900,
+      status,
+      attrs: {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": name,
+        "gen_ai.tool.call.id": name,
+      },
+    });
+    const turn = await turnOf(
+      "status-unset",
+      "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      [
+        turnSpan(5_000),
+        tool("d000000000000001", "unsetTool", 0),
+        tool("d000000000000002", "okTool", 1),
+        tool("d000000000000003", "failedTool", 2),
+      ],
+    );
+    expect(turn.status).toBe("ok");
+    expect(
+      Object.fromEntries(turn.toolCalls.map((c) => [c.toolName, c.status])),
+    ).toEqual({ unsetTool: "ok", okTool: "ok", failedTool: "error" });
+  });
+});

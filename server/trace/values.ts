@@ -67,6 +67,19 @@ export function statusOfCode(code: number): "ok" | "error" | "unset" {
   return code === 2 ? "error" : "unset";
 }
 
+/**
+ * The status a read shows for a span: a finished span (it has an end time) with no error is `ok`, whatever
+ * the library did, because almost every library leaves success `unset` (OpenTelemetry guidance) and only a
+ * few set `ok`. `unset` stays for a span with no end time (not finished); `error` is always `error`.
+ * `null` stays `null` (the span is not that kind of call).
+ */
+export function shownStatus(
+  status: string | null,
+  endedAt: Date | string | null,
+): string | null {
+  return status === "unset" && endedAt !== null ? "ok" : status;
+}
+
 export { DERIVED_URL_SOURCE_KEY } from "./derived-keys";
 
 /** Name of an MCP server that tells nothing about itself. */

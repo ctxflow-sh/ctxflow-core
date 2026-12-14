@@ -105,6 +105,12 @@ const compat: Dialect["compat"] = [
   },
   { source: "gen_ai.agent.id", when: [INVOKE], target: AGENT_ID },
   { source: "gen_ai.agent.name", when: [INVOKE], target: AGENT_NAME },
+  // A workflow invocation (the root of a Google ADK run) names itself by `gen_ai.workflow.name`; its agent is a child span.
+  {
+    source: "gen_ai.workflow.name",
+    when: [when.equals("gen_ai.operation.name", "invoke_workflow")],
+    target: AGENT_NAME,
+  },
   {
     source: "gen_ai.operation.name",
     target: TOOL_KIND,

@@ -35,7 +35,13 @@ import {
   signalTimes,
   type SignalArms,
 } from "./signals.repo";
-import { agentTurnSpan, inTracesWhere, queryable } from "./slice.repo";
+import {
+  agentContainsSql,
+  stepParentSql,
+  agentTurnSpan,
+  inTracesWhere,
+  queryable,
+} from "./slice.repo";
 import { agentFilter, withoutNestedLoops } from "./turn-sql.repo";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
@@ -145,7 +151,9 @@ async function sums(
       select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent
       from act a
       left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
-      where a.turn_kind = 'agent' and p.span_id is null),
+      where a.turn_kind = 'agent' and p.span_id is null
+        and not exists (select 1 from act c where c.trace_id = a.trace_id and c.turn_kind = 'agent' and ${agentContainsSql("c", "a")}
+      and not ${stepParentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)})),
     turns as materialized (
       select x.*, count(*) over (partition by x.trace_id) as n from (
         select t.trace_id, t.turn_span, t.started_at, t.agent from agent_turn t
