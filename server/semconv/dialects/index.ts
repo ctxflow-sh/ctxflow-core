@@ -32,22 +32,79 @@ function patternRegex(pattern: string): RegExp {
   return new RegExp(`^${segments.join("\\.")}(?:\\..+)?$`);
 }
 
-const CONTENT_MATCHERS = DIALECTS.flatMap((d) =>
-  d.content.map((c) => ({
-    regex: patternRegex(c.pattern),
-    kind: c.kind ?? "drop",
-  })),
+interface ContentMatcher {
+  regex: RegExp;
+  kind: ContentKind;
+  /** Literal first segment of the pattern, or null when it starts with `*`. */
+  head: string | null;
+}
+
+const CONTENT_MATCHERS: readonly ContentMatcher[] = DIALECTS.flatMap((d) =>
+  d.content.map((c) => {
+    const head = c.pattern.split(".")[0] ?? "";
+    return {
+      regex: patternRegex(c.pattern),
+      kind: c.kind ?? "drop",
+      head: head === "*" ? null : head,
+    };
+  }),
+);
+
+/** Matchers by the first segment of their pattern, and those that start with `*`. */
+const MATCHERS_BY_HEAD = new Map<string, ContentMatcher[]>();
+const WILDCARD_MATCHERS: ContentMatcher[] = [];
+for (const m of CONTENT_MATCHERS) {
+  if (m.head === null) WILDCARD_MATCHERS.push(m);
+  else
+    MATCHERS_BY_HEAD.set(m.head, [...(MATCHERS_BY_HEAD.get(m.head) ?? []), m]);
+}
+
+/** Most segments of a content pattern. */
+const MAX_PATTERN_SEGMENTS = Math.max(
+  ...DIALECTS.flatMap((d) => d.content.map((c) => c.pattern.split(".").length)),
 );
 
 /** `drop` if a drop pattern of any dialect matches the key, else `filter`, else `null`. */
 export function contentKind(key: string): ContentKind | null {
+  return kindOfMatchers(CONTENT_MATCHERS, key);
+}
+
+function kindOfMatchers(
+  matchers: readonly ContentMatcher[],
+  key: string,
+): ContentKind | null {
   let kind: ContentKind | null = null;
-  for (const m of CONTENT_MATCHERS) {
+  for (const m of matchers) {
     if (!m.regex.test(key)) continue;
     if (m.kind === "drop") return "drop";
     kind = "filter";
   }
   return kind;
+}
+
+/**
+ * {@link contentKind} of `keys.slice(from).join(".")`, for a path of keys, at a cost that does not
+ * grow with the length of the path: only the matchers whose first segment is the first segment of
+ * the path are tried, and only on the first keys. A pattern matches on its own segments and what
+ * follows them, so the keys past `MAX_PATTERN_SEGMENTS + 2` cannot change the answer (each key is
+ * at least one segment). One difference: the tail of a pattern (`.+`) does not match a line break,
+ * so a path whose later keys contain `\n` can match here and not in the full join. The result is
+ * stricter (more `drop`), never weaker.
+ */
+export function contentKindFrom(
+  keys: readonly string[],
+  from: number,
+): ContentKind | null {
+  const first = keys[from] ?? "";
+  const dot = first.indexOf(".");
+  const head = dot < 0 ? first : first.slice(0, dot);
+  const byHead = MATCHERS_BY_HEAD.get(head);
+  if (byHead === undefined && WILDCARD_MATCHERS.length === 0) return null;
+  const path = keys.slice(from, from + MAX_PATTERN_SEGMENTS + 2).join(".");
+  const kind = kindOfMatchers(byHead ?? [], path);
+  if (kind === "drop") return kind;
+  const wild = kindOfMatchers(WILDCARD_MATCHERS, path);
+  return wild ?? kind;
 }
 
 /**

@@ -39,6 +39,7 @@ import {
   type TextDraft,
 } from "./text";
 import { decodeTraceRequestProto } from "./otlp-proto";
+import { assertElementBudget } from "./prescan";
 import {
   traceRequestSchema,
   type KeyValue,
@@ -57,6 +58,8 @@ export function decodeTraceRequest(
   format: WireFormat,
 ): TraceRequest {
   try {
+    // Before any object is built: the body size cap alone does not bound what a body decodes to.
+    assertElementBudget(body, format);
     const raw: unknown =
       format === "protobuf"
         ? decodeTraceRequestProto(body)

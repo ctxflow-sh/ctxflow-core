@@ -1,10 +1,11 @@
 import {
   FILTER_ALLOWED_KEY_PATTERNS,
   FILTER_ALLOWED_KEYS,
-  contentKind,
+  contentKindFrom,
   isGatedKey,
   type ContentKind,
 } from "../semconv";
+import { ATTRIBUTE_LIMITS } from "#shared/capabilities";
 import type { AnyValue, KeyValue } from "./otlp-schema";
 import type { JsonValue } from "../ledger";
 
@@ -28,7 +29,28 @@ export const MAX_SPANS = 20_000;
 export const MAX_EVENTS = 200_000;
 export const MAX_LINKS = 200_000;
 /** Most attribute entries (all levels, all lists) in one request. */
-const MAX_ATTRIBUTES = 200_000;
+export const MAX_ATTRIBUTES = 200_000;
+/** Longest attribute key the walk looks into (the same limit `limits.ts` applies to keys). */
+const MAX_KEY_LENGTH = ATTRIBUTE_LIMITS.keyChars;
+/**
+ * Most `resourceSpans` plus `scopeSpans` (and resource and scope headers) in one request. An empty
+ * container is the cheapest element an attacker can send (2 bytes) and no real batch needs more:
+ * exporters send one resource and a few scopes.
+ */
+export const MAX_RESOURCE_SCOPES = 1_000;
+/**
+ * Most messages and containers (protobuf messages, JSON objects and arrays) of one request,
+ * counted before decoding (`prescan.ts`). The one number to tune for the memory of the runtime.
+ * It does NOT protect a small isolate (128 MB) on its own: at this size a flood of the cheapest
+ * element still decodes to hundreds of MB. What does: the per-kind caps of the pre-scan (spans,
+ * events, links, attributes, resources and scopes, each bounded by its own limit) and the schema
+ * parse that stops at the first invalid element. This total is the most that a request inside
+ * those caps can hold: 3 per attribute entry (key-value, value, list), one per event and per
+ * link, 5 per span (span, status, three lists), plus 50,000 for the resource, scope and wrapper
+ * levels. About 1.15 million, far above any real batch.
+ */
+export const MAX_RAW_ELEMENTS =
+  3 * MAX_ATTRIBUTES + MAX_EVENTS + MAX_LINKS + 5 * MAX_SPANS + 50_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -89,16 +111,21 @@ function filterKeyAllowed(key: string): boolean {
   );
 }
 
+/** NFKC-normalized, lowercased key, the form the content patterns are tested on. */
+function normalizeKey(key: string): string {
+  return key.normalize("NFKC").toLowerCase();
+}
+
 /**
  * Content kind of an attribute: every suffix of its key path (`a.b.c`, `b.c`, `c`; array items
- * count as `<i>`) is tested, so a wrapper key cannot hide `input.value`. Keys are NFKC-normalized
- * and lowercased first. `drop` wins over `filter`. O(depth^2) with depth <= MAX_VALUE_DEPTH.
+ * count as `<i>`) is tested, so a wrapper key cannot hide `input.value`. `norm` holds the keys
+ * already normalized with {@link normalizeKey} (done once per key, not once per descendant).
+ * `drop` wins over `filter`. O(depth^2) with depth <= MAX_VALUE_DEPTH and keys <= MAX_KEY_LENGTH.
  */
-function kindOf(keys: readonly string[]): ContentKind | null {
-  const norm = keys.map((k) => k.normalize("NFKC").toLowerCase());
+function kindOf(norm: readonly string[]): ContentKind | null {
   let kind: ContentKind | null = null;
   for (let i = 0; i < norm.length; i++) {
-    const k = contentKind(norm.slice(i).join("."));
+    const k = contentKindFrom(norm, i);
     if (k === "drop") return "drop";
     if (k === "filter") kind = "filter";
   }
@@ -266,10 +293,18 @@ const reject: OnContent = (message) => {
   throw new Rejection(message);
 };
 
+/**
+ * Walks one attribute. `parents` are the keys above it as received and `normParents` the same
+ * keys normalized. A key over {@link MAX_KEY_LENGTH} is not looked into (nor its value): its
+ * normalization and path joins would cost the length of the key for each descendant. Left
+ * unwalked, the whole top-level attribute is still left out as `over_limit` by `trimValues`
+ * (`fits` refuses any key over the limit), so it is never stored and keeps no content.
+ */
 function visit(
   key: string,
   value: AnyValue | undefined,
   parents: readonly string[],
+  normParents: readonly string[],
   depth: number,
   counter: AttributeCounter,
   onContent: OnContent,
@@ -278,8 +313,10 @@ function visit(
     throw new Rejection("attribute value is nested too deeply");
   counter.count += 1;
   if (counter.count > MAX_ATTRIBUTES) throw new TooLarge("too many attributes");
+  if (key.length > MAX_KEY_LENGTH) return;
   const keys = [...parents, key];
-  const kind = kindOf(keys);
+  const norm = [...normParents, normalizeKey(key)];
+  const kind = kindOf(norm);
   if (kind === "drop") {
     onContent(
       `attribute ${show(keys.join("."))} carries content and is not accepted`,
@@ -293,10 +330,10 @@ function visit(
   if (value?.kvlistValue !== undefined)
     checkList(value.kvlistValue.values ?? [], true);
   for (const child of value?.kvlistValue?.values ?? []) {
-    visit(child.key, child.value, keys, depth + 1, counter, onContent);
+    visit(child.key, child.value, keys, norm, depth + 1, counter, onContent);
   }
   (value?.arrayValue?.values ?? []).forEach((item, i) => {
-    visit(String(i), item, keys, depth + 1, counter, onContent);
+    visit(String(i), item, keys, norm, depth + 1, counter, onContent);
   });
 }
 
@@ -309,7 +346,8 @@ export function assertNoContent(
   counter: AttributeCounter,
 ): void {
   checkList(list, false);
-  for (const { key, value } of list) visit(key, value, [], 1, counter, reject);
+  for (const { key, value } of list)
+    visit(key, value, [], [], 1, counter, reject);
 }
 
 /** An attribute list split in what the ledger keeps and the content that is stored apart. */
@@ -334,7 +372,7 @@ export function splitContent(
   const content: KeyValue[] = [];
   for (const attribute of list) {
     let found = false;
-    visit(attribute.key, attribute.value, [], 1, counter, () => {
+    visit(attribute.key, attribute.value, [], [], 1, counter, () => {
       found = true;
     });
     if (!found) {
@@ -342,7 +380,7 @@ export function splitContent(
       continue;
     }
     content.push(attribute);
-    if (kindOf([attribute.key]) === "filter") {
+    if (kindOf([normalizeKey(attribute.key)]) === "filter") {
       const allowed = filteredValue(attribute.value);
       if (allowed !== null) {
         kept.push({ key: attribute.key, value: { stringValue: allowed } });

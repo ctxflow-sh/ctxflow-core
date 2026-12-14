@@ -20,7 +20,7 @@ export {
 } from "./generated";
 // The content keys of the external conventions (and the table that maps them to `ctxflow.*`) are the
 // core's own: see `dialects/`.
-export { contentKind } from "./dialects";
+export { contentKind, contentKindFrom } from "./dialects";
 export type { ContentKind } from "./dialects";
 
 /** C1 (source identity and version) keys a context item can declare about the content it got, plus the C7 source and kind of a record. */
