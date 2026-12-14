@@ -24,8 +24,12 @@ import {
   type OAuthConfig,
   type OAuthIdentity,
 } from "../oauth/oauth.rules";
-import { dynamicRegistrationRoom } from "../oauth/oauth.service";
+import {
+  dynamicRegistrationRoom,
+  revokeOrganizationGrants,
+} from "../oauth/oauth.service";
 import { DomainError } from "../errors";
+import { log } from "../log";
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 
@@ -160,9 +164,51 @@ export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
 
 const organizationListSchema = z.array(z.looseObject({ id: z.string() }));
 
-/** The `after` hook: a deleted organization stays out of the user's list until the purge removes its rows. */
+/** Revokes the OAuth grants of a user in an organization; a failure is logged (ids only) and rethrown. */
+export async function revokeGrantsLogged(
+  userId: string,
+  organizationId: string,
+  path: string,
+): Promise<void> {
+  try {
+    await revokeOrganizationGrants(userId, organizationId);
+  } catch (error) {
+    log.error(
+      "auth: revoking OAuth grants of a member failed",
+      { path, userId, organizationId },
+      error,
+    );
+    throw error;
+  }
+}
+
+/** The member a leave returns, or the `member` a removal returns. */
+const memberRefSchema = z.object({
+  userId: z.string(),
+  organizationId: z.string(),
+});
+const removedMemberSchema = z
+  .union([memberRefSchema, z.object({ member: memberRefSchema })])
+  .transform((value) => ("member" in value ? value.member : value));
+
+/**
+ * The `after` hook: a deleted organization stays out of the user's list until the purge removes its
+ * rows; a user who left an organization or was removed from it loses their OAuth grants there. Better
+ * Auth removes the member in its own call, so the revoke follows it (the access is already refused
+ * meanwhile: the token needs a live membership).
+ */
 export function afterHook() {
   return createAuthMiddleware(async (ctx) => {
+    if (
+      ctx.path === "/organization/leave" ||
+      ctx.path === "/organization/remove-member"
+    ) {
+      const removed = removedMemberSchema.safeParse(ctx.context.returned);
+      if (!removed.success) return;
+      const { userId, organizationId } = removed.data;
+      await revokeGrantsLogged(userId, organizationId, ctx.path);
+      return;
+    }
     if (ctx.path !== "/organization/list") return;
     const returned = organizationListSchema.safeParse(ctx.context.returned);
     if (!returned.success || returned.data.length === 0) return;

@@ -27,7 +27,12 @@ import { sendMagicLink } from "../auth/send-magic-link";
 import { logLine } from "../log";
 import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
-import { afterHook, asApiError, beforeHook } from "./auth-hooks";
+import {
+  afterHook,
+  asApiError,
+  beforeHook,
+  revokeGrantsLogged,
+} from "./auth-hooks";
 import { oauthDisabledPaths, oauthPlugins } from "./auth-oauth";
 import { isInstanceAdmin } from "./require-instance-admin";
 
@@ -335,6 +340,19 @@ function createAuth(db: AuthDb) {
               withPending: true,
             });
           },
+          // Joining starts from no OAuth grant: a revoke missed when the user left heals here.
+          afterAddMember: ({ member }) =>
+            revokeGrantsLogged(
+              member.userId,
+              member.organizationId,
+              "/organization/add-member",
+            ),
+          afterAcceptInvitation: ({ member }) =>
+            revokeGrantsLogged(
+              member.userId,
+              member.organizationId,
+              "/organization/accept-invitation",
+            ),
           beforeCreateOrganization: ({ organization }) => {
             const name = checkOrganizationName(organization.name);
             return Promise.resolve(

@@ -22,7 +22,12 @@ export const instanceContract = {
       description:
         "200 while the process and the database answer; 503 with the health report when the database is unreachable. Use it for the container healthcheck.",
     })
-      .meta({ status: "done", audience: "public", mcp: { expose: false } })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "instance",
+        mcp: { expose: false },
+      })
       .input(noInput)
       .output(
         z.object({
@@ -41,7 +46,12 @@ export const instanceContract = {
       description:
         "With `CTXFLOW_INGEST_STALE_HOURS` unset the check is off and the answer is 200 `off`. Otherwise 200 while the newest ingested event is newer than the threshold (or nothing was ingested yet), 503 when it is older or the database cannot be read.",
     })
-      .meta({ status: "done", audience: "public", mcp: { expose: false } })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "instance",
+        mcp: { expose: false },
+      })
       .input(noInput)
       .output(ingestHealthSchema)
       .errors({
@@ -84,7 +94,12 @@ export const instanceContract = {
       description:
         "Counted against its effective limits (license first, then configuration). Any member may read it.",
     })
-      .meta({ status: "done", audience: "public", mcp: { expose: true } })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "organization",
+        mcp: { expose: true },
+      })
       .input(noInput)
       .output(usageSchema)
       .errors(keyErrors),

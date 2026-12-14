@@ -98,6 +98,17 @@ for (const entry of entries) {
     }
   }
   if (def.meta.audience === "public") {
+    const scope: unknown = def.meta.scope;
+    if (
+      scope !== "organization" &&
+      scope !== "project" &&
+      scope !== "instance"
+    ) {
+      fail(
+        entry,
+        'a public procedure needs meta.scope: "organization", "project" or "instance"',
+      );
+    }
     if (
       typeof mcp !== "object" ||
       mcp === null ||

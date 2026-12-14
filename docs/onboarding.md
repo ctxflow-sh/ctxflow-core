@@ -93,7 +93,7 @@ Everything the web views show is also available through the API. Every read endp
 
 The API is served under `<core>/api/v1`. The public OpenAPI spec is at `<core>/api/v1/openapi.json`: it lists only the endpoints that are done and public. Send a credential as `Authorization: Bearer <key>`. A credential works only on public endpoints. Create one on the **Credentials** page of the app (`<core>/credentials`):
 
-- **Service key** (`ctxs_...`): belongs to the organization, for CI and other automation. It has a role (viewer, member or admin; never above the role of the person who creates it, else 403), can be limited to one project, and can expire. The operator can set a maximum life with `CTXFLOW_SERVICE_KEY_MAX_DAYS`.
+- **Service key** (`ctxs_...`): belongs to the organization, for CI and other automation. It has a role (viewer, member or admin; never above the role of the person who creates it, else 403), can be limited to one project, and always expires: at most 90 days by default (the operator can set another maximum with `CTXFLOW_SERVICE_KEY_MAX_DAYS`). A key limited to one project cannot create projects or read the usage of the organization.
 - **Personal access token** (`ctxp_...`): belongs to you, for your own scripts. It is fixed to one organization, acts with your current role there, and expires in 1 to 365 days.
 
 The secret is shown once. Revoke a credential on the same page. These keys are not the ingest keys (`ctx_...`) of step 4, which only send OTLP data.
@@ -381,7 +381,7 @@ Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production
 | `CTXFLOW_DATABASE_URL`                                     | yes        | Postgres connection as the `ctxflow_app` role                                                                |
 | `BETTER_AUTH_SECRET`                                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                   |
 | `BETTER_AUTH_URL`                                          | yes        | Public base URL of the server                                                                                |
-| `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = no maximum. See Authentication                        |
+| `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = 90. See Authentication                                |
 | `CTXFLOW_SMTP_URL`                                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                        |
 | `CTXFLOW_MAIL_FROM`                                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                            |
 | `CTXFLOW_SMTP_ALLOW_PLAINTEXT`                             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required         |

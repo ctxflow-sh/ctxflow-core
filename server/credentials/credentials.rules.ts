@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { OrgRole } from "#shared/access";
 import {
   PERSONAL_TOKEN_MAX_DAYS,
+  SERVICE_KEY_DEFAULT_MAX_DAYS,
   SERVICE_KEY_MAX_DAYS_LIMIT,
   SERVICE_KEY_ROLES,
   type CredentialKind,
@@ -33,14 +34,13 @@ export function assertRoleCeiling(
 
 /**
  * The instance maximum life of a service key, in days, from `CTXFLOW_SERVICE_KEY_MAX_DAYS`;
- * undefined when unset or empty. Throws on any other value that is not an integer from 1 to
- * `SERVICE_KEY_MAX_DAYS_LIMIT`: a policy that is mistyped must not silently become "no maximum".
+ * `SERVICE_KEY_DEFAULT_MAX_DAYS` when unset or empty. Throws on any other value that is not an
+ * integer from 1 to `SERVICE_KEY_MAX_DAYS_LIMIT`: a policy that is mistyped must not silently
+ * become a different maximum.
  */
-export function parseServiceKeyMaxDays(
-  raw: string | undefined,
-): number | undefined {
+export function parseServiceKeyMaxDays(raw: string | undefined): number {
   const text = raw?.trim() ?? "";
-  if (text === "") return undefined;
+  if (text === "") return SERVICE_KEY_DEFAULT_MAX_DAYS;
   const days = Number(text);
   if (
     !Number.isInteger(days) ||
@@ -48,36 +48,33 @@ export function parseServiceKeyMaxDays(
     days > SERVICE_KEY_MAX_DAYS_LIMIT
   ) {
     throw new Error(
-      `CTXFLOW_SERVICE_KEY_MAX_DAYS must be a whole number of days from 1 to ${SERVICE_KEY_MAX_DAYS_LIMIT}, or empty for no maximum (got "${text}")`,
+      `CTXFLOW_SERVICE_KEY_MAX_DAYS must be a whole number of days from 1 to ${SERVICE_KEY_MAX_DAYS_LIMIT}, or empty for the default of ${SERVICE_KEY_DEFAULT_MAX_DAYS} (got "${text}")`,
     );
   }
   return days;
 }
 
 /**
- * The days a credential lives, or null for no expiry. A personal token must expire in 1..365 days;
- * a service key may omit it, unless the instance sets `maxServiceDays`, which then bounds it and
- * makes it required. Throws a validation error naming `expiresInDays`.
+ * The days a credential lives; no credential is without expiry. A personal token must expire in
+ * 1..365 days; a service key in 1..`maxServiceDays`, and when it omits the expiry it gets
+ * `maxServiceDays`. Throws a validation error naming `expiresInDays`.
  */
 export function resolveExpiryDays(
   kind: CredentialKind,
   requested: number | undefined,
-  maxServiceDays: number | undefined,
-): number | null {
-  const max =
-    kind === "personal" ? PERSONAL_TOKEN_MAX_DAYS : (maxServiceDays ?? null);
+  maxServiceDays: number,
+): number {
+  const max = kind === "personal" ? PERSONAL_TOKEN_MAX_DAYS : maxServiceDays;
   const refuse = (message: string) =>
     validation([{ path: ["expiresInDays"], message }]);
   if (requested === undefined) {
     if (kind === "personal") throw refuse("An expiry is required");
-    if (max !== null)
-      throw refuse(`An expiry of at most ${max} days is required`);
-    return null;
+    return max;
   }
   if (!Number.isInteger(requested) || requested < 1) {
     throw refuse("The expiry must be a whole number of days, at least 1");
   }
-  if (max !== null && requested > max) {
+  if (requested > max) {
     throw refuse(`The expiry cannot exceed ${max} days`);
   }
   return requested;
