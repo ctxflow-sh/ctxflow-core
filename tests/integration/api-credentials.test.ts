@@ -104,6 +104,14 @@ async function seedSecondProject(
   return { projectId, environmentId };
 }
 
+/** Waits for the next database minute when less than 2 s of this one remain, so a rate-limit test does not straddle a window change. */
+async function awaitWindowRoom(): Promise<void> {
+  const [row] =
+    await admin`select 60 - extract(epoch from now())::numeric % 60 as left`;
+  const left = Number(row?.left);
+  if (left < 2) await new Promise((r) => setTimeout(r, (left + 0.2) * 1000));
+}
+
 describe("authentication by key", () => {
   it("lets a service key and a personal token read a public procedure", async () => {
     const { tenant, cookie } = await tenantWithOwner("bearer-read");
@@ -174,6 +182,7 @@ describe("authentication by key", () => {
 
   it("answers RATE_LIMITED with Retry-After to a key at its limit, and leaves the cookie alone", async () => {
     const { tenant, cookie } = await tenantWithOwner("bearer-rate");
+    await awaitWindowRoom();
     const service = await createServiceKey(cookie, {
       name: "ci",
       role: "viewer",
@@ -210,6 +219,7 @@ describe("authentication by key", () => {
 
   it("slides the window: a key that was full before is allowed again, and the count rolls", async () => {
     const { cookie } = await tenantWithOwner("bearer-slide");
+    await awaitWindowRoom();
     const service = await createServiceKey(cookie, {
       name: "ci",
       role: "viewer",

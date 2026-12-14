@@ -93,7 +93,9 @@ export async function findOrganizationState(
  * that of the window before. The row rolls on the first request of a new window: the same window
  * keeps its counts; the one right after moves `request_count` to `rate_prev_count`; an older (or no)
  * window starts from zero. The guard is in the WHERE, so a burst of concurrent requests cannot go
- * past `max`: the row lock makes the later statements see the earlier increments.
+ * past `max`: the row lock makes the later statements see the earlier increments. A row whose
+ * window is later than the statement's (the statement waited for the lock across a window change)
+ * is accepted untouched.
  */
 export async function consumeRate(
   id: string,
@@ -107,17 +109,21 @@ export async function consumeRate(
   const elapsed = sql`(${epoch} - floor(${epoch} / ${window}) * ${window}) / ${window}`;
   const prevCount = sql`case when ${apikey.rateWindowStart} = ${current} then ${apikey.ratePrevCount} when ${apikey.rateWindowStart} = ${previous} then ${apikey.requestCount} else 0 end`;
   const currentCount = sql`case when ${apikey.rateWindowStart} = ${current} then ${apikey.requestCount} else 0 end`;
+  // A statement that took `now()` in a window the row has already left (another request, later in
+  // time, got the lock first) is accepted without counting and leaves the row as it is: the window
+  // never moves back, and the one count it does not add is not worth a second statement.
+  const stale = sql`${apikey.rateWindowStart} > ${current}`;
   const rows = await useDb()
     .update(apikey)
     .set({
-      ratePrevCount: prevCount,
-      requestCount: sql`${currentCount} + 1`,
-      rateWindowStart: current,
+      ratePrevCount: sql`case when ${stale} then ${apikey.ratePrevCount} else ${prevCount} end`,
+      requestCount: sql`case when ${stale} then ${apikey.requestCount} else ${currentCount} + 1 end`,
+      rateWindowStart: sql`case when ${stale} then ${apikey.rateWindowStart} else ${current} end`,
     })
     .where(
       and(
         eq(apikey.id, id),
-        sql`${prevCount} * (1 - ${elapsed}) + ${currentCount} + 1 <= ${max}`,
+        sql`(${stale} or ${prevCount} * (1 - ${elapsed}) + ${currentCount} + 1 <= ${max})`,
       ),
     )
     .returning({ id: apikey.id });
