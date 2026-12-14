@@ -82,8 +82,8 @@ function domainEnvelope(error: DomainError): ErrorEnvelope {
   if (error.data !== undefined) {
     envelope.data = error.data;
   } else {
-    // A code with no data schema that old h3 helpers marked with `data.code` keeps that marker on
-    // the h3 path (the oRPC wire of the same code has no data).
+    // h3 wire compatibility: a code with no data schema that the h3 routes always answered with a
+    // `data.code` marker keeps it here (the oRPC wire of the same code has no data).
     const marker = Object.keys(CODE_BY_DATA_CODE).find(
       (key) => CODE_BY_DATA_CODE[key] === error.code,
     );

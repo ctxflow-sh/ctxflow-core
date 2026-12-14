@@ -53,6 +53,13 @@ const SCHEMA_PATTERN = {
   group: ["**/db/schema", "**/db/schema/*"],
   message: "The table definitions belong to the data layer (*.repo.ts).",
 };
+/** `utils/tenant.ts`, as a path from anywhere or as a same-folder import (`./tenant`). */
+const TENANT_MODULE = [
+  "**/utils/tenant",
+  "**/utils/tenant.ts",
+  "./tenant",
+  "./tenant.ts",
+];
 const DB_HANDLES = [
   {
     group: ["**/utils/db", "**/utils/db.ts"],
@@ -60,13 +67,13 @@ const DB_HANDLES = [
     message: "Only the data layer opens a connection: use a repo.",
   },
   {
-    group: ["**/utils/tenant", "**/utils/tenant.ts"],
+    group: TENANT_MODULE,
     importNames: ["dbOf", "TenantTx"],
     message: "Only the data layer (*.repo.ts) reads a transaction: use a repo.",
   },
 ];
 const NO_TENANT_SWITCH = {
-  group: ["**/utils/tenant", "**/utils/tenant.ts"],
+  group: TENANT_MODULE,
   importNames: ["withTenantSwitch"],
   message:
     "Only server/purge/purge.service.ts (the account delete) may enter several tenants in one transaction.",
@@ -144,6 +151,11 @@ const NO_DYNAMIC_SQL = dynamicImport(
   "drizzle-orm|postgres|.*\\/db\\/schema",
   "SQL and the tables belong to the data layer (*.repo.ts).",
 );
+/** A dynamic import cannot name what it takes, so the whole module is banned outside the data layer. */
+const NO_DYNAMIC_TENANT = dynamicImport(
+  ".*\\/utils\\/tenant(?:\\.ts)?$|\\.\\/tenant(?:\\.ts)?$",
+  "Dynamic import of utils/tenant is banned outside the data layer.",
+);
 const NO_DYNAMIC_PROTOCOL = dynamicImport(
   "h3|@orpc\\/|better-auth",
   "The protocol belongs to transport.",
@@ -194,6 +206,7 @@ export function layerConfigs() {
       ...NO_NEW,
       NO_DYNAMIC_SQL,
       NO_DYNAMIC_PROTOCOL,
+      NO_DYNAMIC_TENANT,
     ],
     "@typescript-eslint/consistent-type-assertions": [
       "error",
@@ -304,7 +317,7 @@ export function layerConfigs() {
               message: "Rules are pure: they do not call use cases.",
             },
             {
-              group: ["**/utils/tenant", "**/utils/tenant.ts"],
+              group: TENANT_MODULE,
               importNames: ["withTenant", "withEnvironment"],
               message: "Rules are pure: they do not open transactions.",
             },
@@ -329,7 +342,7 @@ export function layerConfigs() {
             NO_TENANT_SWITCH,
           ],
         }),
-        "no-restricted-syntax": ["error", NO_DYNAMIC_SQL],
+        "no-restricted-syntax": ["error", NO_DYNAMIC_SQL, NO_DYNAMIC_TENANT],
         "import-x/no-restricted-paths": paths(
           TRANSPORT,
           ["./server/db/schema"],
@@ -346,6 +359,7 @@ export function layerConfigs() {
         "no-restricted-syntax": [
           "error",
           NO_DYNAMIC_SQL,
+          NO_DYNAMIC_TENANT,
           {
             selector: "CallExpression[callee.name='createError']",
             message:
