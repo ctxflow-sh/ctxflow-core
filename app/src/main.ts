@@ -11,6 +11,11 @@ import { createApp } from "vue";
 import { markClientZone } from "#shared/format-time";
 import App from "@/App.vue";
 import { applyColorMode } from "@/composables/useColorMode";
+import {
+  installChunkReload,
+  isChunkLoadError,
+  showLoadError,
+} from "@/lib/chunk-reload";
 import { stashActivationTokenFromAddress } from "@/lib/license-token";
 import { createAppRouter } from "@/router";
 import "@/assets/css/main.css";
@@ -22,6 +27,7 @@ applyColorMode();
 markClientZone();
 
 const router = createAppRouter();
+installChunkReload(router);
 
 const app = createApp(App)
   .use(router)
@@ -44,5 +50,12 @@ const app = createApp(App)
 
 // Mounted once the first navigation (and its guard) ended: before it the route is the start
 // location, which would pick the default layout on a login page.
-await router.isReady();
-app.mount("#app");
+try {
+  await router.isReady();
+  app.mount("#app");
+} catch (error) {
+  // A first page whose chunk is still missing after the one reload (see chunk-reload).
+  const root = document.getElementById("app");
+  if (!isChunkLoadError(error) || root === null) throw error;
+  showLoadError(root);
+}
