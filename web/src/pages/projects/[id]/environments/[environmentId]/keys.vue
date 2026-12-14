@@ -31,7 +31,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { pendingRejection } from "#shared/api-keys";
-import type { ApiKeySummary } from "#shared/tenancy";
+import type { ApiKeySummary, CreatedApiKey } from "#shared/tenancy";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
@@ -99,6 +99,7 @@ async function create(): Promise<void> {
       name: createName.value,
     });
     createdSecret.value = created.secret;
+    createKey.reset();
     createOpen.value = false;
     createName.value = "";
     await env.recheck();
@@ -112,7 +113,7 @@ async function create(): Promise<void> {
 /* Rotate: name of the new key → copy it once → revoke the old one now or later. */
 const rotating = ref<ApiKeySummary | null>(null);
 const rotateName = ref("");
-const rotated = ref<{ name: string; secret: string } | null>(null);
+const rotated = ref<CreatedApiKey | null>(null);
 
 function startRotate(key: ApiKeySummary): void {
   rotating.value = key;
@@ -135,7 +136,8 @@ async function rotate(): Promise<void> {
       keyId: old.id,
       name: rotateName.value,
     });
-    rotated.value = { name: created.name, secret: created.secret };
+    rotated.value = created;
+    rotateKey.reset();
     await env.recheck();
   } catch (e) {
     toast.error(errorMessage(e, "Could not rotate the API key."));

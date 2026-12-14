@@ -84,6 +84,7 @@ async function create(): Promise<void> {
       name: name.value,
     });
     secret.value = created.secret;
+    createKey.reset();
     createOpen.value = false;
     name.value = "";
     await reload();
