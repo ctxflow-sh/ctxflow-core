@@ -127,7 +127,7 @@ function scopeOf(row: { projectId?: string | null }): string | null {
         <h2 class="text-lg font-semibold tracking-[-0.01em]">Service keys</h2>
         <p class="text-sm text-muted-foreground">
           {{
-            canCreate
+            canCreate || myRole === null
               ? "Owned by the organization. For CI and automation."
               : "You can see the keys. Members and admins create and revoke them."
           }}
