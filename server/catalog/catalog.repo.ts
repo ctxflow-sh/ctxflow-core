@@ -1,11 +1,17 @@
-import { createError } from "h3";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { catalogQuerySchema } from "#shared/catalog";
-import { decodeCountCursor, encodeCountCursor } from "./page";
-import type { TenantContext } from "./tenant-context";
-import { liveEnvironmentIds } from "./live-environment";
-import { withTenant, dbOf } from "./tenant";
+import { sourceTitles, sourceVersions } from "../analytics/display-facts";
+import { liveEnvironmentIds } from "../utils/live-environment";
+import { dbOf, type Tx } from "../utils/tenant";
+
+type CatalogQuery = z.infer<typeof catalogQuerySchema>;
+/** The cursor of a catalog page, decoded. */
+export interface CatalogCursor {
+  count: number;
+  key: string;
+  asOf: number;
+}
 
 /** Counters of one catalog row as Postgres returns them. */
 const rowCounts = {
@@ -19,7 +25,7 @@ const rowCounts = {
 };
 
 /** Row of the documents query (`source_key` is `''` for the unknown source). */
-export const documentRowSchema = z.object({
+const documentRowSchema = z.object({
   source_key: z.string(),
   chunks: z.number().int(),
   /** Items retrieved over the whole consulted set, and those with no source: the same on every row. */
@@ -29,14 +35,14 @@ export const documentRowSchema = z.object({
 });
 
 /** Row of the chunks query. */
-export const chunkRowSchema = z.object({
+const chunkRowSchema = z.object({
   item_ref: z.string(),
   kind: z.string(),
   ...rowCounts,
 });
 
 /** Aggregates shared by both catalog queries, over `ci` (first_in_turn marks the row that counts). */
-export const countsSelect = sql`
+const countsSelect = sql`
   (count(*) filter (where first_in_turn))::int as retrieved,
   count(distinct turn_id)::int as turns,
   max(retrieved_at) as last_retrieved_at,
@@ -51,7 +57,7 @@ export const countsSelect = sql`
  * (it is the last row of the last page), so every page after the first still includes it and the
  * keyset stays strict.
  */
-export function pageSql(
+function pageSql(
   items: SQL,
   groups: SQL,
   after: { count: number; key: string } | null,
@@ -91,51 +97,6 @@ export function pageSql(
 }
 
 /**
- * Common start of the catalog endpoints: the cursor and the consulted items. The caller has
- * already checked the permission. Throws 404 unless the project (and the environment, when
- * given) belongs to the caller's tenant, and 400 for an invalid cursor.
- */
-export async function catalogRequest<
-  Q extends z.infer<typeof catalogQuerySchema>,
->(
-  ctx: TenantContext,
-  projectId: string,
-  query: Q,
-  itemFilter?: (query: Q) => SQL,
-) {
-  const found = await withTenant(
-    ctx,
-    async (uow) => {
-      const tx = dbOf(uow);
-      const rows = await tx.execute(sql`
-        select 1 from project p
-        where p.tenant_id = ${ctx.tenantId} and p.id = ${projectId}
-          and (${query.environment ?? null}::text is null or exists (
-            select 1 from environment e
-            where e.tenant_id = p.tenant_id and e.project_id = p.id
-              and e.id = ${query.environment ?? null}))`);
-      return rows.length > 0;
-    },
-    { projectId },
-  );
-  if (!found) {
-    throw createError({ statusCode: 404, statusMessage: "Project not found" });
-  }
-  const after =
-    query.cursor === undefined ? null : decodeCountCursor(query.cursor);
-  return {
-    after,
-    items: retrievedChunks(
-      ctx,
-      projectId,
-      query,
-      after?.asOf ?? null,
-      itemFilter?.(query),
-    ),
-  };
-}
-
-/**
  * The retrieved chunks of the catalog: one row per chunk a tool or retrieval span returned
  * (`span_document`) in the live environments of the project (or the one asked for), in the window
  * of the range on the time the span was received. The catalog lists documents and their chunks: a
@@ -145,15 +106,15 @@ export async function catalogRequest<
  * `asOf` bound), `kind`, `item_ref`, `source_id`, `source_version`, `retrieved_at`, `first_in_turn`.
  */
 function retrievedChunks(
-  ctx: TenantContext,
+  tenantId: string,
   projectId: string,
-  query: z.infer<typeof catalogQuerySchema>,
+  query: CatalogQuery,
   asOf: number | null,
   /** Extra predicate over `span` and `d`, applied before the first-in-turn window (it must keep whole partitions). */
   extra?: SQL,
 ): SQL {
   const parts: SQL[] = [
-    sql`span.tenant_id = ${ctx.tenantId}`,
+    sql`span.tenant_id = ${tenantId}`,
     sql`span.project_id = ${projectId}`,
     sql`d.kind = 'chunk'`,
     sql`(span.tool_name is not null or span.tool_kind is not null)`,
@@ -161,7 +122,7 @@ function retrievedChunks(
   if (query.environment === undefined) {
     // Project-wide reads see live environments only: a deleted one is hidden.
     parts.push(
-      sql`span.environment_id in ${liveEnvironmentIds(ctx.tenantId, projectId)}`,
+      sql`span.environment_id in ${liveEnvironmentIds(tenantId, projectId)}`,
     );
   } else {
     parts.push(sql`span.environment_id = ${query.environment}`);
@@ -190,36 +151,93 @@ function retrievedChunks(
     where ${where}`;
 }
 
-/** Wire counters (`CatalogCounts`) of a row of the catalog queries. */
-export function toCounts(r: z.infer<z.ZodObject<typeof rowCounts>>) {
-  return {
-    retrieved: r.retrieved,
-    turns: r.turns,
-    lastRetrievedAt: r.last_retrieved_at.toISOString(),
-    versions: r.versions,
-    versionsCount: r.versions_count,
-  };
+/** True when the project (and the environment, when given) belongs to the tenant. */
+export async function projectVisible(
+  uow: Tx,
+  tenantId: string,
+  projectId: string,
+  environmentId: string | undefined,
+): Promise<boolean> {
+  const rows = await dbOf(uow).execute(sql`
+    select 1 from project p
+    where p.tenant_id = ${tenantId} and p.id = ${projectId}
+      and (${environmentId ?? null}::text is null or exists (
+        select 1 from environment e
+        where e.tenant_id = p.tenant_id and e.project_id = p.id
+          and e.id = ${environmentId ?? null}))`);
+  return rows.length > 0;
 }
 
-/** Cuts the extra row fetched to know whether there is a next page, and builds the cursor. */
-export function catalogPage<
-  T extends { retrieved: number; key_hash: string; as_of: number },
->(
-  rows: T[],
-  limit: number,
-  after: { asOf: number } | null,
-): { page: T[]; nextCursor: string | null } {
-  const page = rows.slice(0, limit);
-  const last = page.at(-1);
-  return {
-    page,
-    nextCursor:
-      rows.length > limit && last
-        ? encodeCountCursor(
-            last.retrieved,
-            last.key_hash,
-            after?.asOf ?? last.as_of,
-          )
-        : null,
+/** One page of documents (grouped by source) with the versions and titles of the page's sources. */
+export async function documentsPage(
+  uow: Tx,
+  tenantId: string,
+  projectId: string,
+  query: CatalogQuery,
+  after: CatalogCursor | null,
+) {
+  const tx = dbOf(uow);
+  const items = retrievedChunks(
+    tenantId,
+    projectId,
+    query,
+    after?.asOf ?? null,
+  );
+  const groups = sql`
+    select coalesce(source_id, '') as source_key,
+      md5(coalesce(source_id, '')) as key_hash,
+      count(distinct item_ref)::int as chunks, ${countsSelect},
+      (sum(count(*) filter (where first_in_turn)) over ())::int as cov_retrieved,
+      (sum(count(*) filter (where first_in_turn and source_id is null)) over ())::int as cov_without_source
+    from ci
+    group by coalesce(source_id, '')`;
+  const pageRows = await tx.execute(
+    pageSql(
+      items,
+      groups,
+      after,
+      query.limit,
+      sql`md5(coalesce(source_id, ''))`,
+      sql`source_key = ''`,
+    ),
+  );
+  const rows = pageRows.map((r) => documentRowSchema.parse(r));
+  // Display facts: the version numbers and the declared titles of the documents of this page.
+  const scope = {
+    tenantId,
+    projectId,
+    environmentId: query.environment ?? null,
   };
+  const pageIds = rows
+    .slice(0, query.limit)
+    .flatMap((r) => (r.source_key === "" ? [] : [r.source_key]));
+  const versions = await sourceVersions(tx, scope, pageIds, "document");
+  const titles = await sourceTitles(tx, scope, pageIds);
+  return { rows, versions, titles };
+}
+
+/** One page of the chunks of a document (a source, or the unknown source when `source` is undefined). */
+export async function chunksPage(
+  uow: Tx,
+  tenantId: string,
+  projectId: string,
+  query: CatalogQuery & { source?: string },
+  after: CatalogCursor | null,
+) {
+  // The source is one of the partition keys of the first-in-turn window, so it narrows the read.
+  const items = retrievedChunks(
+    tenantId,
+    projectId,
+    query,
+    after?.asOf ?? null,
+    sql`coalesce(nullif(d.declared ->> 'ctxflow.source_id', ''), '') = ${query.source ?? ""}`,
+  );
+  const groups = sql`
+      select item_ref, min(kind) as kind, md5(item_ref) as key_hash, ${countsSelect}
+      from ci
+      group by item_ref`;
+  const rows = await dbOf(uow).execute(
+    pageSql(items, groups, after, query.limit, sql`md5(item_ref)`),
+  );
+  return rows.map((r) => chunkRowSchema.parse(r));
 }
