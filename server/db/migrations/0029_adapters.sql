@@ -39,7 +39,7 @@ CREATE UNIQUE INDEX "adapter_environment_name_uq" ON "adapter" USING btree ("env
 CREATE UNIQUE INDEX "adapter_version_one_draft_uq" ON "adapter_version" USING btree ("adapter_id") WHERE "adapter_version"."status" = 'draft';--> statement-breakpoint
 CREATE UNIQUE INDEX "adapter_version_config_version_uq" ON "adapter_version" USING btree ("adapter_id","config_version") WHERE "adapter_version"."status" = 'published';--> statement-breakpoint
 CREATE INDEX "adapter_version_published_idx" ON "adapter_version" USING btree ("environment_id","adapter_id","published_at") WHERE "adapter_version"."status" = 'published';--> statement-breakpoint
--- Control plane adapters (M11 T5): row-level security, immutability of published versions and
+-- Control plane adapters: row-level security, immutability of published versions and
 -- guards. The statements below run as the owner role, like 0017. Tenant AND project must both
 -- be set (fail closed); open them with withTenant(ctx, fn, { projectId }).
 ALTER TABLE "adapter" ENABLE ROW LEVEL SECURITY;

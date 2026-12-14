@@ -1,4 +1,4 @@
--- Consulted catalog (M07 T8): one row per context item with its retrieval time, its C1 source and
+-- Consulted catalog: one row per context item with its retrieval time, its C1 source and
 -- how many usage assessments it has (and how many say "used"). The catalog endpoints group this
 -- view by source or by item_ref; the grouping depends on the caller's filters, so it is not stored.
 -- security_invoker = on: the view runs with the privileges (and RLS) of the caller, so the

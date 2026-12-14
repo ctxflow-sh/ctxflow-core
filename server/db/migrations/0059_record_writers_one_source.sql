@@ -1,6 +1,6 @@
--- A record item's source ignores the writer (6-1, "Frescura sin sondeo"): `source_name` is the writer's
+-- A record item's source ignores the writer: `source_name` is the writer's
 -- `service.name` and does not split a record's source, so the events of every writer of a record are one
--- source and the latest `record` event before the read decides (C-E). Before this, two writers of one
+-- source and the latest `record` event before the read decides. Before this, two writers of one
 -- record gave `ambiguous` / `multiple_sources`. Documents are unchanged: one source per `source_name`.
 -- `lineage_verdict` is the only object that changes (`context_item_lineage`, `c6_slice` and `omission`
 -- call it): the source list of a record is one entry, its `cur`/`nxt` lookups skip the `source_name`

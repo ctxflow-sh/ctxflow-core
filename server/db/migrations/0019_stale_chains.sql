@@ -1,4 +1,4 @@
--- Chains normalized by other adapter versions (M07): the sweep must also pick up an idle chain
+-- Chains normalized by other adapter versions: the sweep must also pick up an idle chain
 -- whose derived rows were written by code that has changed, so the runner can reset and replay it.
 -- Same pattern as ctxflow_pending_chains (0010): a SECURITY DEFINER function owned by
 -- ctxflow_chain_scanner, ACL first and owner after, returning chain keys only.

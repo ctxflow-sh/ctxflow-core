@@ -1,4 +1,4 @@
--- Every HTTP, database and MCP call, in a turn or as app traffic (6-2, T3). `call_operation` is a
+-- Every HTTP, database and MCP call, in a turn or as app traffic. `call_operation` is a
 -- derived, per-trace table (rebuilt by `trace_ref`); `tool_call` gains the MCP server, the declared
 -- operation and the observed access; `source_event` gains the trace and span of the `data.write`
 -- that reported it (never part of the chain key). The table is new and empty: no data to reset.

@@ -1,4 +1,4 @@
--- Consulted catalog, second review fix (M07 T8). The view of 0021 kept one row per (turn, item,
+-- Consulted catalog. The view of 0021 kept one row per (turn, item,
 -- source), so the other `source_version` values seen in the same turn were lost. Now it has every
 -- context item, and `first_in_turn` marks the one that counts for the counters (retrieved, turns,
 -- used, assessed); versions are read from all rows. Only the view changes.

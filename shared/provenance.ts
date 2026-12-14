@@ -287,7 +287,7 @@ const provenanceEdgeSchema = z.object({
   to: z.string(),
   /** `derivation`: input -> step, step -> output, or the unobserved link between versions. `consumption`: artifact -> turn. */
   kind: z.enum(["derivation", "consumption"]),
-  /** Derivation only. `matched`: a side is a plain value joined by id or hash; `unobserved`: no step observed (ADR rule 5). */
+  /** Derivation only. `matched`: a side is a plain value joined by id or hash; `unobserved`: no step observed. */
   confidence: z.enum(["declared", "matched", "unobserved"]).nullable(),
   /** Input -> step only, on a forward walk: why nothing came out of it. */
   ended: z.enum(["failed", "discarded", "no_output"]).nullable(),

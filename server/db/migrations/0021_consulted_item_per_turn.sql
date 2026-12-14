@@ -1,4 +1,4 @@
--- Consulted catalog, review fixes (M07 T8). Replaces the view of 0020 (not merged yet elsewhere):
+-- Consulted catalog. Replaces the view of 0020:
 -- * one row per (turn, item_ref, source): a chunk retrieved twice in a turn (search + rerank, or a
 --   repeated search) counts once, so `retrieved` = distinct (turn, item) pairs;
 -- * `used` and `assessed` are 0/1 per row and only for the scoring method `lexical-overlap-v1`

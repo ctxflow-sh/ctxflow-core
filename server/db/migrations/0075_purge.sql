@@ -25,7 +25,7 @@ ALTER TABLE "project" ADD COLUMN "deleted_at" timestamp with time zone;--> state
 ALTER TABLE "organization_deletion" ADD CONSTRAINT "organization_deletion_tenant_id_organization_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "purge_audit_tenant_idx" ON "purge_audit" USING btree ("tenant_id","requested_at");
 --> statement-breakpoint
--- Purge (ADR-021): soft delete with a 7-day grace period, then a physical purge by a
+-- Purge: soft delete with a 7-day grace period, then a physical purge by a
 -- SECURITY DEFINER function owned by ctxflow_purger. Runs as the owner role. The role is
 -- bootstrapped (docker/initdb/01-roles.sh, or ops) because only a superuser, or an admin with
 -- CREATEROLE and BYPASSRLS, can create a BYPASSRLS role.
