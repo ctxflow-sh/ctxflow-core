@@ -1,0 +1,334 @@
+<script setup lang="ts">
+/** Sources view: renders one `SourceFreshness` response (each source against the index). */
+
+import { RouterLink } from "vue-router";
+import { computed } from "vue";
+import { useEnvPathOf } from "@/composables/useEnvPathOf";
+import { FolderSync } from "@lucide/vue";
+import { appliedRangeText } from "@/lib/range";
+import DataFigure from "@/components/views/DataFigure.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import StatusChip from "@/components/views/StatusChip.vue";
+import PaginationBar from "@/components/views/PaginationBar.vue";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  documentName,
+  documentNameClass,
+  formatDateTime,
+  shortHash,
+  versionLabel,
+} from "@/lib/format";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_LABELLED,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
+import type {
+  Figure,
+  SourceFreshness,
+  SourceRow,
+  SourcesTotals,
+} from "#shared/data-views";
+
+const pathOf = useEnvPathOf();
+const props = defineProps<{
+  data: SourceFreshness;
+  /** Page above the current one exists (the cursor trail is the page's). */
+  hasNewer?: boolean;
+  /** A page is on its way (the pagination shows it). */
+  busy?: boolean;
+}>();
+defineEmits<{ newer: []; older: [] }>();
+
+/** The raw version and the hash the label stands for, for the tooltip. */
+function versionTitle(r: SourceRow): string | undefined {
+  const parts = [r.version, r.hash === null ? null : shortHash(r.hash)].filter(
+    (p): p is string => p !== null,
+  );
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
+const TOTALS: { key: keyof SourcesTotals; label: string; hint: string }[] = [
+  { key: "observed", label: "Observed", hint: "Sources seen at any time." },
+  {
+    key: "changedInRange",
+    label: "Changed",
+    hint: "Sources changed in the range. Resyncs do not count.",
+  },
+  {
+    key: "deletedStillIndexed",
+    label: "Deleted, indexed",
+    hint: "Deleted in the source, chunks still in the index. Needs cleanup.",
+  },
+  {
+    key: "indexBehind",
+    label: "Index behind",
+    hint: "The source changed and the index has the old version.",
+  },
+];
+
+const hasRows = computed(() => props.data.items.length > 0);
+const sourceMissing = computed(
+  () => props.data.totals.observed.status === "unavailable",
+);
+/** Why the columns of the list are n/a: the distinct reasons the API gave, in order of appearance. */
+const naNotes = computed(() => {
+  const reasons = new Set<string>();
+  for (const r of props.data.items) {
+    for (const f of [r.liveChunks, r.indexUpToDate, r.deletedStillIndexed]) {
+      if (f.status === "unavailable") reasons.add(f.reason);
+    }
+  }
+  return [...reasons];
+});
+
+function fig(k: keyof SourcesTotals): Figure<number> {
+  return props.data.totals[k];
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-4" data-testid="sources-view">
+    <div
+      class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+    >
+      <Badge variant="outline" data-testid="range-badge">{{
+        appliedRangeText(data.range)
+      }}</Badge>
+      <InfoPopover
+        label="the order"
+        text="Order: deleted with live chunks, then index behind, then last change, newest first."
+      />
+    </div>
+
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <DataFigure
+        v-for="t in TOTALS"
+        :key="t.key"
+        :label="t.label"
+        :status="fig(t.key).status"
+        :reason="fig(t.key).reason"
+        :unlocked-by="fig(t.key).unlockedBy"
+        :docs-path="fig(t.key).docsPath"
+        :definition="t.hint"
+        :testid="`total-${t.key}`"
+      >
+        <p
+          :class="[
+            'text-3xl font-semibold tabular-nums',
+            (t.key === 'deletedStillIndexed' || t.key === 'indexBehind') &&
+            (fig(t.key).value ?? 0) > 0
+              ? 'text-warning'
+              : '',
+          ]"
+          data-testid="total-value"
+        >
+          {{ fig(t.key).value }}
+        </p>
+      </DataFigure>
+    </div>
+
+    <div
+      v-if="!hasRows && !sourceMissing"
+      class="rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center"
+      data-testid="sources-empty"
+    >
+      <FolderSync class="mx-auto mb-3 size-6 text-muted-foreground" />
+      <p class="text-sm font-medium">No sources</p>
+    </div>
+
+    <div
+      v-else-if="sourceMissing"
+      class="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-3 text-sm"
+      data-testid="sources-na"
+    >
+      <StatusChip kind="na" />
+      <span>Source list</span>
+      <InfoPopover
+        label="the source list"
+        :text="data.totals.observed.reason"
+        :unlocked-by="data.totals.observed.unlockedBy"
+        :docs-path="data.totals.observed.docsPath"
+      />
+    </div>
+
+    <div v-else class="rounded-lg border border-border bg-card">
+      <Table :class="CARD_TABLE" data-testid="sources-table">
+        <TableHeader :class="CARD_HEAD">
+          <TableRow>
+            <TableHead>Source</TableHead>
+            <TableHead>Version</TableHead>
+            <TableHead>Op</TableHead>
+            <TableHead>Changed</TableHead>
+            <TableHead class="text-right">Chunks</TableHead>
+            <TableHead>
+              <span class="inline-flex items-center gap-1"
+                >Index<InfoPopover
+                  label="Index"
+                  text="Level reported by the retired observers (older data only): N1 saw versions only, N2 also saw content hashes."
+                  testid="sources-levels-info"
+                  ><ul class="flex flex-col gap-1" data-testid="sources-levels">
+                    <li
+                      v-for="r in data.items"
+                      :key="`${r.sourceName}/${r.sourceId}`"
+                      class="flex items-center justify-between gap-3"
+                      data-testid="sources-level-row"
+                    >
+                      <span class="truncate font-mono text-xs">{{
+                        r.sourceId
+                      }}</span><span class="font-mono text-xs">{{
+                        r.level
+                      }}</span>
+                    </li>
+                  </ul></InfoPopover
+                ></span
+              >
+            </TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody :class="CARD_BODY">
+          <TableRow
+            v-for="r in data.items"
+            :key="`${r.sourceName}/${r.sourceId}`"
+            :class="[
+              CARD_ROW,
+              'max-md:grid-cols-1',
+              r.deletedStillIndexed.value ? 'bg-destructive/5' : '',
+            ]"
+            data-testid="source-row"
+            :data-source-id="r.sourceId"
+            :data-level="r.level"
+          >
+            <TableCell :class="[CARD_CELL, 'whitespace-nowrap']">
+              <span class="max-md:block max-md:truncate">
+                <span
+                  :class="
+                    documentNameClass(documentName(r.sourceTitle, r.sourceId))
+                  "
+                  :title="r.sourceId"
+                  >{{ documentName(r.sourceTitle, r.sourceId).label }}</span
+                >
+                <span class="ml-2 text-xs text-muted-foreground">{{
+                  r.sourceName
+                }}</span>
+                <RouterLink
+                  :to="{
+                    path: pathOf('conversations'),
+                    query: { document: r.sourceId },
+                  }"
+                  class="ml-2 text-xs text-primary hover:underline"
+                  data-testid="source-conversations-link"
+                  >Conversations</RouterLink
+                >
+              </span>
+            </TableCell>
+            <TableCell :class="[CARD_CELL, CARD_LABELLED]" data-label="Version">
+              <span
+                class="text-xs max-md:text-sm"
+                :title="versionTitle(r)"
+                data-testid="cell-version"
+                >{{ versionLabel(r.version, r.versionFacts, true) }}</span
+              >
+            </TableCell>
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="font-mono text-xs"
+              data-label="Op"
+              >{{ r.op }}</TableCell
+            >
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="whitespace-nowrap"
+              data-label="Changed"
+              data-testid="cell-changed"
+            >
+              <template v-if="r.lastChangedAt">{{
+                formatDateTime(r.lastChangedAt)
+              }}</template>
+              <span v-else class="text-xs text-muted-foreground"
+                >seen {{ formatDateTime(r.firstObservedAt) }}</span
+              >
+            </TableCell>
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              class="text-right tabular-nums"
+              data-label="Chunks"
+              data-testid="cell-chunks"
+            >
+              <template v-if="r.liveChunks.value !== null">{{
+                r.liveChunks.value
+              }}</template>
+              <StatusChip v-else kind="na" icon-only word-below-md />
+            </TableCell>
+            <TableCell
+              :class="[CARD_CELL, CARD_LABELLED]"
+              data-label="Index"
+              data-testid="cell-current"
+            >
+              <StatusChip
+                v-if="r.indexUpToDate.value !== null"
+                :kind="r.indexUpToDate.value ? 'ok' : 'warning'"
+                icon-only
+                word-below-md
+                :label="r.indexUpToDate.value ? 'current' : 'behind'"
+              />
+              <StatusChip
+                v-else
+                kind="na"
+                icon-only
+                word-below-md
+                :label="r.level === 'N1' ? 'needs content hashes' : 'n/a'"
+                :data-testid="r.level === 'N1' ? 'cell-needs-n2' : undefined"
+              />
+            </TableCell>
+            <TableCell :class="[CARD_CELL, 'max-md:empty:hidden']">
+              <StatusChip
+                v-if="r.deletedStillIndexed.value"
+                kind="deleted"
+                icon-only
+                word-below-md
+                label="deleted in source, still in index"
+                data-testid="flag-deleted-indexed"
+              />
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <PaginationBar
+        v-if="data.nextCursor !== null || hasNewer"
+        :busy="busy"
+        class="border-t border-border px-4 pb-3"
+        :shown="data.items.length"
+        :has-newer="hasNewer"
+        :has-older="data.nextCursor !== null"
+        noun="sources"
+        order="attention first"
+        @newer="$emit('newer')"
+        @older="$emit('older')"
+      />
+    </div>
+
+    <div
+      v-if="naNotes.length > 0"
+      class="flex items-center gap-1.5 text-xs text-muted-foreground"
+      data-testid="sources-na-columns"
+    >
+      <StatusChip kind="na" /> columns
+      <InfoPopover label="the n/a columns" testid="sources-n1-note">
+        <p v-for="n in naNotes" :key="n">{{ n }}</p>
+      </InfoPopover>
+    </div>
+  </div>
+</template>
