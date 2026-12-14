@@ -31,7 +31,8 @@ export function postTraces(
 }
 
 /** The scheduled tasks of `nitro.scheduledTasks` that a test can run on demand. */
-export type SweepTask = "text:sweep" | "purge:sweep" | "ledger:sweep";
+export type SweepTask =
+  "text:sweep" | "purge:sweep" | "ledger:sweep" | "auth:sweep";
 
 /**
  * Runs the scheduled task `name` now (test-build route, `server/test-build/run-task-route.ts`), until

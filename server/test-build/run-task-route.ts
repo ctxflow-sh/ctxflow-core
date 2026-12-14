@@ -6,6 +6,7 @@ const TASKS: ReadonlySet<string> = new Set([
   "text:sweep",
   "purge:sweep",
   "ledger:sweep",
+  "auth:sweep",
 ]);
 
 /**

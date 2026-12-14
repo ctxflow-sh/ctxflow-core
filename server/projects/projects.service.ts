@@ -17,7 +17,7 @@ import {
 } from "../purge/purge.service";
 import { defaultLedgerRetentionDays } from "../utils/ledger-retention";
 import { slugOrThrow } from "../utils/slug";
-import type { TenantContext } from "../utils/tenant-context";
+import { auditRef, type TenantContext } from "../utils/tenant-context";
 import { withTenant } from "../utils/tenant";
 import * as projectRepo from "./projects.repo";
 import type { ProjectRow, ProjectSettings } from "./projects.repo";
@@ -34,6 +34,8 @@ export async function createProject(
   ctx: TenantContext,
   name: string,
 ): Promise<ProjectRow> {
+  // A key limited to a project cannot make another one.
+  if (ctx.projectId !== undefined) throw forbidden();
   const { tenantId } = ctx;
   const slug = slugOrThrow(name);
   const entitlements = await entitlementsFor(tenantId);
@@ -133,7 +135,7 @@ export function deleteProject(
   return markDeleted(
     "project",
     { tenantId: ctx.tenantId, projectId },
-    ctx.userId,
+    auditRef(ctx),
   );
 }
 
@@ -142,7 +144,11 @@ export function purgeProject(
   ctx: TenantContext,
   projectId: string,
 ): Promise<void> {
-  return purgeNow("project", { tenantId: ctx.tenantId, projectId }, ctx.userId);
+  return purgeNow(
+    "project",
+    { tenantId: ctx.tenantId, projectId },
+    auditRef(ctx),
+  );
 }
 
 /** Brings back a project in its grace period. */
@@ -153,7 +159,7 @@ export function restoreProject(
   return restoreDeleted(
     "project",
     { tenantId: ctx.tenantId, projectId },
-    ctx.userId,
+    auditRef(ctx),
   );
 }
 

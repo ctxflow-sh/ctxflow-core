@@ -9,6 +9,8 @@ const props = defineProps<{
   /** `data-testid` of the value and of the copy button. */
   testid: string;
   copyTestid: string;
+  /** Accessible name of the copy button. */
+  label?: string;
 }>();
 
 async function copy(): Promise<void> {
@@ -33,7 +35,7 @@ async function copy(): Promise<void> {
       >
       <Button
         size="sm"
-        aria-label="Copy the API key"
+        :aria-label="label ?? 'Copy the API key'"
         :data-testid="copyTestid"
         @click="copy"
         ><Copy />Copy</Button

@@ -1,10 +1,14 @@
 import { defineNitroPlugin } from "nitropack/runtime";
+import { parseServiceKeyMaxDays } from "../credentials/credentials.rules";
 import { assertAuthEnv, assertBaseUrl } from "../http/auth";
 import { assertMailEnv } from "../mail";
+import { parseOAuthEnv } from "../oauth/oauth.rules";
 
-/** Refuses to start with a weak auth secret, a missing public URL or without a mail transport. */
+/** Refuses to start with a weak auth secret, a missing public URL, no mail transport, an invalid service key maximum or an invalid OAuth switch. */
 export default defineNitroPlugin(() => {
   assertAuthEnv();
   assertBaseUrl();
   assertMailEnv();
+  parseServiceKeyMaxDays(process.env.CTXFLOW_SERVICE_KEY_MAX_DAYS);
+  parseOAuthEnv(process.env);
 });

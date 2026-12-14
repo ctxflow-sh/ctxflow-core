@@ -79,7 +79,7 @@ describe("text retention: the scheduled text:sweep", () => {
       server,
       cookie,
       "PATCH",
-      `/api/projects/${tenant.projectId}/settings`,
+      `/api/v1/projects/${tenant.projectId}/settings`,
       { textRetentionDays: 1 },
     );
     expect(settings.status).toBe(200);
@@ -98,7 +98,7 @@ describe("text retention: the scheduled text:sweep", () => {
         "the fixture has fewer than two turns with retrieved items",
       );
     }
-    const base = `/api/environments/${tenant.environmentId}`;
+    const base = `/api/v1/environments/${tenant.environmentId}`;
     const read = async () => ({
       turn: await getJson<TurnDetail>(
         server,

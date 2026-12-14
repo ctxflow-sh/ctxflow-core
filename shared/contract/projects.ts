@@ -23,7 +23,7 @@ import {
   projectSettingsPatchSchema,
   projectSettingsSchema,
 } from "../tenancy";
-import { errors, tenantErrors } from "./errors";
+import { errors, keyErrors, tenantErrors } from "./errors";
 import {
   idSchema,
   isoDateTime,
@@ -52,7 +52,7 @@ export type Project = z.infer<typeof projectSchema>;
 
 const projectTags = ["Projects"] as const;
 const lifecycleErrors = {
-  ...tenantErrors,
+  ...keyErrors,
   NOT_FOUND: errors.NOT_FOUND,
 } as const;
 
@@ -65,10 +65,18 @@ export const projectsContract = {
     summary: "Projects of the active organization",
     description: "Newest first.",
   })
-    .meta({ status: "done" })
+    .meta({
+      status: "done",
+      audience: "public",
+      mcp: {
+        expose: true,
+        description:
+          "Start here: returns the project ids that the other tools need. Call listEnvironments with a project id to get the environment ids that every environment read needs.",
+      },
+    })
     .input(noInput)
     .output(z.array(projectSchema))
-    .errors(tenantErrors),
+    .errors(keyErrors),
   create: route({
     method: "POST",
     path: "/projects",
@@ -78,11 +86,11 @@ export const projectsContract = {
     description:
       "Creates the Development, Staging and Production environments with it. 409 `LIMIT_EXCEEDED` at `projects.max`; 409 `CONFLICT` when the name is in use; 403 `FORBIDDEN` when the organization is pending deletion.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(createProjectSchema)
     .output(projectSchema)
     .errors({
-      ...tenantErrors,
+      ...keyErrors,
       VALIDATION: errors.VALIDATION,
       CONFLICT: errors.CONFLICT,
       LIMIT_EXCEEDED: errors.LIMIT_EXCEEDED,
@@ -94,7 +102,7 @@ export const projectsContract = {
     tags: projectTags,
     summary: "One project",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(projectParams)
     .output(projectSchema)
     .errors(lifecycleErrors),
@@ -106,7 +114,7 @@ export const projectsContract = {
     summary: "Rename a project",
     description: "The slug is its stable identifier and does not change.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(projectParams.extend(createProjectSchema.shape))
     .output(projectSchema)
     .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),
@@ -119,7 +127,7 @@ export const projectsContract = {
     description:
       "It disappears at once and its API keys stop working (401); its data is purged after the grace period.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(projectParams)
     .output(deleteResultSchema)
     .errors(lifecycleErrors),
@@ -132,7 +140,7 @@ export const projectsContract = {
     description:
       "«Store text» and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(projectSettingsPatchSchema.safeExtend(projectParams.shape))
     .output(projectSettingsSchema)
     .errors({
@@ -148,7 +156,7 @@ export const projectsContract = {
     summary: "What «Delete now» removes for a project pending deletion",
     description: "Counts only. Owner and admin.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(projectParams)
     .output(deleteImpactSchema)
     .errors(lifecycleErrors),
@@ -161,7 +169,7 @@ export const projectsContract = {
     description:
       "Environments, spans (approximate), active keys and the last ingest.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(projectParams)
     .output(deleteImpactSchema)
     .errors(lifecycleErrors),
@@ -173,7 +181,7 @@ export const projectsContract = {
     summary: "Environments of the project that can still be restored",
     description: "Owner and admin.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(projectParams)
     .output(z.array(pendingDeletionSchema))
     .errors(tenantErrors),
@@ -186,7 +194,7 @@ export const projectsContract = {
     description:
       "Marks it, and the environments deleted with it, to be purged without waiting for the grace period, and starts the purge. It cannot be undone. 404 when it is not marked deleted; 409 when its organization is deleted too. Owner and admin.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(projectParams)
     .output(purgeNowResultSchema)
     .errors({ ...lifecycleErrors, CONFLICT: errors.CONFLICT }),
@@ -199,7 +207,7 @@ export const projectsContract = {
     description:
       "The project, the environments deleted with it and the API keys that the delete revoked come back. 404 when it is not marked deleted; 409 once its purge has started. Owner and admin.",
   })
-    .meta({ status: "done" })
+    .meta({ status: "done", audience: "internal" })
     .input(projectParams)
     .output(restoreResultSchema)
     .errors({ ...lifecycleErrors, CONFLICT: errors.CONFLICT }),
@@ -213,7 +221,7 @@ export const projectsContract = {
       description:
         "Grouped by C1 `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "public", mcp: { expose: true } })
       .input(projectParams.extend(catalogQuerySchema.shape))
       .output(documentsPageSchema)
       .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),
@@ -226,7 +234,14 @@ export const projectsContract = {
       description:
         "Most retrieved first. The document is `source` (a C1 `source_id`) or `unknownSource=true` for the items that declared none. Never content.",
     })
-      .meta({ status: "done" })
+      .meta({
+        status: "done",
+        audience: "public",
+        mcp: {
+          expose: true,
+          description: "Takes a `source` id from listCatalogDocuments.",
+        },
+      })
       .input(chunksQuerySchema.safeExtend(projectParams.shape))
       .output(catalogChunksPageSchema)
       .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),

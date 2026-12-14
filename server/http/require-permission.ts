@@ -3,6 +3,7 @@ import { parseOrgRole, roles, type Permissions } from "#shared/access";
 import { domainError, forbidden } from "../errors";
 import { clearActiveOrganization, findMembership } from "../auth/auth.repo";
 import type { TenantContext } from "../utils/tenant-context";
+import { presentedCredential, requireCredential } from "./require-credential";
 import { requireSession, type AuthSession } from "./require-session";
 
 /**
@@ -37,17 +38,62 @@ export async function requireTenant(
   if (role === null) {
     throw forbidden();
   }
-  return { userId: user.id, tenantId, role };
+  return { actor: { kind: "user", userId: user.id }, tenantId, role };
 }
 
-/** `requireTenant` plus the permissions check: FORBIDDEN when the role lacks them. */
-export async function requirePermission(
+/** Who a request is, and how it proved it: a session cookie, a service key or personal token, or an OAuth access token (`Authorization: Bearer`). */
+export interface Caller {
+  tenant: TenantContext;
+  /**
+   * `key` for a service key or a personal token, `oauth` for an OAuth access token; only the
+   * procedures meant for the public API accept either.
+   */
+  credential: "session" | "key" | "oauth";
+}
+
+/**
+ * The one place that tells who calls a route of the API. A request with `Authorization: Bearer
+ * ctxs_...|ctxp_...` is a key and one with a JWT is an OAuth access token (both checked on every
+ * request: `requireCredential`); anything else takes the cookie path (`requireTenant`), unchanged.
+ * A bearer credential and a cookie together: the bearer credential wins.
+ */
+async function requireCaller(event: H3Event): Promise<Caller> {
+  const presented = presentedCredential(event);
+  if (presented !== undefined) {
+    return {
+      tenant: await requireCredential(event, presented),
+      credential: presented.kind === "oauth" ? "oauth" : "key",
+    };
+  }
+  return { tenant: await requireTenant(event), credential: "session" };
+}
+
+/** `requireTenant` (the session only, never a key) plus the permissions check: for page routes. */
+export async function requireSessionPermission(
   event: H3Event,
   permissions: Permissions,
 ): Promise<TenantContext> {
   const ctx = await requireTenant(event);
-  if (!roles[ctx.role].authorize(permissions).success) {
+  if (!roles[ctx.role].authorize(permissions).success) throw forbidden();
+  return ctx;
+}
+
+/** `requireCaller` plus the permissions check: FORBIDDEN when the role lacks them. */
+export async function requireCallerPermission(
+  event: H3Event,
+  permissions: Permissions,
+): Promise<Caller> {
+  const caller = await requireCaller(event);
+  if (!roles[caller.tenant.role].authorize(permissions).success) {
     throw forbidden();
   }
-  return ctx;
+  return caller;
+}
+
+/** The tenant of `requireCallerPermission`, for routes that do not care how the caller proved who it is. */
+export async function requirePermission(
+  event: H3Event,
+  permissions: Permissions,
+): Promise<TenantContext> {
+  return (await requireCallerPermission(event, permissions)).tenant;
 }

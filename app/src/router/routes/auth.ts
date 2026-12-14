@@ -18,6 +18,11 @@ export const authRoutes: RouteRecordRaw[] = [
     meta: { layout: "auth" },
   },
   {
+    path: "/oauth/consent",
+    component: () => import("@/pages/OAuthConsentPage.vue"),
+    meta: { layout: "auth" },
+  },
+  {
     path: "/pending-organization/:id",
     component: () => import("@/pages/PendingOrganizationPage.vue"),
     meta: { layout: "auth" },

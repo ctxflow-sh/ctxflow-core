@@ -66,7 +66,7 @@ async function newLicense(over: Record<string, unknown> = {}): Promise<string> {
 
 async function status(core: RunningServer): Promise<LicenseStatusAdmin> {
   return (await (
-    await getRaw(core, cookie, "/api/license")
+    await getRaw(core, cookie, "/api/v1/license")
   ).json()) as LicenseStatusAdmin;
 }
 
@@ -171,7 +171,7 @@ describe("license activation and renewal (V2)", () => {
     const key = await newLicense();
     const core = await startCore();
     expect((await status(core)).state).toBe("unlicensed");
-    expect((await post(core, "/api/license/activate", { key })).status).toBe(
+    expect((await post(core, "/api/v1/license/activate", { key })).status).toBe(
       200,
     );
     const fromKey = await status(core);
@@ -183,7 +183,8 @@ describe("license activation and renewal (V2)", () => {
       .object({ activation_token: z.string() })
       .parse(await stub.control("/control/activation-token", { key }));
     expect(
-      (await post(core, "/api/license/activate", { activation_token })).status,
+      (await post(core, "/api/v1/license/activate", { activation_token }))
+        .status,
     ).toBe(200);
     const fromToken = await status(core);
 
@@ -207,7 +208,7 @@ describe("license activation and renewal (V2)", () => {
   it("(c) Renew now brings a plan change without a restart, and flags a skewed clock", async () => {
     const key = await newLicense();
     const core = await startCore();
-    await post(core, "/api/license/activate", { key });
+    await post(core, "/api/v1/license/activate", { key });
     expect((await status(core)).features).toEqual(["feature_a"]);
 
     await stub.control("/control/license", {
@@ -217,7 +218,7 @@ describe("license activation and renewal (V2)", () => {
     });
     // The stub waits a second so the new cert has a later iat.
     await sleep(1100);
-    const renewed = await post(core, "/api/license/renew");
+    const renewed = await post(core, "/api/v1/license/renew");
     expect(renewed.status).toBe(200);
     expect(await status(core)).toMatchObject({
       plan: "plan_b",
@@ -227,7 +228,7 @@ describe("license activation and renewal (V2)", () => {
 
     await stub.control("/control/clock", { offset_seconds: 3600 });
     await sleep(1100);
-    await post(core, "/api/license/renew");
+    await post(core, "/api/v1/license/renew");
     const skewed = await status(core);
     expect(skewed.clockSkewWarning).toBe(true);
     expect(skewed.clockSkewSeconds).toBeGreaterThan(3500);
@@ -236,14 +237,14 @@ describe("license activation and renewal (V2)", () => {
   it("(d) with the stub down it stays active until exp and in grace until exp + 14 days", async () => {
     const key = await newLicense();
     const core = await startCore();
-    await post(core, "/api/license/activate", { key });
+    await post(core, "/api/v1/license/activate", { key });
     const before = await status(core);
     expect(before.state).toBe("active");
     const exp = before.exp ?? 0;
 
     await stub.control("/control/stop");
     await expectFailure(
-      await post(core, "/api/license/renew"),
+      await post(core, "/api/v1/license/renew"),
       502,
       "unreachable",
     );
@@ -256,7 +257,7 @@ describe("license activation and renewal (V2)", () => {
     expect((await status(core)).state).toBe("grace");
     // In grace, "Renew now" with the stub down fails and keeps the plan and features.
     await expectFailure(
-      await post(core, "/api/license/renew"),
+      await post(core, "/api/v1/license/renew"),
       502,
       "unreachable",
     );
@@ -280,19 +281,19 @@ describe("license activation and renewal (V2)", () => {
   it("(e) a lost renew response and a retry do not break the license", async () => {
     const key = await newLicense();
     const core = await startCore();
-    await post(core, "/api/license/activate", { key });
+    await post(core, "/api/v1/license/activate", { key });
 
     await stub.control("/control/drop-next");
     await expectFailure(
-      await post(core, "/api/license/renew"),
+      await post(core, "/api/v1/license/renew"),
       502,
       "unreachable",
     );
     expect((await status(core)).state).toBe("active");
 
     await sleep(1100);
-    expect((await post(core, "/api/license/renew")).status).toBe(200);
-    expect((await post(core, "/api/license/renew")).status).toBe(200);
+    expect((await post(core, "/api/v1/license/renew")).status).toBe(200);
+    expect((await post(core, "/api/v1/license/renew")).status).toBe(200);
     expect((await status(core)).state).toBe("active");
 
     const renews = await callsTo("/v1/renew");
@@ -309,12 +310,12 @@ describe("license activation and renewal (V2)", () => {
     const other = await startCore({
       CTXFLOW_INSTANCE_ADMINS: "someone-else@example.test",
     });
-    expect((await post(other, "/api/license/activate", { key })).status).toBe(
-      403,
-    );
+    expect(
+      (await post(other, "/api/v1/license/activate", { key })).status,
+    ).toBe(403);
     // Not an admin: the reduced shape, without the instance id and the other admin fields.
     const reduced = (await (
-      await getRaw(other, cookie, "/api/license")
+      await getRaw(other, cookie, "/api/v1/license")
     ).json()) as Record<string, unknown>;
     expect(reduced).toMatchObject({ canManage: false, state: "unlicensed" });
     for (const field of [
@@ -328,24 +329,24 @@ describe("license activation and renewal (V2)", () => {
 
     // Unset (fail closed): nobody is an instance admin.
     const unset = await startCore({ CTXFLOW_INSTANCE_ADMINS: "" });
-    expect((await post(unset, "/api/license/activate", { key })).status).toBe(
-      403,
-    );
+    expect(
+      (await post(unset, "/api/v1/license/activate", { key })).status,
+    ).toBe(403);
 
     // Listed, with another case and spaces around it: allowed.
     const listed = await startCore({
       CTXFLOW_INSTANCE_ADMINS: ` x@example.test , ${adminEmail.toUpperCase()} `,
     });
     expect((await status(listed)).canManage).toBe(true);
-    expect((await post(listed, "/api/license/activate", { key })).status).toBe(
-      200,
-    );
+    expect(
+      (await post(listed, "/api/v1/license/activate", { key })).status,
+    ).toBe(200);
     expect((await status(listed)).state).toBe("active");
 
     // Listed but not verified: 403.
     await admin`update "user" set email_verified = false where email = ${adminEmail}`;
     try {
-      expect((await post(listed, "/api/license/renew")).status).toBe(403);
+      expect((await post(listed, "/api/v1/license/renew")).status).toBe(403);
     } finally {
       await admin`update "user" set email_verified = true where email = ${adminEmail}`;
     }
@@ -354,7 +355,7 @@ describe("license activation and renewal (V2)", () => {
   it("(g) maps 401, 409 and 410 of the license server to their results", async () => {
     const core = await startCore();
     await expectFailure(
-      await post(core, "/api/license/activate", { key: "no-such-key" }),
+      await post(core, "/api/v1/license/activate", { key: "no-such-key" }),
       400,
       "invalid_credential",
     );
@@ -365,19 +366,19 @@ describe("license activation and renewal (V2)", () => {
       instance_id: "inst_other",
     });
     await expectFailure(
-      await post(core, "/api/license/activate", { key: full }),
+      await post(core, "/api/v1/license/activate", { key: full }),
       409,
       "max_instances",
     );
     expect((await status(core)).state).toBe("unlicensed");
 
     const key = await newLicense();
-    expect((await post(core, "/api/license/activate", { key })).status).toBe(
+    expect((await post(core, "/api/v1/license/activate", { key })).status).toBe(
       200,
     );
     await stub.control("/control/cancel", { key });
     await expectFailure(
-      await post(core, "/api/license/renew"),
+      await post(core, "/api/v1/license/renew"),
       410,
       "license_cancelled",
     );
@@ -387,7 +388,7 @@ describe("license activation and renewal (V2)", () => {
     await clockAt((kept.exp ?? 0) + 1);
     expect((await status(core)).state).toBe("grace");
     await expectFailure(
-      await post(core, "/api/license/activate", { key }),
+      await post(core, "/api/v1/license/activate", { key }),
       410,
       "license_cancelled",
     );
@@ -417,7 +418,7 @@ describe("license activation and renewal (V2)", () => {
       features: ["feature_a", "feature_b"],
     });
     await sleep(1100);
-    expect((await post(a, "/api/license/renew")).status).toBe(200);
+    expect((await post(a, "/api/v1/license/renew")).status).toBe(200);
     const seenByB = await waitStatus(
       b,
       (s) => s.features.includes("feature_b"),

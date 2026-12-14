@@ -25,7 +25,7 @@ if (!isContractRouter(minified)) {
  * scripts/client-contract.ts), so the bundle holds no zod and no schema. Types: the real contract,
  * through `import type`, so every call is checked against it and nothing of `server/` is imported.
  */
-const link = new OpenAPILink(minified, { url: `${location.origin}/api` });
+const link = new OpenAPILink(minified, { url: `${location.origin}/api/v1` });
 const client: ContractRouterClient<Contract> = createORPCClient(link);
 
 /** Typed calls (`orpc.instance.usage.get.call()`) and TanStack Query options (`.queryOptions()`, `.mutationOptions()`). */

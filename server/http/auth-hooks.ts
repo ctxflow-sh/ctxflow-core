@@ -19,6 +19,12 @@ import {
   type OrganizationRefs,
 } from "../auth/auth.service";
 import { MailDeliveryError } from "../auth/mail-delivery-error";
+import {
+  limitDynamicRegistration,
+  type OAuthConfig,
+  type OAuthIdentity,
+} from "../oauth/oauth.rules";
+import { dynamicRegistrationRoom } from "../oauth/oauth.service";
 import { DomainError } from "../errors";
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
@@ -67,10 +73,55 @@ function organizationRefs(ctx: HookContext): OrganizationRefs {
   };
 }
 
-/** The `before` hook: the sole-owner rule of an account delete, deleted organizations, the member-change rules. */
-export function beforeHook() {
+/**
+ * The limits of a dynamic client registration (`POST /oauth2/register`, open to anyone): a public
+ * client, a redirect to the user's own machine or to an allowed host, no key material, and room
+ * for one more (counted in the database). The fields it forces are merged over the request.
+ */
+async function limitRegistration(ctx: HookContext, oauth: OAuthConfig) {
+  const limited = limitDynamicRegistration(ctx.body, oauth.dcr.redirectHosts);
+  if (!limited.ok) {
+    throw new APIError("BAD_REQUEST", {
+      error: limited.refusal.error,
+      error_description: limited.refusal.description,
+    });
+  }
+  if (!(await dynamicRegistrationRoom())) {
+    throw new APIError("TOO_MANY_REQUESTS", {
+      error: "temporarily_unavailable",
+      error_description:
+        "too many clients registered recently, try again later",
+    });
+  }
+  return { context: { body: limited.overrides } };
+}
+
+/**
+ * An authorization request with no `resource` (RFC 8707) is made for the MCP server. Without it the plugin issues an opaque token that neither the MCP server nor the REST API
+ * accepts, and most MCP clients do not send the parameter.
+ */
+function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
+  const query: unknown = ctx.query;
+  const given =
+    typeof query === "object" && query !== null && "resource" in query
+      ? query.resource
+      : undefined;
+  if (given !== undefined && given !== "") return undefined;
+  return {
+    context: {
+      query: { resource: [identity.mcpResource] },
+    },
+  };
+}
+
+/** The `before` hook: the limits of a dynamic registration, the default resources of an authorization, the sole-owner rule of an account delete, deleted organizations, the member-change rules. */
+export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
   return createAuthMiddleware((ctx) =>
     asApiError(async () => {
+      if (ctx.path === "/oauth2/register") return limitRegistration(ctx, oauth);
+      if (ctx.path === "/oauth2/authorize") {
+        return defaultResources(ctx, identity);
+      }
       // the sole-owner rule at the request, so the user learns it before an email is sent.
       if (ctx.path === "/delete-user") {
         const current = await getSessionFromCtx(ctx);

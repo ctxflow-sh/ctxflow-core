@@ -61,7 +61,7 @@ async function expectChainVerifies(
   const res = await getRaw(
     server,
     cookie,
-    `/api/environments/${t.environmentId}/chain/verify`,
+    `/api/v1/environments/${t.environmentId}/chain/verify`,
   );
   expect(res.status).toBe(200);
   expect(chainVerifyResponseSchema.parse(await res.json())).toEqual({
@@ -160,7 +160,7 @@ describe("ledger retention: the scheduled ledger:sweep", () => {
       server,
       cookie,
       "PATCH",
-      `/api/projects/${tenant.projectId}/environments/${env}/settings`,
+      `/api/v1/projects/${tenant.projectId}/environments/${env}/settings`,
       { ledgerRetentionDays: 3 },
     );
     expect(patch.status).toBe(200);

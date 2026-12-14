@@ -8,7 +8,7 @@ import { entitlementsResponseSchema } from "../entitlements";
 import { usageSchema } from "../limits";
 import { ingestHealthSchema } from "../instance-health";
 import { authProvidersSchema, legalLinksSchema } from "../instance";
-import { errors, tenantErrors } from "./errors";
+import { errors, keyErrors, tenantErrors } from "./errors";
 import { noInput, route } from "./conventions";
 
 export const instanceContract = {
@@ -22,7 +22,7 @@ export const instanceContract = {
       description:
         "200 while the process and the database answer; 503 with the health report when the database is unreachable. Use it for the container healthcheck.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(noInput)
       .output(
         z.object({
@@ -41,7 +41,7 @@ export const instanceContract = {
       description:
         "With `CTXFLOW_INGEST_STALE_HOURS` unset the check is off and the answer is 200 `off`. Otherwise 200 while the newest ingested event is newer than the threshold (or nothing was ingested yet), 503 when it is older or the database cannot be read.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(noInput)
       .output(ingestHealthSchema)
       .errors({
@@ -58,7 +58,7 @@ export const instanceContract = {
       summary: "Terms and privacy links",
       description: "`null` when no terms acceptance is required.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(legalLinksSchema.nullable()),
   },
@@ -70,7 +70,7 @@ export const instanceContract = {
       tags: ["Instance"],
       summary: "Optional sign-in methods that are configured",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(authProvidersSchema),
   },
@@ -84,10 +84,10 @@ export const instanceContract = {
       description:
         "Counted against its effective limits (license first, then configuration). Any member may read it.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "public", mcp: { expose: true } })
       .input(noInput)
       .output(usageSchema)
-      .errors(tenantErrors),
+      .errors(keyErrors),
   },
   entitlements: {
     get: route({
@@ -99,7 +99,7 @@ export const instanceContract = {
       description:
         "Plan, the paid features that are on, the limits and the cert they come from. A limit that is absent has no limit.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(entitlementsResponseSchema)
       .errors(tenantErrors),

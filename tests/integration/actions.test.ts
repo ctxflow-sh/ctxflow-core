@@ -214,7 +214,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   let cookieB: string;
   let staging: Tenant;
   let anonymous: Tenant;
-  const base = (t: Tenant) => `/api/environments/${t.environmentId}/actions`;
+  const base = (t: Tenant) => `/api/v1/environments/${t.environmentId}/actions`;
 
   beforeAll(async () => {
     a = await seedTenant(admin, "act-a");
@@ -493,7 +493,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   it("filters conversations by date in both modes", async () => {
     type Conversations = { items: { key: string }[] };
     const url = (q: string) =>
-      `/api/environments/${a.environmentId}/conversations?${q}`;
+      `/api/v1/environments/${a.environmentId}/conversations?${q}`;
     const keys = async (q: string) =>
       (await getJson<Conversations>(server, cookieA, url(q))).items.map(
         (c) => c.key,

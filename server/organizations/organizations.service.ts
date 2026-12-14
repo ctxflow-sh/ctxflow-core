@@ -2,7 +2,7 @@
 import type { DeleteImpact } from "#shared/purge";
 import * as purge from "../purge/purge.service";
 import { forbidden, notFound } from "../errors";
-import type { TenantContext } from "../utils/tenant-context";
+import { requireUserId, type TenantContext } from "../utils/tenant-context";
 import { withTenant } from "../utils/tenant";
 import * as repo from "./organizations.repo";
 import {
@@ -32,14 +32,15 @@ export async function transferOwnership(
   if (ctx.role !== "owner") {
     throw forbidden("Only an owner can transfer ownership");
   }
+  const userId = requireUserId(ctx);
   await withTenant(ctx, async (uow) => {
     const rows = await repo.lockTransferMembers(
       uow,
       ctx.tenantId,
-      ctx.userId,
+      userId,
       memberId,
     );
-    const { self, target } = resolveTransferParties(rows, ctx.userId, memberId);
+    const { self, target } = resolveTransferParties(rows, userId, memberId);
     await repo.setMemberRole(uow, target.id, "owner");
     await repo.setMemberRole(uow, self.id, "admin");
   });
@@ -91,7 +92,7 @@ export function getOrganizationDeleteImpact(ctx: TenantContext) {
 
 /** Deletes the organization (404 when already marked) and moves every session that had it active. */
 export function deleteOrganization(ctx: TenantContext) {
-  return purge.deleteOrganization(ctx.tenantId, ctx.userId);
+  return purge.deleteOrganization(ctx.tenantId, requireUserId(ctx));
 }
 
 /** The active organization of a session, null for none. */

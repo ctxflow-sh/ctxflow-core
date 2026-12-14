@@ -409,7 +409,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await seed.signIn(context, observed);
     const omissions = (await (
       await page.request.get(
-        `/api/environments/${observed.environmentId}/omissions?${WINDOW}&limit=100`,
+        `/api/v1/environments/${observed.environmentId}/omissions?${WINDOW}&limit=100`,
       )
     ).json()) as {
       items: { turnRef: string; kind: string; occurredAt: string }[];
@@ -455,7 +455,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     // the series the ingestion read (the `source_event` rows of the lineage rule).
     const freshness = (await (
       await page.request.get(
-        `/api/environments/${observedEnvironmentId}/data/sources?${WINDOW}&limit=100`,
+        `/api/v1/environments/${observedEnvironmentId}/data/sources?${WINDOW}&limit=100`,
       )
     ).json()) as {
       items: { versionFacts: unknown; version: string | null }[];
@@ -697,7 +697,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     const noRetrievalOf = async (turnRef: string | undefined) => {
       const page_ = (await (
         await page.request.get(
-          `/api/environments/${records.environmentId}/omissions?${WINDOW}&limit=100`,
+          `/api/v1/environments/${records.environmentId}/omissions?${WINDOW}&limit=100`,
         )
       ).json()) as { items: { turnRef: string; kind: string }[] };
       return page_.items.filter(

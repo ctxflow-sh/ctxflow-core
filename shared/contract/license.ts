@@ -51,7 +51,7 @@ export const licenseContract = {
       description:
         "State, plan, features, `exp`, `sub_end`, the last renewal and the clock skew, plus `canManage` (whether the caller is an instance admin). Non-admins get the reduced shape. An admin looking at an instance that never stored a license creates its id.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(licenseStatusResponseSchema)
       .errors(sessionErrors),
@@ -67,7 +67,7 @@ export const licenseContract = {
       description:
         "Instance admin only. Both go through the same call to the license server: 400 `invalid_credential`, 409 `max_instances`, 410 `license_cancelled`, 502 `unreachable`.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(activateBodySchema)
       .output(licenseStatusSchema)
       .errors(licenseCallErrors),
@@ -82,7 +82,7 @@ export const licenseContract = {
       description:
         "Instance admin only. For air-gapped instances or the cert of our own deployment. 400 with the rejection code when it does not verify; 409 `older_cert` when the license already had a newer one.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(pasteCertBodySchema)
       .output(licenseStatusSchema)
       .errors(licenseCallErrors),
@@ -97,7 +97,7 @@ export const licenseContract = {
       description:
         "Instance admin only. Renews the cert at the license server and stores it. Errors as in activate; 409 `not_activated` when the instance has no renewal token. A failure keeps the stored cert.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(licenseStatusSchema)
       .errors(licenseCallErrors),
@@ -113,7 +113,7 @@ export const licenseContract = {
       description:
         "Owner of the active organization only. The cert is verified and stored as for a push, and must name this organization. 404 when the instance has no license source: nothing is written and the license server is not called.",
     })
-      .meta({ status: "done" })
+      .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(z.object({ orgId: z.string() }))
       .errors(refreshErrors),

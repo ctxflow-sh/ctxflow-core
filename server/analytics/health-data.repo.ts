@@ -8,7 +8,7 @@
  *
  * Measured (2026-12-03, built server, `ctxflow_app`, one environment of 10 000 steps in 100 runs,
  * 29 800 edges and a ledger of 160 000 spans over 60 days; indexes as of 0069):
- *   `GET /api/environments/:id/health`  all time: 140-150 ms warm (230-260 ms the first call);
+ *   `GET /api/v1/environments/:id/health`  all time: 140-150 ms warm (230-260 ms the first call);
  *   range of 7 days: 70-80 ms. Under the 300 ms target, so no index on `evidence_event.received_at`
  *   was added and `l` (last run per pipeline) reads the run list once, unbounded.
  *   The run list: filters, search, groups and facets of `GET .../pipelines` 30-45 ms warm (100 ms

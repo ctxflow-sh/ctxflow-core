@@ -166,7 +166,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
     it(`${name}: M3-M5 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
       const t = tenantOf();
       const cookie = await seedSession(admin, t);
-      const base = `/api/environments/${t.environmentId}`;
+      const base = `/api/v1/environments/${t.environmentId}`;
       const metrics = await getJson<EnvironmentMetrics>(
         server,
         cookie,
@@ -453,7 +453,7 @@ const ctxflowSpans: SpanSpec[] = [
 ];
 
 const run = promisify(execFile);
-const apiOf = (t: Tenant) => `/api/environments/${t.environmentId}`;
+const apiOf = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
 
 /** The turns of one trace as the API reads them (`GET .../traces/:ref` links, then each turn). */
 async function traceTurns(
@@ -641,7 +641,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
       getJson<EnvironmentCapabilities>(
         server,
         cookie,
-        `/api/environments/${environmentId}/capabilities`,
+        `/api/v1/environments/${environmentId}/capabilities`,
       );
     const seen = async (environmentId: string, id: string) => {
       const signal = (await capabilitiesOf(environmentId)).signals.find(

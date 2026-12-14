@@ -384,7 +384,7 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
     ]);
 
     // The API of each environment reads only its own spans, runs and provenance.
-    const apiOf = (t: Tenant) => `/api/environments/${t.environmentId}`;
+    const apiOf = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
     const count = async (t: Tenant) => {
       const cookie = await seedSession(admin, t);
       const page = await getJson<{ items: unknown[] }>(

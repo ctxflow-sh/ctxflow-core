@@ -107,13 +107,13 @@ it("URL secrets never reach stored text, the ledger, the trace view or the expor
   expect(res.status).toBe(200);
   const cookie = await seedSession(admin, t);
   const exp = await (
-    await getRaw(server, cookie, `/api/projects/${t.projectId}/export`)
+    await getRaw(server, cookie, `/api/v1/projects/${t.projectId}/export`)
   ).text();
   const list = await (
     await getRaw(
       server,
       cookie,
-      `/api/environments/${t.environmentId}/traces?traceId=${traceId}`,
+      `/api/v1/environments/${t.environmentId}/traces?traceId=${traceId}`,
     )
   ).json();
   const ref = (list as { items: { traceRef: string }[] }).items[0]!.traceRef;
@@ -121,7 +121,7 @@ it("URL secrets never reach stored text, the ledger, the trace view or the expor
     await getRaw(
       server,
       cookie,
-      `/api/environments/${t.environmentId}/traces/${ref}`,
+      `/api/v1/environments/${t.environmentId}/traces/${ref}`,
     )
   ).text();
   const rows = JSON.stringify(

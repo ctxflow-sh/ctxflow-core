@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Plan of the active organization, from `GET /api/entitlements`: plan, state, dates, features, limits. */
+/** Plan of the active organization, from `GET /api/v1/entitlements`: plan, state, dates, features, limits. */
 import { RefreshCw } from "@lucide/vue";
 import { computed } from "vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";

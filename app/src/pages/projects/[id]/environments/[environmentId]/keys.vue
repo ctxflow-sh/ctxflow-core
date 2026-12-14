@@ -15,6 +15,7 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useOrgRole } from "@/composables/useOrgRole";
 import CopyId from "@/components/app/CopyId.vue";
+import CredentialDialogs from "@/components/app/CredentialDialogs.vue";
 import KeyRows from "@/components/app/KeyRows.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
 import SecretOnce from "@/components/app/SecretOnce.vue";
@@ -229,63 +230,40 @@ async function revokeConfirmed(): Promise<void> {
         @revoke="(k: ApiKeySummary) => (revokeTarget = k)"
       />
 
-      <Dialog v-model:open="createOpen">
-        <DialogContent>
-          <form class="flex flex-col gap-4" @submit.prevent="create">
-            <DialogHeader>
-              <DialogTitle>Create key</DialogTitle>
-              <DialogDescription>
-                The key sends data to this environment only.
-              </DialogDescription>
-            </DialogHeader>
-            <div class="flex flex-col gap-2">
-              <Label for="key-create-name">Name</Label>
-              <Input
-                id="key-create-name"
-                v-model="createName"
-                placeholder="collector-prod"
-                data-testid="key-create-name"
-                :disabled="pending"
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="submit"
-                data-testid="key-create-submit"
-                :disabled="pending || createName.trim() === ''"
-                >Create</Button
-              >
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog :open="createdSecret !== null">
-        <DialogContent
-          class="max-h-[90vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-xl"
-          :show-close-button="false"
-          @escape-key-down.prevent
-          @pointer-down-outside.prevent
-          @interact-outside.prevent
-        >
-          <DialogHeader>
-            <DialogTitle>Copy your API key</DialogTitle>
-            <DialogDescription>
-              Only a hash is stored: if you lose it, create a new one.
-            </DialogDescription>
-          </DialogHeader>
-          <KeySetup
-            v-if="createdSecret !== null"
-            :secret="createdSecret"
-            :slug="slug"
-          />
-          <DialogFooter>
-            <Button data-testid="key-done" @click="createdSecret = null"
-              >I have copied it</Button
-            >
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CredentialDialogs
+        v-model:create-open="createOpen"
+        :pending="pending"
+        create-title="Create key"
+        create-description="The key sends data to this environment only."
+        :create-disabled="createName.trim() === ''"
+        create-testid="key-create-submit"
+        :secret="createdSecret"
+        secret-title="Copy your API key"
+        secret-done-testid="key-done"
+        :revoke-name="revokeTarget?.name ?? null"
+        revoke-description="Services that still use it stop sending data at once."
+        revoke-testid="key-revoke-confirm"
+        @create="create"
+        @done="createdSecret = null"
+        @revoke="revokeConfirmed"
+        @cancel-revoke="revokeTarget = null"
+      >
+        <template #fields>
+          <div class="flex flex-col gap-2">
+            <Label for="key-create-name">Name</Label>
+            <Input
+              id="key-create-name"
+              v-model="createName"
+              placeholder="collector-prod"
+              data-testid="key-create-name"
+              :disabled="pending"
+            />
+          </div>
+        </template>
+        <template #secret="{ secret: value }">
+          <KeySetup :secret="value" :slug="slug" />
+        </template>
+      </CredentialDialogs>
 
       <Dialog
         :open="rotating !== null"
@@ -375,32 +353,6 @@ async function revokeConfirmed(): Promise<void> {
               </div>
             </div>
           </template>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        :open="revokeTarget !== null"
-        @update:open="(o: boolean) => !o && (revokeTarget = null)"
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Revoke "{{ revokeTarget?.name }}"?</DialogTitle>
-            <DialogDescription>
-              Services that still use it stop sending data at once.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" @click="revokeTarget = null"
-              >Cancel</Button
-            >
-            <Button
-              variant="destructive"
-              data-testid="key-revoke-confirm"
-              :disabled="pending"
-              @click="revokeConfirmed"
-              >Revoke</Button
-            >
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -1,5 +1,5 @@
 // Route collision gate. Fails when a path of the API contract can also be served by a file route of
-// `server/api/**`. Nitro's router prefers a file route to the `/api/**` catch-all that serves the
+// `server/api/v1/**`. Nitro's router prefers a file route to the `/api/v1/**` catch-all that serves the
 // contract, so the contract procedure would silently never run for those URLs.
 // Why: a domain moves to the contract by deleting its h3 files; one left behind answers instead.
 // Usage: pnpm check:routes
@@ -11,14 +11,14 @@ import {
   REPO_ROOT,
 } from "./lib/load-contract.ts";
 
-const API_DIR = resolve(REPO_ROOT, "server/api");
+const API_DIR = resolve(REPO_ROOT, "server/api/v1");
 const METHOD_SUFFIX = /\.(get|post|put|patch|delete|head|options)$/;
 
 interface FileRoute {
   file: string;
   /** Lower-case HTTP method, or undefined for a file that answers every method. */
   method: string | undefined;
-  /** Path segments under `/api`; `*` stands for a parameter. */
+  /** Path segments under `/api/v1`; `*` stands for a parameter. */
   segments: string[];
 }
 
@@ -31,7 +31,7 @@ function filesUnder(dir: string): string[] {
   );
 }
 
-/** The route a Nitro file under `server/api` registers; undefined for a catch-all (`[...all].ts`). */
+/** The route a Nitro file under `server/api/v1` registers; undefined for a catch-all (`[...all].ts`). */
 function fileRoute(file: string): FileRoute | undefined {
   const parts = relative(API_DIR, file).replace(/\.ts$/, "").split(sep);
   if (parts.some((part) => part.startsWith("[..."))) return undefined;
@@ -78,7 +78,7 @@ for (const { name, procedure } of contractEntries(await loadContract())) {
 
 if (clashes.length > 0) {
   console.error(
-    `contract routes shadowed by server/api files (${clashes.length}):`,
+    `contract routes shadowed by server/api/v1 files (${clashes.length}):`,
   );
   for (const clash of clashes) console.error(`  ${clash}`);
   process.exit(1);

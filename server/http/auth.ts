@@ -1,9 +1,17 @@
+import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
 import type { AuthProviders } from "#shared/instance";
 import { ac, roles } from "#shared/access";
+import {
+  CREDENTIAL_PREFIXES,
+  PERSONAL_TOKEN_MAX_DAYS,
+  SERVICE_KEY_MAX_DAYS_LIMIT,
+} from "#shared/credentials";
+import { stripTrailingSlashes } from "#shared/oauth";
 import { organizationNameSchema } from "#shared/tenancy";
+import { oauthIdentity, parseOAuthEnv } from "../oauth/oauth.rules";
 import {
   authDatabase,
   authDb,
@@ -19,6 +27,7 @@ import { logLine } from "../log";
 import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
 import { afterHook, asApiError, beforeHook } from "./auth-hooks";
+import { oauthDisabledPaths, oauthPlugins } from "./auth-oauth";
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
 const SOCIAL_PROVIDERS = {
@@ -52,6 +61,39 @@ export function enabledSocialProviders(): AuthProviders {
     google: oauthCredentials("google") !== null,
     github: oauthCredentials("github") !== null,
   };
+}
+
+/**
+ * Paths of the api-key plugin that `/api/auth/*` does not serve. Keys are created, listed and
+ * revoked only by our own procedures (`server/credentials`), which apply the role ceiling and the
+ * expiry policy; the plugin's endpoints would skip both. `disabledPaths` closes the HTTP router
+ * only: `auth.api.*` calls from the server still work. `verify` and `delete-all-expired-api-keys`
+ * are server-only endpoints in the plugin and have no HTTP route, so they are not listed.
+ */
+const API_KEY_DISABLED_PATHS = [
+  "/api-key/create",
+  "/api-key/get",
+  "/api-key/update",
+  "/api-key/delete",
+  "/api-key/list",
+];
+
+/**
+ * Options both api-key configurations share. The plugin's rate limit is off: its window restarts
+ * on every accepted request, so a steady client would be refused while under the limit. Our own
+ * counter does it (`consumeKeyRate`, `API_KEY_RATE_LIMIT`).
+ */
+const API_KEY_COMMON = {
+  enableMetadata: true,
+  maximumNameLength: 80,
+  rateLimit: { enabled: false },
+} as const;
+
+/** The public URL of the app (`BETTER_AUTH_URL`); the dev server may run without it. */
+export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return stripTrailingSlashes(
+    env.BETTER_AUTH_URL?.trim() || "http://localhost:3000",
+  );
 }
 
 const MIN_SECRET_LENGTH = 32;
@@ -102,10 +144,27 @@ function checkOrganizationName(name: string | undefined): string | undefined {
 }
 
 /**
+ * The api-key plugin typed by what the server calls of it. The full type of the plugin (every
+ * endpoint with its OpenAPI shape and the hook context) makes the type of the Better Auth
+ * instance too large for the compiler to write in a declaration file (TS7056).
+ */
+type CredentialsPlugin = Pick<ReturnType<typeof apiKey>, "id" | "version"> & {
+  endpoints: Pick<
+    ReturnType<typeof apiKey>["endpoints"],
+    "createApiKey" | "verifyApiKey"
+  >;
+};
+const credentialsPlugin: (
+  ...args: Parameters<typeof apiKey>
+) => CredentialsPlugin = apiKey;
+
+/**
  * Builds the Better Auth instance on top of a Drizzle client.
  * Secret and base URL come from BETTER_AUTH_SECRET / BETTER_AUTH_URL.
  */
 function createAuth(db: AuthDb) {
+  const oauth = parseOAuthEnv(process.env);
+  const identity = oauthIdentity(publicBaseUrl());
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
   return betterAuth({
@@ -133,6 +192,7 @@ function createAuth(db: AuthDb) {
         "/organization/invite-member": { window: 60, max: 10 },
       },
     },
+    disabledPaths: [...API_KEY_DISABLED_PATHS, ...oauthDisabledPaths(oauth)],
     // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
     onAPIError: { throw: true },
     database: authDatabase(db),
@@ -152,7 +212,7 @@ function createAuth(db: AuthDb) {
         beforeDelete: (user) => asApiError(() => prepareAccountDelete(user.id)),
       },
     },
-    hooks: { before: beforeHook(), after: afterHook() },
+    hooks: { before: beforeHook(oauth, identity), after: afterHook() },
     databaseHooks: {
       user: {
         create: {
@@ -183,6 +243,44 @@ function createAuth(db: AuthDb) {
       },
     },
     plugins: [
+      credentialsPlugin([
+        {
+          ...API_KEY_COMMON,
+          // Service key: owned by an organization, for CI.
+          configId: "service",
+          references: "organization",
+          defaultPrefix: CREDENTIAL_PREFIXES.service,
+          startingCharactersConfig: {
+            shouldStore: true,
+            charactersLength: CREDENTIAL_PREFIXES.service.length + 4,
+          },
+          keyExpiration: {
+            minExpiresIn: 1,
+            maxExpiresIn: SERVICE_KEY_MAX_DAYS_LIMIT,
+          },
+        },
+        {
+          ...API_KEY_COMMON,
+          // Personal access token: owned by a user, for scripts; always expires.
+          configId: "personal",
+          references: "user",
+          // Off, and no getter: a personal token never becomes a session. `requireCredential`
+          // (`server/http/require-credential.ts`) verifies it on the public procedures only.
+          enableSessionForAPIKeys: false,
+          // Belt and braces: were the session option switched on, the plugin would turn a key found
+          // by this getter into the full session of its owner on any request. No header is read.
+          customAPIKeyGetter: () => null,
+          defaultPrefix: CREDENTIAL_PREFIXES.personal,
+          startingCharactersConfig: {
+            shouldStore: true,
+            charactersLength: CREDENTIAL_PREFIXES.personal.length + 4,
+          },
+          keyExpiration: {
+            minExpiresIn: 1,
+            maxExpiresIn: PERSONAL_TOKEN_MAX_DAYS,
+          },
+        },
+      ]),
       magicLink({
         sendMagicLink: (message) => asApiError(() => sendMagicLink(message)),
         storeToken: "hashed",
@@ -191,7 +289,7 @@ function createAuth(db: AuthDb) {
         ac,
         roles,
         allowUserToCreateOrganization: true,
-        // The only delete is `DELETE /api/organization`: it marks the organization (grace period,
+        // The only delete is `DELETE /api/v1/organization`: it marks the organization (grace period,
         // purge) and cancels its invitations, which the plugin's endpoint would skip.
         disableOrganizationDeletion: true,
         // Only a verified email accepts an invitation sent to it.
@@ -241,6 +339,7 @@ function createAuth(db: AuthDb) {
             }),
           ),
       }),
+      ...oauthPlugins(oauth, identity),
     ],
   });
 }

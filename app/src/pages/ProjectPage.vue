@@ -229,7 +229,7 @@ async function showKeys(slug?: string): Promise<void> {
 }
 
 /* Export: plain downloads, streamed by the server. */
-const exportBase = `/api/projects/${eid}/export`;
+const exportBase = `/api/v1/projects/${eid}/export`;
 // Same query as the shell's: one request serves both.
 const usageQuery = useQuery(orpc.instance.usage.get.queryOptions());
 const exhausted = computed(() => {

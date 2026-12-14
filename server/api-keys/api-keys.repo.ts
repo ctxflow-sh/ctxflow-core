@@ -113,7 +113,8 @@ export async function insert(
   uow: Tx,
   key: KeyScope & {
     name: string;
-    createdBy: string;
+    /** The user who created it; null for a service key (the column references `user`). */
+    createdBy: string | null;
     prefix: string;
     hash: string;
   },

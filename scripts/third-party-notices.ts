@@ -32,8 +32,10 @@ const FORBIDDEN_AT_RUNTIME = /(^|[^A-Z])(A?GPL|LGPL|SSPL)/i;
 const FALLBACK_TEXT = new Map([["Apache-2.0", "Apache-2.0.txt"]]);
 // The same for one package, by `name@major`, when its licence text carries its own copyright line.
 // `@vue/devtools-api@6`: the text of the vuejs/devtools-v6 repository LICENSE at tag v6.6.4.
+// `@cfworker/json-schema@4`: the text of the cfworker/cfworker repository LICENSE.md.
 const FALLBACK_BY_PACKAGE = new Map([
   ["@vue/devtools-api@6", "MIT-vue-devtools-api.txt"],
+  ["@cfworker/json-schema@4", "MIT-cfworker-json-schema.txt"],
 ]);
 
 const byCodePoint = (a: string, b: string): number => {

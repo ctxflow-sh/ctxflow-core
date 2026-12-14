@@ -9,6 +9,8 @@
     "server/utils/**/*.ts",
     "server/ee/test-*.ts",
     "server/test-build/run-task-route.ts",
+    "server/test-build/cimd-documents.ts",
+    "server/test-build/revoke-consent-route.ts",
     "server/cli/*.ts",
     "scripts/*.ts",
     "workers/entry.ts",

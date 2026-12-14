@@ -115,7 +115,7 @@ describe("POST /v1/traces", () => {
       server,
       cookie,
       "PATCH",
-      `/api/projects/${own.projectId}/settings`,
+      `/api/v1/projects/${own.projectId}/settings`,
       { storeText: false },
     );
     expect(off.status).toBe(200);

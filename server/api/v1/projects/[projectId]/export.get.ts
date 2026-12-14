@@ -6,7 +6,8 @@ import {
   setResponseHeader,
   setResponseHeaders,
 } from "h3";
-import { requirePermission } from "../../../http/require-permission";
+import { notFound } from "../../../../errors";
+import { requirePermission } from "../../../../http/require-permission";
 import {
   csvRecord,
   EXPORT_EVENT_COLUMNS,
@@ -23,10 +24,10 @@ import {
   textPages,
   type ExportCut as Cut,
   type ExportScope as Ctx,
-} from "../../../export/export.service";
-import { consumeDaily } from "../../../limits";
-import { log } from "../../../log";
-import { holdUntilSettled } from "../../../utils/request-scope";
+} from "../../../../export/export.service";
+import { consumeDaily } from "../../../../limits";
+import { log } from "../../../../log";
+import { holdUntilSettled } from "../../../../utils/request-scope";
 
 /** NDJSON text of `lines`: one JSON object per line. */
 const ndjson = (lines: readonly ExportLine[]): string =>
@@ -105,6 +106,10 @@ export default defineEventHandler(async (event) => {
     event,
     exportParamsSchema.parse,
   );
+  // A service key limited to another project sees no such project.
+  if (ctx.projectId !== undefined && ctx.projectId !== projectId) {
+    throw notFound("Project not found");
+  }
   const query = await getValidatedQuery(event, exportQuerySchema.parse);
   const scope: Ctx = { tenantId: ctx.tenantId, projectId };
   const exportedAt = new Date();

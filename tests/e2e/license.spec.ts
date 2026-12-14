@@ -87,7 +87,7 @@ test("the activation link, opened signed out, activates the instance after sign-
   await expect(page.getByTestId("activate-success")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
   const status = licenseStatusSchema.parse(
-    await (await page.request.get("/api/license")).json(),
+    await (await page.request.get("/api/v1/license")).json(),
   );
   expect(status).toMatchObject({ state: "active", plan: "plan_a" });
 });

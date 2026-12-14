@@ -210,7 +210,7 @@ function neverRetrieved(
   return getJson<NeverRetrieved>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/data/never-retrieved?${query}`,
+    `/api/v1/environments/${tenant.environmentId}/data/never-retrieved?${query}`,
   );
 }
 
@@ -221,7 +221,7 @@ function capabilities(
   return getJson<EnvironmentCapabilities>(
     server,
     cookie,
-    `/api/environments/${tenant.environmentId}/capabilities`,
+    `/api/v1/environments/${tenant.environmentId}/capabilities`,
   );
 }
 
@@ -458,13 +458,13 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const bad = await getRaw(
       server,
       cookieA,
-      `/api/environments/${a.environmentId}/data/never-retrieved?${WINDOW}&cursor=nope`,
+      `/api/v1/environments/${a.environmentId}/data/never-retrieved?${WINDOW}&cursor=nope`,
     );
     expect(bad.status).toBe(400);
     const badRange = await getRaw(
       server,
       cookieA,
-      `/api/environments/${a.environmentId}/data/never-retrieved?from=${at("10:00:00")}&to=${at("09:00:00")}`,
+      `/api/v1/environments/${a.environmentId}/data/never-retrieved?from=${at("10:00:00")}&to=${at("09:00:00")}`,
     );
     expect(badRange.status).toBe(400);
   });
@@ -519,11 +519,11 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const crossTenant = await getRaw(
       server,
       cookieB,
-      `/api/environments/${a.environmentId}/data/never-retrieved?${WINDOW}`,
+      `/api/v1/environments/${a.environmentId}/data/never-retrieved?${WINDOW}`,
     );
     expect(crossTenant.status).toBe(404);
     const anonymous = await fetch(
-      `${server.baseUrl}/api/environments/${a.environmentId}/data/never-retrieved?${WINDOW}`,
+      `${server.baseUrl}/api/v1/environments/${a.environmentId}/data/never-retrieved?${WINDOW}`,
     );
     expect(anonymous.status).toBe(401);
   });
@@ -872,7 +872,7 @@ describe("never-retrieved range (POST /v1/traces, GET .../data/never-retrieved?f
       const res = await getRaw(
         server,
         cookie,
-        `/api/environments/${t.environmentId}/data/never-retrieved?${half}`,
+        `/api/v1/environments/${t.environmentId}/data/never-retrieved?${half}`,
       );
       expect([half, res.status]).toEqual([half, 400]);
     }

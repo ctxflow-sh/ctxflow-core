@@ -16,12 +16,21 @@ export type NewEnvironmentRow = typeof environment.$inferInsert;
 const markerRow = z.object({ deleted: z.boolean() });
 const projectCount = z.object({ count: z.number().int() });
 
-/** The projects of a tenant, newest first. */
-export function list(uow: Tx, tenantId: string): Promise<ProjectRow[]> {
+/** The projects of a tenant, newest first; only `onlyProjectId` when the caller is limited to one project. */
+export function list(
+  uow: Tx,
+  tenantId: string,
+  onlyProjectId?: string,
+): Promise<ProjectRow[]> {
   return dbOf(uow)
     .select()
     .from(project)
-    .where(eq(project.tenantId, tenantId))
+    .where(
+      and(
+        eq(project.tenantId, tenantId),
+        onlyProjectId === undefined ? undefined : eq(project.id, onlyProjectId),
+      ),
+    )
     .orderBy(desc(project.createdAt));
 }
 

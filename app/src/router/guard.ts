@@ -1,9 +1,10 @@
 import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
 import { loadSession } from "@/composables/useSession";
+import { takeOAuthResume } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
 
 const PUBLIC_PATHS = new Set(["/login"]);
-const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/"];
+const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/", "/oauth/consent"];
 
 /**
  * Session guard. Every page needs a session except `/login`, which sends a signed-in user to
@@ -12,12 +13,19 @@ const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/"];
  */
 export async function authGuard(
   to: RouteLocationNormalized,
-): Promise<RouteLocationRaw | undefined> {
+): Promise<RouteLocationRaw | boolean | undefined> {
   const session = await loadSession();
   const signedIn = session !== null;
 
   if (PUBLIC_PATHS.has(to.path)) {
-    return signedIn ? safeNext(to.query.next) : undefined;
+    if (!signedIn) return undefined;
+    // An app sent the user to sign in again (prompt=login, select_account, max_age): resume its request.
+    const resume = takeOAuthResume(to.fullPath.split("?")[1] ?? "");
+    if (resume !== undefined) {
+      location.assign(resume);
+      return false;
+    }
+    return safeNext(to.query.next);
   }
   if (!signedIn) {
     // Never the fragment: it can hold a secret (the license activation token) and must not reach the server.

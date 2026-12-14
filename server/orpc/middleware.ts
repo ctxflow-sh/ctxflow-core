@@ -11,10 +11,11 @@ import {
   tenantErrors,
 } from "#shared/contract/errors";
 import type { BaseContext } from "./base";
-import { requirePermission } from "../http/require-permission";
+import { requireCallerPermission } from "../http/require-permission";
 import { isInstanceAdmin } from "../http/require-instance-admin";
 import { requireSession } from "../http/require-session";
 import type { AuthSession } from "../http/require-session";
+import { forbidden, notFound } from "../errors";
 import type { TenantContext } from "../utils/tenant-context";
 import type { ProcedureMeta } from "#shared/contract/conventions";
 
@@ -75,16 +76,58 @@ export function instanceAdmin<TOutput>(): NeedsErrors<
   );
 }
 
+/** The `audience` a procedure declares in its metadata, undefined when it declares none. */
+function audienceOf(meta: unknown): unknown {
+  return typeof meta === "object" && meta !== null && "audience" in meta
+    ? meta.audience
+    : undefined;
+}
+
+/** The `projectId` of a request input (path, query or body), when it carries one. */
+function projectIdOf(input: unknown): string | undefined {
+  return typeof input === "object" &&
+    input !== null &&
+    "projectId" in input &&
+    typeof input.projectId === "string"
+    ? input.projectId
+    : undefined;
+}
+
 /**
- * Adds `context.tenant`: user, active organization (the tenant of every query) and role, when the
- * role holds `permissions`. 401 without a session, 409 without an active organization, 403 for a
- * non-member or a role that lacks them. It is `requirePermission` of the h3 routes, not a copy.
+ * Adds `context.tenant`: the caller (a user, or a service key), the organization (the tenant of every
+ * query) and the role, when the role holds `permissions`. 401 without a session or a valid key, 409
+ * without an active organization, 403 for a non-member or a role that lacks them. It is
+ * `requireCallerPermission` of the h3 routes, not a copy.
+ *
+ * A request that proves who it is with a key (service key or personal token) or an OAuth access
+ * token only reaches a procedure whose `audience` is `public`: any other one is a 403 (the
+ * credential is valid but this is not an endpoint for them). A key limited to a project (`tenant.projectId`) gets a 404 for any other
+ * project in the input, the same answer as for a project that does not exist; environments are
+ * checked where they are read (`withEnvironment`) and the project list is filtered.
  */
 export function permission<TOutput>(
   permissions: Permissions,
 ): NeedsErrors<typeof tenantErrors, { tenant: TenantContext }, TOutput> {
-  return withTenantErrors.middleware(async ({ context, next }) => {
-    const tenant = await requirePermission(context.event, permissions);
-    return next({ context: { tenant } });
-  });
+  return withTenantErrors.middleware(
+    async ({ context, next, procedure }, input) => {
+      const { tenant, credential } = await requireCallerPermission(
+        context.event,
+        permissions,
+      );
+      if (credential !== "session") {
+        if (audienceOf(procedure["~orpc"].meta) !== "public") {
+          throw forbidden("This endpoint does not accept API keys");
+        }
+        const requested = projectIdOf(input);
+        if (
+          tenant.projectId !== undefined &&
+          requested !== undefined &&
+          requested !== tenant.projectId
+        ) {
+          throw notFound("Project not found");
+        }
+      }
+      return next({ context: { tenant } });
+    },
+  );
 }

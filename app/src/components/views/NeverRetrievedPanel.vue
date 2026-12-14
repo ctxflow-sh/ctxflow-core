@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * "Never retrieved" tab of Catalog: loads `GET /api/environments/:environmentId/data/never-retrieved`
+ * "Never retrieved" tab of Catalog: loads `GET /api/v1/environments/:environmentId/data/never-retrieved`
  * for the range and level, pages it with the keyset cursor and renders it. Loading and error
  * states here; an unavailable figure is the API's answer and renders as "n/a" with its reason.
  */
