@@ -12,7 +12,6 @@ import {
 import { stripTrailingSlashes } from "#shared/oauth";
 import { organizationNameSchema } from "#shared/tenancy";
 import { oauthIdentity, parseOAuthEnv } from "../oauth/oauth.rules";
-import { revokeOrganizationGrants } from "../oauth/oauth.service";
 import {
   authDatabase,
   authDb,
@@ -27,7 +26,12 @@ import { sendMagicLink } from "../auth/send-magic-link";
 import { logLine } from "../log";
 import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
-import { afterHook, asApiError, beforeHook } from "./auth-hooks";
+import {
+  afterHook,
+  asApiError,
+  beforeHook,
+  revokeGrantsLogged,
+} from "./auth-hooks";
 import { oauthDisabledPaths, oauthPlugins } from "./auth-oauth";
 
 /** Optional OAuth sign-in providers, each enabled by its two environment variables. */
@@ -316,9 +320,17 @@ function createAuth(db: AuthDb) {
           },
           // Joining starts from no OAuth grant: a revoke missed when the user left heals here.
           afterAddMember: ({ member }) =>
-            revokeOrganizationGrants(member.userId, member.organizationId),
+            revokeGrantsLogged(
+              member.userId,
+              member.organizationId,
+              "/organization/add-member",
+            ),
           afterAcceptInvitation: ({ member }) =>
-            revokeOrganizationGrants(member.userId, member.organizationId),
+            revokeGrantsLogged(
+              member.userId,
+              member.organizationId,
+              "/organization/accept-invitation",
+            ),
           beforeCreateOrganization: ({ organization }) => {
             const name = checkOrganizationName(organization.name);
             return Promise.resolve(

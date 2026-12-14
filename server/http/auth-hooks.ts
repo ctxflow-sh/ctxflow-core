@@ -164,6 +164,24 @@ export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
 
 const organizationListSchema = z.array(z.looseObject({ id: z.string() }));
 
+/** Revokes the OAuth grants of a user in an organization; a failure is logged (ids only) and rethrown. */
+export async function revokeGrantsLogged(
+  userId: string,
+  organizationId: string,
+  path: string,
+): Promise<void> {
+  try {
+    await revokeOrganizationGrants(userId, organizationId);
+  } catch (error) {
+    log.error(
+      "auth: revoking OAuth grants of a member failed",
+      { path, userId, organizationId },
+      error,
+    );
+    throw error;
+  }
+}
+
 /** The member a leave returns, or the `member` a removal returns. */
 const memberRefSchema = z.object({
   userId: z.string(),
@@ -188,16 +206,7 @@ export function afterHook() {
       const removed = removedMemberSchema.safeParse(ctx.context.returned);
       if (!removed.success) return;
       const { userId, organizationId } = removed.data;
-      try {
-        await revokeOrganizationGrants(userId, organizationId);
-      } catch (error) {
-        log.error(
-          "auth: revoking OAuth grants of a removed member failed",
-          { path: ctx.path, userId, organizationId },
-          error,
-        );
-        throw error;
-      }
+      await revokeGrantsLogged(userId, organizationId, ctx.path);
       return;
     }
     if (ctx.path !== "/organization/list") return;

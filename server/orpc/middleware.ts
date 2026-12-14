@@ -83,13 +83,13 @@ function audienceOf(meta: unknown): unknown {
     : undefined;
 }
 
-/** True when the procedure declares `scope: "organization"` in its metadata. */
-function isOrganizationScoped(meta: unknown): boolean {
+/** True when the procedure declares `scope: "project"` in its metadata. */
+function isProjectScoped(meta: unknown): boolean {
   return (
     typeof meta === "object" &&
     meta !== null &&
     "scope" in meta &&
-    meta.scope === "organization"
+    meta.scope === "project"
   );
 }
 
@@ -129,9 +129,10 @@ export function permission<TOutput>(
         if (audienceOf(procedure["~orpc"].meta) !== "public") {
           throw forbidden("This endpoint does not accept API keys");
         }
+        // Fail closed: a project-limited key reaches only procedures that declare `scope: "project"`.
         if (
           tenant.projectId !== undefined &&
-          isOrganizationScoped(procedure["~orpc"].meta)
+          !isProjectScoped(procedure["~orpc"].meta)
         ) {
           throw forbidden(
             "This endpoint is not available to a key limited to one project",
