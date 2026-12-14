@@ -49,7 +49,7 @@ function msBetween(from: string | null, to: string | null): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing. */
+/** `1.2 s` or `340 ms` between two ISO 8601 times; null when either is missing, empty or invalid. */
 function formatDuration(from: string | null, to: string | null): string | null {
   const ms = msBetween(from, to);
   if (ms === null) return null;
@@ -58,7 +58,7 @@ function formatDuration(from: string | null, to: string | null): string | null {
 
 /**
  * Time between two ISO 8601 times for a row: `340 ms` or `1.2 s` below a minute, then
- * `formatSeconds` (`6 min`, `1 h 5 min`). Null when either is missing or `to` is before `from`.
+ * `formatSeconds` (`6 min`, `1 h 5 min`). Null when either is missing, empty or invalid, or `to` is before `from`.
  */
 export function formatSpan(
   from: string | null,
