@@ -4,7 +4,7 @@ import { readTracePageOf } from "../trace/trace.service";
 import type { TenantContext } from "../utils/tenant-context";
 
 /** The constructor of a declared error without data (`errors.UNAVAILABLE`). */
-export type Raise = (options?: { message?: string }) => Error;
+type Raise = (options?: { message?: string }) => Error;
 
 /** The errors a bounded trace read needs: UNAVAILABLE, the declared form of a statement timeout. */
 export interface TraceReadErrors {

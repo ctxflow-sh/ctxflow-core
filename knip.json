@@ -36,8 +36,7 @@
     "server/db/schema/*.ts": ["exports"],
     "shared/license.ts": ["exports", "types"],
     "shared/contract/conventions.ts": ["exports", "types"],
-    "server/orpc/middleware.ts": ["exports"],
-    "server/errors.ts": ["exports"]
+    "server/orpc/middleware.ts": ["exports"]
   },
   "ignore": ["server/ingest/otlp.generated.*", "server/semconv/generated.ts"]
 }

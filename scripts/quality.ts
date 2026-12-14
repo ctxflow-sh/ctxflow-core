@@ -25,7 +25,6 @@ const EXCLUDED = [
   "server/db/migrations/",
   "app/src/components/ui/", // vendored shadcn-vue generator output
 ];
-const LAYERS_LEGACY_FILE = "scripts/layers-legacy.json";
 const BASELINE_FILE = "quality-baseline.json";
 const OUT_DIR = ".quality";
 const MAX_DOC_LINES = 15;
@@ -45,7 +44,6 @@ const GOALS: ReadonlyArray<[string, string]> = [
   ["eslint/sonarjs/", "0 (or justified suppression)"],
   ["eslint/unused-directive", "0"],
   ["knip/", "0"],
-  ["layers/legacyFiles", "0"],
   ["audit/", "0"],
 ];
 
@@ -210,14 +208,6 @@ function runAudit(report: Report): void {
     .sort();
 }
 
-/** Files exempt from the server layer rules: the list may only shrink (pnpm check:layers). */
-function countLayersLegacy(metrics: Record<string, number>): void {
-  const { files } = JSON.parse(readFileSync(LAYERS_LEGACY_FILE, "utf8")) as {
-    files: string[];
-  };
-  metrics["layers/legacyFiles"] = files.length;
-}
-
 function measure(): Report {
   mkdirSync(OUT_DIR, { recursive: true });
   const report: Report = { metrics: {}, advisories: [] };
@@ -225,7 +215,6 @@ function measure(): Report {
   runJscpd(report.metrics);
   runKnip(report.metrics);
   countExcessDocs(report.metrics);
-  countLayersLegacy(report.metrics);
   runAudit(report);
   return report;
 }

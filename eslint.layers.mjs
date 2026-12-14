@@ -1,7 +1,6 @@
 // @ts-check
-// The layering rules of server/ (see AGENTS.md): which zone may import what. Shared by
-// eslint.config.mjs (with the legacy list as exemptions) and eslint.layers.config.mjs (without any,
-// what scripts/check-layers.ts lints the legacy files with). Do not edit to make code pass.
+// The layering rules of server/ (see AGENTS.md): which zone may import what, used by
+// eslint.config.mjs. Do not edit to make code pass.
 import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import jsdoc from "eslint-plugin-jsdoc";
 import { createNodeResolver, importX } from "eslint-plugin-import-x";
@@ -21,7 +20,8 @@ export const TRANSPORT = [
   "server/error-handler.ts",
   "server/spa-renderer.ts",
   "server/test-build/**",
-  // Only the routes of the test build; other `ee` code is classified by its role like any other.
+  // Matches the routes of the test build only (`test-route.ts`, `test-limit-route.ts`, mounted by
+  // nitro.config.ts when `CTXFLOW_TEST_BUILD=1`); other `ee` code is classified by its role like any other.
   "server/ee/test-*.ts",
 ];
 
@@ -35,6 +35,8 @@ export const DATA = [
 
 /** Zone "domain": everything else under server/ (services, rules, helpers). */
 const SERVER = ["server/**/*.{ts,mts,cts}"];
+/** The only file that may open a transaction over several tenants (`withTenantSwitch`). */
+const TENANT_SWITCH_USER = "server/purge/purge.service.ts";
 /** The error class of the domain reads the catalogue's types, the one allowed import of shared/contract. */
 const DOMAIN_ERRORS = "server/errors.ts";
 
@@ -63,6 +65,12 @@ const DB_HANDLES = [
     message: "Only the data layer (*.repo.ts) reads a transaction: use a repo.",
   },
 ];
+const NO_TENANT_SWITCH = {
+  group: ["**/utils/tenant", "**/utils/tenant.ts"],
+  importNames: ["withTenantSwitch"],
+  message:
+    "Only server/purge/purge.service.ts (the account delete) may enter several tenants in one transaction.",
+};
 const PROTOCOL_PATHS = ["h3", "better-auth", "better-auth/api"].map((name) => ({
   name,
   message: "The protocol belongs to transport (server/orpc, server/api, ...).",
@@ -149,13 +157,8 @@ const LAYER_RULES = [
   "@typescript-eslint/consistent-type-assertions",
 ];
 
-/**
- * @param {string[]} legacyFiles files exempt from every layer rule (scripts/layers-legacy.json)
- * @returns {import("eslint").Linter.Config[]}
- */
-export function layerConfigs(legacyFiles) {
-  // Route files have brackets in their names (`[projectId]`), which are glob syntax.
-  const legacy = legacyFiles.map((file) => file.replace(/[[\]()!{}]/g, "\\$&"));
+/** @returns {import("eslint").Linter.Config[]} */
+export function layerConfigs() {
   const paths = (
     /** @type {string[]} */ target,
     /** @type {string[]} */ from,
@@ -173,7 +176,13 @@ export function layerConfigs(legacyFiles) {
   const imports = (
     /** @type {{ paths?: object[]; patterns?: object[] }} */ o,
   ) => ["error", o];
-  const domainPatterns = [SQL_PATTERNS, NO_ORPC, SCHEMA_PATTERN, ...DB_HANDLES];
+  const domainPatterns = [
+    SQL_PATTERNS,
+    NO_ORPC,
+    SCHEMA_PATTERN,
+    ...DB_HANDLES,
+    NO_TENANT_SWITCH,
+  ];
   const domainRules = {
     "no-restricted-imports": imports({
       paths: [...SQL_PATHS, ...PROTOCOL_PATHS],
@@ -201,12 +210,16 @@ export function layerConfigs(legacyFiles) {
       "./server/middleware",
       "./server/plugins",
       "./server/tasks",
+      "./server/cli",
+      "./server/test-build",
+      "./server/ee/test-*.ts",
+      "./server/error-handler.ts",
+      "./server/spa-renderer.ts",
       "./shared/contract",
       "./server/db/schema",
     ],
     "A domain file may not import transport, the wire contract or the tables.",
   );
-  const exempt = { ignores: legacy };
   return [
     {
       files: SERVER,
@@ -231,7 +244,6 @@ export function layerConfigs(legacyFiles) {
     {
       // Nothing may switch a layer rule off from a comment.
       files: SERVER,
-      ...exempt,
       rules: {
         "@eslint-community/eslint-comments/no-unlimited-disable": "error",
         "@eslint-community/eslint-comments/no-restricted-disable": [
@@ -243,12 +255,26 @@ export function layerConfigs(legacyFiles) {
     {
       // Domain: services, rules and helpers. No protocol, no SQL, no wire types.
       files: SERVER,
-      ignores: [...TRANSPORT, ...DATA, DOMAIN_ERRORS, ...legacy],
+      ignores: [...TRANSPORT, ...DATA, DOMAIN_ERRORS, TENANT_SWITCH_USER],
       rules: { ...domainRules, "import-x/no-restricted-paths": domainPaths },
     },
     {
+      // The one domain file that may use `withTenantSwitch`: the same rules without that ban.
+      files: [TENANT_SWITCH_USER],
+      rules: {
+        ...domainRules,
+        "no-restricted-imports": imports({
+          paths: [...SQL_PATHS, ...PROTOCOL_PATHS],
+          patterns: [
+            ...domainPatterns.filter((p) => p !== NO_TENANT_SWITCH),
+            NO_CONTRACT,
+          ],
+        }),
+        "import-x/no-restricted-paths": domainPaths,
+      },
+    },
+    {
       files: [DOMAIN_ERRORS],
-      ...exempt,
       rules: {
         ...domainRules,
         "no-restricted-imports": imports({
@@ -265,7 +291,7 @@ export function layerConfigs(legacyFiles) {
     {
       // Rules: pure functions, on top of the domain restrictions.
       files: ["server/**/*.rules.ts"],
-      ignores: [...TRANSPORT, ...DATA, ...legacy],
+      ignores: [...TRANSPORT, ...DATA],
       rules: {
         "no-restricted-imports": imports({
           paths: [...SQL_PATHS, ...PROTOCOL_PATHS],
@@ -293,11 +319,15 @@ export function layerConfigs(legacyFiles) {
     {
       // Transport: protocol in, services out. No SQL.
       files: TRANSPORT,
-      ...exempt,
       rules: {
         "no-restricted-imports": imports({
           paths: SQL_PATHS,
-          patterns: [SQL_PATTERNS, SCHEMA_PATTERN, ...DB_HANDLES],
+          patterns: [
+            SQL_PATTERNS,
+            SCHEMA_PATTERN,
+            ...DB_HANDLES,
+            NO_TENANT_SWITCH,
+          ],
         }),
         "no-restricted-syntax": ["error", NO_DYNAMIC_SQL],
         "import-x/no-restricted-paths": paths(
@@ -310,7 +340,6 @@ export function layerConfigs(legacyFiles) {
     {
       // Procedures fail only with the errors their contract declares (`errors.CODE(...)`, typed and
       // documented in the spec). `server/orpc/infra/` builds the envelope and may use the raw ones.
-      // Not exempted for legacy files: this rule existed before the layers.
       files: ["server/orpc/**/*.{ts,mts,cts}"],
       ignores: ["server/orpc/infra/**"],
       rules: {
@@ -333,11 +362,10 @@ export function layerConfigs(legacyFiles) {
     {
       // Data: SQL lives here and knows nothing of the protocol or of use cases.
       files: DATA,
-      ...exempt,
       rules: {
         "no-restricted-imports": imports({
           paths: PROTOCOL_PATHS,
-          patterns: [NO_ORPC, NO_SERVICE],
+          patterns: [NO_ORPC, NO_SERVICE, NO_TENANT_SWITCH],
         }),
         "no-restricted-syntax": ["error", NO_CREATE_ERROR, NO_DYNAMIC_PROTOCOL],
         "import-x/no-restricted-paths": paths(

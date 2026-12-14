@@ -6,18 +6,9 @@ import jsdoc from "eslint-plugin-jsdoc";
 import { createNodeResolver, importX } from "eslint-plugin-import-x";
 import sonarjs from "eslint-plugin-sonarjs";
 import vue from "eslint-plugin-vue";
-import { readFileSync } from "node:fs";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 import { BOUNDARY_ZONES, layerConfigs } from "./eslint.layers.mjs";
-
-/** Files exempt from the layer rules while they are migrated: the list can only shrink (scripts/check-layers.ts). */
-const LAYERS_LEGACY = JSON.parse(
-  readFileSync(
-    new URL("./scripts/layers-legacy.json", import.meta.url),
-    "utf8",
-  ),
-).files;
 
 /** npm packages that exist only on the server: the SPA bundle (app/ and the shared/ code it compiles) must never pull them in. */
 const SERVER_ONLY_PACKAGES = [
@@ -94,7 +85,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["**/*.{ts,vue}"],
+    files: ["**/*.{ts,mts,cts,vue}"],
     // TypeScript reports undefined names itself.
     rules: { "no-undef": "off" },
   },
@@ -103,7 +94,7 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ["**/*.mjs", "scripts/**/*.ts", "server/**/*.ts"],
+    files: ["**/*.mjs", "scripts/**/*.ts", "server/**/*.{ts,mts,cts}"],
     languageOptions: { globals: globals.node },
   },
   {
@@ -130,7 +121,7 @@ export default defineConfig(
   {
     // Baseline style and import rules for TypeScript and Vue files.
     // typescript-eslint's `eslint-recommended` override targets .ts only, so the core rules also cover .vue.
-    files: ["**/*.{ts,vue}"],
+    files: ["**/*.{ts,mts,cts,vue}"],
     plugins: { "import-x": importX },
     rules: {
       "no-var": "error",
@@ -158,7 +149,7 @@ export default defineConfig(
   {
     // The app <-> server boundary: app/ (the SPA), server/ (Nitro) and shared/ (used by both).
     // The tsconfig projects enforce it for types too (app/tsconfig.json cannot see server/).
-    files: ["app/**/*.{ts,vue}", "server/**/*.ts", "shared/**/*.ts"],
+    files: ["app/**/*.{ts,vue}", "server/**/*.{ts,mts,cts}", "shared/**/*.ts"],
     plugins: { "import-x": importX },
     settings: {
       "import-x/resolver-next": [
@@ -200,5 +191,5 @@ export default defineConfig(
     },
   },
   // The layers of server/ (AGENTS.md); after everything else because a rule's options are replaced, not merged.
-  ...layerConfigs(LAYERS_LEGACY),
+  ...layerConfigs(),
 );
