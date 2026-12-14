@@ -95,7 +95,9 @@ export function useEnvironmentView() {
   const pending = computed(
     () =>
       (environments.data.value === null && environments.error.value === null) ||
-      (capsQuery.data.value === undefined && capsQuery.error.value === null),
+      (capsQuery.data.value === undefined && capsQuery.error.value === null) ||
+      // The keys decide `waiting` or `empty`: wait for them (data or error) so the reads start once.
+      (keysQuery.data.value === undefined && keysQuery.error.value === null),
   );
   // A missing project or environment is a 404; any other failure is an error the user can retry.
   const error = computed<unknown>(() => {
@@ -119,7 +121,7 @@ export function useEnvironmentView() {
     }
     return null;
   });
-  /** True once the environment and its signals are loaded: the reads of a view wait for it. */
+  /** True once the environment, its signals and its keys are loaded: the reads of a view wait for it. */
   const ready = computed(() => !pending.value && error.value === null);
   // The last environment viewed, for the sidebar, once it is known to be the caller's.
   watch(

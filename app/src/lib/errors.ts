@@ -44,13 +44,14 @@ function issueText(issue: Issue): string {
   return field === "" ? capitalize(rule) : `${field}: ${rule}`;
 }
 
-/** True when the text of an issue already names its field (`invalid name` for `name`): a prefix would repeat it. */
+/** True when the text of an issue already names its field (`invalid name` for `name`, not `username`): a prefix would repeat it. */
 function namesItsField(issue: Issue): boolean {
   const last = issue.path.at(-1);
-  return (
-    typeof last === "string" &&
-    issue.message.toLowerCase().includes(fieldLabel([last]).toLowerCase())
-  );
+  if (typeof last !== "string") return false;
+  const words = fieldLabel([last]).toLowerCase().split(" ");
+  const text = issue.message.toLowerCase().split(/[^a-z0-9]+/);
+  // Whole words in sequence: `name` is not in `username`.
+  return text.some((_, i) => words.every((word, j) => text[i + j] === word));
 }
 
 /**
