@@ -366,7 +366,9 @@ export function useWindowRead<T>(
   /** Asks again, whatever is cached or on its way. */
   async function refresh(): Promise<void> {
     const running = inflight.get(key.value);
-    if (running !== undefined) {
+    // A first read still on its way is joined, not stopped: nothing else would answer it (Vue Query
+    // only cancels a fetch for a query that has data).
+    if (running !== undefined && query.data.value !== undefined) {
       inflight.delete(key.value);
       running.controller.abort();
     }
