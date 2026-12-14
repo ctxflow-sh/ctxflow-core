@@ -65,7 +65,15 @@ export const projectsContract = {
     summary: "Projects of the active organization",
     description: "Newest first.",
   })
-    .meta({ status: "done", audience: "public" })
+    .meta({
+      status: "done",
+      audience: "public",
+      mcp: {
+        expose: true,
+        description:
+          "Start here: returns the project ids that the other tools need. Call listEnvironments with a project id to get the environment ids that every environment read needs.",
+      },
+    })
     .input(noInput)
     .output(z.array(projectSchema))
     .errors(tenantErrors),
@@ -78,7 +86,7 @@ export const projectsContract = {
     description:
       "Creates the Development, Staging and Production environments with it. 409 `LIMIT_EXCEEDED` at `projects.max`; 409 `CONFLICT` when the name is in use; 403 `FORBIDDEN` when the organization is pending deletion.",
   })
-    .meta({ status: "done", audience: "public" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(createProjectSchema)
     .output(projectSchema)
     .errors({
@@ -94,7 +102,7 @@ export const projectsContract = {
     tags: projectTags,
     summary: "One project",
   })
-    .meta({ status: "done", audience: "public" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(projectParams)
     .output(projectSchema)
     .errors(lifecycleErrors),
@@ -106,7 +114,7 @@ export const projectsContract = {
     summary: "Rename a project",
     description: "The slug is its stable identifier and does not change.",
   })
-    .meta({ status: "done", audience: "public" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(projectParams.extend(createProjectSchema.shape))
     .output(projectSchema)
     .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),
@@ -132,7 +140,7 @@ export const projectsContract = {
     description:
       "«Store text» and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
   })
-    .meta({ status: "done", audience: "public" })
+    .meta({ status: "done", audience: "public", mcp: { expose: false } })
     .input(projectSettingsPatchSchema.safeExtend(projectParams.shape))
     .output(projectSettingsSchema)
     .errors({
@@ -213,7 +221,7 @@ export const projectsContract = {
       description:
         "Grouped by C1 `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: true } })
       .input(projectParams.extend(catalogQuerySchema.shape))
       .output(documentsPageSchema)
       .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),
@@ -226,7 +234,14 @@ export const projectsContract = {
       description:
         "Most retrieved first. The document is `source` (a C1 `source_id`) or `unknownSource=true` for the items that declared none. Never content.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({
+        status: "done",
+        audience: "public",
+        mcp: {
+          expose: true,
+          description: "Takes a `source` id from listCatalogDocuments.",
+        },
+      })
       .input(chunksQuerySchema.safeExtend(projectParams.shape))
       .output(catalogChunksPageSchema)
       .errors({ ...lifecycleErrors, VALIDATION: errors.VALIDATION }),

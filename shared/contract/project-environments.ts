@@ -61,6 +61,10 @@ const endUsersBase = "/projects/{projectId}/end-users";
 
 const notFoundErrors = { ...tenantErrors, NOT_FOUND: errors.NOT_FOUND };
 const bodyErrors = { ...notFoundErrors, VALIDATION: errors.VALIDATION };
+/** Input of the end-user routes: the project and the user (the body). */
+const endUserInput = projectParams.extend(endUserBodySchema.shape);
+/** Errors of the two end-user erasure writes. */
+const erasureErrors = { ...bodyErrors, CONFLICT: errors.CONFLICT };
 
 export const projectEnvironmentsContract = {
   environments: {
@@ -71,7 +75,15 @@ export const projectEnvironmentsContract = {
       tags: ["Environments"],
       summary: "Environments of a project with their ingest status",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({
+        status: "done",
+        audience: "public",
+        mcp: {
+          expose: true,
+          description:
+            "Takes a project id from listProjects. Returns the environment ids that every environment read needs.",
+        },
+      })
       .input(projectParams)
       .output(z.array(environmentRowSchema))
       .errors({ ...notFoundErrors, VALIDATION: errors.VALIDATION }),
@@ -84,10 +96,10 @@ export const projectEnvironmentsContract = {
       description:
         "The ledger retention starts at the default, capped by the plan limit. 409 when the name (slug) is in use.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(projectParams.extend(createEnvironmentSchema.shape))
       .output(environmentSchema)
-      .errors({ ...bodyErrors, CONFLICT: errors.CONFLICT }),
+      .errors(erasureErrors),
     rename: route({
       method: "PATCH",
       path: envPath,
@@ -96,7 +108,7 @@ export const projectEnvironmentsContract = {
       summary: "Renames an environment",
       description: "The slug is its stable identifier and does not change.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(projectEnvironmentParams.extend(createEnvironmentSchema.shape))
       .output(environmentSchema)
       .errors(bodyErrors),
@@ -176,7 +188,7 @@ export const projectEnvironmentsContract = {
         summary: "Settings of an environment",
         description: "The days its ledger is kept, or null for forever.",
       })
-        .meta({ status: "done", audience: "public" })
+        .meta({ status: "done", audience: "public", mcp: { expose: false } })
         .input(projectEnvironmentParams)
         .output(environmentSettingsSchema)
         .errors({ ...notFoundErrors, VALIDATION: errors.VALIDATION }),
@@ -189,7 +201,7 @@ export const projectEnvironmentsContract = {
         description:
           'A value above `retention.max_days` (and "forever", when that limit is set) is refused with `LIMIT_EXCEEDED`; a retention already stored above a lowered limit stays until it is changed.',
       })
-        .meta({ status: "done", audience: "public" })
+        .meta({ status: "done", audience: "public", mcp: { expose: false } })
         .input(
           projectEnvironmentParams.extend(environmentSettingsPatchSchema.shape),
         )
@@ -209,7 +221,7 @@ export const projectEnvironmentsContract = {
       summary: "API keys of an environment, newest first",
       description: "Never includes the hash.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(projectEnvironmentParams)
       .output(z.array(apiKeySummarySchema))
       .errors({ ...notFoundErrors, VALIDATION: errors.VALIDATION }),
@@ -222,7 +234,7 @@ export const projectEnvironmentsContract = {
       description:
         "The full secret is in this response only; just its hash is stored.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(projectEnvironmentParams.extend(createApiKeySchema.shape))
       .output(createdApiKeySchema)
       .errors(bodyErrors),
@@ -235,7 +247,7 @@ export const projectEnvironmentsContract = {
       description:
         "Revoked keys stop resolving at once. When the key was the replacement of a rotation, the old key is unlinked and can be rotated again.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(apiKeyParams)
       .output(apiKeySummarySchema)
       .errors({ ...notFoundErrors, VALIDATION: errors.VALIDATION }),
@@ -248,10 +260,10 @@ export const projectEnvironmentsContract = {
       description:
         "Creates a new key in the same environment and links the old one to it; the old key keeps working until it is revoked. The full secret of the new key is in this response only. A revoked or already replaced key is a CONFLICT; a key of another environment is NOT_FOUND.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(apiKeyParams.extend(createApiKeySchema.shape))
       .output(createdApiKeySchema)
-      .errors({ ...bodyErrors, CONFLICT: errors.CONFLICT }),
+      .errors(erasureErrors),
   },
   endUsers: {
     search: route({
@@ -263,8 +275,8 @@ export const projectEnvironmentsContract = {
       description:
         "Per environment: traces, spans, conversations and turns, and the pending erasure of that user if there is one. Owner and admin only.",
     })
-      .meta({ status: "done", audience: "public" })
-      .input(projectParams.extend(endUserBodySchema.shape))
+      .meta({ status: "done", audience: "public", mcp: { expose: true } })
+      .input(endUserInput)
       .output(endUserSearchResultSchema)
       .errors(bodyErrors),
     erase: route({
@@ -276,10 +288,10 @@ export const projectEnvironmentsContract = {
       description:
         "The traces where the user appears are hidden and erased for good after the grace period; an owner or an admin can cancel until then.",
     })
-      .meta({ status: "done", audience: "public" })
-      .input(projectParams.extend(endUserBodySchema.shape))
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
+      .input(endUserInput)
       .output(endUserErasureResultSchema)
-      .errors({ ...bodyErrors, CONFLICT: errors.CONFLICT }),
+      .errors(erasureErrors),
     cancel: route({
       method: "POST",
       path: `${endUsersBase}/erase/cancel`,
@@ -288,10 +300,10 @@ export const projectEnvironmentsContract = {
       summary: "Cancels the pending erasure of one end user",
       description: "Inside its grace period: the data comes back.",
     })
-      .meta({ status: "done", audience: "public" })
-      .input(projectParams.extend(endUserBodySchema.shape))
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
+      .input(endUserInput)
       .output(endUserErasureResultSchema)
-      .errors({ ...bodyErrors, CONFLICT: errors.CONFLICT }),
+      .errors(erasureErrors),
     erasures: route({
       method: "GET",
       path: `${endUsersBase}/erasures`,
@@ -301,7 +313,7 @@ export const projectEnvironmentsContract = {
       description:
         "Oldest first. Owner and admin only: it lists `user.id` values.",
     })
-      .meta({ status: "done", audience: "public" })
+      .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(projectParams)
       .output(pendingErasureListSchema)
       .errors({ ...notFoundErrors, VALIDATION: errors.VALIDATION }),

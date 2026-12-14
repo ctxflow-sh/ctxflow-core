@@ -13,12 +13,18 @@ import { z } from "zod";
  * - `audience`: who the procedure is for. Only `public` ones reach the public spec (together with
  *   `status: "done"`); `internal` ones (the web UI's own, such as organization or licence
  *   management) are only in the internal spec. Every procedure declares it; there is no default.
+ * - `mcp`: whether the MCP server exposes the procedure as a tool (the server is generated from the
+ *   contract: tool name from `operationId`, description from `summary` and `description`, input from
+ *   `.input()`, read-only hint from GET). A `public` procedure declares it explicitly, with
+ *   `expose: true` or `false`; an `internal` one never does. `description` is extra text for the model
+ *   when the human `summary` is not enough to pick the tool (for example which tool gives the ids).
  * - `largeRead`: the response is big (long lists, exports): its output is validated in dev and
  *   test builds, but not in production, where validation costs as much as the read itself.
  */
 export interface ProcedureMeta {
   status: "planned" | "done";
   audience?: "public" | "internal";
+  mcp?: { expose: boolean; description?: string };
   largeRead?: boolean;
 }
 
