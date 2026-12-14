@@ -11,6 +11,12 @@ import DefaultLayout from "@/layouts/DefaultLayout.vue";
 import { takeFlash } from "@/lib/flash";
 
 const route = useRoute();
+// A page of another route or of other route params (another project, environment, run) is a new
+// page; the query string is page state and keeps the same one.
+const pageKey = computed(
+  () =>
+    `${String(route.name ?? route.matched.at(-1)?.path)}:${JSON.stringify(route.params)}`,
+);
 const layout = computed(() =>
   route.meta.layout === "auth" ? AuthLayout : DefaultLayout,
 );
@@ -41,7 +47,7 @@ onMounted(() => {
         :status-code="500"
         @retry="failure = null"
       />
-      <RouterView v-else />
+      <RouterView v-else :key="pageKey" />
     </component>
     <Toaster />
   </TooltipProvider>
