@@ -63,8 +63,8 @@ const notFoundErrors = { ...keyErrors, NOT_FOUND: errors.NOT_FOUND };
 const bodyErrors = { ...notFoundErrors, VALIDATION: errors.VALIDATION };
 /** Input of the end-user routes: the project and the user (the body). */
 const endUserInput = projectParams.extend(endUserBodySchema.shape);
-/** Errors of the two end-user erasure writes. */
-const erasureErrors = { ...bodyErrors, CONFLICT: errors.CONFLICT };
+/** Errors of the writes that can hit a conflict (a name in use, an erasure already pending). */
+const conflictErrors = { ...bodyErrors, CONFLICT: errors.CONFLICT };
 
 export const projectEnvironmentsContract = {
   environments: {
@@ -99,7 +99,7 @@ export const projectEnvironmentsContract = {
       .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(projectParams.extend(createEnvironmentSchema.shape))
       .output(environmentSchema)
-      .errors(erasureErrors),
+      .errors(conflictErrors),
     rename: route({
       method: "PATCH",
       path: envPath,
@@ -263,7 +263,7 @@ export const projectEnvironmentsContract = {
       .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(apiKeyParams.extend(createApiKeySchema.shape))
       .output(createdApiKeySchema)
-      .errors(erasureErrors),
+      .errors(conflictErrors),
   },
   endUsers: {
     search: route({
@@ -291,7 +291,7 @@ export const projectEnvironmentsContract = {
       .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(endUserInput)
       .output(endUserErasureResultSchema)
-      .errors(erasureErrors),
+      .errors(conflictErrors),
     cancel: route({
       method: "POST",
       path: `${endUsersBase}/erase/cancel`,
@@ -303,7 +303,7 @@ export const projectEnvironmentsContract = {
       .meta({ status: "done", audience: "public", mcp: { expose: false } })
       .input(endUserInput)
       .output(endUserErasureResultSchema)
-      .errors(erasureErrors),
+      .errors(conflictErrors),
     erasures: route({
       method: "GET",
       path: `${endUsersBase}/erasures`,
