@@ -54,6 +54,7 @@ const collectorVars = computed(() => collectorSnippet(origin, props.secret));
           <a
             :href="QUICKSTART_COLLECTOR_HREF"
             target="_blank"
+            rel="noopener noreferrer"
             class="text-primary underline-offset-4 hover:underline"
             :data-testid="`key-docs-collector-${slug}`"
             >Collector guide</a
@@ -71,6 +72,7 @@ const collectorVars = computed(() => collectorSnippet(origin, props.secret));
           <a
             :href="QUICKSTART_DIRECT_HREF"
             target="_blank"
+            rel="noopener noreferrer"
             class="text-primary underline-offset-4 hover:underline"
             :data-testid="`key-docs-direct-${slug}`"
             >SDK guide</a

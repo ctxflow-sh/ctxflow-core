@@ -1,6 +1,6 @@
 /** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
-export { formatDateTime, formatDay } from "#shared/format-time";
+export { formatDate, formatDateTime, formatDay } from "#shared/format-time";
 
 /**
  * Time left until an ISO 8601 purge time: `6 days left`, `5 hours left`, `Purge due`. Rounds up, so
