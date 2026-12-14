@@ -6,7 +6,7 @@ import {
 } from "h3";
 import { DomainError } from "../errors";
 import { h3ErrorOf } from "../http/domain-to-h3";
-import { requirePermission } from "../http/require-permission";
+import { requireSessionPermission } from "../http/require-permission";
 import { traceTurnRefs } from "../environments/environments.service";
 import type { TenantContext } from "../utils/tenant-context";
 
@@ -42,7 +42,7 @@ export default defineEventHandler(async (event) => {
   }
   let ctx: TenantContext;
   try {
-    ctx = await requirePermission(event, { environment: ["read"] });
+    ctx = await requireSessionPermission(event, { environment: ["read"] });
   } catch (error) {
     if (
       error instanceof DomainError &&

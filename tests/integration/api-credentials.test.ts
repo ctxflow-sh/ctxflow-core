@@ -256,7 +256,72 @@ describe("authentication by key", () => {
       );
       expect(sessionOnly.status).toBe(401);
       expect(await codeOf(sessionOnly)).toBe("UNAUTHORIZED");
+      // No middleware of its own: it reads the session only, so a key is no caller.
+      const entitlements = await withKey(secret, "/api/v1/entitlements");
+      expect(entitlements.status).toBe(401);
+      expect(await codeOf(entitlements)).toBe("UNAUTHORIZED");
     }
+  });
+
+  it("refuses the end-user erasure writes to a service key and lets a personal token do them", async () => {
+    const { tenant, cookie } = await tenantWithOwner("bearer-erasure");
+    const service = await createServiceKey(cookie, {
+      name: "a",
+      role: "admin",
+    });
+    const personal = await createPersonalToken(cookie);
+    const base = `/api/v1/projects/${tenant.projectId}/end-users`;
+    const body = { userId: "end-user-1" };
+    // The erasure needs data of the user to hide: one root span that names them.
+    const now = BigInt(Date.now()) * 1_000_000n;
+    const ingested = await postTraces(server, tenant.secret, {
+      resourceSpans: [
+        {
+          resource: { attributes: [] },
+          scopeSpans: [
+            {
+              scope: { name: "it" },
+              spans: [
+                {
+                  traceId: "ab".repeat(16),
+                  spanId: "cd".repeat(8),
+                  name: "agent",
+                  kind: 1,
+                  startTimeUnixNano: (now - 1_000_000_000n).toString(),
+                  endTimeUnixNano: now.toString(),
+                  status: { code: 1 },
+                  attributes: [
+                    {
+                      key: "openinference.span.kind",
+                      value: { stringValue: "AGENT" },
+                    },
+                    { key: "user.id", value: { stringValue: body.userId } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(ingested.status).toBe(200);
+
+    for (const path of [`${base}/erase`, `${base}/erase/cancel`]) {
+      const res = await withKey(service.secret, path, { method: "POST", body });
+      expect(res.status, path).toBe(403);
+      expect(await codeOf(res)).toBe("FORBIDDEN");
+    }
+
+    const erase = await withKey(personal.secret, `${base}/erase`, {
+      method: "POST",
+      body,
+    });
+    expect(erase.status).toBe(200);
+    const cancel = await withKey(personal.secret, `${base}/erase/cancel`, {
+      method: "POST",
+      body,
+    });
+    expect(cancel.status).toBe(200);
   });
 });
 

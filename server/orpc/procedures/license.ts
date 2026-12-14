@@ -1,5 +1,5 @@
 import { licenseStatusReducedSchema } from "#shared/license";
-import { getEntitlements } from "../../http/get-entitlements";
+import { entitlementsFor } from "../../entitlements/resolve";
 import { getLicenseStatus } from "../../license/cache";
 import {
   activateInstance,
@@ -54,7 +54,7 @@ export const licenseRouter = {
       // Owner only (the admin role cannot delete the organization).
       .use(permission({ organization: ["delete"] }))
       .handler(async ({ context }) => {
-        const entitlements = await getEntitlements(context.event);
+        const entitlements = await entitlementsFor(context.tenant.tenantId);
         // Without a license source the route does not exist: nothing is written, the license server is not called.
         return refreshOrgCert(
           context.tenant.tenantId,

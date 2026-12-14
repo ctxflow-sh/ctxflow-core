@@ -53,7 +53,7 @@ export interface Caller {
  * ctxs_...|ctxp_...` is a key (checked on every request: `requireCredential`); anything else takes
  * the cookie path (`requireTenant`), unchanged. A key and a cookie together: the key wins.
  */
-export async function requireCaller(event: H3Event): Promise<Caller> {
+async function requireCaller(event: H3Event): Promise<Caller> {
   const presented = presentedCredential(event);
   if (presented !== undefined) {
     return {
@@ -62,6 +62,16 @@ export async function requireCaller(event: H3Event): Promise<Caller> {
     };
   }
   return { tenant: await requireTenant(event), credential: "session" };
+}
+
+/** `requireTenant` (the session only, never a key) plus the permissions check: for page routes. */
+export async function requireSessionPermission(
+  event: H3Event,
+  permissions: Permissions,
+): Promise<TenantContext> {
+  const ctx = await requireTenant(event);
+  if (!roles[ctx.role].authorize(permissions).success) throw forbidden();
+  return ctx;
 }
 
 /** `requireCaller` plus the permissions check: FORBIDDEN when the role lacks them. */

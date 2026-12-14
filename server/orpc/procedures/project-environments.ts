@@ -24,8 +24,8 @@ import {
   updateEnvironmentSettings,
   type EnvironmentRow,
 } from "../../environments/environments.service";
-import { getEntitlements } from "../../http/get-entitlements";
-import { auditRef } from "../../utils/tenant-context";
+import { entitlementsFor } from "../../entitlements/resolve";
+import { auditRef, requireUserId } from "../../utils/tenant-context";
 import {
   cancelErasure,
   listPendingErasures,
@@ -80,7 +80,7 @@ export const projectEnvironmentsRouter = {
     create: os.projectEnvironments.environments.create
       .use(permission({ environment: ["create"] }))
       .handler(async ({ input, context }) => {
-        const entitlements = await getEntitlements(context.event);
+        const entitlements = await entitlementsFor(context.tenant.tenantId);
         return toEnvironmentDto(
           await createEnvironment(context.tenant, input, entitlements),
         );
@@ -158,7 +158,7 @@ export const projectEnvironmentsRouter = {
       update: os.projectEnvironments.environments.settings.update
         .use(permission({ environment: ["update"] }))
         .handler(async ({ input, context }) => {
-          const entitlements = await getEntitlements(context.event);
+          const entitlements = await entitlementsFor(context.tenant.tenantId);
           return updateEnvironmentSettings(context.tenant, input, entitlements);
         }),
     },
@@ -209,7 +209,7 @@ export const projectEnvironmentsRouter = {
           await requestErasure(
             scopeOf(context.tenant, input.projectId),
             input.userId,
-            auditRef(context.tenant),
+            requireUserId(context.tenant),
           ),
         );
       }),
@@ -220,7 +220,7 @@ export const projectEnvironmentsRouter = {
           await cancelErasure(
             scopeOf(context.tenant, input.projectId),
             input.userId,
-            auditRef(context.tenant),
+            requireUserId(context.tenant),
           ),
         );
       }),
