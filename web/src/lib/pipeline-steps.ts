@@ -2,7 +2,6 @@
  * Helpers of the steps of a run: how they group for the view selector and the words for the counts of
  * artifacts a step took and made. Pure; the page owns the data.
  */
-
 import type { ArtifactCount, StepView } from "#shared/pipelines";
 
 /** How the steps of a run are listed: one row per step name, per worker, or all by start time. */

@@ -1,9 +1,14 @@
 /** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
-import { displayName } from "#shared/display-name";
+import { displayName, type DisplayName } from "#shared/display-name";
 import type { VersionFacts } from "#shared/lineage";
 
-export { formatClock, formatDateTime, formatDay } from "#shared/format-time";
+export {
+  formatClock,
+  formatDate,
+  formatDateTime,
+  formatDay,
+} from "#shared/format-time";
 
 /**
  * The visible label of a version (`v3`, `v2 · 18 Nov`, `no version`): the declared value as the
@@ -22,6 +27,19 @@ export function versionLabel(
     searched,
     firstSeenAt: facts?.firstSeenAt ?? null,
   }).label;
+}
+
+/** The visible name of a document: its declared title, else its `source_id`. */
+export function documentName(
+  sourceTitle: string | null,
+  sourceId: string | null,
+): DisplayName {
+  return displayName({ kind: "document", sdkTitle: sourceTitle, sourceId });
+}
+
+/** Classes of a document name: mono only when it is the derived `source_id`. */
+export function documentNameClass(name: DisplayName): string {
+  return name.origin === "derived" ? "font-mono text-[13px]" : "text-sm";
 }
 
 /** Milliseconds between two ISO 8601 times; null when either is missing. */
@@ -64,6 +82,16 @@ export function formatTimeLeft(iso: string, now: number | null): string | null {
   return `${days} ${days === 1 ? "day" : "days"} left`;
 }
 
+/** `62 %` from a 0..1 ratio, rounded; null in, null out (callers show "not available"). */
+export function formatRatio(ratio: number | null): string | null {
+  return ratio === null ? null : `${Math.round(ratio * 100)} %`;
+}
+
+/** `3.2` for chunks per turn: one decimal. */
+export function formatPerTurn(perTurn: number): string {
+  return perTurn.toFixed(1);
+}
+
 /** Mark of a span status, or null: only a failed call (`error`) is marked; `ok` and `unset` are not. */
 export function statusLabel(status: string | null): string | null {
   return status === "error" ? "Failed" : null;
@@ -74,8 +102,23 @@ export function statusHint(status: string | null): string | undefined {
   return status === "error" ? "The call ended with status error." : undefined;
 }
 
+/** `0.84` for a 0..1 score. */
+export function formatScore(score: number | null): string {
+  return score === null ? "n/a" : score.toFixed(2);
+}
+
+/** Short form of a content hash for display; `none` when absent. */
+export function shortHash(hash: string | null | undefined): string {
+  return hash ? hash.slice(0, 8) : "none";
+}
+
+/** `8a1f03c9`, or `no hash` when the event sent none. */
+export function hashLabel(hash: string | null | undefined): string {
+  return hash ? hash.slice(0, 8) : "no hash";
+}
+
 /** `42 s`, `6 min`, `2 h 14 min`, `3 d 4 h` from a number of seconds (rounded, two units at most). */
-function formatSeconds(seconds: number): string {
+export function formatSeconds(seconds: number): string {
   const s = Math.round(seconds);
   if (s < 60) return `${s} s`;
   const min = Math.floor(s / 60);
@@ -84,6 +127,27 @@ function formatSeconds(seconds: number): string {
   if (h < 24) return min % 60 === 0 ? `${h} h` : `${h} h ${min % 60} min`;
   const d = Math.floor(h / 24);
   return h % 24 === 0 ? `${d} d` : `${d} d ${h % 24} h`;
+}
+
+/** `812 B`, `64 KiB`, `1.5 MiB` from a number of bytes (binary units, one decimal at most). */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KiB", "MiB", "GiB"] as const;
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const shown = Number.isInteger(Math.round(value * 10) / 10)
+    ? Math.round(value).toString()
+    : value.toFixed(1);
+  return `${shown} ${units[unit]}`;
+}
+
+/** Size of a string in UTF-8 bytes. */
+export function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
 }
 
 /** `1 step`, `2 steps`; pass `many` for an irregular plural. */

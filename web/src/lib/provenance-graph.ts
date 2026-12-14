@@ -5,7 +5,6 @@
  * A cycle (a step that outputs the version it takes, as an embed or upsert does) is cut at its back
  * edge: that edge is drawn as an arc under the pair (a self-loop) and does not take a column.
  */
-
 import type {
   ArtifactNode,
   GroupNode,

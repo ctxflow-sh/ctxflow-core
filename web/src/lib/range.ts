@@ -210,7 +210,7 @@ export function rangePresetOf(value: unknown): RangePreset | null {
 }
 
 /** Length of a preset in ms. */
-function presetMs(preset: RangePreset): number {
+export function presetMs(preset: RangePreset): number {
   return PRESET_MS[preset];
 }
 
@@ -226,6 +226,15 @@ export function dayCount(from: string, to: string): number {
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
     86_400_000;
   return days < 0 ? 0 : days + 1;
+}
+
+/** The applied range of a data view as people read it, in the viewer's zone; the server label when it has no bounds. */
+export function appliedRangeText(range: {
+  from: string | null;
+  to: string | null;
+  label: string;
+}): string {
+  return rangeText(range.from ?? "", range.to ?? "") ?? range.label;
 }
 
 /** The range inside a sentence: `the last 90 days` for a preset, the dates for a custom range. */
