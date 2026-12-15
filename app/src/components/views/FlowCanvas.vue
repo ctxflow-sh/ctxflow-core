@@ -307,7 +307,7 @@ const nodes = computed<Node[]>(() =>
   sorted.value.map((p) =>
     nodeOf(
       p.node.id,
-      `${p.x},${p.y},${p.width},${p.height},${p.parent ?? ""},${props.draggable}`,
+      `${p.x},${p.y},${p.width},${p.height},${p.parent ?? ""},${props.draggable},${raised.value.get(p.node.id) ?? 0},${layout.value?.width},${layout.value?.height}`,
       () => ({
         id: p.node.id,
         type: "canvas",
@@ -316,7 +316,15 @@ const nodes = computed<Node[]>(() =>
         parentId: p.parent,
         style: { width: `${p.width}px`, height: `${p.height}px` },
         draggable: props.draggable,
-        ...(p.parent === undefined ? {} : { extent: "parent" as const }),
+        // A box stays inside its container, a top-level one inside the canvas.
+        extent:
+          p.parent === undefined
+            ? [
+                [0, 0],
+                [layout.value?.width ?? 0, layout.value?.height ?? 0],
+              ]
+            : "parent",
+        zIndex: zOf(p.node.id),
         selectable: false,
         focusable: false,
         connectable: false,
@@ -348,6 +356,20 @@ const edges = computed<Edge[]>(() =>
 const dragging = shallowRef<ReadonlySet<string>>(new Set());
 /** Edges just re-routed by a drop: they fade in. */
 const settled = shallowRef<ReadonlySet<string>>(new Set());
+/** Cards the reader moved (not containers: one over a card would hide it), each with the order of its last grab: they are drawn above the others, the latest on top. */
+const raised = shallowRef<ReadonlyMap<string, number>>(new Map());
+watch(
+  () => props.moved,
+  (moved) => {
+    if (!moved) raised.value = new Map();
+  },
+);
+/** Above the depth the library gives a nested box (its container's, plus one). */
+const RAISED_Z = 10;
+const zOf = (id: string): number | undefined => {
+  const order = raised.value.get(id);
+  return order === undefined ? undefined : RAISED_Z + order;
+};
 let settleTimer: ReturnType<typeof setTimeout> | undefined;
 onBeforeUnmount(() => clearTimeout(settleTimer));
 function onDragStart({ nodes: grabbed }: NodeDragEvent): void {
@@ -358,17 +380,16 @@ function onDragStart({ nodes: grabbed }: NodeDragEvent): void {
   };
   for (const n of grabbed) add(n.id);
   dragging.value = inside;
+  const top = Math.max(0, ...raised.value.values());
+  raised.value = new Map([
+    ...raised.value,
+    ...grabbed
+      .filter((n) => !sorted.value.some((p) => p.parent === n.id))
+      .map((n, i): [string, number] => [n.id, top + 1 + i]),
+  ]);
   moving.value = true;
 }
 function onDragStop({ nodes: grabbed }: NodeDragEvent): void {
-  const inside = dragging.value;
-  settled.value = new Set(
-    (layout.value?.edges ?? [])
-      .filter((e) => inside.has(e.edge.from) || inside.has(e.edge.to))
-      .map((e) => e.edge.id),
-  );
-  clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => (settled.value = new Set()), 250);
   dragging.value = new Set();
   moving.value = false;
   emit(
@@ -387,10 +408,31 @@ function drawnById(id: string): PlacedEdge<E> | undefined {
   const p = edgeById.value.get(id);
   return p === undefined ? undefined : drawn(p);
 }
+/** The edges whose route a new layout changed fade in (those that a drop routed again). */
+watch(layout, (now, before) => {
+  if (now == null || before == null) return;
+  const was = new Map(before.edges.map((e) => [e.edge.id, e.d]));
+  settled.value = new Set(
+    now.edges
+      .filter((e) => was.has(e.edge.id) && was.get(e.edge.id) !== e.d)
+      .map((e) => e.edge.id),
+  );
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => (settled.value = new Set()), 250);
+});
 function reset(): void {
   emit("resetLayout");
-  void nextTick(() => fit());
+  // The reset button goes away: the focus moves to the fit button, next to it.
+  void nextTick(() => {
+    fit();
+    root.value
+      ?.querySelector<HTMLElement>('[data-testid="graph-fit"]')
+      ?.focus();
+  });
 }
+
+/** The nodes are owned by the layout, not by the library: the changes it reports (the drag) are read from the drag events. */
+function onNodesChange(): void {}
 
 /** The edge is on the highlighted path. */
 const lit = (id: string): boolean => props.highlight?.edges.has(id) === true;
@@ -567,8 +609,9 @@ function lineOf(
   positions: Parameters<typeof getBezierPath>[0],
 ): string {
   if (p.d !== undefined) return p.d;
-  const path = dragging.value.size > 0 ? getSmoothStepPath : getBezierPath;
-  return path(positions)[0];
+  const grabbed =
+    dragging.value.has(p.edge.from) || dragging.value.has(p.edge.to);
+  return (grabbed ? getSmoothStepPath : getBezierPath)(positions)[0];
 }
 
 /** Tab or a click puts the focus on a stop out of view: the box never scrolls itself, the canvas pans to it. */
@@ -771,6 +814,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       @move-end="moving = false"
       @node-drag-start="onDragStart"
       @node-drag-stop="onDragStop"
+      @nodes-change="onNodesChange"
     >
       <Background v-if="background" :gap="20" :size="1.5" class="fc-dots" />
       <MiniMap
@@ -806,6 +850,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
         <ControlButton
           title="Fit to view"
           aria-label="Fit to view"
+          data-testid="graph-fit"
           @click="fit()"
         >
           <Maximize aria-hidden="true" />

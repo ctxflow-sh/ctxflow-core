@@ -425,13 +425,18 @@ class Search {
     }
     return { next, move };
   }
-  /** Runs to the cheapest goal; returns the target port and the state before it. */
-  run(): { port: Port; from: number } | null {
+  /** States taken off the heap so far. */
+  pops = 0;
+  /** Runs to the cheapest goal, or until `limit` states were taken off the heap (then the best goal so far, if any). */
+  run(limit: number): { port: Port; from: number } | null {
     let best = Infinity;
     let found: { port: Port; from: number } | null = null;
     for (;;) {
       const top = this.heap.pop();
-      if (top === undefined || top[0] > best) return found;
+      if (top === undefined || top[0] > best || this.pops >= limit) {
+        return found;
+      }
+      this.pops++;
       const [f, state] = top;
       const c = this.cost[state] ?? Infinity;
       const node = Math.floor(state / 4);
@@ -483,7 +488,9 @@ class Search {
  * Routes from one of the `from` ports to one of the `to` ports, inside `region`, around `obstacles`.
  * The route leaves a port straight out for `STUB` pixels and arrives the same way. Null when no
  * route exists, or the grid is too big for what is left of `budget` (grid points all the routes of
- * one layout may search: the search is then skipped, so a big graph costs a bounded time).
+ * one layout may search: the search is then skipped, so a big graph costs a bounded time). When
+ * `budget.work` is set it also caps the states that all the searches may take off the heap: a
+ * search that cannot reach its goal (a port boxed in by cards that overlap) then stops at once.
  */
 export function routeOrthogonal(
   from: readonly Port[],
@@ -491,8 +498,9 @@ export function routeOrthogonal(
   obstacles: readonly Rect[],
   region: Rect,
   used: UsedSegments,
-  budget: { left: number },
+  budget: { left: number; work?: number },
 ): Pt[] | null {
+  if (budget.work !== undefined && budget.work <= 0) return null;
   const near = obstacles.filter((r) => reaches(r, region));
   const grid = buildGrid(near, region, [...from, ...to].map(stubOf));
   const size = grid === null ? Infinity : grid.W * grid.H;
@@ -501,7 +509,8 @@ export function routeOrthogonal(
   const search = new Search(grid, localUsed(used, region));
   search.addGoals(to);
   search.seed(from);
-  const goal = search.run();
+  const goal = search.run(budget.work ?? Infinity);
+  if (budget.work !== undefined) budget.work -= search.pops;
   return goal === null ? null : search.trace(goal.from, goal.port);
 }
 

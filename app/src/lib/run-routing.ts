@@ -31,8 +31,6 @@ export interface Base {
   boxes: LayoutBox[];
   /** The absolute box of every node. */
   abs: Map<string, Rect>;
-  /** Where routes may run: the canvas and every box (a box may have been moved off it). */
-  region: Rect;
   /** Ids of the nodes in each container (`undefined`: the top level). */
   kids: Map<string | undefined, string[]>;
   chain: (id: string) => string[];
@@ -121,6 +119,13 @@ function pointAt(pts: readonly Pt[], t: number): Pt {
     left -= len;
   }
   return pts[0] ?? { x: 0, y: 0 };
+}
+
+/** Routes of an earlier layout to keep as they are, but those to `redo`; `work` caps the search states of the new ones. */
+export interface Kept {
+  routes: ReadonlyMap<string, Routed>;
+  redo: ReadonlySet<string>;
+  work?: number;
 }
 
 export interface Routed {
@@ -297,7 +302,7 @@ function routeOne(
   fans: { out: Fan; into: Fan },
   horizontal: boolean,
   used: UsedSegments,
-  budget: { left: number },
+  budget: { left: number; work?: number },
 ): Pt[] {
   const { level, below } = commonLevel(base, e);
   const from = rectOf(base, e.from);
@@ -317,7 +322,9 @@ function routeOne(
     ? [port(to, "left", inY), port(to, "top", inX)]
     : [port(to, "top", inX), port(to, "left", inY)];
   const room =
-    level === undefined ? base.region : grow(rectOf(base, level), -FRAME_CLEAR);
+    level === undefined
+      ? { x: 0, y: 0, width: base.width, height: base.height }
+      : grow(rectOf(base, level), -FRAME_CLEAR);
   const near = grow(
     {
       x: Math.min(from.x, to.x),
@@ -347,7 +354,7 @@ function routeAll(
   base: Base,
   edges: readonly RunEdge[],
   horizontal: boolean,
-  kept?: { routes: ReadonlyMap<string, Routed>; redo: ReadonlySet<string> },
+  kept?: Kept,
 ): Map<string, Pt[]> {
   const fans = {
     out: {
@@ -365,7 +372,8 @@ function routeAll(
     return Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
   };
   const used = newUsed();
-  const budget = { left: ROUTE_BUDGET };
+  const budget: { left: number; work?: number } = { left: ROUTE_BUDGET };
+  if (kept?.work !== undefined) budget.work = kept.work;
   const routes = new Map<string, Pt[]>();
   for (const [id, r] of kept?.routes ?? []) {
     if (kept?.redo.has(id) === true) continue;
@@ -500,7 +508,7 @@ export function routeEdges(
   model: RunModel,
   orientation: Orientation,
   labelWidth: (text: string) => number,
-  kept?: { routes: ReadonlyMap<string, Routed>; redo: ReadonlySet<string> },
+  kept?: Kept,
 ): Map<string, Routed> {
   const edges = routableEdges(base, model);
   const routes = routeAll(base, edges, orientation === "horizontal", kept);

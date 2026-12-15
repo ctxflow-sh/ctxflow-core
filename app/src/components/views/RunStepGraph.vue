@@ -74,49 +74,45 @@ onMounted(() => {
     fonts.value++;
   });
 });
-/** What the reader moved by hand, and the layout it was moved on: it is kept (no new fold) until the reader resets it, the graph changes or the way it reads does. */
-const moved = ref<ReadonlyMap<string, { x: number; y: number }>>(new Map());
-const base = shallowRef<ReturnType<typeof layoutRun>>(null);
-const movedLayout = computed(() =>
-  base.value === null || moved.value.size === 0
-    ? null
-    : moveNodes(base.value, model.value, moved.value),
-);
+/** The layout after the reader moved boxes by hand: kept (no new fold) until the reader resets it, the graph changes or the way it reads does. */
+const moved = shallowRef<ReturnType<typeof layoutRun>>(null);
 /** The room of the last layout the canvas asked for. */
 let lastRoom = 0;
 function build(room: number): ReturnType<typeof layoutRun> {
   // Reading the counter makes a font load re-run the layout.
   if (fonts.value < 0) return null;
   lastRoom = room;
-  if (movedLayout.value !== null) return movedLayout.value;
-  return layoutRun(
-    props.graph,
-    model.value,
-    orientation.value,
-    room,
-    blockHeight.value,
+  return (
+    moved.value ??
+    layoutRun(
+      props.graph,
+      model.value,
+      orientation.value,
+      room,
+      blockHeight.value,
+    )
   );
 }
-/** A drag ended: the first one fixes the layout that was on screen. */
+/** A drop ended: the boxes of this drop go to their new place, on what is on screen. */
 function onMove(places: { id: string; x: number; y: number }[]): void {
-  base.value ??= layoutRun(
-    props.graph,
+  const shown =
+    moved.value ??
+    layoutRun(
+      props.graph,
+      model.value,
+      orientation.value,
+      lastRoom,
+      blockHeight.value,
+    );
+  if (shown === null) return;
+  moved.value = moveNodes(
+    shown,
     model.value,
-    orientation.value,
-    lastRoom,
-    blockHeight.value,
+    new Map(places.map((p) => [p.id, { x: p.x, y: p.y }])),
   );
-  moved.value = new Map([
-    ...moved.value,
-    ...places.map((p): [string, { x: number; y: number }] => [
-      p.id,
-      { x: p.x, y: p.y },
-    ]),
-  ]);
 }
 function resetMoves(): void {
-  moved.value = new Map();
-  base.value = null;
+  moved.value = null;
 }
 watch([() => props.graph, orientation], resetMoves);
 const highlight = computed(() =>
@@ -205,7 +201,7 @@ defineExpose({
         background
         arrows
         draggable
-        :moved="moved.size > 0"
+        :moved="moved !== null"
         :pressable="pressable"
         :look="look"
         :edge-class="edgeClass"

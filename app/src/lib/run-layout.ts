@@ -129,7 +129,6 @@ function makeBase(laid: {
     rows: [...lastRow.values()].reduce((n, r) => n + r + 1, 0),
     boxes: laid.boxes,
     abs,
-    region: { x: 0, y: 0, width: laid.width, height: laid.height },
     kids,
     chain,
   };
@@ -266,60 +265,51 @@ function baseOfLayout(
   });
 }
 
+/** Search states all the routes of one drop may take (about 10 ms): past that the new routes are the cheap ones. */
+const MOVE_WORK = 30_000;
+
 /**
- * The layout with some boxes moved (`moved`: the new place of each, relative to its container). No
- * new fold and no new fit: the size of the canvas is the same. A moved box takes its steps with it;
- * the edges that end at a moved box, or that a moved card now sits on, are routed again around the
- * cards where they are, and the others keep their routes and labels.
+ * The layout after a drop (`moved`: the new place of each box moved in this drop, relative to its
+ * container). No new fold and no new fit. A moved box takes its steps with it. Only the edges of
+ * what moved are routed again (those whose two ends moved together are carried along as they are),
+ * and the edges that a moved card or a moved title row now covers; every other edge keeps the route
+ * and label it has on screen, also those of earlier drops.
  */
 export function moveNodes(
   layout: CanvasLayout<RunStepNode, RunEdge>,
   model: RunModel,
   moved: ReadonlyMap<string, { x: number; y: number }>,
 ): CanvasLayout<RunStepNode, RunEdge> {
-  const before = routesOf.get(layout);
+  const before = routesOf.get(layout) ?? new Map<string, Routed>();
   const nodes = layout.nodes.map((p) => ({ ...p, ...moved.get(p.node.id) }));
   const base = baseOfLayout(layout, nodes);
-  // A box may have been moved off the canvas: routes may run there too.
-  base.region = [...base.abs.values()].reduce((r, b) => {
-    const x = Math.min(r.x, b.x);
-    const y = Math.min(r.y, b.y);
-    return {
-      x,
-      y,
-      width: Math.max(r.x + r.width, b.x + b.width) - x,
-      height: Math.max(r.y + r.height, b.y + b.height) - y,
-    };
-  }, base.region);
-  // How far each box is from where the layout put it (a box in a moved box moves with it).
   const was = baseOfLayout(layout, layout.nodes);
+  /** How far a box is from where it was (a box in a moved box moves with it). */
   const shiftOf = (id: string): Pt => {
     const now = rectOf(base, id);
     const old = rectOf(was, id);
     return { x: now.x - old.x, y: now.y - old.y };
   };
-  const cards = layout.nodes
-    .filter((p) => !base.kids.has(p.node.id))
-    .map((p) => ({ rect: rectOf(base, p.node.id), by: shiftOf(p.node.id) }));
-  const orientation = layout.orientation ?? "horizontal";
+  const same = (a: Pt, b: Pt): boolean =>
+    Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01;
+  // What a route may not cross: each card, and the title row of each container.
+  const solids = layout.nodes.map((p) => {
+    const r = rectOf(base, p.node.id);
+    return {
+      by: shiftOf(p.node.id),
+      rect: base.kids.has(p.node.id) ? { ...r, height: HEADER } : r,
+    };
+  });
   const edgeById = new Map(model.edges.map((e) => [e.id, e]));
-  // A route whose two ends moved together is carried along; it is routed again only when its ends
-  // moved apart or when a card now sits on it.
   const carried = new Map<string, Routed>();
   const redo = new Set<string>();
-  for (const [id, r] of before ?? []) {
+  for (const [id, r] of before) {
     const e = edgeById.get(id);
     if (e === undefined) continue;
     const by = shiftOf(e.from);
-    const to = shiftOf(e.to);
-    const together =
-      Math.abs(by.x - to.x) < 0.01 && Math.abs(by.y - to.y) < 0.01;
+    const together = same(by, shiftOf(e.to));
     const points = r.points.map((q) => ({ x: q.x + by.x, y: q.y + by.y }));
-    const others = cards
-      .filter(
-        (c) => Math.abs(c.by.x - by.x) > 0.01 || Math.abs(c.by.y - by.y) > 0.01,
-      )
-      .map((c) => c.rect);
+    const others = solids.filter((c) => !same(c.by, by)).map((c) => c.rect);
     if (!together || hitsOf(points, others) > 0) {
       redo.add(id);
     } else {
@@ -329,10 +319,17 @@ export function moveNodes(
       });
     }
   }
-  const routes = routeEdges(base, model, orientation, labelWidth, {
-    routes: carried,
-    redo,
-  });
+  const routes = routeEdges(
+    base,
+    model,
+    layout.orientation ?? "horizontal",
+    labelWidth,
+    {
+      routes: carried,
+      redo,
+      work: MOVE_WORK,
+    },
+  );
   const moving = {
     ...layout,
     nodes,
