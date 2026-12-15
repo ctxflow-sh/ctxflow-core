@@ -100,7 +100,9 @@ const edgeExpanded = (e: RunEdge): boolean | undefined =>
 function look(n: RunStepNode): string {
   const classes = [
     // A box that holds steps: a visible frame and fill, so the nesting reads at a glance.
-    n.container ? "border-muted-foreground/50! bg-foreground/[0.045]!" : "",
+    n.container
+      ? "border-muted-foreground/50! bg-muted-foreground/[0.06]!"
+      : "",
     n.state === "failed" ? "border-destructive/70 bg-destructive/5" : "",
     ends.value.has(n.id) ? "border-warning" : "",
     props.stepFilter === n.id ? "ring-2 ring-primary/70 border-primary" : "",

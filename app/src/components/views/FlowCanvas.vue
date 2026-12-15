@@ -917,7 +917,15 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 </template>
 
 <style>
-/* The library's own look is replaced by the theme tokens of the app. */
+/* The library's own look is replaced by the theme tokens of the app: its default colours are neutral greys that do not match the app's surfaces. */
+.fc-root {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: color-mix(
+    in srgb,
+    var(--muted-foreground) 30%,
+    transparent
+  );
+}
 .fc-root .vue-flow {
   background: transparent;
 }
@@ -945,9 +953,6 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 .fc-root .fc-handle {
   opacity: 0;
   pointer-events: none;
-}
-.fc-root .fc-dots {
-  color: var(--border);
 }
 .fc-root .fc-edge {
   stroke-linecap: butt;
