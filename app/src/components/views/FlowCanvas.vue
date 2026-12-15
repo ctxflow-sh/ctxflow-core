@@ -1,0 +1,771 @@
+<script setup lang="ts" generic="N extends CanvasNode, E extends CanvasEdge">
+/**
+ * The canvas of a graph, on Vue Flow: zoom, pan, fit, nested container nodes, optional controls,
+ * minimap and dotted background. Nodes are HTML boxes (native focus, names, truncation). The model
+ * places the nodes (`build`, told how much room the box has); the canvas paints them, keeps one
+ * tab stop for the whole graph with the arrow keys between nodes, and animates. Node content and
+ * look come from the owner; the entrance animation is the owner's too (the `lg-animating` class
+ * on an ancestor). It is the only file that imports the graph library: load it with
+ * `defineAsyncComponent` so pages without a graph do not pay for it.
+ *
+ * `fixed` mode sizes the canvas by its content (inside a page): the plain wheel scrolls the page
+ * and the zoom is ctrl + wheel or pinch. `fill` mode fills its parent: the wheel pans.
+ */
+import { Background } from "@vue-flow/background";
+import { ControlButton, Controls } from "@vue-flow/controls";
+import {
+  EdgeLabelRenderer,
+  getBezierPath,
+  Handle,
+  Position,
+  VueFlow,
+  useVueFlow,
+  type Edge,
+  type Node,
+} from "@vue-flow/core";
+import { MiniMap } from "@vue-flow/minimap";
+import { Maximize, Minus, Plus } from "@lucide/vue";
+import { useElementSize, useMediaQuery, useMounted } from "@vueuse/core";
+import { computed, nextTick, ref, useId, watch } from "vue";
+import { RouterLink } from "vue-router";
+import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
+import type {
+  CanvasEdge,
+  CanvasLayout,
+  CanvasNode,
+  PlacedNode,
+} from "@/lib/graph-canvas";
+import "@vue-flow/core/dist/style.css";
+import "@vue-flow/controls/dist/style.css";
+import "@vue-flow/minimap/dist/style.css";
+
+const props = withDefaults(
+  defineProps<{
+    /** Places the graph for `room` pixels; null when there is nothing to draw. */
+    build: (room: number) => CanvasLayout<N, E> | null;
+    /** Name of the graph for assistive tech. */
+    label: string;
+    testid?: string;
+    /** `fixed`: sized by its content, inside a page. `fill`: fills its parent. */
+    mode?: "fixed" | "fill";
+    /** Zoom buttons and fit-to-view. */
+    controls?: boolean;
+    minimap?: boolean;
+    /** Dotted background. */
+    background?: boolean;
+    /** The node is a button (emits `press`); else a labelled image. */
+    pressable: (node: N) => boolean;
+    /** Border and background classes of a node. */
+    look: (node: N) => string;
+    /** Where a node leads when it is a link (a real anchor: new tab, middle click); undefined for a button or an image. */
+    hrefOf?: (node: N) => string | undefined;
+    /** `aria-expanded` of a node that toggles; undefined for none. */
+    expandedOf?: (node: N) => boolean | undefined;
+    edgeClass: (edge: E) => string;
+    /** Edges can be clicked (emits `pressEdge`). */
+    edgesPressable?: boolean;
+    /** Extra attributes of a node and of an edge (`data-*`). */
+    nodeAttrs?: (node: N) => Record<string, string | undefined>;
+    edgeAttrs?: (edge: E) => Record<string, string | undefined>;
+    /** Class of the text of an edge label. */
+    labelClass?: string;
+    /** Ids to stand out: the rest is dimmed. Null: nothing is dimmed. */
+    highlight?: {
+      nodes: ReadonlySet<string>;
+      edges: ReadonlySet<string>;
+    } | null;
+  }>(),
+  {
+    testid: "lineage-graph",
+    mode: "fixed",
+    controls: false,
+    minimap: false,
+    background: false,
+    expandedOf: undefined,
+    hrefOf: undefined,
+    edgesPressable: false,
+    nodeAttrs: undefined,
+    edgeAttrs: undefined,
+    labelClass: "text-warning",
+    highlight: null,
+  },
+);
+defineEmits<{ press: [node: N]; pressEdge: [edge: E] }>();
+defineSlots<{
+  /** Content of a node (the header of a container). */
+  node(props: { node: N; container: boolean }): unknown;
+}>();
+
+/** The tag of a node: an anchor with a destination, a button when it acts, else a labelled image. */
+function tagOf(node: N): typeof RouterLink | "button" | "div" {
+  if (props.hrefOf?.(node) !== undefined) return RouterLink;
+  return props.pressable(node) ? "button" : "div";
+}
+
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 2;
+/** Space around the graph in `fixed` mode, in pixels. */
+const FIXED_GUTTER = 12;
+/** The smallest zoom the first fit of a `fixed` graph uses: below it the text is not readable. */
+const FIXED_MIN_ZOOM = 0.6;
+/** Room around the graph when it is fitted in `fill` mode. */
+const FIT_PADDING = 0.08;
+/** Height of the canvas in `fill` mode when its parent gives none. */
+const FILL_MIN_HEIGHT = 320;
+
+const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+const vars = computed(() => motionVars(reduced.value));
+/** The viewport is being dragged or zoomed: transitions and the moving dash pause, so it stays smooth. */
+const moving = ref(false);
+
+const flowId = useId();
+const flow = useVueFlow(flowId);
+const root = ref<HTMLElement | null>(null);
+const mounted = useMounted();
+const { width: room } = useElementSize(root, { width: 880, height: 0 });
+const fixed = computed(() => props.mode === "fixed");
+const gutter = computed(() => (fixed.value ? FIXED_GUTTER : 0));
+const inner = computed(() => Math.max(room.value - 2 * gutter.value, 280));
+const layout = computed(() =>
+  mounted.value ? props.build(inner.value) : null,
+);
+/** In `fixed` mode a graph wider than its box shrinks to fit it, down to a readable size; past that it is panned sideways. */
+const scale = computed(() =>
+  layout.value === null || !fixed.value
+    ? 1
+    : Math.max(FIXED_MIN_ZOOM, Math.min(1, inner.value / layout.value.width)),
+);
+/** Room for the minimap and the zoom buttons, which sit over the graph. */
+const panelsHeight = computed(() => {
+  if (props.minimap) return 190;
+  return props.controls ? 130 : 0;
+});
+const fixedHeight = computed(() =>
+  layout.value === null
+    ? 0
+    : Math.ceil(layout.value.height * scale.value) + 2 * gutter.value,
+);
+const viewport = computed(() => ({
+  x:
+    layout.value === null
+      ? 0
+      : gutter.value +
+        Math.max(0, (inner.value - layout.value.width * scale.value) / 2),
+  y: gutter.value,
+  zoom: scale.value,
+}));
+/** Fixed mode: the viewport is the fit. Fill mode: Vue Flow fits the nodes once measured. */
+function fit(): void {
+  const duration = reduced.value ? 0 : CANVAS_MOTION.viewport;
+  if (fixed.value) void flow.setViewport(viewport.value, { duration });
+  else void flow.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
+}
+/** Zoom button: animated like the other viewport moves. */
+function zoomBy(step: "in" | "out"): void {
+  const options = { duration: reduced.value ? 0 : CANVAS_MOTION.viewport };
+  if (step === "in") void flow.zoomIn(options);
+  else void flow.zoomOut(options);
+}
+const sizeKey = computed(
+  () => `${layout.value?.width}x${layout.value?.height}@${room.value}`,
+);
+watch(sizeKey, () => void nextTick(fit));
+
+const sorted = computed<PlacedNode<N>[]>(() => {
+  // A container comes before the nodes in it.
+  const all = layout.value?.nodes ?? [];
+  const depth = new Map(all.map((p) => [p.node.id, p.parent]));
+  const rank = (id: string): number => {
+    let n = 0;
+    for (let c = depth.get(id); c !== undefined; c = depth.get(c)) n++;
+    return n;
+  };
+  return all
+    .map((p, i) => ({ p, i, r: rank(p.node.id) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.p);
+});
+const placedById = computed(
+  () => new Map(sorted.value.map((p) => [p.node.id, p])),
+);
+/** Nodes that came with the last layout, not the first: they fade and scale in. */
+const known = new Set<string>();
+const fresh = ref<ReadonlySet<string>>(new Set());
+watch(
+  sorted,
+  (all) => {
+    const ids = all.map((p) => p.node.id);
+    fresh.value =
+      known.size === 0
+        ? new Set()
+        : new Set(ids.filter((id) => !known.has(id)));
+    known.clear();
+    for (const id of ids) known.add(id);
+  },
+  { flush: "sync" },
+);
+const edgeById = computed(
+  () => new Map((layout.value?.edges ?? []).map((e) => [e.edge.id, e])),
+);
+const orientation = computed(() => layout.value?.orientation ?? "horizontal");
+const vertical = computed(() => orientation.value === "vertical");
+
+const nodes = computed<Node[]>(() =>
+  sorted.value.map((p) => ({
+    id: p.node.id,
+    type: "canvas",
+    position: { x: p.x, y: p.y },
+    parentNode: p.parent,
+    style: { width: `${p.width}px`, height: `${p.height}px` },
+    draggable: false,
+    selectable: false,
+    focusable: false,
+    connectable: false,
+  })),
+);
+const edges = computed<Edge[]>(() =>
+  (layout.value?.edges ?? []).map((e) => ({
+    id: e.edge.id,
+    type: "canvas",
+    source: e.edge.from,
+    target: e.edge.to,
+    selectable: false,
+    focusable: false,
+  })),
+);
+
+/** The edge is on the highlighted path. */
+const lit = (id: string): boolean => props.highlight?.edges.has(id) === true;
+const dimmed = (id: string, kind: "nodes" | "edges"): boolean =>
+  props.highlight !== null && !props.highlight[kind].has(id);
+
+/** One tab stop for the whole graph (roving tabindex); the arrow keys move between nodes. */
+const active = ref<string | null>(null);
+const activeId = computed(() =>
+  sorted.value.some((p) => p.node.id === active.value)
+    ? active.value
+    : (sorted.value[0]?.node.id ?? null),
+);
+/** Top-left of a node in canvas pixels: its own and those of its containers. */
+function absolute(p: PlacedNode<N>): { x: number; y: number } {
+  const up = p.parent === undefined ? null : placedById.value.get(p.parent);
+  const base = up ? absolute(up) : { x: 0, y: 0 };
+  return { x: base.x + p.x, y: base.y + p.y };
+}
+const absoluteById = computed(
+  () => new Map(sorted.value.map((p) => [p.node.id, absolute(p)])),
+);
+/** Pans to a node that is off screen (the focus must not scroll the box itself). */
+function reveal(id: string): void {
+  const el = root.value?.querySelector<HTMLElement>(
+    `[data-node-id="${CSS.escape(id)}"]`,
+  );
+  const box = root.value?.getBoundingClientRect();
+  const at = el?.getBoundingClientRect();
+  const p = placedById.value.get(id);
+  const pos = absoluteById.value.get(id);
+  if (!box || !at || !p || !pos) return;
+  const out =
+    at.left < box.left ||
+    at.right > box.right ||
+    at.top < box.top ||
+    at.bottom > box.bottom;
+  if (out) {
+    void flow.setCenter(pos.x + p.width / 2, pos.y + p.height / 2, {
+      zoom: flow.viewport.value.zoom,
+      duration: reduced.value ? 0 : CANVAS_MOTION.viewport,
+    });
+  }
+}
+/** Moves the focus to the node `id`. */
+async function focusNode(id: string): Promise<void> {
+  active.value = id;
+  await nextTick();
+  await nextTick();
+  const el = root.value?.querySelector<HTMLElement>(
+    `[data-node-id="${CSS.escape(id)}"]`,
+  );
+  el?.focus({ preventScroll: true });
+  reveal(id);
+}
+defineExpose({ focusNode, fit });
+
+const DIRECTIONS: Record<string, [number, number]> = {
+  ArrowRight: [1, 0],
+  ArrowLeft: [-1, 0],
+  ArrowDown: [0, 1],
+  ArrowUp: [0, -1],
+};
+/** The nearest node in the direction of the key, favouring the one in line with the current. */
+function neighbour(
+  from: PlacedNode<N>,
+  [dx, dy]: [number, number],
+): string | null {
+  const here = absoluteById.value.get(from.node.id);
+  if (!here) return null;
+  let best: string | null = null;
+  let bestScore = Infinity;
+  for (const p of sorted.value) {
+    const at = absoluteById.value.get(p.node.id);
+    if (!at) continue;
+    const ax = at.x + p.width / 2 - (here.x + from.width / 2);
+    const ay = at.y + p.height / 2 - (here.y + from.height / 2);
+    const along = ax * dx + ay * dy;
+    const across = Math.abs(ax * dy) + Math.abs(ay * dx);
+    const score = along + 2 * across;
+    if (along > 1 && score < bestScore) {
+      best = p.node.id;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+function onKey(e: KeyboardEvent): void {
+  const all = sorted.value;
+  const here = all.find((p) => p.node.id === activeId.value);
+  let next: string | null | undefined = null;
+  if (e.key === "Home") next = all[0]?.node.id;
+  else if (e.key === "End") next = all.at(-1)?.node.id;
+  else if (here !== undefined && e.key in DIRECTIONS) {
+    next = neighbour(here, DIRECTIONS[e.key] ?? [0, 0]);
+  }
+  if (next === null || next === undefined) return;
+  e.preventDefault();
+  void focusNode(next);
+}
+
+/** The minimap colours come from the theme (see the style block). */
+const MINIMAP_NODE_CLASS = (n: Node): string =>
+  placedById.value.get(n.id)?.container ? "fc-mini-container" : "fc-mini-node";
+</script>
+
+<template>
+  <div
+    v-if="layout"
+    ref="root"
+    :class="[
+      'fc-root relative overflow-hidden rounded-lg border border-border bg-card',
+      fixed ? '' : 'h-full',
+      moving ? 'fc-moving' : '',
+      fixed ? '' : 'fc-fill',
+    ]"
+    :style="[
+      vars,
+      fixed
+        ? { height: `${Math.max(fixedHeight, panelsHeight)}px` }
+        : { minHeight: `${FILL_MIN_HEIGHT}px` },
+    ]"
+    role="group"
+    :aria-label="label"
+    :data-testid="testid"
+    @keydown="onKey"
+  >
+    <VueFlow
+      :id="flowId"
+      :nodes="nodes"
+      :edges="edges"
+      :default-viewport="viewport"
+      :min-zoom="MIN_ZOOM"
+      :max-zoom="MAX_ZOOM"
+      :fit-view-on-init="!fixed"
+      :nodes-draggable="false"
+      :nodes-connectable="false"
+      :elements-selectable="false"
+      :nodes-focusable="false"
+      :edges-focusable="false"
+      :disable-keyboard-a11y="true"
+      :auto-pan-on-node-focus="false"
+      :zoom-on-scroll="false"
+      :zoom-on-double-click="false"
+      :zoom-activation-key-code="['Control', 'Meta']"
+      :pan-on-scroll="!fixed"
+      :prevent-scrolling="!fixed"
+      :pro-options="{ hideAttribution: true }"
+      class="fc-flow"
+      @move-start="moving = true"
+      @move-end="moving = false"
+    >
+      <Background v-if="background" :gap="20" :size="1.5" class="fc-dots" />
+      <MiniMap
+        v-if="minimap"
+        pannable
+        zoomable
+        :node-class-name="MINIMAP_NODE_CLASS"
+        aria-label="Minimap"
+      />
+      <Controls
+        v-if="controls"
+        :show-zoom="false"
+        :show-fit-view="false"
+        :show-interactive="false"
+        position="bottom-left"
+      >
+        <ControlButton
+          title="Zoom in"
+          aria-label="Zoom in"
+          @click="zoomBy('in')"
+        >
+          <Plus aria-hidden="true" />
+        </ControlButton>
+        <ControlButton
+          title="Zoom out"
+          aria-label="Zoom out"
+          @click="zoomBy('out')"
+        >
+          <Minus aria-hidden="true" />
+        </ControlButton>
+        <ControlButton
+          title="Fit to view"
+          aria-label="Fit to view"
+          @click="fit"
+        >
+          <Maximize aria-hidden="true" />
+        </ControlButton>
+      </Controls>
+
+      <template #node-canvas="{ id }">
+        <template v-for="p in [placedById.get(id)]" :key="p?.node.id">
+          <template v-if="p">
+            <Handle
+              type="target"
+              :position="vertical ? Position.Top : Position.Left"
+              class="fc-handle"
+            />
+            <component
+              :is="tagOf(p.node)"
+              :to="hrefOf?.(p.node)"
+              :type="
+                hrefOf?.(p.node) === undefined && pressable(p.node)
+                  ? 'button'
+                  : undefined
+              "
+              :tabindex="p.node.id === activeId ? 0 : -1"
+              :role="pressable(p.node) ? undefined : 'img'"
+              :data-node-id="p.node.id"
+              :aria-label="p.node.aria"
+              :aria-expanded="expandedOf?.(p.node)"
+              :title="p.node.title"
+              :class="[
+                'fc-node flex size-full flex-col justify-center gap-0.5 rounded-md border px-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                p.container
+                  ? 'fc-container items-stretch justify-start bg-card/40 py-1.5'
+                  : 'bg-card',
+                look(p.node),
+                pressable(p.node) ? 'cursor-pointer hover:bg-accent/30' : '',
+                dimmed(p.node.id, 'nodes') ? 'opacity-35' : '',
+                fresh.has(p.node.id) ? 'fc-appear' : '',
+              ]"
+              :style="{
+                '--c': p.column ?? 0,
+                '--i': Math.min(p.index ?? 0, 10),
+              }"
+              data-testid="graph-node"
+              :data-kind="p.node.kind"
+              :data-state="p.node.state"
+              :data-ref="p.node.ref ?? undefined"
+              :data-container="p.container ? 'true' : undefined"
+              :data-dim="dimmed(p.node.id, 'nodes') ? 'true' : undefined"
+              v-bind="nodeAttrs?.(p.node)"
+              @focus="active = p.node.id"
+              @click="hrefOf?.(p.node) === undefined && $emit('press', p.node)"
+            >
+              <slot
+                name="node"
+                :node="p.node"
+                :container="p.container === true"
+              />
+            </component>
+            <Handle
+              type="source"
+              :position="vertical ? Position.Bottom : Position.Right"
+              class="fc-handle"
+            />
+          </template>
+        </template>
+      </template>
+
+      <template
+        #edge-canvas="{
+          id,
+          sourceX,
+          sourceY,
+          targetX,
+          targetY,
+          sourcePosition,
+          targetPosition,
+        }"
+      >
+        <template v-for="p in [edgeById.get(id)]" :key="p?.edge.id">
+          <template v-if="p">
+            <path
+              v-if="edgesPressable"
+              :d="
+                p.d ??
+                getBezierPath({
+                  sourceX,
+                  sourceY,
+                  targetX,
+                  targetY,
+                  sourcePosition,
+                  targetPosition,
+                })[0]
+              "
+              fill="none"
+              stroke="transparent"
+              stroke-width="14"
+              class="fc-hit cursor-pointer"
+              style="pointer-events: stroke"
+              data-testid="graph-edge-hit"
+              @click="$emit('pressEdge', p.edge)"
+            />
+            <path
+              :d="
+                p.d ??
+                getBezierPath({
+                  sourceX,
+                  sourceY,
+                  targetX,
+                  targetY,
+                  sourcePosition,
+                  targetPosition,
+                })[0]
+              "
+              fill="none"
+              stroke-width="2"
+              :class="[
+                'fc-edge',
+                edgeClass(p.edge),
+                p.edge.dotted ? 'fc-dotted' : '',
+                dimmed(p.edge.id, 'edges') ? 'opacity-25' : '',
+                lit(p.edge.id) ? 'fc-lit' : '',
+              ]"
+              :style="{ '--c': p.column ?? 0 }"
+              data-testid="graph-edge"
+              :data-from="p.edge.from"
+              :data-to="p.edge.to"
+              :data-dim="dimmed(p.edge.id, 'edges') ? 'true' : undefined"
+              v-bind="edgeAttrs?.(p.edge)"
+            />
+            <EdgeLabelRenderer v-if="p.edge.label !== null">
+              <span
+                :class="[
+                  'fc-label pointer-events-none absolute rounded bg-card px-1 text-xs whitespace-nowrap',
+                  labelClass,
+                  dimmed(p.edge.id, 'edges') ? 'opacity-25' : '',
+                ]"
+                :style="{
+                  transform: `translate(-50%, -50%) translate(${
+                    p.mx ?? (sourceX + targetX) / 2
+                  }px, ${p.my ?? (sourceY + targetY) / 2}px)`,
+                  '--c': p.column ?? 0,
+                }"
+                aria-hidden="true"
+                data-testid="graph-edge-label"
+                >{{ p.edge.label }}</span
+              >
+            </EdgeLabelRenderer>
+          </template>
+        </template>
+      </template>
+    </VueFlow>
+  </div>
+</template>
+
+<style>
+/* The library's own look is replaced by the theme tokens of the app. */
+.fc-root .vue-flow {
+  background: transparent;
+}
+.fc-root .vue-flow__pane {
+  cursor: grab;
+}
+/* Inside a page a vertical swipe on the canvas scrolls the page; a sideways swipe and a pinch move the canvas. */
+.fc-root:not(.fc-fill) .vue-flow__pane {
+  touch-action: pan-y !important;
+}
+.fc-root .vue-flow__pane.dragging {
+  cursor: grabbing;
+}
+/* Vue Flow turns pointer events off for nodes it does not drag or select; ours are the real controls. */
+.fc-root .fc-node {
+  pointer-events: auto;
+}
+/* A container lets the pointer through its empty body (to pan the canvas); its header content stays live. */
+.fc-root .fc-container {
+  pointer-events: none;
+}
+.fc-root .fc-container > * {
+  pointer-events: auto;
+}
+.fc-root .fc-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+.fc-root .fc-dots {
+  color: var(--border);
+}
+.fc-root .fc-edge {
+  stroke-linecap: butt;
+}
+.fc-root .fc-edge.fc-dotted {
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+.fc-root .fc-container {
+  border-style: dashed;
+}
+
+.fc-root .vue-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 0.5rem);
+  overflow: hidden;
+}
+.fc-root .vue-flow__controls-button {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  color: var(--foreground);
+  fill: currentColor;
+}
+.fc-root .vue-flow__controls-button:hover {
+  background: var(--accent);
+}
+.fc-root .vue-flow__controls-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.fc-root .vue-flow__minimap {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 0.5rem);
+  overflow: hidden;
+}
+.fc-root .vue-flow__minimap-mask {
+  fill: color-mix(in srgb, var(--background) 70%, transparent);
+}
+.fc-root .vue-flow__minimap-node.fc-mini-node {
+  fill: var(--muted-foreground);
+  stroke: none;
+}
+.fc-root .vue-flow__minimap-node.fc-mini-container {
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-opacity: 0.6;
+  stroke-width: 2;
+}
+
+/*
+ * Motion. Only opacity, transform, stroke and colour move; never a layout property, and no script
+ * runs per frame. The durations are the variables of `lib/canvas-motion.ts`. While the viewport
+ * is dragged or zoomed (`fc-moving`) every transition and the moving dash pause, so a big graph
+ * stays smooth. No `will-change` is left on the nodes.
+ */
+.fc-root .fc-node {
+  transition:
+    opacity var(--fc-highlight) ease-out,
+    background-color var(--fc-hover) ease-out,
+    border-color var(--fc-hover) ease-out,
+    box-shadow var(--fc-hover) ease-out,
+    color var(--fc-hover) ease-out;
+}
+.fc-root .fc-edge {
+  transition:
+    opacity var(--fc-highlight) ease-out,
+    stroke var(--fc-highlight) ease-out,
+    stroke-width var(--fc-hover) ease-out;
+}
+.fc-root .fc-label {
+  transition: opacity var(--fc-highlight) ease-out;
+}
+.fc-root .fc-hit:hover + .fc-edge {
+  stroke-width: 3.5;
+}
+.fc-root .fc-hit ~ .fc-edge {
+  pointer-events: none;
+}
+/* A node that appears after the first layout (a group opens): fade and scale in. */
+.fc-root .fc-appear {
+  animation: fc-appear var(--fc-appear) ease-out backwards;
+}
+/* The highlighted path: a thicker line with a slow moving dash, only on these edges. */
+.fc-root .fc-edge.fc-lit {
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+  animation: fc-flow 0.9s linear infinite;
+}
+.fc-root.fc-moving .fc-node,
+.fc-root.fc-moving .fc-edge,
+.fc-root.fc-moving .fc-label {
+  transition: none;
+}
+.fc-root.fc-moving .fc-edge.fc-lit {
+  animation-play-state: paused;
+}
+
+/* One entrance on mount, 1.2 s at most: edges draw column by column, nodes fade in, stale pulses once. */
+.lg-animating .fc-edge:not(.fc-dotted) {
+  stroke-dasharray: 2000;
+  animation: fc-draw 0.4s ease-out backwards;
+  animation-delay: calc(var(--c) * 0.14s);
+}
+.lg-animating .fc-dotted,
+.lg-animating .fc-label {
+  animation: fc-fade 0.4s ease-out backwards;
+  animation-delay: calc(var(--c) * 0.14s + 0.1s);
+}
+.lg-animating .fc-node {
+  animation: fc-in 0.3s ease-out backwards;
+  animation-delay: calc(var(--c) * 0.14s + 0.05s + var(--i) * 0.015s);
+}
+.lg-animating .fc-node[data-state="stale"] {
+  animation:
+    fc-in 0.3s ease-out backwards,
+    fc-pulse 0.45s ease-out 1;
+  animation-delay: calc(var(--c) * 0.14s + 0.05s + var(--i) * 0.015s), 0.7s;
+}
+@keyframes fc-appear {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes fc-flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+@keyframes fc-draw {
+  from {
+    stroke-dashoffset: 2000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes fc-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fc-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes fc-pulse {
+  40% {
+    transform: scale(1.05);
+  }
+}
+
+/* The durations are 0 through the variables; the animations are off. */
+@media (prefers-reduced-motion: reduce) {
+  .fc-root .fc-node,
+  .fc-root .fc-edge,
+  .fc-root .fc-label {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style>

@@ -4,12 +4,20 @@
  * Retrieval → Answer. It augments the chunk list, which stays below as the text equivalent. Nodes
  * are HTML boxes over an SVG of edges, so they keep native focus, names and truncation. A stale
  * node differs by shape (double border and an icon) and by its word, not only by colour; red is
- * for a failed call only. The entrance animation runs once on mount and not at all with
+ * for a failed call only. It can be zoomed and panned (ctrl/cmd + wheel or pinch to zoom). The entrance animation runs once on mount and not at all with
  * `prefers-reduced-motion: reduce`.
  */
 
 import { useLineagePlayed } from "@/composables/useLineagePlayed";
-import { ref, computed, watch, onMounted, onBeforeUnmount, useId } from "vue";
+import {
+  ref,
+  computed,
+  defineAsyncComponent,
+  watch,
+  onMounted,
+  onBeforeUnmount,
+  useId,
+} from "vue";
 import {
   ChevronRight,
   CircleCheck,
@@ -24,7 +32,6 @@ import {
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
-import GraphCanvas from "@/components/views/GraphCanvas.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import {
   buildLineageGraph,
@@ -35,6 +42,11 @@ import {
 } from "@/lib/lineage-graph";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 import type { CallRow } from "@/lib/turn-view";
+
+/** The graph library loads with the first graph on screen, not with the page. */
+const FlowCanvas = defineAsyncComponent(
+  () => import("@/components/views/FlowCanvas.vue"),
+);
 
 const props = defineProps<{
   turn: TurnDetail;
@@ -158,7 +170,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 <template>
   <section
     v-if="graph"
-    :class="['lg-root mb-3', animating ? 'lg-animating' : '']"
+    :class="['mb-3', animating ? 'lg-animating' : '']"
     data-testid="lineage-graph-section"
   >
     <div class="flex items-center gap-1.5">
@@ -190,11 +202,10 @@ onBeforeUnmount(() => clearTimeout(timer));
     </div>
 
     <div v-if="open" :id="bodyId" class="mt-1">
-      <GraphCanvas
+      <FlowCanvas
         ref="canvas"
         :build="build"
         :label="`Lineage of the context delivered: ${graph.summary}`"
-        scroll-label="Lineage graph, scrolls sideways (arrow keys)"
         :pressable="pressable"
         :look="(n: GraphNode) => LOOK[n.state]"
         :expanded-of="
@@ -203,7 +214,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         :edge-class="(e: GraphEdge) => EDGE[e.tone] ?? ''"
         @press="press"
       >
-        <template #node="{ node: n }">
+        <template #node="{ node: n }: { node: GraphNode }">
           <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
             <component
               :is="iconOf(n)"
@@ -233,7 +244,7 @@ onBeforeUnmount(() => clearTimeout(timer));
             >{{ n.sub }}</span
           >
         </template>
-      </GraphCanvas>
+      </FlowCanvas>
 
       <p
         v-if="graph.hiddenChunks > 0"

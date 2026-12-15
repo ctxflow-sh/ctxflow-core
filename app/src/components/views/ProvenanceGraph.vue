@@ -6,7 +6,7 @@
  * is the text equivalent and the detail of the selected node sits between. It only shows the graph it
  * is given; reading it, the depth and the opened groups are the owner's (`useProvenanceGraph`).
  */
-import { ref, computed, watch } from "vue";
+import { ref, computed, defineAsyncComponent, watch } from "vue";
 import { RouterLink } from "vue-router";
 import {
   CircleCheck,
@@ -29,7 +29,6 @@ import {
   type VersionState,
 } from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
-import GraphCanvas from "@/components/views/GraphCanvas.vue";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -44,6 +43,11 @@ import {
 import { TONE_TEXT } from "@/lib/state-tone";
 import { displayName } from "#shared/display-name";
 import type { useProvenanceGraph } from "@/composables/useProvenanceGraph";
+
+/** The graph library loads with the first graph on screen, not with the page. */
+const FlowCanvas = defineAsyncComponent(
+  () => import("@/components/views/FlowCanvas.vue"),
+);
 
 const props = defineProps<{
   graph: ProvenanceGraph;
@@ -101,8 +105,7 @@ const iconOf = (n: ProvNode): Component => ICON[n.state];
 function edgeClass(e: ProvEdge): string {
   const s = e.source;
   if (s.ended === "failed") return "stroke-destructive";
-  if (s.confidence === "unobserved")
-    return "stroke-muted-foreground/70 [stroke-dasharray:2_6] [stroke-linecap:round]";
+  if (s.confidence === "unobserved") return "stroke-muted-foreground/70";
   if (s.confidence === "matched" || s.match === "ambiguous")
     return "stroke-muted-foreground/70 [stroke-dasharray:6_4]";
   return "stroke-muted-foreground/70";
@@ -213,11 +216,10 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       {{ model.summary }}
     </p>
 
-    <GraphCanvas
+    <FlowCanvas
       ref="canvas"
       :build="build"
       :label="`Provenance chain: ${model.summary}`"
-      scroll-label="Provenance chain, scrolls sideways (arrow keys)"
       testid="provenance-graph"
       :pressable="pressable"
       :look="look"
@@ -227,10 +229,9 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       :edge-attrs="edgeAttrs"
       :node-attrs="nodeAttrs"
       label-class="text-muted-foreground"
-      class="lg-root"
       @press="press"
     >
-      <template #node="{ node: n }">
+      <template #node="{ node: n }: { node: ProvNode }">
         <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
           <component
             :is="iconOf(n)"
@@ -258,7 +259,7 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
           >{{ n.sub }}</span
         >
       </template>
-    </GraphCanvas>
+    </FlowCanvas>
 
     <ul
       class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
