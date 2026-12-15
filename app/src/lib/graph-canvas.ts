@@ -105,6 +105,8 @@ export interface FlowCanvasProps<N extends CanvasNode, E extends CanvasEdge> {
   /** Name of the graph for assistive tech. */
   label: string;
   testid?: string;
+  /** `fill` mode: smallest zoom of the first view. A graph that would fit smaller starts at this zoom, from its top left corner; the minimap shows the rest. Default: always fit the whole graph. */
+  fitMinZoom?: number;
   /** `fixed`: sized by its content, inside a page. `fill`: fills its parent. */
   mode?: "fixed" | "fill";
   /** Zoom buttons and fit-to-view. */
@@ -147,4 +149,40 @@ export interface FlowCanvasEmits<N, E> {
 export interface FlowCanvasSlots<N> {
   /** Content of a node (the header of a container). */
   node(props: { node: N; container: boolean }): unknown;
+}
+
+/**
+ * An orthogonal route through `points` with the corners rounded by `radius` (less where a segment is
+ * too short to hold it): for an edge that leaves its row, runs along the gap between rows and
+ * comes back, which a curve between the two ends would draw across the cards.
+ */
+export function roundedPath(
+  points: readonly { x: number; y: number }[],
+  radius: number,
+): string {
+  const [start, ...rest] = points;
+  if (start === undefined) return "";
+  let d = `M${start.x} ${start.y}`;
+  rest.forEach((b, i) => {
+    const a = points[i];
+    const c = points[i + 2];
+    if (a === undefined) return;
+    if (c === undefined) {
+      d += ` L${b.x} ${b.y}`;
+      return;
+    }
+    const d1 = Math.hypot(b.x - a.x, b.y - a.y);
+    const d2 = Math.hypot(c.x - b.x, c.y - b.y);
+    const r = Math.min(radius, d1 / 2, d2 / 2);
+    if (r === 0) {
+      d += ` L${b.x} ${b.y}`;
+      return;
+    }
+    const inX = b.x + ((a.x - b.x) / d1) * r;
+    const inY = b.y + ((a.y - b.y) / d1) * r;
+    const outX = b.x + ((c.x - b.x) / d2) * r;
+    const outY = b.y + ((c.y - b.y) / d2) * r;
+    d += ` L${inX} ${inY} Q${b.x} ${b.y} ${outX} ${outY}`;
+  });
+  return d;
 }

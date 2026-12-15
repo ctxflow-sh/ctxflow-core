@@ -37,6 +37,16 @@ export interface LayoutOptions {
   padding?: number;
   /** Extra space at the top of a container, for its title. Default 28. */
   header?: number;
+  /**
+   * Widest the whole graph may be, in pixels (horizontal flow only; default no limit). A level that
+   * would come out wider, after the frames of the containers around it, is folded: its ranks are
+   * cut into rows of about equal width, the first row left to right, the next one below it, again
+   * left to right (a plain wrap, never a reversed row). A rank is never split, and a container is
+   * one box in the rows of its parent. Each level folds on its own.
+   */
+  wrap?: number;
+  /** Space between two rows of a folded level. Default 40. */
+  rowGap?: number;
 }
 
 /** The box of a node: `x` and `y` are relative to its container (to the canvas at the top level). */
@@ -47,6 +57,9 @@ export interface LayoutBox {
   y: number;
   width: number;
   height: number;
+  /** Row of a folded level the box sits in (0 when the level is not folded), and the top of that row, in the same coordinates as `y`. */
+  row: number;
+  rowTop: number;
 }
 
 export interface Layout {
@@ -64,6 +77,84 @@ interface Size {
 
 type Resolved = Required<LayoutOptions>;
 
+interface Placed {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Folds nodes placed left to right into rows no wider than `limit` (see `LayoutOptions.wrap`):
+ * ranks are the columns of equal centre; they are cut into the fewest rows, balanced so that no
+ * row is much longer than the others. Null when the nodes already fit.
+ */
+function foldRows(
+  placed: readonly Placed[],
+  limit: number,
+  rowGap: number,
+): {
+  width: number;
+  height: number;
+  at: Map<string, { x: number; y: number; row: number; rowTop: number }>;
+} | null {
+  const sorted = [...placed].sort(
+    (a, b) => a.x + a.width / 2 - (b.x + b.width / 2),
+  );
+  const ranks: Placed[][] = [];
+  let last = -Infinity;
+  for (const n of sorted) {
+    const centre = n.x + n.width / 2;
+    if (centre - last > 0.5) ranks.push([]);
+    ranks.at(-1)?.push(n);
+    last = centre;
+  }
+  const left = (r: Placed[]): number => Math.min(...r.map((n) => n.x));
+  const right = (r: Placed[]): number =>
+    Math.max(...r.map((n) => n.x + n.width));
+  const first = ranks[0];
+  const end = ranks.at(-1);
+  if (first === undefined || end === undefined) return null;
+  const total = right(end) - left(first);
+  if (total <= limit) return null;
+  const widest = Math.max(...ranks.map((r) => right(r) - left(r)));
+  const rowCount = Math.ceil(total / Math.max(limit, 1));
+  const cap = Math.max(widest, Math.min(limit, (total / rowCount) * 1.1));
+  const rows: Placed[][][] = [];
+  for (const rank of ranks) {
+    const row = rows.at(-1);
+    const start = row?.[0];
+    if (
+      row !== undefined &&
+      start !== undefined &&
+      right(rank) - left(start) <= cap
+    ) {
+      row.push(rank);
+    } else {
+      rows.push([rank]);
+    }
+  }
+  const at = new Map<
+    string,
+    { x: number; y: number; row: number; rowTop: number }
+  >();
+  let top = 0;
+  let width = 0;
+  rows.forEach((row, index) => {
+    const nodes = row.flat();
+    const x0 = left(row[0] ?? []);
+    const y0 = Math.min(...nodes.map((n) => n.y));
+    const bottom = Math.max(...nodes.map((n) => n.y + n.height));
+    for (const n of nodes) {
+      at.set(n.id, { x: n.x - x0, y: top + n.y - y0, row: index, rowTop: top });
+    }
+    width = Math.max(width, right(row.at(-1) ?? []) - x0);
+    top += bottom - y0 + rowGap;
+  });
+  return { width, height: top - rowGap, at };
+}
+
 const DEFAULTS: Resolved = {
   orientation: "horizontal",
   nodeWidth: 160,
@@ -72,6 +163,8 @@ const DEFAULTS: Resolved = {
   rankGap: 48,
   padding: 16,
   header: 28,
+  wrap: Infinity,
+  rowGap: 40,
 };
 
 /** Every node must reach the top level by its parents: a cycle (or a node that is its own parent) would leave its nodes out of every level. */
@@ -164,6 +257,7 @@ export function autoLayout(
 
   const sizes = new Map<string, Size>();
   const offsets = new Map<string, { x: number; y: number }>();
+  const bands = new Map<string, { row: number; rowTop: number }>();
   /** Lays out the children of `level`; returns the size of the area they take. */
   const place = (level: string | undefined): Size => {
     const kids = children.get(level) ?? [];
@@ -184,12 +278,27 @@ export function autoLayout(
       g.setEdge(e.from, e.to);
     }
     dagre.layout(g);
-    for (const k of kids) {
+    const placed: Placed[] = kids.map((k) => {
       const { x, y, width, height } = g.node(k.id);
-      offsets.set(k.id, { x: x - width / 2, y: y - height / 2 });
+      return { id: k.id, x: x - width / 2, y: y - height / 2, width, height };
+    });
+    for (const n of placed) {
+      offsets.set(n.id, { x: n.x, y: n.y });
+      bands.set(n.id, { row: 0, rowTop: n.y });
     }
     const { width = 0, height = 0 } = g.graph();
-    return { width, height };
+    // The frames of the containers around this level take room from the limit.
+    const depth = level === undefined ? 0 : chain(level).length;
+    const folded =
+      o.orientation === "horizontal" && Number.isFinite(o.wrap)
+        ? foldRows(placed, o.wrap - 2 * o.padding * depth, o.rowGap)
+        : null;
+    if (folded === null) return { width, height };
+    for (const [id, p] of folded.at) {
+      offsets.set(id, { x: p.x, y: p.y });
+      bands.set(id, { row: p.row, rowTop: p.rowTop });
+    }
+    return { width: folded.width, height: folded.height };
   };
   /** The size of a node: its own, or for a container the room of its children and its frame. */
   const sizeOf = (n: LayoutNode): Size => {
@@ -219,13 +328,18 @@ export function autoLayout(
       const at = offsets.get(k.id) ?? { x: 0, y: 0 };
       const size = sizeOf(k);
       const isContainer = (children.get(k.id) ?? []).length > 0;
+      const band = bands.get(k.id) ?? { row: 0, rowTop: at.y };
+      // Children sit inside the frame of their container: padding and header.
+      const dx = level === undefined ? 0 : o.padding;
+      const dy = level === undefined ? 0 : o.padding + o.header;
       boxes.push({
         id: k.id,
         ...(level === undefined ? {} : { parent: level }),
-        // Children sit inside the frame of their container: padding and header.
-        x: at.x + (level === undefined ? 0 : o.padding),
-        y: at.y + (level === undefined ? 0 : o.padding + o.header),
+        x: at.x + dx,
+        y: at.y + dy,
         ...size,
+        row: band.row,
+        rowTop: band.rowTop + dy,
       });
       if (isContainer) emit(k.id);
     }
