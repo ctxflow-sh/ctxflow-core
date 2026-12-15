@@ -90,6 +90,11 @@ export const frameMessageSchema = z.discriminatedUnion("type", [
     runRef: z.string().min(1).max(256),
   }),
   z.object({ type: z.literal("ctxflow-demo/token-request") }),
+  /** The visitor picked the trace of an answer: the host opens that entry of its Trace Explorer. */
+  z.object({
+    type: z.literal("ctxflow-demo/focus-trace"),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/),
+  }),
 ]);
 
 /** Messages from the host page to the iframe. */

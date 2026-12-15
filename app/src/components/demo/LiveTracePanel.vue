@@ -5,7 +5,7 @@
  * as a feed: the newest as a waterfall of its spans, older ones as one summary line to expand.
  * Entries read with the same queries as the detail pages; see `TraceEntry`.
  */
-import { useIntervalFn } from "@vueuse/core";
+import { tryOnScopeDispose, useIntervalFn } from "@vueuse/core";
 import { computed, ref, shallowRef, watch } from "vue";
 import CountUp from "@/components/demo/CountUp.vue";
 import SpanDetail from "@/components/demo/SpanDetail.vue";
@@ -31,6 +31,8 @@ const props = defineProps<{
   target: LiveTarget | null;
   /** Poll the target once a second; false reads once and stops. */
   active: boolean;
+  /** A trace the visitor picked in the chat: its entry opens, scrolls into view and flashes. */
+  focus?: { traceId: string; seq: number } | null;
 }>();
 
 /** Clock of the entries (epoch ms), once a second: it ends the polling of an entry that stays open. */
@@ -93,6 +95,30 @@ const currentKey = computed(() => {
     id: target.kind === "trace" ? target.traceId : target.runRef,
   });
 });
+
+/** How long a focused entry stays highlighted. */
+const HIGHLIGHT_MS = 1500;
+/** Key of the highlighted entry and a counter that changes on each focus (0 when none). */
+const highlighted = ref<{ key: string; n: number } | null>(null);
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+tryOnScopeDispose(() => clearTimeout(highlightTimer));
+
+// An unknown trace id (not in this session) is ignored.
+watch(
+  () => props.focus,
+  (focus) => {
+    if (focus === null || focus === undefined) return;
+    const found = entries.value.find(
+      (e) => e.kind === "trace" && e.id === focus.traceId,
+    );
+    if (found === undefined) return;
+    const key = entryKey(found);
+    expanded.value = new Set(expanded.value).add(key);
+    highlighted.value = { key, n: focus.seq };
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => (highlighted.value = null), HIGHLIGHT_MS);
+  },
+);
 
 function clear(): void {
   entries.value = [];
@@ -234,6 +260,7 @@ const selected = computed(() =>
         :active="active"
         :now="now"
         :expanded="expanded.has(entryKey(entry))"
+        :highlight="highlighted?.key === entryKey(entry) ? highlighted.n : 0"
         :selected-id="picked?.key === entryKey(entry) ? picked.id : null"
         @toggle="toggle(entryKey(entry))"
         @select="onSelect(entryKey(entry), $event)"

@@ -39,6 +39,8 @@ const props = defineProps<{
   now: number;
   expanded: boolean;
   selectedId: string | null;
+  /** Changes on each focus request from the chat while the entry is highlighted; 0 when it is not. */
+  highlight?: number;
 }>();
 const emit = defineEmits<{
   toggle: [];
@@ -54,6 +56,19 @@ const STALE_MS = 60_000;
 const PREVIEW = 90;
 
 const key = computed(() => entryKey(props.entry));
+
+// A focus request from the chat brings the entry into view (no animation if the user prefers none).
+watch(
+  () => props.highlight,
+  (value) => {
+    if (value === undefined || value === 0) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    root.value?.scrollIntoView({
+      block: "nearest",
+      behavior: calm ? "auto" : "smooth",
+    });
+  },
+);
 
 /** Reads wait until the summary line has been on screen once (or the entry is open or followed), so a long restored list does not fetch all at once. */
 const root = ref<HTMLElement | null>(null);
@@ -328,7 +343,10 @@ const bodyId = computed(
 <template>
   <li
     ref="root"
-    class="border-b border-border"
+    class="border-b border-border transition-shadow duration-500 motion-reduce:transition-none"
+    :class="
+      highlight ? 'bg-primary/10 shadow-[inset_3px_0_0_var(--primary)]' : ''
+    "
     :data-testid="`trace-explorer-entry-${entry.id}`"
   >
     <button

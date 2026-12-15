@@ -96,6 +96,9 @@ function send(message: HostMessage): void {
 }
 
 const target = ref<LiveTarget | null>(null);
+/** The trace the visitor picked in the chat; `seq` makes a repeated pick of the same trace a new one. */
+const focus = ref<{ traceId: string; seq: number } | null>(null);
+let focusSeq = 0;
 const polling = ref(false);
 let stopTimer: ReturnType<typeof setTimeout> | undefined;
 let lastRefreshAt = 0;
@@ -153,6 +156,10 @@ useEventListener(window, "message", (event: MessageEvent<unknown>) => {
         target.value.traceId === message.traceId
       )
         follow(target.value, TURN_TAIL_MS);
+      break;
+    case "ctxflow-demo/focus-trace":
+      focusSeq += 1;
+      focus.value = { traceId: message.traceId, seq: focusSeq };
       break;
     case "ctxflow-demo/pipeline-started":
       follow({ kind: "pipeline", runRef: message.runRef }, PIPELINE_POLL_MS);
@@ -253,6 +260,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           :environment-id="session.environmentId"
           :target="target"
           :active="polling"
+          :focus="focus"
         />
       </div>
       <ErrorPage
