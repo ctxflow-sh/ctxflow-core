@@ -60,11 +60,15 @@ function toRows(nodes: readonly Node[]): LiveRow[] {
     children.set(key, [...(children.get(key) ?? []), node]);
   }
   const rows: LiveRow[] = [];
+  // Recorded data is untrusted: a repeated span id or a parent cycle must not loop or repeat rows.
+  const seen = new Set<string>();
   const visit = (parent: string | null, depth: number): void => {
     const level = [...(children.get(parent) ?? [])].sort((a, b) =>
       a.startedAt.localeCompare(b.startedAt),
     );
     for (const node of level) {
+      if (seen.has(node.id)) continue;
+      seen.add(node.id);
       rows.push({
         id: node.id,
         spanRef: node.spanRef,

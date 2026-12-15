@@ -70,7 +70,9 @@ const selectedTurn = computed<{ ref: string | null; root: boolean }>(() => {
   const parents = new Map(data.spans.map((s) => [s.spanId, s]));
   let node = parents.get(selected.value.id);
   const start = node;
-  while (node !== undefined) {
+  const visited = new Set<string>();
+  while (node !== undefined && !visited.has(node.spanId)) {
+    visited.add(node.spanId);
     const ref = byRef.get(node.spanRef);
     if (ref !== undefined) return { ref, root: node === start };
     node =

@@ -62,6 +62,7 @@ const callText = computed(
     ) ?? null,
 );
 const failed = computed(() => turnQuery.isError.value);
+const textFailed = computed(() => textQuery.isError.value);
 
 const turnFacts = computed<Array<[string, string]>>(() => {
   const t = rootTurn.value;
@@ -132,6 +133,15 @@ const textRows = computed<Array<[string, string]>>(() => {
           </dt>
           <dd v-if="call.serverName" class="font-mono text-xs break-all">
             {{ call.serverName }}
+          </dd>
+        </template>
+        <template v-if="textFailed">
+          <dt class="text-xs text-muted-foreground">Input / output</dt>
+          <dd
+            class="text-xs text-muted-foreground"
+            data-testid="live-trace-text-error"
+          >
+            Tool input/output not available.
           </dd>
         </template>
         <template v-for="[label, value] in textRows" :key="label">
