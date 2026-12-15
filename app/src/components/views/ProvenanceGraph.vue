@@ -6,7 +6,7 @@
  * is the text equivalent and the detail of the selected node sits between. It only shows the graph it
  * is given; reading it, the depth and the opened groups are the owner's (`useProvenanceGraph`).
  */
-import { ref, computed, defineAsyncComponent, watch } from "vue";
+import { ref, computed, watch } from "vue";
 import { RouterLink } from "vue-router";
 import {
   CircleCheck,
@@ -29,6 +29,7 @@ import {
   type VersionState,
 } from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
+import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -43,11 +44,6 @@ import {
 import { TONE_TEXT } from "@/lib/state-tone";
 import { displayName } from "#shared/display-name";
 import type { useProvenanceGraph } from "@/composables/useProvenanceGraph";
-
-/** The graph library loads with the first graph on screen, not with the page. */
-const FlowCanvas = defineAsyncComponent(
-  () => import("@/components/views/FlowCanvas.vue"),
-);
 
 const props = defineProps<{
   graph: ProvenanceGraph;
@@ -216,7 +212,7 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       {{ model.summary }}
     </p>
 
-    <FlowCanvas
+    <LazyFlowCanvas
       ref="canvas"
       :build="build"
       :label="`Provenance chain: ${model.summary}`"
@@ -231,7 +227,7 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       label-class="text-muted-foreground"
       @press="press"
     >
-      <template #node="{ node: n }: { node: ProvNode }">
+      <template #node="{ node: n }">
         <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
           <component
             :is="iconOf(n)"
@@ -259,7 +255,7 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
           >{{ n.sub }}</span
         >
       </template>
-    </FlowCanvas>
+    </LazyFlowCanvas>
 
     <ul
       class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"

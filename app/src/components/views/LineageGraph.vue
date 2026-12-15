@@ -9,15 +9,7 @@
  */
 
 import { useLineagePlayed } from "@/composables/useLineagePlayed";
-import {
-  ref,
-  computed,
-  defineAsyncComponent,
-  watch,
-  onMounted,
-  onBeforeUnmount,
-  useId,
-} from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount, useId } from "vue";
 import {
   ChevronRight,
   CircleCheck,
@@ -32,6 +24,7 @@ import {
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
+import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import {
   buildLineageGraph,
@@ -42,11 +35,6 @@ import {
 } from "@/lib/lineage-graph";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 import type { CallRow } from "@/lib/turn-view";
-
-/** The graph library loads with the first graph on screen, not with the page. */
-const FlowCanvas = defineAsyncComponent(
-  () => import("@/components/views/FlowCanvas.vue"),
-);
 
 const props = defineProps<{
   turn: TurnDetail;
@@ -202,7 +190,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     </div>
 
     <div v-if="open" :id="bodyId" class="mt-1">
-      <FlowCanvas
+      <LazyFlowCanvas
         ref="canvas"
         :build="build"
         :label="`Lineage of the context delivered: ${graph.summary}`"
@@ -214,7 +202,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         :edge-class="(e: GraphEdge) => EDGE[e.tone] ?? ''"
         @press="press"
       >
-        <template #node="{ node: n }: { node: GraphNode }">
+        <template #node="{ node: n }">
           <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
             <component
               :is="iconOf(n)"
@@ -244,7 +232,7 @@ onBeforeUnmount(() => clearTimeout(timer));
             >{{ n.sub }}</span
           >
         </template>
-      </FlowCanvas>
+      </LazyFlowCanvas>
 
       <p
         v-if="graph.hiddenChunks > 0"

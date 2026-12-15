@@ -74,17 +74,33 @@ const DEFAULTS: Resolved = {
   header: 28,
 };
 
-/**
- * Places `nodes` and routes `edges` between them. Needs unique node ids; a `parent` that is not
- * a node is an error, and so is an edge to an id that is not a node.
- */
-export function autoLayout(
+/** Every node must reach the top level by its parents: a cycle (or a node that is its own parent) would leave its nodes out of every level. */
+function assertNoCycles(
+  nodes: readonly LayoutNode[],
+  byId: ReadonlyMap<string, LayoutNode>,
+): void {
+  for (const n of nodes) {
+    const seen = new Set<string>([n.id]);
+    for (let p = n.parent; p !== undefined; p = byId.get(p)?.parent) {
+      if (seen.has(p)) throw new Error(`Node ${n.id} is its own ancestor`);
+      seen.add(p);
+    }
+  }
+}
+
+/** Checks the input and indexes it: the nodes by id and by container. Throws on the faults `autoLayout` lists. */
+function index(
   nodes: readonly LayoutNode[],
   edges: readonly LayoutEdge[],
-  options: LayoutOptions = {},
-): Layout {
-  const o: Resolved = { ...DEFAULTS, ...options };
-  const byId = new Map(nodes.map((n) => [n.id, n]));
+): {
+  byId: Map<string, LayoutNode>;
+  children: Map<string | undefined, LayoutNode[]>;
+} {
+  const byId = new Map<string, LayoutNode>();
+  for (const n of nodes) {
+    if (byId.has(n.id)) throw new Error(`Duplicate node id ${n.id}`);
+    byId.set(n.id, n);
+  }
   const children = new Map<string | undefined, LayoutNode[]>();
   for (const n of nodes) {
     if (n.parent !== undefined && !byId.has(n.parent)) {
@@ -97,6 +113,23 @@ export function autoLayout(
       throw new Error(`Edge ${e.from} -> ${e.to} has an unknown end`);
     }
   }
+  assertNoCycles(nodes, byId);
+  return { byId, children };
+}
+
+/**
+ * Places `nodes` and routes `edges` between them. No nodes: an empty 0 x 0 layout. Throws on a
+ * duplicate id, a `parent` that is not a node, a node that is its own ancestor, and an edge to an
+ * id that is not a node.
+ */
+export function autoLayout(
+  nodes: readonly LayoutNode[],
+  edges: readonly LayoutEdge[],
+  options: LayoutOptions = {},
+): Layout {
+  const o: Resolved = { ...DEFAULTS, ...options };
+  if (nodes.length === 0) return { width: 0, height: 0, boxes: [] };
+  const { byId, children } = index(nodes, edges);
 
   /** The chain of ancestors of a node, from the top level down to the node itself. */
   const chain = (id: string): string[] => {
@@ -106,7 +139,6 @@ export function autoLayout(
       cur !== undefined;
       cur = byId.get(cur)?.parent
     ) {
-      if (up.includes(cur)) throw new Error(`Node ${cur} is its own ancestor`);
       up.push(cur);
     }
     return up.reverse();
