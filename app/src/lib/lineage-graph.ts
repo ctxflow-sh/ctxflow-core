@@ -679,7 +679,6 @@ const GAP_COL_LABEL = 96;
 const GAP_MIN = 28;
 const GAP_MIN_LABEL = 72;
 const GAP_FAN = 64;
-const GAP_MIN_FAN = 52;
 /** What a gap between two columns carries: nothing special, a label, or edges that fan into lanes. */
 type GapKind = "plain" | "label" | "fan";
 const GAP_PREF: Record<GapKind, number> = {
@@ -690,7 +689,7 @@ const GAP_PREF: Record<GapKind, number> = {
 const GAP_LEAST: Record<GapKind, number> = {
   plain: GAP_MIN,
   label: GAP_MIN_LABEL,
-  fan: GAP_MIN_FAN,
+  fan: GAP_MIN,
 };
 /** Edges that share one end, from this many, are spread over lanes. */
 const FAN_LANES = 3;
@@ -932,7 +931,7 @@ export function layoutGraph(
   orientation: Orientation,
   room: number,
 ): CanvasLayout<GraphNode, GraphEdge> {
-  const qRoom = Math.max(QUANTUM, Math.round(room / QUANTUM) * QUANTUM);
+  const qRoom = Math.max(QUANTUM, Math.floor(room / QUANTUM) * QUANTUM);
   const key = `${measureEpoch()}|${orientation}|${qRoom}`;
   const cache = memo.get(graph) ?? new Map();
   memo.set(graph, cache);

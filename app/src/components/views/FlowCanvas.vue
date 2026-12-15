@@ -159,8 +159,10 @@ const ownHeight = computed(() => {
       : Math.max(range.min, windowHeight.value * range.maxViewport);
   return Math.round(Math.min(most, Math.max(range.min, content)));
 });
-/** The viewport that shows the graph: it fits between the insets (the zoom buttons) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left. */
-/** `whole`: the whole graph, whatever the zoom (the fit button); otherwise the first view, which keeps `fitMinZoom`. */
+/**
+ * The viewport that shows the graph: it fits between the insets (the zoom buttons) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left.
+ * `whole`: the whole graph, whatever the zoom (the fit button) ignores `fitMinZoom` and shows the whole graph.
+ */
 function viewportOf(whole: boolean): { x: number; y: number; zoom: number } {
   const l = layout.value;
   if (l === null) return { x: 0, y: 0, zoom: 1 };
