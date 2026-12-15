@@ -266,9 +266,14 @@ function topicsOfTurns(
       groups.set(k, [...(groups.get(k) ?? []), c]);
     }
     for (const rows of groups.values()) {
-      // A logical call is a tool when one of its rows is a tool row (it names a tool); a bare
-      // retrieval or rerank span with no tool is a document source only.
-      const toolRow = rows.find(isToolCallSpan);
+      // A logical call is a tool when one of its rows is a tool row (kind tool, or a retrieval
+      // with a name of its own); a bare retrieval or rerank span with no tool is a document
+      // source only. A named row gives the name, the server side first (as `actions.repo.ts`).
+      const toolRows = rows.filter(isToolCallSpan);
+      const toolRow =
+        toolRows.find((r) => r.toolName !== null && r.toolSide === "server") ??
+        toolRows.find((r) => r.toolName !== null) ??
+        toolRows[0];
       if (toolRow === undefined) continue;
       const name = callNameOf(toolRow);
       tools.set(name, (tools.get(name) ?? 0) + 1);

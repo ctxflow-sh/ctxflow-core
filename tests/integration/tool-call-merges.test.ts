@@ -304,7 +304,7 @@ describe("a LlamaIndex agent whose tool retrieves", () => {
         {
           id: "a000000000000002",
           parent: "a000000000000001",
-          name: "retriever",
+          name: "VectorStoreRetriever",
           scope: "openinference.instrumentation.llama_index",
           from: 100,
           to: 900,
