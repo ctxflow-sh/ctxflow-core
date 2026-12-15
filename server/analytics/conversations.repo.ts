@@ -33,7 +33,12 @@ import {
   omissionCountsOf,
   omissionsOfTurns,
 } from "./omissions.repo";
-import { agentSpanOf, endUserSpan, inTracesWhere } from "./slice.repo";
+import {
+  agentSpanOf,
+  endUserSpan,
+  inAgentTurnTraces,
+  inTracesWhere,
+} from "./slice.repo";
 import {
   agentFilter,
   NO_RETRIEVAL_ROW,
@@ -72,13 +77,18 @@ const NO_TOPICS: ConversationTopics = {
 function candidatesSql(
   chain: LedgerContext,
   query: ConversationListFilters,
+  exact = false,
 ): SQL {
   const traceIn = sql.raw("s.trace_id");
   const filters: SQL[] = [];
   if (query.agent !== undefined) {
     const agent = query.agent;
+    // The list refines candidates by their turns, so it takes the cheap superset; a count does not
+    // refine, so it asks for the exact turn spans of the agent.
     filters.push(
-      sql` and ${inTracesWhere(chain, {}, traceIn, (m) => agentSpanOf(m, agent))}`,
+      exact
+        ? sql` and ${inAgentTurnTraces(chain, {}, traceIn, agent)}`
+        : sql` and ${inTracesWhere(chain, {}, traceIn, (m) => agentSpanOf(m, agent))}`,
     );
   }
   if (query.user !== undefined) {
@@ -541,8 +551,10 @@ export async function conversationIssueCounts(
   );
   // `stale_context` has no per-conversation count: its chip opens the exact list.
   const countable: OmissionKind[] = kinds.filter((k) => k !== "stale_context");
-  const [total] = await dbOf(tx).execute(
-    sql`select count(*)::int as n from (${candidatesSql(chain, query)}) c`,
+  const [total] = await withoutNestedLoops(tx, () =>
+    dbOf(tx).execute(
+      sql`select count(*)::int as n from (${candidatesSql(chain, query, true)}) c`,
+    ),
   );
   const conversations = totalRow.parse(total ?? { n: 0 }).n;
   const counts = new Map<OmissionKind, number>();
@@ -550,7 +562,7 @@ export async function conversationIssueCounts(
     const rows = await withoutNestedLoops(tx, () =>
       dbOf(tx).execute(sql`
       with ${windowTurnCtes(chain, query)},
-      conv as (select conversation_key from (${candidatesSql(chain, query)}) c)
+      conv as (select conversation_key from (${candidatesSql(chain, query, true)}) c)
       select 'no_retrieval' as kind, count(distinct t.conv) as n from tstat t
         where t.conv in (select conversation_key from conv)
           and not t.has_action and ${NO_RETRIEVAL_ROW}${agentFilter("t", query)}

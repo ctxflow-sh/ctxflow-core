@@ -1,8 +1,20 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { getJson, startServer, WINDOW, type RunningServer } from "./harness.ts";
-import { ingestTrace, readTurn, type SpanSpec } from "./spans-body.ts";
-import type { AgentRef } from "../../shared/agent-read";
+import {
+  getJson,
+  postTraces,
+  startServer,
+  WINDOW,
+  type RunningServer,
+} from "./harness.ts";
+import { seedSession, seedTenant } from "./seed.ts";
+import {
+  ingestTrace,
+  readTurn,
+  spansBody,
+  type SpanSpec,
+} from "./spans-body.ts";
+import type { AgentRef, IssueCounts } from "../../shared/agent-read";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -431,5 +443,80 @@ describe("a child agent span whose interval contains its parent agent", () => {
       `/api/v1/environments/${read.tenant.environmentId}/agents?${WINDOW}`,
     );
     expect(agents.map((a) => a.id)).toEqual(["outer"]);
+  });
+});
+
+const agentSpan = (
+  id: string,
+  parent: string | undefined,
+  name: string,
+  extra: Record<string, string> = {},
+): SpanSpec => ({
+  id,
+  parent,
+  name: `invoke_agent ${name}`,
+  scope: "genai",
+  from: 0,
+  to: 1_000,
+  attrs: {
+    "gen_ai.operation.name": "invoke_agent",
+    "gen_ai.agent.name": name,
+    ...extra,
+  },
+});
+
+describe("conversation counts by agent", () => {
+  it("count only the conversations where the agent is a turn, not a sub-agent", async () => {
+    const tenant = await seedTenant(admin, "dialect-mixed-agent");
+    const send = async (traceId: string, spans: SpanSpec[]) =>
+      expect(
+        (
+          await postTraces(
+            server,
+            tenant.secret,
+            spansBody(traceId, spans, "mixed-app"),
+          )
+        ).status,
+      ).toBe(200);
+    // Conversation A: x is the turn. Conversation B: x runs only below the agent boss.
+    await send("d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1", [
+      agentSpan(ROOT, undefined, "x", { "gen_ai.conversation.id": "conv-a" }),
+    ]);
+    await send("d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2", [
+      agentSpan(ROOT, undefined, "boss", {
+        "gen_ai.conversation.id": "conv-b",
+      }),
+      agentSpan("b000000000000001", ROOT, "x"),
+    ]);
+    const cookie = await seedSession(admin, tenant);
+    const counts = await getJson<IssueCounts>(
+      server,
+      cookie,
+      `/api/v1/environments/${tenant.environmentId}/conversations/issue-counts?${WINDOW}&agent=x`,
+    );
+    expect(counts.conversations).toBe(1);
+  });
+});
+
+describe("a parent cycle between agent spans", () => {
+  it("ends the walk: no agent turn in SQL, one fallback turn in the labels", async () => {
+    const read = await ingestTrace(
+      admin,
+      server,
+      "dialect-parent-cycle",
+      "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      [
+        agentSpan("a000000000000001", "b000000000000001", "ping"),
+        agentSpan("b000000000000001", "a000000000000001", "pong"),
+        agentSpan("c000000000000001", "c000000000000001", "self"),
+      ],
+    );
+    await readTurn(server, read);
+    const agents = await getJson<AgentRef[]>(
+      server,
+      read.cookie,
+      `/api/v1/environments/${read.tenant.environmentId}/agents?${WINDOW}`,
+    );
+    expect(agents).toEqual([]);
   });
 });

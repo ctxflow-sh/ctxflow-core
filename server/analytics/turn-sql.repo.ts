@@ -152,6 +152,8 @@ export const NO_RETRIEVAL_CANDIDATE = sql`(not t.has_retrieval and not t.has_unl
 
 /** Readers inside `withoutNestedLoops` per transaction. */
 const nestedLoopsOff = new WeakMap<Tx, number>();
+/** The `jit` setting each transaction had before its first `withoutNestedLoops`. */
+const jitBefore = new WeakMap<Tx, string>();
 
 /**
  * Runs a WINDOW AGGREGATE over `windowTurnCtes` with nested loops off, then restores the setting.
@@ -177,6 +179,10 @@ export async function withoutNestedLoops<T>(
     await dbOf(tx).execute(sql`set local enable_nestloop = off`);
     // The planner prices a forbidden nested loop (the sub-agent walk probes by index) at a huge
     // cost, which would make it compile the statement with the JIT for seconds.
+    const [row] = await dbOf(tx).execute(
+      sql`select current_setting('jit') as jit`,
+    );
+    jitBefore.set(tx, String(row?.jit ?? "on"));
     await dbOf(tx).execute(sql`set local jit = off`);
   }
   let out: T;
@@ -188,7 +194,9 @@ export async function withoutNestedLoops<T>(
   const left = nestedLoopsOff.get(tx) ?? 0;
   if (left === 0) {
     await dbOf(tx).execute(sql`set local enable_nestloop = on`);
-    await dbOf(tx).execute(sql`set local jit = on`);
+    await dbOf(tx).execute(
+      sql`select set_config('jit', ${jitBefore.get(tx) ?? "on"}, true)`,
+    );
   }
   return out;
 }
