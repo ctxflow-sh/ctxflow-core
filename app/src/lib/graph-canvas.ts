@@ -1,7 +1,7 @@
 /**
- * Shapes the graph canvas (`GraphCanvas.vue`) draws, shared by the lineage graph of a turn and
- * the provenance graph. A graph model places its nodes and edges in pixels (`CanvasLayout`);
- * the canvas only paints, moves the focus and animates.
+ * Shapes the graph canvas (`FlowCanvas.vue`) draws, shared by the lineage graph of a turn, the
+ * provenance graph and the step graph. A graph model places its nodes and edges in pixels
+ * (`CanvasLayout`); the canvas only paints, moves the focus and animates.
  */
 
 export type Orientation = "horizontal" | "vertical";
@@ -32,6 +32,10 @@ export interface CanvasEdge {
 /** Where a node sits: its box. */
 export interface PlacedNode<N> {
   node: N;
+  /** Id of the container node this one sits in; `x` and `y` are then relative to that container. */
+  parent?: string;
+  /** The node is a box that holds other nodes (they name it as `parent`). */
+  container?: boolean;
   x: number;
   y: number;
   width: number;
@@ -43,11 +47,13 @@ export interface PlacedNode<N> {
 
 export interface PlacedEdge<E> {
   edge: E;
-  /** SVG path in canvas pixels. */
-  d: string;
-  /** Middle of the path, where the label sits. */
-  mx: number;
-  my: number;
+  /**
+   * SVG path in canvas pixels and the middle of it, where the label sits. Left out: the canvas
+   * draws a curve between the two nodes, for the owner that only places boxes.
+   */
+  d?: string;
+  mx?: number;
+  my?: number;
   /** Column of the source of the edge: edges draw from the left or the top, column by column. */
   column: number;
 }
@@ -55,6 +61,8 @@ export interface PlacedEdge<E> {
 export interface CanvasLayout<N, E> {
   width: number;
   height: number;
+  /** The way the graph reads: where the edges leave a node and arrive. Default horizontal. */
+  orientation?: Orientation;
   nodes: PlacedNode<N>[];
   edges: PlacedEdge<E>[];
 }
