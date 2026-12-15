@@ -20,6 +20,7 @@ import {
   decodeTraceRequest,
   encodeRpcStatusProto,
   encodeTraceResponseProto,
+  getIngestLimits,
   toLedgerBatch,
   type WireFormat,
 } from "../../ingest";
@@ -37,8 +38,13 @@ import { background } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
 
-/** Maximum body size, also after decompression. */
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
+/**
+ * Most that a gzip body may inflate to, as a multiple of its size. JSON and protobuf spans
+ * compress about 5 to 20 times; 100 leaves room for very repetitive batches. Applies only above
+ * {@link RATIO_FLOOR_BYTES}: a small body cannot do harm whatever its ratio.
+ */
+const MAX_GZIP_RATIO = 100;
+const RATIO_FLOOR_BYTES = 256 * 1024;
 
 /** google.rpc.Code values used in OTLP error bodies. */
 const RPC_INVALID_ARGUMENT = 3;
@@ -226,17 +232,25 @@ function fail(
 }
 
 /**
- * Reads the request body and gunzips it when asked; null when it is over {@link MAX_BODY_BYTES}
- * (read or decompressed). Throws {@link Rejection} for a malformed gzip body.
+ * Reads the request body and gunzips it when asked; null when it is over the configured body limit (`CTXFLOW_INGEST_MAX_BODY_BYTES`)
+ * (read or decompressed) or inflates over {@link MAX_GZIP_RATIO} times. Throws {@link Rejection}
+ * for a malformed gzip body.
  */
 async function readBody(
   event: H3Event,
   gzipped: boolean,
 ): Promise<Uint8Array | null> {
-  const wire = await readLimitedBody(event, MAX_BODY_BYTES);
+  const { maxBodyBytes } = getIngestLimits();
+  const wire = await readLimitedBody(event, maxBodyBytes);
   if (wire === null || !gzipped) return wire;
   try {
-    return await gunzipAsync(wire, { maxOutputLength: MAX_BODY_BYTES });
+    const body = await gunzipAsync(wire, { maxOutputLength: maxBodyBytes });
+    if (
+      body.length > RATIO_FLOOR_BYTES &&
+      body.length > wire.length * MAX_GZIP_RATIO
+    )
+      return null;
+    return body;
   } catch (error) {
     if (error instanceof RangeError) return null;
     throw new Rejection("malformed gzip body");

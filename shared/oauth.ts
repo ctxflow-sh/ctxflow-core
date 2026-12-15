@@ -43,6 +43,8 @@ export interface ConsentClient {
   origin: OAuthClientOrigin;
   /** Host of the `client_id` URL of a CIMD client (the domain "Verified by domain" vouches for); null for any other. */
   host: string | null;
+  /** False for a CIMD client with a redirect address outside the origin of its `client_id` (loopback aside): the domain does not vouch for it. True for any other client. */
+  redirectsBound: boolean;
   /** False when the redirect address of the request is not one the client registered. */
   redirectUriRegistered: boolean;
   /** The organizations of the user, with the role of the user in each. */
@@ -55,6 +57,8 @@ export interface ConnectedApp {
   clientName: string;
   origin: OAuthClientOrigin;
   host: string | null;
+  /** See `ConsentClient.redirectsBound`. */
+  redirectsBound: boolean;
   organizationId: string | null;
   organizationName: string | null;
   /** ISO 8601 time of the approval. */

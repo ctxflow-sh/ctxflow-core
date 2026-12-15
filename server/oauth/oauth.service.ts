@@ -14,6 +14,7 @@ import {
   clientIdHost,
   clientOrigin,
   redirectUriRegistered,
+  redirectsBoundToClientId,
   DCR_MAX_CLIENTS,
   DCR_MAX_PER_HOUR,
   type AccessTokenClaims,
@@ -62,6 +63,14 @@ export async function revokeConsent(
   }
 }
 
+/** Ends every OAuth grant (consents and tokens) of the user in an organization they left. */
+export function revokeOrganizationGrants(
+  userId: string,
+  organizationId: string,
+): Promise<void> {
+  return repo.deleteOrganizationGrants(userId, organizationId);
+}
+
 /**
  * The organization a consent binds to: the active organization of the session, as long as the
  * user is a live member of it. FORBIDDEN otherwise, which aborts the authorization (the consent
@@ -99,6 +108,11 @@ export async function consentClient(
     name: client.name ?? client.clientId,
     origin,
     host: clientIdHost(client.clientId, origin) ?? null,
+    redirectsBound: redirectsBoundToClientId(
+      client.clientId,
+      origin,
+      client.redirectUris,
+    ),
     redirectUriRegistered:
       redirectUri === undefined ||
       redirectUriRegistered(client.redirectUris, redirectUri),
@@ -116,6 +130,11 @@ export async function listConnectedApps(
     clientName: row.name ?? row.clientId,
     origin: clientOrigin(row),
     host: clientIdHost(row.clientId, clientOrigin(row)) ?? null,
+    redirectsBound: redirectsBoundToClientId(
+      row.clientId,
+      clientOrigin(row),
+      row.redirectUris,
+    ),
     organizationId: row.organizationId,
     organizationName: row.organizationName,
     approvedAt: row.createdAt.toISOString(),

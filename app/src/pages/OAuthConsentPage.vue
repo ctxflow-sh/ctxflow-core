@@ -215,7 +215,9 @@ const PROBLEM_TEXT = {
               >{{ client.host }} ·
             </template>
             <span data-testid="oauth-client-badge"
-              ><OAuthOriginBadge :origin="client.origin"
+              ><OAuthOriginBadge
+                :origin="client.origin"
+                :redirects-bound="client.redirectsBound"
             /></span>
           </span>
         </div>
@@ -282,7 +284,8 @@ const PROBLEM_TEXT = {
         <code
           :class="[
             'break-all font-mono text-[13px]',
-            client.origin === 'dcr' && 'font-semibold',
+            (client.origin === 'dcr' || !client.redirectsBound) &&
+              'font-semibold',
           ]"
           data-testid="oauth-redirect-host"
           >{{ redirectUri }}</code

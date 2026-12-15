@@ -8,7 +8,7 @@ services:
       CTXFLOW_OWNER_PASSWORD: ${CTXFLOW_OWNER_PASSWORD:-ctxflow}
       CTXFLOW_APP_PASSWORD: ${CTXFLOW_APP_PASSWORD:-ctxflow_app}
     ports:
-      - "${CTXFLOW_PG_PORT:-5432}:5432"
+      - "127.0.0.1:${CTXFLOW_PG_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro

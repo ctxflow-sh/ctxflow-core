@@ -64,6 +64,7 @@ const panels: { label: string; status: LicenseStatus }[] = [
 
 const activations: ActivationState[] = [
   "loading",
+  "confirm",
   "success",
   "invalid",
   "full",
@@ -237,15 +238,19 @@ const orgPlans: {
         Activation · /license/activate#token=…
       </h3>
       <p class="mb-5 text-sm text-muted-foreground">
-        Reads the token from the fragment and calls activate. Errors: 401, 409,
-        410 and network.
+        Reads the token from the fragment, asks for confirmation, then calls
+        activate. Errors: 401, 409, 410 and network.
       </p>
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div v-for="s in activations" :key="s" class="flex flex-col gap-2">
           <p class="font-mono text-[11px] text-muted-foreground uppercase">
             {{ s }}
           </p>
-          <LicenseActivate :state="s" plan="plan_a" />
+          <LicenseActivate
+            :state="s"
+            plan="plan_a"
+            :current="{ state: 'active', plan: 'plan_b', exp: 1798761600 }"
+          />
         </div>
       </div>
     </div>

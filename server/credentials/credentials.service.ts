@@ -3,6 +3,7 @@ import {
   type CreatePersonalToken,
   type CreateServiceKey,
   type CredentialKind,
+  PERSONAL_TOKEN_MAX_DAYS,
 } from "#shared/credentials";
 import { parseOrgRole } from "#shared/access";
 import { findMembership } from "../auth/auth.repo";
@@ -33,8 +34,8 @@ interface KeyRequest {
   /** The organization that owns a service key; unused for a personal token (the user owns it). */
   organizationId: string;
   name: string;
-  /** Seconds until it expires; null for never. */
-  expiresInSeconds: number | null;
+  /** Seconds until it expires. */
+  expiresInSeconds: number;
   metadata: ServiceKeyMetadata | PersonalTokenMetadata;
 }
 
@@ -79,8 +80,8 @@ export function listServiceKeys(ctx: TenantContext): Promise<CredentialRow[]> {
 
 /**
  * Creates a service key owned by the organization. The role may not exceed the creator's, a
- * `projectId` must be a live project of the organization, and the expiry follows the policy
- * (`CTXFLOW_SERVICE_KEY_MAX_DAYS`).
+ * `projectId` must be a live project of the organization, and the expiry follows the policy:
+ * at most `CTXFLOW_SERVICE_KEY_MAX_DAYS` (90 days by default), which is also the default.
  */
 export async function createServiceKey(
   ctx: TenantContext,
@@ -107,7 +108,7 @@ export async function createServiceKey(
       userId,
       organizationId: ctx.tenantId,
       name: input.name,
-      expiresInSeconds: days === null ? null : days * SECONDS_PER_DAY,
+      expiresInSeconds: days * SECONDS_PER_DAY,
       metadata: {
         role: input.role,
         ...(projectId === undefined ? {} : { projectId }),
@@ -140,7 +141,11 @@ export function createPersonalToken(
   issuer: KeyIssuer,
 ): Promise<CreatedCredential> {
   const userId = requireUserId(ctx);
-  const days = resolveExpiryDays("personal", input.expiresInDays, undefined);
+  const days = resolveExpiryDays(
+    "personal",
+    input.expiresInDays,
+    PERSONAL_TOKEN_MAX_DAYS,
+  );
   return mint(
     issuer,
     {
@@ -148,7 +153,7 @@ export function createPersonalToken(
       userId,
       organizationId: ctx.tenantId,
       name: input.name,
-      expiresInSeconds: days === null ? null : days * SECONDS_PER_DAY,
+      expiresInSeconds: days * SECONDS_PER_DAY,
       metadata: { organizationId: ctx.tenantId },
     },
     userId,

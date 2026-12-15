@@ -26,6 +26,31 @@ const hexId = (bytes: number) =>
       .transform((value) => Buffer.from(value).toString("hex")),
   ]);
 
+/**
+ * A list whose items are checked one by one, stopping at the first invalid item with one issue
+ * (path and message of the item's first issue). `z.array` collects one issue per invalid item,
+ * 1 to 3 KB each, so a body of thousands of empty or invalid items would build a very large error.
+ */
+function list<T extends z.ZodType>(item: T) {
+  return z.array(z.unknown()).transform((values, ctx): z.output<T>[] => {
+    const out: z.output<T>[] = [];
+    for (let i = 0; i < values.length; i++) {
+      const parsed = item.safeParse(values[i]);
+      if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        ctx.addIssue({
+          code: "custom",
+          message: first?.message ?? "invalid",
+          path: [i, ...(first?.path ?? [])],
+        });
+        return z.NEVER;
+      }
+      out.push(parsed.data);
+    }
+    return out;
+  });
+}
+
 /** One OTLP `AnyValue`: exactly the members we understand, as in the JSON mapping. */
 export interface AnyValue {
   stringValue?: string;
@@ -49,15 +74,15 @@ const anyValue: z.ZodType<AnyValue> = z.lazy(() =>
       .union([z.string().regex(/^-?\d+$/), z.number().int()])
       .optional(),
     doubleValue: z.number().optional(),
-    arrayValue: z.object({ values: z.array(anyValue).optional() }).optional(),
-    kvlistValue: z.object({ values: z.array(keyValue).optional() }).optional(),
+    arrayValue: z.object({ values: list(anyValue).optional() }).optional(),
+    kvlistValue: z.object({ values: list(keyValue).optional() }).optional(),
     bytesValue: z.union([z.string(), z.instanceof(Uint8Array)]).optional(),
   }),
 );
 const keyValue: z.ZodType<KeyValue> = z.lazy(() =>
   z.object({ key: z.string(), value: anyValue.optional() }),
 );
-const attributes = z.array(keyValue).default([]);
+const attributes = list(keyValue).default([]);
 
 const event = z.object({
   timeUnixNano: unixNano.default("0"),
@@ -85,9 +110,9 @@ const span = z.object({
   endTimeUnixNano: unixNano.default("0"),
   attributes,
   droppedAttributesCount: uint32.default(0),
-  events: z.array(event).default([]),
+  events: list(event).default([]),
   droppedEventsCount: uint32.default(0),
-  links: z.array(link).default([]),
+  links: list(link).default([]),
   droppedLinksCount: uint32.default(0),
   status: z
     .object({
@@ -110,19 +135,19 @@ const scopeSpans = z.object({
       attributes: [],
       droppedAttributesCount: 0,
     }),
-  spans: z.array(span).default([]),
+  spans: list(span).default([]),
   schemaUrl: z.string().default(""),
 });
 const resourceSpans = z.object({
   resource: z
     .object({ attributes, droppedAttributesCount: uint32.default(0) })
     .default({ attributes: [], droppedAttributesCount: 0 }),
-  scopeSpans: z.array(scopeSpans).default([]),
+  scopeSpans: list(scopeSpans).default([]),
   schemaUrl: z.string().default(""),
 });
 
 export const traceRequestSchema = z.object({
-  resourceSpans: z.array(resourceSpans).default([]),
+  resourceSpans: list(resourceSpans).default([]),
 });
 
 export type TraceRequest = z.output<typeof traceRequestSchema>;

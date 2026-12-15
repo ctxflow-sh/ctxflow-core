@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  getRaw,
   postTraces,
   sendJson,
   startServer,
@@ -111,6 +112,58 @@ async function awaitWindowRoom(): Promise<void> {
   const left = Number(row?.left);
   if (left < 2) await new Promise((r) => setTimeout(r, (left + 0.2) * 1000));
 }
+
+describe("scope of a key", () => {
+  it("refuses a key limited to one project on the procedures that act on the organization", async () => {
+    const { tenant, cookie } = await tenantWithOwner("bearer-org-scope");
+    const projectKey = await createServiceKey(cookie, {
+      name: "p",
+      role: "admin",
+      projectId: tenant.projectId,
+    });
+    const orgKey = await createServiceKey(cookie, {
+      name: "o",
+      role: "admin",
+    });
+
+    const create = await withKey(projectKey.secret, "/api/v1/projects", {
+      method: "POST",
+      body: { name: "from-project-key" },
+    });
+    expect(create.status).toBe(403);
+    expect(await codeOf(create)).toBe("FORBIDDEN");
+    const usage = await withKey(projectKey.secret, "/api/v1/usage");
+    expect(usage.status).toBe(403);
+    expect(await codeOf(usage)).toBe("FORBIDDEN");
+
+    expect((await withKey(orgKey.secret, "/api/v1/usage")).status).toBe(200);
+    const created = await withKey(orgKey.secret, "/api/v1/projects", {
+      method: "POST",
+      body: { name: "from-org-key" },
+    });
+    expect(created.status).toBe(200);
+  });
+
+  it("gives a service key created without an expiry one of at most 90 days", async () => {
+    const { cookie } = await tenantWithOwner("bearer-default-expiry");
+    const key = await createServiceKey(cookie, { name: "d", role: "viewer" });
+
+    const res = await getRaw(
+      server,
+      cookie,
+      "/api/v1/organization/service-keys",
+    );
+    const keys = (await res.json()) as {
+      id: string;
+      expiresAt: string | null;
+    }[];
+    const expiresAt = keys.find((k) => k.id === key.id)?.expiresAt;
+    expect(expiresAt).not.toBeNull();
+    const days = (Date.parse(expiresAt ?? "") - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(89);
+    expect(days).toBeLessThanOrEqual(90);
+  });
+});
 
 describe("authentication by key", () => {
   it("lets a service key and a personal token read a public procedure", async () => {

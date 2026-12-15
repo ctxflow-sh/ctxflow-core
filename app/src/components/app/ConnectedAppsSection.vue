@@ -116,7 +116,10 @@ async function revoke(): Promise<void> {
                 :data-testid="`oauth-app-name-${app.id}`"
                 >{{ app.clientName }}</span
               >
-              <OAuthOriginBadge :origin="app.origin" />
+              <OAuthOriginBadge
+                :origin="app.origin"
+                :redirects-bound="app.redirectsBound"
+              />
             </div>
             <p class="text-[13px] text-muted-foreground">
               <template v-if="app.organizationName !== null"

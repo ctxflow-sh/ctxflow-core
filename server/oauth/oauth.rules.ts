@@ -344,6 +344,38 @@ export function clientIdHost(
   }
 }
 
+/**
+ * Whether every redirect address of a CIMD client is on the origin (scheme, host, port) of its
+ * `client_id` URL, which is what makes "Verified by domain" true: on shared hosting a stranger can
+ * publish a document under a domain they do not own, but cannot send the code to an address that
+ * is not theirs. Loopback addresses over http (RFC 8252, native apps) are allowed: the code goes
+ * back to the machine of the user, not to a third party. True for a client that is not CIMD.
+ */
+export function redirectsBoundToClientId(
+  clientId: string,
+  origin: OAuthClientOrigin,
+  redirectUris: readonly string[],
+): boolean {
+  if (origin !== "cimd") return true;
+  let clientOrigin: string;
+  try {
+    clientOrigin = new URL(clientId).origin;
+  } catch {
+    return false;
+  }
+  return redirectUris.every((uri) => {
+    try {
+      const target = new URL(uri);
+      if (target.protocol === "http:" && isLoopbackHost(target.hostname)) {
+        return true;
+      }
+      return target.origin === clientOrigin;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** The claims of a verified access token that the server reads. */
 export interface AccessTokenClaims {
   userId: string;

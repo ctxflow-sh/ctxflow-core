@@ -86,6 +86,43 @@ export async function deleteConsentWithRefreshTokens(
   });
 }
 
+/**
+ * Deletes every consent, refresh token and access token of `userId` for `organizationId`, for all
+ * clients, in one transaction. Used when the user stops being a member: joining again needs a new
+ * approval. Narrowed by user first (`oauthConsent_userId_idx`, `oauthAccessToken_userId_idx`).
+ */
+export async function deleteOrganizationGrants(
+  userId: string,
+  organizationId: string,
+): Promise<void> {
+  await useDb().transaction(async (tx) => {
+    await tx
+      .delete(oauthConsent)
+      .where(
+        and(
+          eq(oauthConsent.userId, userId),
+          eq(oauthConsent.referenceId, organizationId),
+        ),
+      );
+    await tx
+      .delete(oauthRefreshToken)
+      .where(
+        and(
+          eq(oauthRefreshToken.userId, userId),
+          eq(oauthRefreshToken.referenceId, organizationId),
+        ),
+      );
+    await tx
+      .delete(oauthAccessToken)
+      .where(
+        and(
+          eq(oauthAccessToken.userId, userId),
+          eq(oauthAccessToken.referenceId, organizationId),
+        ),
+      );
+  });
+}
+
 /** A client as the consent page and the connected apps list need it. */
 export interface ClientSummary {
   clientId: string;
@@ -139,7 +176,7 @@ export async function listLiveMemberships(
 }
 
 /** A consent of a user with its client and organization. */
-export interface ConsentRow extends Omit<ClientSummary, "redirectUris"> {
+export interface ConsentRow extends ClientSummary {
   id: string;
   organizationId: string | null;
   organizationName: string | null;
@@ -164,6 +201,7 @@ export async function listConsents(userId: string): Promise<ConsentRow[]> {
       name: oauthClient.name,
       clientDiscoveryId: oauthClient.clientDiscoveryId,
       metadata: oauthClient.metadata,
+      redirectUris: oauthClient.redirectUris,
       organizationId: oauthConsent.referenceId,
       organizationName: organization.name,
       createdAt: oauthConsent.createdAt,

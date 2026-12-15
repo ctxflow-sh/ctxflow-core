@@ -83,6 +83,13 @@ function audienceOf(meta: unknown): unknown {
     : undefined;
 }
 
+/** The `scope` a procedure declares in its metadata, undefined when it declares none. */
+function scopeOf(meta: unknown): unknown {
+  return typeof meta === "object" && meta !== null && "scope" in meta
+    ? meta.scope
+    : undefined;
+}
+
 /** The `projectId` of a request input (path, query or body), when it carries one. */
 function projectIdOf(input: unknown): string | undefined {
   return typeof input === "object" &&
@@ -101,9 +108,11 @@ function projectIdOf(input: unknown): string | undefined {
  *
  * A request that proves who it is with a key (service key or personal token) or an OAuth access
  * token only reaches a procedure whose `audience` is `public`: any other one is a 403 (the
- * credential is valid but this is not an endpoint for them). A key limited to a project (`tenant.projectId`) gets a 404 for any other
- * project in the input, the same answer as for a project that does not exist; environments are
- * checked where they are read (`withEnvironment`) and the project list is filtered.
+ * credential is valid but this is not an endpoint for them). A key limited to one project
+ * (`tenant.projectId`) only reaches a procedure with `scope: "project"` (403 for any other) and gets
+ * a 404 for any other project in the input, the same answer as for a project that does not exist;
+ * environments are checked where they are read (`withEnvironment`) and the project list is
+ * filtered.
  */
 export function permission<TOutput>(
   permissions: Permissions,
@@ -117,6 +126,15 @@ export function permission<TOutput>(
       if (credential !== "session") {
         if (audienceOf(procedure["~orpc"].meta) !== "public") {
           throw forbidden("This endpoint does not accept API keys");
+        }
+        // Fail closed: a project-limited key reaches only procedures that declare `scope: "project"`.
+        if (
+          tenant.projectId !== undefined &&
+          scopeOf(procedure["~orpc"].meta) !== "project"
+        ) {
+          throw forbidden(
+            "This endpoint is not available to a key limited to one project",
+          );
         }
         const requested = projectIdOf(input);
         if (

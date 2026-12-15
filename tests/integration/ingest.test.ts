@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
@@ -13,10 +14,7 @@ let server: RunningServer;
 let revoked: Tenant;
 
 /** OTLP/JSON request with one span; `extra` adds attributes to it. */
-function otlp(
-  spanId: string,
-  extra: { key: string; value: { stringValue: string } }[] = [],
-) {
+function otlp(spanId: string, extra: { key: string; value: object }[] = []) {
   return {
     resourceSpans: [
       {
@@ -165,5 +163,90 @@ describe("POST /v1/traces", () => {
     const added = afterSecond.at(-1);
     expect(added?.kind).toBe("span");
     expect(added?.prev_hash).toBe(previous?.hash);
+  });
+
+  it("leaves out an attribute with a very long nested key, fast, and stores none of it", async () => {
+    const own = await seedTenant(admin, "long-key");
+    const longKey = "x".repeat(3_000_000);
+    const leaves: string[] = [];
+    let size = 0;
+    while (size < 1_800_000) {
+      const leaf = `{"key":"${leaves.length.toString(36)}"}`;
+      leaves.push(leaf);
+      size += leaf.length + 1;
+    }
+    // The leaves are spliced in as text: a 150k-entry object tree is slow to stringify.
+    const leafMarker = "__leaves__";
+    const wrapper = {
+      key: "wrapper",
+      value: {
+        kvlistValue: {
+          values: [
+            {
+              key: longKey,
+              value: { kvlistValue: { values: [{ key: leafMarker }] } },
+            },
+          ],
+        },
+      },
+    };
+    const body = JSON.stringify(otlp("00f067aa0ba902b7", [wrapper])).replace(
+      `{"key":"${leafMarker}"}`,
+      leaves.join(","),
+    );
+    const started = performance.now();
+    const res = await fetch(`${server.baseUrl}/v1/traces`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${own.secret}`,
+      },
+      body,
+    });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(res.status).toBe(200);
+    const [stored] = await admin<{ n: number }[]>`
+      select count(*)::int as n from evidence_event
+      where tenant_id = ${own.tenantId} and payload::text like '%wrapper%'`;
+    expect(stored?.n).toBe(0);
+  });
+
+  it("answers 413 to bodies that decode to millions of objects, with and without gzip", async () => {
+    const own = await seedTenant(admin, "amplify");
+    const send = (
+      body: Uint8Array<ArrayBuffer>,
+      type: string,
+      gzipped: boolean,
+    ): Promise<Response> =>
+      fetch(`${server.baseUrl}/v1/traces`, {
+        method: "POST",
+        headers: {
+          "content-type": type,
+          authorization: `Bearer ${own.secret}`,
+          ...(gzipped ? { "content-encoding": "gzip" } : {}),
+        },
+        body: gzipped ? gzipSync(body) : body,
+      });
+    const flood = Buffer.from(
+      `{"resourceSpans":[${Array(1_700_000).fill("{}").join(",")}]}`,
+    );
+    // Protobuf: 2.6 million empty `resource_spans` (field 1, length 0).
+    const empties = Buffer.alloc(5_200_000);
+    for (let i = 0; i < empties.length; i += 2) empties[i] = 0x0a;
+
+    const plainJson = await send(flood, "application/json", false);
+    expect(plainJson.status).toBe(413);
+    expect(await status(plainJson)).toEqual({
+      code: 3,
+      message: "request has too many elements",
+    });
+    const plainProto = await send(empties, "application/x-protobuf", false);
+    expect(plainProto.status).toBe(413);
+
+    const gzJson = await send(flood, "application/json", true);
+    expect(gzJson.status).toBe(413);
+    expect((await status(gzJson)).code).toBe(3);
+    const gzProto = await send(empties, "application/x-protobuf", true);
+    expect(gzProto.status).toBe(413);
   });
 });

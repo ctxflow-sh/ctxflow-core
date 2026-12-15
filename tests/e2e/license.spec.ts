@@ -84,10 +84,56 @@ test("the activation link, opened signed out, activates the instance after sign-
   await seed.signIn(context, tenant, E2E_INSTANCE_ADMIN_EMAIL);
   await page.goto("/license/activate");
 
+  await page.getByTestId("activate-submit").click();
   await expect(page.getByTestId("activate-success")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
   const status = licenseStatusSchema.parse(
     await (await page.request.get("/api/v1/license")).json(),
   );
   expect(status).toMatchObject({ state: "active", plan: "plan_a" });
+});
+
+test("the activation link asks for confirmation and activates only after the admin clicks Activate", async ({
+  page,
+  context,
+  seed,
+}) => {
+  await seed.signIn(
+    context,
+    await seed.emptyTenant("e2e-license-confirm"),
+    E2E_INSTANCE_ADMIN_EMAIL,
+  );
+  const key = await newLicense();
+  const { activation_token: token } = z
+    .object({ activation_token: z.string() })
+    .parse(await control("/control/activation-token", { key }));
+  const activations: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().includes("/license/activate") &&
+      request.method() === "POST"
+    ) {
+      activations.push(request.url());
+    }
+  });
+
+  await page.goto(`/license/activate#token=${token}`);
+
+  await expect(page.getByTestId("activate-submit")).toBeVisible();
+  await expect(page.getByTestId("activate-dismiss")).toBeVisible();
+  await expect(page.getByTestId("activate-no-current")).toBeVisible();
+  expect(activations).toHaveLength(0);
+  const before = licenseStatusSchema.parse(
+    await (await page.request.get("/api/v1/license")).json(),
+  );
+  expect(before.state).toBe("unlicensed");
+
+  await page.getByTestId("activate-submit").click();
+
+  await expect(page.getByTestId("activate-success")).toBeVisible();
+  expect(activations).toHaveLength(1);
+  const after = licenseStatusSchema.parse(
+    await (await page.request.get("/api/v1/license")).json(),
+  );
+  expect(after).toMatchObject({ state: "active", plan: "plan_a" });
 });

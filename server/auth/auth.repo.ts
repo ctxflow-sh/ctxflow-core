@@ -122,6 +122,31 @@ export async function findUserIdByEmail(
   return user?.id;
 }
 
+/** Whether a pending, unexpired invitation was sent to `email` (case-insensitive). */
+export async function hasPendingInvitation(email: string): Promise<boolean> {
+  const [row] = await useDb()
+    .select({ id: schema.invitation.id })
+    .from(schema.invitation)
+    .where(
+      and(
+        eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
+        eq(schema.invitation.status, "pending"),
+        gt(schema.invitation.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/** Whether no user exists yet (a fresh instance). */
+export async function noUsersYet(): Promise<boolean> {
+  const [row] = await useDb()
+    .select({ id: schema.user.id })
+    .from(schema.user)
+    .limit(1);
+  return row === undefined;
+}
+
 /** The number of members of an organization. */
 export async function countMembers(organizationId: string): Promise<number> {
   const [row] = await useDb()
