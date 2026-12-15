@@ -4,7 +4,7 @@
  * placed by start and end. A bar grows in from the left when its row first appears; a span with
  * no end yet runs to the right edge with a moving edge.
  */
-import { computed, watch } from "vue";
+import { computed, reactive, watch } from "vue";
 import {
   formatMs,
   waterfallExtent,
@@ -61,6 +61,9 @@ watch(
   },
   { immediate: true, flush: "sync" },
 );
+
+/** Rows whose grow-in has finished: they never get the animation class again, even if Vue moves their node. */
+const grown = reactive(new Set<string>());
 
 const extent = computed(() => waterfallExtent(props.rows));
 const ticks = computed(() =>
@@ -132,7 +135,7 @@ function barOf(row: LiveRow): { left: string; width: string } {
             >
           </span>
           <span class="relative h-3.5 rounded-sm bg-muted/60">
-            <!-- The slot moves and pulses; the bar inside grows in once. Separate elements so that
+            <!-- The slot is placed (no transition: a growing axis must not animate every bar) and pulses; the bar inside grows in once. Separate elements so that
                  a span ending (the pulse stops) does not restart the grow-in. -->
             <span
               class="wf-slot absolute inset-y-0.5"
@@ -140,13 +143,15 @@ function barOf(row: LiveRow): { left: string; width: string } {
               :style="barOf(row)"
             >
               <span
-                class="wf-bar block h-full w-full rounded-sm"
-                :class="
+                class="block h-full w-full rounded-sm"
+                :class="[
                   row.failed
                     ? 'bg-destructive ring-1 ring-destructive/40'
-                    : BAR_CLASS[row.kind]
-                "
+                    : BAR_CLASS[row.kind],
+                  grown.has(row.id) ? '' : 'wf-bar',
+                ]"
                 :style="{ animationDelay: `${delays.get(row.id) ?? 0}ms` }"
+                @animationend="grown.add(row.id)"
               />
             </span>
           </span>
@@ -162,11 +167,6 @@ function barOf(row: LiveRow): { left: string; width: string } {
 </template>
 
 <style scoped>
-.wf-slot {
-  transition:
-    left 0.4s ease,
-    width 0.4s ease;
-}
 .wf-bar {
   transform-origin: left center;
   animation: wf-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
@@ -186,7 +186,6 @@ function barOf(row: LiveRow): { left: string; width: string } {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wf-slot,
   .wf-bar,
   .wf-open {
     animation: none;
