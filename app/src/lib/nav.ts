@@ -16,6 +16,7 @@ import {
   HeartPulse,
   KeyRound,
   ListTree,
+  MessageCircle,
   MessagesSquare,
   Radio,
   RefreshCw,
@@ -177,6 +178,14 @@ export const ORGANIZATION_NAV: readonly LinkNavItem[] = [
   },
 ];
 
+/** The chat demo (`/demo`), listed in the sidebar only when the demo agent can chat. */
+export const DEMO_NAV: LinkNavItem = {
+  id: "demo",
+  href: "/demo",
+  label: "Chat demo",
+  icon: MessageCircle,
+};
+
 /** Account links, in the user menu of the sidebar footer. */
 export const ACCOUNT_NAV: readonly LinkNavItem[] = [
   { id: "account", href: "/account", label: "Account", icon: UserRound },
@@ -195,7 +204,7 @@ export function environmentPath(
 
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
- * else the project page (End-user data), else the organization or account page, else "projects"
+ * else the project page (End-user data), else the organization, account or demo page, else "projects"
  * (the list and the project pages), else null. Turns belong to Conversations, unless the page says
  * otherwise with `override` (the turn of a pipeline step belongs to Pipelines).
  */
@@ -216,6 +225,7 @@ export function activeNavId(
   if (projectItem !== undefined) return projectItem.id;
   if (path === "/organization") return "organization";
   if (path === "/account") return "account";
+  if (path === "/demo") return "demo";
   if (path === "/credentials") return "credentials";
   if (path === "/license" || path.startsWith("/license/")) return "license";
   if (path === "/members" || path.startsWith("/members/")) return "members";

@@ -14,7 +14,6 @@
     "server/cli/*.ts",
     "scripts/*.ts",
     "shared/demo-agent/protocol.ts",
-    "app/src/composables/useDemoAgent.ts",
     "workers/entry.ts",
     "server/spa-renderer.ts",
     "server/error-handler.ts",

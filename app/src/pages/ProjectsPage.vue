@@ -6,8 +6,10 @@ import { computed, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import PendingDeletion from "@/components/app/PendingDeletion.vue";
+import DemoTryButton from "@/components/demo/DemoTryButton.vue";
 import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
 import QueryState from "@/components/app/QueryState.vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +23,11 @@ import {
 } from "@/components/ui/table";
 import { useCancelDeletion } from "@/composables/useCancelDeletion";
 import { useClientNow } from "@/composables/useClientNow";
+import {
+  isDemoProject,
+  useDemoAgentStatus,
+  useDemoProject,
+} from "@/composables/useDemoAgent";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { usePendingDeletions } from "@/composables/usePendingDeletions";
 import { usePurgeNow } from "@/composables/usePurgeNow";
@@ -39,6 +46,16 @@ const now = useClientNow();
 // The same query as the shell's: a refresh here reaches the switcher and the sidebar too.
 const projectsQuery = useQuery(orpc.projects.list.queryOptions());
 const projects = projectsQuery.data;
+const demoStatus = useDemoAgentStatus();
+const { project: demoProject } = useDemoProject();
+/** The "Try the demo" button: the demo is on, the organization has none yet and the role may create projects. */
+const showDemoButton = computed(
+  () =>
+    demoStatus.data.value?.enabled === true &&
+    projectsQuery.isSuccess.value &&
+    demoProject.value === undefined &&
+    can({ project: ["create"] }),
+);
 
 /** Reads the projects again, here and in the shell. */
 async function refresh(): Promise<void> {
@@ -110,12 +127,15 @@ async function create(): Promise<void> {
 
 <template>
   <section class="mx-auto flex max-w-3xl flex-col gap-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Projects</h1>
-      <p class="text-sm text-muted-foreground">
-        A project is the isolation boundary: its data and keys never mix with
-        another project.
-      </p>
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-[-0.02em]">Projects</h1>
+        <p class="text-sm text-muted-foreground">
+          A project is the isolation boundary: its data and keys never mix with
+          another project.
+        </p>
+      </div>
+      <DemoTryButton v-if="showDemoButton" />
     </div>
 
     <form
@@ -188,6 +208,13 @@ async function create(): Promise<void> {
                   :to="`/projects/${p.id}`"
                   class="outline-none after:absolute after:inset-0 hover:text-primary focus-visible:underline"
                   >{{ p.name }}</RouterLink
+                >
+                <Badge
+                  v-if="isDemoProject(p.slug)"
+                  variant="soft"
+                  class="ml-2 px-2 py-0 text-[11px]"
+                  :data-testid="`project-demo-badge-${p.slug}`"
+                  >Demo</Badge
                 >
               </TableCell>
               <TableCell class="font-mono text-[13px]">{{ p.slug }}</TableCell>
