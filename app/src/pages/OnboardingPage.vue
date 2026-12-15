@@ -25,7 +25,10 @@ import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useAnswerInvitation } from "@/composables/useAnswerInvitation";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { isDemoProject, useDemoAgentStatus } from "@/composables/useDemoAgent";
-import { useOrganizationChange } from "@/composables/useOrganizationChange";
+import {
+  keepQueries,
+  useOrganizationChange,
+} from "@/composables/useOrganizationChange";
 import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { useSession } from "@/composables/useSession";
 import { slugify } from "#shared/slug";
@@ -156,7 +159,8 @@ async function createOrganization(): Promise<boolean> {
     toast.error(errorMessage(error, "Could not create the organization."));
     return false;
   }
-  await afterOrganizationChange();
+  // The instance-level demo status does not depend on the organization: keep it, or the form flickers.
+  await afterOrganizationChange(keepQueries(orpc.instance.demoAgent.get.key()));
   return true;
 }
 
@@ -181,7 +185,7 @@ async function createDemoProject(): Promise<string> {
 }
 
 /** Organization, the demo project, then the chat (or its Development environment without chat). */
-async function setUpDemo(): Promise<void> {
+async function setUpDemo(chat: boolean): Promise<void> {
   if (made.value.projectId === null) {
     made.value.projectId = await createDemoProject();
   }
@@ -193,22 +197,23 @@ async function setUpDemo(): Promise<void> {
   if (env === undefined) throw new Error("The environment was not created.");
   activeEnvironment.set({ projectId, environmentId: env.id });
   await queryClient.invalidateQueries({ queryKey: orpc.projects.list.key() });
-  await router.push(
-    demoChat.value ? "/demo" : environmentPath(projectId, env.id),
-  );
+  await router.push(chat ? "/demo" : environmentPath(projectId, env.id));
 }
 
 /** Organization, project, then a key in the chosen environment (or the demo project). */
 async function submitSetUp(): Promise<void> {
   if (!canSubmit.value) return;
+  // Decided once: the form state can reset while the organization is created.
+  const useDemo = demo.value;
+  const chat = demoChat.value;
   pending.value = true;
   try {
     if (!made.value.organization) {
       if (!(await createOrganization())) return;
       made.value.organization = true;
     }
-    if (demo.value) {
-      await setUpDemo();
+    if (useDemo) {
+      await setUpDemo(chat);
       return;
     }
     if (made.value.projectId === null) {
@@ -416,7 +421,7 @@ async function submitSetUp(): Promise<void> {
             v-model="start"
             class="grid gap-2 sm:grid-cols-2"
             aria-labelledby="fr-start"
-            :disabled="pending"
+            :disabled="pending || made.projectId !== null"
             data-testid="first-run-start"
             @keydown.capture="onEnvKeydown"
             @keyup="arrowing = false"
@@ -450,6 +455,7 @@ async function submitSetUp(): Promise<void> {
         <p
           v-if="demo"
           class="flex items-start gap-2 text-sm text-muted-foreground"
+          aria-live="polite"
           data-testid="first-run-demo-hint"
         >
           <span
