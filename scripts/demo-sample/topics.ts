@@ -220,7 +220,7 @@ export const TOPICS = {
     },
     model: "gpt-4o",
     answer: () =>
-      "Notify support and the data protection officer immediately. If personal data is affected, the supervisory authority must be notified within 72 hours at most of becoming aware of it.",
+      "Notify support and the data protection officer immediately. If personal data is affected, the supervisory authority must be notified within 72 hours of becoming aware of it.",
   },
   customer_service: {
     questions: [

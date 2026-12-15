@@ -210,7 +210,7 @@ export const CORPUS: readonly CorpusDoc[] = [
         "v1",
         "The processing of personal data follows the principles of lawfulness, minimization, accuracy and confidentiality. Only the data needed for the stated purpose is collected.",
         "People can exercise their rights of access, rectification, erasure, objection, restriction and portability by writing to privacy@altamira.example. The company answers within one month at most.",
-        "In the event of a breach affecting personal data, the data protection officer notifies the supervisory authority within 72 hours at most of becoming aware of it. Every breach is documented.",
+        "In the event of a breach affecting personal data, the data protection officer notifies the supervisory authority within 72 hours of becoming aware of it. Every breach is documented.",
       ),
     ],
   },
