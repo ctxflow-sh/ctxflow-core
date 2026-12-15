@@ -170,6 +170,7 @@ describe("the step graph of a run", () => {
       `${api}/items?edge=${encodeURIComponent(edge.id)}`,
     );
     expect(items.items.map((i) => i.ref)).toEqual(["c1", "c2"]);
+    expect(items.truncated).toBe(false);
     expect(items.kinds).toEqual([
       { kind: "chunk", count: 3 },
       { kind: "page", count: 1 },
