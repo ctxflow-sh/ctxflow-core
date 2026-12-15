@@ -4,5 +4,7 @@
   "title": "ctxflow",
   "description": "Read-only access to your AI agent traces: turns, tool calls, retrieved chunks and their freshness.",
   "websiteUrl": "https://docs.ctxflow.sh/product/mcp-server/",
-  "remotes": [{ "type": "streamable-http", "url": "https://app.ctxflow.sh/api/v1/mcp" }]
+  "remotes": [
+    { "type": "streamable-http", "url": "https://app.ctxflow.sh/api/v1/mcp" }
+  ]
 }
