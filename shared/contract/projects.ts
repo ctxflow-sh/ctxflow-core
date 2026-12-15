@@ -33,7 +33,7 @@ import {
 } from "./conventions";
 
 /** A project of the organization, as every project endpoint returns it. */
-const projectSchema = z.object({
+export const projectSchema = z.object({
   id: idSchema,
   tenantId: idSchema,
   name: z.string(),

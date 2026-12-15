@@ -84,6 +84,20 @@ export const instanceContract = {
       .input(noInput)
       .output(authProvidersSchema),
   },
+  demoAgent: {
+    get: route({
+      method: "GET",
+      path: "/demo-agent",
+      operationId: "getDemoAgentStatus",
+      tags: ["Instance"],
+      summary: "Whether the demo agent is on and can chat",
+      description:
+        "`enabled` when the instance is configured with a demo agent service; `chat` when that service answers and has its AI keys.",
+    })
+      .meta({ status: "done", audience: "internal" })
+      .input(noInput)
+      .output(z.object({ enabled: z.boolean(), chat: z.boolean() })),
+  },
   usage: {
     get: route({
       method: "GET",
