@@ -48,6 +48,7 @@ import {
 import {
   agentRefOfTurn,
   callKindOf,
+  isToolCallSpan,
   callNameOf,
   callsOfTurn,
   compareTurns,
@@ -208,8 +209,8 @@ async function tracesOfKeys(
 
 /**
  * What a conversation was about: the documents (C1 source ids of the items its retrieval calls
- * returned, most turns first, then first retrieval, then id) and the tools (non-retrieval tools,
- * a logical call counted once, most calls first, then name), at most {@link TOPICS_SHOWN} names each.
+ * returned, most turns first, then first retrieval, then id) and the tools (every logical call with a
+ * tool row, even when it also retrieves, counted once, most calls first, then name), at most {@link TOPICS_SHOWN} names each.
  */
 async function topicsOf(
   tx: Tx,
@@ -265,13 +266,16 @@ function topicsOfTurns(
       groups.set(k, [...(groups.get(k) ?? []), c]);
     }
     for (const rows of groups.values()) {
-      if (
-        rows.some(
-          (r) => callKindOf(r) === "retrieval" || callKindOf(r) === "rerank",
-        )
-      )
-        continue;
-      const name = callNameOf(rows[0]!);
+      // A logical call is a tool when one of its rows is a tool row (kind tool, or a retrieval
+      // with a name of its own); a bare retrieval or rerank span with no tool is a document
+      // source only. A named row gives the name, the server side first (as `actions.repo.ts`).
+      const toolRows = rows.filter(isToolCallSpan);
+      const toolRow =
+        toolRows.find((r) => r.toolName !== null && r.toolSide === "server") ??
+        toolRows.find((r) => r.toolName !== null) ??
+        toolRows[0];
+      if (toolRow === undefined) continue;
+      const name = callNameOf(toolRow);
       tools.set(name, (tools.get(name) ?? 0) + 1);
     }
   }
