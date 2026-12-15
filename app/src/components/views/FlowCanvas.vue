@@ -24,6 +24,7 @@ import {
   VueFlow,
   type Edge,
   type Node,
+  type ProOptions,
   type VueFlowInstance,
 } from "@xyflow/vue";
 import { Maximize, Minus, Plus } from "@lucide/vue";
@@ -82,6 +83,8 @@ function edgePressable(edge: E): boolean {
   return typeof p === "function" ? p(edge) : p;
 }
 
+/** The graph library's own attribution is not drawn. */
+const PRO_OPTIONS: ProOptions = { hideAttribution: true };
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2;
 /** Space around the graph in `fixed` mode, in pixels. */
@@ -137,7 +140,7 @@ const fixedHeight = computed(() =>
       2 * gutter.value +
       panelsStrip.value,
 );
-/** The viewport that shows the graph: `fixed` mode centres it at a readable size; `fill` mode fits it between the insets (zoom buttons, credit) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left. */
+/** The viewport that shows the graph: `fixed` mode centres it at a readable size; `fill` mode fits it between the insets (zoom buttons) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left. */
 const fitted = computed(() => {
   const l = layout.value;
   if (l === null) return { x: 0, y: 0, zoom: 1 };
@@ -218,13 +221,10 @@ function onInit(instance: VueFlowInstance): void {
   settle();
   void nextTick(() => {
     // The drawn edges are not read out (each edge has its own svg, the pressable ones are buttons
-    // in the label layer, outside this one); the library credit stays a link but not a tab stop.
+    // in the label layer, outside this one).
     root.value
       ?.querySelector(".vue-flow__edges")
       ?.setAttribute("aria-hidden", "true");
-    root.value
-      ?.querySelector(".vue-flow__attribution a")
-      ?.setAttribute("tabindex", "-1");
   });
 }
 
@@ -669,7 +669,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       :delete-key-code="null"
       :pan-on-scroll="!fixed"
       :prevent-scrolling="!fixed"
-      :attribution-position="fixed ? 'top-right' : 'bottom-center'"
+      :pro-options="PRO_OPTIONS"
       class="fc-flow"
       @init="onInit"
       @viewport-change="current = $event"
@@ -946,35 +946,6 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
   opacity: 0;
   pointer-events: none;
 }
-/* The library credit stays (hiding it needs a Pro subscription): small, muted, in the theme colours. */
-.fc-root .vue-flow__attribution {
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 10px;
-  margin: 4px;
-  padding: 0 2px;
-}
-/* In fill mode the credit is a thin bar along the bottom with the panel colour: the graph is never under its text, and the controls and the minimap sit above it. */
-.fc-root.fc-fill .vue-flow__panel.bottom.center {
-  right: 0;
-  left: 0;
-  transform: none;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--card);
-}
-.fc-root.fc-fill .vue-flow__attribution {
-  margin: 0;
-}
-.fc-root.fc-fill .vue-flow__panel.bottom.left,
-.fc-root.fc-fill .vue-flow__panel.bottom.right {
-  margin-bottom: 22px;
-}
-.fc-root .vue-flow__attribution a {
-  color: inherit;
-}
 .fc-root .fc-dots {
   color: var(--border);
 }
@@ -995,10 +966,6 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 /* The labels sit above every edge: the library draws the edges of nested nodes at z-index 2, and a label under its line is struck through and cannot be pressed. */
 .fc-root .vue-flow__edgelabel-renderer {
   z-index: 10;
-}
-/* The credit stays, at the bottom centre where the fit keeps room for it (fill mode). */
-.fc-root .vue-flow__panel.bottom.center {
-  bottom: 0;
 }
 .fc-root .fc-edge.fc-dotted {
   stroke-dasharray: 2 6;

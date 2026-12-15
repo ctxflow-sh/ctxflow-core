@@ -60,12 +60,12 @@ export interface PlacedEdge<E> {
   column: number;
 }
 
-/** Space `fill` mode keeps free around the fitted graph for the zoom buttons (left), the library credit (bottom) and the edges of the box, in pixels. A model that chooses its layout by the zoom reads it too. */
+/** Space `fill` mode keeps free around the fitted graph for the zoom buttons (left) and the edges of the box, in pixels. A model that chooses its layout by the zoom reads it too. */
 export const FILL_INSETS = {
   left: 60,
   right: 12,
   top: 12,
-  bottom: 28,
+  bottom: 12,
 } as const;
 
 export interface CanvasLayout<N, E> {
