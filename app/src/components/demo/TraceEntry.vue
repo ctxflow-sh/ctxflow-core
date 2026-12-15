@@ -178,14 +178,30 @@ const open = computed(() => rows.value.some((r) => r.endMs === null));
 const traceOpen = computed(
   () => traceQuery.data.value?.spans.some((s) => s.endedAt === null) ?? true,
 );
+/** Derived from stable state only: the error state of a query without data flips on every refetch. */
 const receiving = computed(
   () =>
-    query.value.isError.value === false &&
-    (followed.value ||
-      (fresh.value && (rows.value.length === 0 || open.value))),
+    followed.value || (fresh.value && (rows.value.length === 0 || open.value)),
 );
 const failed = computed(() => rows.value.some((r) => r.failed));
 const hasData = computed(() => query.value.data.value !== undefined);
+/**
+ * The read failed and nothing was ever received. A query without data goes error -> pending ->
+ * error on each refetch, so this latches: set by an error, cleared only by data. While the entry is
+ * fresh (the core has not stored it yet: not found) it is "waiting", not an error.
+ */
+const errored = ref(false);
+watch(
+  [() => query.value.isError.value, hasData],
+  ([isError, data]) => {
+    if (data) errored.value = false;
+    else if (isError) errored.value = true;
+  },
+  { immediate: true },
+);
+const showError = computed(
+  () => errored.value && !hasData.value && !fresh.value && !followed.value,
+);
 
 /** The turn of the trace (its first turn link), read once the trace has no open span: tokens and tool calls. */
 const turnRef = computed(
@@ -424,7 +440,7 @@ const bodyId = computed(
     </button>
     <div v-if="expanded" :id="bodyId" class="pb-2">
       <div
-        v-if="query.isError.value && !receiving"
+        v-if="showError"
         class="flex items-center justify-between gap-2 px-3 py-3 text-xs text-muted-foreground"
         role="alert"
         :data-testid="`trace-explorer-error-${entry.id}`"
