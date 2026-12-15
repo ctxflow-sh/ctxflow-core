@@ -13,6 +13,7 @@
     "server/test-build/revoke-consent-route.ts",
     "server/cli/*.ts",
     "scripts/*.ts",
+    "shared/demo-agent/protocol.ts",
     "workers/entry.ts",
     "server/spa-renderer.ts",
     "server/error-handler.ts",
