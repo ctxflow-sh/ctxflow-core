@@ -7,7 +7,13 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { otlpSpan, requestBody, stepSpan } from "./pipeline-spans.ts";
+import {
+  attribute,
+  otlpSpan,
+  requestBody,
+  stepSpan,
+  stringList,
+} from "./pipeline-spans.ts";
 import { seedSession, seedTenant } from "./seed.ts";
 import type {
   PipelineRunGraph,
@@ -82,6 +88,22 @@ async function seedRun(tenant: Awaited<ReturnType<typeof seedTenant>>) {
         outputs: [chunk("c1"), chunk("c2"), chunk("c3")],
       }),
       step("embed-chunks", 6, 500, 700, { inputs: [chunk("c1"), chunk("c2")] }),
+      step("upsert-vectors", 8, 600, 650),
+      // A record write is no step: its records belong to the step it runs in.
+      otlpSpan({
+        name: "data.write",
+        trace: 1,
+        span: 9,
+        parent: 8,
+        from: 610,
+        to: 640,
+        attributes: [
+          attribute("ctxflow.data.operation", "write"),
+          attribute("ctxflow.data.source", "kv:citix"),
+          stringList("ctxflow.data.record_ids", ["idx:u1"]),
+          stringList("ctxflow.data.record_versions", ["1"]),
+        ],
+      }),
       step("write-manifest", 7, 800, 900),
     ),
   );
@@ -110,18 +132,35 @@ describe("the step graph of a run", () => {
       "extract-sections": "ingest-site",
       "split-chunks": "ingest-site",
       "embed-chunks": "ingest-site",
+      "upsert-vectors": "ingest-site",
       "write-manifest": "ingest-site",
     });
-    expect(graph.edges.map((e) => [e.kind, e.from, e.to, e.items])).toEqual([
+    expect(
+      graph.edges.map((e) => [e.kind, e.from, e.to, e.items, e.container]),
+    ).toEqual([
       [
         "data",
         "extract-sections",
         "split-chunks",
         [{ kind: "section", count: 2 }],
+        false,
       ],
-      ["data", "fetch-page", "extract-sections", [{ kind: "page", count: 1 }]],
-      ["data", "split-chunks", "embed-chunks", [{ kind: "chunk", count: 2 }]],
-      ["order", "embed-chunks", "write-manifest", []],
+      [
+        "data",
+        "fetch-page",
+        "extract-sections",
+        [{ kind: "page", count: 1 }],
+        false,
+      ],
+      [
+        "data",
+        "split-chunks",
+        "embed-chunks",
+        [{ kind: "chunk", count: 2 }],
+        false,
+      ],
+      ["order", "embed-chunks", "upsert-vectors", [], false],
+      ["order", "upsert-vectors", "write-manifest", [], false],
     ]);
 
     const edge = graph.edges.find((e) => e.to === "embed-chunks")!;
@@ -134,8 +173,17 @@ describe("the step graph of a run", () => {
     expect(items.kinds).toEqual([
       { kind: "chunk", count: 3 },
       { kind: "page", count: 1 },
+      { kind: "record", count: 1 },
       { kind: "section", count: 2 },
     ]);
+    const records = await getJson<RunItemsPage>(
+      server,
+      cookie,
+      `${api}/items?kind=record`,
+    );
+    expect(
+      records.items.map((i) => [i.ref, i.producedBy, i.consumedBy]),
+    ).toEqual([["kv:citix/idx:u1", ["upsert-vectors"], []]]);
     const first = await getJson<RunItemsPage>(
       server,
       cookie,
@@ -167,6 +215,71 @@ describe("the step graph of a run", () => {
       { node: "split-chunks", kind: "chunk" },
     ]);
     expect(path.executions).toHaveLength(4);
+    // The record writes declare no input: no record is invented on the path of a chunk.
+    expect(path.items.some((i) => i.kind === "record")).toBe(false);
+  }, 120_000);
+
+  it("drops the edge of a step to itself and marks the edges of a container", async () => {
+    const tenant = await seedTenant(admin, "rt-step-graph-c");
+    const cookie = await seedSession(admin, tenant);
+    const run = { id: "site-2", name: "ingest-site" };
+    const step = (
+      name: string,
+      span: number,
+      from: number,
+      to: number,
+      rest: Partial<Parameters<typeof stepSpan>[0]> = {},
+    ) => stepSpan({ name, trace: 2, span, from, to, pipeline: run, ...rest });
+    const res = await postTraces(
+      server,
+      tenant.secret,
+      requestBody(
+        "svc",
+        step("read-sitemap", 1, 0, 100, { outputs: [page("p1")] }),
+        step("ingest-page", 2, 200, 900, { inputs: [page("p1")] }),
+        step("fetch-page", 3, 250, 300, {
+          parent: 2,
+          inputs: [page("p1")],
+          outputs: [section("s1")],
+        }),
+        step("split-chunks", 4, 350, 380, {
+          parent: 2,
+          inputs: [section("s1")],
+          outputs: [chunk("c1")],
+        }),
+        step("dedupe-chunks", 5, 400, 500, {
+          parent: 2,
+          inputs: [chunk("c1")],
+          outputs: [chunk("c1")],
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    const api = `/api/v1/environments/${tenant.environmentId}/pipelines/site-2`;
+    const graph = await getJson<PipelineRunGraph>(
+      server,
+      cookie,
+      `${api}/graph`,
+    );
+    expect(
+      graph.edges
+        .filter((e) => e.kind === "data")
+        .map((e) => [e.from, e.to, e.container]),
+    ).toEqual([
+      ["fetch-page", "split-chunks", false],
+      ["read-sitemap", "fetch-page", false],
+      ["read-sitemap", "ingest-page", true],
+      ["split-chunks", "dedupe-chunks", false],
+    ]);
+    // The item stays truthful: dedupe-chunks both takes and outputs c1.
+    const items = await getJson<RunItemsPage>(
+      server,
+      cookie,
+      `${api}/items?kind=chunk`,
+    );
+    expect(items.items.map((i) => [i.producedBy, i.consumedBy])).toEqual([
+      [["dedupe-chunks", "split-chunks"], ["dedupe-chunks"]],
+    ]);
   }, 120_000);
 
   it("answers NOT_FOUND for an unknown run or item, and does not cross tenants", async () => {
@@ -186,7 +299,7 @@ describe("the step graph of a run", () => {
       ).toBe(404);
       expect(
         (await getRaw(server, theirs, `${base(mine)}/site-1/${tail}`)).status,
-      ).not.toBe(200);
+      ).toBe(404);
     }
     expect(
       (
