@@ -99,6 +99,8 @@ const target = ref<LiveTarget | null>(null);
 /** The trace the visitor picked in the chat; `seq` makes a repeated pick of the same trace a new one. */
 const focus = ref<{ traceId: string; seq: number } | null>(null);
 let focusSeq = 0;
+/** Whether the agent can read the project through the MCP, as the iframe says; null until it says. */
+const projectData = ref<boolean | null>(null);
 const polling = ref(false);
 let stopTimer: ReturnType<typeof setTimeout> | undefined;
 let lastRefreshAt = 0;
@@ -157,6 +159,9 @@ useEventListener(window, "message", (event: MessageEvent<unknown>) => {
       )
         follow(target.value, TURN_TAIL_MS);
       break;
+    case "ctxflow-demo/status":
+      projectData.value = message.projectData;
+      break;
     case "ctxflow-demo/focus-trace":
       focusSeq += 1;
       focus.value = { traceId: message.traceId, seq: focusSeq };
@@ -183,25 +188,25 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
         >· Trix · demo-agent · Development</span
       >
       <span
-        v-if="session !== null"
+        v-if="projectData !== null"
         class="ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px]"
         :class="
-          session.projectData
+          projectData
             ? 'border-success/40 text-success'
             : 'border-border text-muted-foreground'
         "
         data-testid="demo-mcp-status"
         :title="
-          session.projectData
+          projectData
             ? 'Trix reads this project through the ctxflow MCP server.'
             : 'Trix cannot read this project yet.'
         "
       >
         <span
           class="size-1.5 rounded-full"
-          :class="session.projectData ? 'bg-success' : 'bg-muted-foreground/50'"
+          :class="projectData ? 'bg-success' : 'bg-muted-foreground/50'"
           aria-hidden="true"
-        />{{ session.projectData ? "MCP read access" : "project link pending" }}
+        />{{ projectData ? "MCP read access" : "project link pending" }}
       </span>
     </Teleport>
     <Teleport v-if="project" defer to="#context-range">

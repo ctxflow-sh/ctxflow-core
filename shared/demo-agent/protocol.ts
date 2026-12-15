@@ -90,6 +90,11 @@ export const frameMessageSchema = z.discriminatedUnion("type", [
     runRef: z.string().min(1).max(256),
   }),
   z.object({ type: z.literal("ctxflow-demo/token-request") }),
+  /** Whether the agent can read the project's data through the MCP now; sent when it is known and when it changes. */
+  z.object({
+    type: z.literal("ctxflow-demo/status"),
+    projectData: z.boolean(),
+  }),
   /** The visitor picked the trace of an answer: the host opens that entry of its Trace Explorer. */
   z.object({
     type: z.literal("ctxflow-demo/focus-trace"),

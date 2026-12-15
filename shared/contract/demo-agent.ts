@@ -57,8 +57,6 @@ export const demoAgentContract = {
         /** Origin of the service: the one to check on `postMessage`. */
         origin: z.url(),
         expiresAt: isoDateTime,
-        /** The service holds a usable read key of the project: the agent can read its data through the MCP. */
-        projectData: z.boolean(),
       }),
     )
     .errors({
