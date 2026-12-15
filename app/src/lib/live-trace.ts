@@ -1,10 +1,15 @@
-/** Rows of the live trace panel: the spans of a trace or the steps of a pipeline run, as an indented tree. */
+/**
+ * Rows of the live trace panel: the spans of a trace or the steps of a pipeline run, as an indented
+ * tree with their timing for the waterfall, plus the session list of followed traces and runs.
+ */
+import { z } from "zod";
 import type { PipelineRunDetail } from "#shared/pipelines";
 import type { SpanSummary } from "#shared/trace-read";
 import { formatSpan } from "@/lib/format";
 
 /** What a span does, for its tag. */
-export type LiveSpanKind = "agent" | "tool" | "retrieval" | "llm" | "span";
+export type LiveSpanKind =
+  "agent" | "tool" | "mcp" | "retrieval" | "llm" | "step" | "span";
 
 /** What the panel follows: a trace by its OTel id, or a pipeline run by its ref. */
 export type LiveTarget =
@@ -21,11 +26,21 @@ export interface LiveRow {
   depth: number;
   /** `340 ms`; null while the span has no end. */
   duration: string | null;
+  /** Start and end as epoch milliseconds, for the waterfall; null when missing (end: still open). */
+  startMs: number | null;
+  endMs: number | null;
   /** A short line of what the span is: its service and scope, or its status. */
   detail: string;
   failed: boolean;
   /** Label and value pairs shown when the row is selected; empty values are left out. */
   facts: ReadonlyArray<readonly [label: string, value: string]>;
+}
+
+/** Epoch milliseconds of an ISO 8601 time; null when missing or invalid. */
+function msOf(iso: string | null): number | null {
+  if (iso === null) return null;
+  const ms = new Date(iso).getTime();
+  return Number.isNaN(ms) ? null : ms;
 }
 
 interface Node {
@@ -44,6 +59,9 @@ interface Node {
 function spanKindOf(name: string): LiveSpanKind {
   const n = name.toLowerCase();
   if (/agent/.test(n)) return "agent";
+  // A tool call other than the agent's own document search goes through an MCP server.
+  const tool = /^execute_tool\s+(\S+)/.exec(n)?.[1];
+  if (tool !== undefined) return tool === "search_docs" ? "tool" : "mcp";
   if (/tool|mcp/.test(n)) return "tool";
   if (/retriev|search|rerank|embed|vector/.test(n)) return "retrieval";
   if (/chat|llm|completion|generat|model/.test(n)) return "llm";
@@ -51,7 +69,10 @@ function spanKindOf(name: string): LiveSpanKind {
 }
 
 /** Orders nodes as a tree, children by start time; a node whose parent is not stored yet is a root. */
-function toRows(nodes: readonly Node[]): LiveRow[] {
+function toRows(
+  nodes: readonly Node[],
+  kindOf: (name: string) => LiveSpanKind = spanKindOf,
+): LiveRow[] {
   const ids = new Set(nodes.map((n) => n.id));
   const children = new Map<string | null, Node[]>();
   for (const node of nodes) {
@@ -73,9 +94,11 @@ function toRows(nodes: readonly Node[]): LiveRow[] {
         id: node.id,
         spanRef: node.spanRef,
         name: node.name,
-        kind: spanKindOf(node.name),
+        kind: kindOf(node.name),
         depth,
         duration: formatSpan(node.startedAt, node.endedAt),
+        startMs: msOf(node.startedAt),
+        endMs: msOf(node.endedAt),
         detail: node.detail,
         failed: node.failed,
         facts: node.facts.filter(([, value]) => value !== ""),
@@ -141,5 +164,128 @@ export function pipelineRows(steps: PipelineRunDetail["steps"]): LiveRow[] {
         ["Span id", s.spanId],
       ],
     })),
+    () => "step",
   );
+}
+
+/** Extent of a set of rows on the time axis: start and length in ms (open spans count up to the latest known time). */
+export function waterfallExtent(rows: readonly LiveRow[]): {
+  start: number;
+  total: number;
+} {
+  let start = Infinity;
+  let end = -Infinity;
+  for (const row of rows) {
+    if (row.startMs === null) continue;
+    start = Math.min(start, row.startMs);
+    end = Math.max(end, row.endMs ?? row.startMs);
+  }
+  return start === Infinity
+    ? { start: 0, total: 0 }
+    : { start, total: Math.max(end - start, 1) };
+}
+
+/** `340 ms`, `1.2 s`, `2 min 5 s` from milliseconds. */
+export function formatMs(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/** One trace or pipeline run followed in this browser session. */
+const sessionEntrySchema = z.object({
+  kind: z.enum(["trace", "pipeline"]),
+  /** Trace id (OTel) or run ref. */
+  id: z.string().min(1),
+  /** Epoch ms when the panel first saw it. */
+  startedAt: z.number(),
+  /** 1-based number among the session entries of the same kind. */
+  seq: z.number().int().positive(),
+});
+export type SessionEntry = z.infer<typeof sessionEntrySchema>;
+
+/** Most entries a session keeps; the oldest drop first. */
+const SESSION_MAX = 50;
+
+/** Stable key of an entry in lists and test ids' scope. */
+export function entryKey(entry: Pick<SessionEntry, "kind" | "id">): string {
+  return `${entry.kind}:${entry.id}`;
+}
+
+/** `sessionStorage` key of the list of a project and environment. */
+export function sessionStorageKey(
+  projectId: string,
+  environmentId: string,
+): string {
+  return `ctxflow:trace-explorer:${projectId}:${environmentId}`;
+}
+
+/** Entries stored under `key`, newest first; anything unreadable is "no entries". */
+export function loadSession(storage: Storage, key: string): SessionEntry[] {
+  try {
+    const raw = storage.getItem(key);
+    if (raw === null) return [];
+    const parsed = z.array(sessionEntrySchema).safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data.slice(0, SESSION_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Stores the entries; a full or blocked storage is ignored (the list lives on in memory). */
+export function saveSession(
+  storage: Storage,
+  key: string,
+  entries: readonly SessionEntry[],
+): void {
+  try {
+    if (entries.length === 0) storage.removeItem(key);
+    else storage.setItem(key, JSON.stringify(entries));
+  } catch {
+    /* Storage is only a convenience. */
+  }
+}
+
+/** The list with `target` first; a target already in the list is returned unchanged. */
+export function withTarget(
+  entries: readonly SessionEntry[],
+  target: LiveTarget,
+  now: number,
+): SessionEntry[] {
+  const id = target.kind === "trace" ? target.traceId : target.runRef;
+  if (entries.some((e) => e.kind === target.kind && e.id === id))
+    return [...entries];
+  const seq =
+    entries.reduce(
+      (n, e) => (e.kind === target.kind ? Math.max(n, e.seq) : n),
+      0,
+    ) + 1;
+  return [{ kind: target.kind, id, startedAt: now, seq }, ...entries].slice(
+    0,
+    SESSION_MAX,
+  );
+}
+
+/** A span picked in the waterfall, with what the detail needs to read its turn. */
+export interface LiveSelection {
+  kind: LiveTarget["kind"];
+  row: LiveRow;
+  /** Ref of the turn the span belongs to; null when none. */
+  turnRef: string | null;
+  /** The span is the root of that turn. */
+  isTurnRoot: boolean;
+}
+
+/** What an entry tells the header counters. */
+export interface EntryStats {
+  spans: number;
+  /** Tool calls: from the turn when it is read, else counted from the spans. */
+  tools: number;
+  /** Chunks the turn retrieved; 0 until the turn is read. */
+  chunks: number;
+  /** Tokens in and out of the turn; 0 until the turn is read. */
+  tokens: number;
+  /** The entry is still polling for spans. */
+  receiving: boolean;
 }

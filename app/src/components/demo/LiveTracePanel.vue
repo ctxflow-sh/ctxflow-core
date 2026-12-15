@@ -1,250 +1,290 @@
 <script setup lang="ts">
 /**
- * "Trace Explorer": the spans of the trace (or the steps of the pipeline run) the demo chat is
- * producing, read with the same queries as the detail pages, once a second while `active`.
+ * "Trace Explorer": a flight recorder of this browser session. Every turn and pipeline run the demo
+ * chat produces is kept (newest first, in `sessionStorage` per project and environment) and shown
+ * as a feed: the newest as a waterfall of its spans, older ones as one summary line to expand.
+ * Entries read with the same queries as the detail pages; see `TraceEntry`.
  */
-import { useQuery } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { useIntervalFn } from "@vueuse/core";
+import { computed, ref, shallowRef, watch } from "vue";
+import CountUp from "@/components/demo/CountUp.vue";
 import SpanDetail from "@/components/demo/SpanDetail.vue";
-import { Badge } from "@/components/ui/badge";
-import {
-  pipelineRows,
-  traceRows,
-  type LiveRow,
-  type LiveSpanKind,
-  type LiveTarget,
-} from "@/lib/live-trace";
-import { environmentPath } from "@/lib/nav";
-import { orpc } from "@/lib/orpc";
-import { traceRefOf } from "@/lib/trace-ref";
+import TraceEntry from "@/components/demo/TraceEntry.vue";
+import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
+import {
+  entryKey,
+  loadSession,
+  saveSession,
+  sessionStorageKey,
+  withTarget,
+  type EntryStats,
+  type LiveSelection,
+  type LiveTarget,
+  type SessionEntry,
+} from "@/lib/live-trace";
 
 const props = defineProps<{
   projectId: string;
   environmentId: string;
+  /** The turn or run the chat is producing now; each new one joins the session list. */
   target: LiveTarget | null;
-  /** Poll once a second; false reads once and stops. */
+  /** Poll the target once a second; false reads once and stops. */
   active: boolean;
 }>();
 
-const POLL_MS = 1000;
+/** Clock of the entries (epoch ms), once a second: it ends the polling of an entry that stays open. */
+const now = ref(Date.now());
+useIntervalFn(() => (now.value = Date.now()), 1000);
 
-const KIND_CLASS: Record<LiveSpanKind, string> = {
-  agent: "bg-primary/15 text-primary",
-  tool: "bg-warning/15 text-warning",
-  retrieval: "bg-success/15 text-success",
-  llm: "bg-accent text-accent-foreground",
-  span: "bg-muted text-muted-foreground",
-};
+const storageKey = computed(() =>
+  sessionStorageKey(props.projectId, props.environmentId),
+);
+const entries = ref<SessionEntry[]>([]);
+/** Keys of the entries open as a waterfall. */
+const expanded = ref<ReadonlySet<string>>(new Set());
+const stats = shallowRef<ReadonlyMap<string, EntryStats>>(new Map());
+const details = shallowRef<ReadonlyMap<string, LiveSelection | null>>(
+  new Map(),
+);
+/** The span picked in the waterfall of one entry. */
+const picked = ref<{ key: string; id: string } | null>(null);
 
-/** Hashed ref of the followed trace (the id in its URL); null for a pipeline or while it is computed. */
-const traceRef = ref<string | null>(null);
+function persist(): void {
+  saveSession(sessionStorage, storageKey.value, entries.value);
+}
+
+// The list of the session is read again when the project or environment changes.
 watch(
-  () => props.target,
-  async (target) => {
-    traceRef.value = null;
-    if (target?.kind !== "trace") return;
-    const ref_ = await traceRefOf(props.environmentId, target.traceId);
-    if (props.target === target) traceRef.value = ref_;
+  storageKey,
+  (key) => {
+    entries.value = loadSession(sessionStorage, key);
+    expanded.value = new Set(
+      entries.value[0] === undefined ? [] : [entryKey(entries.value[0])],
+    );
+    picked.value = null;
+    stats.value = new Map();
+    details.value = new Map();
   },
   { immediate: true },
 );
 
-/** The row whose facts show at the bottom; null shows the hint. */
-const selectedId = ref<string | null>(null);
+// A new target joins the list on top and opens; the older entries stay open only if the user opened them.
 watch(
   () => props.target,
-  () => (selectedId.value = null),
-);
-const selected = computed(
-  () => rows.value.find((r) => r.id === selectedId.value) ?? null,
-);
-
-/** The turn a selected span belongs to: the span itself or its nearest ancestor that roots a turn. */
-const selectedTurn = computed<{ ref: string | null; root: boolean }>(() => {
-  const data = traceQuery.data.value;
-  if (data === undefined || selected.value === null)
-    return { ref: null, root: false };
-  const byRef = new Map(data.links.turns.map((t) => [t.spanRef, t.ref]));
-  const parents = new Map(data.spans.map((s) => [s.spanId, s]));
-  let node = parents.get(selected.value.id);
-  const start = node;
-  const visited = new Set<string>();
-  while (node !== undefined && !visited.has(node.spanId)) {
-    visited.add(node.spanId);
-    const ref = byRef.get(node.spanRef);
-    if (ref !== undefined) return { ref, root: node === start };
-    node =
-      node.parentSpanId === null ? undefined : parents.get(node.parentSpanId);
-  }
-  return { ref: null, root: false };
-});
-
-const refetchInterval = computed(() => (props.active ? POLL_MS : false));
-
-// The trace or run may not be stored yet: a 404 is "nothing yet", so no retries and the poll goes on.
-const traceQuery = useQuery(
-  computed(() => ({
-    ...orpc.envActivity.traces.get.queryOptions({
-      input: {
-        environmentId: props.environmentId,
-        traceRef: traceRef.value ?? "",
-      },
-    }),
-    enabled: traceRef.value !== null,
-    retry: false,
-    refetchInterval: refetchInterval.value,
-  })),
-);
-const runQuery = useQuery(
-  computed(() => ({
-    ...orpc.envActivity.pipelines.get.queryOptions({
-      input: {
-        environmentId: props.environmentId,
-        runRef: props.target?.kind === "pipeline" ? props.target.runRef : "",
-      },
-    }),
-    enabled: props.target?.kind === "pipeline",
-    retry: false,
-    refetchInterval: refetchInterval.value,
-  })),
+  (target) => {
+    if (target === null) return;
+    const next = withTarget(entries.value, target, Date.now());
+    if (next.length === entries.value.length && next[0] === entries.value[0])
+      return;
+    entries.value = next;
+    const first = next[0];
+    if (first !== undefined) expanded.value = new Set([entryKey(first)]);
+    persist();
+  },
+  { immediate: true },
 );
 
-const rows = computed<LiveRow[]>(() => {
-  if (props.target?.kind === "trace" && traceQuery.data.value !== undefined)
-    return traceRows(traceQuery.data.value.spans);
-  if (props.target?.kind === "pipeline" && runQuery.data.value !== undefined)
-    return pipelineRows(runQuery.data.value.steps);
-  return [];
-});
-
-const subline = computed(() => {
-  const target = props.target;
-  if (target === null) return "waiting for a message";
-  const id =
-    target.kind === "trace"
-      ? `trace ${target.traceId.slice(0, 8)}`
-      : `pipeline run ${target.runRef.slice(0, 12)}`;
-  return props.active ? `${id} · polling every 1 s` : id;
-});
-
-const openLink = computed(() => {
+const currentKey = computed(() => {
   const target = props.target;
   if (target === null) return null;
-  if (target.kind === "pipeline")
-    return {
-      label: "Open pipeline run →",
-      to: environmentPath(
-        props.projectId,
-        props.environmentId,
-        `pipelines/${encodeURIComponent(target.runRef)}`,
-      ),
-    };
-  return traceRef.value === null
-    ? null
-    : {
-        label: "Open trace →",
-        to: environmentPath(
-          props.projectId,
-          props.environmentId,
-          `traces/${traceRef.value}`,
-        ),
-      };
+  return entryKey({
+    kind: target.kind,
+    id: target.kind === "trace" ? target.traceId : target.runRef,
+  });
 });
+
+function clear(): void {
+  entries.value = [];
+  expanded.value = new Set();
+  stats.value = new Map();
+  details.value = new Map();
+  picked.value = null;
+  persist();
+}
+
+function toggle(key: string): void {
+  const next = new Set(expanded.value);
+  if (!next.delete(key)) next.add(key);
+  expanded.value = next;
+}
+function onStats(key: string, value: EntryStats): void {
+  stats.value = new Map(stats.value).set(key, value);
+}
+function onSelection(key: string, value: LiveSelection | null): void {
+  details.value = new Map(details.value).set(key, value);
+}
+function onSelect(key: string, id: string | null): void {
+  picked.value = id === null ? null : { key, id };
+}
+
+const totals = computed(() => {
+  let turns = 0;
+  let spans = 0;
+  let tokens = 0;
+  let tools = 0;
+  let chunks = 0;
+  let receiving = false;
+  for (const entry of entries.value) {
+    if (entry.kind === "trace") turns += 1;
+    const s = stats.value.get(entryKey(entry));
+    if (s === undefined) continue;
+    spans += s.spans;
+    tokens += s.tokens;
+    tools += s.tools;
+    chunks += s.chunks;
+    receiving ||= s.receiving;
+  }
+  return { turns, spans, tokens, tools, chunks, receiving };
+});
+const counters = computed(() => [
+  { id: "turns", label: "turns", value: totals.value.turns },
+  { id: "spans", label: "spans", value: totals.value.spans },
+  { id: "tokens", label: "tokens", value: totals.value.tokens },
+  { id: "tools", label: "tool calls", value: totals.value.tools },
+  { id: "chunks", label: "chunks", value: totals.value.chunks },
+]);
+
+const selected = computed(() =>
+  picked.value === null ? null : (details.value.get(picked.value.key) ?? null),
+);
 </script>
 
 <template>
   <section class="flex min-h-0 flex-col bg-card" data-testid="live-trace-panel">
-    <header class="flex flex-col gap-0.5 border-b border-border px-4 py-3">
+    <header class="flex flex-col gap-2 border-b border-border px-4 py-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-semibold">Trace Explorer</h2>
-        <Badge
-          v-if="active"
-          variant="outline"
-          class="gap-1.5 font-mono text-[11px]"
-          data-testid="live-trace-live"
-        >
+        <div class="flex items-center gap-2">
           <span
-            class="size-1.5 animate-pulse rounded-full bg-success motion-reduce:animate-none"
-          />live
-        </Badge>
+            v-if="totals.receiving"
+            class="flex items-center gap-1.5 font-mono text-[11px] font-medium tracking-wider text-destructive"
+            data-testid="live-trace-live"
+          >
+            <span
+              class="size-2 animate-pulse rounded-full bg-destructive motion-reduce:animate-none"
+            />REC
+          </span>
+          <Button
+            v-if="entries.length > 0"
+            variant="ghost"
+            size="sm"
+            class="h-6 px-2 text-xs"
+            data-testid="trace-explorer-clear"
+            @click="clear()"
+            >Clear</Button
+          >
+        </div>
       </div>
+      <dl
+        class="grid grid-cols-5 gap-1"
+        aria-label="Session totals"
+        data-testid="trace-explorer-counters"
+      >
+        <div
+          v-for="counter in counters"
+          :key="counter.id"
+          class="flex flex-col rounded-md bg-muted/60 px-2 py-1"
+        >
+          <dd
+            class="font-mono text-sm leading-5 font-medium"
+            :data-testid="`trace-explorer-counter-${counter.id}`"
+          >
+            <CountUp :value="counter.value" />
+          </dd>
+          <dt class="truncate text-[10px] text-muted-foreground">
+            {{ counter.label }}
+          </dt>
+        </div>
+      </dl>
       <p
-        class="font-mono text-xs text-muted-foreground"
+        class="font-mono text-[11px] text-muted-foreground"
         data-testid="live-trace-subline"
       >
-        {{ subline }}
+        {{
+          entries.length === 0
+            ? "waiting for a message"
+            : `this session · ${plural(entries.length, "entry", "entries")}${active ? " · polling every 1 s" : ""}`
+        }}
       </p>
     </header>
+
     <ol
-      v-if="rows.length > 0"
-      class="flex min-h-0 flex-1 flex-col overflow-y-auto py-1"
-      data-testid="live-trace-spans"
+      v-if="entries.length > 0"
+      class="min-h-0 flex-1 overflow-y-auto"
+      data-testid="trace-explorer-feed"
     >
-      <li v-for="row in rows" :key="row.id">
-        <button
-          type="button"
-          class="flex w-full flex-col gap-0.5 py-1.5 pr-4 text-left hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          :class="row.id === selectedId ? 'bg-accent' : ''"
-          :style="{ paddingLeft: `${16 + row.depth * 16}px` }"
-          :aria-pressed="row.id === selectedId"
-          :data-testid="`live-trace-span-${row.id}`"
-          @click="selectedId = row.id === selectedId ? null : row.id"
-        >
-          <span class="flex items-center gap-2">
-            <span
-              class="rounded px-1.5 font-mono text-[10px] leading-4 uppercase"
-              :class="KIND_CLASS[row.kind]"
-              >{{ row.kind }}</span
-            >
-            <span
-              class="min-w-0 flex-1 font-mono text-[13px] break-words"
-              :class="row.failed ? 'text-destructive' : ''"
-              >{{ row.name }}</span
-            >
-            <span class="shrink-0 font-mono text-xs text-muted-foreground">{{
-              row.duration ?? "…"
-            }}</span>
-          </span>
-          <span
-            v-if="row.detail"
-            class="font-mono text-[11px] break-words text-muted-foreground"
-          >
-            {{ row.detail }}
-          </span>
-        </button>
-      </li>
+      <TraceEntry
+        v-for="entry in entries"
+        :key="entryKey(entry)"
+        :project-id="projectId"
+        :environment-id="environmentId"
+        :entry="entry"
+        :is-current="entryKey(entry) === currentKey"
+        :active="active"
+        :now="now"
+        :expanded="expanded.has(entryKey(entry))"
+        :selected-id="picked?.key === entryKey(entry) ? picked.id : null"
+        @toggle="toggle(entryKey(entry))"
+        @select="onSelect(entryKey(entry), $event)"
+        @stats="onStats"
+        @selection="onSelection"
+      />
     </ol>
-    <p
+    <div
       v-else
-      class="flex-1 px-4 py-8 text-center text-sm text-muted-foreground"
+      class="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-8 text-center"
       data-testid="live-trace-empty"
     >
-      Each span shows up here as soon as the core stores it.
-    </p>
+      <div class="flex w-48 flex-col gap-1.5 opacity-60" aria-hidden="true">
+        <div
+          v-for="(bar, i) in [
+            [0, 100],
+            [8, 55],
+            [14, 30],
+            [46, 38],
+            [62, 30],
+          ]"
+          :key="i"
+          class="h-2 rounded-sm bg-muted"
+          :style="{
+            marginLeft: `${bar[0]}%`,
+            width: `${bar[1] - bar[0] / 2}%`,
+          }"
+        />
+      </div>
+      <div class="flex flex-col gap-1">
+        <p class="text-sm font-medium">Nothing recorded yet</p>
+        <p class="max-w-64 text-xs text-muted-foreground">
+          Send a message to the agent. Each turn and each document pipeline
+          lands here as a waterfall of its spans, as soon as the core stores
+          them.
+        </p>
+      </div>
+    </div>
+
     <div
-      v-if="rows.length > 0"
+      v-if="entries.length > 0"
       class="max-h-[45%] shrink-0 overflow-y-auto border-t border-border px-4 py-3"
       data-testid="live-trace-detail"
     >
       <template v-if="selected">
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-          <template v-for="[label, value] in selected.facts" :key="label">
+          <template v-for="[label, value] in selected.row.facts" :key="label">
             <dt class="text-xs text-muted-foreground">{{ label }}</dt>
             <dd class="font-mono text-xs break-all">{{ value }}</dd>
           </template>
         </dl>
         <SpanDetail
-          v-if="target?.kind === 'trace'"
-          :key="selected.id"
+          v-if="selected.kind === 'trace'"
+          :key="selected.row.id"
           :environment-id="environmentId"
-          :row="selected"
-          :turn-ref="selectedTurn.ref"
-          :is-turn-root="selectedTurn.root"
+          :row="selected.row"
+          :turn-ref="selected.turnRef"
+          :is-turn-root="selected.isTurnRoot"
         />
         <p
-          v-if="target?.kind === 'pipeline'"
+          v-else
           class="mt-2 text-xs text-muted-foreground"
           data-testid="live-trace-detail-note"
         >
@@ -257,18 +297,12 @@ const openLink = computed(() => {
       </p>
     </div>
     <footer
-      class="flex items-center justify-between border-t border-border px-4 py-2.5 text-xs text-muted-foreground"
+      v-if="entries.length > 0"
+      class="border-t border-border px-4 py-2 text-xs text-muted-foreground"
     >
       <span aria-live="polite" data-testid="live-trace-count">{{
-        `${plural(rows.length, "span")} stored`
+        `${plural(totals.spans, "span")} recorded this session`
       }}</span>
-      <RouterLink
-        v-if="openLink"
-        :to="openLink.to"
-        class="text-primary hover:underline"
-        data-testid="live-trace-open"
-        >{{ openLink.label }}</RouterLink
-      >
     </footer>
   </section>
 </template>
