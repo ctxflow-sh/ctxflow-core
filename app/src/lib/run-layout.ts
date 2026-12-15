@@ -5,7 +5,7 @@
  * folded. Pure apart from the text measures, which are kept per page font.
  */
 import type { PipelineRunGraph } from "#shared/pipelines";
-import { autoLayout, type LayoutNode } from "@/lib/auto-layout";
+import { autoLayout, type LayoutBox, type LayoutNode } from "@/lib/auto-layout";
 import {
   FILL_INSETS,
   roundedPath,
@@ -14,14 +14,16 @@ import {
   type PlacedEdge,
   type PlacedNode,
 } from "@/lib/graph-canvas";
-import type { Rect } from "@/lib/orthogonal-route";
+import type { Pt, Rect } from "@/lib/orthogonal-route";
 import type { RunEdge, RunModel, RunStepNode } from "@/lib/run-graph";
 import {
   HEADER,
   ROW_GAP,
+  hitsOf,
   rectOf,
   routeEdges,
   type Base,
+  type Routed,
 } from "@/lib/run-routing";
 
 /** Height of a step card; its width follows its name, within these bounds. */
@@ -80,36 +82,12 @@ const labelWidth = (text: string): number =>
 
 // ---- placing
 
-/** Places the steps for `orientation`, folding wide levels to `wrap` pixels; null when the run has no steps. */
-function placeBase(
-  graph: PipelineRunGraph,
-  model: RunModel,
-  orientation: Orientation,
-  wrap: number,
-  rankGap: number,
-  fill: "balanced" | "full",
-): Base | null {
-  if (model.nodes.length === 0) return null;
-  const layoutNodes: LayoutNode[] = model.nodes.map((n) => ({
-    id: n.id,
-    ...(n.step.parent === null ? {} : { parent: n.step.parent }),
-    width: stepWidth(n.step.name),
-    height: STEP_H,
-  }));
-  const laid = autoLayout(
-    layoutNodes,
-    model.edges.map((e) => ({ from: e.from, to: e.to })),
-    {
-      orientation,
-      nodeGap: NODE_GAP,
-      rankGap,
-      padding: PAD,
-      header: HEADER,
-      rowGap: ROW_GAP,
-      wrap,
-      fill,
-    },
-  );
+/** The boxes of a layout with their absolute places, the nodes of each container and the chain of containers above a node. */
+function makeBase(laid: {
+  width: number;
+  height: number;
+  boxes: LayoutBox[];
+}): Base {
   const byId = new Map(laid.boxes.map((b) => [b.id, b]));
   const abs = new Map<string, Rect>();
   const place = (id: string): Rect => {
@@ -151,9 +129,43 @@ function placeBase(
     rows: [...lastRow.values()].reduce((n, r) => n + r + 1, 0),
     boxes: laid.boxes,
     abs,
+    region: { x: 0, y: 0, width: laid.width, height: laid.height },
     kids,
     chain,
   };
+}
+
+/** Places the steps for `orientation`, folding wide levels to `wrap` pixels; null when the run has no steps. */
+function placeBase(
+  graph: PipelineRunGraph,
+  model: RunModel,
+  orientation: Orientation,
+  wrap: number,
+  rankGap: number,
+  fill: "balanced" | "full",
+): Base | null {
+  if (model.nodes.length === 0) return null;
+  const layoutNodes: LayoutNode[] = model.nodes.map((n) => ({
+    id: n.id,
+    ...(n.step.parent === null ? {} : { parent: n.step.parent }),
+    width: stepWidth(n.step.name),
+    height: STEP_H,
+  }));
+  const laid = autoLayout(
+    layoutNodes,
+    model.edges.map((e) => ({ from: e.from, to: e.to })),
+    {
+      orientation,
+      nodeGap: NODE_GAP,
+      rankGap,
+      padding: PAD,
+      header: HEADER,
+      rowGap: ROW_GAP,
+      wrap,
+      fill,
+    },
+  );
+  return makeBase(laid);
 }
 
 /** The layout of the canvas for a placed run: the nodes and, left to right, the routes. */
@@ -183,34 +195,153 @@ function finish(
     });
   });
   const routes = routeEdges(base, model, orientation, labelWidth);
-  const edges: PlacedEdge<RunEdge>[] = model.edges.map((edge) => {
-    const column = Math.max(
-      0,
-      Math.round(rectOf(base, edge.from).x / (STEP_MIN_W + RANK_MIN)),
-    );
-    const r = routes.get(edge.id);
-    if (r === undefined) return { edge, column };
-    const end = r.points.at(-1);
-    const before = r.points.at(-2);
-    return {
-      edge,
-      column,
-      d: roundedPath(r.points, ROUTE_RADIUS),
-      mx: r.label.x,
-      my: r.label.y,
-      ...(end === undefined || before === undefined
-        ? {}
-        : {
-            arrow: {
-              x: end.x,
-              y: end.y,
-              dx: Math.sign(end.x - before.x),
-              dy: Math.sign(end.y - before.y),
-            },
-          }),
-    };
+  const layout = {
+    width: base.width,
+    height: base.height,
+    orientation,
+    nodes,
+    edges: model.edges.map((edge) =>
+      placedEdgeOf(base, edge, routes.get(edge.id)),
+    ),
+  };
+  routesOf.set(layout, routes);
+  return layout;
+}
+
+/** The routes each layout was made with, to keep those that a move leaves alone. */
+const routesOf = new WeakMap<
+  CanvasLayout<RunStepNode, RunEdge>,
+  ReadonlyMap<string, Routed>
+>();
+
+/** An edge as the canvas draws it: its route, label place and arrowhead; just its column when it has no route (the canvas draws a curve). */
+function placedEdgeOf(
+  base: Base,
+  edge: RunEdge,
+  route: Routed | undefined,
+): PlacedEdge<RunEdge> {
+  const column = Math.max(
+    0,
+    Math.round(rectOf(base, edge.from).x / (STEP_MIN_W + RANK_MIN)),
+  );
+  if (route === undefined) return { edge, column };
+  const end = route.points.at(-1);
+  const before = route.points.at(-2);
+  return {
+    edge,
+    column,
+    d: roundedPath(route.points, ROUTE_RADIUS),
+    mx: route.label.x,
+    my: route.label.y,
+    ...(end === undefined || before === undefined
+      ? {}
+      : {
+          arrow: {
+            x: end.x,
+            y: end.y,
+            dx: Math.sign(end.x - before.x),
+            dy: Math.sign(end.y - before.y),
+          },
+        }),
+  };
+}
+
+/** The `Base` of a layout, with `nodes` at the places they are given. */
+function baseOfLayout(
+  layout: CanvasLayout<RunStepNode, RunEdge>,
+  nodes: readonly PlacedNode<RunStepNode>[],
+): Base {
+  return makeBase({
+    width: layout.width,
+    height: layout.height,
+    boxes: nodes.map((p) => ({
+      id: p.node.id,
+      ...(p.parent === undefined ? {} : { parent: p.parent }),
+      x: p.x,
+      y: p.y,
+      width: p.width,
+      height: p.height,
+      row: 0,
+    })),
   });
-  return { width: base.width, height: base.height, orientation, nodes, edges };
+}
+
+/**
+ * The layout with some boxes moved (`moved`: the new place of each, relative to its container). No
+ * new fold and no new fit: the size of the canvas is the same. A moved box takes its steps with it;
+ * the edges that end at a moved box, or that a moved card now sits on, are routed again around the
+ * cards where they are, and the others keep their routes and labels.
+ */
+export function moveNodes(
+  layout: CanvasLayout<RunStepNode, RunEdge>,
+  model: RunModel,
+  moved: ReadonlyMap<string, { x: number; y: number }>,
+): CanvasLayout<RunStepNode, RunEdge> {
+  const before = routesOf.get(layout);
+  const nodes = layout.nodes.map((p) => ({ ...p, ...moved.get(p.node.id) }));
+  const base = baseOfLayout(layout, nodes);
+  // A box may have been moved off the canvas: routes may run there too.
+  base.region = [...base.abs.values()].reduce((r, b) => {
+    const x = Math.min(r.x, b.x);
+    const y = Math.min(r.y, b.y);
+    return {
+      x,
+      y,
+      width: Math.max(r.x + r.width, b.x + b.width) - x,
+      height: Math.max(r.y + r.height, b.y + b.height) - y,
+    };
+  }, base.region);
+  // How far each box is from where the layout put it (a box in a moved box moves with it).
+  const was = baseOfLayout(layout, layout.nodes);
+  const shiftOf = (id: string): Pt => {
+    const now = rectOf(base, id);
+    const old = rectOf(was, id);
+    return { x: now.x - old.x, y: now.y - old.y };
+  };
+  const cards = layout.nodes
+    .filter((p) => !base.kids.has(p.node.id))
+    .map((p) => ({ rect: rectOf(base, p.node.id), by: shiftOf(p.node.id) }));
+  const orientation = layout.orientation ?? "horizontal";
+  const edgeById = new Map(model.edges.map((e) => [e.id, e]));
+  // A route whose two ends moved together is carried along; it is routed again only when its ends
+  // moved apart or when a card now sits on it.
+  const carried = new Map<string, Routed>();
+  const redo = new Set<string>();
+  for (const [id, r] of before ?? []) {
+    const e = edgeById.get(id);
+    if (e === undefined) continue;
+    const by = shiftOf(e.from);
+    const to = shiftOf(e.to);
+    const together =
+      Math.abs(by.x - to.x) < 0.01 && Math.abs(by.y - to.y) < 0.01;
+    const points = r.points.map((q) => ({ x: q.x + by.x, y: q.y + by.y }));
+    const others = cards
+      .filter(
+        (c) => Math.abs(c.by.x - by.x) > 0.01 || Math.abs(c.by.y - by.y) > 0.01,
+      )
+      .map((c) => c.rect);
+    if (!together || hitsOf(points, others) > 0) {
+      redo.add(id);
+    } else {
+      carried.set(id, {
+        points,
+        label: { x: r.label.x + by.x, y: r.label.y + by.y },
+      });
+    }
+  }
+  const routes = routeEdges(base, model, orientation, labelWidth, {
+    routes: carried,
+    redo,
+  });
+  const moving = {
+    ...layout,
+    nodes,
+    edges: model.edges.map((edge) =>
+      placedEdgeOf(base, edge, routes.get(edge.id)),
+    ),
+  };
+  routesOf.set(moving, routes);
+  return moving;
 }
 
 // ---- choosing the fold

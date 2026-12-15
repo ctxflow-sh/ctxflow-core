@@ -11,7 +11,7 @@ import {
   useMediaQuery,
   useMounted,
 } from "@vueuse/core";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import type { PipelineRunGraph, RunItem } from "#shared/pipelines";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import RunEdgeItems from "@/components/views/RunEdgeItems.vue";
@@ -23,7 +23,7 @@ import {
   type RunEdge,
   type RunStepNode,
 } from "@/lib/run-graph";
-import { layoutRun, remeasure } from "@/lib/run-layout";
+import { layoutRun, moveNodes, remeasure } from "@/lib/run-layout";
 
 const props = defineProps<{
   graph: PipelineRunGraph;
@@ -74,9 +74,21 @@ onMounted(() => {
     fonts.value++;
   });
 });
+/** What the reader moved by hand, and the layout it was moved on: it is kept (no new fold) until the reader resets it, the graph changes or the way it reads does. */
+const moved = ref<ReadonlyMap<string, { x: number; y: number }>>(new Map());
+const base = shallowRef<ReturnType<typeof layoutRun>>(null);
+const movedLayout = computed(() =>
+  base.value === null || moved.value.size === 0
+    ? null
+    : moveNodes(base.value, model.value, moved.value),
+);
+/** The room of the last layout the canvas asked for. */
+let lastRoom = 0;
 function build(room: number): ReturnType<typeof layoutRun> {
   // Reading the counter makes a font load re-run the layout.
   if (fonts.value < 0) return null;
+  lastRoom = room;
+  if (movedLayout.value !== null) return movedLayout.value;
   return layoutRun(
     props.graph,
     model.value,
@@ -85,6 +97,28 @@ function build(room: number): ReturnType<typeof layoutRun> {
     blockHeight.value,
   );
 }
+/** A drag ended: the first one fixes the layout that was on screen. */
+function onMove(places: { id: string; x: number; y: number }[]): void {
+  base.value ??= layoutRun(
+    props.graph,
+    model.value,
+    orientation.value,
+    lastRoom,
+    blockHeight.value,
+  );
+  moved.value = new Map([
+    ...moved.value,
+    ...places.map((p): [string, { x: number; y: number }] => [
+      p.id,
+      { x: p.x, y: p.y },
+    ]),
+  ]);
+}
+function resetMoves(): void {
+  moved.value = new Map();
+  base.value = null;
+}
+watch([() => props.graph, orientation], resetMoves);
 const highlight = computed(() =>
   props.path === null ? null : highlightOf(props.graph, props.path),
 );
@@ -170,6 +204,8 @@ defineExpose({
         :minimap="orientation === 'horizontal'"
         background
         arrows
+        draggable
+        :moved="moved.size > 0"
         :pressable="pressable"
         :look="look"
         :edge-class="edgeClass"
@@ -184,6 +220,8 @@ defineExpose({
         @press="(n: RunStepNode) => emit('pressStep', n.id)"
         @press-edge="(e: RunEdge) => emit('pressEdge', e.id)"
         @press-pane="expandedEdge !== null && emit('closeEdge')"
+        @move="onMove"
+        @reset-layout="resetMoves"
       >
         <template #node="{ node: n, container }">
           <RunStepCard

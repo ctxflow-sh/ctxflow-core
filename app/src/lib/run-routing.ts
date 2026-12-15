@@ -31,6 +31,8 @@ export interface Base {
   boxes: LayoutBox[];
   /** The absolute box of every node. */
   abs: Map<string, Rect>;
+  /** Where routes may run: the canvas and every box (a box may have been moved off it). */
+  region: Rect;
   /** Ids of the nodes in each container (`undefined`: the top level). */
   kids: Map<string | undefined, string[]>;
   chain: (id: string) => string[];
@@ -121,7 +123,7 @@ function pointAt(pts: readonly Pt[], t: number): Pt {
   return pts[0] ?? { x: 0, y: 0 };
 }
 
-interface Routed {
+export interface Routed {
   points: Pt[];
   label: Pt;
 }
@@ -215,7 +217,10 @@ const ROUTE_BUDGET = 150_000;
 const FRAME_CLEAR = 8;
 
 /** The cards and title rows that a route goes through. */
-function hitsOf(points: readonly Pt[], obstacles: readonly Rect[]): number {
+export function hitsOf(
+  points: readonly Pt[],
+  obstacles: readonly Rect[],
+): number {
   return points.slice(1).reduce((n, q, i) => {
     const p = points[i];
     return p === undefined
@@ -311,9 +316,8 @@ function routeOne(
   const dst = horizontal
     ? [port(to, "left", inY), port(to, "top", inX)]
     : [port(to, "top", inX), port(to, "left", inY)];
-  const whole: Rect = { x: 0, y: 0, width: base.width, height: base.height };
   const room =
-    level === undefined ? whole : grow(rectOf(base, level), -FRAME_CLEAR);
+    level === undefined ? base.region : grow(rectOf(base, level), -FRAME_CLEAR);
   const near = grow(
     {
       x: Math.min(from.x, to.x),
@@ -343,6 +347,7 @@ function routeAll(
   base: Base,
   edges: readonly RunEdge[],
   horizontal: boolean,
+  kept?: { routes: ReadonlyMap<string, Routed>; redo: ReadonlySet<string> },
 ): Map<string, Pt[]> {
   const fans = {
     out: {
@@ -362,7 +367,13 @@ function routeAll(
   const used = newUsed();
   const budget = { left: ROUTE_BUDGET };
   const routes = new Map<string, Pt[]>();
-  for (const e of [...edges].sort((a, b) => span(a) - span(b))) {
+  for (const [id, r] of kept?.routes ?? []) {
+    if (kept?.redo.has(id) === true) continue;
+    routes.set(id, [...r.points]);
+    markUsed(used, r.points);
+  }
+  const todo = edges.filter((e) => !routes.has(e.id));
+  for (const e of todo.sort((a, b) => span(a) - span(b))) {
     const points = routeOne(base, e, fans, horizontal, used, budget);
     markUsed(used, points);
     routes.set(e.id, points);
@@ -419,12 +430,13 @@ function labelScore(
   );
 }
 
-/** Places each label on the free stretch of its own route, shortest routes first. */
+/** Places each label on the free stretch of its own route, shortest routes first; the labels in `fixed` stay where they are. */
 function placeLabels(
   base: Base,
   model: RunModel,
   routes: Map<string, Pt[]>,
   labelWidth: (text: string) => number,
+  fixed: ReadonlyMap<string, Pt>,
 ): Map<string, Routed> {
   const blockers = [...base.abs].map(([id, r]) =>
     base.kids.has(id) ? { x: r.x, y: r.y, width: r.width, height: HEADER } : r,
@@ -432,30 +444,46 @@ function placeLabels(
   const placed: Rect[] = [];
   const boxes = [...routes].map(([id, pts]) => boxOfRoute(id, pts));
   const result = new Map<string, Routed>();
-  const ids = [...routes.keys()].sort(
-    (p, q) => pathLength(routes.get(p) ?? []) - pathLength(routes.get(q) ?? []),
-  );
-  for (const id of ids) {
-    const points = routes.get(id) ?? [];
-    const own = boxOfRoute(id, points);
-    const text = model.edges.find((x) => x.id === id)?.label ?? "";
+  const textOf = (id: string): string =>
+    model.edges.find((x) => x.id === id)?.label ?? "";
+  const boxAt = (text: string, at: Pt): Rect => {
     const w = text === "" ? 0 : labelWidth(text);
-    const boxAt = (at: Pt): Rect => ({
+    return {
       x: at.x - w / 2,
       y: at.y - LABEL_H / 2,
       width: w,
       height: LABEL_H,
-    });
+    };
+  };
+  for (const [id, at] of fixed) {
+    const text = textOf(id);
+    if (text !== "") placed.push(boxAt(text, at));
+    result.set(id, { points: routes.get(id) ?? [], label: at });
+  }
+  const ids = [...routes.keys()]
+    .filter((id) => !fixed.has(id))
+    .sort(
+      (p, q) =>
+        pathLength(routes.get(p) ?? []) - pathLength(routes.get(q) ?? []),
+    );
+  for (const id of ids) {
+    const points = routes.get(id) ?? [];
+    const own = boxOfRoute(id, points);
+    const text = textOf(id);
     const scored = LABEL_STOPS.map((t) => {
       const at = pointAt(points, t);
       const score =
         text === ""
           ? Math.abs(t - 0.5)
-          : labelScore(boxAt(at), t, own, { blockers, placed, routes: boxes });
+          : labelScore(boxAt(text, at), t, own, {
+              blockers,
+              placed,
+              routes: boxes,
+            });
       return { at, score };
     }).sort((p, q) => p.score - q.score);
     const at = scored[0]?.at ?? pointAt(points, 0.5);
-    if (text !== "") placed.push(boxAt(at));
+    if (text !== "") placed.push(boxAt(text, at));
     result.set(id, { points, label: at });
   }
   return result;
@@ -472,12 +500,13 @@ export function routeEdges(
   model: RunModel,
   orientation: Orientation,
   labelWidth: (text: string) => number,
+  kept?: { routes: ReadonlyMap<string, Routed>; redo: ReadonlySet<string> },
 ): Map<string, Routed> {
   const edges = routableEdges(base, model);
-  return placeLabels(
-    base,
-    model,
-    routeAll(base, edges, orientation === "horizontal"),
-    labelWidth,
-  );
+  const routes = routeAll(base, edges, orientation === "horizontal", kept);
+  const fixed = new Map<string, Pt>();
+  for (const [id, r] of kept?.routes ?? []) {
+    if (!kept?.redo.has(id) && routes.has(id)) fixed.set(id, r.label);
+  }
+  return placeLabels(base, model, routes, labelWidth, fixed);
 }

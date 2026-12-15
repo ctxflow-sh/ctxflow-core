@@ -18,23 +18,32 @@ import {
   Controls,
   EdgeLabelRenderer,
   getBezierPath,
+  getSmoothStepPath,
   Handle,
   MiniMap,
   Position,
   VueFlow,
   type Edge,
   type Node,
+  type NodeDragEvent,
   type ProOptions,
   type VueFlowInstance,
 } from "@xyflow/vue";
-import { Maximize, Minus, Plus } from "@lucide/vue";
+import { Maximize, Minus, Plus, RotateCcw } from "@lucide/vue";
 import {
   refDebounced,
   useElementSize,
   useMediaQuery,
   useMounted,
 } from "@vueuse/core";
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { RouterLink } from "vue-router";
 import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
 import {
@@ -67,8 +76,10 @@ const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
   edgeAttrs: undefined,
   labelClass: "text-warning",
   highlight: null,
+  draggable: false,
+  moved: false,
 });
-defineEmits<FlowCanvasEmits<N, E>>();
+const emit = defineEmits<FlowCanvasEmits<N, E>>();
 defineSlots<FlowCanvasSlots<N, E>>();
 
 /** The tag of a node: an anchor with a destination, a button when it acts, else a labelled image. */
@@ -85,6 +96,8 @@ function edgePressable(edge: E): boolean {
 
 /** The graph library's own attribution is not drawn. */
 const PRO_OPTIONS: ProOptions = { hideAttribution: true };
+/** Pixels the pointer must travel before a press on a node is a drag, not a click. */
+const DRAG_THRESHOLD = 4;
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2;
 /** Space around the graph in `fixed` mode, in pixels. */
@@ -273,34 +286,111 @@ const edgeById = computed(
 const orientation = computed(() => layout.value?.orientation ?? "horizontal");
 const vertical = computed(() => orientation.value === "vertical");
 
+/** The library definition of an element that did not change since the last layout is the same object: the library then leaves it alone (a drop moves a few nodes of many). */
+function reusing<T extends object>(): (
+  id: string,
+  signature: string,
+  make: () => T,
+) => T {
+  const kept = new Map<string, { signature: string; value: T }>();
+  return (id, signature, make) => {
+    const known = kept.get(id);
+    if (known?.signature === signature) return known.value;
+    const value = make();
+    kept.set(id, { signature, value });
+    return value;
+  };
+}
+const nodeOf = reusing<Node>();
+const edgeOf = reusing<Edge>();
 const nodes = computed<Node[]>(() =>
-  sorted.value.map((p) => ({
-    id: p.node.id,
-    type: "canvas",
-    position: { x: p.x, y: p.y },
-    data: {},
-    parentId: p.parent,
-    style: { width: `${p.width}px`, height: `${p.height}px` },
-    draggable: false,
-    selectable: false,
-    focusable: false,
-    connectable: false,
-    // The box is the real control: no library role description on its wrapper.
-    domAttributes: { "aria-roledescription": undefined },
-  })),
+  sorted.value.map((p) =>
+    nodeOf(
+      p.node.id,
+      `${p.x},${p.y},${p.width},${p.height},${p.parent ?? ""},${props.draggable}`,
+      () => ({
+        id: p.node.id,
+        type: "canvas",
+        position: { x: p.x, y: p.y },
+        data: {},
+        parentId: p.parent,
+        style: { width: `${p.width}px`, height: `${p.height}px` },
+        draggable: props.draggable,
+        ...(p.parent === undefined ? {} : { extent: "parent" as const }),
+        selectable: false,
+        focusable: false,
+        connectable: false,
+        // The box is the real control: no library role description on its wrapper.
+        domAttributes: { "aria-roledescription": undefined },
+      }),
+    ),
+  ),
 );
 const edges = computed<Edge[]>(() =>
-  (layout.value?.edges ?? []).map((e) => ({
-    id: e.edge.id,
-    type: "canvas",
-    source: e.edge.from,
-    target: e.edge.to,
-    selectable: false,
-    focusable: false,
-    // The control of a pressable edge is its own button; the drawn line is not read out.
-    domAttributes: { "aria-hidden": "true", "aria-roledescription": undefined },
-  })),
+  (layout.value?.edges ?? []).map((e) =>
+    edgeOf(e.edge.id, `${e.edge.from}\0${e.edge.to}`, () => ({
+      id: e.edge.id,
+      type: "canvas",
+      source: e.edge.from,
+      target: e.edge.to,
+      selectable: false,
+      focusable: false,
+      // The control of a pressable edge is its own button; the drawn line is not read out.
+      domAttributes: {
+        "aria-hidden": "true",
+        "aria-roledescription": undefined,
+      },
+    })),
+  ),
 );
+
+/** Ids of the nodes being dragged and of everything inside them: the edges that end at one are drawn the cheap way until the drop. */
+const dragging = shallowRef<ReadonlySet<string>>(new Set());
+/** Edges just re-routed by a drop: they fade in. */
+const settled = shallowRef<ReadonlySet<string>>(new Set());
+let settleTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(settleTimer));
+function onDragStart({ nodes: grabbed }: NodeDragEvent): void {
+  const inside = new Set<string>();
+  const add = (id: string): void => {
+    inside.add(id);
+    for (const p of sorted.value) if (p.parent === id) add(p.node.id);
+  };
+  for (const n of grabbed) add(n.id);
+  dragging.value = inside;
+  moving.value = true;
+}
+function onDragStop({ nodes: grabbed }: NodeDragEvent): void {
+  const inside = dragging.value;
+  settled.value = new Set(
+    (layout.value?.edges ?? [])
+      .filter((e) => inside.has(e.edge.from) || inside.has(e.edge.to))
+      .map((e) => e.edge.id),
+  );
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => (settled.value = new Set()), 250);
+  dragging.value = new Set();
+  moving.value = false;
+  emit(
+    "move",
+    grabbed.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })),
+  );
+}
+/** The edge as it is drawn now: without its route while one of its ends is dragged (the canvas draws a line between the two nodes as they are). */
+function drawn(p: PlacedEdge<E>): PlacedEdge<E> {
+  const { edge, column } = p;
+  return dragging.value.has(edge.from) || dragging.value.has(edge.to)
+    ? { edge, column }
+    : p;
+}
+function drawnById(id: string): PlacedEdge<E> | undefined {
+  const p = edgeById.value.get(id);
+  return p === undefined ? undefined : drawn(p);
+}
+function reset(): void {
+  emit("resetLayout");
+  void nextTick(() => fit());
+}
 
 /** The edge is on the highlighted path. */
 const lit = (id: string): boolean => props.highlight?.edges.has(id) === true;
@@ -471,12 +561,14 @@ function measure(el: unknown): void {
   el.style.setProperty("--len", String(Math.ceil(el.getTotalLength())));
 }
 
-/** The line of an edge: the route the model gave, else a curve between the two nodes. */
+/** The line of an edge: the route the model gave, else a curve between the two nodes (a step line while one end is dragged). */
 function lineOf(
   p: PlacedEdge<E>,
   positions: Parameters<typeof getBezierPath>[0],
 ): string {
-  return p.d ?? getBezierPath(positions)[0];
+  if (p.d !== undefined) return p.d;
+  const path = dragging.value.size > 0 ? getSmoothStepPath : getBezierPath;
+  return path(positions)[0];
 }
 
 /** Tab or a click puts the focus on a stop out of view: the box never scrolls itself, the canvas pans to it. */
@@ -653,7 +745,8 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       :default-viewport="fitted"
       :min-zoom="MIN_ZOOM"
       :max-zoom="MAX_ZOOM"
-      :nodes-draggable="false"
+      :nodes-draggable="draggable"
+      :node-drag-threshold="DRAG_THRESHOLD"
       :nodes-connectable="false"
       :elements-selectable="false"
       :nodes-focusable="false"
@@ -676,6 +769,8 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       @pane-click="$emit('pressPane')"
       @move-start="moving = true"
       @move-end="moving = false"
+      @node-drag-start="onDragStart"
+      @node-drag-stop="onDragStop"
     >
       <Background v-if="background" :gap="20" :size="1.5" class="fc-dots" />
       <MiniMap
@@ -714,6 +809,15 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
           @click="fit()"
         >
           <Maximize aria-hidden="true" />
+        </ControlButton>
+        <ControlButton
+          v-if="draggable && moved"
+          title="Reset layout"
+          aria-label="Reset layout"
+          data-testid="graph-reset-layout"
+          @click="reset()"
+        >
+          <RotateCcw aria-hidden="true" />
         </ControlButton>
       </Controls>
 
@@ -785,7 +889,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
           targetPosition,
         }"
       >
-        <template v-for="p in [edgeById.get(id)]" :key="p?.edge.id">
+        <template v-for="p in [drawnById(id)]" :key="p?.edge.id">
           <template v-if="p">
             <path
               v-if="edgePressable(p.edge)"
@@ -827,7 +931,9 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 p.edge.dotted ? 'fc-dotted' : '',
                 dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
                 lit(p.edge.id) ? 'fc-lit' : '',
-                fresh.has(p.edge.to) || fresh.has(p.edge.from)
+                fresh.has(p.edge.to) ||
+                fresh.has(p.edge.from) ||
+                settled.has(p.edge.id)
                   ? 'fc-appear-fade'
                   : '',
               ]"
@@ -868,7 +974,9 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                     : 'px-1',
                   labelClass,
                   dimmed(p.edge.id, 'edges') ? 'opacity-70' : '',
-                  fresh.has(p.edge.to) || fresh.has(p.edge.from)
+                  fresh.has(p.edge.to) ||
+                  fresh.has(p.edge.from) ||
+                  settled.has(p.edge.id)
                     ? 'fc-appear-fade'
                     : '',
                 ]"
@@ -991,6 +1099,9 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
   border-bottom: 1px solid var(--border);
   color: var(--foreground);
   fill: currentColor;
+}
+.fc-root .vue-flow__controls-button svg {
+  fill: none;
 }
 .fc-root .vue-flow__controls-button:hover {
   background: var(--accent);

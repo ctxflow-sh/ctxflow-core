@@ -148,6 +148,10 @@ export interface FlowCanvasProps<N extends CanvasNode, E extends CanvasEdge> {
   edgeAttrs?: (edge: E) => Record<string, string | undefined>;
   /** Class of the text of an edge label. */
   labelClass?: string;
+  /** The reader can drag the nodes (a pointer convenience): `move` says where each one ended. A node stays inside its container, and a container takes its nodes with it. */
+  draggable?: boolean;
+  /** Some node was moved: the reset button shows (`resetLayout`). Only with `draggable`. */
+  moved?: boolean;
   /** Ids to stand out: the rest is dimmed. Null: nothing is dimmed. */
   highlight?: {
     nodes: ReadonlySet<string>;
@@ -160,6 +164,10 @@ export interface FlowCanvasEmits<N, E> {
   pressEdge: [edge: E];
   /** A click on the empty canvas (not on a node or an edge). */
   pressPane: [];
+  /** A drag ended: the nodes that were grabbed, at their new place (relative to their container). The owner places the graph again with them; until it does the canvas shows the new places. */
+  move: [places: { id: string; x: number; y: number }[]];
+  /** The reset button was pressed: the owner puts the nodes back and the canvas fits the view. */
+  resetLayout: [];
 }
 
 export interface FlowCanvasSlots<N, E> {

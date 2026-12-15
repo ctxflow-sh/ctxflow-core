@@ -42,6 +42,8 @@ defineExpose({
     @press="$emit('press', $event)"
     @press-edge="$emit('pressEdge', $event)"
     @press-pane="$emit('pressPane')"
+    @move="$emit('move', $event)"
+    @reset-layout="$emit('resetLayout')"
   >
     <template #node="slot">
       <slot name="node" v-bind="slot" />
