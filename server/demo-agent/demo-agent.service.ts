@@ -144,6 +144,7 @@ export async function openDemoSession(
   token: string;
   origin: string;
   expiresAt: string;
+  projectData: boolean;
 }> {
   const config = demoAgentConfig();
   if (config === null) throw notFound("The demo agent is not on");
@@ -230,5 +231,7 @@ export async function openDemoSession(
     token,
     origin: config.origin,
     expiresAt: new Date(exp * 1000).toISOString(),
+    // A missing or expiring read key was issued and registered above (it throws otherwise).
+    projectData: true,
   };
 }

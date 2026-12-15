@@ -180,8 +180,29 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       <span
         class="hidden truncate text-sm text-muted-foreground xl:inline"
         data-testid="demo-subtitle"
-        >· Project demo-agent · Development · real ctxflow data</span
+        >· Trix · demo-agent · Development</span
       >
+      <span
+        v-if="session !== null"
+        class="ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px]"
+        :class="
+          session.projectData
+            ? 'border-success/40 text-success'
+            : 'border-border text-muted-foreground'
+        "
+        data-testid="demo-mcp-status"
+        :title="
+          session.projectData
+            ? 'Trix reads this project through the ctxflow MCP server.'
+            : 'Trix cannot read this project yet.'
+        "
+      >
+        <span
+          class="size-1.5 rounded-full"
+          :class="session.projectData ? 'bg-success' : 'bg-muted-foreground/50'"
+          aria-hidden="true"
+        />{{ session.projectData ? "MCP read access" : "project link pending" }}
+      </span>
     </Teleport>
     <Teleport v-if="project" defer to="#context-range">
       <Button variant="ghost" size="sm" as-child>
