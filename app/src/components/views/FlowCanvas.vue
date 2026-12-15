@@ -257,8 +257,13 @@ const sorted = computed<PlacedNode<N>[]>(() => {
     return n;
   };
   return all
-    .map((p, i) => ({ p, i, r: rank(p.node.id) }))
-    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((p, i) => ({
+      p,
+      i,
+      r: rank(p.node.id),
+      g: raised.value.get(p.node.id) ?? 0,
+    }))
+    .sort((a, b) => a.r - b.r || a.g - b.g || a.i - b.i)
     .map((x) => x.p);
 });
 const placedById = computed(
@@ -307,7 +312,7 @@ const nodes = computed<Node[]>(() =>
   sorted.value.map((p) =>
     nodeOf(
       p.node.id,
-      `${p.x},${p.y},${p.width},${p.height},${p.parent ?? ""},${props.draggable},${raised.value.get(p.node.id) ?? 0},${layout.value?.width},${layout.value?.height}`,
+      `${p.x},${p.y},${p.width},${p.height},${p.parent ?? ""},${props.draggable},${layout.value?.width},${layout.value?.height}`,
       () => ({
         id: p.node.id,
         type: "canvas",
@@ -324,7 +329,6 @@ const nodes = computed<Node[]>(() =>
                 [layout.value?.width ?? 0, layout.value?.height ?? 0],
               ]
             : "parent",
-        zIndex: zOf(p.node.id),
         selectable: false,
         focusable: false,
         connectable: false,
@@ -356,7 +360,7 @@ const edges = computed<Edge[]>(() =>
 const dragging = shallowRef<ReadonlySet<string>>(new Set());
 /** Edges just re-routed by a drop: they fade in. */
 const settled = shallowRef<ReadonlySet<string>>(new Set());
-/** Cards the reader moved (not containers: one over a card would hide it), each with the order of its last grab: they are drawn above the others, the latest on top. */
+/** Cards the reader moved (not containers: one over a card would hide it), each with the order of its last grab: they come after the other cards of their level, so they are drawn above them (the stacking of the edges and labels does not change). */
 const raised = shallowRef<ReadonlyMap<string, number>>(new Map());
 watch(
   () => props.moved,
@@ -364,12 +368,6 @@ watch(
     if (!moved) raised.value = new Map();
   },
 );
-/** Above the depth the library gives a nested box (its container's, plus one). */
-const RAISED_Z = 10;
-const zOf = (id: string): number | undefined => {
-  const order = raised.value.get(id);
-  return order === undefined ? undefined : RAISED_Z + order;
-};
 let settleTimer: ReturnType<typeof setTimeout> | undefined;
 onBeforeUnmount(() => clearTimeout(settleTimer));
 function onDragStart({ nodes: grabbed }: NodeDragEvent): void {
@@ -390,6 +388,7 @@ function onDragStart({ nodes: grabbed }: NodeDragEvent): void {
   moving.value = true;
 }
 function onDragStop({ nodes: grabbed }: NodeDragEvent): void {
+  dropped = true;
   dragging.value = new Set();
   moving.value = false;
   emit(
@@ -409,8 +408,10 @@ function drawnById(id: string): PlacedEdge<E> | undefined {
   return p === undefined ? undefined : drawn(p);
 }
 /** The edges whose route a new layout changed fade in (those that a drop routed again). */
+let dropped = false;
 watch(layout, (now, before) => {
-  if (now == null || before == null) return;
+  if (!dropped || now == null || before == null) return;
+  dropped = false;
   const was = new Map(before.edges.map((e) => [e.edge.id, e.d]));
   settled.value = new Set(
     now.edges
