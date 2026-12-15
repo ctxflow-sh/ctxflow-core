@@ -50,6 +50,16 @@ watch(
   { immediate: true },
 );
 
+/** The row whose facts show at the bottom; null shows the hint. */
+const selectedId = ref<string | null>(null);
+watch(
+  () => props.target,
+  () => (selectedId.value = null),
+);
+const selected = computed(
+  () => rows.value.find((r) => r.id === selectedId.value) ?? null,
+);
+
 const refetchInterval = computed(() => (props.active ? POLL_MS : false));
 
 // The trace or run may not be stored yet: a 404 is "nothing yet", so no retries and the poll goes on.
@@ -154,34 +164,38 @@ const openLink = computed(() => {
       class="flex min-h-0 flex-1 flex-col overflow-y-auto py-1"
       data-testid="live-trace-spans"
     >
-      <li
-        v-for="row in rows"
-        :key="row.id"
-        class="flex flex-col gap-0.5 px-4 py-1.5"
-        :style="{ paddingLeft: `${16 + row.depth * 16}px` }"
-        :data-testid="`live-trace-span-${row.id}`"
-      >
-        <div class="flex items-center gap-2">
-          <span
-            class="rounded px-1.5 font-mono text-[10px] leading-4 uppercase"
-            :class="KIND_CLASS[row.kind]"
-            >{{ row.kind }}</span
-          >
-          <span
-            class="min-w-0 flex-1 truncate font-mono text-[13px]"
-            :class="row.failed ? 'text-destructive' : ''"
-            >{{ row.name }}</span
-          >
-          <span class="shrink-0 font-mono text-xs text-muted-foreground">{{
-            row.duration ?? "…"
-          }}</span>
-        </div>
-        <p
-          v-if="row.detail"
-          class="truncate font-mono text-[11px] text-muted-foreground"
+      <li v-for="row in rows" :key="row.id">
+        <button
+          type="button"
+          class="flex w-full flex-col gap-0.5 py-1.5 pr-4 text-left hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          :class="row.id === selectedId ? 'bg-accent' : ''"
+          :style="{ paddingLeft: `${16 + row.depth * 16}px` }"
+          :aria-pressed="row.id === selectedId"
+          :data-testid="`live-trace-span-${row.id}`"
+          @click="selectedId = row.id === selectedId ? null : row.id"
         >
-          {{ row.detail }}
-        </p>
+          <span class="flex items-center gap-2">
+            <span
+              class="rounded px-1.5 font-mono text-[10px] leading-4 uppercase"
+              :class="KIND_CLASS[row.kind]"
+              >{{ row.kind }}</span
+            >
+            <span
+              class="min-w-0 flex-1 font-mono text-[13px] break-words"
+              :class="row.failed ? 'text-destructive' : ''"
+              >{{ row.name }}</span
+            >
+            <span class="shrink-0 font-mono text-xs text-muted-foreground">{{
+              row.duration ?? "…"
+            }}</span>
+          </span>
+          <span
+            v-if="row.detail"
+            class="font-mono text-[11px] break-words text-muted-foreground"
+          >
+            {{ row.detail }}
+          </span>
+        </button>
       </li>
     </ol>
     <p
@@ -191,6 +205,23 @@ const openLink = computed(() => {
     >
       Each span shows up here as soon as the core stores it.
     </p>
+    <div
+      class="max-h-[40%] shrink-0 overflow-y-auto border-t border-border px-4 py-3"
+      data-testid="live-trace-detail"
+    >
+      <dl
+        v-if="selected"
+        class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1"
+      >
+        <template v-for="[label, value] in selected.facts" :key="label">
+          <dt class="text-xs text-muted-foreground">{{ label }}</dt>
+          <dd class="font-mono text-xs break-all">{{ value }}</dd>
+        </template>
+      </dl>
+      <p v-else class="text-xs text-muted-foreground">
+        Select a span to see its details.
+      </p>
+    </div>
     <footer
       class="flex items-center justify-between border-t border-border px-4 py-2.5 text-xs text-muted-foreground"
     >

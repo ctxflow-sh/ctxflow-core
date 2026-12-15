@@ -164,10 +164,10 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
 
 <template>
   <section
-    class="mx-auto flex max-w-6xl flex-col gap-6"
+    class="flex h-[max(32.5rem,calc(100dvh-3.5rem-2rem))] flex-col gap-4 sm:h-[max(32.5rem,calc(100dvh-3.5rem-4rem))] max-[1099px]:h-auto"
     data-testid="demo-page"
   >
-    <div class="flex items-start justify-between gap-4">
+    <div class="flex shrink-0 items-start justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold tracking-[-0.02em]">Chat demo</h1>
         <p class="text-sm text-muted-foreground">
@@ -234,7 +234,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       </div>
       <div
         v-else-if="session !== null && sessionSafe"
-        class="grid grid-cols-1 gap-4 min-[980px]:grid-cols-[minmax(0,1fr)_380px]"
+        class="grid min-h-0 flex-1 grid-cols-1 gap-4 min-[1100px]:grid-cols-[minmax(0,3fr)_minmax(360px,2fr)]"
       >
         <iframe
           ref="frame"
@@ -242,11 +242,11 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           title="Demo agent chat"
           allow="clipboard-write"
           sandbox="allow-scripts allow-same-origin allow-forms"
-          class="h-[600px] w-full rounded-xl border border-border bg-card"
+          class="h-[70dvh] min-h-[520px] w-full rounded-xl border border-border bg-card min-[1100px]:h-full min-[1100px]:min-h-0"
           data-testid="demo-frame"
         />
         <LiveTracePanel
-          class="h-[600px]"
+          class="h-[520px] min-[1100px]:h-full min-[1100px]:min-h-0"
           :project-id="session.projectId"
           :environment-id="session.environmentId"
           :target="target"
@@ -261,7 +261,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       />
       <div
         v-else
-        class="h-[600px] animate-pulse rounded-xl border border-border bg-card motion-reduce:animate-none"
+        class="min-h-[520px] flex-1 animate-pulse rounded-xl border border-border bg-card motion-reduce:animate-none"
       />
     </QueryState>
   </section>

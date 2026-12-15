@@ -22,6 +22,8 @@ export interface LiveRow {
   /** A short line of what the span is: its service and scope, or its status. */
   detail: string;
   failed: boolean;
+  /** Label and value pairs shown when the row is selected; empty values are left out. */
+  facts: ReadonlyArray<readonly [label: string, value: string]>;
 }
 
 interface Node {
@@ -32,6 +34,7 @@ interface Node {
   endedAt: string | null;
   detail: string;
   failed: boolean;
+  facts: LiveRow["facts"];
 }
 
 /** Tag of a span, from its name (the list reads no attributes): `invoke_agent x`, `execute_tool y`, `retrieve`, `chat gpt`. */
@@ -67,6 +70,7 @@ function toRows(nodes: readonly Node[]): LiveRow[] {
         duration: formatSpan(node.startedAt, node.endedAt),
         detail: node.detail,
         failed: node.failed,
+        facts: node.facts.filter(([, value]) => value !== ""),
       });
       visit(node.id, depth + 1);
     }
@@ -90,6 +94,15 @@ export function traceRows(spans: readonly SpanSummary[]): LiveRow[] {
       endedAt: s.endedAt,
       detail: detailOf([s.serviceName, s.scopeName, s.status]),
       failed: s.status.toLowerCase() === "error",
+      facts: [
+        ["Service", s.serviceName ?? ""],
+        ["Scope", s.scopeName ?? ""],
+        ["Status", s.status],
+        ["Span kind", s.kind],
+        ["Started", s.startedAt ?? ""],
+        ["Ended", s.endedAt ?? ""],
+        ["Span id", s.spanId],
+      ],
     })),
   );
 }
@@ -109,6 +122,14 @@ export function pipelineRows(steps: PipelineRunDetail["steps"]): LiveRow[] {
         s.status,
       ]),
       failed: s.status === "failed",
+      facts: [
+        ["Service", s.serviceName ?? ""],
+        ["Attempt", s.attempt === null ? "" : String(s.attempt)],
+        ["Status", s.status],
+        ["Started", s.startedAt],
+        ["Ended", s.endedAt ?? ""],
+        ["Span id", s.spanId],
+      ],
     })),
   );
 }
