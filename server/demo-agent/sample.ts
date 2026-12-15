@@ -104,10 +104,7 @@ function remapSample(request: TraceRequest, now: Date): TraceRequest {
 }
 
 /** The request cut into requests of at most `size` spans each, with the resources and scopes they need. */
-function splitRequest(
-  request: TraceRequest,
-  size: number,
-): TraceRequest[] {
+function splitRequest(request: TraceRequest, size: number): TraceRequest[] {
   const batches: TraceRequest[] = [];
   for (const resource of request.resourceSpans) {
     for (const scope of resource.scopeSpans) {
