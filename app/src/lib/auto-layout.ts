@@ -217,6 +217,58 @@ function index(
   return { byId, children };
 }
 
+/** The ranked level of a container: where dagre puts its children, and the size they take. */
+interface Ranked {
+  placed: Placed[];
+  width: number;
+  height: number;
+}
+
+/** Ranked levels kept by their input: a fold that changes only the container above leaves the level below as it was, so trying many folds ranks each level once. */
+const rankCache = new Map<string, Ranked>();
+const RANK_CACHE_MAX = 64;
+
+/** Ranks the `nodes` of one level with dagre (sizes given), along `edges`. */
+function rankLevel(
+  nodes: readonly Pick<Placed, "id" | "width" | "height">[],
+  edges: readonly LayoutEdge[],
+  o: Resolved,
+): Ranked {
+  const key = [
+    o.orientation,
+    o.nodeGap,
+    o.rankGap,
+    nodes.map((n) => `${n.id}:${n.width}x${n.height}`).join(","),
+    edges.map((e) => `${e.from}>${e.to}`).join(","),
+  ].join("|");
+  const known = rankCache.get(key);
+  if (known !== undefined) return known;
+  const g = new dagre.graphlib.Graph();
+  g.setGraph({
+    rankdir: o.orientation === "horizontal" ? "LR" : "TB",
+    nodesep: o.nodeGap,
+    ranksep: o.rankGap,
+    marginx: 0,
+    marginy: 0,
+  });
+  g.setDefaultEdgeLabel(() => ({}));
+  for (const n of nodes) g.setNode(n.id, { width: n.width, height: n.height });
+  for (const e of edges) g.setEdge(e.from, e.to);
+  dagre.layout(g);
+  const placed: Placed[] = nodes.map((n) => {
+    const { x, y, width, height } = g.node(n.id);
+    return { id: n.id, x: x - width / 2, y: y - height / 2, width, height };
+  });
+  const { width = 0, height = 0 } = g.graph();
+  const ranked = { placed, width, height };
+  if (rankCache.size >= RANK_CACHE_MAX) {
+    const oldest = rankCache.keys().next().value;
+    if (oldest !== undefined) rankCache.delete(oldest);
+  }
+  rankCache.set(key, ranked);
+  return ranked;
+}
+
 /**
  * Places `nodes` and routes `edges` between them. No nodes: an empty 0 x 0 layout. Throws on a
  * duplicate id, a `parent` that is not a node, a node that is its own ancestor, and an edge to an
@@ -268,32 +320,17 @@ export function autoLayout(
   /** Lays out the children of `level`; returns the size of the area they take. */
   const place = (level: string | undefined): Size => {
     const kids = children.get(level) ?? [];
-    const g = new dagre.graphlib.Graph();
-    g.setGraph({
-      rankdir: o.orientation === "horizontal" ? "LR" : "TB",
-      nodesep: o.nodeGap,
-      ranksep: o.rankGap,
-      marginx: 0,
-      marginy: 0,
-    });
-    g.setDefaultEdgeLabel(() => ({}));
-    for (const k of kids) {
-      const size = sizeOf(k);
-      g.setNode(k.id, { width: size.width, height: size.height });
-    }
-    for (const e of levelEdges.get(level)?.values() ?? []) {
-      g.setEdge(e.from, e.to);
-    }
-    dagre.layout(g);
-    const placed: Placed[] = kids.map((k) => {
-      const { x, y, width, height } = g.node(k.id);
-      return { id: k.id, x: x - width / 2, y: y - height / 2, width, height };
-    });
+    const sized = kids.map((k) => ({ k, size: sizeOf(k) }));
+    const levelEdgeList = [...(levelEdges.get(level)?.values() ?? [])];
+    const { placed, width, height } = rankLevel(
+      sized.map(({ k, size }) => ({ id: k.id, ...size })),
+      levelEdgeList,
+      o,
+    );
     for (const n of placed) {
       offsets.set(n.id, { x: n.x, y: n.y });
       bands.set(n.id, { row: 0, rowTop: n.y });
     }
-    const { width = 0, height = 0 } = g.graph();
     // The frames of the containers around this level take room from the limit.
     const depth = level === undefined ? 0 : chain(level).length;
     const folded =

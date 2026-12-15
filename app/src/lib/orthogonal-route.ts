@@ -56,7 +56,7 @@ const CROSS = 14;
 /** Lines closer than this count as the same lane. */
 const LANE = 6;
 /** Most grid points one route searches. */
-const MAX_POINTS = 90_000;
+const MAX_POINTS = 40_000;
 const EPS = 0.01;
 
 /** The four directions of a move; the opposite of `i` is `i ^ 1`. */
@@ -70,8 +70,6 @@ const DIRS: readonly (readonly [number, number])[] = [
 const round = (v: number): number => Math.round(v * 100) / 100;
 const dirIndex = (dx: number, dy: number): number =>
   DIRS.findIndex(([x, y]) => x === dx && y === dy);
-const sum = (values: readonly number[]): number =>
-  values.reduce((n, v) => n + v, 0);
 
 interface Box {
   x0: number;
@@ -127,13 +125,25 @@ const spans = (
   hi: number,
 ): boolean => b !== undefined && a >= lo - EPS && b <= hi + EPS;
 
-/** Marks what the box `r` blocks in the column `ix` of the grid. */
-function blockColumn(g: Grid, r: Box, ix: number): void {
+/** Index of the first line of `lines` that is at least `v`. */
+function lowerBound(lines: readonly number[], v: number): number {
+  let lo = 0;
+  let hi = lines.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((lines[mid] ?? Infinity) < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Marks what the box `r` blocks in the column `ix` of the grid, over the rows it reaches. */
+function blockColumn(g: Grid, r: Box, ix: number, firstRow: number): void {
   const x = g.xs[ix] ?? 0;
   const insideX = strictlyIn(x, r.x0, r.x1);
   const spansX = spans(x, g.xs[ix + 1], r.x0, r.x1);
   if (!insideX && !spansX) return;
-  for (let iy = 0; iy < g.H; iy++) {
+  for (let iy = firstRow; iy < g.H && (g.ys[iy] ?? 0) <= r.y1 + EPS; iy++) {
     const y = g.ys[iy] ?? 0;
     const insideY = strictlyIn(y, r.y0, r.y1);
     const i = ix * g.H + iy;
@@ -143,9 +153,16 @@ function blockColumn(g: Grid, r: Box, ix: number): void {
   }
 }
 
-/** Marks what the box `r` blocks on the grid. */
+/** Marks what the box `r` blocks on the grid: only the lines it reaches are looked at. */
 function block(g: Grid, r: Box): void {
-  for (let ix = 0; ix < g.W; ix++) blockColumn(g, r, ix);
+  const firstRow = lowerBound(g.ys, r.y0 - EPS);
+  for (
+    let ix = lowerBound(g.xs, r.x0 - EPS);
+    ix < g.W && (g.xs[ix] ?? 0) <= r.x1 + EPS;
+    ix++
+  ) {
+    blockColumn(g, r, ix, firstRow);
+  }
 }
 
 /** The grid for routes inside `region` around `obstacles`, with a line through each of the `stubs`; null when it is too big. */
@@ -198,25 +215,46 @@ function usedCost(
   lo: number,
   hi: number,
 ): number {
-  const shared = parallel
-    .filter((s) => Math.abs(s.at - at) < LANE)
-    .map((s) => Math.max(0, Math.min(hi, s.to) - Math.max(lo, s.from)));
-  const crossed = across.filter(
-    (s) => strictlyIn(s.at, lo, hi) && s.from < at && s.to > at,
-  );
-  return SHARE * sum(shared) + CROSS * crossed.length;
+  let cost = 0;
+  for (const s of parallel) {
+    if (Math.abs(s.at - at) < LANE) {
+      cost += SHARE * Math.max(0, Math.min(hi, s.to) - Math.max(lo, s.from));
+    }
+  }
+  for (const s of across) {
+    if (strictlyIn(s.at, lo, hi) && s.from < at && s.to > at) cost += CROSS;
+  }
+  return cost;
 }
 
-/** Cost of a straight move: its length, the side of a box it runs along, a lane that is taken, a line it crosses. */
-function moveCost(g: Grid, used: UsedSegments, a: Pt, b: Pt): number {
+/** Cost of a straight move along a line with the `lines` used on it: its length, the side of a box it runs along, a lane that is taken, a line it crosses. */
+function moveCost(g: Grid, lines: Lanes, a: Pt, b: Pt): number {
   const horizontal = Math.abs(a.y - b.y) < EPS;
   const len = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   const along = horizontal ? g.hugY.has(a.y) : g.hugX.has(a.x);
   const hug = along ? HUG * len : 0;
-  const taken = horizontal
-    ? usedCost(used.h, used.v, a.y, Math.min(a.x, b.x), Math.max(a.x, b.x))
-    : usedCost(used.v, used.h, a.x, Math.min(a.y, b.y), Math.max(a.y, b.y));
-  return len + hug + taken;
+  const lo = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+  const hi = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+  return (
+    len +
+    hug +
+    usedCost(lines.parallel, lines.across, horizontal ? a.y : a.x, lo, hi)
+  );
+}
+
+/** The used segments that matter on one grid line: those in the same lane and those that cross it. */
+interface Lanes {
+  parallel: Segment[];
+  across: Segment[];
+}
+
+/** The lanes of the line `at` (a row when `horizontal`) out of the used segments. */
+function lanesOf(used: UsedSegments, at: number, horizontal: boolean): Lanes {
+  const [same, other] = horizontal ? [used.h, used.v] : [used.v, used.h];
+  return {
+    parallel: same.filter((s) => Math.abs(s.at - at) < LANE),
+    across: other.filter((s) => s.from < at && s.to > at),
+  };
 }
 
 /** A binary min-heap of `[cost, value]`. */
@@ -297,16 +335,27 @@ const stubOf = (p: Port): Pt => ({
 class Search {
   readonly cost: Float64Array;
   readonly parent: Int32Array;
+  /** Cost of the move out of a grid point in a direction, once worked out (NaN: not yet). */
+  private readonly moves: Float64Array;
+  /** Distance to the nearest target stub of each grid point, once worked out (NaN: not yet). */
+  private readonly guide: Float64Array;
+  /** The used segments that matter on each row and column, worked out when a move first needs them. */
+  private readonly rows: (Lanes | undefined)[] = [];
+  private readonly cols: (Lanes | undefined)[] = [];
   readonly heap = new Heap();
   readonly start = new Map<number, Port>();
   /** Target ports by the grid point of their stub. */
   readonly goals = new Map<number, Port[]>();
+  /** The stubs of the target ports: the search is guided to the nearest (A*; the cost of a move is never less than its length). */
+  private readonly targets: Pt[] = [];
   constructor(
     private readonly g: Grid,
     private readonly used: UsedSegments,
   ) {
     this.cost = new Float64Array(g.W * g.H * 4).fill(Infinity);
     this.parent = new Int32Array(g.W * g.H * 4).fill(-1);
+    this.moves = new Float64Array(g.W * g.H * 4).fill(NaN);
+    this.guide = new Float64Array(g.W * g.H).fill(NaN);
   }
   /** Grid point of `p`, when it is on the grid and free. */
   nodeAt(p: Pt): number | undefined {
@@ -314,6 +363,19 @@ class Search {
     const iy = this.g.ys.indexOf(p.y);
     const node = ix < 0 || iy < 0 ? undefined : ix * this.g.H + iy;
     return node === undefined || this.g.point[node] ? undefined : node;
+  }
+  /** Least distance, along the axes, from a grid point to a target stub. */
+  private toGoal(node: number): number {
+    const known = this.guide[node] ?? NaN;
+    if (!Number.isNaN(known)) return known;
+    const x = this.g.xs[Math.floor(node / this.g.H)] ?? 0;
+    const y = this.g.ys[node % this.g.H] ?? 0;
+    let least = Infinity;
+    for (const t of this.targets) {
+      least = Math.min(least, Math.abs(t.x - x) + Math.abs(t.y - y));
+    }
+    this.guide[node] = least;
+    return least;
   }
   pointOf(node: number): Pt {
     return {
@@ -332,7 +394,7 @@ class Search {
       if (c >= (this.cost[state] ?? Infinity)) continue;
       this.cost[state] = c;
       this.start.set(state, p);
-      this.heap.push(c, state);
+      this.heap.push(c + this.toGoal(node), state);
     }
   }
   addGoals(to: readonly Port[]): void {
@@ -340,6 +402,7 @@ class Search {
       const node = this.nodeAt(stubOf(q));
       if (node !== undefined) {
         this.goals.set(node, [...(this.goals.get(node) ?? []), q]);
+        this.targets.push(stubOf(q));
       }
     }
   }
@@ -354,10 +417,25 @@ class Search {
     const low = mx < 0 || my < 0 ? next : node;
     const blocked = (mx === 0 ? g.moveV : g.moveH)[low];
     if (blocked || g.point[next]) return undefined;
-    return {
-      next,
-      move: moveCost(g, this.used, this.pointOf(node), this.pointOf(next)),
-    };
+    const slot = node * 4 + nd;
+    let move = this.moves[slot] ?? NaN;
+    if (Number.isNaN(move)) {
+      const horizontal = my === 0;
+      const line = horizontal ? node % g.H : Math.floor(node / g.H);
+      const lanes = horizontal ? this.rows : this.cols;
+      const known = lanes[line];
+      const here =
+        known ??
+        lanesOf(
+          this.used,
+          horizontal ? (g.ys[line] ?? 0) : (g.xs[line] ?? 0),
+          horizontal,
+        );
+      lanes[line] = here;
+      move = moveCost(g, here, this.pointOf(node), this.pointOf(next));
+      this.moves[slot] = move;
+    }
+    return { next, move };
   }
   /** Runs to the cheapest goal; returns the target port and the state before it. */
   run(): { port: Port; from: number } | null {
@@ -366,9 +444,10 @@ class Search {
     for (;;) {
       const top = this.heap.pop();
       if (top === undefined || top[0] > best) return found;
-      const [c, state] = top;
-      if (c > (this.cost[state] ?? Infinity)) continue;
+      const [f, state] = top;
+      const c = this.cost[state] ?? Infinity;
       const node = Math.floor(state / 4);
+      if (f > c + this.toGoal(node) + EPS) continue;
       const dir = state % 4;
       for (const q of this.goals.get(node) ?? []) {
         const turn = dirIndex(-q.dx, -q.dy) === dir ? 0 : BEND;
@@ -392,7 +471,7 @@ class Search {
       if (cost < (this.cost[ns] ?? Infinity)) {
         this.cost[ns] = cost;
         this.parent[ns] = state;
-        this.heap.push(cost, ns);
+        this.heap.push(cost + this.toGoal(to.next), ns);
       }
     }
   }
@@ -415,7 +494,8 @@ class Search {
 /**
  * Routes from one of the `from` ports to one of the `to` ports, inside `region`, around `obstacles`.
  * The route leaves a port straight out for `STUB` pixels and arrives the same way. Null when no
- * route exists or the search is too big.
+ * route exists, or the grid is too big for what is left of `budget` (grid points all the routes of
+ * one layout may search: the search is then skipped, so a big graph costs a bounded time).
  */
 export function routeOrthogonal(
   from: readonly Port[],
@@ -423,14 +503,50 @@ export function routeOrthogonal(
   obstacles: readonly Rect[],
   region: Rect,
   used: UsedSegments,
+  budget: { left: number },
 ): Pt[] | null {
-  const grid = buildGrid(obstacles, region, [...from, ...to].map(stubOf));
-  if (grid === null) return null;
-  const search = new Search(grid, used);
-  search.seed(from);
+  const near = obstacles.filter((r) => reaches(r, region));
+  const grid = buildGrid(near, region, [...from, ...to].map(stubOf));
+  const size = grid === null ? Infinity : grid.W * grid.H;
+  if (grid === null || size > budget.left) return null;
+  budget.left -= size;
+  const search = new Search(grid, localUsed(used, region));
   search.addGoals(to);
+  search.seed(from);
   const goal = search.run();
   return goal === null ? null : search.trace(goal.from, goal.port);
+}
+
+/** The box `r`, with its clearance, reaches into `region`. */
+function reaches(r: Rect, region: Rect): boolean {
+  return (
+    r.x - CLEARANCE < region.x + region.width &&
+    r.x + r.width + CLEARANCE > region.x &&
+    r.y - CLEARANCE < region.y + region.height &&
+    r.y + r.height + CLEARANCE > region.y
+  );
+}
+
+/** The used segments that run through `region` (the others cannot matter to a route inside it). */
+function localUsed(used: UsedSegments, region: Rect): UsedSegments {
+  const x1 = region.x + region.width;
+  const y1 = region.y + region.height;
+  return {
+    h: used.h.filter(
+      (s) =>
+        s.at > region.y - LANE &&
+        s.at < y1 + LANE &&
+        s.to > region.x &&
+        s.from < x1,
+    ),
+    v: used.v.filter(
+      (s) =>
+        s.at > region.x - LANE &&
+        s.at < x1 + LANE &&
+        s.to > region.y &&
+        s.from < y1,
+    ),
+  };
 }
 
 /** Records the segments of a route, so the next ones keep off them. */

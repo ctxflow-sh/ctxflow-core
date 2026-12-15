@@ -184,6 +184,7 @@ defineExpose({
         label-class="font-medium text-primary !text-[13px]"
         @press="(n: RunStepNode) => emit('pressStep', n.id)"
         @press-edge="(e: RunEdge) => emit('pressEdge', e.id)"
+        @press-pane="expandedEdge !== null && emit('closeEdge')"
       >
         <template #node="{ node: n, container }">
           <RunStepCard

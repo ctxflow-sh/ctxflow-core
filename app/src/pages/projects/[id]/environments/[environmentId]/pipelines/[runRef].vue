@@ -572,6 +572,7 @@ function setTab(tab: string | number): void {
                   :error="items.error.value !== null"
                   :has-more="items.hasMore.value"
                   :loading-more="items.loadingMore.value"
+                  :stale="items.stale.value"
                   :truncated="
                     items.truncated.value || (graph?.truncated ?? false)
                   "

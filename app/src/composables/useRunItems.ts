@@ -56,7 +56,11 @@ export function useRunItems(
     error: query.error,
     hasMore: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
-    loadMore: () => void query.fetchNextPage(),
+    /** The rows are those of the previous filter while the new one loads: nobody pages from them. */
+    stale: query.isPlaceholderData,
+    loadMore: () => {
+      if (!query.isPlaceholderData.value) void query.fetchNextPage();
+    },
     refetch: () => void query.refetch(),
   };
 }

@@ -20,6 +20,8 @@ const props = defineProps<{
   error: boolean;
   hasMore: boolean;
   loadingMore: boolean;
+  /** The rows are those of the previous filter while the new one loads: they are dimmed and cannot be paged. */
+  stale?: boolean;
   /** The run is partial (it has more steps or writes than the read covers). */
   truncated: boolean;
   kind: string | null;
@@ -138,7 +140,14 @@ const chip =
       <template v-else>No items match.</template>
     </p>
     <template v-else>
-      <table class="w-full text-left text-[13px]" data-testid="run-items-table">
+      <table
+        :class="[
+          'w-full text-left text-[13px] transition-opacity',
+          stale ? 'opacity-50' : '',
+        ]"
+        :aria-busy="stale"
+        data-testid="run-items-table"
+      >
         <thead>
           <tr class="text-xs text-muted-foreground">
             <th scope="col" class="px-2 py-1.5 font-medium">Item</th>
@@ -218,11 +227,11 @@ const chip =
           v-if="hasMore"
           variant="outline"
           size="sm"
-          :disabled="loadingMore"
+          :disabled="loadingMore || stale"
           data-testid="run-items-more"
           @click="$emit('loadMore')"
         >
-          {{ loadingMore ? "Loading…" : "Load more" }}
+          {{ loadingMore || stale ? "Loading…" : "Load more" }}
         </Button>
       </div>
     </template>

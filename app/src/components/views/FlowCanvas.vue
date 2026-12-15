@@ -511,8 +511,70 @@ const overlayAnchor = computed(() => {
 });
 const overlayBox = ref<HTMLElement | null>(null);
 const { width: overlayW, height: overlayH } = useElementSize(overlayBox);
-/** The overlay sits under its anchor, or above it when there is more room there, at screen scale and inside the box of the canvas; it never covers its anchor, and scrolls when the room is short. */
-const OVERLAY_NATURAL = 340;
+/** Half the width of an edge button: the side placements start past it, so the overlay never covers its anchor. */
+const OVERLAY_SIDE = 56;
+interface Spot {
+  left: number;
+  top: number;
+  maxHeight: number;
+}
+/** Area of the cards of the graph (at screen scale) that a box of `w` x `h` at `at` covers. */
+function coveredBy(at: Spot, w: number, h: number): number {
+  const v = current.value;
+  const hh = Math.min(h, at.maxHeight);
+  let area = 0;
+  for (const p of sorted.value) {
+    const abs = absoluteById.value.get(p.node.id);
+    if (p.container || abs === undefined) continue;
+    const x = v.x + abs.x * v.zoom;
+    const y = v.y + abs.y * v.zoom;
+    const dx =
+      Math.min(at.left + w, x + p.width * v.zoom) - Math.max(at.left, x);
+    const dy =
+      Math.min(at.top + hh, y + p.height * v.zoom) - Math.max(at.top, y);
+    if (dx > 0 && dy > 0) area += dx * dy;
+  }
+  return area;
+}
+/** The places the overlay (`w` x `h`) may take around its anchor at (`sx`, `sy`): below, above, right and left of it, inside the canvas. */
+function overlaySpots(sx: number, sy: number, w: number, h: number): Spot[] {
+  const bottom =
+    roomHeight.value - (fixed.value ? OVERLAY_MARGIN : FILL_INSETS.bottom);
+  const across = (x: number): number =>
+    Math.min(
+      Math.max(x, OVERLAY_MARGIN),
+      Math.max(room.value - w - OVERLAY_MARGIN, OVERLAY_MARGIN),
+    );
+  const tall = bottom - OVERLAY_MARGIN;
+  const middle = Math.min(
+    Math.max(sy - h / 2, OVERLAY_MARGIN),
+    Math.max(bottom - Math.min(h, tall), OVERLAY_MARGIN),
+  );
+  const roomAbove = sy - OVERLAY_GAP - OVERLAY_MARGIN;
+  const spots: Spot[] = [
+    {
+      left: across(sx - w / 2),
+      top: sy + OVERLAY_GAP,
+      maxHeight: bottom - sy - OVERLAY_GAP,
+    },
+    {
+      left: across(sx - w / 2),
+      top: Math.max(sy - OVERLAY_GAP - Math.min(h, roomAbove), OVERLAY_MARGIN),
+      maxHeight: roomAbove,
+    },
+    { left: across(sx + OVERLAY_SIDE), top: middle, maxHeight: tall },
+    { left: across(sx - OVERLAY_SIDE - w), top: middle, maxHeight: tall },
+  ];
+  // A spot the canvas pushed back over the anchor, or with no room to read, is no spot.
+  const clear = (c: Spot): boolean =>
+    c.maxHeight >= 120 &&
+    (c.top >= sy + OVERLAY_GAP / 2 ||
+      c.top + Math.min(h, c.maxHeight) <= sy - OVERLAY_GAP / 2 ||
+      c.left >= sx + OVERLAY_SIDE ||
+      c.left + w <= sx - OVERLAY_SIDE);
+  return spots.filter(clear);
+}
+/** The overlay takes the side of its anchor where it covers the fewest cards; it never covers its anchor, and scrolls when the room is short. */
 const overlayStyle = computed(() => {
   const a = overlayAnchor.value;
   if (a === null) return {};
@@ -521,25 +583,18 @@ const overlayStyle = computed(() => {
   const sy = v.y + a.y * v.zoom;
   const w = overlayW.value;
   const h = overlayH.value;
-  const left = Math.min(
-    Math.max(sx - w / 2, OVERLAY_MARGIN),
-    Math.max(room.value - w - OVERLAY_MARGIN, OVERLAY_MARGIN),
-  );
-  const roomBelow =
-    roomHeight.value -
-    sy -
-    OVERLAY_GAP -
-    (fixed.value ? OVERLAY_MARGIN : FILL_INSETS.bottom);
-  const roomAbove = sy - OVERLAY_GAP - OVERLAY_MARGIN;
-  const below = roomBelow >= Math.min(OVERLAY_NATURAL, roomAbove);
-  const maxHeight = Math.max(below ? roomBelow : roomAbove, 120);
-  const top = below
-    ? sy + OVERLAY_GAP
-    : Math.max(sy - OVERLAY_GAP - Math.min(h, maxHeight), OVERLAY_MARGIN);
+  const cost = (c: Spot): number =>
+    coveredBy(c, w, h) + Math.max(0, h - c.maxHeight) * w;
+  const ranked = overlaySpots(sx, sy, w, h).sort((p, q) => cost(p) - cost(q));
+  const best = ranked[0] ?? {
+    left: Math.max(sx - w / 2, OVERLAY_MARGIN),
+    top: sy + OVERLAY_GAP,
+    maxHeight: 120,
+  };
   const visibility: "visible" | "hidden" = w > 0 ? "visible" : "hidden";
   return {
-    transform: `translate(${left}px, ${top}px)`,
-    maxHeight: `${maxHeight}px`,
+    transform: `translate(${best.left}px, ${best.top}px)`,
+    maxHeight: `${Math.max(best.maxHeight, 120)}px`,
     visibility,
   };
 });
@@ -614,6 +669,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       class="fc-flow"
       @init="onInit"
       @viewport-change="current = $event"
+      @pane-click="$emit('pressPane')"
       @move-start="moving = true"
       @move-end="moving = false"
     >
@@ -895,6 +951,24 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
   font-size: 10px;
   margin: 4px;
   padding: 0 2px;
+}
+/* In fill mode the credit is a thin bar along the bottom with the panel colour: the graph is never under its text, and the controls and the minimap sit above it. */
+.fc-root.fc-fill .vue-flow__panel.bottom.center {
+  right: 0;
+  left: 0;
+  transform: none;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--card);
+}
+.fc-root.fc-fill .vue-flow__attribution {
+  margin: 0;
+}
+.fc-root.fc-fill .vue-flow__panel.bottom.left,
+.fc-root.fc-fill .vue-flow__panel.bottom.right {
+  margin-bottom: 22px;
 }
 .fc-root .vue-flow__attribution a {
   color: inherit;

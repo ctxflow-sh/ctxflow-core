@@ -4,6 +4,7 @@
  * the text is readable at any zoom): each one can be picked, the rest is one "more" button.
  */
 import { X } from "@lucide/vue";
+import { computed } from "vue";
 import type { RunGraphEdge, RunItem } from "#shared/pipelines";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isSamePick, type PickedItem } from "@/composables/useRunPageState";
@@ -31,8 +32,11 @@ function chipText(i: RunItem): string {
     : i.name;
   return middleEllipsis(bare, CHIP_CHARS, 0.35);
 }
-const shown = Math.min(EXPAND_MAX, edgeItemCount(props.edge));
-const more = Math.max(0, edgeItemCount(props.edge) - shown);
+/** Chips shown and items left to the list: they follow the edge, since the panel is reused when another edge opens. */
+const shown = computed(() => Math.min(EXPAND_MAX, edgeItemCount(props.edge)));
+const more = computed(() =>
+  Math.max(0, edgeItemCount(props.edge) - shown.value),
+);
 </script>
 
 <template>

@@ -488,7 +488,7 @@ function offsetOf(
   if (list.length < 2) return 0;
   const r = rectOf(base, node);
   const step = Math.min(
-    12,
+    16,
     ((axis === "y" ? r.height : r.width) - 18) / (list.length - 1),
   );
   return (list.indexOf(e) - (list.length - 1) / 2) * step;
@@ -509,14 +509,91 @@ function commonLevel(
   };
 }
 
-/** The route of one edge, or null when there is none. */
+/** Grid points the searches of one layout may use together; the edges after that take the cheap route. */
+const ROUTE_BUDGET = 150_000;
+/** Space kept between a route and the frame of the container it runs in. */
+const FRAME_CLEAR = 8;
+
+/** The cards and title rows that a route goes through. */
+function hitsOf(points: readonly Pt[], obstacles: readonly Rect[]): number {
+  return points.slice(1).reduce((n, q, i) => {
+    const p = points[i];
+    return p === undefined
+      ? n
+      : n + obstacles.filter((r) => segmentHits(p, q, r)).length;
+  }, 0);
+}
+
+/**
+ * A route with no search, for what the budget leaves: three straight stretches through the
+ * channel between the two ends (a column gap, or a row gap), the one that goes through the fewest
+ * cards (then the shortest) of a few positions of the channel. Always orthogonal.
+ */
+function cheapRoute(
+  from: Rect,
+  to: Rect,
+  obstacles: readonly Rect[],
+  horizontal: boolean,
+): Pt[] {
+  const fy = from.y + from.height / 2;
+  const ty = to.y + to.height / 2;
+  const fx = from.x + from.width / 2;
+  const tx = to.x + to.width / 2;
+  const fr = from.x + from.width;
+  const candidates: Pt[][] = [];
+  if (to.x >= fr + 24) {
+    for (const t of [0.5, 0.25, 0.75]) {
+      const x = fr + (to.x - fr) * t;
+      candidates.push([
+        { x: fr, y: fy },
+        { x, y: fy },
+        { x, y: ty },
+        { x: to.x, y: ty },
+      ]);
+    }
+  }
+  const below = to.y >= from.y + from.height + 8;
+  const above = to.y + to.height <= from.y - 8;
+  if (below || above || (!horizontal && candidates.length === 0)) {
+    const start = below ? from.y + from.height : from.y;
+    const end = below ? to.y : to.y + to.height;
+    for (const t of [0.5, 0.25, 0.75]) {
+      const y = start + (end - start) * t;
+      candidates.push([
+        { x: fx, y: start },
+        { x: fx, y },
+        { x: tx, y },
+        { x: tx, y: end },
+      ]);
+    }
+  }
+  if (candidates.length === 0) {
+    // Same band and backwards: under both, into the bottom of the target.
+    const y = Math.max(from.y + from.height, to.y + to.height) + ROW_GAP / 2;
+    candidates.push([
+      { x: fx, y: from.y + from.height },
+      { x: fx, y },
+      { x: tx, y },
+      { x: tx, y: to.y + to.height },
+    ]);
+  }
+  const score = (c: Pt[]): number =>
+    hitsOf(c, obstacles) * 100_000 + pathLength(c);
+  return candidates.reduce(
+    (m, c) => (score(c) < score(m) ? c : m),
+    candidates[0] ?? [],
+  );
+}
+
+/** The route of one edge: searched around the cards while the budget lasts, else the cheap one. */
 function routeOne(
   base: Base,
   e: RunEdge,
   fans: { out: Fan; into: Fan },
   horizontal: boolean,
   used: UsedSegments,
-): Pt[] | null {
+  budget: { left: number },
+): Pt[] {
   const { level, below } = commonLevel(base, e);
   const from = rectOf(base, e.from);
   const to = rectOf(base, e.to);
@@ -535,7 +612,8 @@ function routeOne(
     ? [port(to, "left", inY), port(to, "top", inX)]
     : [port(to, "top", inX), port(to, "left", inY)];
   const whole: Rect = { x: 0, y: 0, width: base.width, height: base.height };
-  const room = level === undefined ? whole : grow(rectOf(base, level), -3);
+  const room =
+    level === undefined ? whole : grow(rectOf(base, level), -FRAME_CLEAR);
   const near = grow(
     {
       x: Math.min(from.x, to.x),
@@ -553,7 +631,10 @@ function routeOne(
       obstacles,
       intersection(room, near) ?? room,
       used,
-    ) ?? routeOrthogonal(src, dst, obstacles, room, used)
+      budget,
+    ) ??
+    routeOrthogonal(src, dst, obstacles, room, used, budget) ??
+    cheapRoute(from, to, obstacles, horizontal)
   );
 }
 
@@ -579,10 +660,10 @@ function routeAll(
     return Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
   };
   const used = newUsed();
+  const budget = { left: ROUTE_BUDGET };
   const routes = new Map<string, Pt[]>();
   for (const e of [...edges].sort((a, b) => span(a) - span(b))) {
-    const points = routeOne(base, e, fans, horizontal, used);
-    if (points === null) continue;
+    const points = routeOne(base, e, fans, horizontal, used, budget);
     markUsed(used, points);
     routes.set(e.id, points);
   }
@@ -597,19 +678,37 @@ const LABEL_STOPS = [
 const inside = (p: Pt, r: Rect): boolean =>
   p.x > r.x && p.x < r.x + r.width && p.y > r.y && p.y < r.y + r.height;
 
+/** A route with the box it lies in, to leave the routes far from a label out of its count. */
+interface RouteBox {
+  id: string;
+  points: readonly Pt[];
+  box: Rect;
+}
+
+const boxOfRoute = (id: string, points: readonly Pt[]): RouteBox => {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return {
+    id,
+    points,
+    box: { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y },
+  };
+};
+
 /** What a label costs at `rect`: over a card, a header or another label (a lot), over another route, over a bend of its own route, or far from the middle. */
 function labelScore(
   rect: Rect,
   t: number,
-  own: { id: string; points: readonly Pt[] },
-  ctx: { blockers: Rect[]; placed: Rect[]; routes: Map<string, Pt[]> },
+  own: RouteBox,
+  ctx: { blockers: Rect[]; placed: Rect[]; routes: RouteBox[] },
 ): number {
   const padded = grow(rect, 2);
   const apart = grow(rect, 4);
-  const crossings = [...ctx.routes]
-    .filter(([other]) => other !== own.id)
-    .flatMap(([, pts]) => pts.slice(1).map((q, i) => [pts[i], q] as const))
-    .filter(([p, q]) => p !== undefined && segmentHits(p, q, rect)).length;
+  const crossings = ctx.routes
+    .filter((r) => r.id !== own.id && overlaps(grow(r.box, 1), rect))
+    .reduce((n, r) => n + hitsOf(r.points, [rect]), 0);
   const bends = own.points.slice(1, -1).filter((p) => inside(p, rect)).length;
   return (
     Math.abs(t - 0.5) * 10 +
@@ -630,12 +729,14 @@ function placeLabels(
     base.kids.has(id) ? { x: r.x, y: r.y, width: r.width, height: HEADER } : r,
   );
   const placed: Rect[] = [];
+  const boxes = [...routes].map(([id, pts]) => boxOfRoute(id, pts));
   const result = new Map<string, Routed>();
   const ids = [...routes.keys()].sort(
     (p, q) => pathLength(routes.get(p) ?? []) - pathLength(routes.get(q) ?? []),
   );
   for (const id of ids) {
     const points = routes.get(id) ?? [];
+    const own = boxOfRoute(id, points);
     const text = model.edges.find((x) => x.id === id)?.label ?? "";
     const w = text === "" ? 0 : labelWidth(text);
     const boxAt = (at: Pt): Rect => ({
@@ -649,12 +750,7 @@ function placeLabels(
       const score =
         text === ""
           ? Math.abs(t - 0.5)
-          : labelScore(
-              boxAt(at),
-              t,
-              { id, points },
-              { blockers, placed, routes },
-            );
+          : labelScore(boxAt(at), t, own, { blockers, placed, routes: boxes });
       return { at, score };
     }).sort((p, q) => p.score - q.score);
     const at = scored[0]?.at ?? pointAt(points, 0.5);
@@ -762,6 +858,12 @@ const memo = new WeakMap<
   RunModel,
   Map<string, CanvasLayout<RunStepNode, RunEdge>>
 >();
+/** What tells one fold from another: the size and the place of every box. */
+const foldSignature = (base: Base): string =>
+  base.boxes
+    .map((b) => `${b.id}:${b.x},${b.y},${b.width},${b.height}`)
+    .join(";");
+
 /** The size is rounded so that dragging the panel or resizing the window lays out once per step, not per frame. */
 const QUANTUM = 24;
 
@@ -847,7 +949,10 @@ export function layoutRun(
       .sort((a, b) => a.base.rows - b.base.rows || fill(b) - fill(a));
     chosen = fine[0]?.base ?? unfolded;
   }
-  const layout = finish(model, chosen, orientation);
+  // Another size that folds the run the same way keeps the routes: they are what costs.
+  const fold = `fold|${epoch}|${orientation}|${foldSignature(chosen)}`;
+  const layout = cache.get(fold) ?? finish(model, chosen, orientation);
+  cache.set(fold, layout);
   cache.set(key, layout);
   return layout;
 }

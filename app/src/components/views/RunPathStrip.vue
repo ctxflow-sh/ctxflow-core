@@ -59,101 +59,114 @@ function toggle(node: string): void {
 
 <template>
   <div
-    class="rv-in flex shrink-0 items-center gap-x-3 overflow-x-auto border-b border-border bg-card/60 px-3 py-1.5 text-xs whitespace-nowrap sm:px-4"
+    class="rv-in flex shrink-0 items-start gap-x-3 border-b border-border bg-card/60 px-3 py-1.5 text-xs sm:px-4"
     data-testid="path-strip"
     :data-kind="picked.kind"
     :data-ref="picked.ref"
   >
-    <span class="shrink-0 font-medium" data-testid="path-item">
-      {{ name }}
-      <span class="font-normal text-muted-foreground"
-        >· {{ kindWord(picked.kind) }}</span
+    <div class="flex min-w-0 flex-1 flex-col gap-y-1">
+      <div
+        class="flex max-h-12 flex-wrap items-center gap-x-3 gap-y-1 overflow-y-auto"
       >
-    </span>
-    <Skeleton v-if="pending" class="h-5 w-64" />
-    <span
-      v-else-if="missing"
-      class="text-muted-foreground"
-      data-testid="path-missing"
-    >
-      This item is not in this run.
-    </span>
-    <button
-      v-else-if="error"
-      type="button"
-      class="inline-flex shrink-0 items-center gap-1 text-destructive underline-offset-2 hover:underline"
-      data-testid="path-retry"
-      @click="$emit('retry')"
-    >
-      <RefreshCw class="size-3" aria-hidden="true" /> Could not load the path.
-      Try again
-    </button>
-    <template v-else-if="path">
-      <ol class="flex shrink-0 items-center gap-1.5" data-testid="path-steps">
-        <li
-          v-for="(s, k) in steps"
-          :key="s.node"
-          class="flex items-center gap-1.5"
-          data-testid="path-step"
-          :data-node="s.node"
+        <span class="shrink-0 font-medium" data-testid="path-item">
+          {{ name }}
+          <span class="font-normal text-muted-foreground"
+            >· {{ kindWord(picked.kind) }}</span
+          >
+        </span>
+        <Skeleton v-if="pending" class="h-5 w-64" />
+        <span
+          v-else-if="missing"
+          class="text-muted-foreground"
+          data-testid="path-missing"
         >
-          <ArrowRight
-            v-if="k > 0"
-            class="size-3 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span class="rounded-md border border-border px-1.5 py-0.5">{{
-            s.node
-          }}</span>
-          <template v-if="s.executions.length > 0">
-            <RouterLink
-              v-for="(e, n) in open.has(s.node)
-                ? s.executions
-                : s.executions.slice(0, LINKS)"
-              :key="`${e.traceId}:${e.spanId}`"
-              :to="spanTo(pathOf, e.span)"
-              class="rounded-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
-              :aria-label="`Span of ${s.node}, execution ${n + 1}`"
-              data-testid="path-span"
-              >{{
-                s.executions.length === 1 ? "span" : `#${n + 1}`
-              }}</RouterLink
-            >
-            <button
-              v-if="s.executions.length > LINKS"
-              type="button"
-              class="text-muted-foreground hover:text-foreground"
-              :aria-expanded="open.has(s.node)"
-              @click="toggle(s.node)"
-            >
-              {{
-                open.has(s.node) ? "less" : `+${s.executions.length - LINKS}`
-              }}
-            </button>
-          </template>
-        </li>
-      </ol>
-      <span
-        v-for="e in path.ends"
-        :key="`${e.node}:${e.kind}`"
-        class="inline-flex shrink-0 items-center gap-1 text-warning"
-        data-testid="path-end"
-        :data-node="e.node"
-        :data-kind="e.kind"
+          This item is not in this run.
+        </span>
+        <button
+          v-else-if="error"
+          type="button"
+          class="inline-flex shrink-0 items-center gap-1 text-destructive underline-offset-2 hover:underline"
+          data-testid="path-retry"
+          @click="$emit('retry')"
+        >
+          <RefreshCw class="size-3" aria-hidden="true" /> Could not load the
+          path. Try again
+        </button>
+        <ol
+          v-else-if="path"
+          class="flex flex-wrap items-center gap-x-1.5 gap-y-1"
+          data-testid="path-steps"
+        >
+          <li
+            v-for="(s, k) in steps"
+            :key="s.node"
+            class="flex items-center gap-1.5"
+            data-testid="path-step"
+            :data-node="s.node"
+          >
+            <ArrowRight
+              v-if="k > 0"
+              class="size-3 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span class="rounded-md border border-border px-1.5 py-0.5">{{
+              s.node
+            }}</span>
+            <template v-if="s.executions.length > 0">
+              <RouterLink
+                v-for="(e, n) in open.has(s.node)
+                  ? s.executions
+                  : s.executions.slice(0, LINKS)"
+                :key="`${e.traceId}:${e.spanId}`"
+                :to="spanTo(pathOf, e.span)"
+                class="rounded-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+                :aria-label="`Span of ${s.node}, execution ${n + 1}`"
+                data-testid="path-span"
+                >{{
+                  s.executions.length === 1 ? "span" : `#${n + 1}`
+                }}</RouterLink
+              >
+              <button
+                v-if="s.executions.length > LINKS"
+                type="button"
+                class="text-muted-foreground hover:text-foreground"
+                :aria-expanded="open.has(s.node)"
+                @click="toggle(s.node)"
+              >
+                {{
+                  open.has(s.node) ? "less" : `+${s.executions.length - LINKS}`
+                }}
+              </button>
+            </template>
+          </li>
+        </ol>
+      </div>
+      <div
+        v-if="path && !pending && !missing && !error"
+        class="flex flex-wrap items-center gap-x-3 gap-y-0.5 empty:hidden"
       >
-        <OctagonMinus class="size-3.5" aria-hidden="true" />
-        Stops at {{ e.node }}: no step consumes this {{ kindWord(e.kind) }}
-      </span>
-      <span
-        v-if="path.truncated"
-        class="shrink-0 text-warning"
-        data-testid="path-partial"
-        >Partial path: the read was cut.</span
-      >
-    </template>
+        <span
+          v-for="e in path.ends"
+          :key="`${e.node}:${e.kind}`"
+          class="inline-flex items-center gap-1 text-warning"
+          data-testid="path-end"
+          :data-node="e.node"
+          :data-kind="e.kind"
+        >
+          <OctagonMinus class="size-3.5 shrink-0" aria-hidden="true" />
+          Stops at {{ e.node }}: no step consumes this {{ kindWord(e.kind) }}
+        </span>
+        <span
+          v-if="path.truncated"
+          class="text-warning"
+          data-testid="path-partial"
+          >Partial path: the read was cut.</span
+        >
+      </div>
+    </div>
     <button
       type="button"
-      class="sticky right-0 ml-auto inline-flex shrink-0 items-center gap-1 rounded-md bg-card px-1.5 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      class="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
       aria-label="Clear the selected item (Escape)"
       data-testid="path-clear"
       @click="$emit('clear')"

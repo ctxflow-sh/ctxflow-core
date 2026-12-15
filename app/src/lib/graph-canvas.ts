@@ -158,6 +158,8 @@ export interface FlowCanvasProps<N extends CanvasNode, E extends CanvasEdge> {
 export interface FlowCanvasEmits<N, E> {
   press: [node: N];
   pressEdge: [edge: E];
+  /** A click on the empty canvas (not on a node or an edge). */
+  pressPane: [];
 }
 
 export interface FlowCanvasSlots<N, E> {
