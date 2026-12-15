@@ -25,6 +25,7 @@ import {
   VueFlow,
   type Edge,
   type Node,
+  type NodeChangeset,
   type NodeDragEvent,
   type ProOptions,
   type VueFlowInstance,
@@ -241,29 +242,30 @@ function onInit(instance: VueFlowInstance): void {
   });
 }
 
-const sorted = computed<PlacedNode<N>[]>(() => {
-  // A container comes before the nodes in it.
+/** How deep each node sits in its containers (0: top level). */
+const depthOf = computed(() => {
   const all = layout.value?.nodes ?? [];
-  const depth = new Map(all.map((p) => [p.node.id, p.parent]));
+  const parent = new Map(all.map((p) => [p.node.id, p.parent]));
   const rank = (id: string): number => {
     let n = 0;
     // A hand-made layout with a parent cycle ends at the size of the graph.
     for (
-      let c = depth.get(id);
+      let c = parent.get(id);
       c !== undefined && n <= all.length;
-      c = depth.get(c)
+      c = parent.get(c)
     )
       n++;
     return n;
   };
+  return new Map(all.map((p) => [p.node.id, rank(p.node.id)]));
+});
+const sorted = computed<PlacedNode<N>[]>(() => {
+  // A container comes before the nodes in it.
+  const all = layout.value?.nodes ?? [];
+  const depth = depthOf.value;
   return all
-    .map((p, i) => ({
-      p,
-      i,
-      r: rank(p.node.id),
-      g: raised.value.get(p.node.id) ?? 0,
-    }))
-    .sort((a, b) => a.r - b.r || a.g - b.g || a.i - b.i)
+    .map((p, i) => ({ p, i, r: depth.get(p.node.id) ?? 0 }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
     .map((x) => x.p);
 });
 const placedById = computed(
@@ -306,17 +308,22 @@ function reusing<T extends object>(): (
     return value;
   };
 }
+/** Where the boxes being dragged are, until the drop gives the layout their place. */
+const carried = shallowRef<ReadonlyMap<string, { x: number; y: number }>>(
+  new Map(),
+);
 const nodeOf = reusing<Node>();
 const edgeOf = reusing<Edge>();
 const nodes = computed<Node[]>(() =>
-  sorted.value.map((p) =>
-    nodeOf(
+  sorted.value.map((p) => {
+    const at = carried.value.get(p.node.id) ?? { x: p.x, y: p.y };
+    return nodeOf(
       p.node.id,
-      `${p.x},${p.y},${p.width},${p.height},${p.parent ?? ""},${props.draggable},${layout.value?.width},${layout.value?.height}`,
+      `${at.x},${at.y},${p.width},${p.height},${p.parent ?? ""},${props.draggable},${zOf(p.node.id)},${layout.value?.width},${layout.value?.height}`,
       () => ({
         id: p.node.id,
         type: "canvas",
-        position: { x: p.x, y: p.y },
+        position: at,
         data: {},
         parentId: p.parent,
         style: { width: `${p.width}px`, height: `${p.height}px` },
@@ -329,19 +336,25 @@ const nodes = computed<Node[]>(() =>
                 [layout.value?.width ?? 0, layout.value?.height ?? 0],
               ]
             : "parent",
+        zIndex: zOf(p.node.id),
         selectable: false,
         focusable: false,
         connectable: false,
         // The box is the real control: no library role description on its wrapper.
         domAttributes: { "aria-roledescription": undefined },
       }),
-    ),
-  ),
+    );
+  }),
 );
 const edges = computed<Edge[]>(() =>
   (layout.value?.edges ?? []).map((e) =>
     edgeOf(e.edge.id, `${e.edge.from}\0${e.edge.to}`, () => ({
       id: e.edge.id,
+      // The stacking of an edge is its own (see `z-index-mode`): a raised card does not lift it.
+      zIndex: Math.max(
+        depthOf.value.get(e.edge.from) ?? 0,
+        depthOf.value.get(e.edge.to) ?? 0,
+      ),
       type: "canvas",
       source: e.edge.from,
       target: e.edge.to,
@@ -360,7 +373,14 @@ const edges = computed<Edge[]>(() =>
 const dragging = shallowRef<ReadonlySet<string>>(new Set());
 /** Edges just re-routed by a drop: they fade in. */
 const settled = shallowRef<ReadonlySet<string>>(new Set());
-/** Cards the reader moved (not containers: one over a card would hide it), each with the order of its last grab: they come after the other cards of their level, so they are drawn above them (the stacking of the edges and labels does not change). */
+/** The z-index of a raised card: over the cards of its level (their depth is below 3), under the label layer. */
+const zOf = (id: string): number | undefined => {
+  const order = raised.value.get(id);
+  return order === undefined
+    ? undefined
+    : Math.min(2 + order, 9) + (depthOf.value.get(id) ?? 0);
+};
+/** Cards the reader moved (not containers: one over a card would hide it), each with the order of its last grab: they are drawn above the other cards. */
 const raised = shallowRef<ReadonlyMap<string, number>>(new Map());
 watch(
   () => props.moved,
@@ -378,6 +398,7 @@ function onDragStart({ nodes: grabbed }: NodeDragEvent): void {
   };
   for (const n of grabbed) add(n.id);
   dragging.value = inside;
+  held = document.activeElement?.getAttribute("data-node-id") ?? null;
   const top = Math.max(0, ...raised.value.values());
   raised.value = new Map([
     ...raised.value,
@@ -389,6 +410,17 @@ function onDragStart({ nodes: grabbed }: NodeDragEvent): void {
 }
 function onDragStop({ nodes: grabbed }: NodeDragEvent): void {
   dropped = true;
+  void nextTick(() => {
+    dropped = false;
+    carried.value = new Map();
+    // The library draws a moved node again and the focus falls to the page: the card that had it gets it back.
+    if (held !== null) {
+      root.value
+        ?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(held)}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    held = null;
+  });
   dragging.value = new Set();
   moving.value = false;
   emit(
@@ -409,6 +441,8 @@ function drawnById(id: string): PlacedEdge<E> | undefined {
 }
 /** The edges whose route a new layout changed fade in (those that a drop routed again). */
 let dropped = false;
+/** The id of the node that had the focus when a drag began. */
+let held: string | null = null;
 watch(layout, (now, before) => {
   if (!dropped || now == null || before == null) return;
   dropped = false;
@@ -432,8 +466,14 @@ function reset(): void {
   });
 }
 
-/** The nodes are owned by the layout, not by the library: the changes it reports (the drag) are read from the drag events. */
-function onNodesChange(): void {}
+/** The nodes are the layout's, so the library applies nothing itself: while a box is dragged it moves with the pointer here, and the drop gives the layout the last place. */
+function onNodesChange(changes: NodeChangeset): void {
+  const next = new Map(carried.value);
+  for (const c of changes.getByType("position")) {
+    if (c.position !== undefined) next.set(c.id, c.position);
+  }
+  carried.value = next;
+}
 
 /** The edge is on the highlighted path. */
 const lit = (id: string): boolean => props.highlight?.edges.has(id) === true;
@@ -807,6 +847,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       :pan-on-scroll="!fixed"
       :prevent-scrolling="!fixed"
       :pro-options="PRO_OPTIONS"
+      z-index-mode="manual"
       class="fc-flow"
       @init="onInit"
       @viewport-change="current = $event"
