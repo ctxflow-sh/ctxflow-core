@@ -164,7 +164,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
 
 <template>
   <section
-    class="flex h-[max(32.5rem,calc(100dvh-3.5rem-2rem))] flex-col gap-4 sm:h-[max(32.5rem,calc(100dvh-3.5rem-4rem))] max-[1099px]:h-auto"
+    class="flex flex-col gap-4 min-[1100px]:h-[max(32.5rem,calc(100dvh-3.5rem-4rem))]"
     data-testid="demo-page"
   >
     <div class="flex shrink-0 items-start justify-between gap-4">

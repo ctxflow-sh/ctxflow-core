@@ -4,7 +4,7 @@
  * (`turns.get`, `turns.text`): model and tokens when the span is the turn root, and tool name,
  * status, retrieved items and input/output when it is a tool call. Nothing is polled.
  */
-import { useQueries, useQuery } from "@tanstack/vue-query";
+import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import type { LiveRow } from "@/lib/live-trace";
 import { formatScore } from "@/lib/format";
@@ -13,48 +13,46 @@ import { orpc } from "@/lib/orpc";
 const props = defineProps<{
   environmentId: string;
   row: LiveRow;
-  /** Turns of the followed trace (`traces.get` links); empty for a pipeline run. */
-  turns: ReadonlyArray<{ ref: string; spanRef: string }>;
+  /** Ref of the turn the span belongs to (it or an ancestor is a turn root); null when none. */
+  turnRef: string | null;
+  /** The span is the root of that turn. */
+  isTurnRoot: boolean;
 }>();
 
 const TEXT_PREVIEW = 400;
 const ITEMS_SHOWN = 8;
+/** Reselecting a span inside this time does not read again. */
+const STALE_MS = 60_000;
 
-const turnQueries = useQueries({
-  queries: computed(() =>
-    props.turns.map((t) =>
-      orpc.envActivity.turns.get.queryOptions({
-        input: { environmentId: props.environmentId, turnRef: t.ref },
-      }),
-    ),
-  ),
-});
-const details = computed(() =>
-  turnQueries.value.flatMap((q) => (q.data === undefined ? [] : [q.data])),
+const turnQuery = useQuery(
+  computed(() => ({
+    ...orpc.envActivity.turns.get.queryOptions({
+      input: {
+        environmentId: props.environmentId,
+        turnRef: props.turnRef ?? "",
+      },
+    }),
+    enabled: props.turnRef !== null,
+    staleTime: STALE_MS,
+  })),
 );
-
-/** The turn whose root is this span. */
-const rootTurn = computed(
-  () => details.value.find((d) => d.span.spanRef === props.row.spanRef) ?? null,
+const turn = computed(() => turnQuery.data.value ?? null);
+const rootTurn = computed(() => (props.isTurnRoot ? turn.value : null));
+/** The tool call this span is. */
+const call = computed(
+  () => turn.value?.toolCalls.find((c) => c.id === props.row.id) ?? null,
 );
-/** The tool call this span is, and the turn it belongs to. */
-const call = computed(() => {
-  for (const turn of details.value) {
-    const found = turn.toolCalls.find((c) => c.id === props.row.id);
-    if (found !== undefined) return { turn: turn.ref, call: found };
-  }
-  return null;
-});
 
 const textQuery = useQuery(
   computed(() => ({
     ...orpc.envActivity.turns.text.queryOptions({
       input: {
         environmentId: props.environmentId,
-        turnRef: call.value?.turn ?? "",
+        turnRef: props.turnRef ?? "",
       },
     }),
-    enabled: call.value !== null,
+    enabled: call.value !== null && props.turnRef !== null,
+    staleTime: STALE_MS,
   })),
 );
 const callText = computed(
@@ -63,6 +61,7 @@ const callText = computed(
       (t) => t.toolCallId === props.row.id,
     ) ?? null,
 );
+const failed = computed(() => turnQuery.isError.value);
 
 const turnFacts = computed<Array<[string, string]>>(() => {
   const t = rootTurn.value;
@@ -96,58 +95,79 @@ const textRows = computed<Array<[string, string]>>(() => {
 </script>
 
 <template>
-  <div class="mt-2 flex flex-col gap-2" data-testid="live-trace-span-detail">
-    <dl
-      v-if="turnFacts.length > 0 || call !== null"
-      class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1"
+  <div
+    v-if="turnRef !== null"
+    class="mt-2 flex flex-col gap-2"
+    data-testid="live-trace-span-detail"
+  >
+    <p
+      v-if="failed"
+      class="text-xs text-muted-foreground"
+      data-testid="live-trace-detail-error"
     >
-      <template v-for="[label, value] in turnFacts" :key="label">
-        <dt class="text-xs text-muted-foreground">{{ label }}</dt>
-        <dd class="font-mono text-xs break-all">{{ value }}</dd>
-      </template>
-      <template v-if="call !== null">
-        <dt class="text-xs text-muted-foreground">Tool</dt>
-        <dd class="font-mono text-xs break-all">{{ call.call.toolName }}</dd>
-        <dt v-if="call.call.serverName" class="text-xs text-muted-foreground">
-          MCP server
-        </dt>
-        <dd v-if="call.call.serverName" class="font-mono text-xs break-all">
-          {{ call.call.serverName }}
-        </dd>
-      </template>
-      <template v-for="[label, value] in textRows" :key="label">
-        <dt class="text-xs text-muted-foreground">{{ label }}</dt>
-        <dd
-          class="font-mono text-xs break-words whitespace-pre-wrap"
-          :class="label === 'Error' ? 'text-destructive' : ''"
-        >
-          {{ value }}
-        </dd>
-      </template>
-    </dl>
+      Details not available.
+    </p>
     <div
-      v-if="call !== null && call.call.contextItems.length > 0"
-      data-testid="live-trace-items"
+      v-else-if="turnQuery.isPending.value"
+      class="flex animate-pulse flex-col gap-1.5 motion-reduce:animate-none"
+      data-testid="live-trace-detail-loading"
     >
-      <p class="mb-1 text-xs text-muted-foreground">
-        Retrieved items ({{ call.call.contextItems.length
-        }}{{ call.call.contextItemsTruncated ? "+" : "" }})
-      </p>
-      <ul class="flex flex-col gap-0.5">
-        <li
-          v-for="item in call.call.contextItems.slice(0, ITEMS_SHOWN)"
-          :key="item.rank"
-          class="flex items-baseline gap-2 font-mono text-xs"
-        >
-          <span class="shrink-0 text-muted-foreground">{{ item.rank }}</span>
-          <span class="min-w-0 flex-1 break-all">{{
-            item.sourceTitle ?? item.ref
-          }}</span>
-          <span class="shrink-0 text-muted-foreground">{{
-            formatScore(item.score)
-          }}</span>
-        </li>
-      </ul>
+      <div class="h-3 w-1/2 rounded bg-muted" />
+      <div class="h-3 w-2/3 rounded bg-muted" />
     </div>
+    <template v-else>
+      <dl
+        v-if="turnFacts.length > 0 || call !== null"
+        class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1"
+      >
+        <template v-for="[label, value] in turnFacts" :key="label">
+          <dt class="text-xs text-muted-foreground">{{ label }}</dt>
+          <dd class="font-mono text-xs break-all">{{ value }}</dd>
+        </template>
+        <template v-if="call !== null">
+          <dt class="text-xs text-muted-foreground">Tool</dt>
+          <dd class="font-mono text-xs break-all">{{ call.toolName }}</dd>
+          <dt v-if="call.serverName" class="text-xs text-muted-foreground">
+            MCP server
+          </dt>
+          <dd v-if="call.serverName" class="font-mono text-xs break-all">
+            {{ call.serverName }}
+          </dd>
+        </template>
+        <template v-for="[label, value] in textRows" :key="label">
+          <dt class="text-xs text-muted-foreground">{{ label }}</dt>
+          <dd
+            class="font-mono text-xs break-words whitespace-pre-wrap"
+            :class="label === 'Error' ? 'text-destructive' : ''"
+          >
+            {{ value }}
+          </dd>
+        </template>
+      </dl>
+      <div
+        v-if="call !== null && call.contextItems.length > 0"
+        data-testid="live-trace-items"
+      >
+        <p class="mb-1 text-xs text-muted-foreground">
+          Retrieved items ({{ call.contextItems.length
+          }}{{ call.contextItemsTruncated ? "+" : "" }})
+        </p>
+        <ul class="flex flex-col gap-0.5">
+          <li
+            v-for="item in call.contextItems.slice(0, ITEMS_SHOWN)"
+            :key="item.rank"
+            class="flex items-baseline gap-2 font-mono text-xs"
+          >
+            <span class="shrink-0 text-muted-foreground">{{ item.rank }}</span>
+            <span class="min-w-0 flex-1 break-all">{{
+              item.sourceTitle ?? item.ref
+            }}</span>
+            <span class="shrink-0 text-muted-foreground">{{
+              formatScore(item.score)
+            }}</span>
+          </li>
+        </ul>
+      </div>
+    </template>
   </div>
 </template>

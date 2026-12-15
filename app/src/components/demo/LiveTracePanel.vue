@@ -61,8 +61,23 @@ const selected = computed(
   () => rows.value.find((r) => r.id === selectedId.value) ?? null,
 );
 
-/** Turns of the followed trace, to read the details of a selected span. */
-const turns = computed(() => traceQuery.data.value?.links.turns ?? []);
+/** The turn a selected span belongs to: the span itself or its nearest ancestor that roots a turn. */
+const selectedTurn = computed<{ ref: string | null; root: boolean }>(() => {
+  const data = traceQuery.data.value;
+  if (data === undefined || selected.value === null)
+    return { ref: null, root: false };
+  const byRef = new Map(data.links.turns.map((t) => [t.spanRef, t.ref]));
+  const parents = new Map(data.spans.map((s) => [s.spanId, s]));
+  let node = parents.get(selected.value.id);
+  const start = node;
+  while (node !== undefined) {
+    const ref = byRef.get(node.spanRef);
+    if (ref !== undefined) return { ref, root: node === start };
+    node =
+      node.parentSpanId === null ? undefined : parents.get(node.parentSpanId);
+  }
+  return { ref: null, root: false };
+});
 
 const refetchInterval = computed(() => (props.active ? POLL_MS : false));
 
@@ -210,6 +225,7 @@ const openLink = computed(() => {
       Each span shows up here as soon as the core stores it.
     </p>
     <div
+      v-if="rows.length > 0"
       class="max-h-[40%] shrink-0 overflow-y-auto border-t border-border px-4 py-3"
       data-testid="live-trace-detail"
     >
@@ -225,8 +241,17 @@ const openLink = computed(() => {
           :key="selected.id"
           :environment-id="environmentId"
           :row="selected"
-          :turns="turns"
+          :turn-ref="selectedTurn.ref"
+          :is-turn-root="selectedTurn.root"
         />
+        <p
+          v-if="target?.kind === 'pipeline'"
+          class="mt-2 text-xs text-muted-foreground"
+          data-testid="live-trace-detail-note"
+        >
+          Model, tokens and tool details are per trace, so they are not shown
+          for pipeline steps.
+        </p>
       </template>
       <p v-else class="text-xs text-muted-foreground">
         Select a span to see its details.
