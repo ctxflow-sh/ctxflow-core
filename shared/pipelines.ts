@@ -18,6 +18,10 @@ export const MAX_RUN_CHILDREN = 50;
 export const MAX_STEP_CALLS = 50;
 /** Steps one run detail lists; a longer run is cut (`stepsTruncated`). */
 export const MAX_RUN_STEPS = 2000;
+/** Items one item path lists; a longer closure is cut (`truncated`). */
+export const MAX_PATH_ITEMS = 500;
+/** Largest page of run items. */
+const MAX_RUN_ITEMS_PAGE = 100;
 
 /** Params of `GET .../pipelines/:runRef`. */
 export const runParamsSchema = z.object({
@@ -227,3 +231,114 @@ export const pipelineRunDetailSchema = pipelineRunSummarySchema.extend({
   stepsTruncated: z.boolean(),
 });
 export type PipelineRunDetail = z.infer<typeof pipelineRunDetailSchema>;
+
+/** The nodes of the step graph are the step names of the run; the id is the name. */
+const runGraphNodeSchema = z.object({
+  /** Stable key of the step name. */
+  id: z.string(),
+  name: z.string(),
+  /** Node of the step this one runs in (the most common one over its executions); null at the top. */
+  parent: z.string().nullable(),
+  executions: z.number(),
+  /** Executions that failed and no later attempt took over. */
+  failed: z.number(),
+  status: z.enum(["ok", "failed"]),
+  /** Start of the first execution. */
+  startedAt: isoOrEmpty,
+  /** End of the last execution; null when none has an end. */
+  endedAt: isoDateTime.nullable(),
+  serviceName: z.string().nullable(),
+});
+export type RunGraphNode = z.infer<typeof runGraphNodeSchema>;
+
+/**
+ * `data`: an execution of `from` outputs an item that an execution of `to` takes as input; `items` counts the
+ * distinct items that flow, by kind. `order`: the sibling nodes run one after the other and no data edge
+ * links them; `items` is empty.
+ */
+const runGraphEdgeSchema = z.object({
+  id: z.string(),
+  from: z.string(),
+  to: z.string(),
+  kind: z.enum(["data", "order"]),
+  items: z.array(artifactCountSchema),
+});
+export type RunGraphEdge = z.infer<typeof runGraphEdgeSchema>;
+
+/** Answer of `GET .../pipelines/:runRef/graph`: one node per step name of the run, and how data flows between them. */
+export const pipelineRunGraphSchema = z.object({
+  nodes: z.array(runGraphNodeSchema),
+  edges: z.array(runGraphEdgeSchema),
+  /** The run has more than `MAX_RUN_STEPS` steps: the graph is of the first ones. */
+  truncated: z.boolean(),
+});
+export type PipelineRunGraph = z.infer<typeof pipelineRunGraphSchema>;
+
+/** An item the run generated (a page, a section, a chunk, an embedding, a record...) and the nodes that output and take it. */
+const runItemSchema = z.object({
+  kind: z.string(),
+  ref: z.string(),
+  /** The version key the lineage compares (the label, else the hash); `""` when none. */
+  versionKey: z.string(),
+  versionLabel: z.string().nullable(),
+  /** Visible name; never empty. */
+  name: z.string(),
+  /** Node ids of the steps that output it. */
+  producedBy: z.array(z.string()),
+  /** Node ids of the steps that take it as input. */
+  consumedBy: z.array(z.string()),
+});
+export type RunItem = z.infer<typeof runItemSchema>;
+
+/** Params of `GET .../pipelines/:runRef/items`. `edge` is an edge id of the graph, `step` a node id. */
+export const runItemsQuerySchema = runParamsSchema.and(
+  z.object({
+    kind: filterText.optional(),
+    edge: filterText.optional(),
+    step: filterText.optional(),
+    cursor: z.string().min(1).max(MAX_FILTER_TEXT).optional(),
+    limit: z.number().int().min(1).max(MAX_RUN_ITEMS_PAGE).default(50),
+  }),
+);
+export type RunItemsQuery = z.infer<typeof runItemsQuerySchema>;
+
+/** Answer of `GET .../pipelines/:runRef/items`: a page of items by kind, ref and version, and the kinds of the whole run. */
+export const runItemsPageSchema = pageOutput(runItemSchema).extend({
+  /** Distinct items of the whole run by kind, whatever the filters and the page. */
+  kinds: z.array(artifactCountSchema),
+});
+export type RunItemsPage = z.infer<typeof runItemsPageSchema>;
+
+/** Params of `GET .../pipelines/:runRef/items/path`: the item by kind, ref and, optionally, version key. */
+export const runItemPathQuerySchema = runParamsSchema.and(
+  z.object({
+    kind: z.string().max(MAX_FILTER_TEXT),
+    ref: z.string().min(1).max(MAX_FILTER_TEXT),
+    version: z.string().max(MAX_FILTER_TEXT).optional(),
+  }),
+);
+export type RunItemPathQuery = z.infer<typeof runItemPathQuerySchema>;
+
+/** Answer of `GET .../pipelines/:runRef/items/path`: the lineage of one item inside the run, both ways. */
+export const runItemPathSchema = z.object({
+  /** Node ids of the graph on the path. */
+  nodes: z.array(z.string()),
+  /** Edge ids of the graph on the path (data edges). */
+  edges: z.array(z.string()),
+  /** The item, the items it derives from and the items derived from it. */
+  items: z.array(runItemSchema),
+  /** The step executions on the path, by start. */
+  executions: z.array(
+    z.object({
+      node: z.string(),
+      traceId: z.string(),
+      spanId: z.string(),
+      span: spanLinkSchema,
+    }),
+  ),
+  /** Where the path stops inside the run with nothing that takes the item: the node and the kind of the item. */
+  ends: z.array(z.object({ node: z.string(), kind: z.string() })),
+  /** The closure reached `MAX_PATH_ITEMS` and was cut. */
+  truncated: z.boolean(),
+});
+export type RunItemPath = z.infer<typeof runItemPathSchema>;

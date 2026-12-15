@@ -5,7 +5,7 @@
  * (the page of runs of a window, then the carriers of those runs) and computing after. Holds no
  * content. Every query pins the chain key.
  */
-import { validation } from "../errors";
+import { notFound, validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { inList } from "./slice.repo";
 import { z } from "zod";
@@ -13,6 +13,7 @@ import type { TurnStepContext } from "#shared/agent-read";
 import type { OperationView } from "#shared/call-operations";
 import {
   MAX_FACET_VALUES,
+  MAX_PATH_ITEMS,
   MAX_RUN_CHILDREN,
   MAX_RUN_GROUPS,
   MAX_RUN_STEPS,
@@ -25,6 +26,11 @@ import {
   type PipelineGroupPage,
   type PipelineRunDetail,
   type PipelineRunError,
+  type PipelineRunGraph,
+  type RunItemPath,
+  type RunItemPathQuery,
+  type RunItemsPage,
+  type RunItemsQuery,
   type PipelineRunGroup,
   type PipelineRunPage,
   type PipelineRunSummary,
@@ -51,6 +57,7 @@ import {
   edgeFacts,
   lineageStepOf,
   loadStepArtifacts,
+  stepEdges,
   notThroughOf,
   LATEST_ONLY,
   STEP_SQL,
@@ -61,7 +68,19 @@ import {
   type NotThrough,
   type StepArtifacts,
   type StepRow,
+  type VersionRef,
 } from "./step-lineage.repo";
+import {
+  buildRunModel,
+  itemPath,
+  itemsPage,
+  runKinds,
+  stepAncestorOf,
+  type GraphStep,
+  type Mention,
+  type ParentSpan,
+  type RunModel,
+} from "./step-graph.rules";
 import {
   labelTraces,
   MAX_TRACES_PER_LOAD,
@@ -1006,6 +1025,83 @@ function stepTurns(
   return out;
 }
 
+/**
+ * The span id of the step each step runs in, by `trace/span` of the step. The parent comes from the
+ * span parent chain (`stepAncestorOf`), skipping spans that are not steps; only when the chain finds
+ * no step (a parent span never received, a trace left unlabelled) does time containment decide.
+ * A step whose nearest step ancestor is not a step of this run has no parent.
+ */
+function stepParents(
+  steps: readonly StepRow[],
+  traces: ReadonlyMap<string, LabeledTrace>,
+): Map<string, string | null> {
+  const inRun = new Set(steps.map((s) => `${s.trace_id}/${s.span_id}`));
+  const byTrace = new Map<string, StepRow[]>();
+  for (const s of steps) {
+    byTrace.set(s.trace_id, [...(byTrace.get(s.trace_id) ?? []), s]);
+  }
+  const spansOf = new Map<string, Map<string, ParentSpan>>();
+  for (const t of traces.values()) {
+    spansOf.set(
+      t.traceId,
+      new Map(
+        t.spans.map((x) => [
+          x.spanId,
+          { parentSpanId: x.parentSpanId, isStep: x.stepName !== null },
+        ]),
+      ),
+    );
+  }
+  const out = new Map<string, string | null>();
+  for (const s of steps) {
+    const chain = stepAncestorOf(
+      s.span_id,
+      spansOf.get(s.trace_id) ?? new Map(),
+    );
+    const parent =
+      chain === null
+        ? (enclosingStep(s, byTrace.get(s.trace_id) ?? [])?.span_id ?? null)
+        : chain;
+    out.set(
+      `${s.trace_id}/${s.span_id}`,
+      parent !== null && inRun.has(`${s.trace_id}/${parent}`) ? parent : null,
+    );
+  }
+  return out;
+}
+
+/** The steps of a run (at most `MAX_RUN_STEPS`), their artifacts and the step each runs in: what the run detail and the step graph share. */
+interface RunSteps {
+  run: RunRow;
+  steps: StepRow[];
+  truncated: boolean;
+  artifacts: Map<number, StepArtifacts>;
+  traces: Map<string, LabeledTrace>;
+  parents: Map<string, string | null>;
+}
+
+async function loadRunSteps(
+  tx: Tx,
+  chain: LedgerContext,
+  run: RunRow,
+): Promise<RunSteps> {
+  const steps = run.steps.slice(0, MAX_RUN_STEPS);
+  const artifacts = await loadStepArtifacts(
+    tx,
+    chain,
+    steps.map((s) => s.id),
+  );
+  const traces = await labelStepTraces(tx, chain, steps);
+  return {
+    run,
+    steps,
+    truncated: run.steps.length > MAX_RUN_STEPS,
+    artifacts,
+    traces,
+    parents: stepParents(steps, traces),
+  };
+}
+
 /** The run `runRef` with its children and steps; null when the environment has no such run. */
 export async function readRun(
   tx: Tx,
@@ -1029,20 +1125,10 @@ export async function readRun(
     )
     .map((r) => r.pipeline_ref);
   const children = await readRunRows(tx, chain, childRefs);
-  const allSteps = run.steps;
-  const steps = allSteps.slice(0, MAX_RUN_STEPS);
-  const own = await loadStepArtifacts(
-    tx,
-    chain,
-    steps.map((s) => s.id),
-  );
-  const traces = await labelStepTraces(tx, chain, steps);
+  const loaded = await loadRunSteps(tx, chain, run);
+  const { steps, artifacts: own, traces, parents } = loaded;
   const turns = stepTurns(traces);
   const calls = await stepCalls(tx, chain, steps, traces);
-  const byTrace = new Map<string, StepRow[]>();
-  for (const s of allSteps) {
-    byTrace.set(s.trace_id, [...(byTrace.get(s.trace_id) ?? []), s]);
-  }
   return {
     ...summaryOf(run),
     children: childRefs.flatMap((ref) => {
@@ -1050,12 +1136,11 @@ export async function readRun(
       return c === undefined ? [] : [summaryOf(c)];
     }),
     runErrors: run.runErrors,
-    stepsTruncated: allSteps.length > MAX_RUN_STEPS,
+    stepsTruncated: loaded.truncated,
     steps: steps.map((s): StepView => {
       const lineage = run.lineage.find((l) => l.rowId === s.id)!;
       const facts = edgeFacts(lineage, own.get(s.id));
       const notThrough = run.notThroughBy.get(s.id) ?? [];
-      const parent = enclosingStep(s, byTrace.get(s.trace_id) ?? []);
       return {
         name: s.step_name,
         status: lineage.status,
@@ -1069,7 +1154,7 @@ export async function readRun(
         spanId: s.span_id,
         span: spanLinkOf(chain.environmentId, s.trace_id, s.span_id),
         declared: declaredOfStep(s),
-        parentSpanRef: parent?.span_id ?? null,
+        parentSpanRef: parents.get(`${s.trace_id}/${s.span_id}`) ?? null,
         inputs: facts.inputs,
         outputs: facts.outputs,
         discarded: facts.discarded,
@@ -1126,5 +1211,139 @@ export async function stepContextOf(
     stepName: s.step_name,
     stepStatus: s.status === "error" ? "failed" : "ok",
     attempt: s.step_attempt,
+  };
+}
+
+/** The model of the run `runRef` for the graph reads; null when the environment has no such run. */
+async function loadRunModel(
+  tx: Tx,
+  chain: LedgerContext,
+  runRef: string,
+): Promise<{ model: RunModel; truncated: boolean } | null> {
+  await withoutJit(tx);
+  const run = (await readRunRows(tx, chain, [runRef])).get(runRef);
+  if (run === undefined) return null;
+  const { steps, artifacts, parents, truncated } = await loadRunSteps(
+    tx,
+    chain,
+    run,
+  );
+  const mention = (v: VersionRef): Mention => ({
+    kind: v.kind,
+    ref: v.ref,
+    versionKey: v.versionKey,
+    versionLabel: v.versionLabel,
+  });
+  const graphSteps = steps.map((s): GraphStep => {
+    const lineage = lineageStepOf(s);
+    const edges = stepEdges(
+      lineage,
+      artifacts.get(s.id) ?? {
+        inputs: [],
+        outputs: [],
+        documents: [],
+        pairs: [],
+      },
+    );
+    return {
+      traceId: s.trace_id,
+      spanId: s.span_id,
+      name: s.step_name,
+      parentSpanId: parents.get(`${s.trace_id}/${s.span_id}`) ?? null,
+      failed: lineage.status === "failed",
+      superseded: run.superseded.has(s.id),
+      startedText: s.started_text,
+      startedIso: s.started_iso,
+      endedIso: s.ended_iso,
+      serviceName: s.service_name,
+      inputs: edges.flatMap((e) =>
+        e.input !== undefined && e.output === undefined
+          ? [mention(e.input)]
+          : [],
+      ),
+      outputs: edges.flatMap((e) =>
+        e.output !== undefined && e.input === undefined
+          ? [mention(e.output)]
+          : [],
+      ),
+      pairs: edges.flatMap((e) =>
+        e.input !== undefined && e.output !== undefined
+          ? [{ input: mention(e.input), output: mention(e.output) }]
+          : [],
+      ),
+    };
+  });
+  return { model: buildRunModel(graphSteps), truncated };
+}
+
+/** The step graph of the run `runRef`; null when the environment has no such run. */
+export async function readRunGraph(
+  tx: Tx,
+  chain: LedgerContext,
+  runRef: string,
+): Promise<PipelineRunGraph | null> {
+  const loaded = await loadRunModel(tx, chain, runRef);
+  return loaded === null
+    ? null
+    : { ...loaded.model.graph, truncated: loaded.truncated };
+}
+
+/** Position of a page of items: kind, ref and version key of the last item of the page before. */
+const itemCursor = z.tuple([z.string(), z.string(), z.string()]);
+
+/** A page of the items of the run `runRef` and its kinds; null when the environment has no such run. */
+export async function readRunItems(
+  tx: Tx,
+  chain: LedgerContext,
+  runRef: string,
+  query: Omit<RunItemsQuery, "environmentId" | "runRef">,
+): Promise<RunItemsPage | null> {
+  const loaded = await loadRunModel(tx, chain, runRef);
+  if (loaded === null) return null;
+  const { model } = loaded;
+  let after: [string, string, string] | null = null;
+  if (query.cursor !== undefined) {
+    const parsed = itemCursor.safeParse(decodeJsonCursor(query.cursor));
+    if (!parsed.success) throw validation([], "Invalid cursor");
+    after = parsed.data;
+  }
+  const page = itemsPage(model, {
+    kind: query.kind,
+    edge: query.edge,
+    step: query.step,
+    after,
+    limit: query.limit,
+  });
+  return {
+    kinds: runKinds(model),
+    items: page.items,
+    nextCursor:
+      page.next === null
+        ? null
+        : Buffer.from(JSON.stringify(page.next)).toString("base64url"),
+  };
+}
+
+/** The path of one item inside the run `runRef`; throws NOT_FOUND when the run or the item is not there. */
+export async function readRunItemPath(
+  tx: Tx,
+  chain: LedgerContext,
+  runRef: string,
+  query: Omit<RunItemPathQuery, "environmentId" | "runRef">,
+): Promise<RunItemPath> {
+  const loaded = await loadRunModel(tx, chain, runRef);
+  if (loaded === null) throw notFound("Run not found");
+  const path = itemPath(
+    loaded.model,
+    { kind: query.kind, ref: query.ref, version: query.version ?? null },
+    MAX_PATH_ITEMS,
+  );
+  if (path === null) throw notFound("Item not found");
+  return {
+    ...path,
+    executions: path.executions.map((e) => ({
+      ...e,
+      span: spanLinkOf(chain.environmentId, e.traceId, e.spanId),
+    })),
   };
 }
