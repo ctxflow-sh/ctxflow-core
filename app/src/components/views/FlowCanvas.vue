@@ -1,12 +1,12 @@
 <script setup lang="ts" generic="N extends CanvasNode, E extends CanvasEdge">
 /**
- * The canvas of a graph, on Vue Flow: zoom, pan, fit, nested container nodes, optional controls,
+ * The canvas of a graph, on `@xyflow/vue`: zoom, pan, fit, nested container nodes, optional controls,
  * minimap and dotted background. Nodes are HTML boxes (native focus, names, truncation). The model
  * places the nodes (`build`, told how much room the box has); the canvas paints them, keeps one
  * tab stop for the whole graph with the arrow keys between nodes, and animates. Node content and
  * look come from the owner; the entrance animation is the owner's too (the `lg-animating` class
- * on an ancestor). It is the only file that imports the graph library: load it with
- * `defineAsyncComponent` so pages without a graph do not pay for it.
+ * on an ancestor). It is the only file that imports the graph library: use it through
+ * `LazyFlowCanvas.vue`, which loads it on demand and keeps these types.
  *
  * `fixed` mode sizes the canvas by its content (inside a page): the plain wheel scrolls the page
  * and the zoom is ctrl + wheel or pinch. `fill` mode fills its parent: the wheel pans.
@@ -32,71 +32,32 @@ import { RouterLink } from "vue-router";
 import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
 import type {
   CanvasEdge,
-  CanvasLayout,
+  FlowCanvasEmits,
+  FlowCanvasProps,
+  FlowCanvasSlots,
   CanvasNode,
   PlacedNode,
 } from "@/lib/graph-canvas";
 import "@xyflow/vue/dist/base.css";
 
-const props = withDefaults(
-  defineProps<{
-    /** Places the graph for `room` pixels; null when there is nothing to draw. */
-    build: (room: number) => CanvasLayout<N, E> | null;
-    /** Name of the graph for assistive tech. */
-    label: string;
-    testid?: string;
-    /** `fixed`: sized by its content, inside a page. `fill`: fills its parent. */
-    mode?: "fixed" | "fill";
-    /** Zoom buttons and fit-to-view. */
-    controls?: boolean;
-    minimap?: boolean;
-    /** Dotted background. */
-    background?: boolean;
-    /** The node is a button (emits `press`); else a labelled image. */
-    pressable: (node: N) => boolean;
-    /** Border and background classes of a node. */
-    look: (node: N) => string;
-    /** Where a node leads when it is a link (a real anchor: new tab, middle click); undefined for a button or an image. */
-    hrefOf?: (node: N) => string | undefined;
-    /** `aria-expanded` of a node that toggles; undefined for none. */
-    expandedOf?: (node: N) => boolean | undefined;
-    edgeClass: (edge: E) => string;
-    /** Edges can be clicked (emits `pressEdge`): all of them, or those the function accepts. */
-    edgesPressable?: boolean | ((edge: E) => boolean);
-    /** The node holds controls of its own (buttons, links): it is a plain group, not a button or an image, so its content stays reachable. */
-    hosts?: (node: N) => boolean;
-    /** Extra attributes of a node and of an edge (`data-*`). */
-    nodeAttrs?: (node: N) => Record<string, string | undefined>;
-    edgeAttrs?: (edge: E) => Record<string, string | undefined>;
-    /** Class of the text of an edge label. */
-    labelClass?: string;
-    /** Ids to stand out: the rest is dimmed. Null: nothing is dimmed. */
-    highlight?: {
-      nodes: ReadonlySet<string>;
-      edges: ReadonlySet<string>;
-    } | null;
-  }>(),
-  {
-    testid: "lineage-graph",
-    mode: "fixed",
-    controls: false,
-    minimap: false,
-    background: false,
-    expandedOf: undefined,
-    hrefOf: undefined,
-    hosts: undefined,
-    edgesPressable: false,
-    nodeAttrs: undefined,
-    edgeAttrs: undefined,
-    labelClass: "text-warning",
-    highlight: null,
-  },
-);
-defineEmits<{ press: [node: N]; pressEdge: [edge: E] }>();
-defineSlots<{
-  /** Content of a node (the header of a container). */
-  node(props: { node: N; container: boolean }): unknown;
-}>();
+const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
+  testid: "lineage-graph",
+  mode: "fixed",
+  controls: false,
+  minimap: false,
+  background: false,
+  expandedOf: undefined,
+  hrefOf: undefined,
+  hosts: undefined,
+  edgesPressable: false,
+  edgeLabelOf: undefined,
+  nodeAttrs: undefined,
+  edgeAttrs: undefined,
+  labelClass: "text-warning",
+  highlight: null,
+});
+defineEmits<FlowCanvasEmits<N, E>>();
+defineSlots<FlowCanvasSlots<N>>();
 
 /** The tag of a node: an anchor with a destination, a button when it acts, else a labelled image. */
 function tagOf(node: N): typeof RouterLink | "button" | "div" {
@@ -114,8 +75,11 @@ const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2;
 /** Space around the graph in `fixed` mode, in pixels. */
 const FIXED_GUTTER = 12;
-/** The smallest zoom the first fit of a `fixed` graph uses: below it the text is not readable. */
-const FIXED_MIN_ZOOM = 0.6;
+/** The smallest zoom the first fit of a `fixed` graph uses: below it the text is hard to read. The reader can still zoom out by hand. */
+const FIXED_MIN_ZOOM = 0.9;
+/** Height of the strip for the minimap (150 px plus margins) and for the three zoom buttons. */
+const MINIMAP_STRIP = 170;
+const CONTROLS_STRIP = 100;
 /** Room around the graph when it is fitted in `fill` mode. */
 const FIT_PADDING = 0.08;
 /** Height of the canvas in `fill` mode when its parent gives none. */
@@ -134,6 +98,7 @@ const { width: room } = useElementSize(root, { width: 880, height: 0 });
 const fixed = computed(() => props.mode === "fixed");
 const gutter = computed(() => (fixed.value ? FIXED_GUTTER : 0));
 const inner = computed(() => Math.max(room.value - 2 * gutter.value, 280));
+/** Nothing is built before the box is measured, so the first layout is for the real room. */
 const layout = computed(() =>
   mounted.value ? props.build(inner.value) : null,
 );
@@ -143,15 +108,18 @@ const scale = computed(() =>
     ? 1
     : Math.max(FIXED_MIN_ZOOM, Math.min(1, inner.value / layout.value.width)),
 );
-/** Room for the minimap and the zoom buttons, which sit over the graph. */
-const panelsHeight = computed(() => {
-  if (props.minimap) return 190;
-  return props.controls ? 130 : 0;
+/** A strip under the graph for the minimap and the zoom buttons, so they never cover a node (`fixed` mode). */
+const panelsStrip = computed(() => {
+  if (!fixed.value) return 0;
+  if (props.minimap) return MINIMAP_STRIP;
+  return props.controls ? CONTROLS_STRIP : 0;
 });
 const fixedHeight = computed(() =>
   layout.value === null
     ? 0
-    : Math.ceil(layout.value.height * scale.value) + 2 * gutter.value,
+    : Math.ceil(layout.value.height * scale.value) +
+      2 * gutter.value +
+      panelsStrip.value,
 );
 const viewport = computed(() => ({
   x:
@@ -162,11 +130,16 @@ const viewport = computed(() => ({
   y: gutter.value,
   zoom: scale.value,
 }));
-/** Fixed mode: the viewport is the fit. Fill mode: Vue Flow fits the nodes once measured. */
-function fit(): void {
-  const duration = reduced.value ? 0 : CANVAS_MOTION.viewport;
-  if (fixed.value) void flow.value?.setViewport(viewport.value, { duration });
-  else void flow.value?.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
+/** The move of the last fit: a focus waits for it, so the two never cancel each other. */
+let fitting: Promise<unknown> = Promise.resolve();
+/** Fixed mode: the viewport is the fit. Fill mode: the nodes are fitted. `instant`: no slide (the first paint). */
+function fit(instant = false): void {
+  const f = flow.value;
+  if (f === null) return;
+  const duration = instant || reduced.value ? 0 : CANVAS_MOTION.viewport;
+  fitting = fixed.value
+    ? f.setViewport(viewport.value, { duration })
+    : f.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
 }
 /** Zoom button: animated like the other viewport moves. */
 function zoomBy(step: "in" | "out"): void {
@@ -177,7 +150,17 @@ function zoomBy(step: "in" | "out"): void {
 const sizeKey = computed(
   () => `${layout.value?.width}x${layout.value?.height}@${room.value}`,
 );
-watch(sizeKey, () => void nextTick(fit));
+/** The first fits are the first paint: they do not slide. */
+let painted = false;
+function settle(): void {
+  requestAnimationFrame(() => requestAnimationFrame(() => (painted = true)));
+}
+watch(sizeKey, () => void nextTick(() => fit(!painted)));
+
+function onInit(instance: VueFlowInstance): void {
+  flow.value = instance;
+  settle();
+}
 
 const sorted = computed<PlacedNode<N>[]>(() => {
   // A container comes before the nodes in it.
@@ -185,7 +168,13 @@ const sorted = computed<PlacedNode<N>[]>(() => {
   const depth = new Map(all.map((p) => [p.node.id, p.parent]));
   const rank = (id: string): number => {
     let n = 0;
-    for (let c = depth.get(id); c !== undefined; c = depth.get(c)) n++;
+    // A hand-made layout with a parent cycle ends at the size of the graph.
+    for (
+      let c = depth.get(id);
+      c !== undefined && n <= all.length;
+      c = depth.get(c)
+    )
+      n++;
     return n;
   };
   return all
@@ -230,6 +219,8 @@ const nodes = computed<Node[]>(() =>
     selectable: false,
     focusable: false,
     connectable: false,
+    // The box is the real control: no library role description on its wrapper.
+    domAttributes: { "aria-roledescription": undefined },
   })),
 );
 const edges = computed<Edge[]>(() =>
@@ -240,6 +231,8 @@ const edges = computed<Edge[]>(() =>
     target: e.edge.to,
     selectable: false,
     focusable: false,
+    // The control of a pressable edge is its own button; the drawn line is not read out.
+    domAttributes: { "aria-hidden": "true", "aria-roledescription": undefined },
   })),
 );
 
@@ -257,9 +250,16 @@ const activeId = computed(() =>
 );
 /** Top-left of a node in canvas pixels: its own and those of its containers. */
 function absolute(p: PlacedNode<N>): { x: number; y: number } {
-  const up = p.parent === undefined ? null : placedById.value.get(p.parent);
-  const base = up ? absolute(up) : { x: 0, y: 0 };
-  return { x: base.x + p.x, y: base.y + p.y };
+  let x = p.x;
+  let y = p.y;
+  let up = p.parent === undefined ? undefined : placedById.value.get(p.parent);
+  // A hand-made layout with a parent cycle ends at the size of the graph.
+  for (let n = 0; up !== undefined && n <= sorted.value.length; n++) {
+    x += up.x;
+    y += up.y;
+    up = up.parent === undefined ? undefined : placedById.value.get(up.parent);
+  }
+  return { x, y };
 }
 const absoluteById = computed(
   () => new Map(sorted.value.map((p) => [p.node.id, absolute(p)])),
@@ -295,9 +295,10 @@ async function focusNode(id: string): Promise<void> {
     `[data-node-id="${CSS.escape(id)}"]`,
   );
   el?.focus({ preventScroll: true });
+  await fitting;
   reveal(id);
 }
-defineExpose({ focusNode, fit });
+defineExpose({ focusNode, fit: (): void => fit() });
 
 const DIRECTIONS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
@@ -343,6 +344,40 @@ function onKey(e: KeyboardEvent): void {
   void focusNode(next);
 }
 
+/** The length of an edge, for the draw-in of the entrance: short edges take the whole time too. */
+function measure(el: unknown): void {
+  if (el instanceof SVGPathElement) {
+    el.style.setProperty("--len", String(Math.ceil(el.getTotalLength())));
+  }
+}
+
+/** The curve between two nodes, for an edge the model gave no path. */
+function curve(positions: Parameters<typeof getBezierPath>[0]): string {
+  return getBezierPath(positions)[0];
+}
+
+/** Tab or a click puts the focus on a node out of view: the box never scrolls itself, the canvas pans to the node. */
+function onFocusIn(e: FocusEvent): void {
+  const el = root.value;
+  if (el === null) return;
+  el.scrollLeft = 0;
+  el.scrollTop = 0;
+  const id =
+    e.target instanceof HTMLElement
+      ? e.target.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId
+      : undefined;
+  if (id !== undefined) reveal(id);
+}
+
+/** Accessible name of a pressable edge: the owner's, else its label, else the two nodes it joins. */
+function edgeName(edge: E): string {
+  if (props.edgeLabelOf) return props.edgeLabelOf(edge);
+  const name = (id: string): string =>
+    placedById.value.get(id)?.node.aria ?? id;
+  const ends = `${name(edge.from)} to ${name(edge.to)}`;
+  return edge.label === null ? ends : `${edge.label}: ${ends}`;
+}
+
 /** The minimap colours come from the theme (see the style block). */
 const MINIMAP_NODE_CLASS = (n: Node): string =>
   placedById.value.get(n.id)?.container ? "fc-mini-container" : "fc-mini-node";
@@ -350,7 +385,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 
 <template>
   <div
-    v-if="layout"
+    v-if="layout || !mounted"
     ref="root"
     :class="[
       'fc-root relative overflow-hidden rounded-lg border border-border bg-card',
@@ -361,15 +396,17 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     :style="[
       vars,
       fixed
-        ? { height: `${Math.max(fixedHeight, panelsHeight)}px` }
+        ? { height: `${fixedHeight}px` }
         : { minHeight: `${FILL_MIN_HEIGHT}px` },
     ]"
     role="group"
     :aria-label="label"
     :data-testid="testid"
     @keydown="onKey"
+    @focusin="onFocusIn"
   >
     <VueFlow
+      v-if="layout"
       :nodes="nodes"
       :edges="edges"
       :default-viewport="viewport"
@@ -387,11 +424,15 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       :zoom-on-scroll="false"
       :zoom-on-double-click="false"
       :zoom-activation-key-code="['Control', 'Meta']"
+      :pan-activation-key-code="null"
+      :selection-key-code="null"
+      :multi-selection-key-code="null"
+      :delete-key-code="null"
       :pan-on-scroll="!fixed"
       :prevent-scrolling="!fixed"
       attribution-position="top-right"
       class="fc-flow"
-      @init="flow = $event"
+      @init="onInit"
       @move-start="moving = true"
       @move-end="moving = false"
     >
@@ -427,7 +468,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
         <ControlButton
           title="Fit to view"
           aria-label="Fit to view"
-          @click="fit"
+          @click="fit()"
         >
           <Maximize aria-hidden="true" />
         </ControlButton>
@@ -471,10 +512,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 dimmed(p.node.id, 'nodes') ? 'opacity-60' : '',
                 fresh.has(p.node.id) ? 'fc-appear' : '',
               ]"
-              :style="{
-                '--c': p.column ?? 0,
-                '--i': Math.min(p.index ?? 0, 10),
-              }"
+              :style="{ '--c': p.column, '--i': Math.min(p.index, 10) }"
               data-testid="graph-node"
               :data-kind="p.node.kind"
               :data-state="p.node.state"
@@ -517,14 +555,14 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               v-if="edgePressable(p.edge)"
               :d="
                 p.d ??
-                getBezierPath({
+                curve({
                   sourceX,
                   sourceY,
                   targetX,
                   targetY,
                   sourcePosition,
                   targetPosition,
-                })[0]
+                })
               "
               fill="none"
               stroke="transparent"
@@ -535,16 +573,17 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               @click="$emit('pressEdge', p.edge)"
             />
             <path
+              :ref="measure"
               :d="
                 p.d ??
-                getBezierPath({
+                curve({
                   sourceX,
                   sourceY,
                   targetX,
                   targetY,
                   sourcePosition,
                   targetPosition,
-                })[0]
+                })
               "
               fill="none"
               stroke-width="2"
@@ -554,30 +593,54 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 p.edge.dotted ? 'fc-dotted' : '',
                 dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
                 lit(p.edge.id) ? 'fc-lit' : '',
+                fresh.has(p.edge.to) || fresh.has(p.edge.from)
+                  ? 'fc-appear-fade'
+                  : '',
               ]"
-              :style="{ '--c': p.column ?? 0 }"
+              :style="{ '--c': p.column }"
               data-testid="graph-edge"
               :data-from="p.edge.from"
               :data-to="p.edge.to"
               :data-dim="dimmed(p.edge.id, 'edges') ? 'true' : undefined"
               v-bind="edgeAttrs?.(p.edge)"
             />
-            <EdgeLabelRenderer v-if="p.edge.label !== null">
-              <span
+            <EdgeLabelRenderer
+              v-if="p.edge.label !== null || edgePressable(p.edge)"
+            >
+              <component
+                :is="edgePressable(p.edge) ? 'button' : 'span'"
+                :type="edgePressable(p.edge) ? 'button' : undefined"
                 :class="[
-                  'fc-label pointer-events-none absolute rounded bg-card px-1 text-xs whitespace-nowrap',
+                  'fc-label absolute rounded bg-card text-xs whitespace-nowrap',
+                  edgePressable(p.edge)
+                    ? 'fc-edge-button pointer-events-auto cursor-pointer border border-border outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
+                    : 'pointer-events-none',
+                  edgePressable(p.edge) && p.edge.label === null
+                    ? 'size-3 rounded-full p-0'
+                    : 'px-1',
                   labelClass,
                   dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
+                  fresh.has(p.edge.to) || fresh.has(p.edge.from)
+                    ? 'fc-appear-fade'
+                    : '',
                 ]"
                 :style="{
                   transform: `translate(-50%, -50%) translate(${
                     p.mx ?? (sourceX + targetX) / 2
                   }px, ${p.my ?? (sourceY + targetY) / 2}px)`,
-                  '--c': p.column ?? 0,
+                  '--c': p.column,
                 }"
-                aria-hidden="true"
-                data-testid="graph-edge-label"
-                >{{ p.edge.label }}</span
+                :aria-label="
+                  edgePressable(p.edge) ? edgeName(p.edge) : undefined
+                "
+                :aria-hidden="edgePressable(p.edge) ? undefined : 'true'"
+                :data-testid="
+                  p.edge.label === null
+                    ? 'graph-edge-button'
+                    : 'graph-edge-label'
+                "
+                @click="edgePressable(p.edge) && $emit('pressEdge', p.edge)"
+                >{{ p.edge.label }}</component
               >
             </EdgeLabelRenderer>
           </template>
@@ -731,7 +794,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 
 /* One entrance on mount, 1.2 s at most: edges draw column by column, nodes fade in, stale pulses once. */
 .lg-animating .fc-edge:not(.fc-dotted) {
-  stroke-dasharray: 2000;
+  stroke-dasharray: var(--len, 2000);
   animation: fc-draw 0.4s ease-out backwards;
   animation-delay: calc(var(--c) * 0.14s);
 }
@@ -756,6 +819,10 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     transform: scale(0.94);
   }
 }
+/* The edges of a node that appears fade in with it. */
+.fc-root .fc-appear-fade {
+  animation: fc-fade var(--fc-appear) ease-out backwards;
+}
 @keyframes fc-flow {
   to {
     stroke-dashoffset: -14;
@@ -763,7 +830,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 }
 @keyframes fc-draw {
   from {
-    stroke-dashoffset: 2000;
+    stroke-dashoffset: var(--len, 2000);
   }
   to {
     stroke-dashoffset: 0;

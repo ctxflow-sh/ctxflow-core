@@ -7,7 +7,7 @@
  */
 import { List } from "@lucide/vue";
 import { useMediaQuery, useMounted, useTimeoutFn } from "@vueuse/core";
-import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import type { PipelineRunGraph, RunItem } from "#shared/pipelines";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import RunEdgeStrip from "@/components/views/RunEdgeStrip.vue";
 import RunStepCard from "@/components/views/RunStepCard.vue";
 import type { PickedItem } from "@/composables/useRunPageState";
@@ -27,11 +28,6 @@ import {
   type RunEdge,
   type RunNode,
 } from "@/lib/run-graph";
-
-/** The graph library loads with the first graph on screen, not with the page. */
-const FlowCanvas = defineAsyncComponent(
-  () => import("@/components/views/FlowCanvas.vue"),
-);
 
 const props = defineProps<{
   graph: PipelineRunGraph;
@@ -117,6 +113,8 @@ const edgeAttrs = (e: RunEdge): Record<string, string | undefined> => ({
   "data-highlighted": highlight.value?.edges.has(e.id) ? "true" : undefined,
   "data-expanded": e.id !== e.source.id ? "true" : undefined,
 });
+const edgeName = (e: RunEdge): string =>
+  `${e.label ?? "Items"} from ${e.source.from} to ${e.source.to}`;
 function pressEdge(e: RunEdge): void {
   if (e.dotted) return;
   if (e.id !== e.source.id) emit("closeEdge");
@@ -144,7 +142,7 @@ const flows = computed(() =>
       :class="['min-h-0 flex-1', entering ? 'lg-animating' : '']"
       data-testid="run-graph-block"
     >
-      <FlowCanvas
+      <LazyFlowCanvas
         ref="canvas"
         :build="build"
         label="Step graph of the run"
@@ -158,6 +156,7 @@ const flows = computed(() =>
         :look="look"
         :edge-class="edgeClass"
         :edges-pressable="edgePressable"
+        :edge-label-of="edgeName"
         :node-attrs="nodeAttrs"
         :edge-attrs="edgeAttrs"
         :highlight="highlight"
@@ -165,9 +164,7 @@ const flows = computed(() =>
         @press="(n: RunNode) => n.kind === 'step' && emit('pressStep', n.id)"
         @press-edge="pressEdge"
       >
-        <template
-          #node="{ node: n, container }: { node: RunNode; container: boolean }"
-        >
+        <template #node="{ node: n, container }">
           <RunEdgeStrip
             v-if="n.kind === 'strip'"
             :node="n"
@@ -184,7 +181,7 @@ const flows = computed(() =>
             :end-kind="ends.get(n.id) ?? null"
           />
         </template>
-      </FlowCanvas>
+      </LazyFlowCanvas>
     </div>
 
     <div

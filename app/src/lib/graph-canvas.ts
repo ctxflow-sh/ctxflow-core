@@ -94,3 +94,57 @@ export function edgePath(
     : `M${x1} ${y1} C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
   return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
 }
+
+/**
+ * The props of the graph canvas, one declaration for `FlowCanvas.vue` and for `LazyFlowCanvas.vue`
+ * (the typed entry that loads it on demand).
+ */
+export interface FlowCanvasProps<N extends CanvasNode, E extends CanvasEdge> {
+  /** Places the graph for `room` pixels; null when there is nothing to draw. */
+  build: (room: number) => CanvasLayout<N, E> | null;
+  /** Name of the graph for assistive tech. */
+  label: string;
+  testid?: string;
+  /** `fixed`: sized by its content, inside a page. `fill`: fills its parent. */
+  mode?: "fixed" | "fill";
+  /** Zoom buttons and fit-to-view. */
+  controls?: boolean;
+  minimap?: boolean;
+  /** Dotted background. */
+  background?: boolean;
+  /** The node is a button (emits `press`); else a labelled image. */
+  pressable: (node: N) => boolean;
+  /** Border and background classes of a node. */
+  look: (node: N) => string;
+  /** Where a node leads when it is a link (a real anchor: new tab, middle click); undefined for a button or an image. */
+  hrefOf?: (node: N) => string | undefined;
+  /** `aria-expanded` of a node that toggles; undefined for none. */
+  expandedOf?: (node: N) => boolean | undefined;
+  edgeClass: (edge: E) => string;
+  /** The node holds controls of its own (buttons, links): it is a plain group, not a button or an image, so its content stays reachable. */
+  hosts?: (node: N) => boolean;
+  /** Edges are buttons (emit `pressEdge`): one focusable control at the middle of each; all of them, or those the function accepts. */
+  edgesPressable?: boolean | ((edge: E) => boolean);
+  /** Accessible name of a pressable edge. Default: its label, else "<from> to <to>" by the names of the nodes. */
+  edgeLabelOf?: (edge: E) => string;
+  /** Extra attributes of a node and of an edge (`data-*`). */
+  nodeAttrs?: (node: N) => Record<string, string | undefined>;
+  edgeAttrs?: (edge: E) => Record<string, string | undefined>;
+  /** Class of the text of an edge label. */
+  labelClass?: string;
+  /** Ids to stand out: the rest is dimmed. Null: nothing is dimmed. */
+  highlight?: {
+    nodes: ReadonlySet<string>;
+    edges: ReadonlySet<string>;
+  } | null;
+}
+
+export interface FlowCanvasEmits<N, E> {
+  press: [node: N];
+  pressEdge: [edge: E];
+}
+
+export interface FlowCanvasSlots<N> {
+  /** Content of a node (the header of a container). */
+  node(props: { node: N; container: boolean }): unknown;
+}
