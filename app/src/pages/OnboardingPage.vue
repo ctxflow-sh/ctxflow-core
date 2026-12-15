@@ -7,6 +7,7 @@
  * directly sees their pending invitations first.
  */
 import { ArrowRight, Check } from "@lucide/vue";
+import { ORPCError } from "@orpc/client";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
@@ -23,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useAnswerInvitation } from "@/composables/useAnswerInvitation";
 import { useAuthClient } from "@/composables/useAuthClient";
+import { isDemoProject, useDemoAgentStatus } from "@/composables/useDemoAgent";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { useSession } from "@/composables/useSession";
@@ -82,7 +84,18 @@ async function answerInvitation(
   }
 }
 
-const STEPS = ["Name", "Key", "First trace"] as const;
+/** Organization, then (optionally) the sample project of the demo agent instead of a project and a key. */
+const demoStatus = useDemoAgentStatus();
+const demoOffered = computed(() => demoStatus.data.value?.enabled === true);
+const demoChat = computed(() => demoStatus.data.value?.chat === true);
+/** "Your own agent" is the default: it keeps the flow of an instance without a demo. */
+const start = ref<"own" | "demo">("own");
+const demo = computed(() => demoOffered.value && start.value === "demo");
+const STEPS_OWN = ["Name", "Key", "First trace"] as const;
+const STEPS_DEMO = ["Name", "Demo"] as const;
+const steps = computed<readonly string[]>(() =>
+  demo.value ? STEPS_DEMO : STEPS_OWN,
+);
 const activeEnvironment = useActiveEnvironment();
 const authClient = useAuthClient();
 const endpoint = otlpEndpoint(location.origin);
@@ -95,6 +108,9 @@ function onEnvKeydown(event: KeyboardEvent): void {
 }
 function onEnvFocus(slug: string): void {
   if (arrowing) envSlug.value = slug;
+}
+function onStartFocus(value: "own" | "demo"): void {
+  if (arrowing) start.value = value;
 }
 
 const orgName = ref("");
@@ -126,7 +142,7 @@ watch(created, async (key) => {
 const canSubmit = computed(
   () =>
     slugify(orgName.value) !== "" &&
-    (wantsNew || slugify(projectName.value) !== "") &&
+    (wantsNew || demo.value || slugify(projectName.value) !== "") &&
     !pending.value,
 );
 
@@ -151,7 +167,38 @@ async function submitOrganization(): Promise<void> {
   else pending.value = false;
 }
 
-/** Organization, project, then a key in the chosen environment. */
+/** Creates the demo agent project; when it already exists (a retry), takes the existing one. */
+async function createDemoProject(): Promise<string> {
+  try {
+    return (await orpc.demoAgent.create.call()).project.id;
+  } catch (e) {
+    if (!(e instanceof ORPCError) || e.code !== "CONFLICT") throw e;
+    const projects = await orpc.projects.list.call();
+    const existing = projects.find((p) => isDemoProject(p.slug));
+    if (existing === undefined) throw e;
+    return existing.id;
+  }
+}
+
+/** Organization, the demo project, then the chat (or its Development environment without chat). */
+async function setUpDemo(): Promise<void> {
+  if (made.value.projectId === null) {
+    made.value.projectId = await createDemoProject();
+  }
+  const projectId = made.value.projectId;
+  const environments = await orpc.projectEnvironments.environments.list.call({
+    projectId,
+  });
+  const env = environments.find((e) => e.slug === "dev");
+  if (env === undefined) throw new Error("The environment was not created.");
+  activeEnvironment.set({ projectId, environmentId: env.id });
+  await queryClient.invalidateQueries({ queryKey: orpc.projects.list.key() });
+  await router.push(
+    demoChat.value ? "/demo" : environmentPath(projectId, env.id),
+  );
+}
+
+/** Organization, project, then a key in the chosen environment (or the demo project). */
 async function submitSetUp(): Promise<void> {
   if (!canSubmit.value) return;
   pending.value = true;
@@ -159,6 +206,10 @@ async function submitSetUp(): Promise<void> {
     if (!made.value.organization) {
       if (!(await createOrganization())) return;
       made.value.organization = true;
+    }
+    if (demo.value) {
+      await setUpDemo();
+      return;
     }
     if (made.value.projectId === null) {
       const project = await orpc.projects.create.call({
@@ -247,7 +298,7 @@ async function submitSetUp(): Promise<void> {
         data-testid="first-run-steps"
       >
         <li
-          v-for="(label, i) in STEPS"
+          v-for="(label, i) in steps"
           :key="label"
           :aria-current="step === i ? 'step' : undefined"
           class="inline-flex items-center gap-1.5"
@@ -359,7 +410,62 @@ async function submitSetUp(): Promise<void> {
             :disabled="pending || made.organization"
           />
         </div>
-        <div class="flex flex-col gap-2">
+        <div v-if="demoOffered" class="flex flex-col gap-2">
+          <span id="fr-start" class="text-sm font-medium">Start with</span>
+          <RadioGroupRoot
+            v-model="start"
+            class="grid gap-2 sm:grid-cols-2"
+            aria-labelledby="fr-start"
+            :disabled="pending"
+            data-testid="first-run-start"
+            @keydown.capture="onEnvKeydown"
+            @keyup="arrowing = false"
+          >
+            <RadioGroupItem
+              value="demo"
+              data-testid="first-run-demo"
+              class="flex flex-col gap-1 rounded-md border border-border p-3 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:border-primary"
+              @focus="onStartFocus('demo')"
+            >
+              <span class="text-sm font-medium">A demo project</span>
+              <span class="text-xs text-muted-foreground">{{
+                demoChat
+                  ? "A ready RAG agent you can chat with. Watch ctxflow record it live."
+                  : "Sample traces of a RAG agent: pipelines, conversations, retrieved chunks."
+              }}</span>
+            </RadioGroupItem>
+            <RadioGroupItem
+              value="own"
+              data-testid="first-run-own"
+              class="flex flex-col gap-1 rounded-md border border-border p-3 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=checked]:border-primary"
+              @focus="onStartFocus('own')"
+            >
+              <span class="text-sm font-medium">Your own agent</span>
+              <span class="text-xs text-muted-foreground"
+                >Create a project and get a key to send your traces.</span
+              >
+            </RadioGroupItem>
+          </RadioGroupRoot>
+        </div>
+        <p
+          v-if="demo"
+          class="flex items-start gap-2 text-sm text-muted-foreground"
+          data-testid="first-run-demo-hint"
+        >
+          <span
+            :class="[
+              'mt-1.5 size-2 shrink-0 rounded-full',
+              demoChat ? 'bg-success' : 'bg-warning',
+            ]"
+            aria-hidden="true"
+          />
+          {{
+            demoChat
+              ? "We create the project demo-agent with sample data and open Chat demo."
+              : "We create the project demo-agent with sample data. Live chat is off on this instance."
+          }}
+        </p>
+        <div v-if="!demo" class="flex flex-col gap-2">
           <Label for="fr-project">Project</Label>
           <Input
             id="fr-project"
@@ -369,7 +475,7 @@ async function submitSetUp(): Promise<void> {
             :disabled="pending || made.projectId !== null"
           />
         </div>
-        <div class="flex flex-col gap-2">
+        <div v-if="!demo" class="flex flex-col gap-2">
           <span id="fr-env" class="text-sm font-medium">First environment</span>
           <RadioGroupRoot
             v-model="envSlug"
@@ -398,7 +504,13 @@ async function submitSetUp(): Promise<void> {
         size="lg"
         data-testid="first-run-create"
         :disabled="!canSubmit"
-        >Create and get a key<ArrowRight
+        >{{
+          !demo
+            ? "Create and get a key"
+            : demoChat
+              ? "Create and open the demo"
+              : "Create and explore"
+        }}<ArrowRight
       /></Button>
     </form>
 
