@@ -122,7 +122,6 @@ export interface RunModel {
   links: (e: number) => ExecLinks;
 }
 
-const mentionKeyOf = itemKeyOf;
 /** Sorts after any time text. */
 const NONE = "\uffff";
 
@@ -208,7 +207,7 @@ function execLinksOf(
   };
   const paired = new Set<string>();
   for (const p of s.pairs) {
-    paired.add(mentionKeyOf(p.output));
+    paired.add(itemKeyOf(p.output));
     for (const input of resolve(p.input)) {
       for (const output of resolve(p.output)) {
         add(links.reaches, input, output);
@@ -217,7 +216,7 @@ function execLinksOf(
     }
   }
   for (const m of s.outputs) {
-    if (paired.has(mentionKeyOf(m))) continue;
+    if (paired.has(itemKeyOf(m))) continue;
     for (const o of resolve(m)) {
       links.free.push(o);
       links.freeSet.add(o);

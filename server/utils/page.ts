@@ -25,18 +25,18 @@ export function decodeCursor(
   return { time: date, id };
 }
 
+/** A cursor of the parts (strings, numbers) of a position: a base64url JSON array. */
+export function encodeJsonCursor(parts: readonly (string | number)[]): string {
+  return Buffer.from(JSON.stringify(parts)).toString("base64url");
+}
+
 /** Cursor of a count-sorted page: count, short tie-break key (a hash) and a best-effort bound (not a snapshot). */
 export function encodeCountCursor(
   count: number,
   key: string,
   asOf: number,
 ): string {
-  return Buffer.from(JSON.stringify([count, key, asOf])).toString("base64url");
-}
-
-/** A cursor of the parts (strings, numbers) of a position: a base64url JSON array. */
-export function encodeJsonCursor(parts: readonly (string | number)[]): string {
-  return Buffer.from(JSON.stringify(parts)).toString("base64url");
+  return encodeJsonCursor([count, key, asOf]);
 }
 
 /** Parts of a cursor that is a base64url JSON array (`encodeCountCursor` and the like); empty on anything else. */
