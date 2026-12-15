@@ -10,6 +10,7 @@ import type { Shell } from "@/composables/useShell";
 import { useThemeToggle } from "@/composables/useThemeToggle";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useOrgRole } from "@/composables/useOrgRole";
+import { useDemoAgentStatus } from "@/composables/useDemoAgent";
 import { useSession } from "@/composables/useSession";
 import { abortWindowReads } from "@/composables/useWindowRead";
 import { useAuthClient } from "@/composables/useAuthClient";
@@ -32,6 +33,7 @@ import {
 } from "reka-ui";
 import {
   ACCOUNT_NAV,
+  DEMO_NAV,
   ENVIRONMENT_NAV_GROUPS,
   PROJECT_NAV,
   environmentPath,
@@ -85,6 +87,7 @@ watch(
 
 const { isDark, toggle: toggleTheme } = useThemeToggle();
 const { can } = useOrgRole();
+const demoStatus = useDemoAgentStatus();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
 /** Groups the user opened or closed by hand, by label; the rest follow the active item. */
@@ -178,6 +181,35 @@ async function signOut(): Promise<void> {
             />
           </SidebarMenuItem>
         </SidebarMenu>
+      </SidebarGroup>
+      <SidebarGroup v-if="demoStatus.data.value?.chat === true" class="py-0">
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                as-child
+                :is-active="DEMO_NAV.id === shell.activeId.value"
+                :tooltip="DEMO_NAV.label"
+                class="border-gradient-brand [--gradient-fill:var(--sidebar)]"
+              >
+                <RouterLink
+                  :to="DEMO_NAV.href"
+                  :aria-current="
+                    DEMO_NAV.id === shell.activeId.value ? 'page' : undefined
+                  "
+                  :data-testid="`nav-${DEMO_NAV.id}`"
+                >
+                  <component :is="DEMO_NAV.icon" />
+                  <span>{{ DEMO_NAV.label }}</span>
+                  <span
+                    class="ml-auto rounded-full bg-primary/15 px-1.5 font-mono text-[10px] leading-4 tracking-wide text-primary uppercase group-data-[collapsible=icon]:hidden"
+                    >Live</span
+                  >
+                </RouterLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroupContent>
       </SidebarGroup>
       <template v-if="projectId !== null && environmentId !== null">
         <SidebarGroup

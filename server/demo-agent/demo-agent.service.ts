@@ -3,6 +3,7 @@ import {
   EMBED_TOKEN_MAX_SECONDS,
   signEmbedToken,
 } from "#shared/demo-agent/protocol";
+import { DEMO_PROJECT_SLUG } from "#shared/demo-agent-project";
 import { createApiKey } from "../api-keys/api-keys.service";
 import * as environmentRepo from "../environments/environments.repo";
 import { notFound } from "../errors";
@@ -20,7 +21,7 @@ import { demoAgentConfig } from "./demo-agent.config";
 import { loadSampleData } from "./sample";
 
 /** Slug and name of the demo project, and the slug of its environment that receives the traces. */
-const DEMO_PROJECT = "demo-agent";
+const DEMO_PROJECT = DEMO_PROJECT_SLUG;
 const DEMO_ENVIRONMENT_SLUG = "dev";
 /** How long the answer of the service health is kept. */
 const HEALTH_TTL_MS = 60_000;
@@ -46,9 +47,11 @@ export async function getDemoAgentStatus(): Promise<{
 }
 
 /** Creates the `demo-agent` project (CONFLICT when it exists) and loads its sample data into Development. */
-export async function createDemoProject(
-  ctx: TenantContext,
-): Promise<{ project: ProjectRow; sampleSpans: number }> {
+export async function createDemoProject(ctx: TenantContext): Promise<{
+  project: ProjectRow;
+  environmentId: string;
+  sampleSpans: number;
+}> {
   if (demoAgentConfig() === null) throw notFound("The demo agent is not on");
   const project = await createProject(ctx, DEMO_PROJECT);
   const environmentId = await withTenant(
@@ -66,7 +69,7 @@ export async function createDemoProject(
     { tenantId: ctx.tenantId, projectId: project.id, environmentId },
     new Date(),
   );
-  return { project, sampleSpans: spans };
+  return { project, environmentId, sampleSpans: spans };
 }
 
 /**
@@ -81,6 +84,7 @@ export async function openDemoSession(
   projectId: string;
   environmentId: string;
   embedUrl: string;
+  token: string;
   origin: string;
   expiresAt: string;
 }> {
@@ -144,6 +148,7 @@ export async function openDemoSession(
     projectId,
     environmentId,
     embedUrl: `${config.url}/embed?t=${encodeURIComponent(token)}`,
+    token,
     origin: config.origin,
     expiresAt: new Date(exp * 1000).toISOString(),
   };

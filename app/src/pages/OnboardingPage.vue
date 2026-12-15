@@ -171,33 +171,46 @@ async function submitOrganization(): Promise<void> {
   else pending.value = false;
 }
 
-/** Creates the demo agent project; when it already exists (a retry), takes the existing one. */
-async function createDemoProject(): Promise<string> {
+/** Creates the demo agent project; when it already exists (a retry), takes the existing one (no environment id then). */
+async function createDemoProject(): Promise<{
+  projectId: string;
+  environmentId: string | null;
+}> {
   try {
-    return (await orpc.demoAgent.create.call()).project.id;
+    const created = await orpc.demoAgent.create.call();
+    return {
+      projectId: created.project.id,
+      environmentId: created.environmentId,
+    };
   } catch (e) {
     if (!(e instanceof ORPCError) || e.code !== "CONFLICT") throw e;
     const projects = await orpc.projects.list.call();
     const existing = projects.find((p) => isDemoProject(p.slug));
     if (existing === undefined) throw e;
-    return existing.id;
+    return { projectId: existing.id, environmentId: null };
   }
 }
 
 /** Organization, the demo project, then the chat (or its Development environment without chat). */
 async function setUpDemo(chat: boolean): Promise<void> {
+  let environmentId: string | null = null;
   if (made.value.projectId === null) {
-    made.value.projectId = await createDemoProject();
+    const demo = await createDemoProject();
+    made.value.projectId = demo.projectId;
+    environmentId = demo.environmentId;
   }
   const projectId = made.value.projectId;
-  const environments = await orpc.projectEnvironments.environments.list.call({
-    projectId,
-  });
-  const env = environments.find((e) => e.slug === "dev");
-  if (env === undefined) throw new Error("The environment was not created.");
-  activeEnvironment.set({ projectId, environmentId: env.id });
+  if (environmentId === null) {
+    const environments = await orpc.projectEnvironments.environments.list.call({
+      projectId,
+    });
+    const env = environments.find((e) => e.slug === "dev");
+    if (env === undefined) throw new Error("The environment was not created.");
+    environmentId = env.id;
+  }
+  activeEnvironment.set({ projectId, environmentId });
   await queryClient.invalidateQueries({ queryKey: orpc.projects.list.key() });
-  await router.push(chat ? "/demo" : environmentPath(projectId, env.id));
+  await router.push(chat ? "/demo" : environmentPath(projectId, environmentId));
 }
 
 /** Organization, project, then a key in the chosen environment (or the demo project). */
