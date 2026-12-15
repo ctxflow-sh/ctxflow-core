@@ -554,35 +554,47 @@ function addEnd(model: RunModel, st: PathState, e: number, kind: string): void {
   st.ends.set(`${node}${SEP}${kind}`, { node, kind });
 }
 
+/** Receives each item a step of the walk reaches. */
+type Reach = (item: ModelItem) => void;
+
 /** The inputs that feed `item`, from the executions that output it: those a pair names, or every input of an execution no pair names it in. */
-function feeding(model: RunModel, st: PathState, item: ModelItem): ModelItem[] {
-  const next: ModelItem[] = [];
+function feeding(
+  model: RunModel,
+  st: PathState,
+  item: ModelItem,
+  reach: Reach,
+): void {
   for (const e of item.producers) {
     st.execs.add(e);
     const l = model.links(e);
-    next.push(...(l.fedBy.get(item) ?? []));
-    if (l.freeSet.has(item)) next.push(...l.inputs);
+    for (const i of l.fedBy.get(item) ?? []) reach(i);
+    if (l.freeSet.has(item)) for (const i of l.inputs) reach(i);
   }
-  return next;
 }
 
 /** The outputs the executions that take `item` derive from it; where it gets no further the path ends. */
-function derived(model: RunModel, st: PathState, item: ModelItem): ModelItem[] {
-  const next: ModelItem[] = [];
+function derived(
+  model: RunModel,
+  st: PathState,
+  item: ModelItem,
+  reach: Reach,
+): void {
   for (const e of item.consumers) {
     st.execs.add(e);
     const l = model.links(e);
-    const reached = [...(l.reaches.get(item) ?? []), ...l.free];
-    next.push(...reached);
-    if (reached.length === 0) addEnd(model, st, e, item.kind);
+    const paired = l.reaches.get(item) ?? [];
+    for (const o of paired) reach(o);
+    for (const o of l.free) reach(o);
+    if (paired.length === 0 && l.free.length === 0) {
+      addEnd(model, st, e, item.kind);
+    }
   }
   if (item.consumers.size === 0) {
     for (const e of item.producers) addEnd(model, st, e, item.kind);
   }
-  return next;
 }
 
-/** One direction of the closure from `starts`, bounded by `cap` items. */
+/** One direction of the closure from `starts`, bounded by `cap` items: nothing is queued past it. */
 function walkPath(
   model: RunModel,
   st: PathState,
@@ -592,20 +604,21 @@ function walkPath(
 ): void {
   const seen = new Set(starts.map((i) => i.key));
   const queue = [...starts];
-  while (queue.length > 0) {
-    const item = queue.shift()!;
-    if (st.items.size >= cap && !st.items.has(item.key)) {
+  let head = 0;
+  const reach: Reach = (n) => {
+    if (seen.has(n.key)) return;
+    if (st.items.size + queue.length - head >= cap && !st.items.has(n.key)) {
       st.truncated = true;
-      continue;
+      return;
     }
+    seen.add(n.key);
+    queue.push(n);
+  };
+  for (; head < queue.length; head++) {
+    const item = queue[head]!;
     st.items.set(item.key, item);
-    for (const n of forward
-      ? derived(model, st, item)
-      : feeding(model, st, item)) {
-      if (seen.has(n.key)) continue;
-      seen.add(n.key);
-      queue.push(n);
-    }
+    if (forward) derived(model, st, item, reach);
+    else feeding(model, st, item, reach);
   }
 }
 

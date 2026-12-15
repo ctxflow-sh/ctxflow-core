@@ -272,7 +272,7 @@ export type RunGraphEdge = z.infer<typeof runGraphEdgeSchema>;
 export const pipelineRunGraphSchema = z.object({
   nodes: z.array(runGraphNodeSchema),
   edges: z.array(runGraphEdgeSchema),
-  /** The run has more than `MAX_RUN_STEPS` steps: the graph is of the first ones. */
+  /** The run has more than `MAX_RUN_STEPS` steps, or more than that many record writes: the graph and its records are partial. */
   truncated: z.boolean(),
 });
 export type PipelineRunGraph = z.infer<typeof pipelineRunGraphSchema>;
@@ -309,6 +309,8 @@ export type RunItemsQuery = z.infer<typeof runItemsQuerySchema>;
 export const runItemsPageSchema = pageOutput(runItemSchema).extend({
   /** Distinct items of the whole run by kind, whatever the filters and the page. */
   kinds: z.array(artifactCountSchema),
+  /** The run has more than `MAX_RUN_STEPS` steps or record writes: the items and `kinds` are partial. */
+  truncated: z.boolean(),
 });
 export type RunItemsPage = z.infer<typeof runItemsPageSchema>;
 
@@ -341,7 +343,7 @@ export const runItemPathSchema = z.object({
   ),
   /** Where the path stops inside the run with nothing that takes the item: the node and the kind of the item. */
   ends: z.array(z.object({ node: z.string(), kind: z.string() })),
-  /** The closure reached `MAX_PATH_ITEMS` and was cut. */
+  /** The closure reached `MAX_PATH_ITEMS` and was cut, or the run is partial (more than `MAX_RUN_STEPS` steps or record writes). */
   truncated: z.boolean(),
 });
 export type RunItemPath = z.infer<typeof runItemPathSchema>;

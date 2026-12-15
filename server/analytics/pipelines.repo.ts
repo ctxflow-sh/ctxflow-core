@@ -1235,9 +1235,15 @@ async function loadRunModel(
     run,
   );
   // The record writes (`data.write`) are lineage spans, not steps: each belongs to the step it runs in.
-  const writers = run.units
+  // By start, then span, so that a cut keeps the same writers on every read.
+  const allWriters = run.units
     .filter((u) => !u.is_step && u.step_kind === "data-write")
-    .slice(0, MAX_RUN_STEPS);
+    .sort(
+      (a, b) =>
+        (a.started_text ?? "").localeCompare(b.started_text ?? "", "en") ||
+        a.span_id.localeCompare(b.span_id, "en"),
+    );
+  const writers = allWriters.slice(0, MAX_RUN_STEPS);
   const writerArtifacts = await loadStepArtifacts(
     tx,
     chain,
@@ -1315,7 +1321,10 @@ async function loadRunModel(
         : [graphStepOf(w, writerArtifacts.get(w.id), name, above, true)];
     }),
   ];
-  return { model: buildRunModel(graphSteps), truncated };
+  return {
+    model: buildRunModel(graphSteps),
+    truncated: truncated || allWriters.length > MAX_RUN_STEPS,
+  };
 }
 
 /** The step graph of the run `runRef`; null when the environment has no such run. */
@@ -1358,6 +1367,7 @@ export async function readRunItems(
   });
   return {
     kinds: runKinds(model),
+    truncated: loaded.truncated,
     items: page.items,
     nextCursor: page.next === null ? null : encodeJsonCursor(page.next),
   };
@@ -1380,6 +1390,7 @@ export async function readRunItemPath(
   if (path === null) throw notFound("Item not found");
   return {
     ...path,
+    truncated: path.truncated || loaded.truncated,
     executions: path.executions.map((e) => ({
       ...e,
       span: spanLinkOf(chain.environmentId, e.traceId, e.spanId),
