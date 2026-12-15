@@ -392,3 +392,44 @@ describe("agent nodes below a chain span of an agent turn", () => {
     expect(agents.map((a) => a.id)).toEqual(["support-bot"]);
   });
 });
+
+describe("a child agent span whose interval contains its parent agent", () => {
+  it("is a sub-agent: one turn, on the root agent, for the labels and the SQL readers", async () => {
+    const agent = (
+      id: string,
+      parent: string | undefined,
+      name: string,
+      to: number,
+    ): SpanSpec => ({
+      id,
+      parent,
+      name: `invoke_agent ${name}`,
+      scope: "genai",
+      from: id === ROOT ? 0 : -10,
+      to,
+      attrs: {
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.agent.name": name,
+      },
+    });
+    const read = await ingestTrace(
+      admin,
+      server,
+      "dialect-late-child",
+      "c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7",
+      [
+        agent(ROOT, undefined, "outer", 1_000),
+        // The child starts before and ends after the root (clock skew): the clocks must not matter.
+        agent("b000000000000001", ROOT, "inner", 1_070),
+      ],
+      "late-app",
+    );
+    expect((await readTurn(server, read)).agent?.name).toBe("outer");
+    const agents = await getJson<AgentRef[]>(
+      server,
+      read.cookie,
+      `/api/v1/environments/${read.tenant.environmentId}/agents?${WINDOW}`,
+    );
+    expect(agents.map((a) => a.id)).toEqual(["outer"]);
+  });
+});

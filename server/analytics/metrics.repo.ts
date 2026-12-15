@@ -36,8 +36,7 @@ import {
   type SignalArms,
 } from "./signals.repo";
 import {
-  agentContainsSql,
-  stepParentSql,
+  subAgentSql,
   agentTurnSpan,
   inTracesWhere,
   queryable,
@@ -150,10 +149,7 @@ async function sums(
     agent_turn as (
       select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent
       from act a
-      left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
-      where a.turn_kind = 'agent' and p.span_id is null
-        and not exists (select 1 from act c where c.trace_id = a.trace_id and c.turn_kind = 'agent' and ${agentContainsSql("c", "a")}
-      and not ${stepParentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)})),
+      where a.turn_kind = 'agent' and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
     turns as materialized (
       select x.*, count(*) over (partition by x.trace_id) as n from (
         select t.trace_id, t.turn_span, t.started_at, t.agent from agent_turn t

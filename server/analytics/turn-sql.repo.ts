@@ -17,12 +17,7 @@ import { activityPredicate } from "../trace/trace.repo";
 import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
-import {
-  agentContainsSql,
-  agentTurnSpan,
-  inTracesWhere,
-  stepParentSql,
-} from "./slice.repo";
+import { agentTurnSpan, inTracesWhere, subAgentSql } from "./slice.repo";
 
 /**
  * The CTEs `act`, `turns`, `calls` and `tstat` of the window and agent of `query`, to follow a
@@ -82,11 +77,7 @@ agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
          false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
   from act a
-  left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
-                 and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
-  where a.turn_kind = 'agent' and p.span_id is null
-    and not exists (select 1 from act c where c.trace_id = a.trace_id and c.turn_kind = 'agent' and ${agentContainsSql("c", "a")}
-      and not ${stepParentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)})),
+  where a.turn_kind = 'agent' and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
 turns as materialized (
   select * from agent_turn
   union all

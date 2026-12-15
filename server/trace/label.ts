@@ -262,41 +262,34 @@ function byStartOf(times: Times) {
   };
 }
 
+/** Most parent hops the sub-agent walk takes; the SQL readers (`subAgentSql`) walk the same number. */
+export const MAX_AGENT_HOPS = 32;
+
 /**
- * Turn spans: an agent span that is not a sub-agent. An agent is a sub-agent when its direct parent
- * is an agent or a tool span (the one-hop rule), or when another agent span of the trace contains it in
- * time (unless its parent is a step span) (an agent below a chain span of another agent, as the nodes of a LangGraph graph are). Of two agent
- * spans with the same interval the one with the lower id contains the other.
+ * Turn spans: an agent span that is not a sub-agent. An agent span is a sub-agent when, walking up its
+ * parent chain, an agent span or a tool span comes before any step span. The walk stops at a step span
+ * (the agent is then a turn of that step), at a span with no parent, at a parent that is not in the
+ * trace, or after `MAX_AGENT_HOPS` hops; in all four cases the agent span is a turn span. An ancestor
+ * that is both a step and an agent or tool span counts as agent or tool.
  * A trace with no turn span but with activity is one turn on its earliest parentless span.
  */
 function turnMarks(
   spans: LabelSpan[],
   byId: Map<string, LabelSpan>,
   byStart: (a: LabelSpan, b: LabelSpan) => number,
-  times: Times,
 ): { marks: LabelSpan[]; traceTurn: boolean } {
-  const allAgents = spans.filter(isAgent);
-  const containedInAgent = (s: LabelSpan): boolean => {
-    // An agent that starts a step is a turn of the step.
-    const parent =
-      s.parentSpanId === null ? undefined : byId.get(s.parentSpanId);
-    if (parent !== undefined && isStep(parent)) return false;
-    const t = times.get(s.spanId)!;
-    if (t.start === null || t.end === null) return false;
-    return allAgents.some((c) => {
-      const o = times.get(c.spanId)!;
-      if (c.spanId === s.spanId || o.start === null || o.end === null)
-        return false;
-      if (o.start > t.start! || o.end < t.end!) return false;
-      return o.start < t.start! || o.end > t.end! || c.spanId < s.spanId;
-    });
+  const isSubAgent = (s: LabelSpan): boolean => {
+    let id = s.parentSpanId;
+    for (let hop = 0; hop < MAX_AGENT_HOPS && id !== null; hop++) {
+      const p = byId.get(id);
+      if (p === undefined) return false;
+      if (isAgent(p) || isTool(p)) return true;
+      if (isStep(p)) return false;
+      id = p.parentSpanId;
+    }
+    return false;
   };
-  const agents = allAgents.filter(
-    (s) =>
-      !((p) => p !== undefined && (isAgent(p) || isTool(p)))(
-        s.parentSpanId === null ? undefined : byId.get(s.parentSpanId),
-      ) && !containedInAgent(s),
-  );
+  const agents = spans.filter((s) => isAgent(s) && !isSubAgent(s));
   if (agents.length > 0) return { marks: agents, traceTurn: false };
   if (!spans.some((s) => isAgent(s) || isLlm(s) || isTool(s))) {
     return { marks: [], traceTurn: false };
@@ -313,8 +306,7 @@ function turnMarks(
  *
  * Value dimensions (conversation, run, end user) use rules 0-3 over the carriers (spans with the column
  * set). Span dimensions (step, turn) use the same rules over the marking spans: a step span
- * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
- * (the one-hop sub-agent rule), or, with activity and no such span, the trace itself (fallback turn).
+ * is `isStep`; a turn span is an agent span that is not a sub-agent (an agent or a tool span comes before any step span going up), or, with activity and no such span, the trace itself (fallback turn).
  * Steps split the trace: with more than one step span, the conversation and turn rules run
  * inside each step (the spans in no step form one "outside" segment); the run rules run over the
  * whole trace. Per step and per dimension (conversation, turn), in this order:
@@ -359,12 +351,7 @@ export function labelTrace(spans: LabelSpan[]): TraceLabels {
   const userSet = markSet(userMarks);
 
   // Conversation and turn, per segment (the steps split the trace).
-  const { marks: turnSpans, traceTurn } = turnMarks(
-    spans,
-    byId,
-    byStart,
-    times,
-  );
+  const { marks: turnSpans, traceTurn } = turnMarks(spans, byId, byStart);
   const convAll = ordered
     .filter((s) => s.conversationKey !== null)
     .map((s) => markOf(s, s.conversationKey!));
