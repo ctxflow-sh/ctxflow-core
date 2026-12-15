@@ -196,6 +196,7 @@ export const turnSummarySchema = z.object({
   tokensIn: z.number().nullable(),
   tokensOut: z.number().nullable(),
   model: z.string().nullable(),
+  /** `error` when the span failed; `ok` when it finished without an error (an unset OpenTelemetry status counts as `ok`); `unset` only while it has no end time. */
   status: z.string().nullable(),
   /**
    * Omissions of the turn by kind, for the state dot of a timeline row. Null for a kind the environment
@@ -256,6 +257,7 @@ const toolCallViewSchema = z.object({
    * none), or a retrieval with a name of its own. The generic retrieval span and a rerank are not.
    */
   tool: z.boolean(),
+  /** `error` when the span failed; `ok` when it finished without an error (an unset OpenTelemetry status counts as `ok`); `unset` only while it has no end time. */
   status: z.string().nullable(),
   /** Links the client and server side of the same call. */
   pairId: z.string().nullable(),

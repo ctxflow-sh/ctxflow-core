@@ -341,11 +341,11 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       cookieA,
       `${base(a)}/calls?${WINDOW}&user=alice`,
     );
-    // Newest first: the local call (hour 3, status unset: the span has no status), then the two pairs of hour 0 (one per tool).
+    // Newest first: the local call (hour 3, status ok: it finished with no status set), then the two pairs of hour 0 (one per tool).
     expect(
       aliceCalls.items.map((c) => [c.toolName, c.status, c.remote, c.userRef]),
     ).toEqual([
-      ["lookup", "unset", false, "alice"],
+      ["lookup", "ok", false, "alice"],
       ["send_email", "error", true, "alice"],
       ["search_docs", "ok", true, "alice"],
     ]);

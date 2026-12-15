@@ -7,6 +7,7 @@ import { openinference } from "./openinference.ts";
 import { openllmetry } from "./openllmetry.ts";
 import { otel_core } from "./otel-core.ts";
 import { otel_genai } from "./otel-genai.ts";
+import { vercel_ai } from "./vercel-ai.ts";
 import { END_USER_ID } from "../generated.ts";
 import type { ContentKind, Dialect } from "./types.ts";
 
@@ -21,6 +22,7 @@ export const DIALECTS: readonly Dialect[] = [
   openinference,
   openllmetry,
   langfuse,
+  vercel_ai,
   otel_core,
 ];
 

@@ -123,7 +123,12 @@ const eventRows = (span: SpanPayload): SpanEventValues[] =>
 export function spanParts(input: SpanInput): SpanParts {
   const attributes = new Attributes(input.span.attributes);
   const resource = new Attributes(input.resource.attributes);
-  const canonical = toCanonical(attributes, resource, input.scope.name);
+  const canonical = toCanonical(
+    attributes,
+    resource,
+    input.scope.name,
+    input.span.name,
+  );
   const { columns, ...lists } = unpack(canonical, {
     traceId: input.span.traceId,
     spanId: input.span.spanId,

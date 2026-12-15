@@ -123,7 +123,7 @@ const actionCallSchema = z.object({
   /** The head row of the call, for the trace explorer (`spanRef` is the hashed ref, as `id`). */
   span: spanLinkSchema,
   toolName: z.string(),
-  /** `error` if either side failed, else `ok` if either succeeded, else the status as derived. */
+  /** `error` if either side failed, else `ok` if either succeeded or finished with an `unset` status, else the status as derived. */
   status: z.string().nullable(),
   /** Same rule as `ActionTotals.remoteCalls`. */
   remote: z.boolean(),

@@ -181,7 +181,7 @@ curl -H "Authorization: Bearer <key>" \
 
 Two turn fields need a note:
 
-- `status` is the status of the turn span itself, as OpenTelemetry defines it: `ok`, `error` or `unset`. `unset` is the default and means the instrumentation did not set a status; it does **not** mean success or failure. A turn whose tool failed is still `unset` when your code did not mark the turn span as an error: the failure is on the tool call (`toolCalls[].status`) and shows as a `tool_failed` omission. Set the status of the turn span if you want the turn itself to read `error`.
+- `status` is the status of the turn span: `ok`, `error` or `unset`. A turn that finished without an error is `ok`, also when the instrumentation left the OpenTelemetry status unset (most libraries do). `unset` only shows for a span with no end time yet. A turn whose tool failed is still `ok` when your code did not mark the turn span as an error: the failure is on the tool call (`toolCalls[].status`) and shows as a `tool_failed` omission. Set the status of the turn span if you want the turn itself to read `error`.
 - `closed` is reserved for a future "no more spans of this trace are expected" mark. It is always `false` today; ignore it. A turn is complete when its spans stopped arriving (about a minute after the end of the turn), not when `closed` says so.
 
 The text of a turn (prompt, answer, the input, result and error of each tool call, the text of each retrieved chunk), each with a `state`: `stored`, `truncated`, `expired`, `over_cap` (more text than the size cap) or `not_received`:

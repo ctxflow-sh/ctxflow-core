@@ -27,7 +27,7 @@ import {
   activityPredicate,
   chainFilter,
 } from "../trace/trace.repo";
-import { callTwinsSql, isToolRowSql } from "./call-pairing.repo";
+import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import { c6Aggregate, type C6Aggregate } from "./lineage.repo";
 import {
   probeArms,
@@ -35,7 +35,7 @@ import {
   signalTimes,
   type SignalArms,
 } from "./signals.repo";
-import { agentTurnSpan, inTracesWhere, queryable } from "./slice.repo";
+import { subAgentSql, inAgentTurnTraces, queryable } from "./slice.repo";
 import { agentFilter, withoutNestedLoops } from "./turn-sql.repo";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
@@ -120,7 +120,7 @@ async function sums(
   const candidate =
     agent === undefined
       ? sql``
-      : sql` and ${inTracesWhere(chain, query, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, agent))}`;
+      : sql` and ${inAgentTurnTraces(chain, query, sql.raw("s.trace_id"), agent)}`;
   const extraConv = extraTraces(
     "conversation_key",
     "conv_flagged",
@@ -145,7 +145,7 @@ async function sums(
       select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent
       from act a
       left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
-      where a.turn_kind = 'agent' and p.span_id is null),
+      where a.turn_kind = 'agent' and p.span_id is null and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
     turns as materialized (
       select x.*, count(*) over (partition by x.trace_id) as n from (
         select t.trace_id, t.turn_span, t.started_at, t.agent from agent_turn t
@@ -167,8 +167,7 @@ async function sums(
     ${callTwinsSql("pair_twin", "calls0", { parentSpanId: "parent_span_id", name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
     calls as materialized (
       select c.id, c.trace_id, c.turn_span, coalesce(c.turn_span, '') as tk, c.agent, c.kind, c.side, c.remote, c.is_tool,
-             case when c.pair_id is not null then 'pair:' || c.pair_id
-                  else 'call:' || coalesce(w.client_span_id, c.span_id) end as lkey
+             ${callKeySql("c", "w", "'call:'")} as lkey
       from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
     glob as materialized (
       select c.trace_id, c.tk, c.lkey, c.agent, bool_or(c.side = 'server') as has_server,
