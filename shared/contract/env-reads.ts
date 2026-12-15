@@ -132,7 +132,7 @@ export const envReadsContract = {
     tags: ["Environments"],
     summary: "Agents seen in a window",
     description:
-      "The options of the `agent` filter, by name: the distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in `[from, to)`. An agent span under another agent or a tool span is a sub-agent, not a turn.",
+      "The options of the `agent` filter, by name: the distinct agent id (`agent_name`, else `agent_key`) of the turn spans received in `[from, to)`. An agent span with an agent or a tool span above it, before any step span, is a sub-agent, not a turn.",
   })
     .meta({ status: "done", audience: "public", mcp: { expose: true } })
     .input(environmentParams.and(agentsQuerySchema))

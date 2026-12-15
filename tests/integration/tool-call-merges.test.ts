@@ -1,15 +1,17 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { getJson, startServer, WINDOW, type RunningServer } from "./harness.ts";
 import {
-  getJson,
-  postTraces,
-  startServer,
-  type RunningServer,
-} from "./harness.ts";
-import { seedSession, seedTenant, type Tenant } from "./seed.ts";
-import type { TraceDetail } from "../../shared/trace-read";
-import type { TurnDetail } from "../../shared/agent-read";
-import { stableRef } from "../../server/utils/ref";
+  ingestTrace,
+  readTurn,
+  type Attr,
+  type SpanSpec,
+} from "./spans-body.ts";
+import type {
+  ConversationSummary,
+  Page,
+  TurnDetail,
+} from "../../shared/agent-read";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -24,81 +26,14 @@ afterAll(async () => {
   await admin.end();
 });
 
-type Attr = string | number;
-
-interface SpanSpec {
-  id: string;
-  parent?: string;
-  name: string;
-  scope: string;
-  kind?: number;
-  from: number;
-  to: number;
-  attrs: Record<string, Attr>;
-}
-
-const T0 = 1_800_000_000_000n;
-
-function attribute(key: string, value: Attr) {
-  return typeof value === "string"
-    ? { key, value: { stringValue: value } }
-    : { key, value: { intValue: String(value) } };
-}
-
-/** One OTLP request with every span of one trace, grouped by instrumentation scope. */
-function body(traceId: string, spans: SpanSpec[]) {
-  const scopes = [...new Set(spans.map((s) => s.scope))];
-  return {
-    resourceSpans: [
-      {
-        resource: { attributes: [attribute("service.name", "merge-agent")] },
-        scopeSpans: scopes.map((scope) => ({
-          scope: { name: scope },
-          spans: spans
-            .filter((s) => s.scope === scope)
-            .map((s) => ({
-              traceId,
-              spanId: s.id,
-              parentSpanId: s.parent ?? "",
-              name: s.name,
-              kind: s.kind ?? 1,
-              startTimeUnixNano: String(T0 + BigInt(s.from) * 1_000_000n),
-              endTimeUnixNano: String(T0 + BigInt(s.to) * 1_000_000n),
-              attributes: Object.entries(s.attrs).map(([k, v]) =>
-                attribute(k, v),
-              ),
-              status: { code: 0 },
-            })),
-        })),
-      },
-    ],
-  };
-}
-
-const apiOf = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
-
 /** Ingests one trace and reads its turn through the API. */
 async function turnOf(
   label: string,
   traceId: string,
   spans: SpanSpec[],
 ): Promise<TurnDetail> {
-  const tenant = await seedTenant(admin, label);
-  expect(
-    (await postTraces(server, tenant.secret, body(traceId, spans))).status,
-  ).toBe(200);
-  const cookie = await seedSession(admin, tenant);
-  const detail = await getJson<TraceDetail>(
-    server,
-    cookie,
-    `${apiOf(tenant)}/traces/${stableRef(tenant.environmentId, traceId)}`,
-  );
-  expect(detail.links.turns).toHaveLength(1);
-  return getJson<TurnDetail>(
-    server,
-    cookie,
-    `${apiOf(tenant)}/turns/${detail.links.turns[0]?.ref}`,
-  );
+  const read = await ingestTrace(admin, server, label, traceId, spans);
+  return readTurn(server, read);
 }
 
 const turnSpan = (to: number): SpanSpec => ({
@@ -222,5 +157,250 @@ describe("one call is one call; two calls are two calls", () => {
       ["d000000000000001", "ask-outer", "pair:ask-outer"],
       ["d000000000000002", "ask-inner", "pair:ask-inner"],
     ]);
+  });
+});
+
+const LI_SCOPE = "openinference.instrumentation.llama_index";
+
+/** The spans of a LlamaIndex FunctionAgent turn whose tool retrieves, as OpenInference emits them. */
+function llamaIndexTurn(): SpanSpec[] {
+  const base = (kind: string): Record<string, Attr> => ({
+    "ctxflow.conversation.id": "li-conversation",
+    "openinference.span.kind": kind,
+  });
+  return [
+    {
+      id: "a000000000000001",
+      name: "FunctionAgent.run",
+      scope: LI_SCOPE,
+      from: 0,
+      to: 5_000,
+      attrs: base("CHAIN"),
+    },
+    {
+      id: "a000000000000002",
+      parent: "a000000000000001",
+      name: "BaseWorkflowAgent.run_agent_step",
+      scope: LI_SCOPE,
+      from: 100,
+      to: 1_000,
+      attrs: base("CHAIN"),
+    },
+    {
+      id: "a000000000000003",
+      parent: "a000000000000002",
+      name: "OpenAI.astream_chat",
+      scope: LI_SCOPE,
+      from: 150,
+      to: 900,
+      attrs: {
+        ...base("LLM"),
+        "llm.model_name": "gpt-4o-mini",
+        "llm.token_count.prompt": 40,
+        "llm.token_count.completion": 9,
+      },
+    },
+    {
+      id: "a000000000000004",
+      parent: "a000000000000001",
+      name: "BaseWorkflowAgent.call_tool",
+      scope: LI_SCOPE,
+      from: 1_100,
+      to: 2_000,
+      attrs: base("CHAIN"),
+    },
+    {
+      id: "a000000000000005",
+      parent: "a000000000000004",
+      name: "FunctionTool.acall",
+      scope: LI_SCOPE,
+      from: 1_150,
+      to: 1_950,
+      attrs: { ...base("TOOL"), "tool.name": "lookup_policy" },
+    },
+    {
+      id: "a000000000000006",
+      parent: "a000000000000005",
+      name: "VectorIndexRetriever.aretrieve",
+      scope: LI_SCOPE,
+      from: 1_200,
+      to: 1_900,
+      attrs: { ...base("RETRIEVER"), ...docs("chunk-1", "chunk-2") },
+    },
+    {
+      id: "a000000000000007",
+      parent: "a000000000000006",
+      name: "VectorIndexRetriever._aretrieve",
+      scope: LI_SCOPE,
+      from: 1_250,
+      to: 1_850,
+      attrs: base("RETRIEVER"),
+    },
+  ];
+}
+
+describe("a LlamaIndex agent whose tool retrieves", () => {
+  const envOf = (t: { tenant: { environmentId: string } }) =>
+    `/api/v1/environments/${t.tenant.environmentId}`;
+
+  it("keeps the retrievals of the tool in the call of the tool", async () => {
+    const turn = await turnOf(
+      "merge-llamaindex",
+      "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+      llamaIndexTurn(),
+    );
+    // One call: the three rows share its key (the client groups by it), the tool row names it.
+    expect(new Set(turn.toolCalls.map((c) => c.callKey))).toEqual(
+      new Set(["span:a000000000000005"]),
+    );
+    expect(turn.toolCalls.filter((c) => c.tool).map((c) => c.toolName)).toEqual(
+      ["lookup_policy"],
+    );
+    // The items are on one retrieval row; the retriever it wraps adds no item.
+    expect(
+      turn.toolCalls.map((c) => [c.id, c.kind, c.contextItems.length]),
+    ).toEqual([
+      ["a000000000000005", "tool", 0],
+      ["a000000000000006", "retrieval", 2],
+      ["a000000000000007", "retrieval", 0],
+    ]);
+  });
+
+  it("counts a tool that retrieves as a retrieval call in the conversation topics", async () => {
+    const read = await ingestTrace(
+      admin,
+      server,
+      "merge-llamaindex-conv",
+      "f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3",
+      llamaIndexTurn(),
+    );
+    const list = await getJson<Page<ConversationSummary>>(
+      server,
+      read.cookie,
+      `${envOf(read)}/conversations?${WINDOW}&limit=10`,
+    );
+    expect(list.items).toHaveLength(1);
+    // A call with a retrieval row is left out of `topics.tools` (see `ConversationTopics`).
+    expect(list.items[0]?.topics).toMatchObject({ tools: [], toolCount: 0 });
+  });
+
+  it("names the agent only when a span declares it", async () => {
+    const withName = llamaIndexTurn().map((s) =>
+      s.name === "FunctionAgent.run"
+        ? {
+            ...s,
+            attrs: {
+              ...s.attrs,
+              "openinference.span.kind": "AGENT",
+              "ctxflow.agent.name": "support-bot",
+            },
+          }
+        : s,
+    );
+    expect(
+      (
+        await turnOf(
+          "merge-llamaindex-agent",
+          "f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4",
+          withName,
+        )
+      ).agent?.name,
+    ).toBe("support-bot");
+    // The OpenInference LlamaIndex spans carry no agent name: the root is a CHAIN with no name attribute.
+    expect(
+      (
+        await turnOf(
+          "merge-llamaindex-noagent",
+          "f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5",
+          llamaIndexTurn(),
+        )
+      ).agent,
+    ).toBeNull();
+  });
+});
+
+describe("a GenAI execute_tool span that wraps an MCP request", () => {
+  it("is one call with the MCP client and server rows", async () => {
+    const mcp = {
+      "mcp.method.name": "tools/call",
+      "mcp.session.id": "sess",
+      "jsonrpc.request.id": "1",
+    };
+    const turn = await turnOf(
+      "merge-mcp-wrap",
+      "f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+      [
+        turnSpan(5_000),
+        {
+          id: "d000000000000001",
+          parent: "a000000000000001",
+          name: "execute_tool search",
+          scope: "genai",
+          from: 100,
+          to: 3_000,
+          attrs: {
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": "search",
+            "gen_ai.tool.call.id": "call-x",
+          },
+        },
+        {
+          id: "d000000000000002",
+          parent: "d000000000000001",
+          name: "tools/call",
+          scope: "mcp-client",
+          kind: 3,
+          from: 200,
+          to: 2_900,
+          attrs: mcp,
+        },
+        {
+          id: "d000000000000003",
+          parent: "d000000000000002",
+          name: "tools/call search",
+          scope: "mcp-server",
+          kind: 2,
+          from: 300,
+          to: 2_800,
+          attrs: { ...mcp, "gen_ai.tool.name": "search" },
+        },
+      ],
+    );
+    expect(new Set(turn.toolCalls.map((c) => c.callKey))).toEqual(
+      new Set(["pair:call-x"]),
+    );
+  });
+});
+
+describe("the status of a finished turn and tool call", () => {
+  it("reads ok when the span left its status unset, and error when it failed", async () => {
+    const tool = (id: string, name: string, status: number): SpanSpec => ({
+      id,
+      parent: "a000000000000001",
+      name: `execute_tool ${name}`,
+      scope: "genai",
+      from: 100,
+      to: 900,
+      status,
+      attrs: {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": name,
+        "gen_ai.tool.call.id": name,
+      },
+    });
+    const turn = await turnOf(
+      "status-unset",
+      "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+      [
+        turnSpan(5_000),
+        tool("d000000000000001", "unsetTool", 0),
+        tool("d000000000000002", "okTool", 1),
+        tool("d000000000000003", "failedTool", 2),
+      ],
+    );
+    expect(turn.status).toBe("ok");
+    expect(
+      Object.fromEntries(turn.toolCalls.map((c) => [c.toolName, c.status])),
+    ).toEqual({ unsetTool: "ok", okTool: "ok", failedTool: "error" });
   });
 });

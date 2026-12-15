@@ -14,10 +14,10 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
 import { activityPredicate } from "../trace/trace.repo";
-import { callTwinsSql, isToolRowSql } from "./call-pairing.repo";
+import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
-import { agentTurnSpan, inTracesWhere } from "./slice.repo";
+import { inAgentTurnTraces, subAgentSql } from "./slice.repo";
 
 /**
  * The CTEs `act`, `turns`, `calls` and `tstat` of the window and agent of `query`, to follow a
@@ -45,7 +45,7 @@ export function windowTurnCtes(
   const candidate =
     agent === undefined || traces !== undefined
       ? sql``
-      : sql` and ${inTracesWhere(chain, query, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, agent))}`;
+      : sql` and ${inAgentTurnTraces(chain, query, sql.raw("s.trace_id"), agent)}`;
   // Only these traces (one slice of a list).
   const act =
     traces === undefined
@@ -79,7 +79,7 @@ agent_turn as (
   from act a
   left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
                  and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
-  where a.turn_kind = 'agent' and p.span_id is null),
+  where a.turn_kind = 'agent' and p.span_id is null and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
 turns as materialized (
   select * from agent_turn
   union all
@@ -100,8 +100,7 @@ calls0 as (
 ${callTwinsSql("pair_twin", "calls0", { parentSpanId: "parent_span_id", name: "name", side: "side", pairId: "pair_id", startedAt: "started_at", endedAt: "ended_at" })},
 calls2 as (
   select c.*,
-         case when c.pair_id is not null then 'pair:' || c.pair_id
-              else 'call:' || coalesce(w.client_span_id, c.span_id) end as lkey
+         ${callKeySql("c", "w", "'call:'")} as lkey
   from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
 calls as materialized (
   select c.*, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
@@ -153,6 +152,8 @@ export const NO_RETRIEVAL_CANDIDATE = sql`(not t.has_retrieval and not t.has_unl
 
 /** Readers inside `withoutNestedLoops` per transaction. */
 const nestedLoopsOff = new WeakMap<Tx, number>();
+/** The `jit` setting each transaction had before its first `withoutNestedLoops`. */
+const jitBefore = new WeakMap<Tx, string>();
 
 /**
  * Runs a WINDOW AGGREGATE over `windowTurnCtes` with nested loops off, then restores the setting.
@@ -174,8 +175,16 @@ export async function withoutNestedLoops<T>(
   // back on after the last, so none of them puts it back on under another one that still needs it.
   const running = (nestedLoopsOff.get(tx) ?? 0) + 1;
   nestedLoopsOff.set(tx, running);
-  if (running === 1)
+  if (running === 1) {
     await dbOf(tx).execute(sql`set local enable_nestloop = off`);
+    // The planner prices a forbidden nested loop (the sub-agent walk probes by index) at a huge
+    // cost, which would make it compile the statement with the JIT for seconds.
+    const [row] = await dbOf(tx).execute(
+      sql`select current_setting('jit') as jit`,
+    );
+    jitBefore.set(tx, String(row?.jit ?? "on"));
+    await dbOf(tx).execute(sql`set local jit = off`);
+  }
   let out: T;
   try {
     out = await read();
@@ -183,6 +192,11 @@ export async function withoutNestedLoops<T>(
     nestedLoopsOff.set(tx, (nestedLoopsOff.get(tx) ?? 1) - 1);
   }
   const left = nestedLoopsOff.get(tx) ?? 0;
-  if (left === 0) await dbOf(tx).execute(sql`set local enable_nestloop = on`);
+  if (left === 0) {
+    await dbOf(tx).execute(sql`set local enable_nestloop = on`);
+    await dbOf(tx).execute(
+      sql`select set_config('jit', ${jitBefore.get(tx) ?? "on"}, true)`,
+    );
+  }
   return out;
 }

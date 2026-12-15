@@ -12,7 +12,8 @@
  * 3. the row order inside a dialect file;
  * 4. the first row that gives a non-empty value wins; the others are not read.
  *
- * An external attribute that has no row is ignored. Nothing is read from the span name.
+ * An external attribute that has no row is ignored. The span name is read only by a row with `from: "name"`
+ * (Langfuse tool and agent observations, which carry their name nowhere else).
  */
 import { DIALECTS } from "../semconv/dialects";
 import type {
@@ -227,10 +228,14 @@ function apply(
   attributes: Attributes,
   resource: Attributes,
   scopeName: string,
+  spanName: string,
 ): PayloadAnyValue | undefined {
   if (row.when?.some((c) => !holds(c, attributes)) === true) return undefined;
   if (row.from === "scope") {
     return transformed({ stringValue: scopeName }, row.transform, attributes);
+  }
+  if (row.from === "name") {
+    return transformed({ stringValue: spanName }, row.transform, attributes);
   }
   if (row.source.includes("{i}")) return listValue(row, attributes);
   const value = (row.from === "resource" ? resource : attributes).raw(
@@ -249,13 +254,14 @@ export function toCanonical(
   attributes: Attributes,
   resource: Attributes,
   scopeName: string,
+  spanName: string,
 ): Canonical {
   const added = new Map<string, PayloadAnyValue>();
   const sources = new Map<string, string>();
   for (const [target, rows] of ROWS_BY_TARGET) {
     if (hasValue(attributes.raw(target))) continue;
     for (const { row, dialect } of rows) {
-      const value = apply(row, attributes, resource, scopeName);
+      const value = apply(row, attributes, resource, scopeName, spanName);
       if (value === undefined) continue;
       added.set(target, value);
       sources.set(target, dialect);

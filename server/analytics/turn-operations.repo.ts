@@ -9,6 +9,7 @@
  * of a call pair by `call-pairing.repo.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads.
  * Never carries content: the columns hold none.
  */
+import { shownStatus } from "../trace/values";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type {
   CallActivity,
@@ -34,7 +35,7 @@ import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { latestVersionOf } from "../trace/trace.repo";
-import { isToolRowOf, twinClients } from "./call-pairing.repo";
+import { callKeys, isToolRowOf } from "./call-pairing.repo";
 import {
   isMcpClientRow,
   isModelCallRow,
@@ -314,9 +315,8 @@ export async function readTurnCalls(
 
   const tools = rows.filter((r) => r.toolKind !== null && inTurn(r));
   const carriers = rows.filter((r) => isModelCallRow(r) || isMcpClientRow(r));
-  // The call of each tool row: its pair id, else the client row that holds a server row (the
-  // shared rule of `call-pairing.repo.ts`).
-  const twins = twinClients(
+  // The call of each tool row (the shared rule of `call-pairing.repo.ts`).
+  const keys = callKeys(
     tools.map((t) => ({
       spanId: t.spanId,
       parentSpanId: t.parentSpanId,
@@ -326,16 +326,18 @@ export async function readTurnCalls(
       startedAt: microsOf(t.startedAt),
       endedAt: microsOf(t.endedAt),
     })),
+    "span:",
   );
   const toolRows = tools.filter(isToolRow);
   const groupOf = (t: SpanRow): string => {
-    if (t.pairId !== null) return `pair:${t.pairId}`;
+    const own = keys.get(t.spanId) ?? `span:${t.spanId}`;
+    if (t.pairId !== null) return own;
     // A generic retrieval span (no name of its own) is part of the call of the tool it runs in.
     // Its direct parent when that is a tool row; else the innermost tool row in time.
     const parent = toolRows.find((c) => c.spanId === t.parentSpanId);
     const host = isToolRow(t) ? undefined : (parent ?? innermost(t, toolRows));
     if (host !== undefined) return groupOf(host);
-    return `span:${twins.get(t.spanId) ?? t.spanId}`;
+    return own;
   };
   const groupByTool = new Map(tools.map((t) => [t.spanId, groupOf(t)]));
 
@@ -456,7 +458,7 @@ export async function readTurnCalls(
       side: t.toolSide ?? "client",
       kind: t.toolKind,
       tool: isToolRow(t),
-      status: t.toolStatus,
+      status: shownStatus(t.toolStatus, t.endedAt),
       pairId: t.pairId,
       callKey: group,
       remote: t.toolRemote ?? false,

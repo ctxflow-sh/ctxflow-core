@@ -58,14 +58,18 @@ export type Transform =
       readonly separator: string;
     };
 
-/** Where a row reads its source from: the span attributes (default), the resource attributes or the scope name. */
-type CompatFrom = "span" | "resource" | "scope";
+/**
+ * Where a row reads its source from: the span attributes (default), the resource attributes, the scope name or the
+ * span name. The span name is read only by a row that sits under a condition that says the span names its own
+ * subject (Langfuse: the observation type is `tool` or `agent`).
+ */
+type CompatFrom = "span" | "resource" | "scope" | "name";
 
 /**
  * One row of the compatibility table: a public attribute, optionally under conditions on the same span,
  * and the `ctxflow.*` attribute it gives.
  *
- * `source` is an attribute key, or the placeholder `scope.name` when `from` is `scope`. A key with one
+ * `source` is an attribute key, or the placeholder `scope.name` / `span.name` when `from` is `scope` / `name`. A key with one
  * `{i}` is a list: every match writes position `i` of the list `target` (missing positions stay empty).
  */
 export interface CompatRow {

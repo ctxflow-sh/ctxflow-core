@@ -67,6 +67,14 @@ export function statusOfCode(code: number): "ok" | "error" | "unset" {
   return code === 2 ? "error" : "unset";
 }
 
+/** A finished span (it has an end time) with an `unset` status reads `ok`; `error` and `null` stay as they are. */
+export function shownStatus(
+  status: string | null,
+  endedAt: Date | string | null,
+): string | null {
+  return status === "unset" && endedAt !== null ? "ok" : status;
+}
+
 export { DERIVED_URL_SOURCE_KEY } from "./derived-keys";
 
 /** Name of an MCP server that tells nothing about itself. */
