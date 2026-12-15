@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import SpanDetail from "@/components/demo/SpanDetail.vue";
 import { Badge } from "@/components/ui/badge";
 import {
   pipelineRows,
@@ -59,6 +60,9 @@ watch(
 const selected = computed(
   () => rows.value.find((r) => r.id === selectedId.value) ?? null,
 );
+
+/** Turns of the followed trace, to read the details of a selected span. */
+const turns = computed(() => traceQuery.data.value?.links.turns ?? []);
 
 const refetchInterval = computed(() => (props.active ? POLL_MS : false));
 
@@ -209,15 +213,21 @@ const openLink = computed(() => {
       class="max-h-[40%] shrink-0 overflow-y-auto border-t border-border px-4 py-3"
       data-testid="live-trace-detail"
     >
-      <dl
-        v-if="selected"
-        class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1"
-      >
-        <template v-for="[label, value] in selected.facts" :key="label">
-          <dt class="text-xs text-muted-foreground">{{ label }}</dt>
-          <dd class="font-mono text-xs break-all">{{ value }}</dd>
-        </template>
-      </dl>
+      <template v-if="selected">
+        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+          <template v-for="[label, value] in selected.facts" :key="label">
+            <dt class="text-xs text-muted-foreground">{{ label }}</dt>
+            <dd class="font-mono text-xs break-all">{{ value }}</dd>
+          </template>
+        </dl>
+        <SpanDetail
+          v-if="target?.kind === 'trace'"
+          :key="selected.id"
+          :environment-id="environmentId"
+          :row="selected"
+          :turns="turns"
+        />
+      </template>
       <p v-else class="text-xs text-muted-foreground">
         Select a span to see its details.
       </p>

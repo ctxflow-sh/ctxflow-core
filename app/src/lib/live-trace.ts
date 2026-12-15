@@ -13,6 +13,8 @@ export type LiveTarget =
 export interface LiveRow {
   /** OTel span id: unique in the list. */
   id: string;
+  /** Hashed span ref (names the span in the turn views); null for a pipeline step. */
+  spanRef: string | null;
   name: string;
   kind: LiveSpanKind;
   /** Nesting level, 0 for a root. */
@@ -28,6 +30,7 @@ export interface LiveRow {
 
 interface Node {
   id: string;
+  spanRef: string | null;
   parentId: string | null;
   name: string;
   startedAt: string;
@@ -64,6 +67,7 @@ function toRows(nodes: readonly Node[]): LiveRow[] {
     for (const node of level) {
       rows.push({
         id: node.id,
+        spanRef: node.spanRef,
         name: node.name,
         kind: spanKindOf(node.name),
         depth,
@@ -88,6 +92,7 @@ export function traceRows(spans: readonly SpanSummary[]): LiveRow[] {
   return toRows(
     spans.map((s) => ({
       id: s.spanId,
+      spanRef: s.spanRef,
       parentId: s.parentSpanId,
       name: s.name,
       startedAt: s.startedAt ?? s.receivedAt,
@@ -112,6 +117,7 @@ export function pipelineRows(steps: PipelineRunDetail["steps"]): LiveRow[] {
   return toRows(
     steps.map((s) => ({
       id: s.spanId,
+      spanRef: null,
       parentId: s.parentSpanRef,
       name: s.name,
       startedAt: s.startedAt,
