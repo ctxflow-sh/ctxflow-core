@@ -35,12 +35,7 @@ import {
   signalTimes,
   type SignalArms,
 } from "./signals.repo";
-import {
-  subAgentSql,
-  agentTurnSpan,
-  inTracesWhere,
-  queryable,
-} from "./slice.repo";
+import { subAgentSql, inAgentTurnTraces, queryable } from "./slice.repo";
 import { agentFilter, withoutNestedLoops } from "./turn-sql.repo";
 import type { LedgerContext } from "../ledger";
 import { MemoKey } from "../utils/tx-memo";
@@ -125,7 +120,7 @@ async function sums(
   const candidate =
     agent === undefined
       ? sql``
-      : sql` and ${inTracesWhere(chain, query, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, agent))}`;
+      : sql` and ${inAgentTurnTraces(chain, query, sql.raw("s.trace_id"), agent)}`;
   const extraConv = extraTraces(
     "conversation_key",
     "conv_flagged",
@@ -149,7 +144,8 @@ async function sums(
     agent_turn as (
       select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent
       from act a
-      where a.turn_kind = 'agent' and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
+      left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
+      where a.turn_kind = 'agent' and p.span_id is null and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
     turns as materialized (
       select x.*, count(*) over (partition by x.trace_id) as n from (
         select t.trace_id, t.turn_span, t.started_at, t.agent from agent_turn t

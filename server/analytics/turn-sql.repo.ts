@@ -17,7 +17,7 @@ import { activityPredicate } from "../trace/trace.repo";
 import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
-import { agentTurnSpan, inTracesWhere, subAgentSql } from "./slice.repo";
+import { inAgentTurnTraces, subAgentSql } from "./slice.repo";
 
 /**
  * The CTEs `act`, `turns`, `calls` and `tstat` of the window and agent of `query`, to follow a
@@ -45,7 +45,7 @@ export function windowTurnCtes(
   const candidate =
     agent === undefined || traces !== undefined
       ? sql``
-      : sql` and ${inTracesWhere(chain, query, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, agent))}`;
+      : sql` and ${inAgentTurnTraces(chain, query, sql.raw("s.trace_id"), agent)}`;
   // Only these traces (one slice of a list).
   const act =
     traces === undefined
@@ -77,7 +77,9 @@ agent_turn as (
   select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
          false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
   from act a
-  where a.turn_kind = 'agent' and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
+  left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
+                 and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
+  where a.turn_kind = 'agent' and p.span_id is null and not ${subAgentSql("a", sql`${chain.tenantId}`, sql`${chain.projectId}`, sql`${chain.environmentId}`)}),
 turns as materialized (
   select * from agent_turn
   union all
@@ -171,8 +173,12 @@ export async function withoutNestedLoops<T>(
   // back on after the last, so none of them puts it back on under another one that still needs it.
   const running = (nestedLoopsOff.get(tx) ?? 0) + 1;
   nestedLoopsOff.set(tx, running);
-  if (running === 1)
+  if (running === 1) {
     await dbOf(tx).execute(sql`set local enable_nestloop = off`);
+    // The planner prices a forbidden nested loop (the sub-agent walk probes by index) at a huge
+    // cost, which would make it compile the statement with the JIT for seconds.
+    await dbOf(tx).execute(sql`set local jit = off`);
+  }
   let out: T;
   try {
     out = await read();
@@ -180,6 +186,9 @@ export async function withoutNestedLoops<T>(
     nestedLoopsOff.set(tx, (nestedLoopsOff.get(tx) ?? 1) - 1);
   }
   const left = nestedLoopsOff.get(tx) ?? 0;
-  if (left === 0) await dbOf(tx).execute(sql`set local enable_nestloop = on`);
+  if (left === 0) {
+    await dbOf(tx).execute(sql`set local enable_nestloop = on`);
+    await dbOf(tx).execute(sql`set local jit = on`);
+  }
   return out;
 }

@@ -123,20 +123,53 @@ export function spanWindowFilters(
 
 /**
  * The SELECT of the trace ids of the spans of the chain and window of `query` (`from` and `to` as
- * set) that `matches` (it gets the alias `m` of the row). Chain and window narrow first, on the
- * window index.
+ * set) that `matches` (it gets the alias `m` of the row); `columns` are the selected columns. Chain and window
+ * narrow first, on the window index.
  */
 export function traceIdsWhere(
   chain: LedgerContext,
   query: Partial<Pick<MetricsQuery, "from" | "to">>,
   matches: (alias: string) => SQL,
+  columns = "m.trace_id",
 ): SQL {
   const window: SQL[] = [];
   if (query.from !== undefined)
     window.push(sql` and m.received_at >= ${query.from}::timestamptz`);
   if (query.to !== undefined)
     window.push(sql` and m.received_at < ${query.to}::timestamptz`);
-  return sql`select m.trace_id from span m where m.tenant_id = ${chain.tenantId} and m.project_id = ${chain.projectId} and m.environment_id = ${chain.environmentId}${sql.join(window)} and ${matches("m")}`;
+  return sql`select ${sql.raw(columns)} from span m where m.tenant_id = ${chain.tenantId} and m.project_id = ${chain.projectId} and m.environment_id = ${chain.environmentId}${sql.join(window)} and ${matches("m")}`;
+}
+
+/** An agent span of the agent `agent`, sub-agent or not: the cheap superset of {@link agentTurnSpan}, for candidate narrowing that the labelled turns refine. */
+export function agentSpanOf(alias: string, agent: string): SQL {
+  return sql`(${col(alias, "turn_kind")} = 'agent' and ${agentIdSql(alias)} = ${agent})`;
+}
+
+/**
+ * "The trace of this span has a turn span of the agent `agent`": CANDIDATE traces, as {@link inTracesWhere}.
+ * The agent spans of the window are narrowed first, behind an `offset 0` fence, and only those are tested for
+ * being a sub-agent (`subAgentSql`), so the planner cannot price the parent walk into the join.
+ */
+export function inAgentTurnTraces(
+  chain: LedgerContext,
+  query: Partial<Pick<MetricsQuery, "from" | "to">>,
+  traceId: SQL,
+  agent: string,
+): SQL {
+  const spans = traceIdsWhere(
+    chain,
+    query,
+    (m) =>
+      sql`${col(m, "turn_kind")} = 'agent' and ${agentIdSql(m)} = ${agent}`,
+    "m.trace_id, m.parent_span_id",
+  );
+  const sub = subAgentSql(
+    "a",
+    sql`${chain.tenantId}`,
+    sql`${chain.projectId}`,
+    sql`${chain.environmentId}`,
+  );
+  return sql`${traceId} in (select a.trace_id from (${spans} offset 0) a where not ${sub} group by a.trace_id)`;
 }
 
 /** "The trace of this span has a span matching `matches`": CANDIDATE traces ({@link traceIdsWhere}). */
@@ -166,9 +199,7 @@ export function spanSliceFilters(
   const traceId = sql.raw("span.trace_id");
   const { agent, user } = query;
   if (agent !== undefined)
-    filters.push(
-      inTracesWhere(chain, query, traceId, (m) => agentTurnSpan(m, agent)),
-    );
+    filters.push(inAgentTurnTraces(chain, query, traceId, agent));
   if (user !== undefined)
     filters.push(
       inTracesWhere(chain, query, traceId, (m) => endUserSpan(m, user)),

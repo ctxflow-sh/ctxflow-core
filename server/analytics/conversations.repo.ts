@@ -33,7 +33,7 @@ import {
   omissionCountsOf,
   omissionsOfTurns,
 } from "./omissions.repo";
-import { endUserSpan, agentTurnSpan, inTracesWhere } from "./slice.repo";
+import { agentSpanOf, endUserSpan, inTracesWhere } from "./slice.repo";
 import {
   agentFilter,
   NO_RETRIEVAL_ROW,
@@ -78,7 +78,7 @@ function candidatesSql(
   if (query.agent !== undefined) {
     const agent = query.agent;
     filters.push(
-      sql` and ${inTracesWhere(chain, {}, traceIn, (m) => agentTurnSpan(m, agent))}`,
+      sql` and ${inTracesWhere(chain, {}, traceIn, (m) => agentSpanOf(m, agent))}`,
     );
   }
   if (query.user !== undefined) {

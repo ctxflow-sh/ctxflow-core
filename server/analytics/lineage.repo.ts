@@ -31,7 +31,7 @@ import { dbOf, type Tx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import { chunkEvents as chunkEventsSql } from "./index-events.repo";
 import { presentSignals } from "./metrics.repo";
-import { agentTurnSpan, inTracesWhere } from "./slice.repo";
+import { inAgentTurnTraces } from "./slice.repo";
 
 const jitMemo = new MemoKey<void>();
 
@@ -1337,7 +1337,7 @@ function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
   const inAgent =
     agent === undefined
       ? sql``
-      : sql`and ${inTracesWhere(chain, {}, sql.raw("s.trace_id"), (m) => agentTurnSpan(m, agent))}`;
+      : sql`and ${inAgentTurnTraces(chain, {}, sql.raw("s.trace_id"), agent)}`;
   return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
         and s.environment_id = ${chain.environmentId}
         and (${from}::timestamptz is null or s.received_at >= ${from}::timestamptz)
