@@ -153,6 +153,16 @@ watch(sizeKey, () => void nextTick(() => fit(!painted)));
 function onInit(instance: VueFlowInstance): void {
   flow.value = instance;
   settle();
+  void nextTick(() => {
+    // The drawn edges are not read out (each edge has its own svg, the pressable ones are buttons
+    // in the label layer, outside this one); the library credit stays a link but not a tab stop.
+    root.value
+      ?.querySelector(".vue-flow__edges")
+      ?.setAttribute("aria-hidden", "true");
+    root.value
+      ?.querySelector(".vue-flow__attribution a")
+      ?.setAttribute("tabindex", "-1");
+  });
 }
 
 const sorted = computed<PlacedNode<N>[]>(() => {
@@ -234,13 +244,10 @@ const lit = (id: string): boolean => props.highlight?.edges.has(id) === true;
 const dimmed = (id: string, kind: "nodes" | "edges"): boolean =>
   props.highlight !== null && !props.highlight[kind].has(id);
 
-/** One tab stop for the whole graph (roving tabindex); the arrow keys move between nodes. */
-const active = ref<string | null>(null);
-const activeId = computed(() =>
-  sorted.value.some((p) => p.node.id === active.value)
-    ? active.value
-    : (sorted.value[0]?.node.id ?? null),
-);
+/** The key of a pressable edge in the roving model; a node's key is its id. */
+const EDGE_KEY = "edge\0";
+const edgeKeyOf = (id: string): string => `${EDGE_KEY}${id}`;
+
 /** Top-left of a node in canvas pixels: its own and those of its containers. */
 function absolute(p: PlacedNode<N>): { x: number; y: number } {
   let x = p.x;
@@ -257,40 +264,92 @@ function absolute(p: PlacedNode<N>): { x: number; y: number } {
 const absoluteById = computed(
   () => new Map(sorted.value.map((p) => [p.node.id, absolute(p)])),
 );
-/** Pans to a node that is off screen (the focus must not scroll the box itself). */
-function reveal(id: string): void {
-  const el = root.value?.querySelector<HTMLElement>(
-    `[data-node-id="${CSS.escape(id)}"]`,
-  );
+
+/** What the keys move between: the nodes (their centres) and, when pressable, the edges (their middles). */
+interface Stop {
+  key: string;
+  x: number;
+  y: number;
+}
+const stops = computed<Stop[]>(() => {
+  const out: Stop[] = [];
+  for (const p of sorted.value) {
+    const at = absoluteById.value.get(p.node.id);
+    if (at) {
+      out.push({
+        key: p.node.id,
+        x: at.x + p.width / 2,
+        y: at.y + p.height / 2,
+      });
+    }
+  }
+  if (!props.edgesPressable) return out;
+  const centre = new Map(out.map((t) => [t.key, t]));
+  for (const e of layout.value?.edges ?? []) {
+    const a = centre.get(e.edge.from);
+    const b = centre.get(e.edge.to);
+    const x = e.mx ?? (a && b ? (a.x + b.x) / 2 : undefined);
+    const y = e.my ?? (a && b ? (a.y + b.y) / 2 : undefined);
+    if (x !== undefined && y !== undefined) {
+      out.push({
+        key: edgeKeyOf(e.edge.id),
+        x,
+        y,
+      });
+    }
+  }
+  return out;
+});
+const stopByKey = computed(() => new Map(stops.value.map((t) => [t.key, t])));
+
+/** One tab stop for the whole graph (roving tabindex); the arrow keys move between nodes and pressable edges. */
+const active = ref<string | null>(null);
+const activeKey = computed(() =>
+  active.value !== null && stopByKey.value.has(active.value)
+    ? active.value
+    : (sorted.value[0]?.node.id ?? null),
+);
+/** The tabindex of a stop: 0 for the one that holds the single tab stop. */
+const tabOf = (key: string): number => (key === activeKey.value ? 0 : -1);
+/** The control of a stop: a node box or an edge button. */
+function elementOf(key: string): HTMLElement | null {
+  const attr = key.startsWith(EDGE_KEY)
+    ? `[data-edge-id="${CSS.escape(key.slice(EDGE_KEY.length))}"]`
+    : `[data-node-id="${CSS.escape(key)}"]`;
+  return root.value?.querySelector<HTMLElement>(attr) ?? null;
+}
+/** Pans to a stop that is off screen (the focus must not scroll the box itself). */
+function reveal(key: string): void {
   const box = root.value?.getBoundingClientRect();
-  const at = el?.getBoundingClientRect();
-  const p = placedById.value.get(id);
-  const pos = absoluteById.value.get(id);
-  if (!box || !at || !p || !pos) return;
+  const at = elementOf(key)?.getBoundingClientRect();
+  const stop = stopByKey.value.get(key);
+  if (!box || !at || !stop) return;
   const out =
     at.left < box.left ||
     at.right > box.right ||
     at.top < box.top ||
     at.bottom > box.bottom;
   if (out) {
-    void flow.value?.setCenter(pos.x + p.width / 2, pos.y + p.height / 2, {
+    void flow.value?.setCenter(stop.x, stop.y, {
       zoom: flow.value.getViewport().zoom,
       duration: reduced.value ? 0 : CANVAS_MOTION.viewport,
     });
   }
 }
-/** Moves the focus to the node `id`. */
-async function focusNode(id: string): Promise<void> {
-  active.value = id;
+/** True while `focusKey` moves the focus: it reveals the stop itself, after the fit. */
+let focusing = false;
+async function focusKey(key: string): Promise<void> {
+  active.value = key;
   await nextTick();
   await nextTick();
-  const el = root.value?.querySelector<HTMLElement>(
-    `[data-node-id="${CSS.escape(id)}"]`,
-  );
-  el?.focus({ preventScroll: true });
+  focusing = true;
+  elementOf(key)?.focus({ preventScroll: true });
+  focusing = false;
   await fitting;
-  reveal(id);
+  reveal(key);
 }
+/** Moves the focus to the node `id`. */
+const focusNode = (id: string): Promise<void> => focusKey(id);
 defineExpose({ focusNode, fit: (): void => fit() });
 
 const DIRECTIONS: Record<string, [number, number]> = {
@@ -299,25 +358,18 @@ const DIRECTIONS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
   ArrowUp: [0, -1],
 };
-/** The nearest node in the direction of the key, favouring the one in line with the current. */
-function neighbour(
-  from: PlacedNode<N>,
-  [dx, dy]: [number, number],
-): string | null {
-  const here = absoluteById.value.get(from.node.id);
-  if (!here) return null;
+/** The nearest stop in the direction of the key, favouring the one in line with the current. */
+function neighbour(from: Stop, [dx, dy]: [number, number]): string | null {
   let best: string | null = null;
   let bestScore = Infinity;
-  for (const p of sorted.value) {
-    const at = absoluteById.value.get(p.node.id);
-    if (!at) continue;
-    const ax = at.x + p.width / 2 - (here.x + from.width / 2);
-    const ay = at.y + p.height / 2 - (here.y + from.height / 2);
+  for (const t of stops.value) {
+    const ax = t.x - from.x;
+    const ay = t.y - from.y;
     const along = ax * dx + ay * dy;
     const across = Math.abs(ax * dy) + Math.abs(ay * dx);
     const score = along + 2 * across;
-    if (along > 1 && score < bestScore) {
-      best = p.node.id;
+    if (t.key !== from.key && along > 1 && score < bestScore) {
+      best = t.key;
       bestScore = score;
     }
   }
@@ -325,7 +377,8 @@ function neighbour(
 }
 function onKey(e: KeyboardEvent): void {
   const all = sorted.value;
-  const here = all.find((p) => p.node.id === activeId.value);
+  const here =
+    activeKey.value === null ? undefined : stopByKey.value.get(activeKey.value);
   let next: string | null | undefined = null;
   if (e.key === "Home") next = all[0]?.node.id;
   else if (e.key === "End") next = all.at(-1)?.node.id;
@@ -334,14 +387,18 @@ function onKey(e: KeyboardEvent): void {
   }
   if (next === null || next === undefined) return;
   e.preventDefault();
-  void focusNode(next);
+  void focusKey(next);
 }
 
 /** The length of an edge, for the draw-in of the entrance: short edges take the whole time too. */
+const measured = new WeakMap<SVGPathElement, string>();
 function measure(el: unknown): void {
-  if (el instanceof SVGPathElement) {
-    el.style.setProperty("--len", String(Math.ceil(el.getTotalLength())));
-  }
+  if (!(el instanceof SVGPathElement)) return;
+  // The ref runs on every render; a path is measured again only when its shape changed.
+  const d = el.getAttribute("d") ?? "";
+  if (measured.get(el) === d) return;
+  measured.set(el, d);
+  el.style.setProperty("--len", String(Math.ceil(el.getTotalLength())));
 }
 
 /** The curve between two nodes, for an edge the model gave no path. */
@@ -349,17 +406,19 @@ function curve(positions: Parameters<typeof getBezierPath>[0]): string {
   return getBezierPath(positions)[0];
 }
 
-/** Tab or a click puts the focus on a node out of view: the box never scrolls itself, the canvas pans to the node. */
+/** Tab or a click puts the focus on a stop out of view: the box never scrolls itself, the canvas pans to it. */
 function onFocusIn(e: FocusEvent): void {
   const el = root.value;
   if (el === null) return;
   el.scrollLeft = 0;
   el.scrollTop = 0;
-  const id =
-    e.target instanceof HTMLElement
-      ? e.target.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId
-      : undefined;
-  if (id !== undefined) reveal(id);
+  if (!(e.target instanceof HTMLElement)) return;
+  const edge = e.target.closest<HTMLElement>("[data-edge-id]")?.dataset.edgeId;
+  const node = e.target.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+  const key = edge === undefined ? node : edgeKeyOf(edge);
+  if (key === undefined) return;
+  active.value = key;
+  if (!focusing) reveal(key);
 }
 
 /** Accessible name of a pressable edge: the owner's, else its label, else the two nodes it joins. */
@@ -483,7 +542,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                   ? 'button'
                   : undefined
               "
-              :tabindex="p.node.id === activeId ? 0 : -1"
+              :tabindex="tabOf(p.node.id)"
               :role="pressable(p.node) ? undefined : 'img'"
               :data-node-id="p.node.id"
               :aria-label="p.node.aria"
@@ -507,7 +566,6 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               :data-container="p.container ? 'true' : undefined"
               :data-dim="dimmed(p.node.id, 'nodes') ? 'true' : undefined"
               v-bind="nodeAttrs?.(p.node)"
-              @focus="active = p.node.id"
               @click="hrefOf?.(p.node) === undefined && $emit('press', p.node)"
             >
               <slot
@@ -616,6 +674,10 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                   '--c': p.column,
                 }"
                 :aria-label="edgesPressable ? edgeName(p.edge) : undefined"
+                :tabindex="
+                  edgesPressable ? tabOf(edgeKeyOf(p.edge.id)) : undefined
+                "
+                :data-edge-id="edgesPressable ? p.edge.id : undefined"
                 :aria-hidden="edgesPressable ? undefined : 'true'"
                 :data-testid="
                   p.edge.label === null
