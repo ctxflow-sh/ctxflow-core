@@ -386,9 +386,10 @@ const bodyId = computed(
         class="shrink-0 font-mono text-[11px] text-muted-foreground"
         >{{ tokens.toLocaleString("en-US") }} tok</span
       >
-      <span class="shrink-0 font-mono text-[11px] text-muted-foreground">{{
-        duration ?? "…"
-      }}</span>
+      <span
+        class="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
+        >{{ duration ?? "…" }}</span
+      >
       <span
         class="size-2 shrink-0 rounded-full"
         :class="[

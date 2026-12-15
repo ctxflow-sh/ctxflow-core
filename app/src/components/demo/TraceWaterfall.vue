@@ -4,7 +4,7 @@
  * placed by start and end. A bar grows in from the left when its row first appears; a span with
  * no end yet runs to the right edge with a moving edge.
  */
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import {
   formatMs,
   waterfallExtent,
@@ -42,6 +42,25 @@ const BAR_CLASS: Record<LiveSpanKind, string> = {
   step: "bg-muted-foreground/70",
   span: "bg-muted-foreground/40",
 };
+
+/**
+ * Grow-in delay of each row, fixed the first time the row is seen. The delay must not follow the
+ * row's index: a span that arrives above it would change the delay of a finished animation, which
+ * plays again (the bar collapses and grows back on every poll).
+ */
+const delays = new Map<string, number>();
+watch(
+  () => props.rows,
+  (rows) => {
+    let fresh = 0;
+    for (const row of rows) {
+      if (delays.has(row.id)) continue;
+      delays.set(row.id, Math.min(fresh, MAX_STAGGER) * 35);
+      fresh += 1;
+    }
+  },
+  { immediate: true, flush: "sync" },
+);
 
 const extent = computed(() => waterfallExtent(props.rows));
 const ticks = computed(() =>
@@ -85,7 +104,7 @@ function barOf(row: LiveRow): { left: string; width: string } {
       <span class="text-right">time</span>
     </div>
     <ol class="relative" :data-testid="`live-trace-spans-${entryId}`">
-      <li v-for="(row, i) in rows" :key="row.id">
+      <li v-for="row in rows" :key="row.id">
         <button
           type="button"
           class="grid w-full grid-cols-[minmax(0,2fr)_minmax(0,3fr)_3.5rem] items-center gap-x-2 px-3 py-1 text-left hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -113,19 +132,23 @@ function barOf(row: LiveRow): { left: string; width: string } {
             >
           </span>
           <span class="relative h-3.5 rounded-sm bg-muted/60">
+            <!-- The slot moves and pulses; the bar inside grows in once. Separate elements so that
+                 a span ending (the pulse stops) does not restart the grow-in. -->
             <span
-              class="wf-bar absolute inset-y-0.5 rounded-sm"
-              :class="[
-                row.failed
-                  ? 'bg-destructive ring-1 ring-destructive/40'
-                  : BAR_CLASS[row.kind],
-                row.endMs === null ? 'wf-open' : '',
-              ]"
-              :style="{
-                ...barOf(row),
-                animationDelay: `${Math.min(i, MAX_STAGGER) * 35}ms`,
-              }"
-            />
+              class="wf-slot absolute inset-y-0.5"
+              :class="row.endMs === null ? 'wf-open' : ''"
+              :style="barOf(row)"
+            >
+              <span
+                class="wf-bar block h-full w-full rounded-sm"
+                :class="
+                  row.failed
+                    ? 'bg-destructive ring-1 ring-destructive/40'
+                    : BAR_CLASS[row.kind]
+                "
+                :style="{ animationDelay: `${delays.get(row.id) ?? 0}ms` }"
+              />
+            </span>
           </span>
           <span
             class="text-right font-mono text-[11px]"
@@ -139,17 +162,17 @@ function barOf(row: LiveRow): { left: string; width: string } {
 </template>
 
 <style scoped>
-.wf-bar {
-  transform-origin: left center;
-  animation: wf-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+.wf-slot {
   transition:
     left 0.4s ease,
     width 0.4s ease;
 }
+.wf-bar {
+  transform-origin: left center;
+  animation: wf-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
 .wf-open {
-  animation:
-    wf-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards,
-    wf-run 1.2s ease-in-out infinite;
+  animation: wf-run 1.6s ease-in-out infinite;
 }
 @keyframes wf-grow {
   from {
@@ -159,10 +182,11 @@ function barOf(row: LiveRow): { left: string; width: string } {
 }
 @keyframes wf-run {
   50% {
-    opacity: 0.55;
+    opacity: 0.7;
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .wf-slot,
   .wf-bar,
   .wf-open {
     animation: none;
