@@ -56,8 +56,6 @@ const props = defineProps<{
   runTo: (runRef: string) => string;
   /** The reader's moves over the graph (depth, groups, re-centring): the owner reads, this only asks. */
   chain: ReturnType<typeof useProvenanceGraph>;
-  /** Leave out the numbered step list below the graph: the run page has its own steps section. */
-  hideSteps?: boolean;
 }>();
 
 /** Phone width (Tailwind `sm`): the graph turns vertical. Only once mounted, so SSR and the first render agree. */
@@ -488,7 +486,7 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
     </div>
 
     <ol
-      v-if="!hideSteps && steps.length > 0"
+      v-if="steps.length > 0"
       class="divide-y divide-border rounded-lg border border-border bg-card text-sm"
       data-testid="provenance-steps"
     >

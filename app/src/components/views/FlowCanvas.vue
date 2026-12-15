@@ -61,8 +61,10 @@ const props = withDefaults(
     /** `aria-expanded` of a node that toggles; undefined for none. */
     expandedOf?: (node: N) => boolean | undefined;
     edgeClass: (edge: E) => string;
-    /** Edges can be clicked (emits `pressEdge`). */
-    edgesPressable?: boolean;
+    /** Edges can be clicked (emits `pressEdge`): all of them, or those the function accepts. */
+    edgesPressable?: boolean | ((edge: E) => boolean);
+    /** The node holds controls of its own (buttons, links): it is a plain group, not a button or an image, so its content stays reachable. */
+    hosts?: (node: N) => boolean;
     /** Extra attributes of a node and of an edge (`data-*`). */
     nodeAttrs?: (node: N) => Record<string, string | undefined>;
     edgeAttrs?: (edge: E) => Record<string, string | undefined>;
@@ -82,6 +84,7 @@ const props = withDefaults(
     background: false,
     expandedOf: undefined,
     hrefOf: undefined,
+    hosts: undefined,
     edgesPressable: false,
     nodeAttrs: undefined,
     edgeAttrs: undefined,
@@ -99,6 +102,12 @@ defineSlots<{
 function tagOf(node: N): typeof RouterLink | "button" | "div" {
   if (props.hrefOf?.(node) !== undefined) return RouterLink;
   return props.pressable(node) ? "button" : "div";
+}
+
+/** The edge can be clicked. */
+function edgePressable(edge: E): boolean {
+  const p = props.edgesPressable;
+  return typeof p === "function" ? p(edge) : p;
 }
 
 const MIN_ZOOM = 0.2;
@@ -441,7 +450,13 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                   : undefined
               "
               :tabindex="p.node.id === activeId ? 0 : -1"
-              :role="pressable(p.node) ? undefined : 'img'"
+              :role="
+                hosts?.(p.node)
+                  ? 'group'
+                  : pressable(p.node)
+                    ? undefined
+                    : 'img'
+              "
               :data-node-id="p.node.id"
               :aria-label="p.node.aria"
               :aria-expanded="expandedOf?.(p.node)"
@@ -453,7 +468,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                   : 'bg-card',
                 look(p.node),
                 pressable(p.node) ? 'cursor-pointer hover:bg-accent/30' : '',
-                dimmed(p.node.id, 'nodes') ? 'opacity-35' : '',
+                dimmed(p.node.id, 'nodes') ? 'opacity-60' : '',
                 fresh.has(p.node.id) ? 'fc-appear' : '',
               ]"
               :style="{
@@ -499,7 +514,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
         <template v-for="p in [edgeById.get(id)]" :key="p?.edge.id">
           <template v-if="p">
             <path
-              v-if="edgesPressable"
+              v-if="edgePressable(p.edge)"
               :d="
                 p.d ??
                 getBezierPath({
@@ -537,7 +552,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 'fc-edge',
                 edgeClass(p.edge),
                 p.edge.dotted ? 'fc-dotted' : '',
-                dimmed(p.edge.id, 'edges') ? 'opacity-25' : '',
+                dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
                 lit(p.edge.id) ? 'fc-lit' : '',
               ]"
               :style="{ '--c': p.column ?? 0 }"
@@ -552,7 +567,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 :class="[
                   'fc-label pointer-events-none absolute rounded bg-card px-1 text-xs whitespace-nowrap',
                   labelClass,
-                  dimmed(p.edge.id, 'edges') ? 'opacity-25' : '',
+                  dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
                 ]"
                 :style="{
                   transform: `translate(-50%, -50%) translate(${

@@ -1,0 +1,59 @@
+import { useInfiniteQuery } from "@tanstack/vue-query";
+import { computed, type MaybeRefOrGetter, toValue } from "vue";
+import type { RunItem } from "#shared/pipelines";
+import { orpc } from "@/lib/orpc";
+
+/** Items per page of the list under the graph. */
+const PAGE = 50;
+
+export interface RunItemsFilter {
+  kind: string | null;
+  step: string | null;
+  edge: string | null;
+}
+
+/**
+ * The items a run generated, a keyset page at a time (`loadMore`), narrowed by kind, step or edge. `kinds`
+ * counts the whole run whatever the filter. Waits for `enabled`.
+ */
+export function useRunItems(
+  environmentId: string,
+  runRef: string,
+  filter: MaybeRefOrGetter<RunItemsFilter>,
+  enabled: MaybeRefOrGetter<boolean>,
+) {
+  const query = useInfiniteQuery(
+    computed(() => {
+      const f = toValue(filter);
+      return {
+        ...orpc.envActivity.pipelines.items.infiniteOptions({
+          input: (cursor: string | undefined) => ({
+            environmentId,
+            runRef,
+            limit: PAGE,
+            ...(f.kind === null ? {} : { kind: f.kind }),
+            ...(f.step === null ? {} : { step: f.step }),
+            ...(f.edge === null ? {} : { edge: f.edge }),
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+          initialPageParam: undefined,
+          getNextPageParam: (last) => last.nextCursor ?? undefined,
+        }),
+        enabled: toValue(enabled),
+      };
+    }),
+  );
+  const pages = computed(() => query.data.value?.pages ?? []);
+  const items = computed<RunItem[]>(() => pages.value.flatMap((p) => p.items));
+  return {
+    items,
+    kinds: computed(() => pages.value[0]?.kinds ?? []),
+    truncated: computed(() => pages.value[0]?.truncated ?? false),
+    pending: query.isPending,
+    error: query.error,
+    hasMore: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+    refetch: () => void query.refetch(),
+  };
+}
