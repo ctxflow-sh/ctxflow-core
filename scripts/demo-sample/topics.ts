@@ -99,7 +99,7 @@ export const TOPICS = {
     answer: () =>
       "You request it in the people portal at least 15 calendar days in advance. Your manager has five working days to approve it.",
   },
-  tele: {
+  remote_work: {
     questions: [
       "How many days a week can I work remotely?",
       "Can I work remotely if I work in the warehouse?",
@@ -116,7 +116,7 @@ export const TOPICS = {
     answer: () =>
       "You can work remotely up to two days a week, if your role does not require constant physical presence. Warehouse and delivery roles are excluded.",
   },
-  gastos: {
+  expenses: {
     questions: [
       "How much can I spend without a receipt on a trip?",
       "How do I submit expenses for a trip?",
@@ -133,7 +133,7 @@ export const TOPICS = {
     answer: () =>
       "Expenses without a receipt are accepted up to 50 euros per day. The rest is reimbursed against receipts, which you submit in the portal within ten days of the trip.",
   },
-  formacion: {
+  training: {
     questions: [
       "What training budget do I have?",
       "How do I request a course?",
@@ -150,7 +150,7 @@ export const TOPICS = {
     answer: () =>
       "Each person has 800 euros a year for external training. The request is made in the people portal and requires approval from your manager and validation from People.",
   },
-  soporte: {
+  support: {
     questions: [
       "My laptop will not boot, how soon will someone help me?",
       "What is the response time for a critical incident?",
@@ -188,7 +188,7 @@ export const TOPICS = {
         ? "The password must be at least 10 characters long and renewed every 90 days. Two-factor authentication is mandatory for remote access and administrators."
         : "The password must be at least 14 characters long and is no longer renewed periodically.",
   },
-  compras: {
+  procurement: {
     questions: [
       "When do I need a second signatory for a purchase?",
       "How many quotes do I need to request to buy something for 2,000 euros?",
@@ -205,7 +205,7 @@ export const TOPICS = {
     answer: () =>
       "Purchases above 3,000 euros also require a second signatory from general management. Above 1,500 euros you must request at least three comparable quotes.",
   },
-  brechas: {
+  breaches: {
     questions: [
       "We lost a laptop with customer data, what do I do?",
       "How soon do we have to report a data breach?",
@@ -222,7 +222,7 @@ export const TOPICS = {
     answer: () =>
       "Notify support and the data protection officer immediately. If personal data is affected, the supervisory authority must be notified within 72 hours at most of becoming aware of it.",
   },
-  atencion: {
+  customer_service: {
     questions: [
       "How quickly do we have to answer a customer?",
       "What do I do if a shipment has not been updated for days?",
