@@ -603,15 +603,18 @@ function walkPath(
   cap: number,
 ): void {
   const seen = new Set(starts.map((i) => i.key));
+  // The keys that count against the cap: what the path holds and what this walk queued.
+  const admitted = new Set([...st.items.keys(), ...seen]);
   const queue = [...starts];
   let head = 0;
   const reach: Reach = (n) => {
     if (seen.has(n.key)) return;
-    if (st.items.size + queue.length - head >= cap && !st.items.has(n.key)) {
+    if (admitted.size >= cap && !admitted.has(n.key)) {
       st.truncated = true;
       return;
     }
     seen.add(n.key);
+    admitted.add(n.key);
     queue.push(n);
   };
   for (; head < queue.length; head++) {
