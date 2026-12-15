@@ -4,8 +4,9 @@
  * minimap and dotted background. Nodes are HTML boxes (native focus, names, truncation). The model
  * places the nodes (`build`, told how much room the box has); the canvas paints them, keeps one
  * tab stop for the whole graph with the arrow keys between nodes, and animates. Node content and
- * look come from the owner; the entrance animation is the owner's too (the `lg-animating` class
- * on an ancestor). It is the only file that imports the graph library: use it through
+ * look come from the owner; so does the entrance (the `lg-animating` class, staggered, or `fc-enter`,
+ * one quick fade, on an ancestor). An `overlay` slot can hang a panel on an edge. It is the only file
+ * that imports the graph library: use it through
  * `LazyFlowCanvas.vue`, which loads it on demand and keeps these types.
  *
  * `fixed` mode sizes the canvas by its content (inside a page): the plain wheel scrolls the page
@@ -26,17 +27,23 @@ import {
   type VueFlowInstance,
 } from "@xyflow/vue";
 import { Maximize, Minus, Plus } from "@lucide/vue";
-import { useElementSize, useMediaQuery, useMounted } from "@vueuse/core";
+import {
+  refDebounced,
+  useElementSize,
+  useMediaQuery,
+  useMounted,
+} from "@vueuse/core";
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
-import type {
-  CanvasEdge,
-  FlowCanvasEmits,
-  FlowCanvasProps,
-  FlowCanvasSlots,
-  CanvasNode,
-  PlacedNode,
+import {
+  FILL_INSETS,
+  type CanvasEdge,
+  type FlowCanvasEmits,
+  type FlowCanvasProps,
+  type FlowCanvasSlots,
+  type CanvasNode,
+  type PlacedNode,
 } from "@/lib/graph-canvas";
 import "@xyflow/vue/dist/base.css";
 
@@ -48,7 +55,9 @@ const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
   background: false,
   expandedOf: undefined,
   hrefOf: undefined,
-  hosts: undefined,
+  arrows: false,
+  edgeExpandedOf: undefined,
+  overlayEdge: null,
   edgesPressable: false,
   fitMinZoom: undefined,
   edgeLabelOf: undefined,
@@ -58,7 +67,7 @@ const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
   highlight: null,
 });
 defineEmits<FlowCanvasEmits<N, E>>();
-defineSlots<FlowCanvasSlots<N>>();
+defineSlots<FlowCanvasSlots<N, E>>();
 
 /** The tag of a node: an anchor with a destination, a button when it acts, else a labelled image. */
 function tagOf(node: N): typeof RouterLink | "button" | "div" {
@@ -81,10 +90,10 @@ const FIXED_MIN_ZOOM = 0.9;
 /** Height of the strip for the minimap (150 px plus margins) and for the three zoom buttons. */
 const MINIMAP_STRIP = 170;
 const CONTROLS_STRIP = 100;
-/** Room around the graph when it is fitted in `fill` mode. */
-const FIT_PADDING = 0.08;
-/** Space kept at the top left when the first view starts there, in pixels. */
-const FIT_START = 24;
+/** Size of an arrowhead (its length) and the gap an overlay keeps from the label it is anchored to, in canvas pixels / pixels. */
+const ARROW = 9;
+const OVERLAY_GAP = 16;
+const OVERLAY_MARGIN = 8;
 /** Height of the canvas in `fill` mode when its parent gives none. */
 const FILL_MIN_HEIGHT = 320;
 
@@ -127,41 +136,45 @@ const fixedHeight = computed(() =>
       2 * gutter.value +
       panelsStrip.value,
 );
-const viewport = computed(() => ({
-  x:
-    layout.value === null
-      ? 0
-      : gutter.value +
-        Math.max(0, (inner.value - layout.value.width * scale.value) / 2),
-  y: gutter.value,
-  zoom: scale.value,
-}));
+/** The viewport that shows the graph: `fixed` mode centres it at a readable size; `fill` mode fits it between the insets (zoom buttons, credit) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left. */
+const fitted = computed(() => {
+  const l = layout.value;
+  if (l === null) return { x: 0, y: 0, zoom: 1 };
+  if (fixed.value) {
+    return {
+      x: gutter.value + Math.max(0, (inner.value - l.width * scale.value) / 2),
+      y: gutter.value,
+      zoom: scale.value,
+    };
+  }
+  const h = roomHeight.value > 0 ? roomHeight.value : FILL_MIN_HEIGHT;
+  const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
+  const availH = Math.max(h - FILL_INSETS.top - FILL_INSETS.bottom, 1);
+  const whole = Math.min(
+    1,
+    availW / Math.max(l.width, 1),
+    availH / Math.max(l.height, 1),
+  );
+  const min = props.fitMinZoom;
+  if (min !== undefined && roomHeight.value > 0 && whole < min) {
+    return { x: FILL_INSETS.left, y: FILL_INSETS.top, zoom: min };
+  }
+  return {
+    x: FILL_INSETS.left + (availW - l.width * whole) / 2,
+    y: FILL_INSETS.top + (availH - l.height * whole) / 2,
+    zoom: whole,
+  };
+});
+/** The viewport now, as the library reports it (the overlay and the minimap follow it). */
+const current = ref({ x: 0, y: 0, zoom: 1 });
 /** The move of the last fit: a focus waits for it, so the two never cancel each other. */
 let fitting: Promise<unknown> = Promise.resolve();
-/** Fixed mode: the viewport is the fit. Fill mode: the nodes are fitted. `instant`: no slide (the first paint). */
+/** Moves the view to `fitted`. `instant`: no slide (the first paint). */
 function fit(instant = false): void {
   const f = flow.value;
   if (f === null) return;
   const duration = instant || reduced.value ? 0 : CANVAS_MOTION.viewport;
-  if (fixed.value) {
-    fitting = f.setViewport(viewport.value, { duration });
-    return;
-  }
-  const l = layout.value;
-  const min = props.fitMinZoom;
-  const whole =
-    l === null || l.width === 0 || l.height === 0
-      ? 1
-      : Math.min(
-          1,
-          (room.value * (1 - 2 * FIT_PADDING)) / l.width,
-          (roomHeight.value * (1 - 2 * FIT_PADDING)) / l.height,
-        );
-  // A graph that would fit smaller than `fitMinZoom` starts at that zoom from its top left corner instead.
-  fitting =
-    min !== undefined && roomHeight.value > 0 && whole < min
-      ? f.setViewport({ x: FIT_START, y: FIT_START, zoom: min }, { duration })
-      : f.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
+  fitting = f.setViewport(fitted.value, { duration });
 }
 /** Zoom button: animated like the other viewport moves. */
 function zoomBy(step: "in" | "out"): void {
@@ -169,24 +182,38 @@ function zoomBy(step: "in" | "out"): void {
   if (step === "in") void flow.value?.zoomIn(options);
   else void flow.value?.zoomOut(options);
 }
+/** The height settles before the view is fitted again: dragging a panel under the canvas does not move the view each frame. */
+const settledHeight = refDebounced(roomHeight, 160);
 const sizeKey = computed(
-  () => `${layout.value?.width}x${layout.value?.height}@${room.value}`,
+  () =>
+    `${layout.value?.width}x${layout.value?.height}@${room.value}x${fixed.value ? 0 : Math.round(settledHeight.value)}`,
+);
+/** The whole graph is on screen: a minimap would show nothing the view does not. */
+const wholeVisible = computed(() => {
+  const l = layout.value;
+  if (l === null) return true;
+  const v = current.value;
+  const slack = 2;
+  return (
+    v.x >= -slack &&
+    v.y >= -slack &&
+    v.x + l.width * v.zoom <= room.value + slack &&
+    v.y + l.height * v.zoom <= roomHeight.value + slack
+  );
+});
+const showMinimap = computed(
+  () => props.minimap && (fixed.value || !wholeVisible.value),
 );
 /** The first fits are the first paint: they do not slide. */
 let painted = false;
 function settle(): void {
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      painted = true;
-      // The library fits the whole graph on its own at start; a minimum zoom takes the view back.
-      if (props.fitMinZoom !== undefined) fit(true);
-    }),
-  );
+  requestAnimationFrame(() => requestAnimationFrame(() => (painted = true)));
 }
 watch(sizeKey, () => void nextTick(() => fit(!painted)));
 
 function onInit(instance: VueFlowInstance): void {
   flow.value = instance;
+  current.value = fitted.value;
   settle();
   void nextTick(() => {
     // The drawn edges are not read out (each edge has its own svg, the pressable ones are buttons
@@ -352,7 +379,7 @@ const tabOf = (key: string): number => (key === activeKey.value ? 0 : -1);
 /** The control of a stop: a node box or an edge button. */
 function elementOf(key: string): HTMLElement | null {
   const attr = key.startsWith(EDGE_KEY)
-    ? `[data-edge-id="${CSS.escape(key.slice(EDGE_KEY.length))}"]`
+    ? `button[data-edge-id="${CSS.escape(key.slice(EDGE_KEY.length))}"]`
     : `[data-node-id="${CSS.escape(key)}"]`;
   return root.value?.querySelector<HTMLElement>(attr) ?? null;
 }
@@ -388,7 +415,9 @@ async function focusKey(key: string): Promise<void> {
 }
 /** Moves the focus to the node `id`. */
 const focusNode = (id: string): Promise<void> => focusKey(id);
-defineExpose({ focusNode, fit: (): void => fit() });
+/** Moves the focus to the button of the pressable edge `id`. */
+const focusEdge = (id: string): Promise<void> => focusKey(edgeKeyOf(id));
+defineExpose({ focusNode, focusEdge, fit: (): void => fit() });
 
 const DIRECTIONS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
@@ -414,6 +443,8 @@ function neighbour(from: Stop, [dx, dy]: [number, number]): string | null {
   return best;
 }
 function onKey(e: KeyboardEvent): void {
+  // The overlay is a panel of its own: its keys are not the graph's.
+  if (e.target instanceof Element && e.target.closest(".fc-overlay")) return;
   const all = sorted.value;
   const here =
     activeKey.value === null ? undefined : stopByKey.value.get(activeKey.value);
@@ -451,7 +482,8 @@ function onFocusIn(e: FocusEvent): void {
   el.scrollLeft = 0;
   el.scrollTop = 0;
   if (!(e.target instanceof HTMLElement)) return;
-  const edge = e.target.closest<HTMLElement>("[data-edge-id]")?.dataset.edgeId;
+  const edge = e.target.closest<HTMLElement>("button[data-edge-id]")?.dataset
+    .edgeId;
   const node = e.target.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
   const key = edge === undefined ? node : edgeKeyOf(edge);
   if (key === undefined) return;
@@ -466,6 +498,66 @@ function edgeName(edge: E): string {
     placedById.value.get(id)?.node.aria ?? id;
   const ends = `${name(edge.from)} to ${name(edge.to)}`;
   return edge.label === null ? ends : `${edge.label}: ${ends}`;
+}
+
+/** The point of the edge the overlay hangs from, in canvas pixels (the middle of the edge, where its button is). */
+const overlayAnchor = computed(() => {
+  const id = props.overlayEdge;
+  const e = id === null ? undefined : edgeById.value.get(id);
+  const stop = id === null ? undefined : stopByKey.value.get(edgeKeyOf(id));
+  return e === undefined || stop === undefined
+    ? null
+    : { edge: e.edge, ...stop };
+});
+const overlayBox = ref<HTMLElement | null>(null);
+const { width: overlayW, height: overlayH } = useElementSize(overlayBox);
+/** The overlay sits under its anchor, or above it when there is more room there, at screen scale and inside the box of the canvas; it never covers its anchor, and scrolls when the room is short. */
+const OVERLAY_NATURAL = 340;
+const overlayStyle = computed(() => {
+  const a = overlayAnchor.value;
+  if (a === null) return {};
+  const v = current.value;
+  const sx = v.x + a.x * v.zoom;
+  const sy = v.y + a.y * v.zoom;
+  const w = overlayW.value;
+  const h = overlayH.value;
+  const left = Math.min(
+    Math.max(sx - w / 2, OVERLAY_MARGIN),
+    Math.max(room.value - w - OVERLAY_MARGIN, OVERLAY_MARGIN),
+  );
+  const roomBelow =
+    roomHeight.value -
+    sy -
+    OVERLAY_GAP -
+    (fixed.value ? OVERLAY_MARGIN : FILL_INSETS.bottom);
+  const roomAbove = sy - OVERLAY_GAP - OVERLAY_MARGIN;
+  const below = roomBelow >= Math.min(OVERLAY_NATURAL, roomAbove);
+  const maxHeight = Math.max(below ? roomBelow : roomAbove, 120);
+  const top = below
+    ? sy + OVERLAY_GAP
+    : Math.max(sy - OVERLAY_GAP - Math.min(h, maxHeight), OVERLAY_MARGIN);
+  const visibility: "visible" | "hidden" = w > 0 ? "visible" : "hidden";
+  return {
+    transform: `translate(${left}px, ${top}px)`,
+    maxHeight: `${maxHeight}px`,
+    visibility,
+  };
+});
+
+/** The arrowhead of an edge: a chevron at the target end, along the last stretch of the line. */
+function arrowPath(
+  p: { arrow?: { x: number; y: number; dx: number; dy: number } },
+  fallback: { x: number; y: number },
+): string {
+  const a = p.arrow ?? {
+    ...fallback,
+    dx: vertical.value ? 0 : 1,
+    dy: vertical.value ? 1 : 0,
+  };
+  const bx = a.x - a.dx * ARROW;
+  const by = a.y - a.dy * ARROW;
+  const wing = ARROW * 0.6;
+  return `M${bx - a.dy * wing} ${by + a.dx * wing} L${a.x} ${a.y} L${bx + a.dy * wing} ${by - a.dx * wing}`;
 }
 
 /** The minimap colours come from the theme (see the style block). */
@@ -499,11 +591,9 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       v-if="layout"
       :nodes="nodes"
       :edges="edges"
-      :default-viewport="viewport"
+      :default-viewport="fitted"
       :min-zoom="MIN_ZOOM"
       :max-zoom="MAX_ZOOM"
-      :fit-view="!fixed"
-      :fit-view-options="{ padding: FIT_PADDING, maxZoom: 1 }"
       :nodes-draggable="false"
       :nodes-connectable="false"
       :elements-selectable="false"
@@ -520,15 +610,16 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       :delete-key-code="null"
       :pan-on-scroll="!fixed"
       :prevent-scrolling="!fixed"
-      attribution-position="top-right"
+      :attribution-position="fixed ? 'top-right' : 'bottom-center'"
       class="fc-flow"
       @init="onInit"
+      @viewport-change="current = $event"
       @move-start="moving = true"
       @move-end="moving = false"
     >
       <Background v-if="background" :gap="20" :size="1.5" class="fc-dots" />
       <MiniMap
-        v-if="minimap"
+        v-if="showMinimap"
         pannable
         zoomable
         :width="150"
@@ -583,13 +674,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                   : undefined
               "
               :tabindex="tabOf(p.node.id)"
-              :role="
-                hosts?.(p.node)
-                  ? 'group'
-                  : pressable(p.node)
-                    ? undefined
-                    : 'img'
-              "
+              :role="pressable(p.node) ? undefined : 'img'"
               :data-node-id="p.node.id"
               :aria-label="p.node.aria"
               :aria-expanded="expandedOf?.(p.node)"
@@ -695,6 +780,20 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               :data-dim="dimmed(p.edge.id, 'edges') ? 'true' : undefined"
               v-bind="edgeAttrs?.(p.edge)"
             />
+            <path
+              v-if="arrows"
+              :d="arrowPath(p, { x: targetX, y: targetY })"
+              fill="none"
+              :class="[
+                'fc-arrow',
+                edgeClass(p.edge),
+                dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
+                lit(p.edge.id) ? 'fc-lit' : '',
+              ]"
+              data-testid="graph-arrow"
+              :data-from="p.edge.from"
+              :data-to="p.edge.to"
+            />
             <EdgeLabelRenderer
               v-if="p.edge.label !== null || edgePressable(p.edge)"
             >
@@ -710,7 +809,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                     ? 'size-3 rounded-full p-0'
                     : 'px-1',
                   labelClass,
-                  dimmed(p.edge.id, 'edges') ? 'opacity-35' : '',
+                  dimmed(p.edge.id, 'edges') ? 'opacity-70' : '',
                   fresh.has(p.edge.to) || fresh.has(p.edge.from)
                     ? 'fc-appear-fade'
                     : '',
@@ -723,6 +822,9 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 }"
                 :aria-label="
                   edgePressable(p.edge) ? edgeName(p.edge) : undefined
+                "
+                :aria-expanded="
+                  edgePressable(p.edge) ? edgeExpandedOf?.(p.edge) : undefined
                 "
                 :tabindex="
                   edgePressable(p.edge)
@@ -744,6 +846,15 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
         </template>
       </template>
     </VueFlow>
+    <div
+      v-if="overlayAnchor"
+      ref="overlayBox"
+      class="fc-overlay rv-in absolute top-0 left-0 z-20 flex flex-col"
+      :style="overlayStyle"
+      data-testid="graph-overlay"
+    >
+      <slot name="overlay" :edge="overlayAnchor.edge" />
+    </div>
   </div>
 </template>
 
@@ -793,6 +904,25 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 }
 .fc-root .fc-edge {
   stroke-linecap: butt;
+}
+/* The arrowhead: a chevron in the colour of its edge, not dashed, a little thicker while the edge is lit. */
+.fc-root .fc-arrow {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: opacity var(--fc-highlight) ease-out;
+}
+.fc-root .fc-arrow.fc-lit {
+  stroke-width: 3;
+}
+/* The labels sit above every edge: the library draws the edges of nested nodes at z-index 2, and a label under its line is struck through and cannot be pressed. */
+.fc-root .vue-flow__edgelabel-renderer {
+  z-index: 10;
+}
+/* The credit stays, at the bottom centre where the fit keeps room for it (fill mode). */
+.fc-root .vue-flow__panel.bottom.center {
+  bottom: 0;
 }
 .fc-root .fc-edge.fc-dotted {
   stroke-dasharray: 2 6;
@@ -889,6 +1019,17 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
   animation-play-state: paused;
 }
 
+/* A quick entrance for the whole graph (a page that opts in with `fc-enter`): one fade and scale, no stagger. */
+.fc-enter .fc-flow {
+  animation: fc-enter 0.18s ease-out backwards;
+}
+@keyframes fc-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
 /* One entrance on mount, 1.2 s at most: edges draw column by column, nodes fade in, stale pulses once. */
 .lg-animating .fc-edge:not(.fc-dotted) {
   stroke-dasharray: var(--len, 2000);
@@ -952,6 +1093,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 
 /* The durations are 0 through the variables; the animations are off. */
 @media (prefers-reduced-motion: reduce) {
+  .fc-enter .fc-flow,
   .fc-root .fc-node,
   .fc-root .fc-edge,
   .fc-root .fc-label {

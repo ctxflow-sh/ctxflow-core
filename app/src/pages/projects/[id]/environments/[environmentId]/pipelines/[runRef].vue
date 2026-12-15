@@ -7,7 +7,7 @@
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { RouterLink, useRoute, type LocationQueryRaw } from "vue-router";
 import type { RunItem } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
@@ -31,12 +31,13 @@ import {
   useEnvironmentView,
 } from "@/composables/useEnvironmentView";
 import {
+  isSamePick,
   PANEL_TABS,
   useRunPageState,
   type PanelTab,
 } from "@/composables/useRunPageState";
 import { useRunItems } from "@/composables/useRunItems";
-import { isAbort } from "@/lib/errors";
+import { isAbort, isNotFound } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { formatDateTime, formatSpan } from "@/lib/format";
 import { motionVars } from "@/lib/canvas-motion";
@@ -59,9 +60,8 @@ const view = useEnvironmentView();
 const route = useRoute();
 const runRef = String(route.params.runRef);
 const state = useRunPageState();
-const vars = computed(() =>
-  motionVars(useMediaQuery("(prefers-reduced-motion: reduce)").value),
-);
+const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+const vars = computed(() => motionVars(reduced.value));
 
 const {
   data: run,
@@ -109,7 +109,7 @@ const orderOnly = computed(
 );
 /** The data edges the graph draws: the way into an edge for the keyboard. */
 const flows = computed(() =>
-  graph.value === undefined ? [] : projectRun(graph.value, null).dataEdges,
+  graph.value === undefined ? [] : projectRun(graph.value).dataEdges,
 );
 const services = computed(() => [
   ...new Set(
@@ -187,12 +187,14 @@ const pathQuery = useQuery(
 const path = computed(() =>
   picked.value === null ? undefined : pathQuery.data.value,
 );
+/** The picked item (from a shared link, say) is not in this run: nothing to retry. */
+const pathMissing = computed(
+  () => pathQuery.isError.value && isNotFound(pathQuery.error.value),
+);
 
 function pick(item: RunItem): void {
-  const p = picked.value;
-  const same = p !== null && p.ref === item.ref && p.kind === item.kind;
   state.patch({
-    item: same
+    item: isSamePick(picked.value, item)
       ? null
       : {
           kind: item.kind,
@@ -202,6 +204,9 @@ function pick(item: RunItem): void {
   });
 }
 const dock = ref<{ expand: () => void } | null>(null);
+const graphView = ref<{ focusEdge: (id: string) => Promise<void> } | null>(
+  null,
+);
 function pressStep(id: string): void {
   dock.value?.expand();
   state.patch({ tab: "data", step: state.step.value === id ? null : id });
@@ -209,14 +214,47 @@ function pressStep(id: string): void {
 function pressEdge(id: string): void {
   state.patch({ open: state.open.value === id ? null : id });
 }
+/** A flow chosen in the list: its items open on the graph and the focus goes to its button there. */
+async function openFlow(id: string): Promise<void> {
+  state.patch({ open: id });
+  await nextTick();
+  await graphView.value?.focusEdge(id);
+}
+/** The panel of the edge closes: the focus goes back to the edge's button, where it opened. */
+async function closeEdge(): Promise<void> {
+  const id = state.open.value;
+  state.patch({ open: null });
+  await nextTick();
+  if (id !== null) await graphView.value?.focusEdge(id);
+}
+/** The picked item is cleared: the focus goes to its row in the list (else to the tab), not to the page. */
+async function clearItem(): Promise<void> {
+  const ref = picked.value?.ref;
+  state.patch({ item: null });
+  await nextTick();
+  const row =
+    ref === undefined
+      ? null
+      : [...document.querySelectorAll<HTMLElement>('[data-testid="item-row"]')]
+          .find((r) => r.dataset.ref === ref)
+          ?.querySelector<HTMLElement>('[data-testid="item-pick"]');
+  (
+    row ??
+    document.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+  )?.focus();
+}
 function showEdge(id: string): void {
   dock.value?.expand();
   state.patch({ tab: "data", edge: id, kind: null, step: null });
 }
+/** Layers that own the Escape key while they are open (the list of flows, a menu): the page leaves it to them. */
+const LAYER =
+  '[role="dialog"], [role="menu"], [role="listbox"], [data-reka-popper-content-wrapper]';
 useEventListener(document, "keydown", (e: KeyboardEvent) => {
-  if (e.key === "Escape" && !e.defaultPrevented && picked.value !== null) {
-    state.patch({ item: null });
-  }
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (e.target instanceof Element && e.target.closest(LAYER) !== null) return;
+  if (opened.value !== null) void closeEdge();
+  else if (picked.value !== null) void clearItem();
 });
 
 /** The view of the steps, in the URL (`steps`); by step name when absent or not one of them. */
@@ -342,7 +380,7 @@ function setTab(tab: string | number): void {
                 v-if="graph && graph.nodes.length > 0"
                 class="lg:ml-auto"
                 :flows="flows"
-                @press="pressEdge"
+                @press="openFlow"
               />
             </div>
             <p
@@ -466,6 +504,7 @@ function setTab(tab: string | number): void {
                 </p>
               </div>
               <RunStepGraph
+                ref="graphView"
                 :graph="graph"
                 :expanded="opened"
                 :chips="chips"
@@ -474,7 +513,7 @@ function setTab(tab: string | number): void {
                 :path="path ?? null"
                 @press-step="pressStep"
                 @press-edge="pressEdge"
-                @close-edge="state.patch({ open: null })"
+                @close-edge="closeEdge()"
                 @more="showEdge"
                 @pick="pick"
               />
@@ -496,9 +535,11 @@ function setTab(tab: string | number): void {
                   v-if="picked"
                   :picked="picked"
                   :path="path"
+                  :graph="graph"
                   :pending="pathQuery.isPending.value"
-                  :error="pathQuery.isError.value"
-                  @clear="state.patch({ item: null })"
+                  :error="pathQuery.isError.value && !pathMissing"
+                  :missing="pathMissing"
+                  @clear="clearItem()"
                   @retry="void pathQuery.refetch()"
                 />
               </template>

@@ -12,6 +12,19 @@ export interface PickedItem {
   version: string | null;
 }
 
+/** The item is the picked one: same kind, ref and version (another version of an item is another pick). */
+export function isSamePick(
+  picked: PickedItem | null,
+  item: { kind: string; ref: string; versionKey: string },
+): boolean {
+  return (
+    picked !== null &&
+    picked.kind === item.kind &&
+    picked.ref === item.ref &&
+    (picked.version ?? "") === item.versionKey
+  );
+}
+
 /** Query parameters this state owns; `undefined` removes one. */
 export type RunStatePatch = Partial<{
   tab: PanelTab | null;
@@ -54,6 +67,11 @@ export function useRunPageState() {
   const edge = computed(() => text("edge"));
   const open = computed(() => text("open"));
 
+  /**
+   * The query of the last change that has not landed yet: two changes in the same tick build on each
+   * other, not on the URL they both found.
+   */
+  let pending: LocationQueryRaw | null = null;
   /** Changes the owned parameters and keeps the rest of the query. */
   function patch(change: RunStatePatch): void {
     const next = new Map<string, string | null>();
@@ -71,13 +89,16 @@ export function useRunPageState() {
       next.set("itemVersion", picked?.version ?? null);
     }
     const query: LocationQueryRaw = Object.fromEntries(
-      Object.entries(route.query).flatMap(([k, v]) => {
+      Object.entries(pending ?? route.query).flatMap(([k, v]) => {
         const change = next.get(k);
         return change === null ? [] : [[k, change ?? v]];
       }),
     );
     for (const [k, v] of next) if (v !== null) query[k] = v;
-    void router.replace({ query });
+    pending = query;
+    void router.replace({ query }).finally(() => {
+      if (pending === query) pending = null;
+    });
   }
   return { tab, kind, step, edge, open, item, patch };
 }

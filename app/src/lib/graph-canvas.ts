@@ -54,9 +54,19 @@ export interface PlacedEdge<E> {
   d?: string;
   mx?: number;
   my?: number;
+  /** Where the line ends and the way it is heading there, for the arrowhead (a unit step: `dx`, `dy` in -1, 0, 1). Left out: the canvas takes the target node's side. */
+  arrow?: { x: number; y: number; dx: number; dy: number };
   /** Column of the source of the edge: edges draw from the left or the top, column by column. */
   column: number;
 }
+
+/** Space `fill` mode keeps free around the fitted graph for the zoom buttons (left), the library credit (bottom) and the edges of the box, in pixels. A model that chooses its layout by the zoom reads it too. */
+export const FILL_INSETS = {
+  left: 60,
+  right: 12,
+  top: 12,
+  bottom: 28,
+} as const;
 
 export interface CanvasLayout<N, E> {
   width: number;
@@ -123,8 +133,12 @@ export interface FlowCanvasProps<N extends CanvasNode, E extends CanvasEdge> {
   /** `aria-expanded` of a node that toggles; undefined for none. */
   expandedOf?: (node: N) => boolean | undefined;
   edgeClass: (edge: E) => string;
-  /** The node holds controls of its own (buttons, links): it is a plain group, not a button or an image, so its content stays reachable. */
-  hosts?: (node: N) => boolean;
+  /** Draw an arrowhead at the target end of every edge (the way the graph reads). */
+  arrows?: boolean;
+  /** `aria-expanded` of a pressable edge that opens something (see `overlayEdge`); undefined for none. */
+  edgeExpandedOf?: (edge: E) => boolean | undefined;
+  /** Id of the edge the `overlay` slot is anchored to, at the middle of the edge: the panel follows pan and zoom, keeps its own size and does not move the layout. Null: no overlay. */
+  overlayEdge?: string | null;
   /** Edges are buttons (emit `pressEdge`): one focusable control at the middle of each; all of them, or those the function accepts. */
   edgesPressable?: boolean | ((edge: E) => boolean);
   /** Accessible name of a pressable edge. Default: its label, else "<from> to <to>" by the names of the nodes. */
@@ -146,9 +160,11 @@ export interface FlowCanvasEmits<N, E> {
   pressEdge: [edge: E];
 }
 
-export interface FlowCanvasSlots<N> {
+export interface FlowCanvasSlots<N, E> {
   /** Content of a node (the header of a container). */
   node(props: { node: N; container: boolean }): unknown;
+  /** Panel anchored to the edge `overlayEdge`; it is a plain box of the canvas, at screen scale. */
+  overlay(props: { edge: E }): unknown;
 }
 
 /**

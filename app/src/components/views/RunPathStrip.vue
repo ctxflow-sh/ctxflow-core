@@ -7,17 +7,23 @@
 import { ArrowRight, OctagonMinus, RefreshCw, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import type { RunItemPath } from "#shared/pipelines";
+import type { PipelineRunGraph, RunItemPath } from "#shared/pipelines";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem } from "@/composables/useRunPageState";
+import { pathOrder } from "@/lib/run-graph";
 import { spanTo } from "@/lib/trace-links";
 
 const props = defineProps<{
   picked: PickedItem;
   path: RunItemPath | undefined;
+  /** The graph of the run: the steps are listed in the order the data flows along its edges. */
+  graph: PipelineRunGraph | undefined;
   pending: boolean;
+  /** The path could not be read; a retry may work. */
   error: boolean;
+  /** The item is not in this run (a stale link): nothing to retry. */
+  missing: boolean;
 }>();
 defineEmits<{ clear: []; retry: [] }>();
 
@@ -32,14 +38,15 @@ const name = computed(
       (i) => i.ref === props.picked.ref && i.kind === props.picked.kind,
     )?.name ?? props.picked.ref,
 );
-/** Steps in the order of their first execution, with their executions. */
+/** Steps in the order the data flows (see `pathOrder`), with their executions. */
 const steps = computed(() => {
-  const by = new Map<string, RunItemPath["executions"]>();
-  for (const e of props.path?.executions ?? []) {
-    by.set(e.node, [...(by.get(e.node) ?? []), e]);
-  }
-  for (const n of props.path?.nodes ?? []) if (!by.has(n)) by.set(n, []);
-  return [...by.entries()].map(([node, executions]) => ({ node, executions }));
+  const p = props.path;
+  if (p === undefined) return [];
+  const order = props.graph === undefined ? p.nodes : pathOrder(props.graph, p);
+  return order.map((node) => ({
+    node,
+    executions: p.executions.filter((e) => e.node === node),
+  }));
 });
 const kindWord = (k: string): string => (k === "" ? "value" : k);
 function toggle(node: string): void {
@@ -52,7 +59,7 @@ function toggle(node: string): void {
 
 <template>
   <div
-    class="rv-in flex max-h-28 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 overflow-y-auto border-b border-border bg-card/60 px-3 py-1.5 text-xs sm:px-4"
+    class="rv-in flex shrink-0 items-center gap-x-3 overflow-x-auto border-b border-border bg-card/60 px-3 py-1.5 text-xs whitespace-nowrap sm:px-4"
     data-testid="path-strip"
     :data-kind="picked.kind"
     :data-ref="picked.ref"
@@ -64,6 +71,13 @@ function toggle(node: string): void {
       >
     </span>
     <Skeleton v-if="pending" class="h-5 w-64" />
+    <span
+      v-else-if="missing"
+      class="text-muted-foreground"
+      data-testid="path-missing"
+    >
+      This item is not in this run.
+    </span>
     <button
       v-else-if="error"
       type="button"
@@ -75,7 +89,7 @@ function toggle(node: string): void {
       Try again
     </button>
     <template v-else-if="path">
-      <ol class="flex flex-wrap items-center gap-1.5" data-testid="path-steps">
+      <ol class="flex shrink-0 items-center gap-1.5" data-testid="path-steps">
         <li
           v-for="(s, k) in steps"
           :key="s.node"
@@ -139,7 +153,7 @@ function toggle(node: string): void {
     </template>
     <button
       type="button"
-      class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+      class="sticky right-0 ml-auto inline-flex shrink-0 items-center gap-1 rounded-md bg-card px-1.5 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
       aria-label="Clear the selected item (Escape)"
       data-testid="path-clear"
       @click="$emit('clear')"

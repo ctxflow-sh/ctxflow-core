@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/vue-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import type { RunItem } from "#shared/pipelines";
 import { orpc } from "@/lib/orpc";
@@ -40,6 +40,9 @@ export function useRunItems(
           getNextPageParam: (last) => last.nextCursor ?? undefined,
         }),
         enabled: toValue(enabled),
+        // A new filter keeps the rows and kind chips on screen until its own page arrives: the chip the
+        // reader pressed (and holds the focus) is not unmounted, and the table does not flash.
+        placeholderData: keepPreviousData,
       };
     }),
   );

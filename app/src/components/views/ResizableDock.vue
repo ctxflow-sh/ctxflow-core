@@ -21,7 +21,7 @@ const props = withDefaults(
     reserve?: number;
     label: string;
   }>(),
-  { initial: 250, min: 140, reserve: 220 },
+  { initial: 224, min: 140, reserve: 220 },
 );
 
 const height = useStorage<number>(`${props.storageKey}.height`, props.initial);

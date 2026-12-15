@@ -10,7 +10,7 @@ import type { ArtifactCount, RunItem } from "#shared/pipelines";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ViewError from "@/components/views/ViewError.vue";
-import type { PickedItem } from "@/composables/useRunPageState";
+import { isSamePick, type PickedItem } from "@/composables/useRunPageState";
 import { versionText } from "@/lib/run-graph";
 
 const props = defineProps<{
@@ -41,11 +41,7 @@ defineEmits<{
 
 const total = (): number => props.kinds.reduce((n, k) => n + k.count, 0);
 const kindName = (k: string): string => (k === "" ? "value" : k);
-const isPicked = (i: RunItem): boolean =>
-  props.picked !== null &&
-  props.picked.ref === i.ref &&
-  props.picked.kind === i.kind &&
-  (props.picked.version === null || props.picked.version === i.versionKey);
+const isPicked = (i: RunItem): boolean => isSamePick(props.picked, i);
 const steps = (ids: string[]): string =>
   ids.length === 0 ? "—" : ids.join(", ");
 const chip =

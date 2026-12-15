@@ -47,6 +47,8 @@ export interface LayoutOptions {
   wrap?: number;
   /** Space between two rows of a folded level. Default 40. */
   rowGap?: number;
+  /** How a fold fills its rows: `balanced` (default) cuts rows of about equal width; `full` fills each row up to the limit before it starts the next (fewer rows, an uneven last one). */
+  fill?: "balanced" | "full";
 }
 
 /** The box of a node: `x` and `y` are relative to its container (to the canvas at the top level). */
@@ -94,6 +96,7 @@ function foldRows(
   placed: readonly Placed[],
   limit: number,
   rowGap: number,
+  fill: "balanced" | "full",
 ): {
   width: number;
   height: number;
@@ -120,7 +123,10 @@ function foldRows(
   if (total <= limit) return null;
   const widest = Math.max(...ranks.map((r) => right(r) - left(r)));
   const rowCount = Math.ceil(total / Math.max(limit, 1));
-  const cap = Math.max(widest, Math.min(limit, (total / rowCount) * 1.1));
+  const cap =
+    fill === "full"
+      ? Math.max(widest, limit)
+      : Math.max(widest, Math.min(limit, (total / rowCount) * 1.1));
   const rows: Placed[][][] = [];
   for (const rank of ranks) {
     const row = rows.at(-1);
@@ -165,6 +171,7 @@ const DEFAULTS: Resolved = {
   header: 28,
   wrap: Infinity,
   rowGap: 40,
+  fill: "balanced",
 };
 
 /** Every node must reach the top level by its parents: a cycle (or a node that is its own parent) would leave its nodes out of every level. */
@@ -291,7 +298,7 @@ export function autoLayout(
     const depth = level === undefined ? 0 : chain(level).length;
     const folded =
       o.orientation === "horizontal" && Number.isFinite(o.wrap)
-        ? foldRows(placed, o.wrap - 2 * o.padding * depth, o.rowGap)
+        ? foldRows(placed, o.wrap - 2 * o.padding * depth, o.rowGap, o.fill)
         : null;
     if (folded === null) return { width, height };
     for (const [id, p] of folded.at) {
