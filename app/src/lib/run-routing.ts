@@ -36,6 +36,7 @@ export interface Base {
   chain: (id: string) => string[];
 }
 
+/** The absolute box of a node. */
 export const rectOf = (base: Base, id: string): Rect =>
   base.abs.get(id) ?? { x: 0, y: 0, width: 0, height: 0 };
 
