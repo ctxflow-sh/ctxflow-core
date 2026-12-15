@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * "Trace Explorer": a flight recorder of this browser session. Every turn and pipeline run the demo
- * chat produces is kept (newest first, in `sessionStorage` per project and environment) and shown
+ * chat produces is kept (newest first, in memory: a reload or a new conversation starts empty) and shown
  * as a feed: the newest as a waterfall of its spans, older ones as one summary line to expand.
  * Entries read with the same queries as the detail pages; see `TraceEntry`.
  */
@@ -14,9 +14,6 @@ import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 import {
   entryKey,
-  loadSession,
-  saveSession,
-  sessionStorageKey,
   withTarget,
   type EntryStats,
   type LiveSelection,
@@ -39,9 +36,6 @@ const props = defineProps<{
 const now = ref(Date.now());
 useIntervalFn(() => (now.value = Date.now()), 1000);
 
-const storageKey = computed(() =>
-  sessionStorageKey(props.projectId, props.environmentId),
-);
 const entries = ref<SessionEntry[]>([]);
 /** Keys of the entries open as a waterfall. */
 const expanded = ref<ReadonlySet<string>>(new Set());
@@ -51,38 +45,36 @@ const details = shallowRef<ReadonlyMap<string, LiveSelection | null>>(
 );
 /** The span picked in the waterfall of one entry. */
 const picked = ref<{ key: string; id: string } | null>(null);
+/** Conversation of the last turn seen; a turn of another one empties the list first. */
+let conversationId: string | null = null;
 
-function persist(): void {
-  saveSession(sessionStorage, storageKey.value, entries.value);
+function reset(): void {
+  entries.value = [];
+  expanded.value = new Set();
+  stats.value = new Map();
+  details.value = new Map();
+  picked.value = null;
 }
 
-// The list of the session is read again when the project or environment changes.
-watch(
-  storageKey,
-  (key) => {
-    entries.value = loadSession(sessionStorage, key);
-    expanded.value = new Set(
-      entries.value[0] === undefined ? [] : [entryKey(entries.value[0])],
-    );
-    picked.value = null;
-    stats.value = new Map();
-    details.value = new Map();
-  },
-  { immediate: true },
-);
+// The list is emptied when the project or environment changes.
+watch(() => [props.projectId, props.environmentId], reset);
 
 // A new target joins the list on top and opens; the older entries stay open only if the user opened them.
 watch(
   () => props.target,
   (target) => {
     if (target === null) return;
+    if (target.kind === "trace" && target.conversationId !== undefined) {
+      if (conversationId !== null && conversationId !== target.conversationId)
+        reset();
+      conversationId = target.conversationId;
+    }
     const next = withTarget(entries.value, target, Date.now());
     if (next.length === entries.value.length && next[0] === entries.value[0])
       return;
     entries.value = next;
     const first = next[0];
     if (first !== undefined) expanded.value = new Set([entryKey(first)]);
-    persist();
   },
   { immediate: true },
 );
@@ -119,15 +111,6 @@ watch(
     highlightTimer = setTimeout(() => (highlighted.value = null), HIGHLIGHT_MS);
   },
 );
-
-function clear(): void {
-  entries.value = [];
-  expanded.value = new Set();
-  stats.value = new Map();
-  details.value = new Map();
-  picked.value = null;
-  persist();
-}
 
 function toggle(key: string): void {
   const next = new Set(expanded.value);
@@ -207,7 +190,7 @@ const selected = computed(() =>
             size="sm"
             class="h-6 px-2 text-xs"
             data-testid="trace-explorer-clear"
-            @click="clear()"
+            @click="reset()"
             >Clear</Button
           >
         </div>

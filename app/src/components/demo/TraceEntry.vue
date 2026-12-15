@@ -200,7 +200,7 @@ watch(
   { immediate: true },
 );
 const showError = computed(
-  () => errored.value && !hasData.value && !fresh.value && !followed.value,
+  () => errored.value && !hasData.value && !fresh.value,
 );
 
 /** The turn of the trace (its first turn link), read once the trace has no open span: tokens and tool calls. */

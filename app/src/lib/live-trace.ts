@@ -2,7 +2,6 @@
  * Rows of the live trace panel: the spans of a trace or the steps of a pipeline run, as an indented
  * tree with their timing for the waterfall, plus the session list of followed traces and runs.
  */
-import { z } from "zod";
 import type { PipelineRunDetail } from "#shared/pipelines";
 import type { SpanSummary } from "#shared/trace-read";
 import { formatSpan } from "@/lib/format";
@@ -13,7 +12,13 @@ export type LiveSpanKind =
 
 /** What the panel follows: a trace by its OTel id, or a pipeline run by its ref. */
 export type LiveTarget =
-  { kind: "trace"; traceId: string } | { kind: "pipeline"; runRef: string };
+  | {
+      kind: "trace";
+      traceId: string;
+      /** Conversation of the chat the turn belongs to; a change starts a new list. */
+      conversationId?: string;
+    }
+  | { kind: "pipeline"; runRef: string };
 
 export interface LiveRow {
   /** OTel span id: unique in the list. */
@@ -190,17 +195,16 @@ export function formatMs(ms: number): string {
   return `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
-/** One trace or pipeline run followed in this browser session. */
-const sessionEntrySchema = z.object({
-  kind: z.enum(["trace", "pipeline"]),
+/** One trace or pipeline run followed in this conversation. */
+export interface SessionEntry {
+  kind: "trace" | "pipeline";
   /** Trace id (OTel) or run ref. */
-  id: z.string().min(1),
+  id: string;
   /** Epoch ms when the panel first saw it. */
-  startedAt: z.number(),
-  /** 1-based number among the session entries of the same kind. */
-  seq: z.number().int().positive(),
-});
-export type SessionEntry = z.infer<typeof sessionEntrySchema>;
+  startedAt: number;
+  /** 1-based number among the entries of the same kind. */
+  seq: number;
+}
 
 /** Most entries a session keeps; the oldest drop first. */
 const SESSION_MAX = 50;
@@ -208,40 +212,6 @@ const SESSION_MAX = 50;
 /** Stable key of an entry in lists and test ids' scope. */
 export function entryKey(entry: Pick<SessionEntry, "kind" | "id">): string {
   return `${entry.kind}:${entry.id}`;
-}
-
-/** `sessionStorage` key of the list of a project and environment. */
-export function sessionStorageKey(
-  projectId: string,
-  environmentId: string,
-): string {
-  return `ctxflow:trace-explorer:${projectId}:${environmentId}`;
-}
-
-/** Entries stored under `key`, newest first; anything unreadable is "no entries". */
-export function loadSession(storage: Storage, key: string): SessionEntry[] {
-  try {
-    const raw = storage.getItem(key);
-    if (raw === null) return [];
-    const parsed = z.array(sessionEntrySchema).safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data.slice(0, SESSION_MAX) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Stores the entries; a full or blocked storage is ignored (the list lives on in memory). */
-export function saveSession(
-  storage: Storage,
-  key: string,
-  entries: readonly SessionEntry[],
-): void {
-  try {
-    if (entries.length === 0) storage.removeItem(key);
-    else storage.setItem(key, JSON.stringify(entries));
-  } catch {
-    /* Storage is only a convenience. */
-  }
 }
 
 /** The list with `target` first; a target already in the list is returned unchanged. */

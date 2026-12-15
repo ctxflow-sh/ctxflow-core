@@ -150,7 +150,14 @@ useEventListener(window, "message", (event: MessageEvent<unknown>) => {
       void refreshToken();
       break;
     case "ctxflow-demo/turn-started":
-      follow({ kind: "trace", traceId: message.traceId }, TURN_MAX_MS);
+      follow(
+        {
+          kind: "trace",
+          traceId: message.traceId,
+          conversationId: message.conversationId,
+        },
+        TURN_MAX_MS,
+      );
       break;
     case "ctxflow-demo/turn-ended":
       if (
