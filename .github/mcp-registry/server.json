@@ -4,7 +4,38 @@
   "title": "ctxflow",
   "description": "Read-only access to your AI agent traces: turns, tool calls, retrieved chunks and their freshness.",
   "websiteUrl": "https://docs.ctxflow.sh/product/mcp-server/",
+  "icons": [
+    {
+      "src": "https://ctxflow.sh/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    },
+    {
+      "src": "https://ctxflow.sh/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
   "remotes": [
-    { "type": "streamable-http", "url": "https://app.ctxflow.sh/api/v1/mcp" }
+    {
+      "type": "streamable-http",
+      "url": "https://app.ctxflow.sh/api/v1/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Optional. A service key (ctxs_...) or a personal access token (ctxp_...). Leave it out to sign in with OAuth.",
+          "isRequired": false,
+          "isSecret": true,
+          "value": "Bearer {token}",
+          "variables": {
+            "token": {
+              "description": "Service key or personal access token, from the Credentials page",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
+        }
+      ]
+    }
   ]
 }
