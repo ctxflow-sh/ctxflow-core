@@ -24,6 +24,8 @@ export const demoAgentContract = {
     .output(
       z.object({
         project: projectSchema,
+        /** The Development environment that holds the sample data. */
+        environmentId: idSchema,
         sampleSpans: z.number().int().nonnegative(),
       }),
     )
@@ -50,6 +52,8 @@ export const demoAgentContract = {
         projectId: idSchema,
         environmentId: idSchema,
         embedUrl: z.url(),
+        /** The short token of `embedUrl`, for the refresh messages. */
+        token: z.string().min(1),
         /** Origin of the service: the one to check on `postMessage`. */
         origin: z.url(),
         expiresAt: isoDateTime,

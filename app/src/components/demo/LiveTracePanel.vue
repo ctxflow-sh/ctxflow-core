@@ -4,7 +4,6 @@
  * producing, read with the same queries as the detail pages, once a second while `active`.
  */
 import { useQuery } from "@tanstack/vue-query";
-import { useMediaQuery } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
@@ -37,8 +36,6 @@ const KIND_CLASS: Record<LiveSpanKind, string> = {
   llm: "bg-accent text-accent-foreground",
   span: "bg-muted text-muted-foreground",
 };
-
-const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
 /** Hashed ref of the followed trace (the id in its URL); null for a pipeline or while it is computed. */
 const traceRef = ref<string | null>(null);
@@ -141,8 +138,7 @@ const openLink = computed(() => {
           data-testid="live-trace-live"
         >
           <span
-            class="size-1.5 rounded-full bg-success"
-            :class="reducedMotion ? '' : 'animate-pulse'"
+            class="size-1.5 animate-pulse rounded-full bg-success motion-reduce:animate-none"
           />live
         </Badge>
       </div>
@@ -198,7 +194,7 @@ const openLink = computed(() => {
     <footer
       class="flex items-center justify-between border-t border-border px-4 py-2.5 text-xs text-muted-foreground"
     >
-      <span data-testid="live-trace-count">{{
+      <span aria-live="polite" data-testid="live-trace-count">{{
         `${plural(rows.length, "span")} stored`
       }}</span>
       <RouterLink

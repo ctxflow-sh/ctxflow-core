@@ -4,7 +4,7 @@
  * talks to this page with `postMessage` (`shared/demo-agent/protocol.ts`): only messages from the
  * origin of the session are read, and only that origin receives the replies.
  */
-import { useMutation } from "@tanstack/vue-query";
+import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { tryOnScopeDispose, useEventListener, useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -30,13 +30,19 @@ useTitle("Chat demo · ctxflow");
 /** How long the panel keeps polling after a turn ends, and after a pipeline starts (it has no end message). */
 const TURN_TAIL_MS = 5000;
 const PIPELINE_POLL_MS = 60_000;
+/** Longest poll after a turn starts without a `turn-ended`, and the least time between token refreshes. */
+const TURN_MAX_MS = 120_000;
+const TOKEN_MIN_INTERVAL_MS = 10_000;
 
 const { can } = useOrgRole();
 const status = useDemoAgentStatus();
 const { query: projectsQuery, project } = useDemoProject();
 const { resolved: theme } = useColorMode();
 
+const queryClient = useQueryClient();
 const openSession = useMutation(orpc.demoAgent.session.mutationOptions());
+/** Separate from `openSession`: a failed refresh must not replace the live iframe. */
+const refreshSession = useMutation(orpc.demoAgent.session.mutationOptions());
 /** The session of the first call: its `embedUrl` is the iframe source and must not change. */
 const session = ref<Awaited<ReturnType<typeof openSession.mutateAsync>> | null>(
   null,
@@ -45,8 +51,12 @@ const session = ref<Awaited<ReturnType<typeof openSession.mutateAsync>> | null>(
 async function start(): Promise<void> {
   try {
     session.value = await openSession.mutateAsync();
-  } catch {
-    /* The error state of the mutation is shown. */
+  } catch (error) {
+    // The project may be gone: read the list again so the create state shows.
+    if (errorStatus(error) === 404)
+      await queryClient.invalidateQueries({
+        queryKey: orpc.projects.list.key(),
+      });
   }
 }
 // The session opens once the demo project is known to exist and the service can chat.
@@ -62,11 +72,17 @@ watch(
   { immediate: true },
 );
 
-/** A 404 of the session: the demo is off, cannot chat, or the project is gone. */
+/** A 404 of the session: the demo is off or cannot chat (a gone project shows the create state). */
 const sessionNotFound = computed(
   () =>
     openSession.error.value !== null &&
     errorStatus(openSession.error.value) === 404,
+);
+
+/** Fails closed: a session whose origin is this app's own would give the frame our privileges. */
+const sessionSafe = computed(
+  () =>
+    session.value !== null && session.value.origin !== window.location.origin,
 );
 
 const frame = ref<HTMLIFrameElement | null>(null);
@@ -75,13 +91,14 @@ const frame = ref<HTMLIFrameElement | null>(null);
 function send(message: HostMessage): void {
   const current = session.value;
   const target = frame.value?.contentWindow;
-  if (current === null || !target) return;
+  if (current === null || !target || !sessionSafe.value) return;
   target.postMessage(hostMessageSchema.parse(message), current.origin);
 }
 
 const target = ref<LiveTarget | null>(null);
 const polling = ref(false);
 let stopTimer: ReturnType<typeof setTimeout> | undefined;
+let lastRefreshAt = 0;
 
 function follow(next: LiveTarget, tailMs: number | null): void {
   clearTimeout(stopTimer);
@@ -92,15 +109,20 @@ function follow(next: LiveTarget, tailMs: number | null): void {
 }
 tryOnScopeDispose(() => clearTimeout(stopTimer));
 
-/** The token of a new session: the `t` parameter of its embed URL. */
+/** Sends a fresh token to the iframe; ignored while a refresh is pending or within the minimum interval. */
 async function refreshToken(): Promise<void> {
+  const now = Date.now();
+  if (
+    refreshSession.isPending.value ||
+    now - lastRefreshAt < TOKEN_MIN_INTERVAL_MS
+  )
+    return;
+  lastRefreshAt = now;
   try {
-    const next = await openSession.mutateAsync();
-    const token = new URL(next.embedUrl).searchParams.get("t");
-    if (token === null) return;
+    const next = await refreshSession.mutateAsync();
     send({
       type: "ctxflow-demo/token",
-      token,
+      token: next.token,
       expiresAt: new Date(next.expiresAt).toISOString(),
     });
   } catch {
@@ -123,7 +145,7 @@ useEventListener(window, "message", (event: MessageEvent<unknown>) => {
       void refreshToken();
       break;
     case "ctxflow-demo/turn-started":
-      follow({ kind: "trace", traceId: message.traceId }, null);
+      follow({ kind: "trace", traceId: message.traceId }, TURN_MAX_MS);
       break;
     case "ctxflow-demo/turn-ended":
       if (
@@ -211,7 +233,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
         >
       </div>
       <div
-        v-else-if="session !== null"
+        v-else-if="session !== null && sessionSafe"
         class="grid grid-cols-1 gap-4 min-[980px]:grid-cols-[minmax(0,1fr)_380px]"
       >
         <iframe
@@ -231,6 +253,12 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           :active="polling"
         />
       </div>
+      <ErrorPage
+        v-else-if="session !== null"
+        inline
+        :status-code="404"
+        message="The chat demo is not available on this instance."
+      />
       <div
         v-else
         class="h-[600px] animate-pulse rounded-xl border border-border bg-card motion-reduce:animate-none"

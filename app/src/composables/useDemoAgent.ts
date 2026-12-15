@@ -5,12 +5,7 @@ import { toast } from "vue-sonner";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import { orpc } from "@/lib/orpc";
-
-/** Slug of the project that holds the demo agent. */
-const DEMO_PROJECT_SLUG = "demo-agent";
-
-/** Slug of the environment of the demo project that receives the traces. */
-const DEMO_ENVIRONMENT_SLUG = "development";
+import { DEMO_PROJECT_SLUG } from "#shared/demo-agent-project";
 
 /** True when `slug` is the demo agent project. */
 export function isDemoProject(slug: string): boolean {
@@ -49,7 +44,7 @@ export function useCreateDemoAgent() {
   async function create(): Promise<void> {
     if (mutation.isPending.value) return;
     try {
-      const { project } = await mutation.mutateAsync({});
+      const { project, environmentId } = await mutation.mutateAsync({});
       await queryClient.invalidateQueries({
         queryKey: orpc.projects.list.key(),
       });
@@ -57,18 +52,7 @@ export function useCreateDemoAgent() {
         await router.push("/demo");
         return;
       }
-      const environments =
-        await orpc.projectEnvironments.environments.list.call({
-          projectId: project.id,
-        });
-      const development = environments.find(
-        (e) => e.slug === DEMO_ENVIRONMENT_SLUG,
-      );
-      await router.push(
-        development === undefined
-          ? `/projects/${encodeURIComponent(project.id)}`
-          : environmentPath(project.id, development.id),
-      );
+      await router.push(environmentPath(project.id, environmentId));
     } catch (error) {
       toast.error(errorMessage(error, "Could not create the demo."));
       await queryClient.invalidateQueries({

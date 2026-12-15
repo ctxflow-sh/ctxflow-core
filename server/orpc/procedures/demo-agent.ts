@@ -11,8 +11,10 @@ export const demoAgentRouter = {
   create: os.demoAgent.create
     .use(permission({ project: ["create"] }))
     .handler(async ({ context }) => {
-      const { project, sampleSpans } = await createDemoProject(context.tenant);
-      return { project: toProject(project), sampleSpans };
+      const { project, environmentId, sampleSpans } = await createDemoProject(
+        context.tenant,
+      );
+      return { project: toProject(project), environmentId, sampleSpans };
     }),
   session: os.demoAgent.session
     .use(permission({ apiKey: ["create"] }))
