@@ -254,14 +254,17 @@ export type RunGraphNode = z.infer<typeof runGraphNodeSchema>;
 /**
  * `data`: an execution of `from` outputs an item that an execution of `to` takes as input; `items` counts the
  * distinct items that flow, by kind. `order`: the sibling nodes run one after the other and no data edge
- * links them; `items` is empty.
+ * links them; `items` is empty. A step does not get a data edge to itself.
  */
 const runGraphEdgeSchema = z.object({
+  /** Opaque: pass it back as `edge` to the items read. */
   id: z.string(),
   from: z.string(),
   to: z.string(),
   kind: z.enum(["data", "order"]),
   items: z.array(artifactCountSchema),
+  /** A data edge with a node that holds other nodes (a container step, such as `ingest-page` around its steps) at one end: it can be drawn to the border of the box, or hidden. Always false for `order`. */
+  container: z.boolean(),
 });
 export type RunGraphEdge = z.infer<typeof runGraphEdgeSchema>;
 

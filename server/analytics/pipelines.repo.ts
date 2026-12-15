@@ -40,7 +40,11 @@ import {
 import type { LedgerContext } from "../ledger";
 import { spanLinkOf } from "../trace/refs";
 import { chainFilter } from "../trace/trace.repo";
-import { decodeJsonCursor, validCursorTime } from "../utils/page";
+import {
+  decodeJsonCursor,
+  encodeJsonCursor,
+  validCursorTime,
+} from "../utils/page";
 import { dbOf, type Tx } from "../utils/tenant";
 import { turnRefOf } from "./refs.repo";
 import {
@@ -1029,9 +1033,11 @@ function stepTurns(
  * The span id of the step each step runs in, by `trace/span` of the step. The parent comes from the
  * span parent chain (`stepAncestorOf`), skipping spans that are not steps; only when the chain finds
  * no step (a parent span never received, a trace left unlabelled) does time containment decide.
- * A step whose nearest step ancestor is not a step of this run has no parent.
+ * A step whose nearest step ancestor is not a step of this run has no parent. `rows` are the spans
+ * to place (the steps, or the lineage spans under them) and `steps` the steps of the run.
  */
 function stepParents(
+  rows: readonly StepRow[],
   steps: readonly StepRow[],
   traces: ReadonlyMap<string, LabeledTrace>,
 ): Map<string, string | null> {
@@ -1053,7 +1059,7 @@ function stepParents(
     );
   }
   const out = new Map<string, string | null>();
-  for (const s of steps) {
+  for (const s of rows) {
     const chain = stepAncestorOf(
       s.span_id,
       spansOf.get(s.trace_id) ?? new Map(),
@@ -1098,7 +1104,7 @@ async function loadRunSteps(
     truncated: run.steps.length > MAX_RUN_STEPS,
     artifacts,
     traces,
-    parents: stepParents(steps, traces),
+    parents: stepParents(steps, steps, traces),
   };
 }
 
@@ -1223,10 +1229,23 @@ async function loadRunModel(
   await withoutJit(tx);
   const run = (await readRunRows(tx, chain, [runRef])).get(runRef);
   if (run === undefined) return null;
-  const { steps, artifacts, parents, truncated } = await loadRunSteps(
+  const { steps, artifacts, parents, traces, truncated } = await loadRunSteps(
     tx,
     chain,
     run,
+  );
+  // The record writes (`data.write`) are lineage spans, not steps: each belongs to the step it runs in.
+  const writers = run.units
+    .filter((u) => !u.is_step && u.step_kind === "data-write")
+    .slice(0, MAX_RUN_STEPS);
+  const writerArtifacts = await loadStepArtifacts(
+    tx,
+    chain,
+    writers.map((w) => w.id),
+  );
+  const writerParents = stepParents(writers, steps, traces);
+  const nameOfStep = new Map(
+    steps.map((s) => [`${s.trace_id}/${s.span_id}`, s.step_name]),
   );
   const mention = (v: VersionRef): Mention => ({
     kind: v.kind,
@@ -1234,26 +1253,29 @@ async function loadRunModel(
     versionKey: v.versionKey,
     versionLabel: v.versionLabel,
   });
-  const graphSteps = steps.map((s): GraphStep => {
+  const graphStepOf = (
+    s: StepRow,
+    a: StepArtifacts | undefined,
+    name: string,
+    parentSpanId: string | null,
+    writer: boolean,
+  ): GraphStep => {
     const lineage = lineageStepOf(s);
     const edges = stepEdges(
       lineage,
-      artifacts.get(s.id) ?? {
-        inputs: [],
-        outputs: [],
-        documents: [],
-        pairs: [],
-      },
+      a ?? { inputs: [], outputs: [], documents: [], pairs: [] },
     );
     return {
       traceId: s.trace_id,
       spanId: s.span_id,
-      name: s.step_name,
-      parentSpanId: parents.get(`${s.trace_id}/${s.span_id}`) ?? null,
+      name,
+      parentSpanId,
+      writer,
       failed: lineage.status === "failed",
       superseded: run.superseded.has(s.id),
       startedText: s.started_text,
       startedIso: s.started_iso,
+      endedText: s.ended_text,
       endedIso: s.ended_iso,
       serviceName: s.service_name,
       inputs: edges.flatMap((e) =>
@@ -1272,7 +1294,27 @@ async function loadRunModel(
           : [],
       ),
     };
-  });
+  };
+  const graphSteps = [
+    ...steps.map((s) =>
+      graphStepOf(
+        s,
+        artifacts.get(s.id),
+        s.step_name,
+        parents.get(`${s.trace_id}/${s.span_id}`) ?? null,
+        false,
+      ),
+    ),
+    // A writer with no step above it has no node to give its records to: it is left out.
+    ...writers.flatMap((w) => {
+      const above = writerParents.get(`${w.trace_id}/${w.span_id}`) ?? null;
+      const name =
+        above === null ? undefined : nameOfStep.get(`${w.trace_id}/${above}`);
+      return name === undefined
+        ? []
+        : [graphStepOf(w, writerArtifacts.get(w.id), name, above, true)];
+    }),
+  ];
   return { model: buildRunModel(graphSteps), truncated };
 }
 
@@ -1317,10 +1359,7 @@ export async function readRunItems(
   return {
     kinds: runKinds(model),
     items: page.items,
-    nextCursor:
-      page.next === null
-        ? null
-        : Buffer.from(JSON.stringify(page.next)).toString("base64url"),
+    nextCursor: page.next === null ? null : encodeJsonCursor(page.next),
   };
 }
 

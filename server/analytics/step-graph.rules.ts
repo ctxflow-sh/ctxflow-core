@@ -14,7 +14,14 @@ import type {
   RunItemPath,
 } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
-import { MAX_AGENT_HOPS } from "../trace/label";
+import {
+  KEY_SEP as SEP,
+  artifactKeyOf,
+  itemKeyOf,
+} from "./item-identity.rules";
+
+/** Most parent hops the walk from a span to its step takes. */
+const MAX_PARENT_HOPS = 32;
 
 /** A span as the parent walk reads it. */
 export interface ParentSpan {
@@ -26,14 +33,14 @@ export interface ParentSpan {
 /**
  * The span id of the nearest ancestor of `spanId` that is a step, walking `parent_span_id` inside
  * one trace (non-step spans in between are skipped). Null when the walk reaches a span with no
- * parent, a parent that is not in the trace, or `MAX_AGENT_HOPS` hops, with no step on the way.
+ * parent, a parent that is not in the trace, or `MAX_PARENT_HOPS` hops, with no step on the way.
  */
 export function stepAncestorOf(
   spanId: string,
   spans: ReadonlyMap<string, ParentSpan>,
 ): string | null {
   let id = spans.get(spanId)?.parentSpanId ?? null;
-  for (let hop = 0; hop < MAX_AGENT_HOPS && id !== null; hop++) {
+  for (let hop = 0; hop < MAX_PARENT_HOPS && id !== null; hop++) {
     const parent = spans.get(id);
     if (parent === undefined) return null;
     if (parent.isStep) return id;
@@ -50,18 +57,24 @@ export interface Mention {
   versionLabel: string | null;
 }
 
-/** One execution of a step, with what it takes and outputs (a failed writer outputs nothing). */
+/**
+ * One execution of a step, with what it takes and outputs (a failed writer outputs nothing). A
+ * `writer` is a lineage span that is not a step (`data.write`): it makes no node and `name` is
+ * the step it runs in, whose node gets what it outputs.
+ */
 export interface GraphStep {
   traceId: string;
   spanId: string;
   name: string;
   /** `span_id` of the step this one runs in (same trace); null at the top. */
   parentSpanId: string | null;
+  writer: boolean;
   failed: boolean;
   superseded: boolean;
   /** Start as stored text (microseconds): the order key; null with no start. */
   startedText: string | null;
   startedIso: string | null;
+  endedText: string | null;
   endedIso: string | null;
   serviceName: string | null;
   inputs: Mention[];
@@ -81,11 +94,17 @@ interface ModelItem {
   consumers: Set<number>;
 }
 
-/** What an execution derives: each input item and the output items it reaches. */
+/**
+ * What one execution derives, without the product of its inputs and outputs: the outputs each input
+ * is paired with, the inputs that feed each paired output, and the outputs no pair names (every
+ * input reaches them).
+ */
 interface ExecLinks {
-  /** Input items that reach no output. */
-  dead: ModelItem[];
-  links: { input: ModelItem; output: ModelItem }[];
+  inputs: ModelItem[];
+  reaches: Map<ModelItem, ModelItem[]>;
+  fedBy: Map<ModelItem, ModelItem[]>;
+  free: ModelItem[];
+  freeSet: Set<ModelItem>;
 }
 
 /** The graph and everything the reads of one run share. */
@@ -99,14 +118,14 @@ export interface RunModel {
   edgeItems: ReadonlyMap<string, ReadonlySet<string>>;
   /** Data edge id by `from` and `to` node. */
   dataEdge: ReadonlyMap<string, string>;
-  links: ExecLinks[];
+  /** What execution `e` derives; built on first use (only the path read needs it). */
+  links: (e: number) => ExecLinks;
 }
 
-const SEP = "\0";
-const artifactKeyOf = (m: { kind: string; ref: string }): string =>
-  `${m.kind}${SEP}${m.ref}`;
-const mentionKeyOf = (m: Mention): string =>
-  `${artifactKeyOf(m)}${SEP}${m.versionKey}`;
+const mentionKeyOf = itemKeyOf;
+/** Sorts after any time text. */
+const NONE = "\uffff";
+
 function compare(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
@@ -166,17 +185,45 @@ function buildItems(steps: readonly GraphStep[]): {
   return { items, resolve };
 }
 
-/** The outputs an input reaches in one execution: those a pair derives from it, and those no pair derives. */
-function reachedOutputs(s: GraphStep, input: Mention): Mention[] {
-  const key = mentionKeyOf(input);
-  return s.outputs.filter(
-    (o) =>
-      s.pairs.some(
-        (p) =>
-          mentionKeyOf(p.input) === key &&
-          mentionKeyOf(p.output) === mentionKeyOf(o),
-      ) || !s.pairs.some((p) => mentionKeyOf(p.output) === mentionKeyOf(o)),
-  );
+/** The links of one execution, in time linear in its inputs, outputs and pairs. */
+function execLinksOf(
+  s: GraphStep,
+  resolve: (m: Mention) => ModelItem[],
+): ExecLinks {
+  const links: ExecLinks = {
+    inputs: s.inputs.flatMap(resolve),
+    reaches: new Map(),
+    fedBy: new Map(),
+    free: [],
+    freeSet: new Set(),
+  };
+  const add = (
+    map: Map<ModelItem, ModelItem[]>,
+    k: ModelItem,
+    v: ModelItem,
+  ): void => {
+    const list = map.get(k);
+    if (list === undefined) map.set(k, [v]);
+    else list.push(v);
+  };
+  const paired = new Set<string>();
+  for (const p of s.pairs) {
+    paired.add(mentionKeyOf(p.output));
+    for (const input of resolve(p.input)) {
+      for (const output of resolve(p.output)) {
+        add(links.reaches, input, output);
+        add(links.fedBy, output, input);
+      }
+    }
+  }
+  for (const m of s.outputs) {
+    if (paired.has(mentionKeyOf(m))) continue;
+    for (const o of resolve(m)) {
+      links.free.push(o);
+      links.freeSet.add(o);
+    }
+  }
+  return links;
 }
 
 /** The most common value; a tie goes to the one that comes first in `values` order. */
@@ -190,14 +237,21 @@ function mostCommon(values: readonly string[]): string | null {
   return best;
 }
 
-/** Nodes (one per step name), the parent of each and its figures. */
-function buildNodes(steps: readonly GraphStep[]): RunGraphNode[] {
+/** The start and end (as stored, microseconds) of the first execution of a node: the key that orders siblings. */
+type FirstRun = ReadonlyMap<string, { start: string; end: string }>;
+
+/** Nodes (one per step name, writers left out), the parent of each and its figures. */
+function buildNodes(allSteps: readonly GraphStep[]): {
+  nodes: RunGraphNode[];
+  first: FirstRun;
+} {
+  const steps = allSteps.filter((s) => !s.writer);
   // Earliest start first, so "first" in every tie is the earliest.
   const order = steps
     .map((s, index) => ({ s, index }))
     .sort(
       (a, b) =>
-        compare(a.s.startedText ?? "￿", b.s.startedText ?? "￿") ||
+        compare(a.s.startedText ?? NONE, b.s.startedText ?? NONE) ||
         a.index - b.index,
     );
   const nameOfSpan = new Map(
@@ -208,7 +262,12 @@ function buildNodes(steps: readonly GraphStep[]): RunGraphNode[] {
     byName.set(s.name, [...(byName.get(s.name) ?? []), s]);
   }
   const nodes: RunGraphNode[] = [];
+  const first = new Map<string, { start: string; end: string }>();
   for (const [name, list] of byName) {
+    first.set(name, {
+      start: list[0]!.startedText ?? NONE,
+      end: list[0]!.endedText ?? NONE,
+    });
     const parents = list.flatMap((s) => {
       const p =
         s.parentSpanId === null
@@ -232,7 +291,7 @@ function buildNodes(steps: readonly GraphStep[]): RunGraphNode[] {
       ),
     });
   }
-  return breakParentCycles(nodes);
+  return { nodes: breakParentCycles(nodes), first };
 }
 
 /** A parent chain that loops (names that nest each other) is cut at the node where the walk started. */
@@ -250,33 +309,44 @@ function breakParentCycles(nodes: RunGraphNode[]): RunGraphNode[] {
   return nodes.map((n) => ({ ...n, parent: parentOf.get(n.id) ?? null }));
 }
 
-/** Data edges: the items of the run, from the nodes that output them to the nodes that take them. */
+/** The id of an edge: unambiguous whatever the characters of the step names, opaque to the client. */
+const edgeId = (kind: "data" | "order", from: string, to: string): string =>
+  `${kind}:${encodeURIComponent(from)}>${encodeURIComponent(to)}`;
+
+/** Distinct node ids of a set of executions. */
+const nodeSet = (nodeOf: readonly string[], execs: Set<number>): Set<string> =>
+  new Set([...execs].map((e) => nodeOf[e]!));
+
+/**
+ * Data edges: for each item, from the nodes that output it to the nodes that take it. A node has no
+ * edge to itself. `container` marks an edge with a node that holds other nodes at one end.
+ */
 function buildDataEdges(
   items: Iterable<ModelItem>,
   nodeOf: readonly string[],
+  containers: ReadonlySet<string>,
 ): { edges: RunGraphEdge[]; edgeItems: Map<string, Set<string>> } {
   const found = new Map<
     string,
     { from: string; to: string; items: ModelItem[] }
   >();
   for (const item of items) {
-    const pairs = new Set<string>();
-    for (const p of item.producers) {
-      for (const c of item.consumers)
-        pairs.add(`${nodeOf[p]}${SEP}${nodeOf[c]}`);
-    }
-    for (const pair of pairs) {
-      const [from = "", to = ""] = pair.split(SEP);
-      const edge = found.get(pair) ?? { from, to, items: [] };
-      edge.items.push(item);
-      found.set(pair, edge);
+    const to = nodeSet(nodeOf, item.consumers);
+    for (const from of nodeSet(nodeOf, item.producers)) {
+      for (const target of to) {
+        if (from === target) continue;
+        const key = `${from}${SEP}${target}`;
+        const edge = found.get(key) ?? { from, to: target, items: [] };
+        edge.items.push(item);
+        found.set(key, edge);
+      }
     }
   }
   const edgeItems = new Map<string, Set<string>>();
   const edges = [...found.values()]
     .sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to))
     .map((e): RunGraphEdge => {
-      const id = `data:${e.from}>${e.to}`;
+      const id = edgeId("data", e.from, e.to);
       edgeItems.set(id, new Set(e.items.map((i) => i.key)));
       return {
         id,
@@ -284,29 +354,33 @@ function buildDataEdges(
         to: e.to,
         kind: "data",
         items: countKinds(e.items),
+        container: containers.has(e.from) || containers.has(e.to),
       };
     });
   return { edges, edgeItems };
 }
 
-/** Order edges: each sibling to the next one (by first start) when no data edge links the two. */
+/** Order edges: each sibling to the next one (by first execution) when no data edge links the two. */
 function buildOrderEdges(
   nodes: readonly RunGraphNode[],
   data: readonly RunGraphEdge[],
+  first: FirstRun,
 ): RunGraphEdge[] {
-  const linked = new Set(data.flatMap((e) => [`${e.from}${SEP}${e.to}`]));
+  const linked = new Set(data.map((e) => `${e.from}${SEP}${e.to}`));
   const siblings = new Map<string, RunGraphNode[]>();
   for (const n of nodes) {
     const key = n.parent ?? "";
     siblings.set(key, [...(siblings.get(key) ?? []), n]);
   }
+  const startOf = (n: RunGraphNode) => first.get(n.id)?.start ?? NONE;
+  const endOf = (n: RunGraphNode) => first.get(n.id)?.end ?? NONE;
   const out: RunGraphEdge[] = [];
   for (const group of siblings.values()) {
+    // The start of the first execution, then its end (a 0 ms step that starts with the next one), then the name.
     const sorted = [...group].sort(
       (a, b) =>
-        compare(a.startedAt || "￿", b.startedAt || "￿") ||
-        // Same start (a 0 ms step and the next one): the one that ends first runs first.
-        compare(a.endedAt ?? "￿", b.endedAt ?? "￿") ||
+        compare(startOf(a), startOf(b)) ||
+        compare(endOf(a), endOf(b)) ||
         compare(a.name, b.name),
     );
     for (let i = 0; i + 1 < sorted.length; i++) {
@@ -319,11 +393,12 @@ function buildOrderEdges(
         continue;
       }
       out.push({
-        id: `order:${a.id}>${b.id}`,
+        id: edgeId("order", a.id, b.id),
         from: a.id,
         to: b.id,
         kind: "order",
         items: [],
+        container: false,
       });
     }
   }
@@ -332,28 +407,29 @@ function buildOrderEdges(
 
 /** Everything the three reads of a run need, built once from its executions. */
 export function buildRunModel(steps: readonly GraphStep[]): RunModel {
-  const nodes = buildNodes(steps);
+  const { nodes, first } = buildNodes(steps);
   const nodeOf = steps.map((s) => s.name);
   const { items, resolve } = buildItems(steps);
-  const links: ExecLinks[] = steps.map((s, index) => {
-    const out: ExecLinks = { dead: [], links: [] };
+  steps.forEach((s, index) => {
     for (const m of s.outputs) {
       for (const o of resolve(m)) o.producers.add(index);
     }
     for (const m of s.inputs) {
-      const reached = reachedOutputs(s, m).flatMap(resolve);
-      for (const input of resolve(m)) {
-        input.consumers.add(index);
-        if (reached.length === 0) out.dead.push(input);
-        for (const output of reached) out.links.push({ input, output });
-      }
+      for (const i of resolve(m)) i.consumers.add(index);
     }
-    return out;
   });
-  const { edges: data, edgeItems } = buildDataEdges(items.values(), nodeOf);
+  const containers = new Set(
+    nodes.flatMap((n) => (n.parent === null ? [] : [n.parent])),
+  );
+  const { edges: data, edgeItems } = buildDataEdges(
+    items.values(),
+    nodeOf,
+    containers,
+  );
   const dataEdge = new Map(data.map((e) => [`${e.from}${SEP}${e.to}`, e.id]));
+  const memo = new Map<number, ExecLinks>();
   return {
-    graph: { nodes, edges: [...data, ...buildOrderEdges(nodes, data)] },
+    graph: { nodes, edges: [...data, ...buildOrderEdges(nodes, data, first)] },
     items: [...items.values()].sort(
       (a, b) =>
         compare(a.kind, b.kind) ||
@@ -364,7 +440,11 @@ export function buildRunModel(steps: readonly GraphStep[]): RunModel {
     nodeOf,
     edgeItems,
     dataEdge,
-    links,
+    links: (e) => {
+      const known = memo.get(e) ?? execLinksOf(steps[e]!, resolve);
+      memo.set(e, known);
+      return known;
+    },
   };
 }
 
@@ -474,14 +554,14 @@ function addEnd(model: RunModel, st: PathState, e: number, kind: string): void {
   st.ends.set(`${node}${SEP}${kind}`, { node, kind });
 }
 
-/** The inputs that feed `item`, from the executions that output it. */
+/** The inputs that feed `item`, from the executions that output it: those a pair names, or every input of an execution no pair names it in. */
 function feeding(model: RunModel, st: PathState, item: ModelItem): ModelItem[] {
   const next: ModelItem[] = [];
   for (const e of item.producers) {
     st.execs.add(e);
-    for (const l of model.links[e]!.links) {
-      if (l.output === item) next.push(l.input);
-    }
+    const l = model.links(e);
+    next.push(...(l.fedBy.get(item) ?? []));
+    if (l.freeSet.has(item)) next.push(...l.inputs);
   }
   return next;
 }
@@ -491,8 +571,9 @@ function derived(model: RunModel, st: PathState, item: ModelItem): ModelItem[] {
   const next: ModelItem[] = [];
   for (const e of item.consumers) {
     st.execs.add(e);
-    const reached = model.links[e]!.links.filter((l) => l.input === item);
-    next.push(...reached.map((l) => l.output));
+    const l = model.links(e);
+    const reached = [...(l.reaches.get(item) ?? []), ...l.free];
+    next.push(...reached);
     if (reached.length === 0) addEnd(model, st, e, item.kind);
   }
   if (item.consumers.size === 0) {
@@ -577,8 +658,8 @@ export function itemPath(
     .sort(
       (a, b) =>
         compare(
-          model.steps[a]!.startedText ?? "\uffff",
-          model.steps[b]!.startedText ?? "\uffff",
+          model.steps[a]!.startedText ?? NONE,
+          model.steps[b]!.startedText ?? NONE,
         ) || a - b,
     )
     .map((e) => ({
