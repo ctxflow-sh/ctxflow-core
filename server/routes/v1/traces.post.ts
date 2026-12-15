@@ -232,7 +232,7 @@ function fail(
 }
 
 /**
- * Reads the request body and gunzips it when asked; null when it is over {@link MAX_BODY_BYTES}
+ * Reads the request body and gunzips it when asked; null when it is over the configured body limit (`CTXFLOW_INGEST_MAX_BODY_BYTES`)
  * (read or decompressed) or inflates over {@link MAX_GZIP_RATIO} times. Throws {@link Rejection}
  * for a malformed gzip body.
  */
