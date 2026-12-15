@@ -7,7 +7,7 @@
  */
 import { ChevronDown, ChevronUp } from "@lucide/vue";
 import { useEventListener, useStorage } from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -30,6 +30,7 @@ const root = ref<HTMLElement | null>(null);
 const dragging = ref(false);
 /** Tallest the panel can be: what the parent has, less the room kept for the main block. */
 const ceiling = ref(900);
+onMounted(measure);
 const STEP = 24;
 const clamp = (n: number): number =>
   Math.round(
@@ -38,7 +39,11 @@ const clamp = (n: number): number =>
 const shown = computed(() => clamp(height.value));
 
 function measure(): void {
-  const parent = root.value?.parentElement;
+  // A wrapper with `display: contents` has no box: the first ancestor with one is the parent.
+  let parent = root.value?.parentElement ?? null;
+  while (parent !== null && parent.clientHeight === 0) {
+    parent = parent.parentElement;
+  }
   if (parent) ceiling.value = parent.clientHeight - props.reserve;
 }
 useEventListener(window, "resize", measure);
