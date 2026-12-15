@@ -1,12 +1,10 @@
 import {
   MAX_ATTRIBUTES,
-  MAX_EVENTS,
-  MAX_LINKS,
-  MAX_RAW_ELEMENTS,
   MAX_RESOURCE_SCOPES,
   MAX_SPANS,
   Rejection,
   TooLarge,
+  getIngestLimits,
 } from "./attributes";
 import type { WireFormat } from "./index";
 
@@ -14,7 +12,7 @@ import type { WireFormat } from "./index";
  * Allocation-free scans of a request body, run before decoding. A message costs 2 bytes in
  * protobuf and an object 2 in JSON, but decoding turns each into several JS objects, so the body
  * size cap alone does not bound memory. The scans count the elements, in total
- * ({@link MAX_RAW_ELEMENTS}) and by kind (the caps below), and stop at the first one over; they do
+ * (`CTXFLOW_INGEST_MAX_ELEMENTS`) and by kind (the caps below), and stop at the first one over; they do
  * not validate (the decoder does).
  */
 
@@ -42,31 +40,42 @@ const Kind = {
 type Kind = (typeof Kind)[keyof typeof Kind];
 
 /** Most of each kind in one request: what a request inside the limits of `attributes.ts` can hold. */
-const KIND_LIMITS: readonly number[] = [
-  MAX_RESOURCE_SCOPES,
-  MAX_SPANS,
-  MAX_EVENTS,
-  MAX_LINKS,
-  MAX_ATTRIBUTES,
-  MAX_RESOURCE_SCOPES,
-  MAX_ATTRIBUTES,
-  MAX_ATTRIBUTES,
-  MAX_SPANS,
-  10_000,
-];
+function buildKindLimits(): readonly number[] {
+  const { maxEvents, maxLinks } = getIngestLimits();
+  return [
+    MAX_RESOURCE_SCOPES,
+    MAX_SPANS,
+    maxEvents,
+    maxLinks,
+    MAX_ATTRIBUTES,
+    MAX_RESOURCE_SCOPES,
+    MAX_ATTRIBUTES,
+    MAX_ATTRIBUTES,
+    MAX_SPANS,
+    10_000,
+  ];
+}
+
+/** Built on first use, once per process: the limits come from the environment. */
+let kindLimits: readonly number[] | undefined;
+
+function kindLimitsOnce(): readonly number[] {
+  kindLimits ??= buildKindLimits();
+  return kindLimits;
+}
 
 function tooMany(): TooLarge {
   return new TooLarge("request has too many elements");
 }
 
-/** Counts one element in the total; throws {@link TooLarge} over {@link MAX_RAW_ELEMENTS}. */
+/** Counts one element in the total; throws {@link TooLarge} over the element limit. */
 function countTotal(counts: Int32Array): void {
-  if (++counts[Kind.Total]! > MAX_RAW_ELEMENTS) throw tooMany();
+  if (++counts[Kind.Total]! > getIngestLimits().maxElements) throw tooMany();
 }
 
 /** Counts one element of `kind` and of the total; throws {@link TooLarge} over a cap. */
 function count(counts: Int32Array, kind: number): void {
-  if (++counts[kind]! > KIND_LIMITS[kind]!) throw tooMany();
+  if (++counts[kind]! > kindLimitsOnce()[kind]!) throw tooMany();
   countTotal(counts);
 }
 
@@ -306,7 +315,7 @@ function scanProtobuf(body: Uint8Array): void {
 }
 
 /**
- * Throws {@link TooLarge} over {@link MAX_RAW_ELEMENTS} elements or a per-kind cap, and
+ * Throws {@link TooLarge} over `CTXFLOW_INGEST_MAX_ELEMENTS` elements or a per-kind cap, and
  * {@link Rejection} for malformed protobuf. Linear in the body size, no allocation per element.
  */
 export function assertElementBudget(

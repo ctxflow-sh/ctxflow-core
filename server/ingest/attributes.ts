@@ -26,8 +26,8 @@ const MAX_VALUE_DEPTH = 32;
 /** Most spans in one request. */
 export const MAX_SPANS = 20_000;
 /** Most span events, and most span links, in one request. */
-export const MAX_EVENTS = 200_000;
-export const MAX_LINKS = 200_000;
+const MAX_EVENTS = 200_000;
+const MAX_LINKS = 200_000;
 /** Most attribute entries (all levels, all lists) in one request. */
 export const MAX_ATTRIBUTES = 200_000;
 /** Longest attribute key the walk looks into (the same limit `limits.ts` applies to keys). */
@@ -49,8 +49,81 @@ export const MAX_RESOURCE_SCOPES = 1_000;
  * link, 5 per span (span, status, three lists), plus 50,000 for the resource, scope and wrapper
  * levels. About 1.15 million, far above any real batch.
  */
-export const MAX_RAW_ELEMENTS =
+const MAX_RAW_ELEMENTS =
   3 * MAX_ATTRIBUTES + MAX_EVENTS + MAX_LINKS + 5 * MAX_SPANS + 50_000;
+
+/** Default maximum body size of an ingest request, also after decompression. */
+const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
+
+/** Size limits of an ingest request that an operator may lower. */
+interface IngestLimits {
+  /** Most bytes of a request body, also after decompression. */
+  maxBodyBytes: number;
+  /** Most span events in one request. */
+  maxEvents: number;
+  /** Most span links in one request. */
+  maxLinks: number;
+  /** Most raw elements (messages and containers) in one request. */
+  maxElements: number;
+}
+
+/** A positive integer from `raw`, `fallback` when unset or empty; throws on anything else or above `max`. */
+function parseLimit(
+  env: Record<string, string | undefined>,
+  name: string,
+  fallback: number,
+  max: number,
+): number {
+  const text = env[name]?.trim() ?? "";
+  if (text === "") return fallback;
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new Error(
+      `${name} must be a whole number from 1 to ${max}, or empty for the default of ${fallback} (got "${text}")`,
+    );
+  }
+  return value;
+}
+
+/**
+ * The ingest size limits from `CTXFLOW_INGEST_MAX_BODY_BYTES`, `CTXFLOW_INGEST_MAX_EVENTS`,
+ * `CTXFLOW_INGEST_MAX_LINKS` and `CTXFLOW_INGEST_MAX_ELEMENTS`. Unset or empty keeps the default.
+ * Events, links and elements may only be lowered; the body size may be set to any positive
+ * integer. Throws on any other value: a limit that is mistyped must not silently become another.
+ */
+export function parseIngestLimits(
+  env: Record<string, string | undefined>,
+): IngestLimits {
+  return {
+    maxBodyBytes: parseLimit(
+      env,
+      "CTXFLOW_INGEST_MAX_BODY_BYTES",
+      DEFAULT_MAX_BODY_BYTES,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    maxEvents: parseLimit(
+      env,
+      "CTXFLOW_INGEST_MAX_EVENTS",
+      MAX_EVENTS,
+      MAX_EVENTS,
+    ),
+    maxLinks: parseLimit(env, "CTXFLOW_INGEST_MAX_LINKS", MAX_LINKS, MAX_LINKS),
+    maxElements: parseLimit(
+      env,
+      "CTXFLOW_INGEST_MAX_ELEMENTS",
+      MAX_RAW_ELEMENTS,
+      MAX_RAW_ELEMENTS,
+    ),
+  };
+}
+
+let ingestLimits: IngestLimits | undefined;
+
+/** The effective ingest limits, read from the environment once per process (or Worker isolate). */
+export function getIngestLimits(): IngestLimits {
+  ingestLimits ??= parseIngestLimits(process.env);
+  return ingestLimits;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -72,8 +145,9 @@ function records(value: unknown): Record<string, unknown>[] {
 export function assertRawCounts(raw: unknown): void {
   const tally = { spans: 0, events: 0, links: 0 };
   if (!isRecord(raw)) return;
+  const limits = getIngestLimits();
   for (const rs of records(raw.resourceSpans)) {
-    for (const ss of records(rs.scopeSpans)) countScope(ss, tally);
+    for (const ss of records(rs.scopeSpans)) countScope(ss, tally, limits);
   }
 }
 
@@ -81,6 +155,7 @@ export function assertRawCounts(raw: unknown): void {
 function countScope(
   ss: Record<string, unknown>,
   tally: { spans: number; events: number; links: number },
+  limits: IngestLimits,
 ): void {
   const list = items(ss.spans);
   tally.spans += list.length;
@@ -89,8 +164,9 @@ function countScope(
     tally.events += items(span.events).length;
     tally.links += items(span.links).length;
   }
-  if (tally.events > MAX_EVENTS) throw new TooLarge("too many span events");
-  if (tally.links > MAX_LINKS) throw new TooLarge("too many span links");
+  if (tally.events > limits.maxEvents)
+    throw new TooLarge("too many span events");
+  if (tally.links > limits.maxLinks) throw new TooLarge("too many span links");
 }
 
 const ALLOWED_PATTERNS = FILTER_ALLOWED_KEY_PATTERNS.map((p) => new RegExp(p));

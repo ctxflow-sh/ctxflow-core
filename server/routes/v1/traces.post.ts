@@ -20,6 +20,7 @@ import {
   decodeTraceRequest,
   encodeRpcStatusProto,
   encodeTraceResponseProto,
+  getIngestLimits,
   toLedgerBatch,
   type WireFormat,
 } from "../../ingest";
@@ -36,9 +37,6 @@ import { recordIgnoredAttributes } from "../../environments/environments.service
 import { background } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
-
-/** Maximum body size, also after decompression. */
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 /**
  * Most that a gzip body may inflate to, as a multiple of its size. JSON and protobuf spans
@@ -242,10 +240,11 @@ async function readBody(
   event: H3Event,
   gzipped: boolean,
 ): Promise<Uint8Array | null> {
-  const wire = await readLimitedBody(event, MAX_BODY_BYTES);
+  const { maxBodyBytes } = getIngestLimits();
+  const wire = await readLimitedBody(event, maxBodyBytes);
   if (wire === null || !gzipped) return wire;
   try {
-    const body = await gunzipAsync(wire, { maxOutputLength: MAX_BODY_BYTES });
+    const body = await gunzipAsync(wire, { maxOutputLength: maxBodyBytes });
     if (
       body.length > RATIO_FLOOR_BYTES &&
       body.length > wire.length * MAX_GZIP_RATIO
