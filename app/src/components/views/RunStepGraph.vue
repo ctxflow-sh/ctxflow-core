@@ -11,11 +11,12 @@ import {
   useMediaQuery,
   useMounted,
 } from "@vueuse/core";
-import { computed, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import type { PipelineRunGraph, RunItem } from "#shared/pipelines";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import RunEdgeItems from "@/components/views/RunEdgeItems.vue";
 import RunStepCard from "@/components/views/RunStepCard.vue";
+import { useMovedLayout } from "@/composables/useMovedLayout";
 import type { PickedItem } from "@/composables/useRunPageState";
 import {
   highlightOf,
@@ -23,7 +24,8 @@ import {
   type RunEdge,
   type RunStepNode,
 } from "@/lib/run-graph";
-import { layoutRun, moveNodes, remeasure } from "@/lib/run-layout";
+import { moveNodes, remeasure } from "@/lib/graph-layout";
+import { layoutRun, RUN_COLUMN } from "@/lib/run-layout";
 
 const props = defineProps<{
   graph: PipelineRunGraph;
@@ -74,47 +76,26 @@ onMounted(() => {
     fonts.value++;
   });
 });
-/** The layout after the reader moved boxes by hand: kept (no new fold) until the reader resets it, the graph changes or the way it reads does. */
-const moved = shallowRef<ReturnType<typeof layoutRun>>(null);
-/** The room of the last layout the canvas asked for. */
-let lastRoom = 0;
-function build(room: number): ReturnType<typeof layoutRun> {
-  // Reading the counter makes a font load re-run the layout.
-  if (fonts.value < 0) return null;
-  lastRoom = room;
-  return (
-    moved.value ??
-    layoutRun(
+const {
+  build,
+  onMove,
+  reset: resetMoves,
+  moved,
+} = useMovedLayout<RunStepNode, RunEdge>(
+  (room) => {
+    // Reading the counter makes a font load re-run the layout.
+    if (fonts.value < 0) return null;
+    return layoutRun(
       props.graph,
       model.value,
       orientation.value,
       room,
       blockHeight.value,
-    )
-  );
-}
-/** A drop ended: the boxes of this drop go to their new place, on what is on screen. */
-function onMove(places: { id: string; x: number; y: number }[]): void {
-  const shown =
-    moved.value ??
-    layoutRun(
-      props.graph,
-      model.value,
-      orientation.value,
-      lastRoom,
-      blockHeight.value,
     );
-  if (shown === null) return;
-  moved.value = moveNodes(
-    shown,
-    model.value,
-    new Map(places.map((p) => [p.id, { x: p.x, y: p.y }])),
-  );
-}
-function resetMoves(): void {
-  moved.value = null;
-}
-watch([() => props.graph, orientation], resetMoves);
+  },
+  (layout, places) => moveNodes(layout, places, RUN_COLUMN),
+  [() => props.graph, orientation],
+);
 const highlight = computed(() =>
   props.path === null ? null : highlightOf(props.graph, props.path),
 );
@@ -201,7 +182,7 @@ defineExpose({
         background
         arrows
         draggable
-        :moved="moved !== null"
+        :moved="moved"
         :pressable="pressable"
         :look="look"
         :edge-class="edgeClass"

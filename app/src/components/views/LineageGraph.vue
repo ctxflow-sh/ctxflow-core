@@ -4,7 +4,9 @@
  * Retrieval → Answer. It augments the chunk list, which stays below as the text equivalent. Nodes
  * are HTML boxes over an SVG of edges, so they keep native focus, names and truncation. A stale
  * node differs by shape (double border and an icon) and by its word, not only by colour; red is
- * for a failed call only. It can be zoomed and panned (ctrl/cmd + wheel or pinch to zoom). The entrance animation runs once on mount and not at all with
+ * for a failed call only. It is on the same canvas as the step graph: dotted background, zoom
+ * buttons, minimap, drag to pan, nodes that can be moved. The page scrolls with the plain wheel; the
+ * zoom is ctrl/cmd + wheel or pinch. The entrance animation runs once on mount and not at all with
  * `prefers-reduced-motion: reduce`.
  */
 
@@ -26,8 +28,12 @@ import type { Component } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import { useMovedLayout } from "@/composables/useMovedLayout";
+import { FILL_INSETS } from "@/lib/graph-canvas";
+import { moveNodes } from "@/lib/graph-layout";
 import {
   buildLineageGraph,
+  COLUMN_PITCH,
   layoutGraph,
   type GraphEdge,
   type GraphNode,
@@ -61,11 +67,29 @@ const graph = computed(() =>
 
 const orientation = computed(() => (phone.value ? "vertical" : "horizontal"));
 const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
-/** Pixel layout of the graph for the room the canvas has. */
-function build(room: number) {
-  const g = graph.value;
-  return g === null ? null : layoutGraph(g, orientation.value, room);
-}
+/** Smallest zoom of the first view and the height the canvas takes: its content, between the least and a share of the window. */
+const FIT_MIN_ZOOM = 0.7;
+const HEIGHT = { min: 320, maxViewport: 0.6 } as const;
+const {
+  build,
+  onMove,
+  reset: resetMoves,
+  moved,
+} = useMovedLayout<GraphNode, GraphEdge>(
+  (room) => {
+    const g = graph.value;
+    // The layout fits the room the buttons and the edge of the box leave.
+    return g === null
+      ? null
+      : layoutGraph(
+          g,
+          orientation.value,
+          room - FILL_INSETS.left - FILL_INSETS.right,
+        );
+  },
+  (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
+  [graph, orientation],
+);
 
 /** Open on its own with a stale or unclear chunk, and always on a phone; the reader can toggle. */
 const userOpen = ref<boolean | null>(null);
@@ -194,6 +218,15 @@ onBeforeUnmount(() => clearTimeout(timer));
         ref="canvas"
         :build="build"
         :label="`Lineage of the context delivered: ${graph.summary}`"
+        :fit-min-zoom="FIT_MIN_ZOOM"
+        :height="HEIGHT"
+        scrolls-page
+        controls
+        :minimap="orientation === 'horizontal'"
+        background
+        arrows
+        draggable
+        :moved="moved"
         :pressable="pressable"
         :look="(n: GraphNode) => LOOK[n.state]"
         :expanded-of="
@@ -201,6 +234,8 @@ onBeforeUnmount(() => clearTimeout(timer));
         "
         :edge-class="(e: GraphEdge) => EDGE[e.tone] ?? ''"
         @press="press"
+        @move="onMove"
+        @reset-layout="resetMoves"
       >
         <template #node="{ node: n }">
           <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">

@@ -9,8 +9,10 @@
  * that imports the graph library: use it through
  * `LazyFlowCanvas.vue`, which loads it on demand and keeps these types.
  *
- * `fixed` mode sizes the canvas by its content (inside a page): the plain wheel scrolls the page
- * and the zoom is ctrl + wheel or pinch. `fill` mode fills its parent: the wheel pans.
+ * The canvas fills its parent: the wheel pans. A graph inside a page that scrolls (`scrollsPage`)
+ * lets the plain wheel scroll the page; the zoom is then ctrl / cmd + wheel, pinch or the buttons,
+ * and a short hint says so the first time the wheel is used over the graph. `height` gives the
+ * canvas a height of its own from its content, inside a range, for a graph the page does not size.
  */
 import {
   Background,
@@ -36,6 +38,7 @@ import {
   useElementSize,
   useMediaQuery,
   useMounted,
+  useWindowSize,
 } from "@vueuse/core";
 import {
   computed,
@@ -61,7 +64,8 @@ import "@xyflow/vue/dist/base.css";
 
 const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
   testid: "lineage-graph",
-  mode: "fixed",
+  height: undefined,
+  scrollsPage: false,
   controls: false,
   minimap: false,
   background: false,
@@ -101,19 +105,14 @@ const PRO_OPTIONS: ProOptions = { hideAttribution: true };
 const DRAG_THRESHOLD = 4;
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2;
-/** Space around the graph in `fixed` mode, in pixels. */
-const FIXED_GUTTER = 12;
-/** The smallest zoom the first fit of a `fixed` graph uses: below it the text is hard to read. The reader can still zoom out by hand. */
-const FIXED_MIN_ZOOM = 0.9;
-/** Height of the strip for the minimap (150 px plus margins) and for the three zoom buttons. */
-const MINIMAP_STRIP = 170;
-const CONTROLS_STRIP = 100;
 /** Size of an arrowhead (its length) and the gap an overlay keeps from the label it is anchored to, in canvas pixels / pixels. */
 const ARROW = 9;
 const OVERLAY_GAP = 16;
 const OVERLAY_MARGIN = 8;
-/** Height of the canvas in `fill` mode when its parent gives none. */
+/** Height of the canvas when its parent gives none and no `height` range is set. */
 const FILL_MIN_HEIGHT = 320;
+/** How long the hint about the wheel stays on screen, in milliseconds. */
+const HINT_MS = 2200;
 
 const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
 const vars = computed(() => motionVars(reduced.value));
@@ -128,43 +127,38 @@ const { width: room, height: roomHeight } = useElementSize(root, {
   width: 880,
   height: 0,
 });
-const fixed = computed(() => props.mode === "fixed");
-const gutter = computed(() => (fixed.value ? FIXED_GUTTER : 0));
-const inner = computed(() => Math.max(room.value - 2 * gutter.value, 280));
+const inner = computed(() => Math.max(room.value, 280));
 /** Nothing is built before the box is measured, so the first layout is for the real room. */
 const layout = computed(() =>
   mounted.value ? props.build(inner.value) : null,
 );
-/** In `fixed` mode a graph wider than its box shrinks to fit it, down to a readable size; past that it is panned sideways. */
-const scale = computed(() =>
-  layout.value === null || !fixed.value
-    ? 1
-    : Math.max(FIXED_MIN_ZOOM, Math.min(1, inner.value / layout.value.width)),
-);
-/** A strip under the graph for the minimap and the zoom buttons, so they never cover a node (`fixed` mode). */
-const panelsStrip = computed(() => {
-  if (!fixed.value) return 0;
-  if (props.minimap) return MINIMAP_STRIP;
-  return props.controls ? CONTROLS_STRIP : 0;
+const { height: windowHeight } = useWindowSize();
+/** The zoom that fits the whole layout between the insets, never past 1 and never below `fitMinZoom`. */
+const wholeZoom = computed(() => {
+  const l = layout.value;
+  if (l === null) return 1;
+  const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
+  return Math.max(
+    props.fitMinZoom ?? 0,
+    Math.min(1, availW / Math.max(l.width, 1)),
+  );
 });
-const fixedHeight = computed(() =>
-  layout.value === null
-    ? 0
-    : Math.ceil(layout.value.height * scale.value) +
-      2 * gutter.value +
-      panelsStrip.value,
-);
-/** The viewport that shows the graph: `fixed` mode centres it at a readable size; `fill` mode fits it between the insets (zoom buttons) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left. */
+/** With a `height` range: the height of the content at its fit zoom, held between the least height and the share of the window. */
+const ownHeight = computed(() => {
+  const l = layout.value;
+  const range = props.height;
+  if (l === null || range === undefined) return null;
+  const content =
+    Math.ceil(l.height * wholeZoom.value) +
+    FILL_INSETS.top +
+    FILL_INSETS.bottom;
+  const most = Math.max(range.min, windowHeight.value * range.maxViewport);
+  return Math.round(Math.min(most, Math.max(range.min, content)));
+});
+/** The viewport that shows the graph: it fits between the insets (the zoom buttons) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left. */
 const fitted = computed(() => {
   const l = layout.value;
   if (l === null) return { x: 0, y: 0, zoom: 1 };
-  if (fixed.value) {
-    return {
-      x: gutter.value + Math.max(0, (inner.value - l.width * scale.value) / 2),
-      y: gutter.value,
-      zoom: scale.value,
-    };
-  }
   const h = roomHeight.value > 0 ? roomHeight.value : FILL_MIN_HEIGHT;
   const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
   const availH = Math.max(h - FILL_INSETS.top - FILL_INSETS.bottom, 1);
@@ -204,7 +198,7 @@ function zoomBy(step: "in" | "out"): void {
 const settledHeight = refDebounced(roomHeight, 160);
 const sizeKey = computed(
   () =>
-    `${layout.value?.width}x${layout.value?.height}@${room.value}x${fixed.value ? 0 : Math.round(settledHeight.value)}`,
+    `${layout.value?.width}x${layout.value?.height}@${room.value}x${Math.round(settledHeight.value)}`,
 );
 /** The whole graph is on screen: a minimap would show nothing the view does not. */
 const wholeVisible = computed(() => {
@@ -219,9 +213,7 @@ const wholeVisible = computed(() => {
     v.y + l.height * v.zoom <= roomHeight.value + slack
   );
 });
-const showMinimap = computed(
-  () => props.minimap && (fixed.value || !wholeVisible.value),
-);
+const showMinimap = computed(() => props.minimap && !wholeVisible.value);
 /** The first fits are the first paint: they do not slide. */
 let painted = false;
 function settle(): void {
@@ -475,6 +467,18 @@ function onNodesChange(changes: NodeChangeset): void {
   carried.value = next;
 }
 
+/** The hint about the wheel: shown the first time the plain wheel is used over a graph that lets the page scroll. */
+const hint = ref(false);
+let hinted = false;
+let hintTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(hintTimer));
+function onWheel(e: WheelEvent): void {
+  if (!props.scrollsPage || hinted || e.ctrlKey || e.metaKey) return;
+  hinted = true;
+  hint.value = true;
+  hintTimer = setTimeout(() => (hint.value = false), HINT_MS);
+}
+
 /** The edge is on the highlighted path. */
 const lit = (id: string): boolean => props.highlight?.edges.has(id) === true;
 const dimmed = (id: string, kind: "nodes" | "edges"): boolean =>
@@ -718,8 +722,7 @@ function coveredBy(at: Spot, w: number, h: number): number {
 }
 /** The places the overlay (`w` x `h`) may take around its anchor at (`sx`, `sy`): below, above, right and left of it, inside the canvas. */
 function overlaySpots(sx: number, sy: number, w: number, h: number): Spot[] {
-  const bottom =
-    roomHeight.value - (fixed.value ? OVERLAY_MARGIN : FILL_INSETS.bottom);
+  const bottom = roomHeight.value - FILL_INSETS.bottom;
   const across = (x: number): number =>
     Math.min(
       Math.max(x, OVERLAY_MARGIN),
@@ -805,22 +808,22 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     v-if="layout || !mounted"
     ref="root"
     :class="[
-      'fc-root relative overflow-hidden rounded-lg border border-border bg-card',
-      fixed ? '' : 'h-full',
+      'fc-root fc-fill relative overflow-hidden rounded-lg border border-border bg-card',
+      ownHeight === null ? 'h-full' : '',
       moving ? 'fc-moving' : '',
-      fixed ? '' : 'fc-fill',
     ]"
     :style="[
       vars,
-      fixed
-        ? { height: `${fixedHeight}px` }
-        : { minHeight: `${FILL_MIN_HEIGHT}px` },
+      ownHeight === null
+        ? { minHeight: `${FILL_MIN_HEIGHT}px` }
+        : { height: `${ownHeight}px` },
     ]"
     role="group"
     :aria-label="label"
     :data-testid="testid"
     @keydown="onKey"
     @focusin="onFocusIn"
+    @wheel.passive="onWheel"
   >
     <VueFlow
       v-if="layout"
@@ -844,8 +847,8 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       :selection-key-code="null"
       :multi-selection-key-code="null"
       :delete-key-code="null"
-      :pan-on-scroll="!fixed"
-      :prevent-scrolling="!fixed"
+      :pan-on-scroll="!scrollsPage"
+      :prevent-scrolling="!scrollsPage"
       :pro-options="PRO_OPTIONS"
       z-index-mode="manual"
       class="fc-flow"
@@ -1099,6 +1102,14 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
         </template>
       </template>
     </VueFlow>
+    <p
+      v-if="hint"
+      class="rv-in pointer-events-none absolute top-2 left-1/2 z-20 -translate-x-1/2 rounded-md border border-border bg-popover px-2.5 py-1 text-xs text-popover-foreground shadow-sm"
+      aria-hidden="true"
+      data-testid="graph-zoom-hint"
+    >
+      Hold Ctrl or ⌘ and scroll to zoom
+    </p>
     <div
       v-if="overlayAnchor"
       ref="overlayBox"

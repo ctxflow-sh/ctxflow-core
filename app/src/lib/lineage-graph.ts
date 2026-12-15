@@ -9,7 +9,8 @@
  */
 import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
 import type { C6State } from "#shared/lineage";
-import { edgePath } from "@/lib/graph-canvas";
+import type { CanvasLayout, Orientation, PlacedNode } from "@/lib/graph-canvas";
+import { makeBase, routedLayout } from "@/lib/graph-layout";
 import { plural, statusHint, statusLabel } from "@/lib/format";
 import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
@@ -667,38 +668,8 @@ export function buildLineageGraph(
   };
 }
 
-/** Where a node sits: its box. */
-interface Placed {
-  node: GraphNode;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  /** Order in the graph, the delay of the entrance. */
-  index: number;
-  column: number;
-}
-
-interface PlacedEdge {
-  edge: GraphEdge;
-  /** SVG path in canvas pixels. */
-  d: string;
-  /** Middle of the path, where the label sits. */
-  mx: number;
-  my: number;
-  /** Column of the source of the edge: edges draw from the left or the top, column by column. */
-  column: number;
-}
-
-interface Layout {
-  width: number;
-  height: number;
-  nodes: Placed[];
-  edges: PlacedEdge[];
-}
-
-type Orientation = "horizontal" | "vertical";
-
+/** Width of a column with the gap after it, about: the order the edges appear in. */
+export const COLUMN_PITCH = 220;
 const NODE_H = 52;
 const GAP_SLOT = 12;
 const GAP_ROW = 40;
@@ -840,7 +811,7 @@ export function layoutGraph(
   graph: LineageGraph,
   orientation: Orientation,
   room: number,
-): Layout {
+): CanvasLayout<GraphNode, GraphEdge> {
   const present = COLUMNS.filter((c) =>
     graph.nodes.some((n) => n.column === c),
   );
@@ -856,11 +827,11 @@ export function layoutGraph(
         e.label !== null &&
         graph.nodes.find((n) => n.id === e.from)?.column === c,
     );
-  const placed: Placed[] = [];
+  const placed: PlacedNode<GraphNode>[] = [];
   const put = (
     n: GraphNode,
     index: number,
-    box: Omit<Placed, "node" | "index" | "column">,
+    box: Pick<PlacedNode<GraphNode>, "x" | "y" | "width" | "height">,
   ): void => {
     placed.push({
       node: n,
@@ -922,27 +893,25 @@ export function layoutGraph(
   return finish(graph, placed, width, height, orientation);
 }
 
+/** The layout of the canvas: the boxes as placed and every edge routed around them. */
 function finish(
   graph: LineageGraph,
-  placed: Placed[],
+  placed: PlacedNode<GraphNode>[],
   width: number,
   height: number,
   orientation: Orientation,
-): Layout {
-  const byId = new Map(placed.map((p) => [p.node.id, p]));
-  const edges: PlacedEdge[] = [];
-  for (const e of graph.edges) {
-    const a = byId.get(e.from);
-    const b = byId.get(e.to);
-    if (a === undefined || b === undefined) continue;
-    const { d, mx, my } = edgePath(a, b, orientation);
-    edges.push({
-      edge: e,
-      d,
-      mx,
-      my,
-      column: a.column,
-    });
-  }
-  return { width, height, nodes: placed, edges };
+): CanvasLayout<GraphNode, GraphEdge> {
+  const base = makeBase({
+    width,
+    height,
+    boxes: placed.map((p) => ({
+      id: p.node.id,
+      x: p.x,
+      y: p.y,
+      width: p.width,
+      height: p.height,
+      row: 0,
+    })),
+  });
+  return routedLayout(base, placed, graph.edges, orientation, COLUMN_PITCH);
 }

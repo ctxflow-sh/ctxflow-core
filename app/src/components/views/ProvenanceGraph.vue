@@ -31,10 +31,13 @@ import {
 import CopyId from "@/components/app/CopyId.vue";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import { Button } from "@/components/ui/button";
+import { useMovedLayout } from "@/composables/useMovedLayout";
 import { formatDateTime } from "@/lib/format";
+import { moveNodes } from "@/lib/graph-layout";
 import {
   artifactName,
   artifactVersion,
+  COLUMN_PITCH,
   layoutProvenance,
   projectProvenance,
   type ProvEdge,
@@ -61,9 +64,20 @@ const orientation = computed(() =>
   mounted.value && phoneQuery.value ? "vertical" : "horizontal",
 );
 const model = computed(() => projectProvenance(props.graph));
-function build(room: number) {
-  return layoutProvenance(model.value, orientation.value, room);
-}
+/** Smallest zoom of the first view: the chain starts at its first node, top left, and is panned from there. */
+const FIT_MIN_ZOOM = 0.8;
+/** The canvas takes the height of the chain, between the least and half of the window. */
+const HEIGHT = { min: 288, maxViewport: 0.5 } as const;
+const {
+  build,
+  onMove,
+  reset: resetMoves,
+  moved,
+} = useMovedLayout<ProvNode, ProvEdge>(
+  () => layoutProvenance(model.value, orientation.value),
+  (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
+  [model, orientation],
+);
 
 const ICON: Record<ProvState, Component> = {
   current: CircleCheck,
@@ -215,6 +229,15 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       :build="build"
       :label="`Provenance chain: ${model.summary}`"
       testid="provenance-graph"
+      :fit-min-zoom="FIT_MIN_ZOOM"
+      :height="HEIGHT"
+      scrolls-page
+      controls
+      :minimap="orientation === 'horizontal'"
+      background
+      arrows
+      draggable
+      :moved="moved"
       :pressable="pressable"
       :look="look"
       :href-of="hrefOf"
@@ -224,6 +247,8 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       :node-attrs="nodeAttrs"
       label-class="text-muted-foreground"
       @press="press"
+      @move="onMove"
+      @reset-layout="resetMoves"
     >
       <template #node="{ node: n }">
         <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">

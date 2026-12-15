@@ -27,6 +27,8 @@ export interface CanvasEdge {
   /** Text at the middle of the edge; null when none. */
   label: string | null;
   dotted: boolean;
+  /** The edge goes back to an earlier node of the flow (a step that outputs what it took): it is routed as an arc under or over the two nodes, from and to the sides the flow does not run through. */
+  loop?: boolean;
 }
 
 /** Where a node sits: its box. */
@@ -77,34 +79,6 @@ export interface CanvasLayout<N, E> {
   edges: PlacedEdge<E>[];
 }
 
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/**
- * Curve from the end of `a` to the start of `b` (right to left side when horizontal, bottom to top
- * when vertical) and its middle point, where the label sits.
- */
-export function edgePath(
-  a: Box,
-  b: Box,
-  orientation: Orientation,
-): { d: string; mx: number; my: number } {
-  const h = orientation === "horizontal";
-  const x1 = h ? a.x + a.width : a.x + a.width / 2;
-  const y1 = h ? a.y + a.height / 2 : a.y + a.height;
-  const x2 = h ? b.x : b.x + b.width / 2;
-  const y2 = h ? b.y + b.height / 2 : b.y;
-  const c = h ? (x2 - x1) / 2 : (y2 - y1) / 2;
-  const d = h
-    ? `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`
-    : `M${x1} ${y1} C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
-  return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
-}
-
 /**
  * The props of the graph canvas, one declaration for `FlowCanvas.vue` and for `LazyFlowCanvas.vue`
  * (the typed entry that loads it on demand).
@@ -115,10 +89,12 @@ export interface FlowCanvasProps<N extends CanvasNode, E extends CanvasEdge> {
   /** Name of the graph for assistive tech. */
   label: string;
   testid?: string;
-  /** `fill` mode: smallest zoom of the first view. A graph that would fit smaller starts at this zoom, from its top left corner; the minimap shows the rest. Default: always fit the whole graph. */
+  /** Smallest zoom of the first view. A graph that would fit smaller starts at this zoom, from its top left corner; the minimap shows the rest. Default: always fit the whole graph. */
   fitMinZoom?: number;
-  /** `fixed`: sized by its content, inside a page. `fill`: fills its parent. */
-  mode?: "fixed" | "fill";
+  /** The canvas takes a height of its own from the graph: its content at the fit zoom, held between `min` pixels and `maxViewport` (a share of the window height, 0 to 1). Default: it fills its parent. */
+  height?: { min: number; maxViewport: number };
+  /** The graph is inside a page or a sheet that scrolls: the plain wheel scrolls it, the zoom is ctrl / cmd + wheel, pinch or the buttons. Default: the wheel pans. */
+  scrollsPage?: boolean;
   /** Zoom buttons and fit-to-view. */
   controls?: boolean;
   minimap?: boolean;

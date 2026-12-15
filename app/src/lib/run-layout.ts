@@ -1,30 +1,26 @@
 /**
  * The layout of the step graph of a run for a canvas of a given size. Left to right, long chains are
  * folded into rows at the width that the canvas fits at the largest zoom (`autoLayout` places the
- * boxes, `run-routing.ts` the routes and labels); on a phone the flow is top to bottom, curved and not
+ * boxes, `graph-routing.ts` the routes and labels); on a phone the flow is top to bottom, curved and not
  * folded. Pure apart from the text measures, which are kept per page font.
  */
 import type { PipelineRunGraph } from "#shared/pipelines";
-import { autoLayout, type LayoutBox, type LayoutNode } from "@/lib/auto-layout";
+import { autoLayout, type LayoutNode } from "@/lib/auto-layout";
 import {
   FILL_INSETS,
-  roundedPath,
   type CanvasLayout,
   type Orientation,
-  type PlacedEdge,
   type PlacedNode,
 } from "@/lib/graph-canvas";
-import type { Pt, Rect } from "@/lib/orthogonal-route";
-import type { RunEdge, RunModel, RunStepNode } from "@/lib/run-graph";
 import {
-  HEADER,
-  ROW_GAP,
-  hitsOf,
-  rectOf,
-  routeEdges,
-  type Base,
-  type Routed,
-} from "@/lib/run-routing";
+  labelWidth,
+  makeBase,
+  measureEpoch,
+  routedLayout,
+  textWidth,
+} from "@/lib/graph-layout";
+import { HEADER, ROW_GAP, rectOf, type Base } from "@/lib/graph-routing";
+import type { RunEdge, RunModel, RunStepNode } from "@/lib/run-graph";
 
 /** Height of a step card; its width follows its name, within these bounds. */
 const STEP_H = 50;
@@ -36,39 +32,8 @@ const PAD = 18;
 /** Space between two ranks: wide enough for the label of the widest edge, within these bounds. */
 const RANK_MIN = 80;
 const RANK_MAX = 140;
-/** Radius of the corners of a route. */
-const ROUTE_RADIUS = 10;
-
-// ---- measuring text
-
-let measurer: CanvasRenderingContext2D | null | undefined;
-let family = "";
-const measured = new Map<string, number>();
-/** Changes when the measures are dropped, so the layouts kept for the old ones are not used. */
-let epoch = 0;
-/** Forget every measured text (the web font arrived after the first layout): the next layout measures again. */
-export function remeasure(): void {
-  measured.clear();
-  epoch++;
-}
-/** Width of `text` in the font of the page; a rough guess where there is no canvas to measure with. */
-function textWidth(text: string, weight: number, px: number): number {
-  const key = `${weight}|${px}|${text}`;
-  const known = measured.get(key);
-  if (known !== undefined) return known;
-  if (measurer === undefined) {
-    const has = typeof document !== "undefined";
-    measurer = has ? document.createElement("canvas").getContext("2d") : null;
-    family = has ? getComputedStyle(document.body).fontFamily : "";
-  }
-  let width = text.length * px * 0.6;
-  if (measurer !== null) {
-    measurer.font = `${weight} ${px}px ${family}`;
-    width = measurer.measureText(text).width;
-  }
-  measured.set(key, width);
-  return width;
-}
+/** Width of a column of steps with the space after it: the order the edges appear in. */
+export const RUN_COLUMN = STEP_MIN_W + RANK_MIN;
 
 /** Width of a step card: its name (14 px, medium) with the icon and the padding, within bounds. */
 const stepWidth = (name: string): number =>
@@ -76,64 +41,6 @@ const stepWidth = (name: string): number =>
     STEP_MAX_W,
     Math.max(STEP_MIN_W, Math.ceil(textWidth(name, 500, 14)) + 50),
   );
-/** Width of an edge label (13 px, medium) with its padding. */
-const labelWidth = (text: string): number =>
-  Math.ceil(textWidth(text, 500, 13)) + 12;
-
-// ---- placing
-
-/** The boxes of a layout with their absolute places, the nodes of each container and the chain of containers above a node. */
-function makeBase(laid: {
-  width: number;
-  height: number;
-  boxes: LayoutBox[];
-}): Base {
-  const byId = new Map(laid.boxes.map((b) => [b.id, b]));
-  const abs = new Map<string, Rect>();
-  const place = (id: string): Rect => {
-    const known = abs.get(id);
-    if (known !== undefined) return known;
-    const box = byId.get(id);
-    if (box === undefined) return { x: 0, y: 0, width: 0, height: 0 };
-    const base = box.parent === undefined ? { x: 0, y: 0 } : place(box.parent);
-    const rect = {
-      x: base.x + box.x,
-      y: base.y + box.y,
-      width: box.width,
-      height: box.height,
-    };
-    abs.set(id, rect);
-    return rect;
-  };
-  for (const b of laid.boxes) place(b.id);
-  const kids = new Map<string | undefined, string[]>();
-  const lastRow = new Map<string | undefined, number>();
-  for (const b of laid.boxes) {
-    kids.set(b.parent, [...(kids.get(b.parent) ?? []), b.id]);
-    lastRow.set(b.parent, Math.max(lastRow.get(b.parent) ?? 0, b.row));
-  }
-  const chain = (id: string): string[] => {
-    const out: string[] = [];
-    for (
-      let cur: string | undefined = id;
-      cur !== undefined;
-      cur = byId.get(cur)?.parent
-    ) {
-      out.unshift(cur);
-    }
-    return out;
-  };
-  return {
-    width: laid.width,
-    height: laid.height,
-    rows: [...lastRow.values()].reduce((n, r) => n + r + 1, 0),
-    boxes: laid.boxes,
-    abs,
-    kids,
-    chain,
-  };
-}
-
 /** Places the steps for `orientation`, folding wide levels to `wrap` pixels; null when the run has no steps. */
 function placeBase(
   graph: PipelineRunGraph,
@@ -167,7 +74,7 @@ function placeBase(
   return makeBase(laid);
 }
 
-/** The layout of the canvas for a placed run: the nodes and, left to right, the routes. */
+/** The layout of the canvas for a placed run: the nodes and the routes. */
 function finish(
   model: RunModel,
   base: Base,
@@ -187,158 +94,10 @@ function finish(
       width: box.width,
       height: box.height,
       index,
-      column: Math.max(
-        0,
-        Math.round(rectOf(base, box.id).x / (STEP_MIN_W + RANK_MIN)),
-      ),
+      column: Math.max(0, Math.round(rectOf(base, box.id).x / RUN_COLUMN)),
     });
   });
-  const routes = routeEdges(base, model, orientation, labelWidth);
-  const layout = {
-    width: base.width,
-    height: base.height,
-    orientation,
-    nodes,
-    edges: model.edges.map((edge) =>
-      placedEdgeOf(base, edge, routes.get(edge.id)),
-    ),
-  };
-  routesOf.set(layout, routes);
-  return layout;
-}
-
-/** The routes each layout was made with, to keep those that a move leaves alone. */
-const routesOf = new WeakMap<
-  CanvasLayout<RunStepNode, RunEdge>,
-  ReadonlyMap<string, Routed>
->();
-
-/** An edge as the canvas draws it: its route, label place and arrowhead; just its column when it has no route (the canvas draws a curve). */
-function placedEdgeOf(
-  base: Base,
-  edge: RunEdge,
-  route: Routed | undefined,
-): PlacedEdge<RunEdge> {
-  const column = Math.max(
-    0,
-    Math.round(rectOf(base, edge.from).x / (STEP_MIN_W + RANK_MIN)),
-  );
-  if (route === undefined) return { edge, column };
-  const end = route.points.at(-1);
-  const before = route.points.at(-2);
-  return {
-    edge,
-    column,
-    d: roundedPath(route.points, ROUTE_RADIUS),
-    mx: route.label.x,
-    my: route.label.y,
-    ...(end === undefined || before === undefined
-      ? {}
-      : {
-          arrow: {
-            x: end.x,
-            y: end.y,
-            dx: Math.sign(end.x - before.x),
-            dy: Math.sign(end.y - before.y),
-          },
-        }),
-  };
-}
-
-/** The `Base` of a layout, with `nodes` at the places they are given. */
-function baseOfLayout(
-  layout: CanvasLayout<RunStepNode, RunEdge>,
-  nodes: readonly PlacedNode<RunStepNode>[],
-): Base {
-  return makeBase({
-    width: layout.width,
-    height: layout.height,
-    boxes: nodes.map((p) => ({
-      id: p.node.id,
-      ...(p.parent === undefined ? {} : { parent: p.parent }),
-      x: p.x,
-      y: p.y,
-      width: p.width,
-      height: p.height,
-      row: 0,
-    })),
-  });
-}
-
-/** Search states all the routes of one drop may take (about 10 ms): past that the new routes are the cheap ones. */
-const MOVE_WORK = 30_000;
-
-/**
- * The layout after a drop (`moved`: the new place of each box moved in this drop, relative to its
- * container). No new fold and no new fit. A moved box takes its steps with it. Only the edges of
- * what moved are routed again (those whose two ends moved together are carried along as they are),
- * and the edges that a moved card or a moved title row now covers; every other edge keeps the route
- * and label it has on screen, also those of earlier drops.
- */
-export function moveNodes(
-  layout: CanvasLayout<RunStepNode, RunEdge>,
-  model: RunModel,
-  moved: ReadonlyMap<string, { x: number; y: number }>,
-): CanvasLayout<RunStepNode, RunEdge> {
-  const before = routesOf.get(layout) ?? new Map<string, Routed>();
-  const nodes = layout.nodes.map((p) => ({ ...p, ...moved.get(p.node.id) }));
-  const base = baseOfLayout(layout, nodes);
-  const was = baseOfLayout(layout, layout.nodes);
-  /** How far a box is from where it was (a box in a moved box moves with it). */
-  const shiftOf = (id: string): Pt => {
-    const now = rectOf(base, id);
-    const old = rectOf(was, id);
-    return { x: now.x - old.x, y: now.y - old.y };
-  };
-  const same = (a: Pt, b: Pt): boolean =>
-    Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01;
-  // What a route may not cross: each card, and the title row of each container.
-  const solids = layout.nodes.map((p) => {
-    const r = rectOf(base, p.node.id);
-    return {
-      by: shiftOf(p.node.id),
-      rect: base.kids.has(p.node.id) ? { ...r, height: HEADER } : r,
-    };
-  });
-  const edgeById = new Map(model.edges.map((e) => [e.id, e]));
-  const carried = new Map<string, Routed>();
-  const redo = new Set<string>();
-  for (const [id, r] of before) {
-    const e = edgeById.get(id);
-    if (e === undefined) continue;
-    const by = shiftOf(e.from);
-    const together = same(by, shiftOf(e.to));
-    const points = r.points.map((q) => ({ x: q.x + by.x, y: q.y + by.y }));
-    const others = solids.filter((c) => !same(c.by, by)).map((c) => c.rect);
-    if (!together || hitsOf(points, others) > 0) {
-      redo.add(id);
-    } else {
-      carried.set(id, {
-        points,
-        label: { x: r.label.x + by.x, y: r.label.y + by.y },
-      });
-    }
-  }
-  const routes = routeEdges(
-    base,
-    model,
-    layout.orientation ?? "horizontal",
-    labelWidth,
-    {
-      routes: carried,
-      redo,
-      work: MOVE_WORK,
-    },
-  );
-  const moving = {
-    ...layout,
-    nodes,
-    edges: model.edges.map((edge) =>
-      placedEdgeOf(base, edge, routes.get(edge.id)),
-    ),
-  };
-  routesOf.set(moving, routes);
-  return moving;
+  return routedLayout(base, nodes, model.edges, orientation, RUN_COLUMN);
 }
 
 // ---- choosing the fold
@@ -388,7 +147,7 @@ export function layoutRun(
   if (model.nodes.length === 0) return null;
   const qRoom = Math.max(QUANTUM, Math.round(room / QUANTUM) * QUANTUM);
   const qHeight = Math.max(QUANTUM, Math.round(height / QUANTUM) * QUANTUM);
-  const key = `${epoch}|${orientation}|${qRoom}|${qHeight}`;
+  const key = `${measureEpoch()}|${orientation}|${qRoom}|${qHeight}`;
   const cache = memo.get(model) ?? new Map();
   memo.set(model, cache);
   const known = cache.get(key);
@@ -455,7 +214,7 @@ export function layoutRun(
     chosen = fine[0]?.base ?? unfolded;
   }
   // Another size that folds the run the same way keeps the routes: they are what costs.
-  const fold = `fold|${epoch}|${orientation}|${foldSignature(chosen)}`;
+  const fold = `fold|${measureEpoch()}|${orientation}|${foldSignature(chosen)}`;
   const layout = cache.get(fold) ?? finish(model, chosen, orientation);
   cache.set(fold, layout);
   cache.set(key, layout);

@@ -1,11 +1,11 @@
 /**
- * Routes and label places of the step graph: every edge is routed around the cards (see
+ * Routes and label places of a graph on the canvas (the step graph, the lineage and the provenance
+ * graph): every edge is routed around the cards (see
  * `orthogonal-route.ts`), spread over the sides of the nodes it joins, and its label is put on a free
- * stretch of the route. Pure; `run-layout.ts` places the boxes and calls it.
+ * stretch of the route. Pure; the layout of each graph places the boxes and calls it.
  */
-import type { RunEdge, RunModel } from "@/lib/run-graph";
 import type { LayoutBox } from "@/lib/auto-layout";
-import type { Orientation } from "@/lib/graph-canvas";
+import type { CanvasEdge, Orientation } from "@/lib/graph-canvas";
 import {
   markUsed,
   newUsed,
@@ -155,16 +155,19 @@ function portOn(r: Rect, side: Side, d: number, horizontal: boolean): Port {
 
 /** The edges grouped by one of their ends. */
 function groupEdges(
-  edges: readonly RunEdge[],
-  end: (e: RunEdge) => string,
-): Map<string, RunEdge[]> {
-  const groups = new Map<string, RunEdge[]>();
+  edges: readonly CanvasEdge[],
+  end: (e: CanvasEdge) => string,
+): Map<string, CanvasEdge[]> {
+  const groups = new Map<string, CanvasEdge[]>();
   for (const e of edges) groups.set(end(e), [...(groups.get(end(e)) ?? []), e]);
   return groups;
 }
 
 /** Edges that do not join a container with something inside it. */
-function routableEdges(base: Base, model: RunModel): RunEdge[] {
+function routableEdges(
+  base: Base,
+  model: { edges: readonly CanvasEdge[] },
+): CanvasEdge[] {
   return model.edges.filter(
     (e) =>
       !base.chain(e.from).includes(e.to) && !base.chain(e.to).includes(e.from),
@@ -173,8 +176,8 @@ function routableEdges(base: Base, model: RunModel): RunEdge[] {
 
 /** The edges that use a side of a node, and the node they come from or go to. */
 interface Fan {
-  edges: Map<string, RunEdge[]>;
-  other: (e: RunEdge) => string;
+  edges: Map<string, CanvasEdge[]>;
+  other: (e: CanvasEdge) => string;
 }
 
 /** Where along a side of `node` the edge `e` leaves or arrives: the edges that use the side are spread over it, in the order of their other ends, so lines do not meet at the node. */
@@ -182,7 +185,7 @@ function offsetOf(
   base: Base,
   fan: Fan,
   node: string,
-  e: RunEdge,
+  e: CanvasEdge,
   axis: "x" | "y",
 ): number {
   const middle = (id: string): number => {
@@ -204,7 +207,7 @@ function offsetOf(
 /** The container both ends are in (the one the route stays inside) and the containers below it. */
 function commonLevel(
   base: Base,
-  e: RunEdge,
+  e: CanvasEdge,
 ): { level: string | undefined; below: Set<string> } {
   const a = base.chain(e.from);
   const b = base.chain(e.to);
@@ -295,10 +298,43 @@ function cheapRoute(
   );
 }
 
+/** The sides and offsets of the ports of an edge: a loop uses the sides the flow does not run through. */
+function portsOf(
+  loop: boolean,
+  horizontal: boolean,
+  ends: (
+    outs: [Side, Side],
+    ins: [Side, Side],
+    offs: { out: [number, number]; in: [number, number] },
+  ) => [Port[], Port[]],
+  o: { outX: number; outY: number; inX: number; inY: number },
+): [Port[], Port[]] {
+  if (loop) {
+    return horizontal
+      ? ends(["bottom", "top"], ["bottom", "top"], {
+          out: [o.outX, o.outX],
+          in: [o.inX, o.inX],
+        })
+      : ends(["right", "left"], ["right", "left"], {
+          out: [o.outY, o.outY],
+          in: [o.inY, o.inY],
+        });
+  }
+  return horizontal
+    ? ends(["right", "bottom"], ["left", "top"], {
+        out: [o.outY, o.outX],
+        in: [o.inY, o.inX],
+      })
+    : ends(["bottom", "right"], ["top", "left"], {
+        out: [o.outX, o.outY],
+        in: [o.inX, o.inY],
+      });
+}
+
 /** The route of one edge: searched around the cards while the budget lasts, else the cheap one. */
 function routeOne(
   base: Base,
-  e: RunEdge,
+  e: CanvasEdge,
   fans: { out: Fan; into: Fan },
   horizontal: boolean,
   used: UsedSegments,
@@ -315,12 +351,21 @@ function routeOne(
   const inX = off(fans.into, e.to, "x");
   const port = (r: Rect, side: Side, d: number): Port =>
     portOn(r, side, d, horizontal);
-  const src = horizontal
-    ? [port(from, "right", outY), port(from, "bottom", outX)]
-    : [port(from, "bottom", outX), port(from, "right", outY)];
-  const dst = horizontal
-    ? [port(to, "left", inY), port(to, "top", inX)]
-    : [port(to, "top", inX), port(to, "left", inY)];
+  // A loop leaves and arrives on the sides the flow does not run through (an arc under or over the two).
+  const ends = (
+    outs: [Side, Side],
+    ins: [Side, Side],
+    offs: { out: [number, number]; in: [number, number] },
+  ): [Port[], Port[]] => [
+    [port(from, outs[0], offs.out[0]), port(from, outs[1], offs.out[1])],
+    [port(to, ins[0], offs.in[0]), port(to, ins[1], offs.in[1])],
+  ];
+  const [src, dst] = portsOf(e.loop === true, horizontal, ends, {
+    outX,
+    outY,
+    inX,
+    inY,
+  });
   const room =
     level === undefined
       ? { x: 0, y: 0, width: base.width, height: base.height }
@@ -352,21 +397,21 @@ function routeOne(
 /** Routes every edge, shortest first; an edge without a route is left out. */
 function routeAll(
   base: Base,
-  edges: readonly RunEdge[],
+  edges: readonly CanvasEdge[],
   horizontal: boolean,
   kept?: Kept,
 ): Map<string, Pt[]> {
   const fans = {
     out: {
       edges: groupEdges(edges, (e) => e.from),
-      other: (e: RunEdge) => e.to,
+      other: (e: CanvasEdge) => e.to,
     },
     into: {
       edges: groupEdges(edges, (e) => e.to),
-      other: (e: RunEdge) => e.from,
+      other: (e: CanvasEdge) => e.from,
     },
   };
-  const span = (e: RunEdge): number => {
+  const span = (e: CanvasEdge): number => {
     const p = rectOf(base, e.from);
     const q = rectOf(base, e.to);
     return Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
@@ -441,7 +486,7 @@ function labelScore(
 /** Places each label on the free stretch of its own route, shortest routes first; the labels in `fixed` stay where they are. */
 function placeLabels(
   base: Base,
-  model: RunModel,
+  model: { edges: readonly CanvasEdge[] },
   routes: Map<string, Pt[]>,
   labelWidth: (text: string) => number,
   fixed: ReadonlyMap<string, Pt>,
@@ -505,7 +550,7 @@ function placeLabels(
  */
 export function routeEdges(
   base: Base,
-  model: RunModel,
+  model: { edges: readonly CanvasEdge[] },
   orientation: Orientation,
   labelWidth: (text: string) => number,
   kept?: Kept,
