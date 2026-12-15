@@ -51,7 +51,13 @@ const turnSpan = (to: number): SpanSpec => ({
 
 const docs = (...ids: string[]): Record<string, Attr> =>
   Object.fromEntries(
-    ids.map((id, i) => [`retrieval.documents.${i}.document.id`, id]),
+    ids.flatMap((id, i) => [
+      [`retrieval.documents.${i}.document.id`, id],
+      [
+        `retrieval.documents.${i}.document.metadata`,
+        JSON.stringify({ "ctxflow.source_id": `src-${id}` }),
+      ],
+    ]),
   );
 
 /** An OpenInference retriever span and a GenAI `execute_tool` span: two instrumentations of one call. */
@@ -266,7 +272,7 @@ describe("a LlamaIndex agent whose tool retrieves", () => {
     ]);
   });
 
-  it("counts a tool that retrieves as a retrieval call in the conversation topics", async () => {
+  it("lists a tool that retrieves as a tool and its chunks as documents", async () => {
     const read = await ingestTrace(
       admin,
       server,
@@ -280,8 +286,45 @@ describe("a LlamaIndex agent whose tool retrieves", () => {
       `${envOf(read)}/conversations?${WINDOW}&limit=10`,
     );
     expect(list.items).toHaveLength(1);
-    // A call with a retrieval row is left out of `topics.tools` (see `ConversationTopics`).
-    expect(list.items[0]?.topics).toMatchObject({ tools: [], toolCount: 0 });
+    expect(list.items[0]?.topics).toMatchObject({
+      tools: ["lookup_policy"],
+      toolCount: 1,
+      documentCount: 2,
+    });
+  });
+
+  it("lists a bare retrieval with no tool as documents only", async () => {
+    const read = await ingestTrace(
+      admin,
+      server,
+      "merge-bare-retrieval-conv",
+      "f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4",
+      [
+        turnSpan(2_000),
+        {
+          id: "a000000000000002",
+          parent: "a000000000000001",
+          name: "retriever",
+          scope: "openinference.instrumentation.llama_index",
+          from: 100,
+          to: 900,
+          attrs: {
+            "openinference.span.kind": "RETRIEVER",
+            ...docs("chunk-1", "chunk-2"),
+          },
+        },
+      ],
+    );
+    const list = await getJson<Page<ConversationSummary>>(
+      server,
+      read.cookie,
+      `${envOf(read)}/conversations?${WINDOW}&limit=10`,
+    );
+    expect(list.items[0]?.topics).toMatchObject({
+      tools: [],
+      toolCount: 0,
+      documentCount: 2,
+    });
   });
 
   it("names the agent only when a span declares it", async () => {
