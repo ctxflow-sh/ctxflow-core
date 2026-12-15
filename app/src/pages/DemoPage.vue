@@ -164,25 +164,27 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
 
 <template>
   <section
-    class="flex flex-col gap-4 min-[1100px]:h-[max(32.5rem,calc(100dvh-3.5rem-4rem))]"
+    class="flex min-w-0 flex-1 flex-col min-[1100px]:h-[calc(100dvh-3.5rem)] min-[1100px]:flex-none"
     data-testid="demo-page"
   >
-    <div class="flex shrink-0 items-start justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold tracking-[-0.02em]">Chat demo</h1>
-        <p class="text-sm text-muted-foreground">
-          Project demo-agent · Development. Everything here is real ctxflow
-          data.
-        </p>
-      </div>
-      <Button v-if="project" variant="ghost" size="sm" as-child>
+    <Teleport defer to="#context-title">
+      <span class="text-muted-foreground/60" aria-hidden="true">/</span>
+      <h1 class="text-sm font-medium whitespace-nowrap">Chat demo</h1>
+      <span
+        class="hidden truncate text-sm text-muted-foreground xl:inline"
+        data-testid="demo-subtitle"
+        >· Project demo-agent · Development · real ctxflow data</span
+      >
+    </Teleport>
+    <Teleport v-if="project" defer to="#context-range">
+      <Button variant="ghost" size="sm" as-child>
         <RouterLink
           :to="`/projects/${encodeURIComponent(project.id)}`"
           data-testid="demo-open-project"
           >Open demo-agent</RouterLink
         >
       </Button>
-    </div>
+    </Teleport>
 
     <QueryState
       :pending="projectsQuery.isPending.value || status.isPending.value"
@@ -191,7 +193,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
     >
       <div
         v-if="project === undefined"
-        class="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-6"
+        class="flex flex-1 flex-col items-start gap-3 p-6"
         data-testid="demo-empty"
       >
         <p class="text-sm text-muted-foreground">
@@ -211,7 +213,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       />
       <div
         v-else-if="openSession.error.value !== null && session === null"
-        class="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-6"
+        class="flex flex-1 flex-col items-start gap-3 p-6"
         role="alert"
         data-testid="demo-unavailable"
       >
@@ -234,7 +236,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       </div>
       <div
         v-else-if="session !== null && sessionSafe"
-        class="grid min-h-0 flex-1 grid-cols-1 gap-4 min-[1100px]:grid-cols-[minmax(0,3fr)_minmax(360px,2fr)]"
+        class="grid min-h-0 flex-1 grid-cols-1 min-[1100px]:grid-cols-[minmax(0,11fr)_minmax(360px,9fr)] min-[1100px]:grid-rows-[minmax(0,1fr)]"
       >
         <iframe
           ref="frame"
@@ -242,11 +244,11 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           title="Demo agent chat"
           allow="clipboard-write"
           sandbox="allow-scripts allow-same-origin allow-forms"
-          class="h-[70dvh] min-h-[520px] w-full rounded-xl border border-border bg-card min-[1100px]:h-full min-[1100px]:min-h-0"
+          class="block h-[70dvh] min-h-[520px] w-full border-0 bg-card min-[1100px]:h-full min-[1100px]:min-h-0"
           data-testid="demo-frame"
         />
         <LiveTracePanel
-          class="h-[520px] min-[1100px]:h-full min-[1100px]:min-h-0"
+          class="min-h-[520px] border-t border-border min-[1100px]:min-h-0 min-[1100px]:border-t-0 min-[1100px]:border-l"
           :project-id="session.projectId"
           :environment-id="session.environmentId"
           :target="target"
@@ -261,7 +263,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       />
       <div
         v-else
-        class="min-h-[520px] flex-1 animate-pulse rounded-xl border border-border bg-card motion-reduce:animate-none"
+        class="min-h-[520px] flex-1 animate-pulse bg-card motion-reduce:animate-none"
       />
     </QueryState>
   </section>

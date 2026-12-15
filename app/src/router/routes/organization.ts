@@ -30,7 +30,7 @@ export const organizationRoutes: RouteRecordRaw[] = [
   {
     path: "/demo",
     component: () => import("@/pages/DemoPage.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", bleed: true },
   },
   {
     path: "/license",

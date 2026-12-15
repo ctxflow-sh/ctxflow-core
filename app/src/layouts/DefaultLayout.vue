@@ -123,8 +123,19 @@ const barEnvironmentId = computed(() =>
         :date="licenseNotice.date"
         @action="router.push('/license')"
       />
-      <div data-testid="app-shell" class="min-w-0 flex-1 p-4 sm:p-8">
-        <VolumeBanner v-if="volume !== null" :usage="volume" class="mb-6" />
+      <div
+        data-testid="app-shell"
+        :class="
+          route.meta.bleed === true
+            ? 'flex min-w-0 flex-1 flex-col'
+            : 'min-w-0 flex-1 p-4 sm:p-8'
+        "
+      >
+        <VolumeBanner
+          v-if="volume !== null"
+          :usage="volume"
+          :class="route.meta.bleed === true ? 'm-4' : 'mb-6'"
+        />
         <slot />
       </div>
     </SidebarInset>

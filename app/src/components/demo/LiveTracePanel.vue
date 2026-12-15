@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * "Recorded by ctxflow": the spans of the trace (or the steps of the pipeline run) the demo chat is
+ * "Trace Explorer": the spans of the trace (or the steps of the pipeline run) the demo chat is
  * producing, read with the same queries as the detail pages, once a second while `active`.
  */
 import { useQuery } from "@tanstack/vue-query";
@@ -155,13 +155,10 @@ const openLink = computed(() => {
 </script>
 
 <template>
-  <section
-    class="flex min-h-0 flex-col rounded-xl border border-border bg-card"
-    data-testid="live-trace-panel"
-  >
+  <section class="flex min-h-0 flex-col bg-card" data-testid="live-trace-panel">
     <header class="flex flex-col gap-0.5 border-b border-border px-4 py-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold">Recorded by ctxflow</h2>
+        <h2 class="text-sm font-semibold">Trace Explorer</h2>
         <Badge
           v-if="active"
           variant="outline"
@@ -221,14 +218,14 @@ const openLink = computed(() => {
     </ol>
     <p
       v-else
-      class="px-4 py-8 text-center text-sm text-muted-foreground"
+      class="flex-1 px-4 py-8 text-center text-sm text-muted-foreground"
       data-testid="live-trace-empty"
     >
       Each span shows up here as soon as the core stores it.
     </p>
     <div
       v-if="rows.length > 0"
-      class="max-h-[40%] shrink-0 overflow-y-auto border-t border-border px-4 py-3"
+      class="max-h-[45%] shrink-0 overflow-y-auto border-t border-border px-4 py-3"
       data-testid="live-trace-detail"
     >
       <template v-if="selected">

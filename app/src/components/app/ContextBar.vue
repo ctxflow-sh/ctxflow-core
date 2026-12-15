@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * Top bar of the shell: "Org / Project / Environment ▾ · ● state · time", with a target for the
- * range control of the page on the right (`#context-range`; a page teleports its control there).
+ * range control of the page on the right (`#context-range`; a page teleports its control there)
+ * and one for the title of a page after the path (`#context-title`).
  * Under 640 px the bar keeps the environment and a short status. On organization pages it shows
  * the organization only.
  */
@@ -95,6 +96,7 @@ defineEmits<{ "refresh-environments": [] }>();
         </template>
       </template>
     </nav>
+    <div id="context-title" class="contents" data-testid="context-title" />
     <div class="flex-1" />
     <div id="context-range" class="contents" data-testid="context-range" />
     <ThemeToggle class="hidden sm:inline-flex" />
