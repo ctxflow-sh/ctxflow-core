@@ -1,4 +1,4 @@
--- API keys: row-level security and the pre-tenant lookup (M05 T7, ADR-004).
+-- API keys: row-level security and the pre-tenant lookup.
 -- Runs as the owner role (DATABASE_MIGRATION_URL).
 
 ALTER TABLE "api_key" ENABLE ROW LEVEL SECURITY;

@@ -1,4 +1,4 @@
--- Evidence ledger: row-level security and append-only grants (M05 T9).
+-- Evidence ledger: row-level security and append-only grants.
 -- Runs as the owner role (DATABASE_MIGRATION_URL).
 
 -- Append-only: the app role keeps SELECT and INSERT only. The default privileges of 0002 granted

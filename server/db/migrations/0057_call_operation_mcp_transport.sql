@@ -1,4 +1,4 @@
--- 6-2 review: an HTTP call under the client side of an MCP call is its JSON-RPC transport
+-- An HTTP call under the client side of an MCP call is its JSON-RPC transport
 -- (`mcp_transport`, set by the replay of the chain: new `otel-client` version). The `tool_failed`
 -- omission names a call with no name "Unnamed tool call" (R5), never "unknown", and a named side
 -- of a pair wins over an unnamed one. The view is the one of 0053 with those two changes

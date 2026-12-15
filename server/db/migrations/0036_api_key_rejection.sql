@@ -1,4 +1,4 @@
--- Visible 401s (M09 T3): the last time and reason an ingestion request was rejected for a key the
+-- Visible 401s: the last time and reason an ingestion request was rejected for a key the
 -- core can attribute. A request with a revoked key (its hash matches) or with a known prefix and a
 -- wrong secret is attributable; an unknown key is not, and leaves no trace.
 ALTER TABLE "api_key" ADD COLUMN "last_rejected_at" timestamp with time zone;

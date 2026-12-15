@@ -1,4 +1,4 @@
--- Ingest health (M09 T4): the time of the newest event of the ledger across all tenants, for the
+-- Ingest health: the time of the newest event of the ledger across all tenants, for the
 -- health endpoint of a deployment (an external uptime monitor). The app role cannot read across
 -- tenants (RLS), so this is a SECURITY DEFINER function owned by ctxflow_chain_scanner (BYPASSRLS),
 -- like ctxflow_pending_chains (0010). It returns one timestamp, never a key or content.

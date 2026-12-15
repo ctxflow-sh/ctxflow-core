@@ -1,4 +1,4 @@
--- `source_event.kind` (6-1, D21): `document` for the originals the observers and `ingest.*` report,
+-- `source_event.kind`: `document` for the originals the observers and `ingest.*` report,
 -- `record` for the rows a `data.write` reports. A source id of a record never meets the one of a
 -- document: every join of `source_event` with items by source id also matches the kind (a `record`
 -- item reads `record` events; any other item reads `document` events), and `has_s10` is per kind.
@@ -773,7 +773,7 @@ FROM (
   FROM "context_item" ci
   JOIN "tool_call" tc ON tc.id = ci.tool_call_id
   JOIN "turn" t ON t.id = tc.turn_id
-  -- An item with no id of its own (ADR-013) is no chunk of the catalog.
+  -- An item with no id of its own is no chunk of the catalog.
   WHERE ci.identified
 ) x;
 --> statement-breakpoint
@@ -879,7 +879,7 @@ CROSS JOIN LATERAL (
   ) d
 ) m
 -- Only what an observer saw: the pipeline reads a source when it runs, not when it changed, so
--- source-to-index lag cannot be measured from it (ADR-013), and it is not approximated. Only
+-- source-to-index lag cannot be measured from it, and it is not approximated. Only
 -- documents: the index holds no records.
 WHERE NOT s.resync AND s.origin = 'observer' AND s.kind = 'document';
 --> statement-breakpoint

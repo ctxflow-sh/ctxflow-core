@@ -1,5 +1,5 @@
--- Canonical agent model: row-level security (M06 T1). Runs as the owner role.
--- Derived tables (rebuilt from the evidence ledger, P6): the app role keeps SELECT, INSERT, UPDATE and
+-- Canonical agent model: row-level security. Runs as the owner role.
+-- Derived tables (rebuilt from the evidence ledger): the app role keeps SELECT, INSERT, UPDATE and
 -- DELETE (default privileges of 0002). Like the ledger, tenant AND project must both be set
 -- (fail closed): the normalizer always works inside one chain.
 ALTER TABLE "agent" ENABLE ROW LEVEL SECURITY;

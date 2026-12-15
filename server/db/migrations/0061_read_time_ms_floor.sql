@@ -1,5 +1,5 @@
--- Freshness compares the read instant `t` with the event times at the 1 ms precision floor of OpenTelemetry
--- (6-1, "Frescura sin sondeo"). The OTel JS SDK floors a span START to the ms (`Date.now()`) while its END is
+-- Freshness compares the read instant `t` with the event times at the 1 ms precision floor of OpenTelemetry.
+-- The OTel JS SDK floors a span START to the ms (`Date.now()`) while its END is
 -- start + a sub-ms monotonic delta, so a read that starts right after a write in the same process can carry a
 -- start up to 999 us BEFORE the write's end (+1 us = `observed_at`): the read of v2 was judged against v1
 -- (`hash_mismatch` / `version_mismatch`). The spec guarantees no ordering inside one ms, so the rule is:

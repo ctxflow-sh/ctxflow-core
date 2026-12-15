@@ -1,6 +1,6 @@
 CREATE INDEX "index_event_source_idx" ON "index_event" USING btree ("tenant_id","project_id","environment_id","source_id","observed_at","id");
 --> statement-breakpoint
--- Data views (M13 T2, core-architecture §2.5): index health and source freshness, computed at read
+-- Data views: index health and source freshness, computed at read
 -- time from the observer events (`index_event`, `source_event`), like the lineage views of 0030:
 -- no table, no cache, `security_invoker = on` (RLS applies) and read only for the app role.
 -- `chunk_interval` and `source_publication` (0030) are reused as they are; the C4 and C6 rules do
@@ -8,7 +8,7 @@ CREATE INDEX "index_event_source_idx" ON "index_event" USING btree ("tenant_id",
 --
 -- `source_change_lag`: one row per source change (`source_event` that is not a `resync`
 -- baseline), with how long the index took to follow it. Window of an event: the change happened
--- between `window_start` and `observed_at` (P5), so a lag is exact only up to the sum of the two
+-- between `window_start` and `observed_at`, so a lag is exact only up to the sum of the two
 -- windows (`uncertainty_s`).
 --   insert/update with a `source_hash` (N2): measurable only if the index declares
 --     `ctxflow.source_hash`: some index event of the environment carries one, and the source id

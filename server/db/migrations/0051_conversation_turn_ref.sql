@@ -1,4 +1,4 @@
--- Stable refs for URLs (UX phase 5, task 5.5a). The ids of conversation and turn are new after a
+-- Stable refs for URLs. The ids of conversation and turn are new after a
 -- replay (the normalizer deletes the derived rows and derives them again), so a saved link broke.
 -- `ref` is derived from the natural key and is the same after a replay:
 --   conversation.ref = base64url(sha256(environment_id || 0x00 || conversation_key)) cut to the

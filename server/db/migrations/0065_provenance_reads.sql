@@ -1,14 +1,14 @@
--- 7-3: reads of the provenance graph. DEPLOY OFF HOURS: the two `context_item` indexes block writes to
+-- Reads of the provenance graph. DEPLOY OFF HOURS: the two `context_item` indexes block writes to
 -- `context_item` while they build (the migrator runs in one transaction; precedent: 0060 and 0021), and
 -- `call_operation_app_idx` is dropped and rebuilt with a new predicate.
 --
 -- Objects: `pipeline.ref` (stable id of a run in a URL; the normalizer sets it, the backfill below fills
 -- the old rows with the formula of 0051, `server/utils/ref.ts`), the indexes of the reads, the view
--- `artifact_collision` (ADR-019 rule 12), the function `artifact_of_item` (contract C-1 of 7-1), the
+-- `artifact_collision`, the function `artifact_of_item`, the
 -- bounded walk `provenance_walk`, `artifact_consumers` (the items that received an artifact: the
 -- last hop of the forward walk) and the view `pipeline_run_list` (declared runs and runs of a trace).
 -- Every function and view joins by the full chain key, is SECURITY INVOKER and is read-only for the app.
--- `step_superseded` (7-2b) is only read here. Expand/contract: the code of the previous release does not
+-- `step_superseded` is only read here. Expand/contract: the code of the previous release does not
 -- set `pipeline.ref`, so its pipeline upserts fail (NOT NULL) and retry until the new release runs; ingest
 -- is not affected (it writes the ledger).
 DROP INDEX "call_operation_app_idx";--> statement-breakpoint
@@ -42,7 +42,7 @@ CREATE INDEX "call_operation_app_idx" ON "call_operation" USING btree ("tenant_i
 --> statement-breakpoint
 -- `artifact_plain_match` (0064) again with the same columns and the same rules, written so the planner can
 -- look a plain value up by its version id: one LATERAL per plain row instead of a CTE and an aggregate over
--- every plain value of the project. The reads of 7-3 resolve a handful of edges at a time
+-- every plain value of the project. The reads resolve a handful of edges at a time
 -- (`artifact_edge_resolved` by `edge_id`); the old text made every one of them match every plain value.
 CREATE OR REPLACE VIEW "artifact_plain_match" WITH (security_invoker = on) AS
 SELECT v.tenant_id, v.project_id, v.environment_id, a.id AS plain_artifact_id,
@@ -95,7 +95,7 @@ CROSS JOIN LATERAL (
 ) t
 WHERE a.kind = '';
 --> statement-breakpoint
--- A chunk live in two namespaces at once with two different hashes (rule 12). Pairs of rows of
+-- A chunk live in two namespaces at once with two different hashes. Pairs of rows of
 -- `artifact_version_live` of one artifact: namespaces apart, both hashes known, in the same hash format
 -- (a plain sha256 or the same `k:<key id>:` scheme; the formats of 0042 are never the same version) and
 -- different, with intervals that overlap. A pair comes out once (`namespace_a < namespace_b`).
@@ -115,7 +115,7 @@ WHERE a.hash IS NOT NULL AND b.hash IS NOT NULL AND a.hash <> b.hash
   AND a.valid_from < coalesce(b.valid_to, 'infinity'::timestamptz)
   AND b.valid_from < coalesce(a.valid_to, 'infinity'::timestamptz);
 --> statement-breakpoint
--- Contract C-1 of 7-1: the artifact (and version) a context item stands for. Time of the item `t`:
+-- The artifact (and version) a context item stands for. Time of the item `t`:
 -- `coalesce(tool_call.started_at, turn.started_at)` at the 1 ms floor of 0061. A declared text hash (a
 -- chunk) or version (a record) that names a known version gives it (`version`); one that names none gives
 -- the artifact with no version (`artifact`): it never guesses. With no declaration, the versions live at
@@ -185,7 +185,7 @@ LEFT JOIN LATERAL unnest(f.versions) AS v(version_id) ON true
 $item$;
 --> statement-breakpoint
 -- The items that received these artifacts (the last hop of the forward walk): candidates by id
--- (`item_ref`, items that carry one) or by text hash, then the C-1 resolution of each candidate, kept when
+-- (`item_ref`, items that carry one) or by text hash, then the resolution of each candidate, kept when
 -- it names one of the artifacts. Newest first, at most `p_limit`.
 CREATE OR REPLACE FUNCTION "artifact_consumers"(
   p_tenant text, p_project text, p_environment text, p_artifact_ids bigint[], p_limit integer)
@@ -230,7 +230,7 @@ $consumers$;
 --> statement-breakpoint
 -- `artifact_edge_resolved` with the unknown version (`version_key = ''`, what a plain value that matched a
 -- declared artifact resolves to) given as null: a node of unknown version matches every version of its
--- artifact (7-3 oracle 2), so the walk must not join it to the one row that holds the empty key.
+-- artifact, so the walk must not join it to the one row that holds the empty key.
 CREATE OR REPLACE VIEW "artifact_edge_open" WITH (security_invoker = on) AS
 SELECT r.edge_id, r.tenant_id, r.project_id, r.environment_id, r.trace_ref, r.span_ref,
        r.step_id, r.link_confidence,
@@ -248,10 +248,10 @@ LEFT JOIN artifact_version ou ON ou.tenant_id = r.tenant_id AND ou.project_id = 
                              AND ou.environment_id = r.environment_id AND ou.id = r.output_version_id
                              AND ou.version_key = '';
 --> statement-breakpoint
--- Bounded walk over the edges of 7-1 (rows input -> step and step -> output, plus pair rows for an
--- explicit derivation), read from `artifact_edge_open` (`artifact_edge_resolved` of 7-2b oracle 1: plain values already matched).
+-- Bounded walk over the edges (rows input -> step and step -> output, plus pair rows for an
+-- explicit derivation), read from `artifact_edge_open` (`artifact_edge_resolved`: plain values already matched).
 -- A node is an artifact version (`version_id` null: unknown version, it matches every version of the
--- artifact, 7-3 oracle 2); a step is a node reached from an output (backward) or an input (forward),
+-- artifact); a step is a node reached from an output (backward) or an input (forward),
 -- and its other side is the set the pairs allow: an input reaches an output when a pair names both, or
 -- when the output has no pair at all (derivation from every input). One row per edge walked, no row for
 -- every (input, output) of a step. One level per iteration: the chain key is in every query over the
@@ -503,7 +503,7 @@ END
 $walk$;
 --> statement-breakpoint
 -- Runs of the environment for the list of Pipelines: the declared ones (a `pipeline` row, `run_ref` =
--- `pipeline.ref`) and the runs of a trace (7-3 oracle 1: a trace with at least one step and no step with a
+-- `pipeline.ref`) and the runs of a trace (a trace with at least one step and no step with a
 -- pipeline; `run_ref` = the trace id, 32 hex characters against the 22 of a ref). A failed step counts
 -- unless a later attempt took over (`step_superseded`). `parent_ref` is the `ref` of the parent run when it
 -- exists in this chain key.
