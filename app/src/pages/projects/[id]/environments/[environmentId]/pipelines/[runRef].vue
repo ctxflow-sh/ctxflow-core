@@ -345,7 +345,7 @@ function setTab(tab: string | number): void {
         />
         <div
           v-else-if="run"
-          class="rv-root flex min-h-0 flex-1 flex-col"
+          class="flex min-h-0 flex-1 flex-col"
           :style="vars"
           data-testid="pipeline-run"
         >

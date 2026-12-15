@@ -583,7 +583,7 @@ function loopPath(
 }
 
 /**
- * Pixel layout. `horizontal`: columns left to right (the canvas scrolls when wider than `room`).
+ * Pixel layout. `horizontal`: columns left to right (the canvas shrinks to its minimum fit zoom when wider than `room`, then pans).
  * `vertical` (phone): columns become rows, the sources on top.
  */
 export function layoutProvenance(
