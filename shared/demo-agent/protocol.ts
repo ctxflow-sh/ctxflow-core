@@ -44,8 +44,6 @@ export const readAccessSchema = z.object({
   key: z.string().regex(/^ctxs_[A-Za-z0-9_-]{16,256}$/),
   /** Expiry of the key as an ISO-8601 timestamp (UTC). */
   expiresAt: z.iso.datetime(),
-  /** The MCP endpoint of the core (Streamable HTTP), for example `https://app.ctxflow.sh/api/v1/mcp`. */
-  mcpUrl: z.url(),
 });
 
 /** What the core sends to register a project: where and with which key the service sends its traces. */
@@ -72,7 +70,7 @@ export const projectStateSchema = z.object({
   /** The service has no ingest key for the project. */
   needsKey: z.boolean(),
   /** The service has no read key for the project, or it expires within `READ_KEY_RENEW_DAYS`. */
-  needsReadKey: z.boolean(),
+  needsReadKey: z.boolean().default(false),
 });
 
 /** Messages from the iframe to the host page. */

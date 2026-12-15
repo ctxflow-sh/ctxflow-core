@@ -15,6 +15,7 @@ import {
 } from "../credentials/credentials.service";
 import * as environmentRepo from "../environments/environments.repo";
 import { domainError, notFound } from "../errors";
+import { log } from "../log";
 import * as projectRepo from "../projects/projects.repo";
 import type { ProjectRow } from "../projects/projects.repo";
 import { createProject } from "../projects/projects.service";
@@ -91,25 +92,36 @@ function expiryOf(row: CredentialRow): Date {
 }
 
 /**
- * Revokes the read keys of the demo agent of `projectId`, except `keepId`. The service key list is
- * the record: the keys are told apart by name and by the project of their metadata.
+ * Revokes the read keys of the demo agent of `projectId` created before `before`. The service key
+ * list is the record: keys are told apart by name and by the project of their metadata, so a key
+ * a person made by hand with the name `demo-agent-read` in the demo project is revoked too
+ * (accepted). A key with unreadable metadata is skipped, and a failed revoke is logged (the name
+ * only) and never fails the session: the registration already succeeded.
  */
 async function revokeOldReadKeys(
   ctx: TenantContext,
   projectId: string,
-  keepId: string,
+  before: Date,
 ): Promise<void> {
-  const keys = (await listServiceKeys(ctx)).map((row) =>
-    toServiceKeySummary(row),
-  );
-  for (const key of keys) {
-    if (
-      key.name === READ_KEY_NAME &&
-      key.projectId === projectId &&
-      key.revokedAt === null &&
-      key.id !== keepId
-    ) {
-      await revokeServiceKey(ctx, key.id);
+  let rows: CredentialRow[];
+  try {
+    rows = await listServiceKeys(ctx);
+  } catch {
+    log.warn("demo-agent.revoke_old_read_key_failed", { name: READ_KEY_NAME });
+    return;
+  }
+  for (const row of rows) {
+    if (row.name !== READ_KEY_NAME || row.createdAt >= before) continue;
+    try {
+      const key = toServiceKeySummary(row);
+      if (key.projectId === projectId && key.revokedAt === null) {
+        await revokeServiceKey(ctx, key.id);
+      }
+    } catch {
+      // Unreadable metadata or a failed revoke: skip this key, the next session retries.
+      log.warn("demo-agent.revoke_old_read_key_failed", {
+        name: READ_KEY_NAME,
+      });
     }
   }
 }
@@ -186,12 +198,11 @@ export async function openDemoSession(
             readAccess: {
               key: readKey.secret,
               expiresAt: expiryOf(readKey.row).toISOString(),
-              mcpUrl: config.mcpUrl,
             },
           }),
     });
     if (readKey !== undefined) {
-      await revokeOldReadKeys(ctx, projectId, readKey.row.id);
+      await revokeOldReadKeys(ctx, projectId, readKey.row.createdAt);
     }
   }
 

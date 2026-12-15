@@ -4,8 +4,6 @@ const URL_ENV = "CTXFLOW_DEMO_AGENT_URL";
 const SECRET_ENV = "CTXFLOW_DEMO_AGENT_SECRET";
 const OTLP_ENV = "CTXFLOW_DEMO_AGENT_OTLP_ENDPOINT";
 const MIN_SECRET_LENGTH = 32;
-/** Path of the MCP server (`server/api/v1/mcp.ts`). */
-const MCP_PATH = "/api/v1/mcp";
 
 /** The demo agent service as the core knows it. */
 export interface DemoAgentConfig {
@@ -17,8 +15,6 @@ export interface DemoAgentConfig {
   secret: string;
   /** Where the service sends its traces. */
   otlpEndpoint: string;
-  /** The MCP endpoint of this core, where the service reads the demo project. */
-  mcpUrl: string;
 }
 
 /** What the environment says: the config, or null (the demo is off) with the reason when the URL is set but unusable. */
@@ -77,20 +73,12 @@ export function readDemoAgentSetting(
       warning: `${OTLP_ENV} (or BETTER_AUTH_URL) must give a valid URL: the demo agent is off`,
     };
   }
-  const mcpUrl = `${trimTrailingSlashes(authUrl)}${MCP_PATH}`;
-  if (!URL.canParse(mcpUrl)) {
-    return {
-      config: null,
-      warning: `BETTER_AUTH_URL must give a valid URL: the demo agent is off`,
-    };
-  }
   return {
     config: {
       url: trimTrailingSlashes(raw),
       origin: url.origin,
       secret,
       otlpEndpoint: otlp,
-      mcpUrl,
     },
   };
 }
