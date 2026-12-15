@@ -9,22 +9,19 @@ import { ChevronDown, ChevronUp } from "@lucide/vue";
 import { useEventListener, useStorage } from "@vueuse/core";
 import { computed, onMounted, ref } from "vue";
 
-const props = withDefaults(
-  defineProps<{
-    /** Key prefix in `localStorage`. */
-    storageKey: string;
-    /** Height of the open panel the first time, in pixels. */
-    initial?: number;
-    /** Smallest height of the open panel, in pixels. */
-    min?: number;
-    /** Room the main block keeps above the panel, in pixels; the panel cannot take it. */
-    reserve?: number;
-    label: string;
-  }>(),
-  { initial: 224, min: 140, reserve: 220 },
-);
+const props = defineProps<{
+  /** Key prefix in `localStorage`. */
+  storageKey: string;
+  label: string;
+}>();
 
-const height = useStorage<number>(`${props.storageKey}.height`, props.initial);
+/** Height of the open panel the first time, and the smallest it can be, in pixels. */
+const INITIAL = 224;
+const MIN = 140;
+/** Room the main block keeps above the panel, in pixels; the panel cannot take it. */
+const RESERVE = 220;
+
+const height = useStorage<number>(`${props.storageKey}.height`, INITIAL);
 const collapsed = useStorage<boolean>(`${props.storageKey}.collapsed`, false);
 const root = ref<HTMLElement | null>(null);
 const dragging = ref(false);
@@ -33,9 +30,7 @@ const ceiling = ref(900);
 onMounted(measure);
 const STEP = 24;
 const clamp = (n: number): number =>
-  Math.round(
-    Math.min(Math.max(n, props.min), Math.max(props.min, ceiling.value)),
-  );
+  Math.round(Math.min(Math.max(n, MIN), Math.max(MIN, ceiling.value)));
 const shown = computed(() => clamp(height.value));
 
 function measure(): void {
@@ -44,7 +39,7 @@ function measure(): void {
   while (parent !== null && parent.clientHeight === 0) {
     parent = parent.parentElement;
   }
-  if (parent) ceiling.value = parent.clientHeight - props.reserve;
+  if (parent) ceiling.value = parent.clientHeight - RESERVE;
 }
 useEventListener(window, "resize", measure);
 
@@ -72,7 +67,7 @@ function key(e: KeyboardEvent): void {
   measure();
   if (e.key in delta) height.value = clamp(shown.value + (delta[e.key] ?? 0));
   else if (e.key === "Home") height.value = clamp(ceiling.value);
-  else if (e.key === "End") height.value = props.min;
+  else if (e.key === "End") height.value = MIN;
   else if (e.key === "Enter") collapsed.value = !collapsed.value;
   else return;
   e.preventDefault();
@@ -98,12 +93,10 @@ defineExpose({ expand: () => (collapsed.value = false) });
       aria-orientation="horizontal"
       :aria-label="`Resize the ${label.toLowerCase()}`"
       :aria-valuenow="shown"
-      :aria-valuemin="min"
-      :aria-valuemax="Math.max(min, ceiling)"
+      :aria-valuemin="MIN"
+      :aria-valuemax="Math.max(MIN, ceiling)"
       tabindex="0"
-      :class="[
-        'group absolute inset-x-0 -top-1.5 z-10 hidden h-3 cursor-row-resize touch-none outline-none lg:block',
-      ]"
+      class="group absolute inset-x-0 -top-1.5 z-10 hidden h-3 cursor-row-resize touch-none outline-none lg:block"
       data-testid="run-panel-resize"
       @pointerdown="start"
       @pointermove="move"

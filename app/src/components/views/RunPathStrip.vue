@@ -11,7 +11,7 @@ import type { PipelineRunGraph, RunItemPath } from "#shared/pipelines";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem } from "@/composables/useRunPageState";
-import { pathOrder } from "@/lib/run-graph";
+import { kindName, pathOrder } from "@/lib/run-graph";
 import { spanTo } from "@/lib/trace-links";
 
 const props = defineProps<{
@@ -48,7 +48,6 @@ const steps = computed(() => {
     executions: p.executions.filter((e) => e.node === node),
   }));
 });
-const kindWord = (k: string): string => (k === "" ? "value" : k);
 function toggle(node: string): void {
   const next = new Set(open.value);
   if (next.has(node)) next.delete(node);
@@ -71,7 +70,7 @@ function toggle(node: string): void {
         <span class="shrink-0 font-medium" data-testid="path-item">
           {{ name }}
           <span class="font-normal text-muted-foreground"
-            >· {{ kindWord(picked.kind) }}</span
+            >· {{ kindName(picked.kind) }}</span
           >
         </span>
         <Skeleton v-if="pending" class="h-5 w-64" />
@@ -154,7 +153,7 @@ function toggle(node: string): void {
           :data-kind="e.kind"
         >
           <OctagonMinus class="size-3.5 shrink-0" aria-hidden="true" />
-          Stops at {{ e.node }}: no step consumes this {{ kindWord(e.kind) }}
+          Stops at {{ e.node }}: no step consumes this {{ kindName(e.kind) }}
         </span>
         <span
           v-if="path.truncated"

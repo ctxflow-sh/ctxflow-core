@@ -6,7 +6,7 @@ import { orpc } from "@/lib/orpc";
 /** Items per page of the list under the graph. */
 const PAGE = 50;
 
-export interface RunItemsFilter {
+interface RunItemsFilter {
   kind: string | null;
   step: string | null;
   edge: string | null;

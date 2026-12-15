@@ -25,8 +25,8 @@ export function isSamePick(
   );
 }
 
-/** Query parameters this state owns; `undefined` removes one. */
-export type RunStatePatch = Partial<{
+/** The parameters of the state to change; `null` removes one. */
+type RunStatePatch = Partial<{
   tab: PanelTab | null;
   kind: string | null;
   step: string | null;

@@ -43,6 +43,7 @@ import {
   type FlowCanvasProps,
   type FlowCanvasSlots,
   type CanvasNode,
+  type PlacedEdge,
   type PlacedNode,
 } from "@/lib/graph-canvas";
 import "@xyflow/vue/dist/base.css";
@@ -470,9 +471,12 @@ function measure(el: unknown): void {
   el.style.setProperty("--len", String(Math.ceil(el.getTotalLength())));
 }
 
-/** The curve between two nodes, for an edge the model gave no path. */
-function curve(positions: Parameters<typeof getBezierPath>[0]): string {
-  return getBezierPath(positions)[0];
+/** The line of an edge: the route the model gave, else a curve between the two nodes. */
+function lineOf(
+  p: PlacedEdge<E>,
+  positions: Parameters<typeof getBezierPath>[0],
+): string {
+  return p.d ?? getBezierPath(positions)[0];
 }
 
 /** Tab or a click puts the focus on a stop out of view: the box never scrolls itself, the canvas pans to it. */
@@ -786,8 +790,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
             <path
               v-if="edgePressable(p.edge)"
               :d="
-                p.d ??
-                curve({
+                lineOf(p, {
                   sourceX,
                   sourceY,
                   targetX,
@@ -807,8 +810,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
             <path
               :ref="measure"
               :d="
-                p.d ??
-                curve({
+                lineOf(p, {
                   sourceX,
                   sourceY,
                   targetX,
