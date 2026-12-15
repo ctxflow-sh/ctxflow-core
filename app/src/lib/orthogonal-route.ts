@@ -207,22 +207,14 @@ function buildGrid(
   return grid;
 }
 
-/** Cost of sharing a lane with the earlier routes on `parallel` and of crossing the ones on `across`, for a move on the line `at` from `lo` to `hi`. */
-function usedCost(
-  parallel: readonly Segment[],
-  across: readonly Segment[],
-  at: number,
-  lo: number,
-  hi: number,
-): number {
+/** Cost of sharing a lane with the earlier routes of `lanes.parallel` and of crossing the ones of `lanes.across`, for a move on their line from `lo` to `hi`. */
+function usedCost(lanes: Lanes, lo: number, hi: number): number {
   let cost = 0;
-  for (const s of parallel) {
-    if (Math.abs(s.at - at) < LANE) {
-      cost += SHARE * Math.max(0, Math.min(hi, s.to) - Math.max(lo, s.from));
-    }
+  for (const s of lanes.parallel) {
+    cost += SHARE * Math.max(0, Math.min(hi, s.to) - Math.max(lo, s.from));
   }
-  for (const s of across) {
-    if (strictlyIn(s.at, lo, hi) && s.from < at && s.to > at) cost += CROSS;
+  for (const s of lanes.across) {
+    if (strictlyIn(s.at, lo, hi)) cost += CROSS;
   }
   return cost;
 }
@@ -235,11 +227,7 @@ function moveCost(g: Grid, lines: Lanes, a: Pt, b: Pt): number {
   const hug = along ? HUG * len : 0;
   const lo = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
   const hi = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
-  return (
-    len +
-    hug +
-    usedCost(lines.parallel, lines.across, horizontal ? a.y : a.x, lo, hi)
-  );
+  return len + hug + usedCost(lines, lo, hi);
 }
 
 /** The used segments that matter on one grid line: those in the same lane and those that cross it. */
