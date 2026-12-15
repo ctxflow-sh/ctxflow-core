@@ -8,6 +8,12 @@ import { z } from "zod";
 /** Longest lifetime (`exp - iat`) of an embed token, in seconds. */
 export const EMBED_TOKEN_MAX_SECONDS = 900;
 
+/** Clock skew tolerated between the signer and the verifier, in seconds. */
+const CLOCK_SKEW_SECONDS = 60;
+
+/** Shortest accepted secret, in bytes. */
+const MIN_SECRET_BYTES = 32;
+
 /** Claims of an embed token. */
 export const embedClaimsSchema = z.object({
   v: z.literal(1),
@@ -16,8 +22,8 @@ export const embedClaimsSchema = z.object({
   aud: z.url(),
   /** User id. */
   sub: z.string().min(1),
-  /** Tenant, project and environment ids. */
-  tid: z.uuid(),
+  /** Tenant id (a Better Auth organization id, not a UUID), project id and environment id. */
+  tid: z.string().min(1).max(128),
   pid: z.uuid(),
   eid: z.uuid(),
   /** Issued-at and expiry, in seconds since the epoch. */
@@ -34,11 +40,14 @@ export type EmbedTokenErrorReason =
   | "bad_header"
   | "bad_signature"
   | "bad_claims"
+  | "weak_secret"
+  | "issued_in_future"
+  | "invalid_lifetime"
   | "wrong_audience"
   | "expired"
   | "lifetime_too_long";
 
-/** Thrown by `verifyEmbedToken`; `reason` is a stable code. */
+/** Thrown by `signEmbedToken` and `verifyEmbedToken`; `reason` is a stable code. */
 export class EmbedTokenError extends Error {
   readonly reason: EmbedTokenErrorReason;
 
@@ -55,6 +64,7 @@ const headerSchema = z.object({
   typ: z.literal("JWT"),
 });
 const encoder = new TextEncoder();
+const TOKEN_RE = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/;
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -76,13 +86,19 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
     const binary = atob(padded);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
+    // Reject non-canonical encodings (for example non-zero trailing bits).
+    return toBase64Url(bytes) === text ? bytes : null;
   } catch {
     return null;
   }
 }
 
-function hmacKey(secret: string, usage: "sign" | "verify"): Promise<CryptoKey> {
+async function hmacKey(
+  secret: string,
+  usage: "sign" | "verify",
+): Promise<CryptoKey> {
+  if (encoder.encode(secret).length < MIN_SECRET_BYTES)
+    throw new EmbedTokenError("weak_secret");
   return crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
@@ -103,13 +119,39 @@ function parseJsonPart(part: string): unknown {
   }
 }
 
-/** Signs `claims` with `secret` and returns the compact token. */
+/**
+ * Checks the time claims: `iat` not in the future (beyond the skew), `exp > iat`, a lifetime of at
+ * most `EMBED_TOKEN_MAX_SECONDS`, and `exp` not further than lifetime plus skew from `now`.
+ */
+function assertTimeClaims(claims: EmbedClaims, now: number): void {
+  if (claims.iat > now + CLOCK_SKEW_SECONDS)
+    throw new EmbedTokenError("issued_in_future");
+  if (claims.exp <= claims.iat) throw new EmbedTokenError("invalid_lifetime");
+  if (
+    claims.exp - claims.iat > EMBED_TOKEN_MAX_SECONDS ||
+    claims.exp - now > EMBED_TOKEN_MAX_SECONDS + CLOCK_SKEW_SECONDS
+  )
+    throw new EmbedTokenError("lifetime_too_long");
+}
+
+/**
+ * Validates `claims` and signs them with `secret` (at least 32 bytes); returns the compact token.
+ * Throws `EmbedTokenError` when the claims or the secret are not valid. `now` (seconds) defaults
+ * to the current time.
+ */
 export async function signEmbedToken(
   claims: EmbedClaims,
   secret: string,
+  options: { now?: number } = {},
 ): Promise<string> {
+  const parsedClaims = embedClaimsSchema.safeParse(claims);
+  if (!parsedClaims.success) throw new EmbedTokenError("bad_claims");
+  assertTimeClaims(
+    parsedClaims.data,
+    options.now ?? Math.floor(Date.now() / 1000),
+  );
   const head = toBase64Url(encoder.encode(JSON.stringify(HEADER)));
-  const body = toBase64Url(encoder.encode(JSON.stringify(claims)));
+  const body = toBase64Url(encoder.encode(JSON.stringify(parsedClaims.data)));
   const signingInput = `${head}.${body}`;
   const key = await hmacKey(secret, "sign");
   const signature = await crypto.subtle.sign(
@@ -122,16 +164,18 @@ export async function signEmbedToken(
 
 /**
  * Verifies `token` and returns its claims. Throws `EmbedTokenError` when the signature, header,
- * claims, audience, expiry (`exp > now`, `now` in seconds) or lifetime (`exp - iat`) is not valid.
+ * claims, secret (at least 32 bytes), audience, expiry (`exp > now`, `now` in seconds), `iat` or
+ * lifetime is not valid (see `assertTimeClaims`).
  */
 export async function verifyEmbedToken(
   token: string,
   secret: string,
   options: { audience: string; now: number },
 ): Promise<EmbedClaims> {
-  const parts = token.split(".");
-  if (parts.length !== 3) throw new EmbedTokenError("malformed");
-  const [head, body, sig] = parts as [string, string, string];
+  const match = TOKEN_RE.exec(token);
+  const [, head, body, sig] = match ?? [];
+  if (head === undefined || body === undefined || sig === undefined)
+    throw new EmbedTokenError("malformed");
 
   if (!headerSchema.safeParse(parseJsonPart(head)).success)
     throw new EmbedTokenError("bad_header");
@@ -154,7 +198,6 @@ export async function verifyEmbedToken(
   if (claims.aud !== options.audience)
     throw new EmbedTokenError("wrong_audience");
   if (claims.exp <= options.now) throw new EmbedTokenError("expired");
-  if (claims.exp - claims.iat > EMBED_TOKEN_MAX_SECONDS)
-    throw new EmbedTokenError("lifetime_too_long");
+  assertTimeClaims(claims, options.now);
   return claims;
 }

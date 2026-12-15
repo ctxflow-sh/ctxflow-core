@@ -35,8 +35,10 @@ export const healthSchema = z.object({
 
 /** What the core sends to register a project: where and with which key the service sends its traces. */
 export const projectRegistrationSchema = z.object({
-  tenantId: z.uuid(),
+  /** Tenant id: a Better Auth organization id (a random string, not a UUID). */
+  tenantId: z.string().min(1).max(128),
   environmentId: z.uuid(),
+  /** Same shape as `SECRET_RE` in `server/api-keys/api-keys.rules.ts`; keep both in step. */
   ingestKey: z.string().regex(/^ctx_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/),
   otlpEndpoint: z.url(),
 });
@@ -52,13 +54,16 @@ export const frameMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ctxflow-demo/ready"), v: z.literal(1) }),
   z.object({
     type: z.literal("ctxflow-demo/turn-started"),
-    traceId: z.string(),
-    conversationId: z.string(),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/),
+    conversationId: z.string().min(1).max(256),
   }),
-  z.object({ type: z.literal("ctxflow-demo/turn-ended"), traceId: z.string() }),
+  z.object({
+    type: z.literal("ctxflow-demo/turn-ended"),
+    traceId: z.string().regex(/^[0-9a-f]{32}$/),
+  }),
   z.object({
     type: z.literal("ctxflow-demo/pipeline-started"),
-    runRef: z.string(),
+    runRef: z.string().min(1).max(256),
   }),
   z.object({ type: z.literal("ctxflow-demo/token-request") }),
 ]);
@@ -67,8 +72,9 @@ export const frameMessageSchema = z.discriminatedUnion("type", [
 export const hostMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("ctxflow-demo/token"),
-    token: z.string(),
-    expiresAt: z.number().int(),
+    token: z.string().min(1).max(4096),
+    /** Expiry of the token as an ISO-8601 timestamp (UTC), for example `2026-12-15T10:15:00.000Z`. */
+    expiresAt: z.iso.datetime(),
   }),
   z.object({
     type: z.literal("ctxflow-demo/theme"),
