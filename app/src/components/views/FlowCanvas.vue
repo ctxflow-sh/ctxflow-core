@@ -11,22 +11,23 @@
  * `fixed` mode sizes the canvas by its content (inside a page): the plain wheel scrolls the page
  * and the zoom is ctrl + wheel or pinch. `fill` mode fills its parent: the wheel pans.
  */
-import { Background } from "@vue-flow/background";
-import { ControlButton, Controls } from "@vue-flow/controls";
 import {
+  Background,
+  ControlButton,
+  Controls,
   EdgeLabelRenderer,
   getBezierPath,
   Handle,
+  MiniMap,
   Position,
   VueFlow,
-  useVueFlow,
   type Edge,
   type Node,
-} from "@vue-flow/core";
-import { MiniMap } from "@vue-flow/minimap";
+  type VueFlowInstance,
+} from "@xyflow/vue";
 import { Maximize, Minus, Plus } from "@lucide/vue";
 import { useElementSize, useMediaQuery, useMounted } from "@vueuse/core";
-import { computed, nextTick, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
 import type {
@@ -35,9 +36,7 @@ import type {
   CanvasNode,
   PlacedNode,
 } from "@/lib/graph-canvas";
-import "@vue-flow/core/dist/style.css";
-import "@vue-flow/controls/dist/style.css";
-import "@vue-flow/minimap/dist/style.css";
+import "@xyflow/vue/dist/base.css";
 
 const props = withDefaults(
   defineProps<{
@@ -118,8 +117,8 @@ const vars = computed(() => motionVars(reduced.value));
 /** The viewport is being dragged or zoomed: transitions and the moving dash pause, so it stays smooth. */
 const moving = ref(false);
 
-const flowId = useId();
-const flow = useVueFlow(flowId);
+/** The instance of the flow, once it has started (`init`): the viewport moves go through it. */
+const flow = shallowRef<VueFlowInstance | null>(null);
 const root = ref<HTMLElement | null>(null);
 const mounted = useMounted();
 const { width: room } = useElementSize(root, { width: 880, height: 0 });
@@ -157,14 +156,14 @@ const viewport = computed(() => ({
 /** Fixed mode: the viewport is the fit. Fill mode: Vue Flow fits the nodes once measured. */
 function fit(): void {
   const duration = reduced.value ? 0 : CANVAS_MOTION.viewport;
-  if (fixed.value) void flow.setViewport(viewport.value, { duration });
-  else void flow.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
+  if (fixed.value) void flow.value?.setViewport(viewport.value, { duration });
+  else void flow.value?.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
 }
 /** Zoom button: animated like the other viewport moves. */
 function zoomBy(step: "in" | "out"): void {
   const options = { duration: reduced.value ? 0 : CANVAS_MOTION.viewport };
-  if (step === "in") void flow.zoomIn(options);
-  else void flow.zoomOut(options);
+  if (step === "in") void flow.value?.zoomIn(options);
+  else void flow.value?.zoomOut(options);
 }
 const sizeKey = computed(
   () => `${layout.value?.width}x${layout.value?.height}@${room.value}`,
@@ -215,7 +214,8 @@ const nodes = computed<Node[]>(() =>
     id: p.node.id,
     type: "canvas",
     position: { x: p.x, y: p.y },
-    parentNode: p.parent,
+    data: {},
+    parentId: p.parent,
     style: { width: `${p.width}px`, height: `${p.height}px` },
     draggable: false,
     selectable: false,
@@ -271,8 +271,8 @@ function reveal(id: string): void {
     at.top < box.top ||
     at.bottom > box.bottom;
   if (out) {
-    void flow.setCenter(pos.x + p.width / 2, pos.y + p.height / 2, {
-      zoom: flow.viewport.value.zoom,
+    void flow.value?.setCenter(pos.x + p.width / 2, pos.y + p.height / 2, {
+      zoom: flow.value.getViewport().zoom,
       duration: reduced.value ? 0 : CANVAS_MOTION.viewport,
     });
   }
@@ -361,13 +361,13 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     @keydown="onKey"
   >
     <VueFlow
-      :id="flowId"
       :nodes="nodes"
       :edges="edges"
       :default-viewport="viewport"
       :min-zoom="MIN_ZOOM"
       :max-zoom="MAX_ZOOM"
-      :fit-view-on-init="!fixed"
+      :fit-view="!fixed"
+      :fit-view-options="{ padding: FIT_PADDING, maxZoom: 1 }"
       :nodes-draggable="false"
       :nodes-connectable="false"
       :elements-selectable="false"
@@ -380,8 +380,9 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       :zoom-activation-key-code="['Control', 'Meta']"
       :pan-on-scroll="!fixed"
       :prevent-scrolling="!fixed"
-      :pro-options="{ hideAttribution: true }"
+      attribution-position="top-right"
       class="fc-flow"
+      @init="flow = $event"
       @move-start="moving = true"
       @move-end="moving = false"
     >
@@ -600,6 +601,17 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 .fc-root .fc-handle {
   opacity: 0;
   pointer-events: none;
+}
+/* The library credit stays (hiding it needs a Pro subscription): small, muted, in the theme colours. */
+.fc-root .vue-flow__attribution {
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  margin: 4px;
+  padding: 0 2px;
+}
+.fc-root .vue-flow__attribution a {
+  color: inherit;
 }
 .fc-root .fc-dots {
   color: var(--border);
