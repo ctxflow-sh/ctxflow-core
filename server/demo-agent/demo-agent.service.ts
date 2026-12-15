@@ -5,8 +5,17 @@ import {
 } from "#shared/demo-agent/protocol";
 import { DEMO_PROJECT_SLUG } from "#shared/demo-agent-project";
 import { createApiKey } from "../api-keys/api-keys.service";
+import { toServiceKeySummary } from "../credentials/credentials.rules";
+import {
+  createServiceKey,
+  listServiceKeys,
+  revokeServiceKey,
+  type CredentialRow,
+  type KeyIssuer,
+} from "../credentials/credentials.service";
 import * as environmentRepo from "../environments/environments.repo";
-import { notFound } from "../errors";
+import { domainError, notFound } from "../errors";
+import { log } from "../log";
 import * as projectRepo from "../projects/projects.repo";
 import type { ProjectRow } from "../projects/projects.repo";
 import { createProject } from "../projects/projects.service";
@@ -23,6 +32,8 @@ import { loadSampleData } from "./sample";
 /** Slug and name of the demo project, and the slug of its environment that receives the traces. */
 const DEMO_PROJECT = DEMO_PROJECT_SLUG;
 const DEMO_ENVIRONMENT_SLUG = "dev";
+/** Name of the read keys the core mints for the service, to find the previous one and revoke it. */
+const READ_KEY_NAME = "demo-agent-read";
 /** How long the answer of the service health is kept. */
 const HEALTH_TTL_MS = 60_000;
 
@@ -72,14 +83,60 @@ export async function createDemoProject(ctx: TenantContext): Promise<{
   return { project, environmentId, sampleSpans: spans };
 }
 
+/** The expiry of a service key; every one has it (the policy forbids a key that never expires). */
+function expiryOf(row: CredentialRow): Date {
+  if (row.expiresAt === null) {
+    throw domainError("UNAVAILABLE", "The read key has no expiry");
+  }
+  return row.expiresAt;
+}
+
+/**
+ * Revokes the read keys of the demo agent of `projectId` created before `before`. The service key
+ * list is the record: keys are told apart by name and by the project of their metadata, so a key
+ * a person made by hand with the name `demo-agent-read` in the demo project is revoked too
+ * (accepted). A key with unreadable metadata is skipped, and a failed revoke is logged (the name
+ * only) and never fails the session: the registration already succeeded.
+ */
+async function revokeOldReadKeys(
+  ctx: TenantContext,
+  projectId: string,
+  before: Date,
+): Promise<void> {
+  let rows: CredentialRow[];
+  try {
+    rows = await listServiceKeys(ctx);
+  } catch {
+    log.warn("demo-agent.revoke_old_read_key_failed", { name: READ_KEY_NAME });
+    return;
+  }
+  for (const row of rows) {
+    if (row.name !== READ_KEY_NAME || row.createdAt >= before) continue;
+    try {
+      const key = toServiceKeySummary(row);
+      if (key.projectId === projectId && key.revokedAt === null) {
+        await revokeServiceKey(ctx, key.id);
+      }
+    } catch {
+      // Unreadable metadata or a failed revoke: skip this key, the next session retries.
+      log.warn("demo-agent.revoke_old_read_key_failed", {
+        name: READ_KEY_NAME,
+      });
+    }
+  }
+}
+
 /**
  * Opens an embed session of the demo project for `userId`: makes sure the service holds an ingest key
- * of the Development environment (creating and registering one when it has none; the core cannot read
- * a key again) and signs a short token for the iframe.
+ * of the Development environment and a read key of the project (the MCP server of this core, role
+ * `viewer`, limited to the project, with the policy expiry). The core issues only what the service
+ * says it lacks, because it cannot read a key again; a new read key revokes the previous one. Then
+ * it signs a short token for the iframe.
  */
 export async function openDemoSession(
   ctx: TenantContext,
   userId: string,
+  issuer: KeyIssuer,
 ): Promise<{
   projectId: string;
   environmentId: string;
@@ -113,18 +170,40 @@ export async function openDemoSession(
   const { projectId, environmentId } = found;
 
   const state = await getProjectState(config, projectId);
-  if (state.needsKey) {
-    const { secret } = await createApiKey(ctx, {
-      projectId,
-      environmentId,
-      name: DEMO_PROJECT,
-    });
+  if (state.needsKey || state.needsReadKey) {
+    const ingestKey = state.needsKey
+      ? (
+          await createApiKey(ctx, {
+            projectId,
+            environmentId,
+            name: DEMO_PROJECT,
+          })
+        ).secret
+      : undefined;
+    const readKey = state.needsReadKey
+      ? await createServiceKey(
+          ctx,
+          { name: READ_KEY_NAME, role: "viewer", projectId },
+          issuer,
+        )
+      : undefined;
     await registerProject(config, projectId, {
       tenantId: ctx.tenantId,
       environmentId,
-      ingestKey: secret,
       otlpEndpoint: config.otlpEndpoint,
+      ...(ingestKey === undefined ? {} : { ingestKey }),
+      ...(readKey === undefined
+        ? {}
+        : {
+            readAccess: {
+              key: readKey.secret,
+              expiresAt: expiryOf(readKey.row).toISOString(),
+            },
+          }),
     });
+    if (readKey !== undefined) {
+      await revokeOldReadKeys(ctx, projectId, readKey.row.createdAt);
+    }
   }
 
   const iat = Math.floor(Date.now() / 1000);

@@ -1,3 +1,4 @@
+import { authKeyIssuer } from "../../http/credential-issuer";
 import {
   createDemoProject,
   openDemoSession,
@@ -19,6 +20,10 @@ export const demoAgentRouter = {
   session: os.demoAgent.session
     .use(permission({ apiKey: ["create"] }))
     .handler(({ context }) =>
-      openDemoSession(context.tenant, requireUserId(context.tenant)),
+      openDemoSession(
+        context.tenant,
+        requireUserId(context.tenant),
+        authKeyIssuer(),
+      ),
     ),
 };

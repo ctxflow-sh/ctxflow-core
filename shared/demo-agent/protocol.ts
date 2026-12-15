@@ -27,10 +27,23 @@ export type { EmbedClaims, EmbedTokenErrorReason } from "./token";
 /** Version of the protocol. */
 export const DEMO_PROTOCOL = 1;
 
+/** The service asks for a new read key when the one it holds expires within this many days. */
+export const READ_KEY_RENEW_DAYS = 7;
+
 /** Service health; `chat` is true when the service has its AI keys. */
 export const healthSchema = z.object({
   protocol: z.literal(DEMO_PROTOCOL),
   chat: z.boolean(),
+});
+
+/**
+ * What lets the service read a project through the MCP server of the core: a service key with the
+ * role `viewer`, limited to that project, that expires (`ctxs_` prefix, the core's service key).
+ */
+export const readAccessSchema = z.object({
+  key: z.string().regex(/^ctxs_[A-Za-z0-9_-]{16,256}$/),
+  /** Expiry of the key as an ISO-8601 timestamp (UTC). */
+  expiresAt: z.iso.datetime(),
 });
 
 /** What the core sends to register a project: where and with which key the service sends its traces. */
@@ -38,15 +51,26 @@ export const projectRegistrationSchema = z.object({
   /** Tenant id: a Better Auth organization id (a random string, not a UUID). */
   tenantId: z.string().min(1).max(128),
   environmentId: z.uuid(),
-  /** Same shape as `SECRET_RE` in `server/api-keys/api-keys.rules.ts`; keep both in step. */
-  ingestKey: z.string().regex(/^ctx_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/),
+  /**
+   * Same shape as `SECRET_RE` in `server/api-keys/api-keys.rules.ts`; keep both in step. Sent only
+   * when the service needs it (`needsKey`); the service keeps the one it has otherwise.
+   */
+  ingestKey: z
+    .string()
+    .regex(/^ctx_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/)
+    .optional(),
   otlpEndpoint: z.url(),
+  /** A read key and where to use it. Sent only when the service needs one (`needsReadKey`). */
+  readAccess: readAccessSchema.optional(),
 });
 
 /** Registration state of a project in the service. */
 export const projectStateSchema = z.object({
   registered: z.boolean(),
+  /** The service has no ingest key for the project. */
   needsKey: z.boolean(),
+  /** The service has no read key for the project, or it expires within `READ_KEY_RENEW_DAYS`. */
+  needsReadKey: z.boolean().default(false),
 });
 
 /** Messages from the iframe to the host page. */
@@ -83,6 +107,7 @@ export const hostMessageSchema = z.discriminatedUnion("type", [
 ]);
 
 export type Health = z.infer<typeof healthSchema>;
+export type ReadAccess = z.infer<typeof readAccessSchema>;
 export type ProjectRegistration = z.infer<typeof projectRegistrationSchema>;
 export type ProjectState = z.infer<typeof projectStateSchema>;
 export type FrameMessage = z.infer<typeof frameMessageSchema>;
