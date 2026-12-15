@@ -145,6 +145,16 @@ const counters = computed(() => [
   { id: "chunks", label: "chunks", value: totals.value.chunks },
 ]);
 
+/** Announced to screen readers when the recording ends, not on every span. */
+const finished = ref("");
+watch(
+  () => totals.value.receiving,
+  (now, was) => {
+    if (was && !now)
+      finished.value = `Recording finished: ${plural(totals.value.spans, "span")}`;
+  },
+);
+
 const selected = computed(() =>
   picked.value === null ? null : (details.value.get(picked.value.key) ?? null),
 );
@@ -184,7 +194,7 @@ const selected = computed(() =>
         <div
           v-for="counter in counters"
           :key="counter.id"
-          class="flex flex-col rounded-md bg-muted/60 px-2 py-1"
+          class="flex flex-col-reverse rounded-md bg-muted/60 px-2 py-1"
         >
           <dd
             class="font-mono text-sm leading-5 font-medium"
@@ -300,9 +310,10 @@ const selected = computed(() =>
       v-if="entries.length > 0"
       class="border-t border-border px-4 py-2 text-xs text-muted-foreground"
     >
-      <span aria-live="polite" data-testid="live-trace-count">{{
+      <span data-testid="live-trace-count">{{
         `${plural(totals.spans, "span")} recorded this session`
       }}</span>
+      <span class="sr-only" aria-live="polite">{{ finished }}</span>
     </footer>
   </section>
 </template>

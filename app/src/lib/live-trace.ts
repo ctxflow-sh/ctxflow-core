@@ -59,9 +59,6 @@ interface Node {
 function spanKindOf(name: string): LiveSpanKind {
   const n = name.toLowerCase();
   if (/agent/.test(n)) return "agent";
-  // A tool call other than the agent's own document search goes through an MCP server.
-  const tool = /^execute_tool\s+(\S+)/.exec(n)?.[1];
-  if (tool !== undefined) return tool === "search_docs" ? "tool" : "mcp";
   if (/tool|mcp/.test(n)) return "tool";
   if (/retriev|search|rerank|embed|vector/.test(n)) return "retrieval";
   if (/chat|llm|completion|generat|model/.test(n)) return "llm";

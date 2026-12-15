@@ -13,6 +13,8 @@ import {
 } from "@/lib/live-trace";
 
 const props = defineProps<{
+  /** Id of the entry: it names the list in test ids. */
+  entryId: string;
   rows: readonly LiveRow[];
   selectedId: string | null;
 }>();
@@ -82,7 +84,7 @@ function barOf(row: LiveRow): { left: string; width: string } {
       </span>
       <span class="text-right">time</span>
     </div>
-    <ol class="relative" data-testid="live-trace-spans">
+    <ol class="relative" :data-testid="`live-trace-spans-${entryId}`">
       <li v-for="(row, i) in rows" :key="row.id">
         <button
           type="button"

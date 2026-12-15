@@ -6,6 +6,7 @@
  * a finished entry is read once (vue-query keeps it).
  */
 import { useQuery } from "@tanstack/vue-query";
+import { useIntersectionObserver } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import TraceWaterfall from "@/components/demo/TraceWaterfall.vue";
@@ -53,6 +54,14 @@ const STALE_MS = 60_000;
 const PREVIEW = 90;
 
 const key = computed(() => entryKey(props.entry));
+
+/** Reads wait until the summary line has been on screen once (or the entry is open or followed), so a long restored list does not fetch all at once. */
+const root = ref<HTMLElement | null>(null);
+const seen = ref(false);
+useIntersectionObserver(root, ([first]) => {
+  if (first?.isIntersecting === true) seen.value = true;
+});
+const wanted = computed(() => seen.value || props.expanded || props.isCurrent);
 const isTrace = computed(() => props.entry.kind === "trace");
 
 /** Hashed ref of the trace (the id in its URL); null for a pipeline or while it is computed. */
@@ -86,7 +95,8 @@ const traceQuery = useQuery(
           traceRef: traceRef.value ?? "",
         },
       }),
-      enabled: isTrace.value && traceRef.value !== null,
+      enabled: wanted.value && isTrace.value && traceRef.value !== null,
+      staleTime: STALE_MS,
       retry: false,
       refetchInterval: (query: {
         state: { data?: { spans: ReadonlyArray<{ endedAt: string | null }> } };
@@ -112,7 +122,8 @@ const runQuery = useQuery(
           runRef: props.entry.kind === "pipeline" ? props.entry.id : "",
         },
       }),
-      enabled: props.entry.kind === "pipeline",
+      enabled: wanted.value && props.entry.kind === "pipeline",
+      staleTime: STALE_MS,
       retry: false,
       refetchInterval: (query: {
         state: { data?: { open: boolean } };
@@ -127,16 +138,31 @@ const runQuery = useQuery(
 );
 const query = computed(() => (isTrace.value ? traceQuery : runQuery));
 
+/** Ids of the tool calls that went through an MCP server, once the turn is read. */
+const mcpCallIds = computed(
+  () =>
+    new Set(
+      turn.value?.toolCalls
+        .filter((c) => c.serverName !== null)
+        .map((c) => c.id) ?? [],
+    ),
+);
 const rows = computed<LiveRow[]>(() => {
   if (isTrace.value)
     return traceQuery.data.value === undefined
       ? []
-      : traceRows(traceQuery.data.value.spans);
+      : traceRows(traceQuery.data.value.spans).map((r) =>
+          mcpCallIds.value.has(r.id) ? { ...r, kind: "mcp" } : r,
+        );
   return runQuery.data.value === undefined
     ? []
     : pipelineRows(runQuery.data.value.steps);
 });
 const open = computed(() => rows.value.some((r) => r.endMs === null));
+/** The trace has a span with no end (from the raw spans: the rows depend on the turn this gates). */
+const traceOpen = computed(
+  () => traceQuery.data.value?.spans.some((s) => s.endedAt === null) ?? true,
+);
 const receiving = computed(
   () =>
     query.value.isError.value === false &&
@@ -158,7 +184,7 @@ const turnQuery = useQuery(
         turnRef: turnRef.value ?? "",
       },
     }),
-    enabled: turnRef.value !== null && !open.value,
+    enabled: turnRef.value !== null && !traceOpen.value,
     retry: false,
     staleTime: STALE_MS,
   })),
@@ -173,7 +199,7 @@ const textQuery = useQuery(
         turnRef: turnRef.value ?? "",
       },
     }),
-    enabled: props.expanded && turnRef.value !== null && !open.value,
+    enabled: props.expanded && turnRef.value !== null && !traceOpen.value,
     retry: false,
     staleTime: STALE_MS,
   })),
@@ -203,6 +229,14 @@ const usedMcp = computed(
 const chunks = computed(
   () =>
     turn.value?.toolCalls.reduce((n, c) => n + c.contextItems.length, 0) ?? 0,
+);
+
+// The turn is read again when spans arrive after its first read.
+watch(
+  () => rows.value.length,
+  () => {
+    if (turn.value !== null && !traceOpen.value) void turnQuery.refetch();
+  },
 );
 
 const stats = computed<EntryStats>(() => ({
@@ -293,6 +327,7 @@ const bodyId = computed(
 
 <template>
   <li
+    ref="root"
     class="border-b border-border"
     :data-testid="`trace-explorer-entry-${entry.id}`"
   >
@@ -402,6 +437,7 @@ const bodyId = computed(
       </div>
       <template v-else>
         <TraceWaterfall
+          :entry-id="entry.id"
           :rows="rows"
           :selected-id="selectedId"
           @select="emit('select', $event)"
