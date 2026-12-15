@@ -19,12 +19,11 @@ import RunStepCard from "@/components/views/RunStepCard.vue";
 import type { PickedItem } from "@/composables/useRunPageState";
 import {
   highlightOf,
-  layoutRun,
   projectRun,
-  remeasure,
   type RunEdge,
   type RunStepNode,
 } from "@/lib/run-graph";
+import { layoutRun, remeasure } from "@/lib/run-layout";
 
 const props = defineProps<{
   graph: PipelineRunGraph;
@@ -41,8 +40,6 @@ const props = defineProps<{
     edges: readonly string[];
     ends: readonly { node: string; kind: string }[];
   } | null;
-  /** The canvas fills its parent (`fill`). */
-  testid?: string;
 }>();
 const emit = defineEmits<{
   pressStep: [id: string];
@@ -164,7 +161,7 @@ defineExpose({
         ref="canvas"
         :build="build"
         label="Step graph of the run"
-        :testid="testid ?? 'run-step-graph'"
+        testid="run-step-graph"
         mode="fill"
         :fit-min-zoom="0.7"
         controls
