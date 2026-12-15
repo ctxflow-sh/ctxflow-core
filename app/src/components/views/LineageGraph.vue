@@ -69,7 +69,7 @@ const orientation = computed(() => (phone.value ? "vertical" : "horizontal"));
 const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
 /** Smallest zoom of the first view and the height the canvas takes: its content, between the least and a share of the window. */
 const FIT_MIN_ZOOM = 0.7;
-const HEIGHT = { min: 320, maxViewport: 0.6 } as const;
+const HEIGHT = { min: 176, maxViewport: 0.6 } as const;
 const {
   build,
   onMove,

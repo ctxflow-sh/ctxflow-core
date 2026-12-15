@@ -25,7 +25,12 @@ import type {
   Orientation,
   PlacedNode,
 } from "@/lib/graph-canvas";
-import { labelWidth, makeBase, routedLayout } from "@/lib/graph-layout";
+import {
+  labelWidth,
+  makeBase,
+  measureEpoch,
+  routedLayout,
+} from "@/lib/graph-layout";
 import { plural, versionLabel } from "@/lib/format";
 import type { StateTone } from "@/lib/state-tone";
 
@@ -44,6 +49,10 @@ const RANK_MAX = 140;
 export const COLUMN_PITCH = 200;
 /** Room an arc of a loop edge needs beside the nodes, on each side. */
 const LOOP_ROOM = 48;
+/** On a phone the nodes are narrower and closer, so the chain keeps a readable zoom in a narrow box. */
+const PHONE_MAX_W = 140;
+const PHONE_GAP = 8;
+const PHONE_LOOP_ROOM = 28;
 
 /** What the node looks like: its icon and border come from this word. */
 export type ProvState =
@@ -404,9 +413,9 @@ export function projectProvenance(graph: ProvenanceGraph): ProvModel {
   return { nodes, edges, summary: parts.join(" · ") };
 }
 
-const widthOf = (n: ProvNode): number =>
+const widthOf = (n: ProvNode, cap: number): number =>
   Math.min(
-    MAX_W,
+    cap,
     Math.max(
       MIN_W,
       Math.ceil(
@@ -420,7 +429,7 @@ const widthOf = (n: ProvNode): number =>
 
 const memo = new WeakMap<
   ProvModel,
-  Map<Orientation, CanvasLayout<ProvNode, ProvEdge>>
+  Map<string, CanvasLayout<ProvNode, ProvEdge>>
 >();
 
 /**
@@ -433,7 +442,9 @@ export function layoutProvenance(
   orientation: Orientation,
 ): CanvasLayout<ProvNode, ProvEdge> | null {
   if (model.nodes.length === 0) return null;
-  const known = memo.get(model)?.get(orientation);
+  // The labels are measured with the font: a layout made before the font loaded is made again.
+  const key = `${orientation}|${measureEpoch()}`;
+  const known = memo.get(model)?.get(key);
   if (known !== undefined) return known;
   const labels = model.edges.flatMap((e) =>
     e.label === null ? [] : [labelWidth(e.label)],
@@ -442,16 +453,18 @@ export function layoutProvenance(
     RANK_MAX,
     Math.max(RANK_MIN, Math.max(0, ...labels) + 18),
   );
+  const vertical = orientation === "vertical";
+  const cap = vertical ? PHONE_MAX_W : MAX_W;
   const laid = autoLayout(
     model.nodes.map((n): LayoutNode => ({
       id: n.id,
-      width: widthOf(n),
+      width: widthOf(n, cap),
       height: NODE_H,
     })),
     model.edges.filter((e) => !e.loop).map((e) => ({ from: e.from, to: e.to })),
     {
       orientation,
-      nodeGap: NODE_GAP,
+      nodeGap: vertical ? PHONE_GAP : NODE_GAP,
       rankGap,
       padding: 0,
       header: 0,
@@ -461,7 +474,8 @@ export function layoutProvenance(
     },
   );
   // A loop is an arc under or over its two nodes: the layout leaves it room on both sides.
-  const room = model.edges.some((e) => e.loop) ? LOOP_ROOM : 0;
+  const loopRoom = vertical ? PHONE_LOOP_ROOM : LOOP_ROOM;
+  const room = model.edges.some((e) => e.loop) ? loopRoom : 0;
   const alongY = orientation === "horizontal";
   const boxes = laid.boxes.map((b) => ({
     ...b,
@@ -495,6 +509,6 @@ export function layoutProvenance(
     orientation,
     COLUMN_PITCH,
   );
-  memo.set(model, (memo.get(model) ?? new Map()).set(orientation, layout));
+  memo.set(model, (memo.get(model) ?? new Map()).set(key, layout));
   return layout;
 }

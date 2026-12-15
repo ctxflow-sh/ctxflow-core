@@ -67,7 +67,7 @@ const model = computed(() => projectProvenance(props.graph));
 /** Smallest zoom of the first view: the chain starts at its first node, top left, and is panned from there. */
 const FIT_MIN_ZOOM = 0.8;
 /** The canvas takes the height of the chain, between the least and half of the window. */
-const HEIGHT = { min: 288, maxViewport: 0.5 } as const;
+const HEIGHT = { min: 176, maxViewport: 0.5 } as const;
 const {
   build,
   onMove,
@@ -341,7 +341,8 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
         class="flex items-center gap-1.5"
         data-testid="provenance-loop-note"
       >
-        A curve under two nodes: the step wrote the version it took.
+        A line that loops back, under or over two nodes: the step wrote the
+        version it took.
       </li>
     </ul>
 

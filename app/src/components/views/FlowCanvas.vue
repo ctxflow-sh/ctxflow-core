@@ -152,41 +152,47 @@ const ownHeight = computed(() => {
     Math.ceil(l.height * wholeZoom.value) +
     FILL_INSETS.top +
     FILL_INSETS.bottom;
-  const most = Math.max(range.min, windowHeight.value * range.maxViewport);
+  // A graph read top to bottom (a phone) takes the room it needs: the page scrolls past it.
+  const most =
+    l.orientation === "vertical"
+      ? Number.POSITIVE_INFINITY
+      : Math.max(range.min, windowHeight.value * range.maxViewport);
   return Math.round(Math.min(most, Math.max(range.min, content)));
 });
 /** The viewport that shows the graph: it fits between the insets (the zoom buttons) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left. */
-const fitted = computed(() => {
+/** `whole`: the whole graph, whatever the zoom (the fit button); otherwise the first view, which keeps `fitMinZoom`. */
+function viewportOf(whole: boolean): { x: number; y: number; zoom: number } {
   const l = layout.value;
   if (l === null) return { x: 0, y: 0, zoom: 1 };
   const h = roomHeight.value > 0 ? roomHeight.value : FILL_MIN_HEIGHT;
   const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
   const availH = Math.max(h - FILL_INSETS.top - FILL_INSETS.bottom, 1);
-  const whole = Math.min(
+  const fit = Math.min(
     1,
     availW / Math.max(l.width, 1),
     availH / Math.max(l.height, 1),
   );
   const min = props.fitMinZoom;
-  if (min !== undefined && roomHeight.value > 0 && whole < min) {
+  if (!whole && min !== undefined && roomHeight.value > 0 && fit < min) {
     return { x: FILL_INSETS.left, y: FILL_INSETS.top, zoom: min };
   }
   return {
-    x: FILL_INSETS.left + (availW - l.width * whole) / 2,
-    y: FILL_INSETS.top + (availH - l.height * whole) / 2,
-    zoom: whole,
+    x: FILL_INSETS.left + (availW - l.width * fit) / 2,
+    y: FILL_INSETS.top + (availH - l.height * fit) / 2,
+    zoom: fit,
   };
-});
+}
+const fitted = computed(() => viewportOf(false));
 /** The viewport now, as the library reports it (the overlay and the minimap follow it). */
 const current = ref({ x: 0, y: 0, zoom: 1 });
 /** The move of the last fit: a focus waits for it, so the two never cancel each other. */
 let fitting: Promise<unknown> = Promise.resolve();
 /** Moves the view to `fitted`. `instant`: no slide (the first paint). */
-function fit(instant = false): void {
+function fit(instant = false, whole = false): void {
   const f = flow.value;
   if (f === null) return;
   const duration = instant || reduced.value ? 0 : CANVAS_MOTION.viewport;
-  fitting = f.setViewport(fitted.value, { duration });
+  fitting = f.setViewport(viewportOf(whole), { duration });
 }
 /** Zoom button: animated like the other viewport moves. */
 function zoomBy(step: "in" | "out"): void {
@@ -808,7 +814,8 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     v-if="layout || !mounted"
     ref="root"
     :class="[
-      'fc-root fc-fill relative overflow-hidden rounded-lg border border-border bg-card',
+      'fc-root relative overflow-hidden rounded-lg border border-border bg-card',
+      scrollsPage ? 'fc-scrolls-page' : '',
       ownHeight === null ? 'h-full' : '',
       moving ? 'fc-moving' : '',
     ]"
@@ -896,7 +903,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
           title="Fit to view"
           aria-label="Fit to view"
           data-testid="graph-fit"
-          @click="fit()"
+          @click="fit(false, true)"
         >
           <Maximize aria-hidden="true" />
         </ControlButton>
@@ -1139,7 +1146,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
   cursor: grab;
 }
 /* Inside a page a vertical swipe on the canvas scrolls the page; a sideways swipe and a pinch move the canvas. */
-.fc-root:not(.fc-fill) .vue-flow__pane {
+.fc-root.fc-scrolls-page .vue-flow__pane {
   touch-action: pan-y !important;
 }
 .fc-root .vue-flow__pane.dragging {

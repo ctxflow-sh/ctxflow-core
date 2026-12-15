@@ -175,7 +175,6 @@ defineExpose({
         :build="build"
         label="Step graph of the run"
         testid="run-step-graph"
-        mode="fill"
         :fit-min-zoom="0.7"
         controls
         :minimap="orientation === 'horizontal'"
