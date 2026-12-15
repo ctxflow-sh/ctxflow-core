@@ -18,6 +18,7 @@ import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import PipelineSteps from "@/components/views/PipelineSteps.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
+import RunGraphLegend from "@/components/views/RunGraphLegend.vue";
 import RunItemsList from "@/components/views/RunItemsList.vue";
 import RunPathStrip from "@/components/views/RunPathStrip.vue";
 import RunSpansPanel from "@/components/views/RunSpansPanel.vue";
@@ -40,7 +41,7 @@ import { orpc } from "@/lib/orpc";
 import { formatDateTime, formatSpan } from "@/lib/format";
 import { motionVars } from "@/lib/canvas-motion";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
-import { EXPAND_MAX, itemsLabel } from "@/lib/run-graph";
+import { EXPAND_MAX, itemsLabel, projectRun } from "@/lib/run-graph";
 import { spanTo } from "@/lib/trace-links";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
@@ -105,6 +106,10 @@ const orderOnly = computed(
     graph.value !== undefined &&
     graph.value.nodes.length > 0 &&
     !graph.value.edges.some((e) => e.kind === "data"),
+);
+/** The data edges the graph draws: the way into an edge for the keyboard. */
+const flows = computed(() =>
+  graph.value === undefined ? [] : projectRun(graph.value, null).dataEdges,
 );
 const services = computed(() => [
   ...new Set(
@@ -333,6 +338,12 @@ function setTab(tab: string | number): void {
                 />
                 {{ status.word }}
               </span>
+              <RunGraphLegend
+                v-if="graph && graph.nodes.length > 0"
+                class="lg:ml-auto"
+                :flows="flows"
+                @press="pressEdge"
+              />
             </div>
             <p
               class="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground"
@@ -453,15 +464,6 @@ function setTab(tab: string | number): void {
                     the order they ran in.</span
                   >
                 </p>
-                <RunPathStrip
-                  v-if="picked"
-                  :picked="picked"
-                  :path="path"
-                  :pending="pathQuery.isPending.value"
-                  :error="pathQuery.isError.value"
-                  @clear="state.patch({ item: null })"
-                  @retry="void pathQuery.refetch()"
-                />
               </div>
               <RunStepGraph
                 :graph="graph"
@@ -489,6 +491,17 @@ function setTab(tab: string | number): void {
               storage-key="ctxflow.run-panel"
               label="Run details"
             >
+              <template #top>
+                <RunPathStrip
+                  v-if="picked"
+                  :picked="picked"
+                  :path="path"
+                  :pending="pathQuery.isPending.value"
+                  :error="pathQuery.isError.value"
+                  @clear="state.patch({ item: null })"
+                  @retry="void pathQuery.refetch()"
+                />
+              </template>
               <template #header>
                 <TabsList
                   class="h-11 w-max gap-1 rounded-none bg-transparent p-0"

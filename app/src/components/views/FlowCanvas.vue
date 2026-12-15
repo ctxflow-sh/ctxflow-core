@@ -50,6 +50,7 @@ const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
   hrefOf: undefined,
   hosts: undefined,
   edgesPressable: false,
+  fitMinZoom: undefined,
   edgeLabelOf: undefined,
   nodeAttrs: undefined,
   edgeAttrs: undefined,
@@ -82,6 +83,8 @@ const MINIMAP_STRIP = 170;
 const CONTROLS_STRIP = 100;
 /** Room around the graph when it is fitted in `fill` mode. */
 const FIT_PADDING = 0.08;
+/** Space kept at the top left when the first view starts there, in pixels. */
+const FIT_START = 24;
 /** Height of the canvas in `fill` mode when its parent gives none. */
 const FILL_MIN_HEIGHT = 320;
 
@@ -94,7 +97,10 @@ const moving = ref(false);
 const flow = shallowRef<VueFlowInstance | null>(null);
 const root = ref<HTMLElement | null>(null);
 const mounted = useMounted();
-const { width: room } = useElementSize(root, { width: 880, height: 0 });
+const { width: room, height: roomHeight } = useElementSize(root, {
+  width: 880,
+  height: 0,
+});
 const fixed = computed(() => props.mode === "fixed");
 const gutter = computed(() => (fixed.value ? FIXED_GUTTER : 0));
 const inner = computed(() => Math.max(room.value - 2 * gutter.value, 280));
@@ -137,9 +143,25 @@ function fit(instant = false): void {
   const f = flow.value;
   if (f === null) return;
   const duration = instant || reduced.value ? 0 : CANVAS_MOTION.viewport;
-  fitting = fixed.value
-    ? f.setViewport(viewport.value, { duration })
-    : f.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
+  if (fixed.value) {
+    fitting = f.setViewport(viewport.value, { duration });
+    return;
+  }
+  const l = layout.value;
+  const min = props.fitMinZoom;
+  const whole =
+    l === null || l.width === 0 || l.height === 0
+      ? 1
+      : Math.min(
+          1,
+          (room.value * (1 - 2 * FIT_PADDING)) / l.width,
+          (roomHeight.value * (1 - 2 * FIT_PADDING)) / l.height,
+        );
+  // A graph that would fit smaller than `fitMinZoom` starts at that zoom from its top left corner instead.
+  fitting =
+    min !== undefined && roomHeight.value > 0 && whole < min
+      ? f.setViewport({ x: FIT_START, y: FIT_START, zoom: min }, { duration })
+      : f.fitView({ padding: FIT_PADDING, maxZoom: 1, duration });
 }
 /** Zoom button: animated like the other viewport moves. */
 function zoomBy(step: "in" | "out"): void {
@@ -153,7 +175,13 @@ const sizeKey = computed(
 /** The first fits are the first paint: they do not slide. */
 let painted = false;
 function settle(): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => (painted = true)));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      painted = true;
+      // The library fits the whole graph on its own at start; a minimum zoom takes the view back.
+      if (props.fitMinZoom !== undefined) fit(true);
+    }),
+  );
 }
 watch(sizeKey, () => void nextTick(() => fit(!painted)));
 
@@ -292,8 +320,10 @@ const stops = computed<Stop[]>(() => {
   }
   if (!props.edgesPressable) return out;
   const centre = new Map(out.map((t) => [t.key, t]));
-  for (const e of layout.value?.edges ?? []) {
-    if (!edgePressable(e.edge)) continue;
+  const pressable = (layout.value?.edges ?? []).filter((e) =>
+    edgePressable(e.edge),
+  );
+  for (const e of pressable) {
     const a = centre.get(e.edge.from);
     const b = centre.get(e.edge.to);
     const x = e.mx ?? (a && b ? (a.x + b.x) / 2 : undefined);
@@ -501,6 +531,8 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
         v-if="minimap"
         pannable
         zoomable
+        :width="150"
+        :height="100"
         :node-class-name="MINIMAP_NODE_CLASS"
         aria-label="Minimap"
       />

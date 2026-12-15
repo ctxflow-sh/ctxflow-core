@@ -45,7 +45,7 @@ const meta = computed(() => {
     <span
       :class="[
         'flex min-w-0 items-center gap-1.5',
-        container ? 'text-xs' : 'text-[13px]',
+        container ? 'text-[13px]' : 'text-[14px]',
       ]"
     >
       <component
@@ -58,7 +58,7 @@ const meta = computed(() => {
       }}</span>
       <span
         v-if="container"
-        class="shrink-0 text-muted-foreground"
+        class="shrink-0 text-[12px] text-muted-foreground"
         aria-hidden="true"
         >{{ meta }}</span
       >
@@ -66,7 +66,7 @@ const meta = computed(() => {
     <span
       v-if="!container"
       :class="[
-        'truncate text-xs',
+        'truncate text-[12px]',
         step.status === 'failed' ? 'text-destructive' : 'text-muted-foreground',
       ]"
       aria-hidden="true"

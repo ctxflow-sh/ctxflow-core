@@ -52,7 +52,7 @@ function toggle(node: string): void {
 
 <template>
   <div
-    class="rv-in pointer-events-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-card/95 px-3 py-1.5 text-xs shadow-sm backdrop-blur"
+    class="rv-in flex max-h-28 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 overflow-y-auto border-b border-border bg-card/60 px-3 py-1.5 text-xs sm:px-4"
     data-testid="path-strip"
     :data-kind="picked.kind"
     :data-ref="picked.ref"

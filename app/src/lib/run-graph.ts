@@ -11,18 +11,19 @@ import type {
   RunGraphNode,
 } from "#shared/pipelines";
 import { autoLayout, type LayoutBox, type LayoutNode } from "@/lib/auto-layout";
-import type {
-  CanvasEdge,
-  CanvasLayout,
-  CanvasNode,
-  Orientation,
-  PlacedEdge,
-  PlacedNode,
+import {
+  roundedPath,
+  type CanvasEdge,
+  type CanvasLayout,
+  type CanvasNode,
+  type Orientation,
+  type PlacedEdge,
+  type PlacedNode,
 } from "@/lib/graph-canvas";
 
 /** Size of a step card. */
-const STEP_W = 152;
-const STEP_H = 56;
+const STEP_W = 164;
+const STEP_H = 54;
 /** Chips an expanded edge shows before its "more" chip. */
 export const EXPAND_MAX = 8;
 /** Size of the strip of chips: two columns, a caption row and one row per two chips. */
@@ -30,8 +31,8 @@ const STRIP_W = 292;
 const STRIP_CAPTION = 30;
 const STRIP_ROW = 30;
 const STRIP_PAD = 16;
-const NODE_GAP = 24;
-const RANK_GAP = 78;
+const NODE_GAP = 16;
+const RANK_GAP = 88;
 
 /** A step of the run: a card, or the box of a step that holds others. */
 export interface RunStepNode extends CanvasNode {
@@ -78,8 +79,24 @@ export function itemsLabel(items: readonly ArtifactCount[]): string {
     .join(" · ");
 }
 
+/** The version of an item as a reader sees it: its label, else its key without the internal prefix, cut short; `full` is the whole key for a tooltip. */
+export function versionText(item: {
+  versionLabel: string | null;
+  versionKey: string;
+}): { text: string; full: string } {
+  if (item.versionLabel !== null && item.versionLabel !== "") {
+    return { text: item.versionLabel, full: item.versionLabel };
+  }
+  if (item.versionKey === "") return { text: "no version", full: "" };
+  const bare = item.versionKey.replace(/^[a-z0-9]{1,8}:/i, "");
+  return {
+    text: bare.length > 10 ? `${bare.slice(0, 10)}…` : bare,
+    full: item.versionKey,
+  };
+}
+
 /** Items on an edge: all kinds together. */
-export const edgeItemCount = (edge: RunGraphEdge): number =>
+const edgeItemCount = (edge: RunGraphEdge): number =>
   edge.items.reduce((n, c) => n + c.count, 0);
 
 /** Id of the strip node of an edge. */
@@ -240,11 +257,25 @@ function stripParent(
   return last;
 }
 
-/** Places the model for `orientation`; null when the run has no steps. */
-export function layoutRun(
+interface Abs {
+  x: number;
+  y: number;
+}
+
+/** Radius of the corners of a route and distance it keeps from the cards. */
+const ROUTE_RADIUS = 12;
+const ROUTE_MARGIN = 26;
+/** Space between two rows of a folded level. */
+const ROW_GAP = 50;
+/** Room the zoom of the first fit leaves around the graph (the canvas fits with 8 % on each side). */
+const FIT_ROOM = 0.84;
+
+/** Places the model for `orientation`, folding wide levels to `wrap` pixels; null when the run has no steps. */
+function placeRun(
   graph: PipelineRunGraph,
   model: RunModel,
   orientation: Orientation,
+  wrap: number,
 ): CanvasLayout<RunNode, RunEdge> | null {
   if (model.nodes.length === 0) return null;
   const up = ancestorsOf(graph);
@@ -272,12 +303,14 @@ export function layoutRun(
       orientation,
       nodeGap: NODE_GAP,
       rankGap: RANK_GAP,
-      padding: 16,
-      header: 32,
+      padding: 12,
+      header: 30,
+      rowGap: ROW_GAP,
+      wrap,
     },
   );
   const byId = new Map<string, LayoutBox>(laid.boxes.map((b) => [b.id, b]));
-  const absolute = (id: string): { x: number; y: number } => {
+  const absolute = (id: string): Abs => {
     const box = byId.get(id);
     if (box === undefined) return { x: 0, y: 0 };
     const base =
@@ -313,11 +346,112 @@ export function layoutRun(
       column: columnOf(box.id),
     });
   });
+  /** The box that holds `id` (or is it) directly under the container `level`; the ids from the top down. */
+  const chainOf = (id: string): string[] => {
+    const out: string[] = [];
+    for (
+      let cur: string | undefined = id;
+      cur !== undefined;
+      cur = byId.get(cur)?.parent
+    ) {
+      out.unshift(cur);
+    }
+    return out;
+  };
+  /** Route of an edge between two rows of a folded level: out of the source, along the gap above the row of the target, into the target. */
+  function route(e: RunEdge): { d: string; mx: number; my: number } | null {
+    const a = chainOf(e.from);
+    const b = chainOf(e.to);
+    let depth = 0;
+    while (depth < a.length && depth < b.length && a[depth] === b[depth]) {
+      depth++;
+    }
+    const topA = byId.get(a[depth] ?? "");
+    const topB = byId.get(b[depth] ?? "");
+    const from = byId.get(e.from);
+    const to = byId.get(e.to);
+    if (!topA || !topB || !from || !to || topB.row <= topA.row) return null;
+    const origin = topB.parent === undefined ? 0 : absolute(topB.parent).y;
+    const yc = origin + topB.rowTop - ROW_GAP / 2;
+    const f = absolute(e.from);
+    const t = absolute(e.to);
+    const sx = f.x + from.width;
+    const sy = f.y + from.height / 2;
+    const tx = t.x;
+    const ty = t.y + to.height / 2;
+    const x1 = sx + ROUTE_MARGIN;
+    const x2 = tx - ROUTE_MARGIN;
+    return {
+      d: roundedPath(
+        [
+          { x: sx, y: sy },
+          { x: x1, y: sy },
+          { x: x1, y: yc },
+          { x: x2, y: yc },
+          { x: x2, y: ty },
+          { x: tx, y: ty },
+        ],
+        ROUTE_RADIUS,
+      ),
+      mx: (x1 + x2) / 2,
+      my: yc,
+    };
+  }
   const edges: PlacedEdge<RunEdge>[] = model.edges.map((edge) => ({
     edge,
     column: columnOf(edge.from),
+    ...(orientation === "horizontal" ? (route(edge) ?? {}) : {}),
   }));
   return { width: laid.width, height: laid.height, orientation, nodes, edges };
+}
+
+/**
+ * Places the run for a canvas of `room` x `height` pixels. Left to right, it tries a few widths
+ * at which to fold long chains into rows and keeps the one the canvas fits at the largest zoom
+ * (the widest on a tie: fewer rows). On a phone the flow is top to bottom and is not folded.
+ */
+export function layoutRun(
+  graph: PipelineRunGraph,
+  model: RunModel,
+  orientation: Orientation,
+  room: number,
+  height: number,
+): CanvasLayout<RunNode, RunEdge> | null {
+  if (orientation === "vertical") {
+    return placeRun(graph, model, orientation, Infinity);
+  }
+  const zoomOf = (l: CanvasLayout<RunNode, RunEdge>): number =>
+    Math.min(
+      1,
+      (room * FIT_ROOM) / Math.max(l.width, 1),
+      (height * FIT_ROOM) / Math.max(l.height, 1),
+    );
+  let best: CanvasLayout<RunNode, RunEdge> | null = null;
+  let bestZoom = 0;
+  for (const k of [
+    Infinity,
+    3,
+    2.4,
+    2,
+    1.7,
+    1.45,
+    1.25,
+    1.1,
+    1,
+    0.9,
+    0.8,
+    0.7,
+    0.6,
+  ]) {
+    const l = placeRun(graph, model, orientation, room * k);
+    if (l === null) return null;
+    const z = zoomOf(l);
+    if (best === null || z > bestZoom + 0.005) {
+      best = l;
+      bestZoom = z;
+    }
+  }
+  return best;
 }
 
 /** What a selected item lights: nodes (with the boxes that hold them), edges (and the strip of an expanded one). */

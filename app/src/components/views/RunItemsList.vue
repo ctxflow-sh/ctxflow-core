@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ViewError from "@/components/views/ViewError.vue";
 import type { PickedItem } from "@/composables/useRunPageState";
+import { versionText } from "@/lib/run-graph";
 
 const props = defineProps<{
   kinds: ArtifactCount[];
@@ -195,8 +196,12 @@ const chip =
             <td class="px-2 py-1.5 text-muted-foreground">
               {{ kindName(i.kind) }}
             </td>
-            <td class="px-2 py-1.5 font-mono text-xs text-muted-foreground">
-              {{ i.versionLabel ?? "no version" }}
+            <td
+              class="px-2 py-1.5 font-mono text-xs text-muted-foreground"
+              :title="versionText(i).full || undefined"
+              data-testid="item-version"
+            >
+              {{ versionText(i).text }}
             </td>
             <td
               class="hidden max-w-[16rem] truncate px-2 py-1.5 text-muted-foreground md:table-cell"

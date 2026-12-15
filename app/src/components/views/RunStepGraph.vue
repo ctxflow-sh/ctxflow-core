@@ -5,24 +5,20 @@
  * order edges, the path of a picked item lit and the rest dimmed. It only draws what it is given; the
  * reads and the URL state are the page's.
  */
-import { List } from "@lucide/vue";
-import { useMediaQuery, useMounted, useTimeoutFn } from "@vueuse/core";
+import {
+  useElementSize,
+  useMediaQuery,
+  useMounted,
+  useTimeoutFn,
+} from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import type { PipelineRunGraph, RunItem } from "#shared/pipelines";
-import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import RunEdgeStrip from "@/components/views/RunEdgeStrip.vue";
 import RunStepCard from "@/components/views/RunStepCard.vue";
 import type { PickedItem } from "@/composables/useRunPageState";
 import {
-  edgeItemCount,
   highlightOf,
-  itemsLabel,
   layoutRun,
   projectRun,
   type RunEdge,
@@ -61,8 +57,20 @@ const orientation = computed(() =>
   mounted.value && phone.value ? "vertical" : "horizontal",
 );
 const model = computed(() => projectRun(props.graph, props.expanded));
-function build(): ReturnType<typeof layoutRun> {
-  return layoutRun(props.graph, model.value, orientation.value);
+/** The block the canvas fills: its height tells how many rows the graph can have. */
+const block = ref<HTMLElement | null>(null);
+const { height: blockHeight } = useElementSize(block, {
+  width: 0,
+  height: 480,
+});
+function build(room: number): ReturnType<typeof layoutRun> {
+  return layoutRun(
+    props.graph,
+    model.value,
+    orientation.value,
+    room,
+    blockHeight.value,
+  );
 }
 const highlight = computed(() =>
   props.path === null ? null : highlightOf(props.graph, props.path),
@@ -82,6 +90,8 @@ const edgePressable = (e: RunEdge): boolean => !e.dotted;
 function look(n: RunNode): string {
   if (n.kind === "strip") return "border-primary/60 bg-card";
   const classes = [
+    // A box that holds steps: a visible frame and fill, so the nesting reads at a glance.
+    n.container ? "border-muted-foreground/50! bg-foreground/[0.045]!" : "",
     n.state === "failed" ? "border-destructive/70 bg-destructive/5" : "",
     ends.value.has(n.id) ? "border-warning" : "",
     props.stepFilter === n.id ? "ring-2 ring-primary/70 border-primary" : "",
@@ -126,19 +136,12 @@ watch(
   () => props.graph,
   () => canvas.value?.fit(),
 );
-const flows = computed(() =>
-  model.value.dataEdges.map((e) => ({
-    edge: e,
-    text: `${e.from} → ${e.to}`,
-    items: itemsLabel(e.items),
-    count: edgeItemCount(e),
-  })),
-);
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col gap-1.5">
+  <div class="flex h-full min-h-0 flex-col">
     <div
+      ref="block"
       :class="['min-h-0 flex-1', entering ? 'lg-animating' : '']"
       data-testid="run-graph-block"
     >
@@ -148,6 +151,7 @@ const flows = computed(() =>
         label="Step graph of the run"
         :testid="testid ?? 'run-step-graph'"
         mode="fill"
+        :fit-min-zoom="0.7"
         controls
         :minimap="orientation === 'horizontal'"
         background
@@ -160,7 +164,7 @@ const flows = computed(() =>
         :node-attrs="nodeAttrs"
         :edge-attrs="edgeAttrs"
         :highlight="highlight"
-        label-class="text-primary"
+        label-class="font-medium text-primary !text-[13px]"
         @press="(n: RunNode) => n.kind === 'step' && emit('pressStep', n.id)"
         @press-edge="pressEdge"
       >
@@ -182,68 +186,6 @@ const flows = computed(() =>
           />
         </template>
       </LazyFlowCanvas>
-    </div>
-
-    <div
-      class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-3 text-xs text-muted-foreground sm:px-4"
-      data-testid="run-graph-legend"
-    >
-      <span class="flex items-center gap-1.5">
-        <svg class="h-2 w-7" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="28"
-            y2="4"
-            class="stroke-primary/80"
-            stroke-width="2"
-          />
-        </svg>
-        data: what one step outputs and the next takes
-      </span>
-      <span class="flex items-center gap-1.5">
-        <svg class="h-2 w-7" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="28"
-            y2="4"
-            class="stroke-muted-foreground/60"
-            stroke-width="2"
-            stroke-dasharray="2 5"
-            stroke-linecap="round"
-          />
-        </svg>
-        order only: the step declares no data
-      </span>
-      <Popover v-if="flows.length > 0">
-        <PopoverTrigger as-child>
-          <Button
-            variant="ghost"
-            size="xs"
-            class="ml-auto"
-            data-testid="run-graph-flows"
-          >
-            <List aria-hidden="true" /> Data flows ({{ flows.length }})
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="end" class="max-h-80 w-96 overflow-auto p-1">
-          <ul>
-            <li v-for="f in flows" :key="f.edge.id">
-              <button
-                type="button"
-                class="flex w-full items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
-                data-testid="run-graph-flow"
-                :data-edge-id="f.edge.id"
-                @click="emit('pressEdge', f.edge.id)"
-              >
-                <span class="min-w-0 truncate">{{ f.text }}</span>
-                <span class="shrink-0 text-primary">{{ f.items }}</span>
-              </button>
-            </li>
-          </ul>
-        </PopoverContent>
-      </Popover>
     </div>
   </div>
 </template>

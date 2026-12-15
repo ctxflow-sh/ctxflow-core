@@ -21,7 +21,7 @@ const props = withDefaults(
     reserve?: number;
     label: string;
   }>(),
-  { initial: 280, min: 140, reserve: 220 },
+  { initial: 250, min: 140, reserve: 220 },
 );
 
 const height = useStorage<number>(`${props.storageKey}.height`, props.initial);
@@ -118,6 +118,7 @@ defineExpose({ expand: () => (collapsed.value = false) });
         ]"
       />
     </div>
+    <slot name="top" />
     <div class="flex min-h-11 shrink-0 items-center gap-2 px-3 sm:px-4">
       <div class="min-w-0 flex-1 overflow-x-auto">
         <slot name="header" />
