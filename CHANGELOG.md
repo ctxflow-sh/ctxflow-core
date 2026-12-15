@@ -4,6 +4,39 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- **Public API under `/api/v1`.** Every procedure declares `meta.audience` (`public` | `internal`) and `meta.scope` (`organization` | `project` | `instance`); public ones also declare `meta.mcp`. `check:contract` enforces all three. The public OpenAPI document is served at `/api/v1/openapi.json`.
+- **Programmatic credentials.** Service keys (`ctxs_`, organization-owned, role at most the creator's, optional project, expiry within `CTXFLOW_SERVICE_KEY_MAX_DAYS`, default 90) and personal access tokens (`ctxp_`, user-owned, live role, 1 to 365 days) through `@better-auth/api-key`. Bearer auth on public procedures only, checked on every request; a project-limited key reaches only `project` procedures. CSRF is skipped only for Bearer requests without a session cookie. Rate limit of 600 requests per 60 s per key (`429 RATE_LIMITED` with `Retry-After`). Credentials page (`/credentials`). Migrations `0099` and `0100`.
+- **MCP server** at `/api/v1/mcp` (Streamable HTTP, stateless): tools generated from the contract, run in process through the same procedures and permissions. `check:contract` refuses MCP exposure of non-read procedures unless allow-listed. Recorded data is marked as untrusted in the server instructions and tool descriptions.
+- **OAuth 2.1 for MCP clients** on Better Auth (`oauth-provider`, `jwt`, `cimd`): Client ID Metadata Documents, limited dynamic registration, `pnpm oauth:client`, each method switchable with `CTXFLOW_OAUTH*`. Short-lived JWT access tokens valid on `/api/v1/mcp` only. Consent page, connected apps with revoke, discovery documents under `/.well-known/`, `auth:sweep`. Grants are revoked when a user leaves or is removed from an organization. Migration `0101`.
+- **Dialects.** `vercel-ai` (`ai.*`, Vercel AI SDK 6 and older; only `doGenerate` / `doStream` spans are model calls). Langfuse tool and agent names from the span name. `cache_creation` maps to `cache_write`. Paired MCP client and server transport rows fold into one tool call. A Google ADK `invoke_workflow` span names its turn after `gen_ai.workflow.name`.
+- **Window picker** (7 d, 30 d, 60 d, 90 d, custom; 30 d default) and shared loading states (skeleton, progress, cancel, try again, 30 s read cache) on every windowed view.
+- **OTLP ingest limits.** Allocation-free pre-scan of JSON and protobuf bodies with per-kind caps and an element budget (413 when over), first-failure validation, key-length check during the attribute walk, gzip decompression ratio cap. Configurable with `CTXFLOW_INGEST_MAX_BODY_BYTES`, `CTXFLOW_INGEST_MAX_EVENTS`, `CTXFLOW_INGEST_MAX_LINKS` and `CTXFLOW_INGEST_MAX_ELEMENTS`; defaults unchanged (5 MiB, 200,000 events, 200,000 links). The Workers deploy sets 1 MiB, 50,000 and 50,000.
+- **Licensing.** Signed instance and organization certificates, activation and renewal, entitlements (`requireFeature`, `checkLimit`) and the `licensing` schema (migrations `0095` to `0097`). Without a license source nothing changes. `LICENSE` (ELv2), `ee/LICENSE` and third-party notices. `check:keyring`.
+
+### Changed
+
+- **No Nuxt.** A standalone Nitro server, an oRPC + zod contract in `shared/contract`, a Vite Vue SPA. One error envelope for `/api`. Hashed assets are immutable, `index.html` is `no-cache`, every `/api` response is `private, no-store`.
+- **Server layers.** Service, repo and rules per module, `DomainError` mapped once in transport, opaque `Tx`, Nitro auto-imports off. `check:layers` runs in `pnpm check` and CI.
+- **Reads narrow first.** Every reader narrows by index (tenant, environment, window, filters, cursor, limit) before it computes. `/metrics`, `/health` and the list reads require `from` and `to`. Keyset cursors carry microsecond timestamps; older cursors answer 400. Migration `0098`.
+- **Turn rule.** An agent span is a sub-agent when an agent or tool span comes before any step span on its parent chain (at most 32 hops), the same in `labelTrace` and SQL. A finished turn or tool span with no error reads `ok`. A tool call that retrieves counts in the conversation tools; its chunks still count as documents. `PROJECTION_VERSION` 3.
+- **Security.** HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every response. The app refuses a superuser or `BYPASSRLS` database role (`CTXFLOW_ALLOW_PRIVILEGED_DB_ROLE=1` warns instead). Sign-up is closed by default (`CTXFLOW_SIGNUP`); `wrangler.jsonc` sets `open`. The CSV formula guard catches leading whitespace and numbers are exported as they are. Dev compose binds Postgres to `127.0.0.1`.
+
+### Fixed
+
+- Grouped pipeline runs (`?groupBy=`) render again.
+- A step with no start time renders `—` instead of failing the run page.
+
+### Upgrade
+
+- Migrations `0095` to `0101`. `0097` creates the `licensing` schema. `0098` builds two partial indexes on `span` inside the migration transaction: ingest writes wait while they build (about 7 s for 9.7 M rows), reads continue.
+- After the deploy, `pnpm span:rebuild --all` (projection version 3).
+- **Breaking:** `/api/*` moves to `/api/v1/*`; health is `/api/v1/health`. `/v1/traces` is unchanged.
+- New environment variables: see `.env.example`.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added
