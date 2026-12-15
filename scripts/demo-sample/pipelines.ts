@@ -60,8 +60,8 @@ const RUNS: readonly RunPlan[] = [
     id: "kb-ingest-002",
     startMs: 2 * DAY + 6.5 * HOUR,
     changed: new Map([
-      ["politicas/vacaciones", "v2"],
-      ["it/soporte-incidencias", "v2"],
+      ["policies/vacation", "v2"],
+      ["it/support-incidents", "v2"],
     ]),
     reingest: true,
     fails: false,
@@ -69,7 +69,7 @@ const RUNS: readonly RunPlan[] = [
   {
     id: "kb-ingest-003",
     startMs: 4 * DAY + 7 * HOUR,
-    changed: new Map([["politicas/seguridad-informacion", "v3"]]),
+    changed: new Map([["policies/information-security", "v3"]]),
     reingest: true,
     fails: true,
   },

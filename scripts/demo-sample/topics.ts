@@ -33,25 +33,25 @@ export interface TopicSpec {
   answer: (ctx: AnswerContext) => string;
 }
 
-const VAC = "politicas/vacaciones";
-const SOP = "it/soporte-incidencias";
-const SEG = "politicas/seguridad-informacion";
+const VAC = "policies/vacation";
+const SOP = "it/support-incidents";
+const SEG = "policies/information-security";
 
 /** Orders the MCP tool knows, with what it answers. */
 export const ORDERS: readonly OrderInfo[] = [
-  { id: "ORD-48210", status: "entregado en el almacén de Zaragoza" },
-  { id: "ORD-48211", status: "en tránsito, entrega prevista mañana" },
-  { id: "ORD-48212", status: "pendiente de recogida en el centro de Valencia" },
+  { id: "ORD-48210", status: "delivered to the Zaragoza warehouse" },
+  { id: "ORD-48211", status: "in transit, delivery expected tomorrow" },
+  { id: "ORD-48212", status: "awaiting pickup at the Valencia hub" },
   {
     id: "ORD-48213",
-    status: "retrasado en el centro de Madrid por una incidencia de ruta",
+    status: "delayed at the Madrid hub because of a routing issue",
   },
-  { id: "ORD-48214", status: "en reparto, llegará hoy antes de las 18:00" },
-  { id: "ORD-48215", status: "entregado y firmado por el destinatario" },
-  { id: "ORD-48216", status: "en tránsito, con parada en Sevilla" },
+  { id: "ORD-48214", status: "out for delivery, arriving today before 18:00" },
+  { id: "ORD-48215", status: "delivered and signed for by the recipient" },
+  { id: "ORD-48216", status: "in transit, with a stop in Seville" },
   {
     id: "ORD-48217",
-    status: "preparado en almacén, sale en el próximo camión",
+    status: "packed at the warehouse, leaving on the next truck",
   },
 ];
 
@@ -65,11 +65,11 @@ export const ORDER_POOL: readonly string[] = Array.from(
 export const TOPICS = {
   vac_days: {
     questions: [
-      "¿Cuántos días de vacaciones tengo al año?",
-      "¿Cuántas vacaciones me corresponden este año?",
+      "How many vacation days do I get per year?",
+      "How much vacation am I entitled to this year?",
     ],
     search: {
-      query: "días de vacaciones al año",
+      query: "vacation days per year",
       items: [
         [VAC, 0],
         [VAC, 2],
@@ -79,16 +79,16 @@ export const TOPICS = {
     model: "gpt-4o-mini",
     answer: ({ served }) =>
       served(VAC) === "v1"
-        ? "Tienes 22 días laborables de vacaciones retribuidas por año natural, sin días extra por antigüedad."
-        : "Tienes 25 días laborables de vacaciones al año, y 2 días más a partir del quinto año de antigüedad.",
+        ? "You get 22 paid working days of vacation per calendar year, with no extra days for length of service."
+        : "You get 25 working days of vacation per year, and 2 more from your fifth year of service.",
   },
   vac_request: {
     questions: [
-      "¿Con cuánta antelación tengo que pedir las vacaciones?",
-      "¿Cómo solicito unas vacaciones?",
+      "How far in advance do I have to request vacation?",
+      "How do I request vacation?",
     ],
     search: {
-      query: "solicitud de vacaciones antelación",
+      query: "vacation request notice",
       items: [
         [VAC, 1],
         [VAC, 2],
@@ -97,63 +97,66 @@ export const TOPICS = {
     },
     model: "gpt-4o-mini",
     answer: () =>
-      "Se piden en el portal de personas con al menos 15 días naturales de antelación. Tu responsable tiene cinco días laborables para aprobarlas.",
+      "You request it in the people portal at least 15 calendar days in advance. Your manager has five working days to approve it.",
   },
   tele: {
     questions: [
-      "¿Cuántos días a la semana puedo teletrabajar?",
-      "¿Puedo teletrabajar si estoy en almacén?",
+      "How many days a week can I work remotely?",
+      "Can I work remotely if I work in the warehouse?",
     ],
     search: {
-      query: "días de teletrabajo por semana",
+      query: "remote work days per week",
       items: [
-        ["politicas/teletrabajo", 1],
-        ["politicas/teletrabajo", 0],
-        ["politicas/teletrabajo", 2],
+        ["policies/remote-work", 1],
+        ["policies/remote-work", 0],
+        ["policies/remote-work", 2],
       ],
     },
     model: "gpt-4o-mini",
     answer: () =>
-      "Puedes teletrabajar hasta dos días a la semana, si tu puesto no requiere presencia física constante. Los puestos de almacén y reparto quedan excluidos.",
+      "You can work remotely up to two days a week, if your role does not require constant physical presence. Warehouse and delivery roles are excluded.",
   },
   gastos: {
     questions: [
-      "¿Hasta cuánto puedo gastar sin justificante en un viaje?",
-      "¿Cómo liquido los gastos de un viaje?",
+      "How much can I spend without a receipt on a trip?",
+      "How do I submit expenses for a trip?",
     ],
     search: {
-      query: "gastos de viaje sin justificante",
+      query: "travel expenses without receipt",
       items: [
-        ["politicas/viajes-y-gastos", 0],
-        ["politicas/viajes-y-gastos", 2],
-        ["politicas/viajes-y-gastos", 1],
+        ["policies/travel-and-expenses", 0],
+        ["policies/travel-and-expenses", 2],
+        ["policies/travel-and-expenses", 1],
       ],
     },
     model: "gpt-4o-mini",
     answer: () =>
-      "Se admiten gastos sin justificante hasta 50 euros por día. El resto se reembolsa contra justificante, que se presenta en el portal en los diez días siguientes al viaje.",
+      "Expenses without a receipt are accepted up to 50 euros per day. The rest is reimbursed against receipts, which you submit in the portal within ten days of the trip.",
   },
   formacion: {
-    questions: ["¿Qué presupuesto de formación tengo?", "¿Cómo pido un curso?"],
+    questions: [
+      "What training budget do I have?",
+      "How do I request a course?",
+    ],
     search: {
-      query: "presupuesto anual de formación",
+      query: "annual training budget",
       items: [
-        ["rrhh/formacion", 0],
-        ["rrhh/formacion", 1],
-        ["rrhh/formacion", 2],
+        ["hr/training", 0],
+        ["hr/training", 1],
+        ["hr/training", 2],
       ],
     },
     model: "gpt-4o-mini",
     answer: () =>
-      "Cada persona tiene 800 euros al año para formación externa. La solicitud se hace en el portal de personas y requiere la aprobación de tu responsable y la validación de Personas.",
+      "Each person has 800 euros a year for external training. The request is made in the people portal and requires approval from your manager and validation from People.",
   },
   soporte: {
     questions: [
-      "Mi portátil no arranca, ¿en cuánto tiempo me atienden?",
-      "¿Cuál es el tiempo de respuesta de una incidencia crítica?",
+      "My laptop will not boot, how soon will someone help me?",
+      "What is the response time for a critical incident?",
     ],
     search: {
-      query: "tiempo de respuesta incidencia crítica",
+      query: "critical incident response time",
       items: [
         [SOP, 1],
         [SOP, 2],
@@ -163,109 +166,109 @@ export const TOPICS = {
     model: "gpt-4o-mini",
     answer: ({ served }) =>
       served(SOP) === "v1"
-        ? "Las incidencias críticas tienen una primera respuesta en 4 horas, y las de prioridad alta en 1 día laborable."
-        : "Las incidencias críticas tienen una primera respuesta en 2 horas, y las de prioridad alta en 8 horas laborables.",
+        ? "Critical incidents get a first response within 4 hours, and high-priority ones within 1 working day."
+        : "Critical incidents get a first response within 2 hours, and high-priority ones within 8 working hours.",
   },
   password: {
     questions: [
-      "¿Qué longitud mínima debe tener mi contraseña?",
-      "¿Cada cuánto tengo que cambiar la contraseña?",
+      "What is the minimum length of my password?",
+      "How often do I have to change my password?",
     ],
     search: {
-      query: "longitud mínima de la contraseña",
+      query: "minimum password length",
       items: [
         [SEG, 0],
         [SEG, 1],
-        ["compliance/proteccion-datos", 2],
+        ["compliance/data-protection", 2],
       ],
     },
     model: "gpt-4o-mini",
     answer: ({ served }) =>
       served(SEG) === "v1"
-        ? "La contraseña debe tener al menos 10 caracteres y renovarse cada 90 días. El segundo factor es obligatorio para acceso remoto y administradores."
-        : "La contraseña debe tener al menos 14 caracteres y ya no se renueva periódicamente.",
+        ? "The password must be at least 10 characters long and renewed every 90 days. Two-factor authentication is mandatory for remote access and administrators."
+        : "The password must be at least 14 characters long and is no longer renewed periodically.",
   },
   compras: {
     questions: [
-      "¿Cuándo necesito un segundo firmante para una compra?",
-      "¿Cuántas ofertas tengo que pedir para comprar algo de 2.000 euros?",
+      "When do I need a second signatory for a purchase?",
+      "How many quotes do I need to request to buy something for 2,000 euros?",
     ],
     search: {
-      query: "aprobación de compras y firmantes",
+      query: "purchase approval and signatories",
       items: [
-        ["operaciones/compras-proveedores", 1],
-        ["operaciones/compras-proveedores", 2],
-        ["operaciones/compras-proveedores", 0],
+        ["operations/procurement", 1],
+        ["operations/procurement", 2],
+        ["operations/procurement", 0],
       ],
     },
     model: "gpt-4o-mini",
     answer: () =>
-      "Las compras por encima de 3.000 euros requieren además un segundo firmante de dirección general. Por encima de 1.500 euros hay que pedir al menos tres ofertas comparables.",
+      "Purchases above 3,000 euros also require a second signatory from general management. Above 1,500 euros you must request at least three comparable quotes.",
   },
   brechas: {
     questions: [
-      "Hemos perdido un portátil con datos de clientes, ¿qué hago?",
-      "¿En cuánto tiempo hay que notificar una brecha de datos?",
+      "We lost a laptop with customer data, what do I do?",
+      "How soon do we have to report a data breach?",
     ],
     search: {
-      query: "notificación de brechas de datos personales",
+      query: "personal data breach notification",
       items: [
-        ["compliance/proteccion-datos", 2],
-        ["compliance/proteccion-datos", 1],
-        ["it/equipos-y-dispositivos", 2],
+        ["compliance/data-protection", 2],
+        ["compliance/data-protection", 1],
+        ["it/devices", 2],
       ],
     },
     model: "gpt-4o",
     answer: () =>
-      "Avisa de inmediato a soporte y al delegado de protección de datos. Si afecta a datos personales, la autoridad de control debe ser notificada en un máximo de 72 horas desde que se tiene conocimiento.",
+      "Notify support and the data protection officer immediately. If personal data is affected, the supervisory authority must be notified within 72 hours at most of becoming aware of it.",
   },
   atencion: {
     questions: [
-      "¿En cuánto tiempo hay que responder a un cliente?",
-      "¿Qué hago si un envío lleva días sin actualizarse?",
+      "How quickly do we have to answer a customer?",
+      "What do I do if a shipment has not been updated for days?",
     ],
     search: {
-      query: "plazos de atención al cliente",
+      query: "customer service deadlines",
       items: [
-        ["operaciones/atencion-cliente", 1],
-        ["operaciones/atencion-cliente", 2],
-        ["operaciones/atencion-cliente", 0],
+        ["operations/customer-service", 1],
+        ["operations/customer-service", 2],
+        ["operations/customer-service", 0],
       ],
     },
     model: "gpt-4o-mini",
     answer: () =>
-      "Toda consulta recibe una primera respuesta en un máximo de 24 horas. Si un envío lleva más de 24 horas sin actualización, se abre una incidencia con el centro de origen y se avisa al cliente.",
+      "Every inquiry gets a first response within 24 hours at most. If a shipment has gone more than 24 hours without an update, an incident is opened with the origin hub and the customer is notified.",
   },
   order: {
     questions: [
-      "¿Puedes decirme cómo va el pedido?",
-      "¿En qué estado está el pedido de mi cliente?",
-      "El cliente pregunta por su envío, ¿lo tienes localizado?",
+      "Can you tell me how the order is going?",
+      "What is the status of my customer's order?",
+      "The customer is asking about their shipment, can you locate it?",
     ],
     tool: "order",
     model: "gpt-4o",
     answer: ({ order }) =>
       order === undefined
-        ? "No he podido consultar el pedido en este momento."
-        : `El pedido ${order.id} está ${order.status}.`,
+        ? "I could not look up the order right now."
+        : `Order ${order.id} is ${order.status}.`,
   },
   ticket: {
     questions: [
-      "Abre una incidencia, por favor.",
-      "Crea un ticket con lo que te he contado.",
+      "Please open an incident.",
+      "Create a ticket with what I have told you.",
     ],
     tool: "ticket",
     model: "gpt-4o",
     answer: ({ ticket }) =>
       ticket === undefined
-        ? "No he podido crear el ticket ahora mismo porque el sistema de incidencias no responde. Inténtalo de nuevo en unos minutos o escribe a soporte@altamira.example."
-        : `He abierto el ticket ${ticket} con la prioridad que corresponde. Recibirás un correo de confirmación.`,
+        ? "I could not create the ticket right now because the incident system is not responding. Try again in a few minutes or write to support@altamira.example."
+        : `I opened ticket ${ticket} with the appropriate priority. You will receive a confirmation email.`,
   },
   hello: {
-    questions: ["Hola, ¿qué puedes hacer por mí?"],
+    questions: ["Hello, what can you do for me?"],
     model: "gpt-4o-mini",
     answer: () =>
-      "Hola, soy Trix, el asistente de Altamira Logística. Puedo consultar las políticas internas, ver el estado de un pedido y abrir incidencias de soporte.",
+      "Hello, I am Trix, the Altamira Logistics assistant. I can look up internal policies, check the status of an order and open support incidents.",
   },
 } satisfies Record<string, TopicSpec>;
 

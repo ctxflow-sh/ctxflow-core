@@ -1,5 +1,5 @@
 /**
- * The fictional corpus of the demo ("Altamira Logística S.L."): 14 internal policies, short excerpts
+ * The fictional corpus of the demo ("Altamira Logistics Ltd."): 14 internal policies, short excerpts
  * of the public example corpus of ctxflow-edge (examples/ingest/corpus, Apache-2.0). A document
  * changes by listing a later version; a version with no entry equals the one before it.
  */
@@ -53,188 +53,188 @@ const v = (label: string, ...chunks: string[]): DocVersion => ({
 /** The corpus, in the order of the initial ingestion. */
 export const CORPUS: readonly CorpusDoc[] = [
   {
-    id: "politicas/vacaciones",
-    title: "Política de vacaciones",
+    id: "policies/vacation",
+    title: "Vacation policy",
     versions: [
       v(
         "v1",
-        "Toda persona empleada tiene derecho a 22 días laborables de vacaciones retribuidas por año natural. En caso de incorporación o salida a mitad de año, los días se calculan de forma proporcional. No existen días adicionales por antigüedad.",
-        "Las vacaciones se solicitan a través del portal de personas con una antelación mínima de 15 días naturales respecto a la fecha de inicio. La persona responsable directa dispone de cinco días laborables para aprobar o rechazar la solicitud.",
-        "Durante la campaña de Navidad y el cierre trimestral logístico, las ausencias se limitan a un máximo del 30 % de cada equipo. Las solicitudes en esos periodos se resuelven por orden de entrada, con rotación anual.",
+        "Every employee is entitled to 22 paid working days of vacation per calendar year. For people who join or leave part-way through the year, the days are calculated pro rata. There are no extra days for length of service.",
+        "Vacation is requested through the people portal at least 15 calendar days before the start date. The direct manager has five working days to approve or reject the request.",
+        "During the Christmas campaign and the quarterly logistics close, absences are limited to a maximum of 30% of each team. Requests for those periods are resolved in order of arrival, with annual rotation.",
       ),
       v(
         "v2",
-        "Toda persona empleada tiene derecho a 25 días laborables de vacaciones retribuidas por año natural. En caso de incorporación o salida a mitad de año, los días se calculan de forma proporcional. A partir del quinto año de antigüedad se añaden 2 días laborables adicionales.",
-        "Las vacaciones se solicitan a través del portal de personas con una antelación mínima de 15 días naturales respecto a la fecha de inicio. La persona responsable directa dispone de cinco días laborables para aprobar o rechazar la solicitud.",
-        "Durante la campaña de Navidad y el cierre trimestral logístico, las ausencias se limitan a un máximo del 30 % de cada equipo. Las solicitudes en esos periodos se resuelven por orden de entrada, con rotación anual.",
+        "Every employee is entitled to 25 paid working days of vacation per calendar year. For people who join or leave part-way through the year, the days are calculated pro rata. From the fifth year of service, 2 additional working days are added.",
+        "Vacation is requested through the people portal at least 15 calendar days before the start date. The direct manager has five working days to approve or reject the request.",
+        "During the Christmas campaign and the quarterly logistics close, absences are limited to a maximum of 30% of each team. Requests for those periods are resolved in order of arrival, with annual rotation.",
       ),
     ],
   },
   {
-    id: "politicas/viajes-y-gastos",
-    title: "Política de viajes y gastos",
+    id: "policies/travel-and-expenses",
+    title: "Travel and expenses policy",
     versions: [
       v(
         "v1",
-        "Los gastos de viaje y representación se reembolsan contra justificante. Se admiten gastos sin justificante hasta 50 euros por día, con un límite mensual por persona.",
-        "Los billetes de tren y avión se reservan a través de la agencia corporativa, en clase turista, con la máxima antelación posible.",
-        "La liquidación de gastos se presenta en el portal de personas en los diez días siguientes al viaje y se abona en la nómina del mes siguiente.",
+        "Travel and entertainment expenses are reimbursed against receipts. Expenses without a receipt are accepted up to 50 euros per day, with a monthly limit per person.",
+        "Train and plane tickets are booked through the corporate agency, in economy class, as far in advance as possible.",
+        "The expense report is submitted in the people portal within ten days of the trip and is paid with the following month's payroll.",
       ),
     ],
   },
   {
-    id: "politicas/teletrabajo",
-    title: "Política de teletrabajo",
+    id: "policies/remote-work",
+    title: "Remote work policy",
     versions: [
       v(
         "v1",
-        "Pueden teletrabajar las personas con más de tres meses de antigüedad cuyo puesto no requiera presencia física constante. Quedan excluidos los puestos de almacén, reparto y atención presencial.",
-        "Se pueden teletrabajar hasta dos días a la semana. Los días presenciales se acuerdan con el equipo, y se evita que todo el equipo coincida en teletrabajo el mismo día.",
-        "La empresa facilita portátil, auriculares y acceso a la VPN corporativa. La persona es responsable de disponer de una conexión estable y de un espacio adecuado.",
+        "People with more than three months of service whose role does not require constant physical presence can work remotely. Warehouse, delivery and in-person service roles are excluded.",
+        "Up to two days a week can be worked remotely. On-site days are agreed with the team, and the whole team should not work remotely on the same day.",
+        "The company provides a laptop, a headset and access to the corporate VPN. The employee is responsible for having a stable connection and a suitable workspace.",
       ),
     ],
   },
   {
-    id: "politicas/seguridad-informacion",
-    title: "Política de seguridad de la información",
+    id: "policies/information-security",
+    title: "Information security policy",
     versions: [
       v(
         "v1",
-        "Las contraseñas tienen una longitud mínima de 10 caracteres y no pueden reutilizar ninguna de las cinco últimas. Las contraseñas se renuevan cada 90 días. Queda prohibido compartir credenciales por correo, chat o papel.",
-        "El segundo factor de autenticación es obligatorio para acceso remoto y para administradores. Se admiten aplicaciones de autenticación y llaves de seguridad físicas; los SMS solo como respaldo temporal.",
-        "Los equipos se bloquean automáticamente tras cinco minutos de inactividad. No se permite instalar software no incluido en el catálogo corporativo sin autorización de Tecnología.",
+        "Passwords must be at least 10 characters long and cannot reuse any of the last five. Passwords are renewed every 90 days. Sharing credentials by email, chat or on paper is forbidden.",
+        "Two-factor authentication is mandatory for remote access and for administrators. Authenticator apps and physical security keys are accepted; SMS only as a temporary fallback.",
+        "Devices lock automatically after five minutes of inactivity. Installing software that is not in the corporate catalog is not allowed without approval from Technology.",
       ),
       v(
         "v3",
-        "Las contraseñas tienen una longitud mínima de 14 caracteres y no pueden reutilizar ninguna de las cinco últimas. Ya no se exige rotación periódica; la contraseña solo se cambia ante sospecha de compromiso.",
-        "El segundo factor de autenticación es obligatorio para todos los accesos a sistemas corporativos. Se admiten aplicaciones de autenticación y llaves de seguridad físicas; los SMS solo como respaldo temporal.",
-        "Los equipos se bloquean automáticamente tras cinco minutos de inactividad. No se permite instalar software no incluido en el catálogo corporativo sin autorización de Tecnología.",
+        "Passwords must be at least 14 characters long and cannot reuse any of the last five. Periodic rotation is no longer required; a password is changed only when a compromise is suspected.",
+        "Two-factor authentication is mandatory for all access to corporate systems. Authenticator apps and physical security keys are accepted; SMS only as a temporary fallback.",
+        "Devices lock automatically after five minutes of inactivity. Installing software that is not in the corporate catalog is not allowed without approval from Technology.",
       ),
     ],
   },
   {
-    id: "politicas/coche-empresa",
-    title: "Política de vehículo de empresa",
+    id: "policies/company-vehicle",
+    title: "Company vehicle policy",
     versions: [
       v(
         "v1",
-        "Tienen derecho a vehículo de empresa las personas del equipo comercial con cartera regional y los responsables de zona logística. La asignación se aprueba por la dirección general y se revisa cada dos años.",
-        "Se permite el uso personal del vehículo fuera del horario laboral, con una aportación mensual de 85 euros descontada en nómina. El límite anual es de 25000 kilómetros.",
-        "Las revisiones periódicas y las reparaciones se gestionan con el taller concertado a través del portal de flota. Cualquier avería se comunica en las 24 horas siguientes.",
+        "Sales team members with a regional portfolio and logistics area managers are entitled to a company vehicle. The assignment is approved by general management and reviewed every two years.",
+        "Personal use of the vehicle outside working hours is allowed, with a monthly contribution of 85 euros deducted from payroll. The annual limit is 25000 kilometers.",
+        "Periodic servicing and repairs are handled with the contracted garage through the fleet portal. Any breakdown is reported within 24 hours.",
       ),
     ],
   },
   {
-    id: "rrhh/onboarding",
-    title: "Guía de incorporación",
+    id: "hr/onboarding",
+    title: "Onboarding guide",
     versions: [
       v(
         "v1",
-        "Una semana antes de la incorporación, Personas envía la documentación de bienvenida. Tecnología prepara el portátil, la cuenta de correo y los accesos mínimos, activos desde las 9:00 del primer día.",
-        "La persona recién incorporada es recibida por su responsable directo, que asigna un compañero de referencia (buddy). Por la tarde hay una sesión de bienvenida con Personas.",
-        "El periodo de prueba es de 6 meses para el personal técnico y de gestión, y de dos meses para el resto de categorías. Hay reuniones de seguimiento a los 30, 60 y 90 días.",
+        "One week before the start date, People sends the welcome documentation. Technology prepares the laptop, the email account and the minimum access, active from 9:00 on the first day.",
+        "The new hire is welcomed by their direct manager, who assigns a reference colleague (buddy). In the afternoon there is a welcome session with People.",
+        "The probation period is 6 months for technical and management staff, and two months for all other categories. There are follow-up meetings at 30, 60 and 90 days.",
       ),
     ],
   },
   {
-    id: "rrhh/evaluacion-desempeno",
-    title: "Evaluación del desempeño",
+    id: "hr/performance-review",
+    title: "Performance review",
     versions: [
       v(
         "v1",
-        "La evaluación se realiza una vez al año, entre el 15 de enero y el 15 de marzo, y cubre el desempeño del año natural anterior. A mitad de año hay una revisión informal sin calificación.",
-        "Se utiliza una escala de 5 niveles: 1 por debajo de lo esperado, 3 cumple lo esperado y 5 excepcional. Toda valoración de nivel 1 o 5 debe incluir ejemplos concretos.",
-        "Cada persona mantiene una reunión de feedback de al menos 45 minutos con su responsable, en la que se acuerda un plan de desarrollo y los objetivos del año siguiente.",
+        "The review takes place once a year, between January 15 and March 15, and covers performance in the previous calendar year. Mid-year there is an informal check-in with no rating.",
+        "A 5-level scale is used: 1 below expectations, 3 meets expectations and 5 exceptional. Any rating of level 1 or 5 must include concrete examples.",
+        "Each person holds a feedback meeting of at least 45 minutes with their manager, in which a development plan and the goals for the following year are agreed.",
       ),
     ],
   },
   {
-    id: "rrhh/formacion",
-    title: "Política de formación y desarrollo",
+    id: "hr/training",
+    title: "Training and development policy",
     versions: [
       v(
         "v1",
-        "Cada persona dispone de un presupuesto anual de 800 euros para formación externa relacionada con su puesto. El presupuesto no se acumula de un año a otro. No se financian cursos de idiomas fuera del plan corporativo.",
-        "La solicitud se presenta en el portal de personas con descripción del curso, coste, fechas y justificación. Requiere la aprobación del responsable directo y la validación de Personas.",
-        "Para formaciones cuyo coste supere los 2.000 euros, la persona se compromete a permanecer en la empresa durante doce meses tras su finalización.",
+        "Each person has an annual budget of 800 euros for external training related to their role. The budget does not carry over from one year to the next. Language courses outside the corporate plan are not funded.",
+        "The request is submitted in the people portal with the course description, cost, dates and justification. It requires approval from the direct manager and validation from People.",
+        "For training that costs more than 2,000 euros, the employee commits to staying with the company for twelve months after completing it.",
       ),
     ],
   },
   {
-    id: "it/soporte-incidencias",
-    title: "Servicio de soporte y gestión de incidencias",
+    id: "it/support-incidents",
+    title: "Support service and incident management",
     versions: [
       v(
         "v1",
-        "Las incidencias se registran en el portal de tickets o por correo a soporte@altamira.example. Para incidencias críticas fuera del horario de oficina existe un teléfono de guardia publicado en la intranet.",
-        "El tiempo máximo de primera respuesta para incidencias críticas es de 4 horas, y para incidencias de prioridad alta, de 1 día laborable. Las medias se atienden en dos días laborables y las bajas en cinco.",
-        "Si una incidencia no se resuelve en el doble del tiempo de respuesta, se escala al responsable de Tecnología. Las incidencias críticas abren además un canal de crisis en el chat corporativo.",
+        "Incidents are logged in the ticket portal or by email to support@altamira.example. For critical incidents outside office hours there is an on-call phone number published on the intranet.",
+        "The maximum first-response time for critical incidents is 4 hours, and for high-priority incidents, 1 working day. Medium ones are handled within two working days and low ones within five.",
+        "If an incident is not resolved within twice the response time, it is escalated to the head of Technology. Critical incidents also open a crisis channel in the corporate chat.",
       ),
       v(
         "v2",
-        "Las incidencias se registran en el portal de tickets o por correo a soporte@altamira.example. Para incidencias críticas fuera del horario de oficina existe un teléfono de guardia publicado en la intranet.",
-        "El tiempo máximo de primera respuesta para incidencias críticas es de 2 horas, y para incidencias de prioridad alta, de 8 horas laborables. Las medias se atienden en dos días laborables y las bajas en cinco.",
-        "Si una incidencia no se resuelve en el doble del tiempo de respuesta, se escala al responsable de Tecnología. Las incidencias críticas abren además un canal de crisis en el chat corporativo.",
+        "Incidents are logged in the ticket portal or by email to support@altamira.example. For critical incidents outside office hours there is an on-call phone number published on the intranet.",
+        "The maximum first-response time for critical incidents is 2 hours, and for high-priority incidents, 8 working hours. Medium ones are handled within two working days and low ones within five.",
+        "If an incident is not resolved within twice the response time, it is escalated to the head of Technology. Critical incidents also open a crisis channel in the corporate chat.",
       ),
     ],
   },
   {
-    id: "it/equipos-y-dispositivos",
-    title: "Equipos y dispositivos corporativos",
+    id: "it/devices",
+    title: "Corporate devices",
     versions: [
       v(
         "v1",
-        "Cada persona recibe un portátil corporativo adecuado a su perfil: estándar, avanzado para perfiles técnicos o robusto para almacén. El equipo permanece en propiedad de la empresa.",
-        "Los portátiles se renuevan cada 4 años, o antes si una avería irreparable lo justifica. Los equipos retirados se borran de forma segura y se reciclan a través de un gestor autorizado.",
-        "La pérdida o el robo se comunican a soporte en cuanto se detecten y, como máximo, en dos horas. Tecnología bloquea el equipo de forma remota.",
+        "Each person receives a corporate laptop suited to their profile: standard, advanced for technical profiles or rugged for the warehouse. The device remains the property of the company.",
+        "Laptops are renewed every 4 years, or sooner if an unrepairable failure justifies it. Retired devices are securely wiped and recycled through an authorized handler.",
+        "Loss or theft is reported to support as soon as it is detected and within two hours at the latest. Technology locks the device remotely.",
       ),
     ],
   },
   {
-    id: "it/copias-de-seguridad",
-    title: "Política de copias de seguridad",
+    id: "it/backups",
+    title: "Backup policy",
     versions: [
       v(
         "v1",
-        "Se copian los servidores de aplicación, las bases de datos corporativas, los repositorios de documentos y la configuración de los servicios en la nube. Los portátiles no se copian de forma centralizada.",
-        "Las copias incrementales son automáticas y el objetivo de punto de recuperación es de 24 horas. Cada domingo se hace una copia completa.",
-        "Las copias diarias se conservan durante 30 días. Las copias completas mensuales se conservan doce meses y las anuales cinco años.",
+        "Application servers, corporate databases, document repositories and cloud service configuration are backed up. Laptops are not backed up centrally.",
+        "Incremental backups are automatic and the recovery point objective is 24 hours. A full backup is made every Sunday.",
+        "Daily backups are kept for 30 days. Monthly full backups are kept for twelve months and yearly ones for five years.",
       ),
     ],
   },
   {
-    id: "compliance/proteccion-datos",
-    title: "Política de protección de datos personales",
+    id: "compliance/data-protection",
+    title: "Personal data protection policy",
     versions: [
       v(
         "v1",
-        "El tratamiento de datos personales se rige por los principios de licitud, minimización, exactitud y confidencialidad. Solo se recogen los datos necesarios para la finalidad declarada.",
-        "Las personas pueden ejercer sus derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a privacidad@altamira.example. La empresa responde en un mes como máximo.",
-        "Ante una brecha que afecte a datos personales, el delegado notifica a la autoridad de control en un máximo de 72 horas desde que se tiene conocimiento. Cada brecha queda documentada.",
+        "The processing of personal data follows the principles of lawfulness, minimization, accuracy and confidentiality. Only the data needed for the stated purpose is collected.",
+        "People can exercise their rights of access, rectification, erasure, objection, restriction and portability by writing to privacy@altamira.example. The company answers within one month at most.",
+        "In the event of a breach affecting personal data, the data protection officer notifies the supervisory authority within 72 hours at most of becoming aware of it. Every breach is documented.",
       ),
     ],
   },
   {
-    id: "operaciones/compras-proveedores",
-    title: "Política de compras y proveedores",
+    id: "operations/procurement",
+    title: "Procurement and suppliers policy",
     versions: [
       v(
         "v1",
-        "Cualquier responsable de equipo puede iniciar una solicitud de compra dentro de su presupuesto anual. Las compras realizadas sin solicitud previa no se reembolsan, salvo urgencia justificada.",
-        "Las compras de hasta 500 euros las aprueba el responsable de equipo. Las compras de hasta 3.000 euros requieren la aprobación del director de área. Las compras superiores a 3.000 euros requieren además un segundo firmante de dirección general.",
-        "Para compras superiores a 1.500 euros se solicitan al menos tres ofertas comparables. Si se elige una oferta que no es la más económica, se documenta el motivo.",
+        "Any team lead can start a purchase request within their annual budget. Purchases made without a prior request are not reimbursed, except in a justified emergency.",
+        "Purchases of up to 500 euros are approved by the team lead. Purchases of up to 3,000 euros require approval from the area director. Purchases above 3,000 euros also require a second signatory from general management.",
+        "For purchases above 1,500 euros, at least three comparable quotes are requested. If a quote that is not the cheapest is chosen, the reason is documented.",
       ),
     ],
   },
   {
-    id: "operaciones/atencion-cliente",
-    title: "Protocolo de atención al cliente",
+    id: "operations/customer-service",
+    title: "Customer service protocol",
     versions: [
       v(
         "v1",
-        "La atención se ofrece por teléfono, correo electrónico y portal de clientes, en horario laborable de 9:00 a 18:00. Todas las interacciones se registran en el CRM.",
-        "Toda consulta recibe una primera respuesta en un máximo de 24 horas. Las reclamaciones por retrasos o daños en mercancía se confirman por escrito el mismo día laborable.",
-        "Si un envío lleva más de 24 horas sin actualización, atención al cliente abre una incidencia con el centro de origen y avisa al cliente antes de que este tenga que preguntar.",
+        "Service is offered by phone, email and the customer portal, during working hours from 9:00 to 18:00. All interactions are logged in the CRM.",
+        "Every inquiry receives a first response within 24 hours at most. Complaints about delays or damaged goods are confirmed in writing on the same working day.",
+        "If a shipment has gone more than 24 hours without an update, customer service opens an incident with the origin hub and notifies the customer before they have to ask.",
       ),
     ],
   },
