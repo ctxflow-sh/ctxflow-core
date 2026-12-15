@@ -1,14 +1,24 @@
 import { z } from "zod";
 import type { SignalId } from "./capabilities";
-import { pageQuerySchema, type Page } from "./agent-read";
+import { pageQuerySchema } from "./agent-read";
+import { isoDateTimeOffset, pageOutput } from "./contract/conventions";
 import { metricsQuerySchema } from "./metrics";
 import {
   OMISSION_KINDS,
-  type OmissionConfidence,
+  omissionKindSchema,
+  omissionSchema,
+  unavailableOmissionKindSchema,
+  type Omission,
   type OmissionKind,
+  type UnavailableOmissionKind,
 } from "./omission-kinds";
 
-export { OMISSION_KINDS, type OmissionKind };
+export {
+  OMISSION_KINDS,
+  type Omission,
+  type OmissionKind,
+  type UnavailableOmissionKind,
+};
 
 /** What an omission kind is and what the environment must have for it to be computed. */
 interface OmissionSpec {
@@ -58,69 +68,33 @@ export const omissionsQuerySchema = metricsQuerySchema.and(
 );
 export type OmissionsQuery = z.infer<typeof omissionsQuerySchema>;
 
-/** What proves an omission: the spans of the calls, the items and the ledger events behind them. */
-interface OmissionEvidence {
-  /** Span ids of the tool calls the omission is about. */
-  toolCallIds: string[];
-  /** Refs of the retrieved items the omission is about (`stale_context`). */
-  contextItemRefs: string[];
-  /** Ledger `seq` of the spans of the turn and of those calls, sorted, without repeats. */
-  evidenceIds: number[];
-}
-
-export interface Omission {
-  /** Stable id of the turn for links (`<trace id>-<turn span id>`). */
-  turnRef: string;
-  /** Stable id of the conversation for links; null with no conversation. */
-  conversationRef: string | null;
-  /** The agent id of the turn (`AgentRef.id`); null when it names none. */
-  agentId: string | null;
-  /** ISO 8601, event time of the turn. */
-  occurredAt: string;
-  kind: OmissionKind;
-  /** What the omission is about: the item ref, the call pair, or empty for the whole turn. */
-  subject: string;
-  /** Short machine code, e.g. `tool_error`. */
-  reasonCode: string;
-  /** The same reason for people. */
-  reason: string;
-  /** `low`: listed here but not counted anywhere (see `OmissionConfidence`). */
-  confidence: OmissionConfidence;
-  evidence: OmissionEvidence;
-}
-
-/** A kind the environment cannot compute: why, never a count of 0. */
-export interface UnavailableOmissionKind {
-  kind: OmissionKind;
-  reason: string;
-  /** The integration that unlocks the kind; null when none helps. */
-  unlockedBy: string | null;
-}
-
 /** Response of `GET /api/environments/:environmentId/omissions`: newest first. */
-export interface OmissionPage extends Page<Omission> {
+export const omissionPageSchema = pageOutput(omissionSchema).extend({
   /** Kinds left out because their signals are missing in the environment. */
-  unavailable: UnavailableOmissionKind[];
-}
+  unavailable: z.array(unavailableOmissionKindSchema),
+});
+export type OmissionPage = z.infer<typeof omissionPageSchema>;
 
-export interface OmissionKindSummary {
-  kind: OmissionKind;
-  label: string;
-  definition: string;
-  status: "available" | "unavailable";
+const omissionKindSummarySchema = z.object({
+  kind: omissionKindSchema,
+  label: z.string(),
+  definition: z.string(),
+  status: z.enum(["available", "unavailable"]),
   /** Omissions of this kind in the slice; null when unavailable. */
-  count: number | null;
+  count: z.number().nullable(),
   /** Why the kind is unavailable; null otherwise. */
-  reason: string | null;
+  reason: z.string().nullable(),
   /** The integration that unlocks the kind; null when available or when none helps. */
-  unlockedBy: string | null;
-}
+  unlockedBy: z.string().nullable(),
+});
+export type OmissionKindSummary = z.infer<typeof omissionKindSummarySchema>;
 
 /** Response of `GET /api/environments/:environmentId/omissions/summary`: always every kind. */
-export interface OmissionSummary {
-  environmentId: string;
-  range: { from: string | null; to: string | null };
+export const omissionSummarySchema = z.object({
+  environmentId: z.string(),
+  range: z.object({ from: isoDateTimeOffset, to: isoDateTimeOffset }),
   /** The `agent` filter as given (the agent's id); null when none. */
-  agentId: string | null;
-  kinds: OmissionKindSummary[];
-}
+  agentId: z.string().nullable(),
+  kinds: z.array(omissionKindSummarySchema),
+});
+export type OmissionSummary = z.infer<typeof omissionSummarySchema>;

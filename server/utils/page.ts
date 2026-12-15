@@ -1,12 +1,8 @@
-/** Encodes the keyset position (time, id) of the last row of a page. */
-export function encodeCursor(time: Date | null, id: number): string {
-  return Buffer.from(`${time?.toISOString() ?? ""}|${id}`).toString(
-    "base64url",
-  );
-}
+import { validation } from "../errors";
 
 /**
- * Decodes `encodeCursor`; throws 400 on anything else. `timeRequired` is true when the sorted
+ * Decodes the legacy `ISO time|id` cursor (millisecond time) that older clients may still send; throws a VALIDATION `DomainError` on
+ * anything else. `timeRequired` is true when the sorted
  * column is NOT NULL, so a cursor without a time is invalid.
  */
 export function decodeCursor(
@@ -24,7 +20,7 @@ export function decodeCursor(
     (date === null && timeRequired) ||
     (date !== null && Number.isNaN(date.getTime()))
   ) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { time: date, id };
 }
@@ -49,7 +45,7 @@ export function decodeJsonCursor(cursor: string): unknown[] {
   return Array.isArray(parsed) ? parsed : [];
 }
 
-/** Decodes `encodeCountCursor`; throws 400 on anything else. */
+/** Decodes `encodeCountCursor`; throws a VALIDATION `DomainError` on anything else. */
 export function decodeCountCursor(cursor: string): {
   count: number;
   key: string;
@@ -63,7 +59,7 @@ export function decodeCountCursor(cursor: string): {
     typeof asOf !== "number" ||
     !Number.isSafeInteger(asOf)
   ) {
-    throw createError({ statusCode: 400, statusMessage: "Invalid cursor" });
+    throw validation([], "Invalid cursor");
   }
   return { count, key, asOf };
 }
@@ -81,4 +77,24 @@ export function validCursorTime(time: string): boolean {
     !Number.isNaN(wall.getTime()) &&
     wall.toISOString().slice(0, 19) === time.slice(0, 19).replace(" ", "T")
   );
+}
+
+/** Cursor of a time-sorted page: the Postgres text of a timestamptz (`col::text`, microseconds) and a tie-break key. */
+export function encodeTimeCursor(time: string, key: string | number): string {
+  return Buffer.from(JSON.stringify([time, key])).toString("base64url");
+}
+
+/**
+ * Decodes `encodeTimeCursor`; throws a VALIDATION `DomainError` on anything else. The time is checked with `validCursorTime`, so it
+ * is safe to cast in SQL. The key is returned as it was encoded for the caller to check.
+ */
+export function decodeTimeCursor(cursor: string): {
+  time: string;
+  key: unknown;
+} {
+  const [time, key] = decodeJsonCursor(cursor);
+  if (typeof time !== "string" || !validCursorTime(time)) {
+    throw validation([], "Invalid cursor");
+  }
+  return { time, key };
 }

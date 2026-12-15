@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
-import type { C6Coverage } from "./lineage";
+import { c6CoverageSchema } from "./lineage";
 
 /** Metrics of the environment analytics. Single source of the wire contract. */
 export const METRIC_IDS = ["M3", "M4", "M5", "C6"] as const;
@@ -21,7 +21,7 @@ interface MetricSpec {
   definition: string;
   /** Signals (S1-S11) that must be present in the environment; else the metric is `unavailable`. */
   requires: readonly SignalId[];
-  /** Why the denominator is 0 when no filter is set (the generic text names the filters). */
+  /** Why the denominator is 0 (nothing to count in the window); the generic text names the filters. */
   emptyReason?: string;
   /** The environment must have recorded retrieval calls (a real 0 of N when none has ids). */
   needsRetrieval?: true;
@@ -64,14 +64,12 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
 
 /** `from` inclusive and `to` exclusive, ISO 8601: the range every environment view takes. */
 export const rangeFields = {
-  from: z.iso.datetime({ offset: true }).optional(),
-  to: z.iso.datetime({ offset: true }).optional(),
+  from: z.iso.datetime({ offset: true }),
+  to: z.iso.datetime({ offset: true }),
 };
 
-/** True when `from` is before `to`, or one of them is missing. */
-export const rangeOrdered = (q: { from?: string; to?: string }): boolean =>
-  q.from === undefined ||
-  q.to === undefined ||
+/** True when `from` is before `to`. */
+export const rangeOrdered = (q: { from: string; to: string }): boolean =>
   new Date(q.from) < new Date(q.to);
 
 /** The issue of a range whose `from` is not before `to`. */
@@ -96,38 +94,40 @@ export const metricsQuerySchema = z
 export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 
 /** One metric as a numerator and a denominator; the ratio is a convenience, never the only figure. */
-export interface MetricResult {
-  id: MetricId;
-  label: string;
-  unit: string;
-  definition: string;
+const metricResultSchema = z.object({
+  id: z.enum(METRIC_IDS),
+  label: z.string(),
+  unit: z.string(),
+  definition: z.string(),
   /**
    * `available`: every counted unit has a known state. `partial`: the figures cover the known
    * units only (see `coverage`). `unavailable`: a signal it needs is missing, or no unit is known
    * (see `reason`); the figures are then null, never 0.
    */
-  status: "available" | "partial" | "unavailable";
-  numerator: number | null;
-  denominator: number | null;
+  status: z.enum(["available", "partial", "unavailable"]),
+  numerator: z.number().nullable(),
+  denominator: z.number().nullable(),
   /** Null when the denominator is 0 or the metric is unavailable. */
-  ratio: number | null;
+  ratio: z.number().nullable(),
   /** Why the metric is unavailable or partial, or why a ratio is missing; null otherwise. */
-  reason: string | null;
+  reason: z.string().nullable(),
   /** The integration that unlocks the metric (or its missing part); null when none helps or nothing is missing. */
-  unlockedBy: string | null;
+  unlockedBy: z.string().nullable(),
   /** What is known and what is not (C6 only); null for the metrics that count every unit. */
-  coverage: C6Coverage | null;
-}
+  coverage: c6CoverageSchema.nullable(),
+});
+export type MetricResult = z.infer<typeof metricResultSchema>;
 
 /** Response of `GET /api/environments/:environmentId/metrics`. */
-export interface EnvironmentMetrics {
-  environmentId: string;
+export const environmentMetricsSchema = z.object({
+  environmentId: z.string(),
   /** The filters applied (ISO 8601 times, event time of the turn). */
-  range: { from: string | null; to: string | null };
+  range: z.object({ from: z.string(), to: z.string() }),
   /** The `agent` filter as given (the agent's id); null when none. */
-  agentId: string | null;
-  metrics: MetricResult[];
-}
+  agentId: z.string().nullable(),
+  metrics: z.array(metricResultSchema),
+});
+export type EnvironmentMetrics = z.infer<typeof environmentMetricsSchema>;
 
 /** Reason of a metric that needs retrieval calls the environment has not recorded. */
 export const NO_RETRIEVAL_REASON =

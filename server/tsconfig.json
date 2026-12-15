@@ -1,0 +1,19 @@
+{
+  // Nitro server. It compiles shared/ from source (a `references` entry would give it shared's
+  // emitted .d.ts, where the better-auth role types of shared/access.ts lose their identity). `.nitro/types` (pnpm postinstall: `nitropack prepare`) declares the routes; there are
+  // no auto-imports (`imports: false` in nitro.config.ts).
+  "extends": ["../.nitro/types/tsconfig.json", "../tsconfig.base.json"],
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "..",
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "noEmit": false,
+    "outDir": "../node_modules/.cache/tsc/server",
+    "tsBuildInfoFile": "../node_modules/.cache/tsc/server.tsbuildinfo",
+    "allowImportingTsExtensions": true,
+    "types": ["node"],
+    "paths": { "#shared/*": ["../shared/*"] }
+  },
+  "include": ["./**/*.ts", "../shared/**/*.ts", "../.nitro/types/**/*.d.ts"]
+}

@@ -10,6 +10,7 @@ import type {
 } from "../../shared/end-user-erasure";
 import { exportLineSchema } from "../../shared/project-export";
 import {
+  WINDOW,
   getRaw,
   postTraces,
   sendJson,
@@ -146,7 +147,7 @@ async function ingest(t: Tenant, bodies: unknown[]): Promise<void> {
   }
 }
 
-const base = (t: Tenant) => `/api/projects/${t.projectId}/end-users`;
+const base = (t: Tenant) => `/api/v1/projects/${t.projectId}/end-users`;
 async function post<T>(
   cookie: string,
   t: Tenant,
@@ -163,7 +164,7 @@ async function conversations(cookie: string, t: Tenant): Promise<string[]> {
   const res = await getRaw(
     server,
     cookie,
-    `/api/environments/${t.environmentId}/conversations?limit=100`,
+    `/api/v1/environments/${t.environmentId}/conversations?${WINDOW}&limit=100`,
   );
   expect(res.status).toBe(200);
   return ((await res.json()) as ConversationPage).items.map(
@@ -183,7 +184,7 @@ async function listedTraces(cookie: string, t: Tenant): Promise<string[]> {
     const res = await getRaw(
       server,
       cookie,
-      `/api/environments/${t.environmentId}/traces?limit=100`,
+      `/api/v1/environments/${t.environmentId}/traces?limit=100`,
     );
     expect(res.status).toBe(200);
     const page = (await res.json()) as TraceList;
@@ -214,7 +215,7 @@ async function signalsOf(cookie: string, t: Tenant): Promise<object[]> {
   const res = await getRaw(
     server,
     cookie,
-    `/api/environments/${t.environmentId}/capabilities`,
+    `/api/v1/environments/${t.environmentId}/capabilities`,
   );
   expect(res.status).toBe(200);
   return ((await res.json()) as EnvironmentCapabilities).signals
@@ -475,7 +476,7 @@ describe("end-user erasure by user.id", () => {
     const verify = await getRaw(
       server,
       cookie,
-      `/api/environments/${t.environmentId}/chain/verify`,
+      `/api/v1/environments/${t.environmentId}/chain/verify`,
     );
     expect(verify.status).toBe(200);
     expect(((await verify.json()) as ChainVerifyResponse).ok).toBe(true);
@@ -484,7 +485,7 @@ describe("end-user erasure by user.id", () => {
     const exported = await getRaw(
       server,
       cookie,
-      `/api/projects/${t.projectId}/export`,
+      `/api/v1/projects/${t.projectId}/export`,
     );
     expect(exported.status).toBe(200);
     const lines = (await exported.text())
@@ -636,7 +637,7 @@ describe("end-user erasure preview counts turns like the conversation pages", ()
       await getRaw(
         server,
         cookie,
-        `/api/environments/${t.environmentId}/conversations?limit=100`,
+        `/api/v1/environments/${t.environmentId}/conversations?${WINDOW}&limit=100`,
       )
     ).json()) as { items: { ref: string }[] };
     expect(list.items).toHaveLength(1);
@@ -644,7 +645,7 @@ describe("end-user erasure preview counts turns like the conversation pages", ()
       await getRaw(
         server,
         cookie,
-        `/api/environments/${t.environmentId}/conversations/${list.items[0]?.ref}/turns`,
+        `/api/v1/environments/${t.environmentId}/conversations/${list.items[0]?.ref}/turns`,
       )
     ).json()) as { items: unknown[] };
     expect(row).toMatchObject({
@@ -681,7 +682,7 @@ describe("end-user erasure and the label of a shared conversation", () => {
     const filtered = await getRaw(
       server,
       cookie,
-      `/api/environments/${t.environmentId}/conversations?user=${alice}`,
+      `/api/v1/environments/${t.environmentId}/conversations?${WINDOW}&user=${alice}`,
     );
     expect(((await filtered.json()) as ConversationPage).items).toEqual([]);
 

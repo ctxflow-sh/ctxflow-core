@@ -250,7 +250,7 @@ SQL
   # Our own messages (prefix "bootstrap-roles:") already say what is wrong; add the general rule for anything else.
   if ! echo "$out" | grep -q 'bootstrap-roles:' && echo "$out" | grep -qi 'bypassrls\|permission denied\|must be superuser\|must have'; then
     echo "bootstrap-roles: the admin user cannot create or alter the roles." >&2
-    echo "  The admin must be a superuser, or (PostgreSQL 16+) have CREATEROLE and BYPASSRLS (the roles ctxflow_key_resolver, ctxflow_chain_scanner and ctxflow_purger are BYPASSRLS) and the ADMIN OPTION on the existing ctxflow roles (the creator has it), plus CREATEDB to hand the database over, and CREATEDB or REPLICATION when an existing ctxflow role has that attribute and it has to be removed. Neon's neondb_owner has CREATEROLE, CREATEDB and BYPASSRLS. Otherwise create the roles by hand (see the README, Database roles)." >&2
+    echo "  The admin must be a superuser, or (PostgreSQL 16+) have CREATEROLE and BYPASSRLS (the roles ctxflow_key_resolver, ctxflow_chain_scanner and ctxflow_purger are BYPASSRLS) and the ADMIN OPTION on the existing ctxflow roles (the creator has it), plus CREATEDB to hand the database over, and CREATEDB or REPLICATION when an existing ctxflow role has that attribute and it has to be removed. A managed Postgres owner role often has CREATEROLE, CREATEDB and BYPASSRLS. Otherwise create the roles by hand (see the README, Database roles)." >&2
   fi
   exit 1
 fi

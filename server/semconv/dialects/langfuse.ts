@@ -1,5 +1,7 @@
 import {
+  AGENT_NAME,
   AGENT_OPERATION,
+  CTXFLOW_TOOL_NAME,
   CONVERSATION_ID,
   END_USER_ID,
   LLM_MODEL,
@@ -9,6 +11,7 @@ import {
   TOOL_KIND,
 } from "../generated.ts";
 import type { Dialect } from "./types.ts";
+import { when } from "./types.ts";
 
 /**
  * langfuse 5.3.0 (Python SDK), 6.2.0 (@langfuse/core): content patterns reviewed against the attribute classes of the Langfuse SDKs (langfuse/_client/attributes.py, @langfuse/core LangfuseOtelSpanAttributes)
@@ -67,7 +70,7 @@ const content: Dialect["content"] = [
 /**
  * Langfuse (SDK 5.x, JS SDK 6.x). `langfuse.observation.type` is `span`, `agent`, `tool`, `chain`, `retriever`,
  * `evaluator`, `guardrail`, `generation`, `embedding` or `event`: an agent is an agent invocation, a tool or a
- * retriever a tool call, a generation a model call of unknown shape. The model is `langfuse.observation.model.name`
+ * retriever a tool call (the name of a tool or an agent is the span name), a generation a model call of unknown shape. The model is `langfuse.observation.model.name`
  * and the usage is a JSON object (`input`, `output`) in `langfuse.observation.usage_details`. The session and user of a
  * trace are the OTel `session.id` and `user.id` (read by the otel-core rows); the JS SDK also writes `langfuse.session.id`
  * and `langfuse.user.id`.
@@ -87,6 +90,19 @@ const compat: Dialect["compat"] = [
       kind: "enum",
       values: { tool: "tool", retriever: "retrieval" },
     },
+  },
+  // The SDK writes the name of a tool or an agent only as the span name.
+  {
+    source: "span.name",
+    from: "name",
+    when: [when.equals("langfuse.observation.type", "tool")],
+    target: CTXFLOW_TOOL_NAME,
+  },
+  {
+    source: "span.name",
+    from: "name",
+    when: [when.equals("langfuse.observation.type", "agent")],
+    target: AGENT_NAME,
   },
   {
     source: "langfuse.observation.type",

@@ -666,6 +666,55 @@
       "when": 1798989000000,
       "tag": "0094_drop_adapter_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798989100000,
+      "tag": "0095_license_cert",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798989200000,
+      "tag": "0096_license_activation",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798989300000,
+      "tag": "0097_licensing_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798989400000,
+      "tag": "0098_span_tool_operation_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798989500000,
+      "tag": "0099_api_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1798989600000,
+      "tag": "0100_api_key_rate_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798989700000,
+      "tag": "0101_oauth_provider",
+      "breakpoints": true
     }
   ]
 }

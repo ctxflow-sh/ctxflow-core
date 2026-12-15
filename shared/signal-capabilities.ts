@@ -13,7 +13,7 @@ import {
   noIgnoredAttributes,
   type DerivedCapability,
   type EnvironmentCapabilities,
-  type IgnoredAttributes,
+  type IgnoredAttributesSummary,
   type SignalCapability,
   type SignalId,
   type SignalState,
@@ -73,7 +73,7 @@ function stateOf(
 export function buildCapabilities(
   environmentId: string,
   rows: readonly SignalSeen[],
-  ignoredAttributes: IgnoredAttributes = noIgnoredAttributes(),
+  ignoredAttributes: IgnoredAttributesSummary = noIgnoredAttributes(),
   derived: DerivedCapability[],
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));

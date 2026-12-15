@@ -68,8 +68,8 @@ CREATE INDEX "index_event_chunk_idx" ON "index_event" USING btree ("tenant_id","
 CREATE UNIQUE INDEX "source_event_event_uq" ON "source_event" USING btree ("tenant_id","project_id","environment_id","event_id");--> statement-breakpoint
 CREATE INDEX "source_event_source_idx" ON "source_event" USING btree ("tenant_id","project_id","environment_id","source_name","source_id","observed_at");
 --> statement-breakpoint
--- Row-level security (M11 T4). Runs as the owner role. Derived tables (rebuilt from the evidence
--- ledger, P6), like the canonical agent tables of 0008 and 0017: the app role keeps SELECT,
+-- Row-level security. Runs as the owner role. Derived tables (rebuilt from the evidence
+-- ledger), like the canonical agent tables of 0008 and 0017: the app role keeps SELECT,
 -- INSERT, UPDATE and DELETE (default privileges of 0002); tenant AND project must both be set
 -- (fail closed).
 ALTER TABLE "index_event" ENABLE ROW LEVEL SECURITY;

@@ -1,8 +1,8 @@
-import type { span } from "../db/schema";
+import type { SpanRow } from "./trace.repo";
 
 /** The columns of the latest version of a span that the per-trace rules read. */
 export type LabelSpan = Pick<
-  typeof span.$inferSelect,
+  SpanRow,
   | "spanId"
   | "parentSpanId"
   | "startedAt"
@@ -262,9 +262,15 @@ function byStartOf(times: Times) {
   };
 }
 
+/** Most parent hops the sub-agent walk takes; the SQL readers (`subAgentSql`) walk the same number. */
+export const MAX_AGENT_HOPS = 32;
+
 /**
- * Turn spans: an agent span whose direct parent is not an agent or a tool span (the one-hop
- * sub-agent rule: an agent under an agent or a tool is a sub-agent, not a turn).
+ * Turn spans: an agent span that is not a sub-agent. An agent span is a sub-agent when, walking up its
+ * parent chain, an agent span or a tool span comes before any step span. The walk stops at a step span
+ * (the agent is then a turn of that step), at a span with no parent, at a parent that is not in the
+ * trace, or after `MAX_AGENT_HOPS` hops; in all four cases the agent span is a turn span. An ancestor
+ * that is both a step and an agent or tool span counts as agent or tool.
  * A trace with no turn span but with activity is one turn on its earliest parentless span.
  */
 function turnMarks(
@@ -272,13 +278,18 @@ function turnMarks(
   byId: Map<string, LabelSpan>,
   byStart: (a: LabelSpan, b: LabelSpan) => number,
 ): { marks: LabelSpan[]; traceTurn: boolean } {
-  const agents = spans.filter(
-    (s) =>
-      isAgent(s) &&
-      !((p) => p !== undefined && (isAgent(p) || isTool(p)))(
-        s.parentSpanId === null ? undefined : byId.get(s.parentSpanId),
-      ),
-  );
+  const isSubAgent = (s: LabelSpan): boolean => {
+    let id = s.parentSpanId;
+    for (let hop = 0; hop < MAX_AGENT_HOPS && id !== null; hop++) {
+      const p = byId.get(id);
+      if (p === undefined) return false;
+      if (isAgent(p) || isTool(p)) return true;
+      if (isStep(p)) return false;
+      id = p.parentSpanId;
+    }
+    return false;
+  };
+  const agents = spans.filter((s) => isAgent(s) && !isSubAgent(s));
   if (agents.length > 0) return { marks: agents, traceTurn: false };
   if (!spans.some((s) => isAgent(s) || isLlm(s) || isTool(s))) {
     return { marks: [], traceTurn: false };
@@ -295,8 +306,7 @@ function turnMarks(
  *
  * Value dimensions (conversation, run, end user) use rules 0-3 over the carriers (spans with the column
  * set). Span dimensions (step, turn) use the same rules over the marking spans: a step span
- * is `isStep`; a turn span is an agent span whose direct parent is not an agent or a tool
- * (the one-hop sub-agent rule), or, with activity and no such span, the trace itself (fallback turn).
+ * is `isStep`; a turn span is an agent span that is not a sub-agent (an agent or a tool span comes before any step span going up), or, with activity and no such span, the trace itself (fallback turn).
  * Steps split the trace: with more than one step span, the conversation and turn rules run
  * inside each step (the spans in no step form one "outside" segment); the run rules run over the
  * whole trace. Per step and per dimension (conversation, turn), in this order:

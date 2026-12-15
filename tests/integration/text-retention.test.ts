@@ -4,6 +4,7 @@ import type { TurnDetail } from "../../shared/agent-read";
 import type { EnvironmentMetrics } from "../../shared/metrics";
 import type { TurnText } from "../../shared/turn-text";
 import {
+  WINDOW,
   getJson,
   ingestFixture,
   sendJson,
@@ -78,7 +79,7 @@ describe("text retention: the scheduled text:sweep", () => {
       server,
       cookie,
       "PATCH",
-      `/api/projects/${tenant.projectId}/settings`,
+      `/api/v1/projects/${tenant.projectId}/settings`,
       { textRetentionDays: 1 },
     );
     expect(settings.status).toBe(200);
@@ -97,7 +98,7 @@ describe("text retention: the scheduled text:sweep", () => {
         "the fixture has fewer than two turns with retrieved items",
       );
     }
-    const base = `/api/environments/${tenant.environmentId}`;
+    const base = `/api/v1/environments/${tenant.environmentId}`;
     const read = async () => ({
       turn: await getJson<TurnDetail>(
         server,
@@ -107,7 +108,7 @@ describe("text retention: the scheduled text:sweep", () => {
       metrics: await getJson<EnvironmentMetrics>(
         server,
         cookie,
-        `${base}/metrics`,
+        `${base}/metrics?${WINDOW}`,
       ),
       text: await getJson<TurnText>(
         server,

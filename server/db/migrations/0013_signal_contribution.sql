@@ -31,7 +31,7 @@ ALTER TABLE "environment_signal" DROP COLUMN "coverage";--> statement-breakpoint
 ALTER TABLE "environment_signal" ADD CONSTRAINT "environment_signal_coverage_ck" CHECK (("environment_signal"."coverage_num" is null and "environment_signal"."coverage_den" is null) or ("environment_signal"."coverage_num" is not null and "environment_signal"."coverage_den" is not null and "environment_signal"."coverage_num" >= 0 and "environment_signal"."coverage_num" <= "environment_signal"."coverage_den" and "environment_signal"."coverage_den" > 0));
 
 --> statement-breakpoint
--- Full normalization reset, for every environment. The adapter versions changed (T6, T7), S1-S6 are
+-- Full normalization reset, for every environment. The adapter versions changed, S1-S6 are
 -- now the sum of `signal_contribution` rows and write no evidence_link, so everything derived is
 -- rebuilt by the sweep from the ledger. The migration runs as the table owner, which is subject to
 -- the FORCEd policies and has no `app.tenant_id` here: a plain DELETE would match no row. So FORCE

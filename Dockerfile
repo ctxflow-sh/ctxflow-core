@@ -7,19 +7,25 @@ FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS build
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# postinstall runs `nuxt prepare`, which needs the sources; skip it here.
+# postinstall runs `nitropack prepare`, which needs the sources; skip it here (the build prepares).
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
-RUN pnpm exec nuxt prepare && pnpm build && pnpm check:bundle
+RUN pnpm build && pnpm check:bundle
 # Third-party notices (Nitro drops the LICENSE files of the packages it traces). Shipped at
 # /licenses/THIRD_PARTY_NOTICES.txt; the server route /third-party-notices.txt reads it at runtime.
 RUN node scripts/third-party-notices.ts /notices/THIRD_PARTY_NOTICES.txt
+# The notices step read the source maps; nothing at runtime does. Drop them and the build-time OpenAPI
+# documents (the server generates the public spec at runtime), so the image ships no extra build artifacts.
+RUN find .output -name '*.map' -type f -delete && rm -rf .output/openapi
 # The migrate command: one file with drizzle-orm and postgres inside, so the image needs no node_modules.
+# The shipped migrations drop their whole-line SQL comments (design notes stay in the source repo); the
+# statement-breakpoint markers are kept because the migrator splits statements on them.
 RUN pnpm exec esbuild scripts/db-migrate.ts --bundle --platform=node --format=esm --target=node24 \
       --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
       --outfile=/tools/db-migrate.mjs \
  && cp -r server/db/migrations /tools/migrations \
+ && sed -i -E '/^[[:space:]]*--/{/-->[[:space:]]*statement-breakpoint/!d}' /tools/migrations/*.sql \
  && cp docker/initdb/01-roles.sh /tools/01-roles.sh
 
 FROM node:${NODE_VERSION}-alpine
@@ -31,6 +37,8 @@ WORKDIR /app
 COPY --from=build /src/.output .output
 COPY --from=build /tools tools
 COPY --from=build /notices/THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
+COPY LICENSE /licenses/LICENSE
+COPY ee/LICENSE /licenses/ee/LICENSE
 COPY docker/entrypoint.sh /usr/local/bin/ctxflow-entrypoint
 USER node
 EXPOSE 3000

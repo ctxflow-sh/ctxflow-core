@@ -1,9 +1,9 @@
-// Generates the third-party notices of the self-hosted image from the finished `nuxt build`.
+// Generates the third-party notices of the self-hosted image from the finished `pnpm build`.
 // Why: Nitro traces ~60 npm packages into .output/server/node_modules without their LICENSE files, and the bundler
 // strips licence comments from inlined code, so the image would carry third-party code with no notice.
 // Package set (union): (1) packages with code in .output/server/node_modules, (2) packages inlined into the server
 // chunks (read from the server source maps), (3) the runtime `dependencies` of package.json and their own
-// `dependencies`, which covers the client bundle (it has no source maps); nuxt is not expanded (build tooling).
+// `dependencies`, which covers the client bundle (it has no source maps); nitropack is not expanded (build tooling).
 // Licence texts come from the installed packages (node_modules/.pnpm). The build fails on an unknown or copyleft licence, and on a package with no licence file unless its licence needs no text or has a fallback in licenses/.
 // Static texts (fonts, shadcn, Apache-2.0 for the copied proto) are read from licenses/.
 // Usage: node scripts/third-party-notices.ts [out-file]   (default .output/THIRD_PARTY_NOTICES.txt)
@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path";
 
 const ROOT = process.cwd();
 const OUTPUT = join(ROOT, ".output");
-const NOT_EXPANDED = new Set(["nuxt"]);
+const NOT_EXPANDED = new Set(["nitropack"]);
 // Build tools that never reach the output (their licences, e.g. MPL-2.0 lightningcss, are not obligations of the image).
 const BUILD_ONLY = new Set(["@tailwindcss/vite"]);
 const LICENSE_FILE = /^(licen[sc]e|copying|notice)([-_.].*)?$/i;
@@ -30,6 +30,13 @@ const NO_TEXT_NEEDED = new Set(["Unlicense", "0BSD", "MIT-0", "CC0-1.0"]);
 const FORBIDDEN_AT_RUNTIME = /(^|[^A-Z])(A?GPL|LGPL|SSPL)/i;
 // Packages without a licence file whose standard text we carry in licenses/.
 const FALLBACK_TEXT = new Map([["Apache-2.0", "Apache-2.0.txt"]]);
+// The same for one package, by `name@major`, when its licence text carries its own copyright line.
+// `@vue/devtools-api@6`: the text of the vuejs/devtools-v6 repository LICENSE at tag v6.6.4.
+// `@cfworker/json-schema@4`: the text of the cfworker/cfworker repository LICENSE.md.
+const FALLBACK_BY_PACKAGE = new Map([
+  ["@vue/devtools-api@6", "MIT-vue-devtools-api.txt"],
+  ["@cfworker/json-schema@4", "MIT-cfworker-json-schema.txt"],
+]);
 
 const byCodePoint = (a: string, b: string): number => {
   if (a === b) return 0;
@@ -127,7 +134,7 @@ function dependencyNames(pkgFile: string): string[] {
   return isRecord(deps) ? Object.keys(deps) : [];
 }
 
-/** Direct runtime dependencies and their own dependencies (client bundle); nuxt is not expanded. */
+/** Direct runtime dependencies and their own dependencies (client bundle); nitropack is not expanded. */
 function runtimeNames(store: Map<string, string[]>): Set<string> {
   const names = new Set<string>();
   const visit = (name: string): void => {
@@ -210,7 +217,9 @@ function noticeText(pkg: Pkg): string {
     throw new Error(`${label}: copyleft licence in a runtime package`);
   const text = licenseText(pkg);
   if (text !== "") return text;
-  const fallback = FALLBACK_TEXT.get(pkg.license);
+  const fallback =
+    FALLBACK_BY_PACKAGE.get(`${pkg.name}@${pkg.version.split(".")[0]}`) ??
+    FALLBACK_TEXT.get(pkg.license);
   if (fallback !== undefined)
     return `No licence file is published in this package. Declared licence: ${pkg.license}.\n\n${staticText(fallback)}`;
   if (NO_TEXT_NEEDED.has(pkg.license))
@@ -251,7 +260,7 @@ Alpine Linux and Node.js (in the image, not in this file)
     ),
     section(
       "Fonts (SIL Open Font License 1.1)",
-      `Space Grotesk and JetBrains Mono, self-hosted as woff2 files in /_nuxt/fonts.
+      `Space Grotesk and JetBrains Mono, self-hosted as woff2 files in /assets (bundled from the @fontsource packages).
 
 ${staticText("OFL-SpaceGrotesk.txt")}
 
@@ -261,7 +270,7 @@ ${staticText("OFL-JetBrainsMono.txt")}`,
     ),
     section(
       "Copied sources",
-      `shadcn-vue components in app/components/ui (MIT), derived from shadcn/ui (MIT).
+      `shadcn-vue components in app/src/components/ui (MIT), derived from shadcn/ui (MIT).
 
 ${staticText("shadcn-vue-LICENSE.txt")}
 

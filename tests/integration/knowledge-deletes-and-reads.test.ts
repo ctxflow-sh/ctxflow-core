@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   postTraces,
   startServer,
@@ -44,13 +45,13 @@ async function send(tenant: Tenant, body: unknown): Promise<void> {
   expect((await postTraces(server, tenant.secret, body)).status).toBe(200);
 }
 
-const api = (t: Tenant) => `/api/environments/${t.environmentId}`;
+const api = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
 
 async function turnOf(tenant: Tenant, cookie: string, label: string) {
   const conversations = await getJson<Page<ConversationSummary>>(
     server,
     cookie,
-    `${api(tenant)}/conversations?limit=100`,
+    `${api(tenant)}/conversations?${WINDOW}&limit=100`,
   );
   const c = conversations.items.find((x) => x.key === `s-${label}`);
   if (c === undefined) throw new Error(`no conversation s-${label}`);

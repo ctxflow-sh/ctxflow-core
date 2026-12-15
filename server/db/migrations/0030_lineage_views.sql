@@ -3,14 +3,14 @@ CREATE INDEX "index_event_index_time_idx" ON "index_event" USING btree ("tenant_
 CREATE INDEX "index_event_chunk_only_idx" ON "index_event" USING btree ("tenant_id","project_id","environment_id","chunk_id","observed_at","id");--> statement-breakpoint
 CREATE INDEX "source_event_source_only_idx" ON "source_event" USING btree ("tenant_id","project_id","environment_id","source_id","observed_at","id");
 --> statement-breakpoint
--- Lineage views (M12 T1-T3, core-architecture §4.3): C4 (is the chunk in the index at t) and C6
+-- Lineage views: C4 (is the chunk in the index at t) and C6
 -- (is the source of the chunk still the published one at t), computed at read time from the
 -- observer events (`index_event`, `source_event`) and the retrieval (`context_item`). No table, no
 -- cache: an event that arrives late changes the verdict of the next query. `security_invoker = on`
 -- and read only for the app role, like 0024/0025.
 --
 -- t = `tool_call.started_at` of the call that returned the item, else `turn.started_at`.
--- Window of an event (P5): the change happened between `since` and `observed_at`; without `since`
+-- Window of an event: the change happened between `since` and `observed_at`; without `since`
 -- it is `observed_at - poll_interval_s`; without both, the instant `observed_at`. An event is
 -- valid from `observed_at`; a `resync` event is a baseline: `observed_at` is only an upper bound
 -- of the change and `since` is unknown. Never inferred: before the first observation, `unknown`.

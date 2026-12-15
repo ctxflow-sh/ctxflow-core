@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-ctxflow-SUL
-import { checkLimit, getEntitlements } from "../entitlements/resolve";
-import { LIMIT_NAMES } from "../limits/get-limit";
+import { createError, defineEventHandler, getQuery } from "h3";
+import { checkLimit } from "../entitlements/resolve";
+import { getEntitlements } from "../http/get-entitlements";
+import { LIMIT_NAMES } from "../limits/limits.rules";
 
 /**
- * Count-limit route of the test build, mounted by `nuxt.config.ts` only when `CTXFLOW_TEST_BUILD=1`.
+ * Count-limit route of the test build, mounted by `nitro.config.ts` only when `CTXFLOW_TEST_BUILD=1`.
  * `?limit=<name>&current=<n>` runs `checkLimit` with `n` items that already exist.
  */
 export default defineEventHandler(async (event) => {

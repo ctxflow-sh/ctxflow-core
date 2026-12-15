@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   postTraces,
   startServer,
@@ -213,7 +214,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   let cookieB: string;
   let staging: Tenant;
   let anonymous: Tenant;
-  const base = (t: Tenant) => `/api/environments/${t.environmentId}/actions`;
+  const base = (t: Tenant) => `/api/v1/environments/${t.environmentId}/actions`;
 
   beforeAll(async () => {
     a = await seedTenant(admin, "act-a");
@@ -261,7 +262,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const users = await getJson<ActionUsersPage>(
       server,
       cookieA,
-      `${base(a)}/users`,
+      `${base(a)}/users?${WINDOW}`,
     );
     expect(users.unavailable).toBeNull();
     expect(users.items).toEqual([
@@ -308,7 +309,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const all = await getJson<ActionCallPage>(
       server,
       cookieA,
-      `${base(a)}/calls?limit=100`,
+      `${base(a)}/calls?${WINDOW}&limit=100`,
     );
     expect(all.items).toHaveLength(total);
     expect(total).toBe(5);
@@ -317,14 +318,14 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const first = await getJson<ActionUsersPage>(
       server,
       cookieA,
-      `${base(a)}/users?limit=1`,
+      `${base(a)}/users?${WINDOW}&limit=1`,
     );
     expect(first.items.map((u) => u.userRef)).toEqual(["alice"]);
     expect(first.nextCursor).not.toBeNull();
     const second = await getJson<ActionUsersPage>(
       server,
       cookieA,
-      `${base(a)}/users?limit=1&cursor=${encodeURIComponent(first.nextCursor ?? "")}`,
+      `${base(a)}/users?${WINDOW}&limit=1&cursor=${encodeURIComponent(first.nextCursor ?? "")}`,
     );
     expect(second.items.map((u) => u.userRef)).toEqual(["bob"]);
     // Only the first page carries the summary.
@@ -338,13 +339,13 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const aliceCalls = await getJson<ActionCallPage>(
       server,
       cookieA,
-      `${base(a)}/calls?user=alice`,
+      `${base(a)}/calls?${WINDOW}&user=alice`,
     );
-    // Newest first: the local call (hour 3, status unset: the span has no status), then the two pairs of hour 0 (one per tool).
+    // Newest first: the local call (hour 3, status ok: it finished with no status set), then the two pairs of hour 0 (one per tool).
     expect(
       aliceCalls.items.map((c) => [c.toolName, c.status, c.remote, c.userRef]),
     ).toEqual([
-      ["lookup", "unset", false, "alice"],
+      ["lookup", "ok", false, "alice"],
       ["send_email", "error", true, "alice"],
       ["search_docs", "ok", true, "alice"],
     ]);
@@ -356,12 +357,12 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const pageOne = await getJson<ActionCallPage>(
       server,
       cookieA,
-      `${base(a)}/calls?user=alice&limit=2`,
+      `${base(a)}/calls?${WINDOW}&user=alice&limit=2`,
     );
     const pageTwo = await getJson<ActionCallPage>(
       server,
       cookieA,
-      `${base(a)}/calls?user=alice&limit=2&cursor=${encodeURIComponent(pageOne.nextCursor ?? "")}`,
+      `${base(a)}/calls?${WINDOW}&user=alice&limit=2&cursor=${encodeURIComponent(pageOne.nextCursor ?? "")}`,
     );
     expect([...pageOne.items, ...pageTwo.items]).toEqual(aliceCalls.items);
     expect(pageTwo.nextCursor).toBeNull();
@@ -369,7 +370,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const none = await getJson<ActionCallPage>(
       server,
       cookieA,
-      `${base(a)}/calls?unattributed=true`,
+      `${base(a)}/calls?${WINDOW}&unattributed=true`,
     );
     expect(none.items.map((c) => [c.toolName, c.userRef])).toEqual([
       ["search_docs", null],
@@ -387,8 +388,12 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect(ranged.unattributed?.calls).toBe(1);
 
     expect(
-      (await get(cookieA, `${base(a)}/calls?user=alice&unattributed=true`))
-        .status,
+      (
+        await get(
+          cookieA,
+          `${base(a)}/calls?${WINDOW}&user=alice&unattributed=true`,
+        )
+      ).status,
     ).toBe(400);
   });
 
@@ -397,15 +402,19 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const own = await getJson<ActionUsersPage>(
       server,
       cookieB,
-      `${base(b)}/users`,
+      `${base(b)}/users?${WINDOW}`,
     );
     expect(own.items.map((u) => [u.userRef, u.calls])).toEqual([
       ["mallory", 1],
     ]);
     // The other tenant's environment id gives the same 404 as one that does not exist.
     for (const path of ["users", "calls"]) {
-      expect((await get(cookieB, `${base(a)}/${path}`)).status).toBe(404);
-      expect((await get(cookieA, `${base(b)}/${path}`)).status).toBe(404);
+      expect((await get(cookieB, `${base(a)}/${path}?${WINDOW}`)).status).toBe(
+        404,
+      );
+      expect((await get(cookieA, `${base(b)}/${path}?${WINDOW}`)).status).toBe(
+        404,
+      );
     }
     // An agent of another tenant is a 404, not an empty page.
     const [agentOfB] = await admin<
@@ -414,10 +423,12 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect(agentOfB).toBeDefined();
     const agentParam = encodeURIComponent(agentOfB?.id ?? "");
     expect(
-      (await get(cookieA, `${base(a)}/users?agent=${agentParam}`)).status,
+      (await get(cookieA, `${base(a)}/users?${WINDOW}&agent=${agentParam}`))
+        .status,
     ).toBe(404);
     expect(
-      (await get(cookieA, `${base(a)}/calls?agent=${agentParam}`)).status,
+      (await get(cookieA, `${base(a)}/calls?${WINDOW}&agent=${agentParam}`))
+        .status,
     ).toBe(404);
   });
 
@@ -426,7 +437,8 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       JSON.stringify(["2026-99-99 99:99:99+00", 1]),
     ).toString("base64url");
     expect(
-      (await get(cookieA, `${base(a)}/calls?cursor=${cursor}`)).status,
+      (await get(cookieA, `${base(a)}/calls?${WINDOW}&cursor=${cursor}`))
+        .status,
     ).toBe(400);
   });
 
@@ -434,13 +446,13 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const users = await getJson<ActionUsersPage>(
       server,
       cookieA,
-      `${base(a)}/users`,
+      `${base(a)}/users?${WINDOW}`,
     );
     expect(users.items.map((u) => u.userRef)).not.toContain("carol");
     const other = await getJson<ActionUsersPage>(
       server,
       cookieA,
-      `${base(staging)}/users`,
+      `${base(staging)}/users?${WINDOW}`,
     );
     expect(other.items.map((u) => [u.userRef, u.calls])).toEqual([
       ["carol", 1],
@@ -452,7 +464,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const users = await getJson<ActionUsersPage>(
       server,
       cookieA,
-      `${base(anonymous)}/users`,
+      `${base(anonymous)}/users?${WINDOW}`,
     );
     expect(users.items).toEqual([]);
     expect(users.unattributed).toBeNull();
@@ -462,7 +474,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       const calls = await getJson<ActionCallPage>(
         server,
         cookieA,
-        `${base(anonymous)}/calls?${q}`,
+        `${base(anonymous)}/calls?${WINDOW}&${q}`,
       );
       expect(calls.unavailable).toContain("Identity");
     }
@@ -470,7 +482,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const all = await getJson<ActionCallPage>(
       server,
       cookieA,
-      `${base(anonymous)}/calls`,
+      `${base(anonymous)}/calls?${WINDOW}`,
     );
     expect(all.unavailable).toBeNull();
     expect(all.items.map((c) => [c.toolName, c.userRef])).toEqual([
@@ -481,7 +493,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   it("filters conversations by date in both modes", async () => {
     type Conversations = { items: { key: string }[] };
     const url = (q: string) =>
-      `/api/environments/${a.environmentId}/conversations?${q}`;
+      `/api/v1/environments/${a.environmentId}/conversations?${q}`;
     const keys = async (q: string) =>
       (await getJson<Conversations>(server, cookieA, url(q))).items.map(
         (c) => c.key,
@@ -501,7 +513,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const first = await getJson<Conversations & { nextCursor: string | null }>(
       server,
       cookieA,
-      url("user=alice&limit=1"),
+      url(`${WINDOW}&user=alice&limit=1`),
     );
     expect(first.items).toHaveLength(1);
     expect(first.nextCursor).not.toBeNull();

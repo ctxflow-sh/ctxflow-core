@@ -1,12 +1,50 @@
+import { notFound } from "../errors";
+import { useDb } from "./db";
 import { and, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import type { LedgerContext } from "../ledger";
-import type { TenantContext } from "./require-permission";
+import type { TenantContext } from "./tenant-context";
 
 type Db = PostgresJsDatabase<typeof schema>;
 /** Transaction handle on which the RLS settings of `withTenant` are active. */
 export type TenantTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** The transaction as services see it: opaque, no members. Only `dbOf` gets the queryable handle behind it. */
+export class Tx {
+  declare private readonly nominal: true;
+}
+
+const handles = new WeakMap<Tx, TenantTx>();
+
+/** Runs `fn` with the opaque handle of `tx`; the handle stops working when `fn` ends (`dbOf` throws on it). */
+async function withHandle<T>(
+  tx: TenantTx,
+  fn: (handle: Tx) => Promise<T>,
+): Promise<T> {
+  const handle = new Tx();
+  handles.set(handle, tx);
+  try {
+    return await fn(handle);
+  } finally {
+    handles.delete(handle);
+  }
+}
+
+/** The queryable transaction behind a `Tx`. For repos and the data layer only (an ESLint rule enforces it). */
+export function dbOf(tx: Tx): TenantTx {
+  const db = handles.get(tx);
+  if (db === undefined) throw new Error("dbOf: not a transaction handle");
+  return db;
+}
+
+/** Runs `fn` in a nested transaction (a savepoint) of `tx`, with its own opaque handle. */
+export function nestedTransaction<T>(
+  tx: Tx,
+  fn: (inner: Tx) => Promise<T>,
+): Promise<T> {
+  return dbOf(tx).transaction((inner) => withHandle(inner, fn));
+}
 
 const TX_SNAPSHOT = sql`set transaction isolation level repeatable read read only`;
 
@@ -57,7 +95,7 @@ function tenantSettings(tx: TenantTx, tenantId: string, projectId?: string) {
  */
 export function withTenant<T>(
   ctx: Pick<TenantContext, "tenantId">,
-  fn: (tx: TenantTx) => Promise<T>,
+  fn: (tx: Tx) => Promise<T>,
   options: {
     projectId?: string;
     /** Run as a read-only REPEATABLE READ transaction: one consistent snapshot for many reads. */
@@ -71,20 +109,47 @@ export function withTenant<T>(
       options.snapshot ? start(tx.execute(TX_SNAPSHOT)) : undefined,
       tenantSettings(tx, ctx.tenantId, options.projectId),
     ]);
-    return afterPrelude(prelude, () => fn(tx));
+    return afterPrelude(prelude, () => withHandle(tx, fn));
   });
+}
+
+/**
+ * ONLY for one multi-tenant unit of work (the account delete): one transaction with no tenant set
+ * at the start, where `enter(tenantId)` sets `app.tenant_id` (same setting as `withTenant`) for the
+ * statements that follow. Everything else uses `withTenant`.
+ */
+export function withTenantSwitch<T>(
+  fn: (uow: Tx, enter: (tenantId: string) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  return useDb().transaction((tx) =>
+    withHandle(tx, (handle) =>
+      fn(handle, async (tenantId) => {
+        if (tenantId === "")
+          throw new Error("withTenantSwitch: empty tenantId");
+        await tenantSettings(tx, tenantId);
+      }),
+    ),
+  );
+}
+
+/** Sets `app.project_id` for the RLS of the ledger tables and `span_text` (transaction-local). */
+export function inProject(tx: TenantTx, projectId: string) {
+  return tx.execute(
+    sql`select set_config('app.project_id', ${projectId}, true)`,
+  );
 }
 
 /**
  * `withTenant` for a read of one environment of the caller's tenant: in one transaction it finds
  * the environment's project (404 when the tenant has no such environment), sets `app.project_id`
  * to it and runs `fn`. Replaces `requireEnvironmentProject` + `withTenant`, which used two
- * transactions.
+ * transactions. A caller limited to one project (`ctx.projectId`, a service key) gets a 404 for
+ * an environment of any other project, the same as for one that does not exist.
  */
 export function withEnvironment<T>(
-  ctx: Pick<TenantContext, "tenantId">,
+  ctx: Pick<TenantContext, "tenantId" | "projectId">,
   environmentId: string,
-  fn: (tx: TenantTx, chain: LedgerContext) => Promise<T>,
+  fn: (tx: Tx, chain: LedgerContext) => Promise<T>,
   options: { snapshot?: boolean } = {},
 ): Promise<T> {
   if (ctx.tenantId === "") throw new Error("withTenant: empty tenantId");
@@ -106,21 +171,23 @@ export function withEnvironment<T>(
             and(
               eq(schema.environment.tenantId, ctx.tenantId),
               eq(schema.environment.id, environmentId),
+              ctx.projectId === undefined
+                ? undefined
+                : eq(schema.environment.projectId, ctx.projectId),
             ),
           ),
       ),
     );
     if (!env) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: "Environment not found",
-      });
+      throw notFound("Environment not found");
     }
-    return fn(tx, {
-      tenantId: ctx.tenantId,
-      projectId: env.projectId,
-      environmentId,
-    });
+    return withHandle(tx, (handle) =>
+      fn(handle, {
+        tenantId: ctx.tenantId,
+        projectId: env.projectId,
+        environmentId,
+      }),
+    );
   });
 }
 
@@ -148,6 +215,6 @@ export async function assertProjectInTenant(
     );
   const [parent] = options.lock ? await query.for("share") : await query;
   if (!parent) {
-    throw createError({ statusCode: 404, statusMessage: "Project not found" });
+    throw notFound("Project not found");
   }
 }

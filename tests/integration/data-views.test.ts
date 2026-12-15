@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   getRaw,
   postTraces,
@@ -298,9 +299,9 @@ async function account(label: string): Promise<Account> {
 }
 
 const indexHealthPath = (a: Account, query = RANGE): string =>
-  `/api/environments/${a.tenant.environmentId}/data/index-health?${query}`;
+  `/api/v1/environments/${a.tenant.environmentId}/data/index-health?${query}`;
 const sourcesPath = (a: Account, query = RANGE): string =>
-  `/api/environments/${a.tenant.environmentId}/data/sources?${query}`;
+  `/api/v1/environments/${a.tenant.environmentId}/data/sources?${query}`;
 
 const readIndexHealth = (a: Account, query?: string) =>
   getJson<IndexHealth>(server, a.cookie, indexHealthPath(a, query));
@@ -342,7 +343,7 @@ beforeAll(async () => {
 // index-health
 // ---------------------------------------------------------------------------------------------
 
-describe("GET /api/environments/:id/data/index-health", () => {
+describe("GET /api/v1/environments/:id/data/index-health", () => {
   it("returns the figures of the fixture", async () => {
     const view = await readIndexHealth(main);
     expect(view.environmentId).toBe(main.tenant.environmentId);
@@ -433,7 +434,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
     const res = await getRaw(
       server,
       main.cookie,
-      `/api/environments/${otherTenant.tenant.environmentId}/data/index-health`,
+      `/api/v1/environments/${otherTenant.tenant.environmentId}/data/index-health?${WINDOW}`,
     );
     expect(res.status).toBe(404);
   });
@@ -490,7 +491,7 @@ describe("GET /api/environments/:id/data/index-health", () => {
 // sources
 // ---------------------------------------------------------------------------------------------
 
-describe("GET /api/environments/:id/data/sources", () => {
+describe("GET /api/v1/environments/:id/data/sources", () => {
   /** The compact view of a row the assertions compare. */
   const brief = (r: SourceRow) => [
     r.sourceId,
@@ -566,7 +567,7 @@ describe("GET /api/environments/:id/data/sources", () => {
     const res = await getRaw(
       server,
       main.cookie,
-      `/api/environments/${otherTenant.tenant.environmentId}/data/sources`,
+      `/api/v1/environments/${otherTenant.tenant.environmentId}/data/sources?${WINDOW}`,
     );
     expect(res.status).toBe(404);
   });

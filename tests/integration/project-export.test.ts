@@ -122,7 +122,7 @@ describe("project export (NDJSON)", () => {
     const res = await getRaw(
       server,
       cookie,
-      `/api/projects/${a1.projectId}/export`,
+      `/api/v1/projects/${a1.projectId}/export`,
     );
     const body = await res.text();
     const elapsedMs = Date.now() - started;
@@ -186,7 +186,7 @@ describe("project export (NDJSON)", () => {
     await ingest(a2, "cb", 2, AWKWARD);
     await ingest(a1, "cc", 1, FORMULA);
     const cookie = await seedSession(admin, a1);
-    const base = `/api/projects/${a1.projectId}/export`;
+    const base = `/api/v1/projects/${a1.projectId}/export`;
 
     const events = await getRaw(
       server,
@@ -233,7 +233,7 @@ describe("project export (NDJSON)", () => {
       const res = await getRaw(
         server,
         cookie,
-        `/api/projects/${t.projectId}/export`,
+        `/api/v1/projects/${t.projectId}/export`,
       );
       await res.arrayBuffer();
       return res.status;

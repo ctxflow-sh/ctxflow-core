@@ -1,4 +1,4 @@
--- Stale context (M12 T4): omission `stale_context`, metric C6 and the aggregate path.
+-- Stale context: omission `stale_context`, metric C6 and the aggregate path.
 --
 -- 1. `lineage_verdict(...)`: the C4 / C6 rules of 0030, moved VERBATIM out of the view
 --    `context_item_lineage` into a function of one item (its key and the time t). The view, the

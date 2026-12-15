@@ -1,7 +1,7 @@
--- M12 T8: C6 and `stale_context` do not judge synthesized turns.
+-- C6 and `stale_context` do not judge synthesized turns.
 --
 -- A turn the normalizer synthesizes on the root of a trace without an `agent.turn` span
--- (`method = 'trace-root'`) is outside the spike's turns and outside M8. The metric views
+-- (`method = 'trace-root'`) is outside the turns that count as agent turns and outside M8. The metric views
 -- (`metric_m5`) and the `omission` view already keep it only when it has a client tool call
 -- (`t.method <> 'trace-root' OR has a client call`); `c6_turn_items` now applies the same rule.
 -- It is the single place of the items C6 judges: `c6_slice`, the omission branch and the

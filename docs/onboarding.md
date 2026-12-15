@@ -91,20 +91,28 @@ Everything the web views show is also available through the API. Every read endp
 
 ### Authentication
 
-The API uses your browser session cookie. Read tokens for scripts are not available. Use one of these:
+The API is served under `<core>/api/v1`. The public OpenAPI spec is at `<core>/api/v1/openapi.json`: it lists only the endpoints that are done and public. Send a credential as `Authorization: Bearer <key>`. A credential works only on public endpoints. Create one on the **Credentials** page of the app (`<core>/credentials`):
 
-- **In the browser** (simplest): sign in, open any page of `<core>`, open the developer console and call `fetch` with the same session, for example `await (await fetch("/api/environments/<environmentId>/metrics")).json()`.
-- **With `curl`**: the cookie is HttpOnly, so the console cannot read it. Copy it from the developer tools (Application, Cookies, `<core>`). The name depends on the protocol: `better-auth.session_token` over `http`, `__Secure-better-auth.session_token` over `https`. Send it as `-H "Cookie: <cookie name>=<cookie value>"`.
+- **Service key** (`ctxs_...`): belongs to the organization, for CI and other automation. It has a role (viewer, member or admin; never above the role of the person who creates it, else 403), can be limited to one project, and always expires: at most 90 days by default (the operator can set another maximum with `CTXFLOW_SERVICE_KEY_MAX_DAYS`). A key limited to one project cannot create projects or read the usage of the organization.
+- **Personal access token** (`ctxp_...`): belongs to you, for your own scripts. It is fixed to one organization, acts with your current role there, and expires in 1 to 365 days.
 
-The examples below use `<cookie>` for that `<cookie name>=<cookie value>` pair.
+The secret is shown once. Revoke a credential on the same page. These keys are not the ingest keys (`ctx_...`) of step 4, which only send OTLP data.
+
+```sh
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects"
+```
+
+A Bearer request that has no session cookie is not subject to the origin check of mutating requests. The web app uses its session cookie on the same endpoints. In the browser console you can call `fetch("/api/v1/...")` with it. With `curl`, copy the HttpOnly cookie from the developer tools (Application, Cookies, `<core>`): `better-auth.session_token` over `http`, `__Secure-better-auth.session_token` over `https`, sent as `-H "Cookie: <cookie name>=<cookie value>"`.
+
+The examples below use `-H "Authorization: Bearer <key>"`.
 
 ### Where the ids are
 
 - **Project id**: shown on the project page (`<core>/projects`, open the project), with a copy button, and in its URL (`<core>/projects/<projectId>`). The environment views have the environment id in the URL too (`<core>/projects/<projectId>/environments/<environmentId>/conversations`).
-- **Environment id**: shown on the same page, in the list of environments, with a copy button. The API gives it too: `GET <core>/api/projects/<projectId>/environments` returns the environments in creation order (Development, Staging, Production, then yours), each with its `id` and `slug`. The web app lists them in the same order.
+- **Environment id**: shown on the same page, in the list of environments, with a copy button. The API gives it too: `GET <core>/api/v1/projects/<projectId>/environments` returns the environments in creation order (Development, Staging, Production, then yours), each with its `id` and `slug`. The web app lists them in the same order.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/projects/<projectId>/environments"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects/<projectId>/environments"
 ```
 
 ### When data appears
@@ -126,7 +134,7 @@ To check what has arrived, ask the capabilities endpoint. It lists signals S1 to
 The response has a `derived` list too, with three rows that are no S-signal: `calls` (HTTP, database and MCP calls), `record_reads` and `record_writes`, each `{ id, name, side, present, lastSeen, unlockedBy }`. The Data received page shows them in the group of their `side` (`agent` or `ingestion`).
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/capabilities"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/capabilities"
 # {"environmentId":"...",
 #  "signals":[{"signal":"S10","name":"Source reads","present":false,
 #   "firstSeen":null,"lastSeen":null,"coverage":null,"unlockedBy":"ingest.parse spans of the ctxflow SDK ...",
@@ -142,16 +150,16 @@ If S1 stays absent after a minute, the spans did not arrive (check the key, the 
 List the conversations of an environment, newest first (the user id is shown as received):
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/conversations?limit=20"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
 # {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"luis",
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
-Filters (all optional, they combine): `user` (the user id as received), `agent` (numeric agent id), `from` (inclusive) and `to` (exclusive), ISO 8601 with `Z` or an offset. `dateMode` says what the dates bound: `started` (default) the first time the conversation was seen, `active` any activity in the range. The agents of an environment, for the `agent` filter:
+`from` (inclusive) and `to` (exclusive) are required, ISO 8601 with `Z` or an offset. Optional filters, which combine: `user` (the user id as received), `agent` (numeric agent id). `dateMode` says what the dates bound: `started` (default) the first time the conversation was seen, `active` any activity in the range. The agents of an environment, for the `agent` filter:
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/agents"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/agents?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
 # [{"id":3,"serviceName":"my-agent","name":null}]
 ```
 
@@ -160,27 +168,27 @@ List pages use `limit` (1-100, default 50) and `cursor`: pass the previous `next
 Turns of a conversation, in time order (`conversationRef` is the `ref` of the conversation from the list, not its numeric `id` and not its `key`; a `ref` is the same after the core derives the data again, an `id` is not, and an `id` in the path answers `404`):
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/conversations/<conversationRef>/turns"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/environments/<environmentId>/conversations/<conversationRef>/turns"
 ```
 
 One turn with its tokens, model, status, tool calls (`side` client or server, `kind`, `pairId` linking both sides of a call), the context items they returned (`ref`, `score`, `declaredC1`, `hasContentHash`) and its `omissions` (see below):
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/turns/<turnRef>"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/environments/<environmentId>/turns/<turnRef>"
 ```
 
 Two turn fields need a note:
 
-- `status` is the status of the turn span itself, as OpenTelemetry defines it: `ok`, `error` or `unset`. `unset` is the default and means the instrumentation did not set a status; it does **not** mean success or failure. A turn whose tool failed is still `unset` when your code did not mark the turn span as an error: the failure is on the tool call (`toolCalls[].status`) and shows as a `tool_failed` omission. Set the status of the turn span if you want the turn itself to read `error`.
+- `status` is the status of the turn span: `ok`, `error` or `unset`. A turn that finished without an error is `ok`, also when the instrumentation left the OpenTelemetry status unset (most libraries do). `unset` only shows for a span with no end time yet. A turn whose tool failed is still `ok` when your code did not mark the turn span as an error: the failure is on the tool call (`toolCalls[].status`) and shows as a `tool_failed` omission. Set the status of the turn span if you want the turn itself to read `error`.
 - `closed` is reserved for a future "no more spans of this trace are expected" mark. It is always `false` today; ignore it. A turn is complete when its spans stopped arriving (about a minute after the end of the turn), not when `closed` says so.
 
 The text of a turn (prompt, answer, the input, result and error of each tool call, the text of each retrieved chunk), each with a `state`: `stored`, `truncated`, `expired`, `over_cap` (more text than the size cap) or `not_received`:
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/turns/<turnRef>/text"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/environments/<environmentId>/turns/<turnRef>/text"
 ```
 
 ### Metrics
@@ -188,14 +196,14 @@ curl -H "Cookie: <cookie>" \
 Metrics of an environment. Every metric is a numerator over a denominator; the `ratio` is only a convenience and is `null` when the denominator is 0.
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&agent=3"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/environments/<environmentId>/metrics?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&agent=3"
 # {"environmentId":"...","range":{"from":"...","to":"..."},"agentId":3,
 #  "metrics":[{"id":"M3","label":"...","unit":"retrieval calls","definition":"...","status":"available",
 #              "numerator":3,"denominator":4,"ratio":0.75,"reason":null}, ...]}
 ```
 
-Query (all optional): `from` (inclusive) and `to` (exclusive), ISO 8601 with a time zone offset or `Z`, on the start time of the turn (`from` must be before `to`, else `400`); `agent`, the numeric agent id (`agent.id` of the conversations list; an agent of another environment answers `404`). On a large environment always send a time range.
+Query: `from` (inclusive) and `to` (exclusive) are required, ISO 8601 with a time zone offset or `Z`, on the start time of the turn (a missing bound, or `from` not before `to`, is `400`); `agent` (optional), the numeric agent id (`agent.id` of the conversations list; an agent of another environment answers `404`).
 
 | Id   | What it counts (numerator / denominator)                                                                                                   | Unit            |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
@@ -226,8 +234,8 @@ What a turn shows it lacks. There are four kinds today. Each comes with a reason
 Summary of the kinds, with the count of each in the slice (`count` is `null` when the kind is unavailable):
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/omissions/summary?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/environments/<environmentId>/omissions/summary?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"
 # {"environmentId":"...","range":{...},"agentId":null,
 #  "kinds":[{"kind":"no_retrieval","label":"...","definition":"...","status":"available","count":2,"reason":null}, ...]}
 ```
@@ -235,8 +243,8 @@ curl -H "Cookie: <cookie>" \
 The list, newest first:
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/environments/<environmentId>/omissions?kind=tool_failed&limit=20"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/environments/<environmentId>/omissions?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&kind=tool_failed&limit=20"
 # {"items":[{"turnId":7,"turnRef":"<trace id>-<span id>","conversationId":2,"conversationRef":"...","agentId":3,"occurredAt":"...","kind":"tool_failed",
 #   "subject":"pair:...","reasonCode":"tool_error","reason":"...","confidence":"high",
 #   "evidence":{"toolCallIds":[5],"contextItemIds":[],"evidenceIds":[41,42]}}],
@@ -275,7 +283,7 @@ What to send to unlock each part:
 Tool calls of the agent grouped by the user its turns name (`user.id`). One action is one logical call: the client and the server call of one pair count once. Retrieval and rerank calls are not actions. Needs S3 (tools); the user needs S2, otherwise calls go to the `unattributed` bucket, never dropped. Query: `from`, `to`, `agent` as in Metrics, plus `limit` and `cursor`.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/users?limit=20"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/users?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
 # {"items":[{"userRef":"luis","calls":5,"failures":1,"remoteCalls":3,"localCalls":2,"lastCallAt":"..."}],
 #  "nextCursor":null,"summary":{"totals":{...},"users":1,"byTool":[{"toolName":"write_note","calls":5,"failures":1}]},
 #  "unattributed":{"calls":0,...},"unavailable":null}
@@ -284,7 +292,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/user
 The calls themselves, newest first. `user=<id>` keeps one user, `unattributed=true` the calls with no user (both together answer `400`):
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/actions/calls?user=luis&limit=20"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/calls?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&user=luis&limit=20"
 # {"items":[{"id":5,"toolName":"write_note","status":"error","remote":true,"sides":["client","server"],
 #            "userRef":"luis","agentId":3,"conversationId":2,"conversationRef":"...","turnId":7,"turnRef":"...","conversationKey":"...","occurredAt":"..."}],
 #  "nextCursor":null,"unavailable":null}
@@ -294,20 +302,20 @@ When the tool calls were not received, `unavailable` carries the reason and no n
 
 ### Data views
 
-Four views read the index writes and source reads of your instrumented ingestion (S9, S10) and what the agent retrieved (S4). They are per environment, like `/metrics`, with the optional range `from` (inclusive) and `to` (exclusive), ISO 8601. Without a range they cover all time (the daily series covers the last 30 days). Every response echoes the range it applied (`range: { from, to, defaulted, label }`).
+Four views read the index writes and source reads of your instrumented ingestion (S9, S10) and what the agent retrieved (S4). They are per environment, like `/metrics`, with the required range `from` (inclusive) and `to` (exclusive), ISO 8601 (a missing bound is `400`). The daily series covers the range, cut to its last 366 days. Every response echoes the range it applied (`range: { from, to, defaulted, label }`).
 
 Every figure is `{ status, value, reason, unlockedBy, docsPath }`. `status` is `available`, `partial` (the value may be off: `reason` says why) or `unavailable` (`value: null`; `unlockedBy` and `docsPath` say what to add). A missing signal is never a 0. Ratios come as `{ numerator, denominator, ratio }`.
 
 | View            | Endpoint                                                            | Needs                           | Figures                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Index health    | `GET /api/environments/<environmentId>/data/index-health`           | S9 (lag also S10 with hashes)   | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
+| Index health    | `GET /api/v1/environments/<environmentId>/data/index-health`        | S9 (lag also S10 with hashes)   | `coverage` (C1 per index and total), `idStability` (per `id_mode`), `daily` (adds, updates and deletes per day), `lag` (median, p95, max, pending) |
 | Sources         | `GET .../data/sources?cursor&limit`                                 | S10 (the index columns also S9) | `totals`, and one row per source: version, `hash`, `level`, `op`, `lastChangedAt`, `liveChunks`, `indexUpToDate`, `deletedStillIndexed`            |
 | Never retrieved | `GET .../data/never-retrieved?level=documents\|chunks&cursor&limit` | S4 and S9                       | `result.value`: `guard`, `total`, and the page of documents or chunks                                                                              |
 | Data received   | `GET .../capabilities`                                              | none                            | see "When data appears"                                                                                                                            |
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z"
-# {"environmentId":"...","asOf":"...","range":{"from":"2027-01-01T00:00:00.000Z","to":null,"defaulted":false,"label":"..."},
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/index-health?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z"
+# {"environmentId":"...","asOf":"...","range":{"from":"2027-01-01T00:00:00.000Z","to":"2027-02-01T00:00:00.000Z","defaulted":false,"label":"..."},
 #  "coverage":{"indexes":[{"indexName":"kb_chunks","level":"N2","liveChunks":120,
 #     "coverage":{"status":"available","value":{"numerator":114,"denominator":120,"ratio":0.95},"reason":null,"unlockedBy":null,"docsPath":null}}],
 #    "total":{...}},
@@ -321,7 +329,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/index-h
 Without hashes on both sides the lag is `unavailable` (it needs `ctxflow.source_hash` on the source reads and on the chunks; the SDK ingestion sends both). ID stability is `partial` without text hashes. `level` (`N1`, `N2`) is kept for data from the retired observers. With no re-ingestion of an unchanged version in the range, it is `unavailable`, not 0 or 100 %.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/sources?limit=20"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=20"
 # {"environmentId":"...","range":{...},"sort":"deleted_indexed_first",
 #  "totals":{"observed":{"status":"available","value":50,...},"changedInRange":{...},
 #            "deletedStillIndexed":{...},"indexBehind":{...}},
@@ -335,7 +343,7 @@ curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/sources
 The order is: deleted in the source but still indexed, then index behind the source, then the latest change. `lastChangedAt` ignores baselines (`resync`); it is `null` when only baselines exist, and `firstObservedAt` is shown instead. `hash` is `null` when the source read had no hash, and `indexUpToDate` is then `unknown`.
 
 ```sh
-curl -H "Cookie: <cookie>" "<core>/api/environments/<environmentId>/data/never-retrieved?level=documents"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/data/never-retrieved?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&level=documents"
 # {"environmentId":"...","range":{...},"result":{"status":"partial","reason":"...","value":{
 #   "guard":{"matchRate":{"numerator":9,"denominator":10,"ratio":0.9},"s4Coverage":{...},"complete":false},
 #   "total":{"numerator":30,"denominator":120,"ratio":0.25},
@@ -350,16 +358,16 @@ A document is listed when at least one of its live chunks was never retrieved in
 What the agent retrieves (the context delivered to the model), per project: the documents (grouped by the `source_id` of your C1 metadata) with how many times they were retrieved, in how many turns, and the versions seen. A chunk counts once per turn, however many searches or reranks returned it. Add `environment`, `from` and `to` to narrow it:
 
 ```sh
-curl -H "Cookie: <cookie>" \
-  "<core>/api/projects/<projectId>/catalog/documents?environment=<environmentId>&limit=20"
+curl -H "Authorization: Bearer <key>" \
+  "<core>/api/v1/projects/<projectId>/catalog/documents?environment=<environmentId>&limit=20"
 # {"items":[{"sourceId":"kb/refunds","chunks":2,"retrieved":3,"turns":3
 #            "lastRetrievedAt":"...","versions":["v2"],"versionsCount":1}],"nextCursor":null,
 #  "coverage":{"retrieved":6,"withoutSource":0}}
 
 # chunks of one document (URL-encode the source id; unknownSource=true = items with no source_id)
-curl -G -H "Cookie: <cookie>" \
+curl -G -H "Authorization: Bearer <key>" \
   --data-urlencode "source=kb/refunds" \
-  "<core>/api/projects/<projectId>/catalog/chunks"
+  "<core>/api/v1/projects/<projectId>/catalog/chunks"
 ```
 
 `coverage.withoutSource` counts retrievals whose documents declared no `source_id`. Never any content, only ids, versions and counts. The core states which chunks were delivered to the model (retrieved in the turn); it does not judge whether the model used them.
@@ -373,6 +381,7 @@ Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production
 | `CTXFLOW_DATABASE_URL`                                     | yes        | Postgres connection as the `ctxflow_app` role                                                                |
 | `BETTER_AUTH_SECRET`                                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                   |
 | `BETTER_AUTH_URL`                                          | yes        | Public base URL of the server                                                                                |
+| `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = 90. See Authentication                                |
 | `CTXFLOW_SMTP_URL`                                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                        |
 | `CTXFLOW_MAIL_FROM`                                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                            |
 | `CTXFLOW_SMTP_ALLOW_PLAINTEXT`                             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required         |

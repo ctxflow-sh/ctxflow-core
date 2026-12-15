@@ -126,13 +126,13 @@ describe("L2 co-owners and the account delete", () => {
       await admin`select 1 from organization_deletion where tenant_id = ${t.tenantId}`;
     expect(marked).toHaveLength(0);
     expect((await postTraces(server, t.secret, OTLP)).status).toBe(200);
-    expect((await getRaw(server, second.cookie, "/api/projects")).status).toBe(
-      200,
-    );
+    expect(
+      (await getRaw(server, second.cookie, "/api/v1/projects")).status,
+    ).toBe(200);
     // The session of the deleted user is gone.
-    expect((await getRaw(server, first.cookie, "/api/projects")).status).toBe(
-      401,
-    );
+    expect(
+      (await getRaw(server, first.cookie, "/api/v1/projects")).status,
+    ).toBe(401);
   });
 
   it("deletes the organization of a sole member with the account", async () => {
@@ -142,7 +142,7 @@ describe("L2 co-owners and the account delete", () => {
     const impact = await getRaw(
       server,
       only.cookie,
-      "/api/account/delete-impact",
+      "/api/v1/account/delete-impact",
     );
     const body = (await impact.json()) as {
       impact: { alsoDeletesOrganizations: string[]; activeApiKeys: number };
@@ -173,7 +173,7 @@ describe("L3 sole owner with other members", () => {
     const impact = await getRaw(
       server,
       owner.cookie,
-      "/api/account/delete-impact",
+      "/api/v1/account/delete-impact",
     );
     const info = (await impact.json()) as {
       blockedBy: {
@@ -207,7 +207,7 @@ describe("L3 sole owner with other members", () => {
       server,
       owner.cookie,
       "POST",
-      "/api/organization/transfer-ownership",
+      "/api/v1/organization/transfer-ownership",
       { memberId: target?.id },
     );
     expect(transfer.status).toBe(200);
@@ -291,7 +291,7 @@ describe("L5 delete the organization", () => {
     const impactRes = await getRaw(
       server,
       ownerA.cookie,
-      "/api/organization/delete-impact",
+      "/api/v1/organization/delete-impact",
     );
     expect(impactRes.status).toBe(200);
     const impact = (await impactRes.json()) as {
@@ -321,7 +321,7 @@ describe("L5 delete the organization", () => {
           server,
           adminA.cookie,
           "DELETE",
-          "/api/organization",
+          "/api/v1/organization",
           undefined,
         )
       ).status,
@@ -332,7 +332,7 @@ describe("L5 delete the organization", () => {
       server,
       ownerA.cookie,
       "DELETE",
-      "/api/organization",
+      "/api/v1/organization",
       undefined,
     );
     expect(deleted.status, await deleted.clone().text()).toBe(200);
@@ -344,19 +344,20 @@ describe("L5 delete the organization", () => {
     // At once: every member loses access, the key stops, the invitation is cancelled.
     // Their only organization is gone, so their session has no active organization (409).
     for (const m of [ownerA, adminA, memberA, viewerA]) {
-      const status = (await getRaw(server, m.cookie, "/api/projects")).status;
+      const status = (await getRaw(server, m.cookie, "/api/v1/projects"))
+        .status;
       expect(status).toBe(409);
     }
     // A member whose session still points at the deleted organization gets 403, not data.
     await admin`update session set active_organization_id = ${a.tenantId} where user_id = ${viewerA.userId}`;
-    expect((await getRaw(server, viewerA.cookie, "/api/projects")).status).toBe(
-      403,
-    );
+    expect(
+      (await getRaw(server, viewerA.cookie, "/api/v1/projects")).status,
+    ).toBe(403);
     // An admin whose session still points at it cannot create a project in it either.
     await admin`update session set active_organization_id = ${a.tenantId} where user_id = ${adminA.userId}`;
     expect(
       (
-        await sendJson(server, adminA.cookie, "POST", "/api/projects", {
+        await sendJson(server, adminA.cookie, "POST", "/api/v1/projects", {
           name: "late",
         })
       ).status,
@@ -408,7 +409,7 @@ describe("L5 delete the organization", () => {
           server,
           ownerA.cookie,
           "DELETE",
-          "/api/organization",
+          "/api/v1/organization",
           undefined,
         )
       ).status,
@@ -416,9 +417,9 @@ describe("L5 delete the organization", () => {
 
     // The other organization is untouched.
     expect((await postTraces(server, b.secret, OTLP)).status).toBe(200);
-    expect((await getRaw(server, ownerB.cookie, "/api/projects")).status).toBe(
-      200,
-    );
+    expect(
+      (await getRaw(server, ownerB.cookie, "/api/v1/projects")).status,
+    ).toBe(200);
     // Its own ingest after the delete adds one span event (the resource and scope are deduplicated).
     expect(await stableRows(b.tenantId)).toEqual({
       ...bBefore,
@@ -453,7 +454,7 @@ describe("delete and rename permissions", () => {
     async (role) => {
       const t = await seedTenant(admin, `d4-del-${role}`);
       const actor = await seedMember(t, role);
-      const project = `/api/projects/${t.projectId}`;
+      const project = `/api/v1/projects/${t.projectId}`;
       const env = `${project}/environments/${t.environmentId}`;
       for (const [method, path, body] of [
         ["PATCH", project, { name: "x" }],
@@ -468,8 +469,13 @@ describe("delete and rename permissions", () => {
         expect((await getRaw(server, actor.cookie, path)).status).toBe(403);
       }
       expect(
-        (await getRaw(server, actor.cookie, "/api/organization/delete-impact"))
-          .status,
+        (
+          await getRaw(
+            server,
+            actor.cookie,
+            "/api/v1/organization/delete-impact",
+          )
+        ).status,
       ).toBe(403);
       expect((await postTraces(server, t.secret, OTLP)).status).toBe(200);
       const [row] =
@@ -483,7 +489,7 @@ describe("delete and rename permissions", () => {
     const t = await seedTenant(admin, "d4-ok");
     const owner = await seedMember(t, "owner");
     const adminUser = await seedMember(t, "admin");
-    const project = `/api/projects/${t.projectId}`;
+    const project = `/api/v1/projects/${t.projectId}`;
     const env = `${project}/environments/${t.environmentId}`;
 
     const renamedProject = await sendJson(

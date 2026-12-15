@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
@@ -92,15 +93,15 @@ describe("L1 invite, accept, remove", () => {
     expect(added?.role).toBe("member");
 
     // The invitee works in the organization (the session became active on accept).
-    expect((await getRaw(server, invitee.cookie, "/api/projects")).status).toBe(
-      200,
-    );
+    expect(
+      (await getRaw(server, invitee.cookie, "/api/v1/projects")).status,
+    ).toBe(200);
     // A key the member creates belongs to the environment, not to the member.
     const createdKey = await sendJson(
       server,
       invitee.cookie,
       "POST",
-      `/api/projects/${t.projectId}/environments/${t.environmentId}/api-keys`,
+      `/api/v1/projects/${t.projectId}/environments/${t.environmentId}/api-keys`,
       { name: "by-member" },
     );
     expect(createdKey.status).toBe(200);
@@ -120,9 +121,9 @@ describe("L1 invite, accept, remove", () => {
     );
     expect(removed.status).toBe(200);
 
-    expect((await getRaw(server, invitee.cookie, "/api/projects")).status).toBe(
-      403,
-    );
+    expect(
+      (await getRaw(server, invitee.cookie, "/api/v1/projects")).status,
+    ).toBe(403);
     expect((await postTraces(server, t.secret, OTLP)).status).toBe(200);
     expect((await postTraces(server, memberKey, OTLP)).status).toBe(200);
   });
@@ -220,7 +221,7 @@ describe("L4 roles and the last owner", () => {
       server,
       owner,
       "POST",
-      "/api/organization/transfer-ownership",
+      "/api/v1/organization/transfer-ownership",
       {
         memberId: targetMember,
       },
@@ -236,7 +237,7 @@ describe("L4 roles and the last owner", () => {
       server,
       owner,
       "POST",
-      "/api/organization/transfer-ownership",
+      "/api/v1/organization/transfer-ownership",
       {
         memberId: targetMember,
       },
@@ -281,7 +282,7 @@ describe("members part: member and viewer", () => {
         server,
         actor,
         "POST",
-        "/api/organization/transfer-ownership",
+        "/api/v1/organization/transfer-ownership",
         {
           memberId: otherMember,
         },
@@ -295,4 +296,68 @@ describe("members part: member and viewer", () => {
       expect(still?.id).toBe(otherMember);
     },
   );
+});
+
+/** The sign-in link that the log transport wrote for `email`, once it shows in the server output. */
+async function loggedMagicLink(email: string): Promise<string> {
+  for (let i = 0; i < 40; i++) {
+    const line = server
+      .output()
+      .split("\n")
+      .find((l) => l.includes(`mail: to ${email}: Your ctxflow sign-in link`));
+    const url = line === undefined ? null : /https?:\/\/[^\s"\\]+/.exec(line);
+    if (url !== null) return url[0];
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`no sign-in link was logged for ${email}`);
+}
+
+/** Asks for a magic link for `email`, follows it and returns where the server sends the browser. */
+async function signUpByMagicLink(email: string): Promise<string> {
+  const asked = await sendJson(
+    server,
+    "",
+    "POST",
+    "/api/auth/sign-in/magic-link",
+    {
+      email,
+    },
+  );
+  expect(asked.status).toBe(200);
+  const link = await fetch(await loggedMagicLink(email), {
+    redirect: "manual",
+  });
+  return link.headers.get("location") ?? "";
+}
+
+describe("closed sign-up (default)", () => {
+  it("refuses a new uninvited email and lets an invited one create an account", async () => {
+    const t = await seedTenant(admin, "signup");
+    const owner = await seedSession(admin, t);
+    const id = randomUUID();
+    const invited = `invited-${id}@example.test`;
+    const stranger = `stranger-${id}@example.test`;
+
+    const invite = await sendJson(
+      server,
+      owner,
+      "POST",
+      `${AUTH}/invite-member`,
+      {
+        email: invited,
+        role: "member",
+      },
+    );
+    expect(invite.status).toBe(200);
+
+    expect(await signUpByMagicLink(stranger)).toContain("error=signup_closed");
+    expect(
+      await admin`select id from "user" where email = ${stranger}`,
+    ).toHaveLength(0);
+
+    expect(await signUpByMagicLink(invited)).not.toContain("error=");
+    expect(
+      await admin`select id from "user" where email = ${invited}`,
+    ).toHaveLength(1);
+  });
 });

@@ -1,3 +1,15 @@
+import {
+  defineEventHandler,
+  getRequestHeader,
+  setResponseHeader,
+  setResponseStatus,
+} from "h3";
+import { readLimitedBody } from "../../http/read-limited-body";
+import {
+  recordApiKeyRejection,
+  resolveBearerKey,
+  touchApiKey,
+} from "../../api-keys/api-keys.service";
 import { nextUtcMonthStart, retryAfterSeconds } from "#shared/limits";
 import type { H3Event } from "h3";
 import { promisify } from "node:util";
@@ -8,6 +20,7 @@ import {
   decodeTraceRequest,
   encodeRpcStatusProto,
   encodeTraceResponseProto,
+  getIngestLimits,
   toLedgerBatch,
   type WireFormat,
 } from "../../ingest";
@@ -16,17 +29,22 @@ import {
   appendSpans,
   composeAppendHooks,
 } from "../../ledger";
-import { projectionHook } from "../../trace/project";
+import { projectionHook } from "../../trace/trace.repo";
 import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
-import { projectStoresText, textHook } from "../../text/store";
-import { recordIgnoredAttributes } from "../../utils/ignored-attributes";
-import { background, isWorkers } from "../../utils/request-scope";
+import { projectStoresText, textHook } from "../../text/text.service";
+import { recordIgnoredAttributes } from "../../environments/environments.service";
+import { background } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
 
-/** Maximum body size, also after decompression. */
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
+/**
+ * Most that a gzip body may inflate to, as a multiple of its size. JSON and protobuf spans
+ * compress about 5 to 20 times; 100 leaves room for very repetitive batches. Applies only above
+ * {@link RATIO_FLOOR_BYTES}: a small body cannot do harm whatever its ratio.
+ */
+const MAX_GZIP_RATIO = 100;
+const RATIO_FLOOR_BYTES = 256 * 1024;
 
 /** google.rpc.Code values used in OTLP error bodies. */
 const RPC_INVALID_ARGUMENT = 3;
@@ -133,9 +151,9 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       environmentId: key.environmentId,
     };
     if (ingest.batch.spans.length > 0) {
-      // Hard cap (`spans.per_month` x `spans.hard_cap_factor`): no value, no query. Below the cap
+      // Hard cap (`spans.per_month` x `spans.hard_cap_factor` of the organization): no value, no query. Below the cap
       // nothing is dropped; at or over it the whole request is refused and the exporter retries.
-      const cap = hardCap();
+      const cap = await hardCap(key.tenantId);
       const now = new Date();
       if (cap !== null && (await monthSpans(key.tenantId, now)) >= cap) {
         setResponseHeader(
@@ -214,41 +232,27 @@ function fail(
 }
 
 /**
- * Reads the request body and gunzips it when asked; null when it is over {@link MAX_BODY_BYTES}
- * (read or decompressed). Throws {@link Rejection} for a malformed gzip body.
+ * Reads the request body and gunzips it when asked; null when it is over the configured body limit (`CTXFLOW_INGEST_MAX_BODY_BYTES`)
+ * (read or decompressed) or inflates over {@link MAX_GZIP_RATIO} times. Throws {@link Rejection}
+ * for a malformed gzip body.
  */
 async function readBody(
   event: H3Event,
   gzipped: boolean,
 ): Promise<Uint8Array | null> {
-  const wire = await readLimited(event);
+  const { maxBodyBytes } = getIngestLimits();
+  const wire = await readLimitedBody(event, maxBodyBytes);
   if (wire === null || !gzipped) return wire;
   try {
-    return await gunzipAsync(wire, { maxOutputLength: MAX_BODY_BYTES });
+    const body = await gunzipAsync(wire, { maxOutputLength: maxBodyBytes });
+    if (
+      body.length > RATIO_FLOOR_BYTES &&
+      body.length > wire.length * MAX_GZIP_RATIO
+    )
+      return null;
+    return body;
   } catch (error) {
     if (error instanceof RangeError) return null;
     throw new Rejection("malformed gzip body");
   }
-}
-
-/** Reads the request body, or null when it exceeds {@link MAX_BODY_BYTES} (also when chunked). */
-async function readLimited(event: H3Event): Promise<Buffer | null> {
-  const declared = Number(getRequestHeader(event, "content-length") ?? 0);
-  if (declared > MAX_BODY_BYTES) return null;
-  if (isWorkers()) {
-    // Nitro has already buffered the body there and its mock request is not async-iterable.
-    const body = await readRawBody(event, false);
-    if (body === undefined) return Buffer.alloc(0);
-    return body.length > MAX_BODY_BYTES ? null : body;
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of event.node.req) {
-    const part: Uint8Array =
-      typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    size += part.length;
-    if (size > MAX_BODY_BYTES) return null;
-    chunks.push(part);
-  }
-  return Buffer.concat(chunks);
 }

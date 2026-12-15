@@ -82,7 +82,7 @@ async function search(
     server,
     cookie,
     "POST",
-    `/api/projects/${projectId}/end-users/search`,
+    `/api/v1/projects/${projectId}/end-users/search`,
     { userId },
   );
   expect(res.status).toBe(200);

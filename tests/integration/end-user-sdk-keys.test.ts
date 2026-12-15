@@ -7,6 +7,7 @@ import type {
   EndUserSearchResult,
 } from "../../shared/end-user-erasure";
 import {
+  WINDOW,
   getRaw,
   postTraces,
   sendJson,
@@ -121,7 +122,7 @@ async function post<T>(
     server,
     cookie,
     "POST",
-    `/api/projects/${t.projectId}/end-users/${path}`,
+    `/api/v1/projects/${t.projectId}/end-users/${path}`,
     { userId },
   );
   return { status: res.status, body: (await res.json()) as T };
@@ -151,10 +152,13 @@ describe("end-user erasure of users sent as ctxflow.end_user.id", () => {
         )
       ).status,
     ).toBe(200);
-    const env = `/api/environments/${t.environmentId}`;
+    const env = `/api/v1/environments/${t.environmentId}`;
     const actionUsers = async () =>
       (
-        await get<ActionUsersPage>(cookie, `${env}/actions/users?limit=100`)
+        await get<ActionUsersPage>(
+          cookie,
+          `${env}/actions/users?${WINDOW}&limit=100`,
+        )
       ).items.map((i) => i.userRef);
 
     for (const u of Object.values(users)) {
@@ -192,12 +196,12 @@ describe("end-user erasure of users sent as ctxflow.end_user.id", () => {
     expect(traces.items.map((i) => i.traceId)).toEqual([traceId(34)]);
     const convs = await get<{ items: { principalRef: string | null }[] }>(
       cookie,
-      `${env}/conversations?limit=100`,
+      `${env}/conversations?${WINDOW}&limit=100`,
     );
     expect(convs.items.map((c) => c.principalRef)).toEqual([OTHER]);
     expect(await actionUsers()).toEqual([OTHER]);
     const exported = await (
-      await getRaw(server, cookie, `/api/projects/${t.projectId}/export`)
+      await getRaw(server, cookie, `/api/v1/projects/${t.projectId}/export`)
     ).text();
     for (const u of Object.values(users)) expect(exported).not.toContain(u.id);
     expect(exported).toContain(OTHER);

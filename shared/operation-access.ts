@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Read or write of a call and the route template used to group calls. Pure: the
  * mapping tables, the precedence and the template heuristic live here and nowhere else.
@@ -9,7 +11,8 @@
 
 /** `access` of an operation as stored in `span.app_access`. */
 export const ACCESS_VALUES = ["read", "write", "unknown"] as const;
-export type OperationAccess = (typeof ACCESS_VALUES)[number];
+export const operationAccessSchema = z.enum(ACCESS_VALUES);
+export type OperationAccess = z.infer<typeof operationAccessSchema>;
 /** What the app can declare with `ctxflow.data.operation`. */
 const DECLARED_OPERATION_VALUES = [
   "read",
@@ -17,7 +20,8 @@ const DECLARED_OPERATION_VALUES = [
   "update",
   "delete",
 ] as const;
-export type DeclaredOperation = (typeof DECLARED_OPERATION_VALUES)[number];
+export const declaredOperationSchema = z.enum(DECLARED_OPERATION_VALUES);
+export type DeclaredOperation = z.infer<typeof declaredOperationSchema>;
 /** What decided `access` (the UI says "by method" for `method`). */
 export const ACCESS_BASIS_VALUES = [
   "declared",
@@ -25,7 +29,8 @@ export const ACCESS_BASIS_VALUES = [
   "method",
   "none",
 ] as const;
-export type AccessBasis = (typeof ACCESS_BASIS_VALUES)[number];
+export const accessBasisSchema = z.enum(ACCESS_BASIS_VALUES);
+type AccessBasis = z.infer<typeof accessBasisSchema>;
 
 type Protocol = "http" | "db" | "mcp";
 type GraphqlType = "query" | "mutation" | "subscription";

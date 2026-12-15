@@ -1,3 +1,10 @@
+import {
+  createError,
+  defineEventHandler,
+  getRequestURL,
+  setResponseHeader,
+  setResponseStatus,
+} from "h3";
 import { DOCS } from "#shared/docs";
 
 /** Endpoints of the retired edge worker: the adapter control plane and its signing key. */
@@ -16,10 +23,15 @@ const RETIRED = [
 export default defineEventHandler((event) => {
   const { pathname } = getRequestURL(event);
   if (!RETIRED.some((r) => r.test(pathname))) return;
+  const message = `The edge worker and its adapters are retired; see ${DOCS.home}`;
+  // Under /api the error handler (server/error-handler.ts) puts it in the error envelope.
+  if (pathname.startsWith("/api/")) {
+    throw createError({ statusCode: 410, statusMessage: message });
+  }
   setResponseStatus(event, 410, "Gone");
   setResponseHeader(event, "cache-control", "no-store");
   return {
     statusCode: 410,
-    message: `The edge worker and its adapters are retired; see ${DOCS.home}`,
+    message,
   };
 });

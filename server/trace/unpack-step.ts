@@ -9,8 +9,12 @@
  *   `step_kind` is that operation (`data-write` for the record write); a step with neither is `generic`.
  *   An ingest span is a step only if it also has `ctxflow.step.name`.
  */
-import type { span, spanArtifactPair, spanArtifactRef } from "../db/schema";
-import { parseDeclaredOperation } from "../../shared/operation-access";
+import type {
+  SpanArtifactPairInsert,
+  SpanArtifactRefInsert,
+  SpanInsert,
+} from "./trace.repo";
+import { parseDeclaredOperation } from "#shared/operation-access";
 import { declaredRecords } from "./data-records";
 import { boundKey, boundRef } from "./keys";
 import { readStepIO } from "./step-span";
@@ -39,7 +43,7 @@ const STATUS_ERROR = 2;
 /** The step and pipeline columns of `span`. */
 type StepColumns = Required<
   Pick<
-    typeof span.$inferInsert,
+    SpanInsert,
     | "stepKind"
     | "stepName"
     | "stepAttempt"
@@ -61,7 +65,7 @@ type StepColumns = Required<
 
 /** A row of `span_artifact_ref`, before the span id is known. */
 export type ArtifactRefRow = Pick<
-  typeof spanArtifactRef.$inferInsert,
+  SpanArtifactRefInsert,
   | "direction"
   | "position"
   | "artifactKind"
@@ -72,7 +76,7 @@ export type ArtifactRefRow = Pick<
 
 /** A row of `span_artifact_pair`, before the span id is known. */
 export type ArtifactPairRow = Pick<
-  typeof spanArtifactPair.$inferInsert,
+  SpanArtifactPairInsert,
   "inputPosition" | "outputPosition"
 >;
 

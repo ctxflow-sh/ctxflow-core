@@ -1,4 +1,4 @@
--- Omissions (M07 T7): what a turn shows it lacks, as one view over the derived tables (computed on
+-- Omissions: what a turn shows it lacks, as one view over the derived tables (computed on
 -- read, no aggregate table). One row per (turn, kind, subject); `reason_code` is the machine code
 -- and `reason` the text for people. Wording: "no overlap detected", never "ignored" (the precision
 -- of the overlap score against human judgment is unknown). Evidence: the ids of the derived rows
@@ -10,7 +10,7 @@
 -- (index `turn_occurred_idx`) or `agent_id` is a filter on `turn` and the cost follows the slice.
 -- A kind whose signals are missing in the environment is hidden by the reader (see README).
 --
--- Kinds (also in README, "Omissions"; follows the spike, reconcile/omissions.py):
+-- Kinds (also in README, "Omissions"):
 --   context_ignored  a scored item (`lexical-overlap-v1`, linked to a retrieved context item) with
 --                    no overlap detected (`used` false), only in turns whose assessments are all
 --                    `complete` (the same rule as M8: an incomplete turn is no basis for the claim).

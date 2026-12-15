@@ -1,4 +1,7 @@
+import { defineNitroPlugin } from "nitropack/runtime";
+import { getRequestURL } from "h3";
 import { log } from "../log";
+import { domainErrorOf, domainStatus } from "../orpc/infra/envelope";
 import { isWorkers } from "../utils/request-scope";
 
 /**
@@ -12,6 +15,9 @@ export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook("error", (error, context) => {
     const status =
       "statusCode" in error ? Number(error.statusCode) || 500 : 500;
+    // A refusal of the domain (h3 wraps it as a 500) is an answer, not a bug: only its 5xx are logged.
+    const domain = domainErrorOf(error);
+    if (domain && domainStatus(domain) < 500) return;
     const unhandled = "unhandled" in error && error.unhandled === true;
     if (!unhandled && status < 500) return;
     const event = context.event;
@@ -31,7 +37,7 @@ export default defineNitroPlugin((nitroApp) => {
   if (import.meta.dev) return;
   // Nitro's default error handler prints `[request error] [GET] <url with query>` and the raw
   // error (SQL parameters, i.e. span payloads) through `console.error`. The error hook above
-  // already logged what matters, so the print is dropped; Nuxt's error page is unaffected.
+  // already logged what matters, so the print is dropped; the error response is unaffected.
   // The task runner prints a failed scheduled task the same way (with the full database
   // message); the task itself logs it as JSON, so that print is dropped too.
   const consoleError = console.error.bind(console);

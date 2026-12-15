@@ -12,7 +12,11 @@
  * Application calls (`app_*`, the MCP server and pair id of a tool call) have no `ctxflow.call.*` attribute yet:
  * `app-call.ts` reads the OTel core keys as a second native input (see there).
  */
-import type { span, spanChunk, spanDocument } from "../db/schema";
+import type {
+  SpanChunkInsert,
+  SpanDocumentInsert,
+  SpanInsert,
+} from "./trace.repo";
 import { declaredRecords } from "./data-records";
 import { boundKey } from "./keys";
 import type { Attributes } from "./types";
@@ -24,7 +28,7 @@ import {
   stringifyScalars,
   tokenCount,
 } from "./values";
-import { parseDeclaredOperation } from "../../shared/operation-access";
+import { parseDeclaredOperation } from "#shared/operation-access";
 import { CONVERSATION_TITLE, pickC1, titleOf } from "../semconv";
 import {
   AGENT_BACKEND,
@@ -77,7 +81,7 @@ import {
  */
 export type SpanColumns = Required<
   Omit<
-    typeof span.$inferInsert,
+    SpanInsert,
     | "id"
     | "tenantId"
     | "projectId"
@@ -104,7 +108,7 @@ export type SpanColumns = Required<
 
 /** A row of `span_document`, before the span id is known. */
 export type SpanDocumentRow = Pick<
-  typeof spanDocument.$inferInsert,
+  SpanDocumentInsert,
   | "rank"
   | "itemRef"
   | "score"
@@ -118,7 +122,7 @@ export type SpanDocumentRow = Pick<
 
 /** A row of `span_chunk`, before the span id is known. */
 export type SpanChunkRow = Pick<
-  typeof spanChunk.$inferInsert,
+  SpanChunkInsert,
   "position" | "chunkId" | "textHash"
 >;
 
@@ -214,7 +218,8 @@ function numberAt(
 function declaredOf(metadata: string | undefined) {
   if (metadata === undefined) return undefined;
   try {
-    return pickC1(stringifyScalars(JSON.parse(metadata) as unknown));
+    const parsed: unknown = JSON.parse(metadata);
+    return pickC1(stringifyScalars(parsed));
   } catch {
     return undefined;
   }

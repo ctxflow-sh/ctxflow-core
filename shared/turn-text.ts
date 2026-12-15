@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { isoDateTime } from "./contract/conventions";
+
 /**
  * Contract of `GET /api/environments/:environmentId/turns/:turnRef/text`: the
  * text of a turn where it helps (the prompt, the answer, the input and result of each tool call
@@ -13,50 +16,55 @@
  *   instrumentation does not record it).
  * - `not_shown`: stored, but left out of this response (it was full, or the call is past the cap).
  */
-type TextState =
-  | "stored"
-  | "truncated"
-  | "expired"
-  | "over_cap"
-  | "not_received"
-  | "not_shown";
+const textStateSchema = z.enum([
+  "stored",
+  "truncated",
+  "expired",
+  "over_cap",
+  "not_received",
+  "not_shown",
+]);
 
-export interface TextValue {
-  state: TextState;
+const textValueSchema = z.object({
+  state: textStateSchema,
   /** The text; null unless `stored` or `truncated`. */
-  text: string | null;
+  text: z.string().nullable(),
   /** The attribute it came from; null when `not_received`. */
-  key: string | null;
+  key: z.string().nullable(),
   /** Size of the whole value as received, in UTF-8 bytes; null when `not_received`. */
-  bytes: number | null;
+  bytes: z.number().nullable(),
   /** When the core received it (ISO 8601); null when `not_received`. */
-  receivedAt: string | null;
-}
+  receivedAt: isoDateTime.nullable(),
+});
+export type TextValue = z.infer<typeof textValueSchema>;
 
 /** Text of a retrieved item, by its rank in the call (`ContextItemView.rank`). */
-export interface ItemText {
-  rank: number;
-  content: TextValue;
-}
+const itemTextSchema = z.object({
+  rank: z.number(),
+  content: textValueSchema,
+});
+export type ItemText = z.infer<typeof itemTextSchema>;
 
 /** Text of a tool call (`ToolCallView.id`): its input, its result and its error message. */
-export interface ToolCallText {
-  toolCallId: string;
-  input: TextValue;
-  output: TextValue;
-  error: TextValue;
-  items: ItemText[];
-}
+const toolCallTextSchema = z.object({
+  toolCallId: z.string(),
+  input: textValueSchema,
+  output: textValueSchema,
+  error: textValueSchema,
+  items: z.array(itemTextSchema),
+});
+export type ToolCallText = z.infer<typeof toolCallTextSchema>;
 
-export interface TurnText {
+export const turnTextSchema = z.object({
   /** «Store text» of the project now (it may have been different when the turn arrived). */
-  storeText: boolean;
+  storeText: z.boolean(),
   /** Days the project keeps text. */
-  retentionDays: number;
-  prompt: TextValue;
-  answer: TextValue;
+  retentionDays: z.number(),
+  prompt: textValueSchema,
+  answer: textValueSchema,
   /** In the order of the turn detail; at most the first 100 (`toolCallsTruncated`). */
-  toolCalls: ToolCallText[];
+  toolCalls: z.array(toolCallTextSchema),
   /** True when the turn has more tool calls than the response covers. */
-  toolCallsTruncated: boolean;
-}
+  toolCallsTruncated: z.boolean(),
+});
+export type TurnText = z.infer<typeof turnTextSchema>;

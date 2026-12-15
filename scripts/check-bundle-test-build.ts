@@ -1,5 +1,5 @@
 // Fails when a production build still holds code that exists only in the test build: the build
-// switch, the test-only paid feature and the test-only routes.
+// switch, the test keyring of the license verifier, the test-only paid feature and the test-only routes.
 // Why: that code is compiled in behind the build-time constant `__CTXFLOW_TEST_BUILD__`
 // (server/entitlements/catalog.ts); a build without it must have dropped the constant and
 // everything it guards. Run it on the output of a normal `pnpm build` (not on the test build of
@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const FORBIDDEN = [
   "__CTXFLOW_TEST_BUILD__",
+  // The test public keys of the license verifier (server/license/keyring.ts).
+  "CTXFLOW_TEST_PUBLIC_KEYS",
   "ctxflow_test_paid_feature",
   "/api/_test/",
 ];

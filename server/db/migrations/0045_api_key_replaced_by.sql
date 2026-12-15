@@ -1,4 +1,4 @@
--- Key rotation (UX pass, phase 3, M9): `POST .../api-keys/:keyId/rotate` creates a new key and links
+-- Key rotation: `POST .../api-keys/:keyId/rotate` creates a new key and links
 -- the old one to it. The old key keeps working until the user revokes it (no automatic revoke): the
 -- Keys page shows it as "replaced, still in use". Revoking the new key while the old one is still
 -- active unlinks the old one (the revoke endpoint clears it), so the old key is active again and can

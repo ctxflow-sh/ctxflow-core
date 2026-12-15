@@ -176,11 +176,11 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Live versions of an artifact (ADR-019 rule 11), from the STATE the pipeline wrote: one row per
+-- Live versions of an artifact, from the STATE the pipeline wrote: one row per
 -- write of a chunk (`index_event`) or of a document or record (`source_event`), joined to its
 -- artifact and version by the full chain key. `valid_to` is the next event of the same artifact in
 -- the same namespace, a delete included (null: still live). Two live rows of one artifact in two
--- namespaces are what 7-3 reads as a collision (rule 12).
+-- namespaces are what the reads treat as a collision.
 CREATE OR REPLACE VIEW "artifact_version_live" WITH (security_invoker = on) AS
 WITH events AS (
   SELECT e.tenant_id, e.project_id, e.environment_id, 'chunk'::text AS kind,

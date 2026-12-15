@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DOCS } from "../../shared/docs.ts";
 import { LINEAGE_REASON_TEXT } from "../../shared/lineage.ts";
 import type { Tenant } from "../integration/seed.ts";
+import { WINDOW } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 const VIEWS = ["conversations", "tools", "documents", "usage"] as const;
@@ -91,7 +92,7 @@ async function unlockedByApi(
   tenant: Tenant,
 ): Promise<(signal: string) => string> {
   const res = await page.request.get(
-    `/api/environments/${tenant.environmentId}/capabilities`,
+    `/api/v1/environments/${tenant.environmentId}/capabilities`,
   );
   expect(res.status()).toBe(200);
   const body = capabilitiesBody.parse(await res.json());
@@ -377,12 +378,12 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   await seed.signIn(context, tenant);
   await page.goto("/");
   const unlockedBy = await unlockedByApi(page, tenant);
-  const api = `/api/environments/${tenant.environmentId}`;
+  const api = `/api/v1/environments/${tenant.environmentId}`;
 
   // Never retrieved (tab of Catalog): n/a, and the popover says what unlocks it.
   const neverUnlock = await figureUnlockedBy(
     page,
-    `${api}/data/never-retrieved`,
+    `${api}/data/never-retrieved?${WINDOW}`,
     z.object({ result: figure }),
     (body) => body.result.unlockedBy,
   );
@@ -447,11 +448,11 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
   expect(res.status).toBe(200);
   await seed.signIn(context, tenant);
   await page.goto("/");
-  const api = `/api/environments/${tenant.environmentId}`;
+  const api = `/api/v1/environments/${tenant.environmentId}`;
 
   const indexUnlock = await figureUnlockedBy(
     page,
-    `${api}/data/index-health`,
+    `${api}/data/index-health?${WINDOW}`,
     z.object({ coverage: z.object({ total: figure }) }),
     (body) => body.coverage.total.unlockedBy,
   );
@@ -471,7 +472,7 @@ test("Index and Sources show n/a with what unlocks them, never a 0", async ({
 
   const sourcesUnlock = await figureUnlockedBy(
     page,
-    `${api}/data/sources`,
+    `${api}/data/sources?${WINDOW}`,
     z.object({ totals: z.object({ observed: figure }) }),
     (body) => body.totals.observed.unlockedBy,
   );

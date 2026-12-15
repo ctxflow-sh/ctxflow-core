@@ -1,13 +1,16 @@
-import type { ApiKeyRejectionReason, ApiKeySummary } from "./tenancy";
+import { z } from "zod";
+import { API_KEY_REJECTION_REASONS } from "./tenancy";
+import type { ApiKeySummary } from "./tenancy";
 
 /** A rejection older than this no longer says why data is missing now. */
 const RECENT_REJECTION_MS = 60 * 60 * 1000;
 
 /** A key's last rejection: when and why. */
-export interface KeyRejection {
-  at: string;
-  reason: ApiKeyRejectionReason;
-}
+export const keyRejectionSchema = z.object({
+  at: z.iso.datetime(),
+  reason: z.enum(API_KEY_REJECTION_REASONS),
+});
+export type KeyRejection = z.infer<typeof keyRejectionSchema>;
 
 /**
  * The last 401 of a key that still matters: after the key's last accepted request (a key that

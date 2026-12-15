@@ -73,19 +73,32 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm check:journal
+      - run: pnpm check:contract
+      - run: pnpm check:routes
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm build
-      # A production build must not hold code that exists only in the test build.
+      # A production build must not hold code that exists only in the test build (test keyring, test routes).
       - run: pnpm check:bundle
+      # The Workers build (what deploy.yml ships) must build and stay free of test-build code too.
+      - run: pnpm build:workers && pnpm check:bundle
       # The committed Ajv validators must match their schemas.
       - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
       # Ratchet: fails if any count rose or the committed baseline is higher than actual.
       - run: pnpm quality:ci
 
+  # Builds the image on every run. On a push to staging it also pushes it, amd64 only, to the
+  # private package ctxflow-core-staging (tags `staging` and `sha-<commit>`) for the end-to-end
+  # tests of the SDKs. Its own package: GHCR visibility is per package, and the release package
+  # ctxflow-core becomes public, so a staging tag there would publish unreleased code.
   image:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
     steps:
       - uses: actions/checkout@v7
       # Self-hosted: the host's Docker builder, whose layer cache stays between jobs (the Actions
@@ -93,11 +106,22 @@ jobs:
       - uses: docker/setup-buildx-action@v3
         with:
           driver: ${{ vars.CI_RUNNER == 'self-hosted' && 'docker' || 'docker-container' }}
-      # Build only (no push); amd64 only for speed, release.yml builds amd64 and arm64.
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # amd64 only for speed; release.yml builds amd64 and arm64.
       - uses: docker/build-push-action@v6
         with:
           context: .
-          push: false
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ env.PUSH == 'true' && format('ghcr.io/ctxflow-sh/ctxflow-core-staging:staging,ghcr.io/ctxflow-sh/ctxflow-core-staging:sha-{0}', github.sha) || '' }}
+          labels: |
+            org.opencontainers.image.title=ctxflow-core-staging
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           platforms: linux/amd64
           cache-from: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,scope=ctxflow-core' || '' }}
           cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}

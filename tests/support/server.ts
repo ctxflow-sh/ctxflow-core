@@ -15,10 +15,12 @@ async function freePort(): Promise<number> {
   });
 }
 
-/** The built Nuxt server running as a child process against the test database. */
+/** The built Nitro server running as a child process against the test database. */
 export interface RunningServer {
   baseUrl: string;
   process: ChildProcess;
+  /** The last 64 KB the server wrote to stdout (its JSON log lines), for a test that reads a logged link. */
+  output: () => string;
 }
 
 /**
@@ -55,7 +57,7 @@ export function builtServerEnv(
 
 /**
  * Starts the built server (`.output`) as the app role (`appUrl`), signing sessions with
- * `authSecret`, and waits until `/api/health` is ok. `extraEnv` adds variables to the child.
+ * `authSecret`, and waits until `/api/v1/health` is ok. `extraEnv` adds variables to the child.
  */
 export async function startBuiltServer(
   appUrl: string,
@@ -65,18 +67,22 @@ export async function startBuiltServer(
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn("node", [".output/server/index.mjs"], {
-    stdio: ["ignore", "ignore", "inherit"],
+    stdio: ["ignore", "pipe", "inherit"],
     env: builtServerEnv(appUrl, authSecret, port, extraEnv),
   });
+  let output = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    output = (output + chunk.toString()).slice(-65536);
+  });
   for (let i = 0; i < 240; i++) {
-    const ok = await fetch(`${baseUrl}/api/health`)
+    const ok = await fetch(`${baseUrl}/api/v1/health`)
       .then(
         async (r) => ((await r.json()) as { status?: string }).status === "ok",
       )
       .catch(() => false);
-    if (ok) return { baseUrl, process: child };
+    if (ok) return { baseUrl, process: child, output: () => output };
     await sleep(500);
   }
   child.kill("SIGTERM");
-  throw new Error("the Nuxt server did not become healthy");
+  throw new Error("the server did not become healthy");
 }

@@ -10,7 +10,13 @@ export type LimitName =
   /** Multiplier of `spans.per_month` at which ingest answers 429 (hard cap). */
   | "spans.hard_cap_factor"
   /** Manual project exports an organization may start per UTC day. */
-  | "export.per_day";
+  | "export.per_day"
+  /** Members plus pending invitations an organization may hold. */
+  | "members.max"
+  /** Projects an organization may hold, with those in their grace period after a delete. */
+  | "projects.max"
+  /** Most days a ledger retention may be set to. */
+  | "retention.max_days";
 
 /** Response of `GET /api/usage`: the month's span usage of the organization against its limits. */
 export const usageSchema = z.object({
@@ -32,7 +38,7 @@ export const usageSchema = z.object({
   }),
 });
 
-export type Usage = z.infer<typeof usageSchema>;
+type Usage = z.infer<typeof usageSchema>;
 
 /** A usage with a quota set: the volume banner has nothing to show without one. */
 export type QuotaUsage = Usage & { quota: number };

@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-/** Integration tests: real Postgres and a real Nuxt server. Run with `pnpm test:integration`. */
+/** Integration tests: real Postgres and a real Nitro server. Run with `pnpm test:integration`. */
 export default defineConfig({
   test: {
     include: ["tests/integration/**/*.test.ts"],

@@ -1,0 +1,569 @@
+/**
+ * View model of a turn: its calls become retrieval rows (one row per chunk) and tool rows (one
+ * row per call), a one-line summary and the state of each tab. Pure functions over the read
+ * contracts; a state the API does not know stays unknown, never a default.
+ */
+import type { Component } from "vue";
+import { CircleHelp, FileClock, Split, Trash2 } from "@lucide/vue";
+import {
+  DECLARED_DATA_SOURCE,
+  DECLARED_SOURCE_HASH,
+  DECLARED_SOURCE_ID,
+  DECLARED_SOURCE_VERSION,
+  UNNAMED_TOOL,
+  type ContextItemView,
+  type OmissionCounts,
+  type ToolCallView,
+  type TurnDetail,
+} from "#shared/agent-read";
+import type { CallActivity, OperationView } from "#shared/call-operations";
+import type {
+  DeclaredOperation,
+  OperationAccess,
+} from "#shared/operation-access";
+import type { Omission } from "#shared/omissions";
+import type { StateTone } from "@/lib/state-tone";
+import { chunkParts, displayName } from "#shared/display-name";
+import { declaredVersion } from "#shared/version-key";
+import { versionLabel } from "@/lib/format";
+
+/** The one state mark of a chunk row; null when the source is current. */
+interface ChunkFlag {
+  tone: StateTone;
+  icon: Component;
+  /** 2-4 words: "Source changed · now v2". */
+  label: string;
+  /** Icon only (an unknown state): the label stays for screen readers and the tooltip. */
+  iconOnly?: boolean;
+}
+
+export interface ChunkRow {
+  item: ContextItemView;
+  /** A row is a chunk of a document, or a record a tool read (D9: no chunk number, no index row). */
+  kind: "chunk" | "record";
+  /**
+   * The name of the item (`displayName`): for a chunk the document (the declared title, else the
+   * `source_id`); for a record `<data.source> · <id>` or its declared title. Never empty.
+   */
+  document: string;
+  /** The data source of a record (C7); null for a chunk. */
+  dataSource: string | null;
+  /** `chunk N` (order of appearance in its document); null for a record and for an item with no id of its own. */
+  ordinal: string | null;
+  /** The version label of the value the span declared; null when it declared none. */
+  version: string | null;
+  /** The label of the version served, for the detail: `no version` when the span named none. */
+  servedVersion: string;
+  /** The declared `ctxflow.source_version` as received, for the tooltip and the detail. */
+  versionRaw: string | null;
+  flag: ChunkFlag | null;
+}
+
+type CallStatus = "ok" | "failed" | "unknown";
+
+/** One logical call: the client and server spans of a remote call are one row. */
+export interface CallRow {
+  id: string;
+  name: string;
+  status: CallStatus;
+  /** Milliseconds; null when a span has no times. */
+  durationMs: number | null;
+  remote: boolean;
+  /** Every span of the call (one, or client + server). */
+  spans: ToolCallView[];
+  /** The call returned items or is a retrieval span: its chunks are delivered context. */
+  retrieval: boolean;
+  /**
+   * The call is a tool call, by the one definition of the server (`isToolCall`): kind `tool`, or a
+   * retrieval with a name of its own. A native retrieval tool is both `tool` and `retrieval`; the
+   * generic retrieval span and a rerank are neither tool calls.
+   */
+  tool: boolean;
+  chunks: ChunkRow[];
+  truncated: boolean;
+  /** MCP server of the call; null for a tool that is no MCP call. */
+  serverName: string | null;
+  /** What the tool did, observed; null when no span says (an old chain). */
+  access: OperationAccess | null;
+  /** What the tool said it does; checked against `access`, never obeyed. */
+  declaredOperation: DeclaredOperation | null;
+  /** The declared operation and the observed one differ: "declared read · observed write". */
+  declaredMismatch: boolean;
+  /** Operations and record writes of every span of the call; the transport of an MCP call is folded in the operation. */
+  activity: CallActivity;
+}
+
+/** One part of the summary line: a figure and its state colour. */
+export interface SummaryPart {
+  text: string;
+  tone: StateTone;
+}
+
+/**
+ * The version label of the source now, the same label the rows use; null when no version is known
+ * (a source read with no version and no series entry).
+ */
+export function nowVersion(l: ContextItemView["lineage"]): string | null {
+  const now = l.latest;
+  if (now === null) {
+    return declaredVersion(l.published.version) === null &&
+      l.published.versionFacts === null
+      ? null
+      : versionLabel(
+          l.published.version,
+          l.published.versionFacts,
+          l.versionsLookedUp,
+        );
+  }
+  if (declaredVersion(now.version) === null && now.versionFacts === null)
+    return null;
+  return versionLabel(now.version, now.versionFacts, l.versionsLookedUp);
+}
+
+/**
+ * The source moved since the retrieval: the chunk is stale, the source was deleted, or its
+ * version now differs from the served one (with another content hash, when both are known). The detail of a row and the lineage graph say so.
+ */
+export function sourceMoved(r: ChunkRow): boolean {
+  const l = r.item.lineage;
+  if (l.latest === null) return false;
+  if (l.sourceState === "stale" || l.latest.deleted) return true;
+  // The same content hash is the same source: a new version label alone is no change.
+  const servedHash = r.item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  if (servedHash !== null && servedHash === l.latest.hash) return false;
+  return (
+    declaredVersion(l.latest.version) !== null &&
+    declaredVersion(l.latest.version) !== r.versionRaw
+  );
+}
+
+/** The mark of a chunk row: stale or unclear sources are marked, an unknown one says so quietly. */
+function flagOf(item: ContextItemView): ChunkFlag | null {
+  const l = item.lineage;
+  if (l.sourceState === "stale") {
+    if (l.sourceReasonCode === "source_deleted" || l.latest?.deleted === true) {
+      return { tone: "attention", icon: Trash2, label: "Source deleted" };
+    }
+    if (l.sourceReasonCode === "chunk_deleted") {
+      return { tone: "attention", icon: Trash2, label: "Chunk deleted" };
+    }
+    const now = nowVersion(l);
+    return {
+      tone: "attention",
+      icon: FileClock,
+      label: now === null ? "Source changed" : `Source changed · now ${now}`,
+    };
+  }
+  if (l.sourceState === "ambiguous") {
+    return { tone: "neutral", icon: Split, label: "Source unclear" };
+  }
+  if (l.sourceState === "unknown") {
+    return {
+      tone: "neutral",
+      icon: CircleHelp,
+      label: "Source state not known",
+      iconOnly: true,
+    };
+  }
+  return null;
+}
+
+/** The name of an item and its chunk number: a record has a name of its own and no number. */
+function namesOf(item: ContextItemView): {
+  document: string;
+  ordinal: string | null;
+  dataSource: string | null;
+} {
+  const sourceId = item.declaredC1?.[DECLARED_SOURCE_ID] || null;
+  if (item.kind === "record") {
+    const dataSource = item.declaredC1?.[DECLARED_DATA_SOURCE] || null;
+    return {
+      document: displayName({
+        kind: "record",
+        sdkTitle: item.sourceTitle,
+        sourceId,
+        dataSource,
+      }).label,
+      ordinal: null,
+      dataSource,
+    };
+  }
+  const parts = chunkParts({
+    kind: "chunk",
+    sdkTitle: item.sourceTitle,
+    sourceId,
+    chunkOrdinal: item.chunkOrdinal,
+  });
+  return { document: parts.document, ordinal: parts.chunk, dataSource: null };
+}
+
+/** The row of one chunk or record: its names come from `displayName`. */
+function chunkRowOf(item: ContextItemView): ChunkRow {
+  const names = namesOf(item);
+  const declared = declaredVersion(item.declaredC1?.[DECLARED_SOURCE_VERSION]);
+  const searched = item.lineage.versionsLookedUp;
+  const servedHash = item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  return {
+    item,
+    kind: item.kind === "record" ? "record" : "chunk",
+    ...names,
+    version:
+      declared === null ? null : versionLabel(declared, item.version, searched),
+    // A served hash that was looked up and is not in the series reads like an unread version.
+    servedVersion: versionLabel(
+      declared ?? (searched ? servedHash : null),
+      item.version,
+      searched,
+    ),
+    versionRaw: declared,
+    flag: flagOf(item),
+  };
+}
+
+/** First start to last end of the spans of a call; null when no span has both times. */
+function durationOf(spans: ToolCallView[]): number | null {
+  const timed = spans.filter((s) => s.startedAt !== null && s.endedAt !== null);
+  if (timed.length === 0) return null;
+  const start = Math.min(...timed.map((s) => Date.parse(s.startedAt ?? "")));
+  const end = Math.max(...timed.map((s) => Date.parse(s.endedAt ?? "")));
+  return Number.isNaN(start) || Number.isNaN(end) ? null : end - start;
+}
+
+/** Failed when a tool row ended in error (a generic retrieval inside the call does not fail it); unknown when no span reports a status. */
+function statusOf(spans: ToolCallView[]): CallStatus {
+  const judged = spans.some((s) => s.tool)
+    ? spans.filter((s) => s.tool)
+    : spans;
+  if (judged.some((s) => s.status === "error")) return "failed";
+  return judged.some((s) => s.status !== null) ? "ok" : "unknown";
+}
+
+/** The row that names a call: tool rows before the others, a named row before an unnamed one, the server side first, then the first. */
+function nameRow(spans: ToolCallView[]): ToolCallView {
+  const tools = spans.some((s) => s.tool) ? spans.filter((s) => s.tool) : spans;
+  const named = tools.filter((s) => s.toolName !== UNNAMED_TOOL);
+  const rows = named.length > 0 ? named : tools;
+  const row = rows.find((s) => s.side === "server") ?? rows[0] ?? spans[0];
+  if (row === undefined) throw new Error("call without spans");
+  return row;
+}
+
+/** The tool's access over the spans of its call: any write wins, then read; null when no span says. */
+function accessOf(spans: ToolCallView[]): OperationAccess | null {
+  const all = spans.map((s) => s.access);
+  if (all.includes("write")) return "write";
+  if (all.includes("read")) return "read";
+  return all.includes("unknown") ? "unknown" : null;
+}
+
+/** Operations, writes and transport of every span of a call, in the order of the spans. */
+function activityOf(spans: ToolCallView[]): CallActivity {
+  return {
+    operations: spans.flatMap((s) => s.activity.operations),
+    writes: spans.flatMap((s) => s.activity.writes),
+    transport: spans.flatMap((s) => s.activity.transport),
+  };
+}
+
+/** The calls of a turn in order, pairs merged, with their chunk rows. */
+export function callRows(turn: TurnDetail): CallRow[] {
+  const groups: ToolCallView[][] = [];
+  for (const c of turn.toolCalls) {
+    const pair = groups.find((g) => g[0]?.callKey === c.callKey);
+    if (pair) pair.push(c);
+    else groups.push([c]);
+  }
+  return groups.flatMap((spans): CallRow[] => {
+    const first = spans[0];
+    if (first === undefined) return [];
+    const withItems = spans.find((s) => s.contextItems.length > 0) ?? first;
+    const status = statusOf(spans);
+    return [
+      {
+        id: first.id,
+        // Same pick as the Tools view (`analytics/actions.repo.ts`): a tool row names the call (the
+        // server one first), else the server row, else the first.
+        name: nameRow(spans).toolName,
+        status,
+        durationMs: durationOf(spans),
+        // Same rule as the Tools view (`analytics/actions.repo.ts`): a span that says remote, or a server span.
+        remote: spans.some((s) => s.remote || s.side === "server"),
+        spans,
+        tool: spans.some((s) => s.tool),
+        retrieval:
+          withItems.contextItems.length > 0 ||
+          spans.some((s) => s.kind === "retrieval"),
+        chunks: withItems.contextItems.map((item) => chunkRowOf(item)),
+        truncated: withItems.contextItemsTruncated,
+        // The server row names itself; a client row that knows no address says "Unknown server".
+        serverName:
+          (
+            spans.find((s) => s.side === "server" && s.serverName !== null) ??
+            spans.find((s) => s.serverName !== null)
+          )?.serverName ?? null,
+        access: accessOf(spans),
+        declaredOperation:
+          spans.find((s) => s.declaredOperation !== null)?.declaredOperation ??
+          null,
+        declaredMismatch: spans.some((s) => s.declaredMismatch),
+        activity: activityOf(spans),
+      },
+    ];
+  });
+}
+
+/** The turn has a low-confidence `no_retrieval` omission (listed, not counted). */
+export function lowNoRetrieval(turn: TurnDetail): Omission | null {
+  return (
+    turn.omissions.find(
+      (o) => o.kind === "no_retrieval" && o.confidence === "low",
+    ) ?? null
+  );
+}
+
+/** What the environment measures for a turn: a part it does not measure is left out of the summary. */
+export interface Measured {
+  retrieval: boolean;
+  tools: boolean;
+  /** The server's `no_retrieval` omission is on this turn. */
+  noRetrieval: boolean;
+  /** A low-confidence `no_retrieval` is on this turn: it used tools but no retrieval (not counted, not amber). */
+  noRetrievalLow: boolean;
+}
+
+/** The figures of the retrieval: chunks delivered and how many are stale. */
+function retrievalParts(
+  retrievals: CallRow[],
+  measured: Measured,
+): SummaryPart[] {
+  if (retrievals.length === 0) {
+    // Amber only on the server verdict: it leaves out agents that never retrieve and calls
+    // without a server twin, so a turn with no retrieval call is not always an omission.
+    if (measured.noRetrieval)
+      return [{ text: "No retrieval", tone: "attention" }];
+    return measured.noRetrievalLow
+      ? [
+          { text: "No retrieval call", tone: "neutral" },
+          { text: "low confidence", tone: "neutral" },
+        ]
+      : [{ text: "No retrieval call", tone: "neutral" }];
+  }
+  const items = retrievals.flatMap((c) => c.chunks);
+  const chunks = items.filter((c) => c.kind === "chunk").length;
+  const records = items.length - chunks;
+  const parts: SummaryPart[] = [];
+  // A record is never counted as a chunk: each kind has its own figure.
+  if (chunks > 0 || records === 0) {
+    parts.push({
+      text: `${chunks} ${chunks === 1 ? "chunk" : "chunks"}`,
+      tone: "neutral",
+    });
+  }
+  if (records > 0) {
+    parts.push({
+      text: `${records} ${records === 1 ? "record" : "records"}`,
+      tone: "neutral",
+    });
+  }
+  const stale = items.filter((c) => c.item.lineage.sourceState === "stale");
+  if (stale.length > 0) {
+    parts.push({ text: `${stale.length} stale`, tone: "attention" });
+  }
+  return parts;
+}
+
+/** "3 chunks · 3 stale · 1 tool failed": figures first, colour only where it matters. */
+export function summaryOf(
+  turn: TurnDetail,
+  calls: CallRow[],
+  measured: Measured,
+): SummaryPart[] {
+  const parts = measured.retrieval
+    ? retrievalParts(
+        calls.filter((c) => c.retrieval),
+        measured,
+      )
+    : [];
+  const tools = calls.filter((c) => c.tool);
+  const failed = tools.filter((c) => c.status === "failed").length;
+  // A failed call that is no tool call (generic retrieval, rerank): its own part, as on Health.
+  const failedRetrievals = calls.filter(
+    (c) => !c.tool && c.status === "failed",
+  ).length;
+  if (failedRetrievals > 0) {
+    parts.push({
+      text: `${failedRetrievals} ${failedRetrievals === 1 ? "retrieval" : "retrievals"} failed`,
+      tone: "failed",
+    });
+  }
+  if (failed > 0) {
+    parts.push({
+      text: `${failed} ${failed === 1 ? "tool" : "tools"} failed`,
+      tone: "failed",
+    });
+  } else if (turn.status === "error" && failedRetrievals === 0) {
+    parts.push({ text: "Turn failed", tone: "failed" });
+  } else if (measured.tools && tools.length > 0) {
+    parts.push({
+      text: `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
+      tone: "neutral",
+    });
+  }
+  return parts;
+}
+
+/**
+ * State of a turn tab: red failed tool or retrieval, amber stale or missing retrieval; null when the turn has
+ * nothing to show or the kinds are not measured (never a dot from a null).
+ */
+export function tabTone(
+  counts: OmissionCounts,
+): Exclude<StateTone, "ok"> | null {
+  if ((counts.tool_failed ?? 0) > 0 || (counts.retrieval_failed ?? 0) > 0) {
+    return "failed";
+  }
+  if ((counts.stale_context ?? 0) > 0 || (counts.no_retrieval ?? 0) > 0) {
+    return "attention";
+  }
+  return null;
+}
+
+/** `420 ms`, `2.1 s`. */
+export function formatMs(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}
+
+/** The name of a tool for people: the tool without a name is "Unnamed tool". */
+export function toolLabel(toolName: string): string {
+  return toolName === UNNAMED_TOOL ? "Unnamed tool" : toolName;
+}
+
+/** A call or a write is something to list under a tool or under "Outside a tool". */
+export function hasActivity(a: CallActivity): boolean {
+  return a.operations.length > 0 || a.writes.length > 0;
+}
+
+/** `host` or `host:port`; null without a host. */
+function hostPort(host: string | null, port: number | null): string | null {
+  if (host === null) return null;
+  return port === null ? host : `${host}:${port}`;
+}
+
+/** The words that name a call: method, then target; empty when it has neither. */
+function methodTarget(method: string | null, target: string | null): string {
+  return [method, target].filter((p) => p !== null).join(" ");
+}
+
+/** Parts of the line of an HTTP call; one with nothing at all reads `HTTP`. */
+function httpParts(op: OperationView): string[] {
+  const head = methodTarget(op.method, op.target);
+  const host = hostPort(op.host, op.port);
+  if (head === "" && host === null) return ["HTTP"];
+  const status = op.statusCode === null ? "" : String(op.statusCode);
+  return [head, host ?? "", status];
+}
+
+/**
+ * The line of an operation, parts joined by ` · `: `POST /customers/1003 · api.example.com · 201 ·
+ * 120 ms`, `UPDATE client.orders · postgresql · 12 ms`, `resources/read · files-mcp · file:///a.pdf`. A
+ * part the span did not report is left out.
+ */
+export function operationText(op: OperationView): string {
+  const parts: string[] = [];
+  if (op.protocol === "http") {
+    parts.push(...httpParts(op));
+  } else if (op.protocol === "db") {
+    const head = methodTarget(op.method, op.target);
+    parts.push(head === "" ? "Database" : head, op.system ?? "");
+  } else {
+    parts.push(op.method ?? "MCP", op.serverName ?? "", op.target ?? "");
+  }
+  if (op.durationMs !== null) parts.push(formatMs(op.durationMs));
+  return parts.filter((p) => p !== "").join(" · ");
+}
+
+/** The mark of an operation's access: an HTTP `write` says by method when the method decided it; a database verb is plain. */
+export function accessMark(op: OperationView): string {
+  return op.protocol === "http" &&
+    op.access === "write" &&
+    op.accessBasis === "method"
+    ? "write (by method)"
+    : op.access;
+}
+
+/** `8` as `v8`; a version that is no plain number stays as the writer declared it. */
+export function writtenVersion(version: string | null): string | null {
+  if (version === null) return null;
+  return /^\d+$/.test(version) ? `v${version}` : version;
+}
+
+/** A written record: `orders · 1003 v8`; a record with no source is just its id. */
+export function recordText(w: {
+  source: string;
+  id: string;
+  version: string | null;
+}): string {
+  const record = w.source === "" ? w.id : `${w.source} · ${w.id}`;
+  return [record, writtenVersion(w.version) ?? ""]
+    .filter((p) => p !== "")
+    .join(" ");
+}
+
+/** The line of a record write: `wrote orders · 1003 v8`. */
+export function writeText(w: {
+  source: string;
+  id: string;
+  version: string | null;
+}): string {
+  return `wrote ${recordText(w)}`;
+}
+
+/** The note of a tool that declared an operation: `declared read · observed write` when they differ. */
+export function declaredText(
+  declared: DeclaredOperation,
+  observed: OperationAccess | null,
+  mismatch: boolean,
+): string {
+  return mismatch && observed !== null
+    ? `declared ${declared} · observed ${observed}`
+    : `declared ${declared}`;
+}
+
+/** A median or p95 in milliseconds, rounded; empty when no call reported a duration. */
+export function formatStat(ms: number | null): string {
+  return ms === null ? "" : formatMs(Math.round(ms));
+}
+
+const TARGET_FALLBACK = { http: "HTTP", db: "Database", mcp: "MCP" } as const;
+
+/** Parts after the method and target of a destination, by protocol: an MCP call names its server and resource. */
+const TARGET_PARTS = {
+  http: (head: string, t: { host: string | null }) => [head, t.host ?? ""],
+  db: (head: string, t: { system?: string | null }) => [head, t.system ?? ""],
+  mcp: (head: string, t: { host: string | null; target: string | null }) => [
+    head,
+    t.host ?? "",
+    t.target ?? "",
+  ],
+} as const;
+
+/**
+ * The destination of a group of calls (Tools, App calls): `POST /customers/{id} · api.example.com`,
+ * `UPDATE client.orders · postgresql`, `resources/read · files-mcp · file:///a.pdf`. A part the
+ * calls did not report is left out. The caller marks a derived template.
+ */
+export function targetText(t: {
+  protocol: "http" | "db" | "mcp";
+  method?: string | null;
+  host: string | null;
+  system?: string | null;
+  target: string | null;
+}): string {
+  const head = methodTarget(
+    t.method ?? null,
+    t.protocol === "mcp" ? null : t.target,
+  );
+  const parts = TARGET_PARTS[t.protocol](head, t);
+  const text = parts.filter((p) => p !== "").join(" · ");
+  return text === "" ? TARGET_FALLBACK[t.protocol] : text;
+}

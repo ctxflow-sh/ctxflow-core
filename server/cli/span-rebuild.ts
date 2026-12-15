@@ -2,22 +2,14 @@
 // changes the projection (`PROJECTION_TAG`), or for chains that were written before `span` existed. Reads never do this work.
 // Usage: pnpm span:rebuild [--environment <id>] [--project <id>] [--all] [--dry-run] [--batch-size <n>]
 // Connects as the app role (CTXFLOW_DATABASE_URL), so row-level security applies to every query.
-import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/postgres-js";
 import { parseArgs } from "node:util";
-import postgres from "postgres";
-import * as schema from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { PROJECTION_TAG } from "../trace/projection-tag";
 import {
-  ensureCursor,
-  markProjected,
-  rebuildBatch,
-  rebuildState,
-  startRebuild,
+  openRebuildSession,
   type RebuildCursor,
-} from "../trace/rebuild";
-import type { TenantTx } from "../utils/tenant";
+  type RebuildSession,
+} from "../trace/trace.repo";
 
 const USAGE = `usage: pnpm span:rebuild [options]
   projects the ledger into span and its child tables.
@@ -38,12 +30,6 @@ const PROGRESS_EVERY = 20;
 /** Exit code of a run stopped by a signal (128 + SIGINT). */
 const EXIT_SIGNAL = 130;
 
-type ChainRow = {
-  tenant_id: string;
-  project_id: string;
-  environment_id: string;
-};
-
 const label = (c: LedgerContext) =>
   `${c.tenantId}/${c.projectId}/${c.environmentId}`;
 
@@ -57,10 +43,7 @@ function describe(error: unknown): string {
 
 /** What the run needs from the command line and the database, passed to the steps below. */
 interface Run {
-  inChain: <T>(
-    chain: LedgerContext,
-    fn: (tx: TenantTx) => Promise<T>,
-  ) => Promise<T>;
+  session: RebuildSession;
   tag: string;
   batchSize: number;
   all: boolean;
@@ -83,7 +66,7 @@ interface Plan {
 async function planChains(run: Run, chains: LedgerContext[]): Promise<Plan[]> {
   const plans: Plan[] = [];
   for (const chain of chains) {
-    const state = await run.inChain(chain, (tx) => rebuildState(tx, chain));
+    const state = await run.session.state(chain);
     const behind = state.lastSeq < state.headSeq;
     const coversAll = behind && state.lastSeq === 0;
     const again =
@@ -111,9 +94,7 @@ async function walk(
   let batches = 0;
   let events = 0;
   while (!run.stopping()) {
-    const batch = await run.inChain(chain, (tx) =>
-      rebuildBatch(tx, chain, run.batchSize, which, run.tag),
-    );
+    const batch = await run.session.batch(chain, run.batchSize, which, run.tag);
     if (batch === null) return true;
     batches += 1;
     events += batch.events;
@@ -133,11 +114,9 @@ async function walk(
  */
 async function execute(run: Run, plans: Plan[]): Promise<void> {
   for (const p of plans) {
-    await run.inChain(p.chain, (tx) => ensureCursor(tx, p.chain));
-    if (p.coversAll)
-      await run.inChain(p.chain, (tx) => markProjected(tx, p.chain, run.tag));
-    else if (p.again)
-      await run.inChain(p.chain, (tx) => startRebuild(tx, p.chain, run.tag));
+    await run.session.ensureCursor(p.chain);
+    if (p.coversAll) await run.session.markProjected(p.chain, run.tag);
+    else if (p.again) await run.session.startRebuild(p.chain, run.tag);
   }
   for (const p of plans) {
     if (p.behind && !(await walk(run, p.chain, "last_seq"))) return;
@@ -211,17 +190,10 @@ async function main(): Promise<number> {
         `span:rebuild: ${signal}, stopping after the current batch (run it again to continue).`,
       );
     });
-  const client = postgres(url, { max: 2, onnotice: () => undefined });
-  const db = drizzle(client, { schema });
+  // Every call of the session is one transaction with row-level security set to the chain.
+  const session = openRebuildSession(url, BATCH_TIMEOUT);
   const run: Run = {
-    // Runs `fn` in a transaction where row-level security is set to the chain.
-    inChain: (chain, fn) =>
-      db.transaction(async (tx) => {
-        await tx.execute(
-          sql`select set_config('app.tenant_id', ${chain.tenantId}, true), set_config('app.project_id', ${chain.projectId}, true), set_config('statement_timeout', ${BATCH_TIMEOUT}, true)`,
-        );
-        return fn(tx);
-      }),
+    session,
     tag: PROJECTION_TAG,
     batchSize: options.batchSize,
     all: options.all,
@@ -231,14 +203,13 @@ async function main(): Promise<number> {
   };
   const started = Date.now();
   try {
-    const rows = await db.execute<ChainRow>(
-      sql`select * from ctxflow_span_rebuild_chains(${run.tag}, ${run.all}, ${options.project}, ${options.environment}, ${CHAIN_LIMIT})`,
+    const chains = await session.chains(
+      run.tag,
+      run.all,
+      options.project,
+      options.environment,
+      CHAIN_LIMIT,
     );
-    const chains = rows.map((r) => ({
-      tenantId: r.tenant_id,
-      projectId: r.project_id,
-      environmentId: r.environment_id,
-    }));
     console.log(
       `span:rebuild: ${chains.length} chain(s) in scope${run.dry ? " (dry run)" : ""}.`,
     );
@@ -248,7 +219,7 @@ async function main(): Promise<number> {
     console.error(`span:rebuild: ${describe(error)}`);
     return 1;
   } finally {
-    await client.end();
+    await session.close();
   }
   const { total, dry } = run;
   const seconds = (Date.now() - started) / 1000;

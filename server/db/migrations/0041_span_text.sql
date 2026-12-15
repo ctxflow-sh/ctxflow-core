@@ -30,7 +30,7 @@ CREATE INDEX "span_text_live_idx" ON "span_text" USING btree ("tenant_id","proje
 ALTER TABLE "environment" ADD CONSTRAINT "environment_custody_mode_ck" CHECK ("environment"."custody_mode" in ('off', 'on', 'collector'));--> statement-breakpoint
 ALTER TABLE "project" ADD CONSTRAINT "project_text_retention_ck" CHECK ("project"."text_retention_days" between 1 and 3650);
 --> statement-breakpoint
--- Text of the spans (ADR-014, M13 T13). Content attributes that the project lets in («Store text»,
+-- Text of the spans. Content attributes that the project lets in («Store text»,
 -- `project.store_text`, on by default and for every existing project) are kept in `span_text`,
 -- apart from the evidence ledger, so the sweep can delete them when the retention of the project
 -- (`project.text_retention_days`, 30 by default) passes without touching the hash chain. The

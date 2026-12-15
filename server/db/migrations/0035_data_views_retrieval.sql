@@ -1,4 +1,4 @@
--- Never retrieved (M13 T3): the live chunks of the index that no agent retrieved in a range. Read
+-- Never retrieved: the live chunks of the index that no agent retrieved in a range. Read
 -- at query time from `chunk_interval` (0030) and `consulted_item` (0022): no table, no cache, no
 -- new index. Two functions, `SECURITY INVOKER` (RLS applies) and executable only by the app role,
 -- like `c6_slice` (0031).
@@ -11,7 +11,7 @@
 --
 -- A chunk is retrieved when some chunk item of the environment has `item_ref = chunk_id` and
 -- `retrieved_at` in the range. The id is looked for in every index of the environment, as
--- `context_item` has no index name (as in M12). A document (a C1 `source_id`) is retrieved when a
+-- `context_item` has no index name. A document (a C1 `source_id`) is retrieved when a
 -- retrieved item declares it (`retrieved_chunk_ref` returns both, from one read).
 CREATE FUNCTION "retrieved_chunk_ref"(
   p_tenant text, p_project text, p_environment text, p_from timestamptz, p_to timestamptz)

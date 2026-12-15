@@ -1,4 +1,4 @@
--- 7-4 AC15: `step_superseded` and `step_omission` whose cost does not depend on the plan the planner picks.
+-- `step_superseded` and `step_omission` whose cost does not depend on the plan the planner picks.
 -- Same rows, same columns, same grants as 0067 (CREATE OR REPLACE keeps both); no table is altered, no index
 -- is added. 0067 filtered by `step_id` but still read the inputs of every same-name step of the pipeline, and
 -- the omission re-resolved every input of every later `ok` step of the same name for each failed input

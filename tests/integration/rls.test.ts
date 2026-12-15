@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  WINDOW,
   getJson,
   ingestFixture,
   postTraces,
@@ -383,7 +384,7 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
     ]);
 
     // The API of each environment reads only its own spans, runs and provenance.
-    const apiOf = (t: Tenant) => `/api/environments/${t.environmentId}`;
+    const apiOf = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
     const count = async (t: Tenant) => {
       const cookie = await seedSession(admin, t);
       const page = await getJson<{ items: unknown[] }>(
@@ -423,7 +424,7 @@ describe("RLS of the span read tables (real ingest of the spike fixture with its
       const cookie = await seedSession(admin, t);
       const runs = await getJson<{
         items: { ref: string; stepCount: number }[];
-      }>(server, cookie, `${apiOf(t)}/pipelines?limit=50`);
+      }>(server, cookie, `${apiOf(t)}/pipelines?${WINDOW}&limit=50`);
       expect(runs.items.map((r) => [r.ref, r.stepCount])).toEqual([
         ["same-run", steps],
       ]);

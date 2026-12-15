@@ -9,7 +9,7 @@
 	}
 
 	header {
-		Strict-Transport-Security "max-age=31536000"
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Frame-Options "DENY"
@@ -22,7 +22,7 @@
 		# While the core restarts (an upgrade), wait for it up to 30 s instead of answering 503.
 		lb_try_duration 30s
 		lb_try_interval 500ms
-		health_uri /api/health
+		health_uri /api/v1/health
 		health_interval 5s
 	}
 

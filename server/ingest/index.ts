@@ -9,9 +9,8 @@ import {
   Rejection,
   TooLarge,
   assertNoContent,
-  MAX_EVENTS,
-  MAX_LINKS,
   MAX_SPANS,
+  getIngestLimits,
   assertRawCounts,
   assertStorable,
   attributesToJson,
@@ -39,6 +38,7 @@ import {
   type TextDraft,
 } from "./text";
 import { decodeTraceRequestProto } from "./otlp-proto";
+import { assertElementBudget } from "./prescan";
 import {
   traceRequestSchema,
   type KeyValue,
@@ -46,7 +46,12 @@ import {
   type TraceRequest,
 } from "./otlp-schema";
 
-export { Rejection, TooLarge } from "./attributes";
+export {
+  Rejection,
+  TooLarge,
+  getIngestLimits,
+  parseIngestLimits,
+} from "./attributes";
 export { encodeRpcStatusProto, encodeTraceResponseProto } from "./otlp-proto";
 
 export type WireFormat = "protobuf" | "json";
@@ -57,6 +62,8 @@ export function decodeTraceRequest(
   format: WireFormat,
 ): TraceRequest {
   try {
+    // Before any object is built: the body size cap alone does not bound what a body decodes to.
+    assertElementBudget(body, format);
     const raw: unknown =
       format === "protobuf"
         ? decodeTraceRequestProto(body)
@@ -238,6 +245,7 @@ function assertCounts(request: TraceRequest): void {
   let spans = 0;
   let events = 0;
   let links = 0;
+  const limits = getIngestLimits();
   for (const resource of request.resourceSpans) {
     for (const scope of resource.scopeSpans) {
       spans += scope.spans.length;
@@ -246,8 +254,8 @@ function assertCounts(request: TraceRequest): void {
         links += span.links.length;
       }
       if (spans > MAX_SPANS) throw new TooLarge("too many spans");
-      if (events > MAX_EVENTS) throw new TooLarge("too many span events");
-      if (links > MAX_LINKS) throw new TooLarge("too many span links");
+      if (events > limits.maxEvents) throw new TooLarge("too many span events");
+      if (links > limits.maxLinks) throw new TooLarge("too many span links");
     }
   }
 }

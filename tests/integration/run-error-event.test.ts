@@ -1,20 +1,30 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  RECENT_WINDOW,
+  WINDOW,
   getJson,
   postTraces,
   startServer,
   type RunningServer,
 } from "./harness.ts";
 import {
+  agentSpan,
   attribute,
   otlpSpan,
   requestBody,
   stepSpan,
   nano,
+  spanOf,
+  traceOf,
   type OtlpSpan,
 } from "./pipeline-spans.ts";
 import { seedSession, seedTenant } from "./seed.ts";
+import type {
+  ConversationSummary,
+  Page,
+  TurnSummary,
+} from "../../shared/agent-read";
 import type {
   PipelineGroupPage,
   PipelineRunDetail,
@@ -70,7 +80,7 @@ describe("a run-level error on the exception event", () => {
   it("the crm-sync-003 shape is failed in the list, the filter, the groups, the detail and Health", async () => {
     const tenant = await seedTenant(admin, "rt-run-error");
     const cookie = await seedSession(admin, tenant);
-    const api = `/api/environments/${tenant.environmentId}`;
+    const api = `/api/v1/environments/${tenant.environmentId}`;
     const pipeline = { id: "crm-sync-003", name: "crm-sync" };
     const ok = { id: "crm-sync-004", name: "crm-sync" };
     const send = async (...spans: OtlpSpan[]) =>
@@ -132,7 +142,7 @@ describe("a run-level error on the exception event", () => {
     const list = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?limit=50`,
+      `${api}/pipelines?${WINDOW}&limit=50`,
     );
     expect(
       Object.fromEntries(list.items.map((r) => [r.ref, r.status])),
@@ -144,7 +154,7 @@ describe("a run-level error on the exception event", () => {
     const failed = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?status=failed`,
+      `${api}/pipelines?${WINDOW}&status=failed`,
     );
     expect(failed.items.map((r) => r.ref).sort()).toEqual([
       "crm-sync-003",
@@ -153,13 +163,13 @@ describe("a run-level error on the exception event", () => {
     const okOnly = await getJson<PipelineRunPage>(
       server,
       cookie,
-      `${api}/pipelines?status=ok`,
+      `${api}/pipelines?${WINDOW}&status=ok`,
     );
     expect(okOnly.items.map((r) => r.ref)).toEqual(["crm-sync-004"]);
     const groups = await getJson<PipelineGroupPage>(
       server,
       cookie,
-      `${api}/pipelines?groupBy=name&limit=10`,
+      `${api}/pipelines?${WINDOW}&groupBy=name&limit=10`,
     );
     expect(groups.groups[0]).toMatchObject({
       key: "crm-sync",
@@ -181,11 +191,119 @@ describe("a run-level error on the exception event", () => {
     const health = await getJson<HealthSummary>(
       server,
       cookie,
-      `${api}/health`,
+      `${api}/health?${RECENT_WINDOW}`,
     );
     expect(health.data.pipelines.failedRuns.value).toMatchObject({
       numerator: 2,
       denominator: 3,
     });
+  });
+
+  it("a run whose only span is a failed job span with no step is failed, has zero steps and counts in Health", async () => {
+    const tenant = await seedTenant(admin, "rt-run-no-step");
+    const cookie = await seedSession(admin, tenant);
+    const api = `/api/v1/environments/${tenant.environmentId}`;
+    const marked = (span: OtlpSpan): OtlpSpan => ({
+      ...span,
+      attributes: [
+        attribute("ctxflow.pipeline.id", "solo-001"),
+        attribute("ctxflow.pipeline.name", "solo"),
+      ],
+    });
+    const res = await postTraces(
+      server,
+      tenant.secret,
+      requestBody("svc", marked(jobSpan(1, 1, "solo-001", "solo"))),
+    );
+    expect(res.status).toBe(200);
+
+    const list = await getJson<PipelineRunPage>(
+      server,
+      cookie,
+      `${api}/pipelines?${WINDOW}&limit=50`,
+    );
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0]).toMatchObject({
+      ref: "solo-001",
+      status: "failed",
+      stepCount: 0,
+      stepNameCount: 0,
+      failedSteps: 0,
+    });
+    const failed = await getJson<PipelineRunPage>(
+      server,
+      cookie,
+      `${api}/pipelines?${WINDOW}&status=failed`,
+    );
+    expect(failed.items.map((r) => r.ref)).toEqual(["solo-001"]);
+    const detail = await getJson<PipelineRunDetail>(
+      server,
+      cookie,
+      `${api}/pipelines/solo-001`,
+    );
+    expect(detail.status).toBe("failed");
+    expect(detail.steps).toEqual([]);
+    expect(detail.runErrors).toEqual([
+      expect.objectContaining({
+        type: "RuntimeError",
+        span: expect.objectContaining({ spanRef: expect.any(String) }),
+      }),
+    ]);
+    const health = await getJson<HealthSummary>(
+      server,
+      cookie,
+      `${api}/health?${RECENT_WINDOW}`,
+    );
+    expect(health.data.pipelines.failedRuns.value).toMatchObject({
+      numerator: 1,
+      denominator: 1,
+    });
+  });
+
+  it("a non-agent span marked with the conversation id does not add a turn next to the agent turn", async () => {
+    const tenant = await seedTenant(admin, "rt-conv-marked-root");
+    const cookie = await seedSession(admin, tenant);
+    const api = `/api/v1/environments/${tenant.environmentId}`;
+    const conversation = attribute("ctxflow.conversation.id", "s-marked");
+    const root: OtlpSpan = otlpSpan({
+      name: "GET /chat",
+      trace: 1,
+      span: 1,
+      from: 0,
+      to: 5000,
+      kind: 2,
+      attributes: [conversation],
+    });
+    const agent = agentSpan({
+      agent: "support",
+      trace: 1,
+      span: 2,
+      parent: 1,
+      from: 100,
+      to: 4000,
+      attributes: [conversation],
+    });
+    const res = await postTraces(
+      server,
+      tenant.secret,
+      requestBody("svc", root, agent),
+    );
+    expect(res.status).toBe(200);
+
+    const conversations = await getJson<Page<ConversationSummary>>(
+      server,
+      cookie,
+      `${api}/conversations?${WINDOW}&limit=100`,
+    );
+    const found = conversations.items.find((c) => c.key === "s-marked");
+    if (found === undefined) throw new Error("no conversation s-marked");
+    const turns = await getJson<Page<TurnSummary>>(
+      server,
+      cookie,
+      `${api}/conversations/${found.ref}/turns`,
+    );
+    expect(turns.items.map((t) => t.ref)).toEqual([
+      `${traceOf(1)}-${spanOf(2)}`,
+    ]);
   });
 });

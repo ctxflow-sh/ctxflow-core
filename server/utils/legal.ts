@@ -1,13 +1,8 @@
+import type { LegalLinks } from "#shared/instance";
+
 const TERMS_URL_ENV = "CTXFLOW_LEGAL_TERMS_URL";
 const PRIVACY_URL_ENV = "CTXFLOW_LEGAL_PRIVACY_URL";
 const TERMS_VERSION_ENV = "CTXFLOW_LEGAL_TERMS_VERSION";
-
-/** Legal links shown on the sign-in screen. `privacyUrl` is empty when not configured. */
-export interface LegalLinks {
-  termsUrl: string;
-  privacyUrl: string;
-  termsVersion: string;
-}
 
 function httpUrl(name: string, value: string): string {
   let protocol: string;
