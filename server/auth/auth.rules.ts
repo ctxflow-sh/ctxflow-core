@@ -137,11 +137,11 @@ export function passwordSignupAllowed(input: {
   invitationMatches: boolean;
   inviterIsInstanceAdmin: boolean;
 }): boolean {
+  if (!input.passwordEnabled) return false;
+  if (passwordSetupRefusal(input) === null) return true;
   return (
-    input.passwordEnabled &&
-    ((input.noUsersYet && input.listedAdmin) ||
-      (input.invitationMatches &&
-        (!input.listedAdmin || input.inviterIsInstanceAdmin)))
+    input.invitationMatches &&
+    (!input.listedAdmin || input.inviterIsInstanceAdmin)
   );
 }
 
