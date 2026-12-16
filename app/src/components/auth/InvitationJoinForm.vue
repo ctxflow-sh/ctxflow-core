@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PASSWORD_MIN_LENGTH } from "#shared/instance";
 
+const TERMS_ID = "invitation-terms";
+
 type JoinErrorCode = "invitation_invalid" | "failed";
 
 const props = withDefaults(
@@ -70,7 +72,7 @@ function submit(): void {
   }
   if (termsRequired.value && !accepted.value) {
     termsWarning.value = true;
-    document.getElementById("login-terms")?.focus();
+    document.getElementById(TERMS_ID)?.focus();
     return;
   }
   emit("submit", name.value.trim(), password.value);

@@ -8,7 +8,7 @@ import SetupForm from "@/components/auth/SetupForm.vue";
 import { useTerms } from "@/composables/useTerms";
 import { errorCode } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
-import { authProvidersQueryOptions } from "@/lib/query-client";
+import { authProvidersQueryOptions, queryClient } from "@/lib/query-client";
 
 useTitle("Set up · ctxflow");
 
@@ -53,6 +53,12 @@ async function onSubmit(
       code === "not_instance_admin" || code === "already_set_up"
         ? code
         : "failed";
+    // The guard sends a set-up instance away from /setup; drop its cached "not set up" answer.
+    if (code === "already_set_up") {
+      await queryClient.invalidateQueries({
+        queryKey: authProvidersQueryOptions().queryKey,
+      });
+    }
   }
   pending.value = false;
 }
