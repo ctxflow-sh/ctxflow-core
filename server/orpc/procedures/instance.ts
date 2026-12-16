@@ -4,6 +4,7 @@ import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";
 import { pingDb } from "../../instance/instance.repo";
+import { pendingRebuildChains } from "../../trace/trace.repo";
 import { licenseSourceConfigured } from "../../license/cache";
 import { dailyUsed, hardCapOf, monthSpans } from "../../limits";
 import { log } from "../../log";
@@ -16,7 +17,7 @@ import {
   utcMonthStart,
 } from "#shared/limits";
 import { os } from "../base";
-import { permission } from "../middleware";
+import { instanceAdmin, permission } from "../middleware";
 
 export const instanceRouter = {
   health: {
@@ -55,6 +56,11 @@ export const instanceRouter = {
   },
   authProviders: {
     get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
+  },
+  rebuild: {
+    get: os.instance.rebuild.get
+      .use(instanceAdmin())
+      .handler(() => pendingRebuildChains()),
   },
   usage: {
     get: os.instance.usage.get

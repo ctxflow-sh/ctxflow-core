@@ -50,6 +50,7 @@ import {
   type AppendInfo,
   type LedgerContext,
 } from "../ledger";
+import { useDb } from "../utils/db";
 import { dbOf, type TenantTx, type Tx } from "../utils/tenant";
 import {
   Attributes,
@@ -1166,6 +1167,28 @@ export function projectionState(
 }
 
 // ---- The rebuild command ----
+
+/** Most chains `pendingRebuildChains` counts; one more is listed to know that there are more. */
+export const PENDING_REBUILD_CAP = 1000;
+
+/**
+ * Chains whose projection tag is not the code's (`ctxflow_span_rebuild_chains`), up to
+ * `PENDING_REBUILD_CAP`. One call to the function with a limit, through the request database
+ * access (Node and Workers), no per-chain work.
+ */
+export async function pendingRebuildChains(): Promise<{
+  pending: number;
+  capped: boolean;
+}> {
+  const [row] = await useDb().execute<{ n: number }>(
+    sql`select count(*)::int as n from ctxflow_span_rebuild_chains(${PROJECTION_TAG}, false, null, null, ${PENDING_REBUILD_CAP + 1})`,
+  );
+  const n = row?.n ?? 0;
+  return {
+    pending: Math.min(n, PENDING_REBUILD_CAP),
+    capped: n > PENDING_REBUILD_CAP,
+  };
+}
 
 /**
  * What the `span:rebuild` command does against the database, one transaction per call, each with

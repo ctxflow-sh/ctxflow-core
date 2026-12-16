@@ -23,8 +23,8 @@ const BATCH_TIMEOUT = "60s";
 /** Batches between two progress lines of one chain. */
 const PROGRESS_EVERY = 20;
 /**
- * Times this run rebuilds one chain to the end before it leaves it alone. A chain that is pending
- * again after that is being reset by something else (a server or a run of another projection
+ * Walks of one chain this run makes before it leaves it alone: the first one and, when the tag
+ * changed during it, one restart. A chain that is pending again after that is being reset by something else (a server or a run of another projection
  * version, each dropping the tag of the other), and rebuilding it again would never end.
  */
 const MAX_REBUILDS_PER_CHAIN = 2;
@@ -153,7 +153,10 @@ async function planChain(
       state.projectionTag !== PROJECTION_TAG);
   if (!behind && !again) return null;
   const toCatchUp = behind ? state.headSeq - state.lastSeq : 0;
-  const toProject = again ? state.headSeq - (state.rebuildSeq ?? 0) : 0;
+  // A cursor whose tag is not ours starts from zero: `startRebuild` resets it.
+  const from =
+    state.projectionTag === PROJECTION_TAG ? (state.rebuildSeq ?? 0) : 0;
+  const toProject = again ? state.headSeq - from : 0;
   run.hooks.info(
     `  ${run.options.dry ? "would rebuild " : ""}${label(chain)}: ~${toCatchUp} events to catch up, ~${toProject} to project again`,
   );
@@ -291,8 +294,8 @@ type Left = "rebuilt" | "lost" | "unsettled" | "stopped";
 
 /**
  * Walks one chain. When the projection of the chain was invalidated during the walk (its tag is
- * not ours: an append of another version), it plans and starts the chain again, as many times as
- * `MAX_REBUILDS_PER_CHAIN` allows; then it leaves the chain `unsettled`.
+ * not ours: an append of another version), it plans and starts the chain again, until
+ * `MAX_REBUILDS_PER_CHAIN` walks are made; then it leaves the chain `unsettled`.
  */
 async function rebuildChain(run: Run, first: Plan): Promise<Left> {
   let plan = first;
@@ -303,11 +306,11 @@ async function rebuildChain(run: Run, first: Plan): Promise<Left> {
       countRebuild(run, plan.chain);
       return "rebuilt";
     }
+    if (countRebuild(run, plan.chain) >= MAX_REBUILDS_PER_CHAIN)
+      return "unsettled";
     run.hooks.info(
       `  ${label(plan.chain)}: the projection tag changed during the rebuild; starting the chain again.`,
     );
-    if (countRebuild(run, plan.chain) >= MAX_REBUILDS_PER_CHAIN)
-      return "unsettled";
     const next = await planChain(run, plan.chain, false);
     const [started] = next ? await markAll(run, [next]) : [];
     if (!started) return "lost";
