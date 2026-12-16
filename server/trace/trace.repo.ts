@@ -11,8 +11,6 @@ import {
   getTableColumns,
   gt,
   inArray,
-  isNotNull,
-  ne,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -888,28 +886,19 @@ export function projectionHook(chain: LedgerContext): AppendHook {
         projectionTag: info.previousHeadSeq === 0 ? PROJECTION_TAG : null,
       })
       .onConflictDoNothing();
-    // A chain marked with another tag (a newer or older server wrote it): rows this code projects
-    // may differ from what that tag stands for, so drop the tag and let the rebuild list the chain
-    // again. A chain with the own tag, or none, is not written.
+    // One statement that always matches the cursor row, so it holds the row lock and reads the
+    // values under it (an update that matches nothing takes no lock). It moves `last_seq` only
+    // from the old head (compare-and-set). A chain marked with another tag (a server of another
+    // version wrote it) gets its tag dropped: rows this code projects may differ from that tag, so
+    // the rebuild lists the chain again. A chain with the own tag, or none, keeps its tag.
     await tx
       .update(spanRebuildCursor)
-      .set({ projectionTag: null, updatedAt: new Date() })
-      .where(
-        and(
-          chainCursor(chain),
-          isNotNull(spanRebuildCursor.projectionTag),
-          ne(spanRebuildCursor.projectionTag, PROJECTION_TAG),
-        ),
-      );
-    await tx
-      .update(spanRebuildCursor)
-      .set({ lastSeq: info.headSeq, updatedAt: new Date() })
-      .where(
-        and(
-          chainCursor(chain),
-          eq(spanRebuildCursor.lastSeq, info.previousHeadSeq),
-        ),
-      );
+      .set({
+        lastSeq: sql`case when ${spanRebuildCursor.lastSeq} = ${info.previousHeadSeq} then ${info.headSeq}::bigint else ${spanRebuildCursor.lastSeq} end`,
+        projectionTag: sql`case when ${spanRebuildCursor.projectionTag} is not null and ${spanRebuildCursor.projectionTag} <> ${PROJECTION_TAG} then null else ${spanRebuildCursor.projectionTag} end`,
+        updatedAt: new Date(),
+      })
+      .where(chainCursor(chain));
     if (seqs.length) {
       const events: Event[] = [];
       for (let i = 0; i < seqs.length; i += 1000)
