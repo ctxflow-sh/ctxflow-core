@@ -20,7 +20,7 @@ export function useDemoAgentStatus() {
   });
 }
 
-/** The live `demo-agent` project of the active organization (the shell's projects query), or undefined. */
+/** The live demo project (kind `demo`) of the active organization (the shell's projects query), or undefined. */
 export function useDemoProject() {
   const projects = useQuery(orpc.projects.list.queryOptions());
   return {

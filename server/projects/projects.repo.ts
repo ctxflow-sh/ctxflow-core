@@ -6,7 +6,7 @@ import { conflict } from "../errors";
 import type { Entitlements } from "../entitlements/resolve";
 import { serializeByLimit } from "../limits/limits.repo";
 import { deleteImpact } from "../purge/purge.repo";
-import { isUniqueViolation } from "../utils/db-errors";
+import { uniqueViolationConstraint } from "../utils/db-errors";
 import { dbOf, type Tx } from "../utils/tenant";
 
 export type ProjectRow = typeof project.$inferSelect;
@@ -129,7 +129,11 @@ export async function countLiveAndPending(
   return projectCount.parse(used).count;
 }
 
-/** Inserts a project; a name that exists in the tenant is a conflict. */
+/** Messages of the two conflicts of `insert`, by the constraint that failed. */
+export const NAME_TAKEN_MESSAGE = "A project with this name already exists";
+const DEMO_EXISTS_MESSAGE = "The demo project already exists";
+
+/** Inserts a project; a name (slug) that exists in the tenant, or a second demo, is a conflict. */
 export async function insert(
   uow: Tx,
   values: NewProjectRow,
@@ -142,13 +146,11 @@ export async function insert(
     if (!inserted) throw new Error("project insert returned no row");
     return inserted;
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      throw conflict(
-        values.kind === "demo"
-          ? "The demo project already exists"
-          : "A project with this name already exists",
-      );
-    }
+    const constraint = uniqueViolationConstraint(error);
+    if (constraint === "project_tenant_demo_uq")
+      throw conflict(DEMO_EXISTS_MESSAGE);
+    if (constraint === "project_tenant_slug_uq")
+      throw conflict(NAME_TAKEN_MESSAGE);
     throw error;
   }
 }
