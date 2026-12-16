@@ -8,6 +8,7 @@
     "build": "node scripts/client-contract.ts && vite build && nitropack build && node scripts/openapi.ts",
     "build:workers": "node scripts/client-contract.ts && vite build && NITRO_PRESET=cloudflare_module nitropack build && node scripts/openapi.ts",
     "preview": "node .output/server/index.mjs",
+    "deploy:workers": "wrangler deploy",
     "postinstall": "nitropack prepare",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",

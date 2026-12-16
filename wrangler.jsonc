@@ -1,7 +1,7 @@
-// Cloudflare Workers target of ctxflow-core: a template. Copy it, fill in the placeholders (`<...>`)
-// and uncomment the optional examples. Build with `pnpm build:workers`: Nitro merges this file into
+// Cloudflare Workers target of ctxflow-core: a template. Replace the placeholders (`<...>`)
+// in place and uncomment the optional examples you need. Build with `pnpm build:workers`: Nitro merges this file into
 // `.output/server/wrangler.json` and points `.wrangler/deploy/config.json` at it, so
-// `pnpm exec wrangler deploy` (or `wrangler dev`) from the repo root uses the build. See README, "Run on Cloudflare Workers".
+// `pnpm deploy:workers` (or `wrangler dev`) from the repo root uses the build. See README, "Run on Cloudflare Workers".
 // `main` and `assets` are filled in by the build. Secrets are NOT here: `wrangler secret put`
 // (BETTER_AUTH_SECRET; optional sign-in providers CTXFLOW_GOOGLE_CLIENT_ID/CTXFLOW_GOOGLE_CLIENT_SECRET and
 // CTXFLOW_GITHUB_CLIENT_ID/CTXFLOW_GITHUB_CLIENT_SECRET, each shown on the login screen only when both are set).
