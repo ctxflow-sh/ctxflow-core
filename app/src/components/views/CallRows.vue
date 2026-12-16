@@ -28,6 +28,8 @@ const props = defineProps<{
   defaultOpen?: string | null;
   /** Input, result and error text of each call by row id; absent where text is not shown. */
   texts?: TextsOf<Map<string, CallTexts>>;
+  /** Edge to edge with lines above and below instead of a bordered card (workspace pages). */
+  flat?: boolean;
 }>();
 
 /** One text of a call: undefined while loading, null when the texts failed to load. */
@@ -73,7 +75,10 @@ function toggle(id: string): void {
 
 <template>
   <ol
-    class="divide-y divide-border rounded-lg border border-border bg-card"
+    :class="[
+      'divide-y divide-border border-border',
+      flat ? 'border-y' : 'rounded-lg border bg-card',
+    ]"
     data-testid="call-rows"
   >
     <li

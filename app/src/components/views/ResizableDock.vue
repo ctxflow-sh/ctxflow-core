@@ -37,7 +37,7 @@ const { shown, ceiling, dragging, handlers } = usePanelResize({
   bound: () => root.value?.parentElement ?? null,
   onEnter: () => (collapsed.value = !collapsed.value),
 });
-defineExpose({ expand: () => (collapsed.value = false) });
+defineExpose({ expand: () => (collapsed.value = false), root });
 </script>
 
 <template>
