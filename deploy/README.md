@@ -7,7 +7,7 @@ This is the ctxflow side only. Your users install nothing else in their network 
 ```
 internet -> caddy :80/:443 -> core :3000 -> postgres :5432   (internal network only)
                                  backup (cron loop) -> S3
-one-shot, before core: bootstrap-roles -> migrate
+one-shot, before core: bootstrap-roles (core migrates at its start)
 ```
 
 ## Requirements
@@ -45,7 +45,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    If the image package on GHCR is private, run `docker login ghcr.io` first (a token with `read:packages`).
 
-   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), `migrate` (as the owner role), then `core` (healthy when `/api/v1/health` answers), then Caddy. Both one-shot services must exit with code 0.
+   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), then `core` (applies the pending migrations as the owner role, then starts the server; healthy when `/api/v1/health` answers), then Caddy. `bootstrap-roles` must exit with code 0. This is the default `CTXFLOW_UPGRADE_MODE=auto` (see `.env.example`); with `schema-manual` or `manual` `core` does not migrate: run `docker compose run --rm --no-deps core migrate` first.
 
 3. Check: `curl https://app.ctxflow.sh/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site, sign in with your email, create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
@@ -71,8 +71,9 @@ services:
   bootstrap-roles: { environment: *ca }
   backup: { environment: *ca }
   restore: { environment: *ca }
-  migrate: { environment: *ca } # private CA only: also NODE_EXTRA_CA_CERTS: /certs/db-ca.pem and
-  core: { environment: *ca } #   volumes: ["./db-ca.pem:/certs/db-ca.pem:ro"] on migrate, core, bootstrap-roles, backup and restore
+  core:
+    { environment: *ca } # private CA only: also NODE_EXTRA_CA_CERTS: /certs/db-ca.pem and
+    #   volumes: ["./db-ca.pem:/certs/db-ca.pem:ro"] on core, bootstrap-roles, backup and restore
 ```
 
 If you do not need `verify-full`, use `require`.
@@ -82,7 +83,7 @@ If you do not need `verify-full`, use `require`.
 Settings that differ from the generic case:
 
 - Create the database `ctxflow` in the Neon project (owner `neondb_owner`). In `.env`: `CTXFLOW_DB_NAME=ctxflow`, `CTXFLOW_DB_ADMIN_USER=neondb_owner`, `CTXFLOW_DB_ADMIN_PASSWORD=<its password>`, `CTXFLOW_DB_HOST=<the endpoint host>`, `CTXFLOW_DB_SSLMODE=require`, remove `internal-db` from `COMPOSE_PROFILES`.
-- **Use the direct endpoint** (the host **without** `-pooler`) for `bootstrap-roles`, `migrate` and the backup: they run DDL and `pg_dump`, which need a session connection. That is `CTXFLOW_DB_HOST`. The core uses the same host by default, and that is the recommended setup.
+- **Use the direct endpoint** (the host **without** `-pooler`) for `bootstrap-roles`, the migrations (`CTXFLOW_DATABASE_MIGRATION_URL`) and the backup: they run DDL and `pg_dump`, which need a session connection. That is `CTXFLOW_DB_HOST`. The core uses the same host by default, and that is the recommended setup.
 - The core may use the pooled endpoint (`CTXFLOW_DB_APP_HOST=<host with -pooler>`) if you need many connections. Checked in the code: the core only uses transaction-scoped state (`set_config(..., true)`, `pg_advisory_xact_lock`), which is fine behind a transaction pooler, but its driver (postgres.js) sends named prepared statements and the URL cannot turn that off. Whether that works depends on the pooler version; this was **not** tested against Neon, so leave `CTXFLOW_DB_APP_HOST` empty unless you test it.
 - The admin `neondb_owner` is not a superuser but has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, which is enough (see above). `sslmode=require` works with libpq and with postgres.js. postgres.js also accepts `channel_binding=require` in a URL (it enforces it and fails when the server does not offer it), but the kit does not need it.
 - Neon is PostgreSQL 18, and `pg_dump` must be at least the server's major: set `CTXFLOW_PG_VERSION=18` in `.env` and run `docker compose build backup`. (The setting is also a build argument of `backup/Dockerfile`.)
@@ -135,7 +136,7 @@ Limits to know in `cloudflare` mode:
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/v1/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
+`up` runs `bootstrap-roles` again and replaces `core`; in the default `auto` mode the new `core` applies the migrations before the server starts (if a migration fails, `core` exits and no server starts). Migrations only move forward: to go back, use Roll back. Check `/api/v1/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
 
 ## Undo a deletion without the app
 
