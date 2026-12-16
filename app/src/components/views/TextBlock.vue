@@ -8,6 +8,7 @@
 import { computed } from "vue";
 import type { TextValue } from "#shared/turn-text";
 import { formatBytes, utf8Bytes } from "@/lib/format";
+import { textReason } from "@/lib/turn-text";
 
 const props = defineProps<{
   label: string;
@@ -19,27 +20,9 @@ const props = defineProps<{
 }>();
 
 /** Why there is no text, in one line; null when there is text. */
-const reason = computed((): string | null => {
-  const v = props.value;
-  if (v === undefined) return "Loading text…";
-  if (v === null) return "Text could not be loaded.";
-  switch (v.state) {
-    case "stored":
-    case "truncated":
-      return null;
-    case "expired":
-      return `Text expired: the project keeps text ${props.retentionDays} days.`;
-    case "over_cap":
-      return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
-    case "not_shown":
-      return "Not shown: this turn has more text than one page holds.";
-    case "not_received":
-      return props.storeText
-        ? "No text received: the instrumentation may not record it."
-        : "Not stored: Store text is off for this project.";
-  }
-  return null;
-});
+const reason = computed((): string | null =>
+  textReason(props.value, props.storeText, props.retentionDays),
+);
 </script>
 
 <template>
