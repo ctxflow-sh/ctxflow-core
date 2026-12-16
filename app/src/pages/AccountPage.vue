@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { useClientNow } from "@/composables/useClientNow";
 import { useSession } from "@/composables/useSession";
+import { absoluteAppUrl } from "@/lib/app-url";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
@@ -71,7 +72,9 @@ const deleting = ref(false);
 /** Asks for the confirmation email; the account goes when the user opens its link. */
 async function requestDelete(): Promise<void> {
   deleting.value = true;
-  const { error } = await useAuthClient().deleteUser({ callbackURL: "/login" });
+  const { error } = await useAuthClient().deleteUser({
+    callbackURL: absoluteAppUrl("/login"),
+  });
   deleting.value = false;
   if (error) {
     toast.error(errorMessage(error, "Could not start the account deletion."));

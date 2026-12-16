@@ -57,7 +57,7 @@ pnpm dev                               # the app with hot reload at http://local
 curl localhost:3000/api/v1/health         # {"status":"ok","db":"ok"}
 ```
 
-`pnpm dev` runs two processes: the Nitro server (API on `:3000`) and the Vite dev server (the SPA with hot reload on `:5173`, which proxies `/api` and `/v1` to Nitro). Open `:5173` to use the app. It first writes the minified API contract for the client (`node scripts/client-contract.ts`; git-ignored).
+`pnpm dev` runs two processes: the Nitro server (API on `:3000`) and the Vite dev server (the SPA with hot reload on `:5173`, which proxies `/api` and `/v1` to Nitro). Open `http://localhost:5173` (not `127.0.0.1`) to use the app; Vite fails instead of moving to another port if `:5173` is taken: in dev only, Better Auth also trusts the `http://localhost:5173` origin, so `BETTER_AUTH_URL` can stay `http://localhost:3000` (a built server trusts only `BETTER_AUTH_URL`). Emailed sign-in links point at `BETTER_AUTH_URL`, but the sign-in page asks for a redirect back to the origin it is open at, so you land on `:5173`. It first writes the minified API contract for the client (`node scripts/client-contract.ts`; git-ignored).
 
 The internal page `/ui-kit` (component showcase) exists in `pnpm dev` only: production builds (Node and Workers) do not route it, so it gives the 404 page.
 
