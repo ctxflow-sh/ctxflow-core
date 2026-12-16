@@ -6,7 +6,6 @@
  */
 import { computed } from "vue";
 import ApiKeys from "@/components/app/ApiKeys.vue";
-import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -15,6 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import type { EnvironmentRow } from "#shared/environment-status";
 
 /** Past this many environments the tabs no longer fit: a select picks the environment. */
@@ -32,28 +33,14 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
 </script>
 
 <template>
-  <section
-    id="api-keys"
-    class="flex scroll-mt-20 flex-col gap-3"
-    aria-labelledby="api-keys-title"
-    data-testid="project-keys"
-  >
-    <div class="flex flex-wrap items-center gap-3">
-      <h2 id="api-keys-title" class="text-lg font-semibold tracking-[-0.01em]">
-        API keys
-      </h2>
-      <p class="text-[13px] text-muted-foreground">
-        A key sends traces to one environment.
-      </p>
-    </div>
-
-    <Tabs
-      v-model="selected"
-      class="gap-0 rounded-xl border border-border bg-card"
-    >
-      <div class="border-b border-border px-3 pt-3 pb-2">
+  <Panel id="api-keys" class="scroll-mt-20" data-testid="project-keys">
+    <template #header>
+      <PanelHeader title="API keys" />
+    </template>
+    <Tabs v-model="selected" class="gap-0">
+      <div class="flex min-h-10 items-center border-b border-border px-3">
         <div
-          class="flex items-center gap-2"
+          class="flex w-full items-center gap-2"
           :class="useSelect ? '' : 'sm:hidden'"
         >
           <span id="keys-env-label" class="text-sm text-muted-foreground"
@@ -61,6 +48,7 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
           >
           <Select v-model="selected">
             <SelectTrigger
+              size="sm"
               class="w-full sm:w-64"
               aria-labelledby="keys-env-label"
               data-testid="keys-env-select"
@@ -79,8 +67,10 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
           </Select>
         </div>
         <TabsList
-          class="max-w-full overflow-x-auto"
-          :class="useSelect ? 'hidden' : 'hidden sm:inline-flex'"
+          variant="underline"
+          class="max-w-full"
+          :class="useSelect ? 'hidden' : 'hidden sm:flex'"
+          aria-label="Environment of the keys"
         >
           <TabsTrigger
             v-for="env in environments"
@@ -90,21 +80,15 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
             :data-testid="`keys-tab-${env.slug}`"
           >
             {{ env.name }}
-            <Badge
-              variant="soft"
-              class="ml-1 h-4.5 min-w-4.5 px-1 tabular-nums"
+            <span
+              class="font-mono text-xs text-muted-foreground tabular-nums"
               aria-hidden="true"
-              >{{ env.status.activeKeys }}</Badge
+              >{{ env.status.activeKeys }}</span
             >
           </TabsTrigger>
         </TabsList>
       </div>
-      <TabsContent
-        v-for="env in environments"
-        :key="env.id"
-        :value="env.slug"
-        class="p-4"
-      >
+      <TabsContent v-for="env in environments" :key="env.id" :value="env.slug">
         <ApiKeys
           :project-id="projectId"
           :environment-id="env.id"
@@ -115,5 +99,5 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
         />
       </TabsContent>
     </Tabs>
-  </section>
+  </Panel>
 </template>

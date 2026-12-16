@@ -10,6 +10,7 @@ import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { toast } from "vue-sonner";
+import EdgePage from "@/components/app/EdgePage.vue";
 import EndUserData from "@/components/app/EndUserData.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { PURGE_GRACE_DAYS } from "@/lib/account-data";
@@ -112,27 +113,22 @@ async function cancelErase(userId: string): Promise<void> {
 </script>
 
 <template>
-  <section class="mx-auto flex max-w-3xl flex-col gap-6">
-    <div>
+  <EdgePage data-testid="end-users-page">
+    <ViewHeader title="End-user data" testid="end-users-title">
       <RouterLink
         :to="`/projects/${encodeURIComponent(id)}`"
         class="text-sm text-muted-foreground hover:underline"
-        >Project</RouterLink
+        >Back to project</RouterLink
       >
-      <ViewHeader title="End-user data" testid="end-users-title" />
-    </div>
+    </ViewHeader>
     <div
       v-if="noAccess"
-      class="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-12 text-center"
+      class="mx-auto flex max-w-md flex-col items-center gap-2 px-6 py-12 text-center"
       role="status"
       data-testid="end-users-no-access"
     >
-      <span
-        class="flex size-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground"
-      >
-        <Lock class="size-5" aria-hidden="true" />
-      </span>
-      <h2 class="text-lg font-semibold tracking-[-0.01em]">No access</h2>
+      <Lock class="size-5 text-muted-foreground" aria-hidden="true" />
+      <h2 class="text-base font-semibold">No access</h2>
       <p class="text-sm text-muted-foreground">
         Only an owner or an admin can search or erase end-user data.
       </p>
@@ -153,5 +149,5 @@ async function cancelErase(userId: string): Promise<void> {
       @erase="erase"
       @cancel-erase="cancelErase"
     />
-  </section>
+  </EdgePage>
 </template>

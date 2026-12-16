@@ -95,6 +95,7 @@ defineEmits<{ "refresh-environments": [] }>();
               :status="status"
               :now="now"
               :keys-to="keysTo"
+              class="shrink-0"
               compact
               live
             />

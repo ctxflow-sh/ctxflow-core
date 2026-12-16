@@ -16,6 +16,8 @@ import RenameForm from "@/components/app/RenameForm.vue";
 import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
+import EdgePage from "@/components/app/EdgePage.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const env = useEnvironmentView();
@@ -93,11 +95,11 @@ const { deleting, remove } = useConfirmedDelete({
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto flex max-w-3xl flex-col gap-4">
+    <EdgePage>
       <ViewHeader title="Settings" />
       <p
         v-if="settingsError"
-        class="rounded-xl border border-destructive/40 bg-card p-4 text-sm text-destructive"
+        class="border-b border-destructive/40 px-3.5 py-3 text-sm text-destructive"
         data-testid="ledger-settings-error"
         role="alert"
       >
@@ -105,18 +107,11 @@ const { deleting, remove } = useConfirmedDelete({
           errorMessage(settingsError, "Could not load the ledger retention.")
         }}
       </p>
-      <section
+      <SettingsSection
         v-else-if="settings"
-        class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
-        aria-labelledby="ledger-settings"
+        title="Ledger"
         data-testid="ledger-settings"
       >
-        <h2
-          id="ledger-settings"
-          class="text-lg font-semibold tracking-[-0.01em]"
-        >
-          Ledger
-        </h2>
         <LedgerRetention
           :slug="env.environment.value?.slug ?? ''"
           :days="settings.ledgerRetentionDays"
@@ -124,7 +119,7 @@ const { deleting, remove } = useConfirmedDelete({
           :saving="savingRetention"
           @save="saveRetention"
         />
-      </section>
+      </SettingsSection>
       <RenameForm
         v-if="canManage"
         scope="environment"
@@ -143,6 +138,6 @@ const { deleting, remove } = useConfirmedDelete({
         :deleting="deleting"
         @delete="remove"
       />
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

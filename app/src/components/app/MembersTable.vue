@@ -37,6 +37,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { MemberRow } from "@/lib/account-data";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 import { parseOrgRole, ROLE_DESCRIPTIONS, type OrgRole } from "#shared/access";
 
 const props = defineProps<{
@@ -204,9 +211,9 @@ function confirm(): void {
 </script>
 
 <template>
-  <div ref="root" tabindex="-1" class="rounded-xl border border-border bg-card">
-    <Table data-testid="member-table">
-      <TableHeader>
+  <div ref="root" tabindex="-1" class="outline-none">
+    <Table size="dense" :class="CARD_TABLE" data-testid="member-table">
+      <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>Member</TableHead>
           <TableHead class="w-40">Role</TableHead>
@@ -215,14 +222,18 @@ function confirm(): void {
           >
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody :class="CARD_BODY">
         <TableRow
           v-for="m in members"
           :key="m.id"
+          :class="CARD_ROW"
           tabindex="-1"
           :data-testid="`member-row-${m.email}`"
         >
-          <TableCell class="whitespace-normal">
+          <TableCell
+            :class="CARD_CELL"
+            class="whitespace-normal max-md:col-span-2"
+          >
             <div class="flex flex-wrap items-center gap-2">
               <span>{{ m.email }}</span>
               <Badge v-if="isSelf(m)" variant="outline">You</Badge>
@@ -249,7 +260,7 @@ function confirm(): void {
             </p>
           </TableCell>
 
-          <TableCell>
+          <TableCell :class="CARD_CELL">
             <Select
               v-if="canTouch(m)"
               :model-value="m.role"
@@ -278,7 +289,7 @@ function confirm(): void {
             <Badge v-else variant="soft">{{ m.role }}</Badge>
           </TableCell>
 
-          <TableCell class="text-right">
+          <TableCell :class="CARD_CELL" class="text-right">
             <DropdownMenu v-if="canTouch(m) || isSelf(m)">
               <DropdownMenuTrigger as-child>
                 <Button

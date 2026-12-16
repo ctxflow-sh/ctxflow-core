@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useCredentialFlow } from "@/composables/useCredentialFlow";
 import { useFullOrganization } from "@/composables/useFullOrganization";
 import { useSession } from "@/composables/useSession";
+import DescribedPanel from "@/components/app/DescribedPanel.vue";
 import CredentialDialogs from "@/components/app/CredentialDialogs.vue";
 import CredentialRows from "@/components/app/CredentialRows.vue";
 import { Button } from "@/components/ui/button";
@@ -88,24 +89,24 @@ function scopeOf(row: { organizationId?: string }): string | null {
 </script>
 
 <template>
-  <section class="flex flex-col gap-3" data-testid="personal-tokens">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div class="flex flex-col gap-0.5">
-        <h2 class="text-lg font-semibold tracking-[-0.01em]">
-          Personal access tokens
-        </h2>
-        <p class="text-sm text-muted-foreground">
-          Yours only. A token acts with your role in {{ organizationName }}. It
-          expires in 1 to 365 days.
-        </p>
-      </div>
+  <DescribedPanel
+    title="Personal access tokens"
+    :border="['r', 'b']"
+    data-testid="personal-tokens"
+  >
+    <template #actions>
       <Button
+        size="xs"
         :disabled="pending"
         data-testid="personal-token-create"
         @click="openCreate"
         ><Plus />Create token</Button
       >
-    </div>
+    </template>
+    <template #description>
+      Yours only. A token acts with your role in {{ organizationName }}. It
+      expires in 1 to 365 days.
+    </template>
 
     <CredentialRows
       :pending="tokensQuery.isPending.value"
@@ -173,5 +174,5 @@ function scopeOf(row: { organizationId?: string }): string | null {
         </div>
       </template>
     </CredentialDialogs>
-  </section>
+  </DescribedPanel>
 </template>

@@ -16,6 +16,9 @@ import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { environmentPath } from "@/lib/nav";
 import { orpc } from "@/lib/orpc";
 import { DOCS_HREF, QUICKSTART_HREF } from "@/lib/otlp";
+import EdgePage from "@/components/app/EdgePage.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
 useTitle("ctxflow");
@@ -111,80 +114,82 @@ void resolve();
     :error="projectsQuery.error.value"
     @retry="resolve()"
   >
-    <section class="mx-auto flex max-w-3xl flex-col gap-8 py-8">
+    <EdgePage>
       <ViewHeader title="Home" />
-      <div class="flex items-center gap-4">
-        <CtxflowLogo :size="48" />
+      <div
+        class="flex shrink-0 items-center gap-3 border-b border-border px-3.5 py-3"
+      >
+        <CtxflowLogo :size="32" />
         <div>
-          <p class="text-3xl font-semibold tracking-[-0.03em]">
+          <p class="text-lg font-semibold tracking-[-0.02em]">
             Context, <span class="text-gradient-brand">flowing.</span>
           </p>
-          <p class="text-muted-foreground">
+          <p class="text-sm text-muted-foreground">
             What your agents read and what they did, from source to answer.
           </p>
         </div>
       </div>
 
-      <div class="flex flex-col gap-3" data-testid="home-projects">
-        <h2 class="text-sm font-medium">Your projects</h2>
-        <p
-          v-if="!projectsQuery.data.value?.length"
-          class="text-sm text-muted-foreground"
-        >
-          No projects yet. Create one to get an API key and start sending
-          traces.
-        </p>
-        <ul
-          v-else
-          class="flex flex-col divide-y divide-border rounded-xl border border-border bg-card"
-        >
-          <li v-for="p in projectsQuery.data.value" :key="p.id">
-            <RouterLink
-              :to="`/projects/${p.id}`"
-              class="flex items-center justify-between px-4 py-3 hover:text-primary"
-              :data-testid="`home-project-${p.slug}`"
-            >
-              <span>{{ p.name }}</span>
-              <span class="font-mono text-[13px] text-muted-foreground">{{
-                p.slug
-              }}</span>
-            </RouterLink>
-          </li>
-        </ul>
-        <div>
-          <Button as-child variant="outline" size="sm"
-            ><RouterLink to="/projects" data-testid="home-all-projects"
-              >All projects</RouterLink
-            ></Button
+      <div class="grid lg:grid-cols-2">
+        <Panel :border="['b', 'r']" data-testid="home-projects">
+          <template #header>
+            <PanelHeader title="Your projects">
+              <Button as-child variant="outline" size="xs"
+                ><RouterLink to="/projects" data-testid="home-all-projects"
+                  >All projects</RouterLink
+                ></Button
+              >
+            </PanelHeader>
+          </template>
+          <p
+            v-if="!projectsQuery.data.value?.length"
+            class="px-3.5 py-3 text-sm text-muted-foreground"
           >
-        </div>
-      </div>
+            No projects yet. Create one to get an API key and start sending
+            traces.
+          </p>
+          <ul v-else class="flex flex-col divide-y divide-border">
+            <li v-for="p in projectsQuery.data.value" :key="p.id">
+              <RouterLink
+                :to="`/projects/${p.id}`"
+                class="flex items-center justify-between px-3.5 py-2 text-sm hover:bg-accent/40 hover:text-primary"
+                :data-testid="`home-project-${p.slug}`"
+              >
+                <span>{{ p.name }}</span>
+                <span class="font-mono text-[13px] text-muted-foreground">{{
+                  p.slug
+                }}</span>
+              </RouterLink>
+            </li>
+          </ul>
+        </Panel>
 
-      <div class="flex flex-col gap-2">
-        <h2 class="text-sm font-medium">Guides</h2>
-        <ul class="flex flex-col gap-1 text-sm">
-          <li>
-            <a
-              :href="DOCS_HREF"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary underline-offset-4 hover:underline"
-              data-testid="home-docs-onboarding"
-              >Getting started</a
-            >
-          </li>
-          <li>
-            <a
-              :href="QUICKSTART_HREF"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary underline-offset-4 hover:underline"
-              data-testid="home-docs-quickstart"
-              >Send data from your agent (SDK and collector)</a
-            >
-          </li>
-        </ul>
+        <Panel :border="['b']">
+          <template #header><PanelHeader title="Guides" /></template>
+          <ul class="flex flex-col divide-y divide-border text-sm">
+            <li class="px-3.5 py-2">
+              <a
+                :href="DOCS_HREF"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-primary underline-offset-4 hover:underline"
+                data-testid="home-docs-onboarding"
+                >Getting started</a
+              >
+            </li>
+            <li class="px-3.5 py-2">
+              <a
+                :href="QUICKSTART_HREF"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-primary underline-offset-4 hover:underline"
+                data-testid="home-docs-quickstart"
+                >Send data from your agent (SDK and collector)</a
+              >
+            </li>
+          </ul>
+        </Panel>
       </div>
-    </section>
+    </EdgePage>
   </QueryState>
 </template>

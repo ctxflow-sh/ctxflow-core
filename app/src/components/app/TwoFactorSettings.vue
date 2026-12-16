@@ -75,7 +75,7 @@ function accept(): void {
 
 <template>
   <section
-    class="flex flex-col gap-4 rounded-xl border border-border bg-card p-5"
+    class="flex flex-col gap-4 border-b border-border px-3.5 py-3"
     data-testid="two-factor"
   >
     <div class="flex items-start justify-between gap-4">

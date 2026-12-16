@@ -91,8 +91,8 @@ function revokeConfirmed(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3" :data-testid="`keys-${slug}`">
-    <div class="flex items-center gap-3">
+  <div class="flex flex-col" :data-testid="`keys-${slug}`">
+    <div class="flex items-center gap-3 border-b border-border px-3.5 py-2">
       <h3 v-if="!embedded" class="text-sm font-medium">API keys</h3>
       <RouterLink
         :to="environmentPath(projectId, environmentId, 'keys')"
