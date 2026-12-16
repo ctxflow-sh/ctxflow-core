@@ -98,7 +98,7 @@ const conversations = (): RouteLocationRaw | null =>
           <li
             v-for="c in chunks.items"
             :key="c.itemRef"
-            class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-3.5 py-1.5 text-[13px]"
+            class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-4 px-3.5 py-1.5 text-[13px]"
             data-testid="catalog-chunk-row"
           >
             <code class="truncate font-mono text-xs">{{ c.itemRef }}</code>

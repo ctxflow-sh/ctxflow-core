@@ -86,6 +86,8 @@ const chunksCursor = ref<string | null>(null);
 const chunksError = ref<string | null>(null);
 /** A page of chunks is being loaded: further "more" clicks wait for it. */
 const loadingChunks = ref(false);
+/** Number of the latest request of chunks: an answer to an older one is dropped. */
+let chunksRequest = 0;
 
 /** Loads one page of chunks of the open document and appends it. */
 async function loadChunks(
@@ -95,6 +97,7 @@ async function loadChunks(
   if (loadingChunks.value) return;
   loadingChunks.value = true;
   chunksError.value = null;
+  const request = ++chunksRequest;
   try {
     const res = await orpc.projects.catalog.chunks.call({
       projectId: env.projectId,
@@ -104,7 +107,7 @@ async function loadChunks(
         : { source: doc.sourceId }),
       cursor: cursor ?? undefined,
     });
-    if (open.value?.sourceId !== doc.sourceId) return;
+    if (request !== chunksRequest) return;
     chunks.value = {
       sourceId: doc.sourceId,
       items: [
@@ -115,13 +118,16 @@ async function loadChunks(
     };
     chunksCursor.value = res.nextCursor;
   } catch (e) {
-    chunksError.value = errorMessage(e, "Could not load the chunks.");
+    if (request === chunksRequest) {
+      chunksError.value = errorMessage(e, "Could not load the chunks.");
+    }
   } finally {
-    if (open.value?.sourceId === doc.sourceId) loadingChunks.value = false;
+    if (request === chunksRequest) loadingChunks.value = false;
   }
 }
 
 function expand(doc: CatalogDoc | null): void {
+  chunksRequest++;
   loadingChunks.value = false;
   open.value = doc;
   chunks.value = null;
@@ -150,6 +156,12 @@ watch(
   () => expand(selected.value),
   { immediate: true },
 );
+// A `doc` that the loaded page does not list is no selection: it leaves the URL.
+watch(page, (p) => {
+  if (p && typeof route.query.doc === "string" && selected.value === null) {
+    select(null);
+  }
+});
 function older(): void {
   const next = page.value?.nextCursor;
   if (next) pager.older(next);

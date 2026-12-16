@@ -10,6 +10,14 @@ import { CircleCheck, CircleX } from "@lucide/vue";
 import type { RecordWrite } from "#shared/record-detail";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_LABELLED,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
+import {
   Table,
   TableBody,
   TableCell,
@@ -18,22 +26,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
-import { writeKey } from "@/lib/record-history";
-import {
-  CARD_BODY,
-  CARD_CELL,
-  CARD_HEAD,
-  CARD_LABELLED,
-  CARD_ROW,
-  CARD_TABLE,
-} from "@/lib/table-cards";
 import { writtenVersion } from "@/lib/turn-view";
 import { spanTo } from "@/lib/trace-links";
 
 const pathOf = useEnvPathOf();
 defineProps<{
   writes: readonly RecordWrite[];
-  /** Key (see `writeKey`) of the selected write; null when none is. */
+  /** Key of each write (see `writeKeys`), in the order of `writes`. */
+  keys: readonly string[];
+  /** Key of the selected write; null when none is. */
   selected: string | null;
 }>();
 defineEmits<{ select: [key: string] }>();
@@ -47,7 +48,7 @@ defineEmits<{ select: [key: string] }>();
         <TableHead>Written at</TableHead>
         <TableHead>By</TableHead>
         <TableHead>Status</TableHead>
-        <TableHead class="text-right">Trace</TableHead>
+        <TableHead class="text-right">Open</TableHead>
       </TableRow>
     </TableHeader>
     <TableBody :class="CARD_BODY">
@@ -55,11 +56,11 @@ defineEmits<{ select: [key: string] }>();
         v-for="(w, i) in writes"
         :key="`${w.writtenAt}-${i}`"
         :class="[CARD_ROW, 'cursor-pointer']"
-        :data-state="selected === writeKey(w) ? 'selected' : undefined"
+        :data-state="selected === keys[i] ? 'selected' : undefined"
         data-testid="record-write-row"
         :data-version="w.version ?? ''"
         :data-status="w.status ?? 'unknown'"
-        @click="$emit('select', writeKey(w))"
+        @click="$emit('select', keys[i] ?? '')"
       >
         <TableCell
           :class="CARD_CELL"
@@ -68,9 +69,9 @@ defineEmits<{ select: [key: string] }>();
           <button
             type="button"
             class="font-mono text-[13px] tabular-nums outline-none hover:underline focus-visible:underline"
-            :aria-pressed="selected === writeKey(w)"
+            :aria-pressed="selected === keys[i]"
             data-testid="write-version"
-            @click.stop="$emit('select', writeKey(w))"
+            @click.stop="$emit('select', keys[i] ?? '')"
           >
             {{ writtenVersion(w.version) ?? "no version" }}
           </button>
@@ -113,6 +114,14 @@ defineEmits<{ select: [key: string] }>();
           :class="CARD_CELL"
           class="text-right max-md:col-start-2 max-md:row-start-2 max-md:row-span-2 max-md:self-end"
         >
+          <button
+            type="button"
+            class="mr-3 text-xs text-primary underline-offset-2 outline-none hover:underline focus-visible:underline"
+            data-testid="write-lineage"
+            @click.stop="$emit('select', keys[i] ?? '')"
+          >
+            Lineage
+          </button>
           <RouterLink
             v-if="w.span !== null"
             :to="spanTo(pathOf, w.span)"

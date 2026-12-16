@@ -3,15 +3,24 @@ import type { RecordWrite } from "#shared/record-detail";
 /** The `version` query value of a write that declared no version. */
 const NO_VERSION_KEY = "none";
 
-/** How a write is named in the `version` query of the record page: its version, else {@link NO_VERSION_KEY}. */
-export function writeKey(write: RecordWrite): string {
-  return write.version ?? NO_VERSION_KEY;
+/**
+ * How each write of a page is named in the `version` query of the record page, in the order given:
+ * its version when no other write of the page has it, else `<version|none>@<writtenAt>`.
+ */
+export function writeKeys(writes: readonly RecordWrite[]): string[] {
+  const base = (w: RecordWrite): string => w.version ?? NO_VERSION_KEY;
+  const counts = new Map<string, number>();
+  for (const w of writes) counts.set(base(w), (counts.get(base(w)) ?? 0) + 1);
+  return writes.map((w) =>
+    counts.get(base(w)) === 1 ? base(w) : `${base(w)}@${w.writtenAt}`,
+  );
 }
 
-/** The newest write of the page with that key (the page lists newest first); undefined when it is not on the page. */
+/** The write of the page with that key; undefined when the key is null or not on the page. */
 export function findWrite(
   writes: readonly RecordWrite[],
   key: string | null,
 ): RecordWrite | undefined {
-  return key === null ? undefined : writes.find((w) => writeKey(w) === key);
+  if (key === null) return undefined;
+  return writes[writeKeys(writes).indexOf(key)];
 }

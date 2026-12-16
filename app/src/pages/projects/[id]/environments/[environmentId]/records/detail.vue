@@ -17,6 +17,7 @@ import { ChevronLeft } from "@lucide/vue";
 import type { RecordSummary } from "#shared/record-detail";
 import QueryState from "@/components/app/QueryState.vue";
 import CopyId from "@/components/app/CopyId.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
@@ -33,7 +34,7 @@ import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
 import { isAbort, isNotFound } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { formatDateTime } from "@/lib/format";
-import { findWrite, writeKey } from "@/lib/record-history";
+import { findWrite, writeKeys } from "@/lib/record-history";
 import { writtenVersion } from "@/lib/turn-view";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
@@ -96,18 +97,21 @@ const selectedKey = computed(() => {
 const dismissed = ref(false);
 const wide = useMediaQuery("(min-width: 1024px)");
 const writes = computed(() => record.value?.versions.items ?? []);
-/** The write of the panel: the selected one, else the newest of the page. */
+/** The key of each write of the page (see `writeKeys`). */
+const keys = computed(() => writeKeys(writes.value));
+/** The write named by `version`; none when the key is not on the loaded page. */
+const selected = computed(() => findWrite(writes.value, selectedKey.value));
+/** The write of the panel: the selected one; from `lg` the newest one by default. */
 const current = computed(
-  () => findWrite(writes.value, selectedKey.value) ?? writes.value[0],
-);
-/** The panel shows when a write is selected; from `lg` it also shows the newest one by default. */
-const panelOpen = computed(
   () =>
-    current.value !== undefined &&
-    (selectedKey.value !== null || (wide.value && !dismissed.value)),
+    selected.value ??
+    (wide.value && !dismissed.value ? writes.value[0] : undefined),
 );
+const panelOpen = computed(() => current.value !== undefined);
 const currentKey = computed(() =>
-  panelOpen.value && current.value ? writeKey(current.value) : null,
+  current.value
+    ? (keys.value[writes.value.indexOf(current.value)] ?? null)
+    : null,
 );
 function select(key: string | null): void {
   dismissed.value = key === null;
@@ -116,6 +120,13 @@ function select(key: string | null): void {
   else query.version = key;
   void router.replace({ query });
 }
+// A key that is not on the loaded page is no selection: it leaves the URL.
+watch(record, (r) => {
+  if (r && selectedKey.value !== null && selected.value === undefined) {
+    select(null);
+    dismissed.value = false;
+  }
+});
 const lineageStart = computed<ProvenanceStart | null>(() => {
   const w = current.value;
   if (w === undefined || record.value === null || record.value === undefined)
@@ -143,7 +154,7 @@ const at = (iso: string | null): string =>
     :error="failure"
     @retry="view.reload()"
   >
-    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+    <EdgePage>
       <EnvironmentGate
         edge
         :state="view.state.value"
@@ -223,6 +234,7 @@ const at = (iso: string | null): string =>
                   <RecordHistoryTable
                     v-if="writes.length > 0"
                     :writes="writes"
+                    :keys="keys"
                     :selected="currentKey"
                     @select="select"
                   />
@@ -292,6 +304,6 @@ const at = (iso: string | null): string =>
           </SplitView>
         </div>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </QueryState>
 </template>

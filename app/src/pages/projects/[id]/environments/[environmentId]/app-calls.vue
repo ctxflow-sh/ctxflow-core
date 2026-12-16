@@ -88,6 +88,13 @@ function select(group: AppCallGroup | null): void {
   void router.replace({ query });
 }
 
+// A `group` that the loaded groups do not list is no selection: it leaves the URL.
+watch(shown, (p) => {
+  if (p && typeof route.query.group === "string" && selected.value === null) {
+    select(null);
+  }
+});
+
 async function loadMore(): Promise<void> {
   const current = page.value;
   const offset = nextOffset.value;
