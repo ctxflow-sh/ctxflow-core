@@ -20,15 +20,12 @@ import EdgePage from "@/components/app/EdgePage.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
-/** Section index shown from `lg`: the ids are on the sections below. */
-const NAV = [
-  { id: "ledger", label: "Ledger", destructive: false },
-  { id: "name", label: "Name", destructive: false },
-  { id: "danger", label: "Danger zone", destructive: true },
-] as const;
-/** Scrolls to a section; a plain hash link would go through the router. */
+/** Scrolls to a section and moves focus to it, so a keyboard user lands there. */
 function goTo(id: string): void {
-  document.getElementById(id)?.scrollIntoView({ block: "start" });
+  const el = document.getElementById(id);
+  if (el === null) return;
+  el.scrollIntoView({ block: "start" });
+  el.focus({ preventScroll: true });
 }
 
 const env = useEnvironmentView();
@@ -40,6 +37,29 @@ const queryClient = useQueryClient();
 const router = useRouter();
 const params = { projectId: env.projectId, environmentId: env.environmentId };
 const canManage = computed(() => can({ environment: ["delete"] }));
+/** Index links, only for the sections that are shown (same conditions as the template). */
+const navLinks = computed(() =>
+  [
+    {
+      id: "settings-ledger",
+      label: "Ledger",
+      destructive: false,
+      shown: settings.value !== undefined && !settingsError.value,
+    },
+    {
+      id: "settings-name",
+      label: "Name",
+      destructive: false,
+      shown: canManage.value,
+    },
+    {
+      id: "settings-danger",
+      label: "Danger zone",
+      destructive: true,
+      shown: canManage.value && now.value !== null,
+    },
+  ].filter((l) => l.shown),
+);
 const { impact, open: deleteOpen } = useDeleteImpact(
   orpc.projectEnvironments.environments.deleteImpact.queryOptions({
     input: params,
@@ -115,7 +135,7 @@ const { deleting, remove } = useConfirmedDelete({
           data-testid="settings-nav"
         >
           <a
-            v-for="l in NAV"
+            v-for="l in navLinks"
             :key="l.id"
             :href="`#${l.id}`"
             :class="[
@@ -142,7 +162,10 @@ const { deleting, remove } = useConfirmedDelete({
           </p>
           <SettingsSection
             v-else-if="settings"
+            id="settings-ledger"
             title="Ledger"
+            tabindex="-1"
+            class="outline-none"
             data-testid="ledger-settings"
           >
             <LedgerRetention
@@ -155,6 +178,9 @@ const { deleting, remove } = useConfirmedDelete({
           </SettingsSection>
           <RenameForm
             v-if="canManage"
+            id="settings-name"
+            tabindex="-1"
+            class="outline-none"
             scope="environment"
             :name="env.environmentName.value"
             :renaming="renaming"
@@ -162,7 +188,10 @@ const { deleting, remove } = useConfirmedDelete({
           />
           <DangerZone
             v-if="now !== null"
+            id="settings-danger"
             v-model:open="deleteOpen"
+            tabindex="-1"
+            class="outline-none"
             scope="environment"
             :name="env.environmentName.value"
             :impact="impact ?? null"
