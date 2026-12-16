@@ -32,7 +32,7 @@ defineEmits<{ apply: []; reset: [] }>();
         :size="inSheet ? 'default' : 'sm'"
         maxlength="200"
         :class="!inSheet && 'w-52 text-[13px]'"
-        placeholder="Span name, trace ID or span ID"
+        placeholder="Name, trace or span ID"
         data-testid="trace-filter-q"
       />
     </div>

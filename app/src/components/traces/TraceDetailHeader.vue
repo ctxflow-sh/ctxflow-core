@@ -9,6 +9,7 @@ import type { TraceDetail } from "#shared/trace-read";
 import { turnLabel } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
 import { Badge } from "@/components/ui/badge";
+import { formatMs, MS_ELAPSED, plural } from "@/lib/format";
 import type { PathOf } from "@/lib/trace-links";
 
 const props = defineProps<{ data: TraceDetail; pathOf: PathOf }>();
@@ -22,7 +23,7 @@ const runs = computed(() => {
 const duration = computed(() =>
   props.data.summary.durationMs === null
     ? "—"
-    : `${props.data.summary.durationMs.toFixed(2)} ms`,
+    : formatMs(props.data.summary.durationMs, MS_ELAPSED),
 );
 </script>
 
@@ -39,7 +40,8 @@ const duration = computed(() =>
     </h2>
     <Badge variant="soft" class="shrink-0">Observed trace</Badge>
     <span class="shrink-0 text-muted-foreground tabular-nums"
-      >{{ data.summary.spanCount }} spans · {{ data.summary.errorCount }} errors
+      >{{ plural(data.summary.spanCount, "span") }} ·
+      {{ plural(data.summary.errorCount, "error") }}
       · {{ duration }}</span
     >
     <span

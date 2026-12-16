@@ -1,7 +1,7 @@
 /** The texts of a turn matched to the rows the turn view shows. */
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
 import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
-import { formatBytes, utf8Bytes } from "@/lib/format";
+import { formatBytes, plural, utf8Bytes } from "@/lib/format";
 import type { CallRow } from "@/lib/turn-view";
 
 /** «Store text» and retention, for the line that says why a text is missing. */
@@ -101,7 +101,7 @@ export function textReason(
     case "truncated":
       return null;
     case "expired":
-      return `Text expired: the project keeps text ${retentionDays} days.`;
+      return `Text expired: the project keeps text ${plural(retentionDays, "day")}.`;
     case "over_cap":
       return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
     case "not_shown":

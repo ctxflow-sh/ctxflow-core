@@ -35,6 +35,8 @@
 
   --muted: #eef0eb;
   --muted-foreground: #4b545d;
+  /* Placeholder text: lighter than typed text and muted text; 4.5:1 or more on card, background and muted. */
+  --placeholder: #5f6975;
 
   /* shadcn "accent" = subtle hover surface (NOT the brand accent) */
   --accent: #e2f6f8;
@@ -96,6 +98,7 @@
 
   --muted: #161a22;
   --muted-foreground: #b4bac3;
+  --placeholder: #838b96;
 
   --accent: #16313a; /* aqua-tinted hover surface */
   --accent-foreground: #9feff6;
@@ -148,6 +151,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--placeholder);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);

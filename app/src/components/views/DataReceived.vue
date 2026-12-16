@@ -27,7 +27,7 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime, formatDay } from "@/lib/format";
+import { formatDateTime, formatDay, plural } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 
 const props = defineProps<{
@@ -184,9 +184,12 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
                 {{ s.coverage.numerator }} of {{ s.coverage.denominator }} carry
                 it.
               </p>
-              <p v-if="s.state === 'stopped'" data-testid="signal-stopped">
-                Stopped {{ s.stoppedDaysAgo }} days ago while turns keep
-                arriving. Figures that need it cover until
+              <p
+                v-if="s.state === 'stopped' && s.stoppedDaysAgo !== null"
+                data-testid="signal-stopped"
+              >
+                Stopped {{ plural(s.stoppedDaysAgo, "day") }} ago while turns
+                keep arriving. Figures that need it cover until
                 {{ s.lastSeen ? formatDay(s.lastSeen) : "" }}. Check the
                 instrumentation of the agent.
               </p>

@@ -11,7 +11,7 @@ import type { CatalogChunk } from "#shared/catalog";
 import { Button } from "@/components/ui/button";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import type { CatalogDoc } from "@/lib/catalog-doc";
-import { formatDateTime, versionLabel } from "@/lib/format";
+import { formatDateTime, plural, versionLabel } from "@/lib/format";
 
 const props = defineProps<{
   doc: CatalogDoc;
@@ -45,7 +45,7 @@ const conversations = (): RouteLocationRaw | null =>
       <dd class="tabular-nums">{{ doc.chunks }}</dd>
       <dt class="text-muted-foreground">Chunks delivered</dt>
       <dd class="tabular-nums" data-testid="catalog-panel-retrieved">
-        {{ doc.retrieved }} in {{ doc.turns }} turns
+        {{ doc.retrieved }} in {{ plural(doc.turns, "turn") }}
         <RouterLink
           v-if="conversations()"
           :to="conversations() ?? ''"

@@ -25,6 +25,7 @@ import {
   documentName,
   documentNameClass,
   formatDateTime,
+  plural,
   versionLabel,
 } from "@/lib/format";
 import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
@@ -179,7 +180,7 @@ function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
                 >
                 <template v-else>{{ d.retrieved }}</template>
                 <span class="ml-1 text-xs text-muted-foreground"
-                  >in {{ d.turns }} turns</span
+                  >in {{ plural(d.turns, "turn") }}</span
                 >
               </TableCell>
               <TableCell

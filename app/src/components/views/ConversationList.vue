@@ -26,7 +26,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 import { displayName } from "#shared/display-name";
 
 defineProps<{
@@ -109,7 +109,7 @@ const nameOf = (r: ConversationSummary) =>
             >No user</span
           >
           · {{ agentName(r)
-          }}<span class="md:hidden"> · {{ r.turnCount }} turns</span>
+          }}<span class="md:hidden"> · {{ plural(r.turnCount, "turn") }}</span>
         </TableCell>
         <TableCell
           :class="CARD_CELL"
@@ -119,7 +119,10 @@ const nameOf = (r: ConversationSummary) =>
         <TableCell
           :class="CARD_CELL"
           class="text-right tabular-nums max-md:hidden"
-          >{{ r.turnCount }}<span class="sr-only"> turns</span></TableCell
+          >{{ r.turnCount
+          }}<span class="sr-only">
+            {{ r.turnCount === 1 ? "turn" : "turns" }}</span
+          ></TableCell
         >
         <TableCell :class="CARD_CELL" class="max-md:col-span-2">
           <IssueIcons :counts="r.omissionsByKind" />

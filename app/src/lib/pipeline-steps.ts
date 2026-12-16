@@ -3,6 +3,7 @@
  * artifacts a step took and made. Pure; the page owns the data.
  */
 import type { ArtifactCount, StepView } from "#shared/pipelines";
+import { countOf } from "@/lib/format";
 
 /** How the steps of a run are listed: one row per step name, per worker, or all by start time. */
 export const STEP_VIEWS = ["name", "worker", "time"] as const;
@@ -38,16 +39,10 @@ export function groupSteps(
   return [...groups.values()];
 }
 
-function plural(n: number, word: string): string {
-  return n === 1 || word.endsWith("s") ? word : `${word}s`;
-}
-
 /** `3 chunks, 1 document`; `""` for none. The kind `""` is a plain value. */
 export function countsText(counts: readonly ArtifactCount[]): string {
   return counts
     .filter((c) => c.count > 0)
-    .map(
-      (c) => `${c.count} ${plural(c.count, c.kind === "" ? "value" : c.kind)}`,
-    )
+    .map((c) => countOf(c.count, c.kind === "" ? "value" : c.kind))
     .join(", ");
 }
