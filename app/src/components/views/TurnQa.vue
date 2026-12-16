@@ -2,7 +2,7 @@
 /**
  * The question and the answer of a turn, under the turn header: each clamped to three lines
  * with a "Show more" button. A missing text is one line that says why (the same lines as the
- * text view). While the texts load nothing shows, so a fast response does not flash.
+ * text view). While the texts load, two skeleton rows hold the space so nothing shifts when they arrive.
  */
 
 import { computed, ref, useId, watch } from "vue";
@@ -37,19 +37,20 @@ interface Part {
 const parts = computed((): Part[] => {
   const t = props.text;
   if (t === undefined) return [];
+  if (t === null) {
+    return [NONE("Question", "turn-question"), NONE("Answer", "turn-answer")];
+  }
   const make = (label: string, testid: string, value: TextValue): Part => ({
     label,
     testid,
     value,
-    reason: textReason(value, t?.storeText ?? true, t?.retentionDays ?? 0),
+    reason: textReason(value, t.storeText, t.retentionDays),
     note: truncatedNote(value),
   });
-  return t === null
-    ? [NONE("Question", "turn-question"), NONE("Answer", "turn-answer")]
-    : [
-        make("Question", "turn-question", t.prompt),
-        make("Answer", "turn-answer", t.answer),
-      ];
+  return [
+    make("Question", "turn-question", t.prompt),
+    make("Answer", "turn-answer", t.answer),
+  ];
 });
 
 const ids = { question: useId(), answer: useId() };
@@ -95,7 +96,7 @@ watch(
         data-testid="turn-qa-loading"
       >
         <span class="w-16 shrink-0 text-xs text-muted-foreground">{{ l }}</span>
-        <Skeleton class="h-4 w-3/4" />
+        <Skeleton class="h-5 w-3/4" />
       </div>
     </template>
     <div
@@ -118,6 +119,7 @@ watch(
             'w-full break-words whitespace-pre-wrap',
             open[p.testid] ? 'max-h-[50vh] overflow-auto' : 'line-clamp-3',
           ]"
+          :tabindex="open[p.testid] ? 0 : undefined"
           data-testid="turn-qa-text"
         >
           {{ p.value?.text }}

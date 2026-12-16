@@ -22,6 +22,10 @@ const props = defineProps<{
 const reason = computed((): string | null =>
   textReason(props.value, props.storeText, props.retentionDays),
 );
+/** The note for a cut text; null when it is whole. */
+const note = computed((): string | null =>
+  props.value ? truncatedNote(props.value) : null,
+);
 </script>
 
 <template>
@@ -40,10 +44,10 @@ const reason = computed((): string | null =>
         data-testid="text-value"
         >{{ value.text }}</pre>
       <span
-        v-if="truncatedNote(value) !== null"
+        v-if="note !== null"
         class="text-xs text-muted-foreground tabular-nums"
         data-testid="text-truncated"
-        >{{ truncatedNote(value) }}</span
+        >{{ note }}</span
       >
     </template>
   </div>
