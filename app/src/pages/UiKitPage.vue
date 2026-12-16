@@ -8,6 +8,7 @@ import KitLicense from "@/components/app/KitLicense.vue";
 import KitAccountData from "@/components/app/KitAccountData.vue";
 import KitDeletion from "@/components/app/KitDeletion.vue";
 import KitSection from "@/components/app/KitSection.vue";
+import KitWorkspace from "@/components/app/KitWorkspace.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
@@ -397,6 +398,10 @@ const progress = ref(64);
         </Button>
         <Avatar><AvatarFallback>OR</AvatarFallback></Avatar>
       </div>
+    </KitSection>
+
+    <KitSection title="Compact workspace">
+      <KitWorkspace />
     </KitSection>
 
     <KitSection title="Code & terminal">

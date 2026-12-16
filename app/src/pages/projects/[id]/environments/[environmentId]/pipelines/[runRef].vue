@@ -545,14 +545,14 @@ function setTab(tab: string | number): void {
               </template>
               <template #header>
                 <TabsList
-                  class="h-11 w-max gap-1 rounded-none bg-transparent p-0"
+                  variant="underline"
+                  class="h-11"
                   aria-label="Run details"
                 >
                   <TabsTrigger
                     v-for="t in PANEL_TABS"
                     :key="t"
                     :value="t"
-                    class="relative h-9 flex-none rounded-md border-0 px-2.5 after:absolute after:inset-x-2 after:-bottom-1 after:h-0.5 after:rounded-full after:bg-primary after:opacity-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:after:opacity-100"
                     :data-testid="`panel-tab-${t}`"
                   >
                     {{ TAB_LABELS[t] }}
