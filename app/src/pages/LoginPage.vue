@@ -9,14 +9,24 @@ import LoginForm from "@/components/auth/LoginForm.vue";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { useTerms } from "@/composables/useTerms";
 import { orpc } from "@/lib/orpc";
+import { authProvidersQueryOptions } from "@/lib/query-client";
 import { oauthResumePath } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
 
-useTitle("Sign in · ctxflow");
+const props = defineProps<{
+  /** The email to sign in as, read-only (an invitation page embeds this form for the invited address). */
+  fixedEmail?: string;
+  /** Where to go after signing in, instead of `?next`. */
+  nextPath?: string;
+  /** Inside another page (the invitation): it brings its own heading, title and invitation data. */
+  embedded?: boolean;
+}>();
+
+if (!props.embedded) useTitle("Sign in · ctxflow");
 
 const route = useRoute();
 const { data: providers, isPending: providersPending } = useQuery(
-  orpc.instance.authProviders.get.queryOptions(),
+  authProvidersQueryOptions(),
 );
 
 const {
@@ -31,9 +41,11 @@ const {
 /** `?next`, or the resumption of the authorization request of an app that sent the user to sign in. */
 const next = computed(
   () =>
+    props.nextPath ??
     (route.query.next === undefined
       ? oauthResumePath(location.search)
-      : undefined) ?? safeNext(route.query.next),
+      : undefined) ??
+    safeNext(route.query.next),
 );
 
 /** Organization of the invitation behind `?next=/accept-invitation/<id>`; without it the page stays generic. */
@@ -45,7 +57,7 @@ const { data: invitationPreview } = useQuery(
     ...orpc.org.invitationPreview.get.queryOptions({
       input: { id: invitationId.value ?? "" },
     }),
-    enabled: invitationId.value !== undefined,
+    enabled: invitationId.value !== undefined && !props.embedded,
   })),
 );
 const pending = ref(false);
@@ -153,6 +165,8 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
       :password-enabled="providers?.password ?? false"
       :magic-link-enabled="providers?.magicLink ?? false"
       :join-organization="invitationPreview?.organizationName"
+      :fixed-email="fixedEmail"
+      :show-lead="!embedded"
       @magic-link="onMagicLink"
       @password="onPassword"
       @google="onSocial('google')"

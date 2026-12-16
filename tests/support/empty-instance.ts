@@ -29,7 +29,7 @@ export async function createEmptyInstance(urls: {
   appUrl: string;
 }): Promise<EmptyInstance> {
   const template = new URL(urls.adminUrl).pathname.slice(1);
-  const name = `it_pw_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const name = `empty_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const maintenance = postgres(onDatabase(urls.adminUrl, "postgres"));
   try {
     for (let attempt = 1; ; attempt++) {

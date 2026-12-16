@@ -8,15 +8,17 @@ import SetupForm from "@/components/auth/SetupForm.vue";
 import { useTerms } from "@/composables/useTerms";
 import { errorCode } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
+import { authProvidersQueryOptions } from "@/lib/query-client";
 
 useTitle("Set up · ctxflow");
 
 const {
   data: providers,
   isPending: providersPending,
+  error: providersError,
   isFetching: providersFetching,
   refetch,
-} = useQuery(orpc.instance.authProviders.get.queryOptions());
+} = useQuery(authProvidersQueryOptions());
 const {
   pending: legalPending,
   failed: legalFailed,
@@ -28,7 +30,9 @@ const {
 
 const pending = ref(false);
 const failure = ref<string | undefined>(undefined);
-const error = computed(() => (legalFailed.value ? "failed" : failure.value));
+const error = computed(() =>
+  legalFailed.value ? "load_failed" : failure.value,
+);
 
 /** Creates the account (the response signs the user in) and opens `/`, where the guard sends a user without an organization to onboarding. */
 async function onSubmit(
@@ -55,7 +59,11 @@ async function onSubmit(
 </script>
 
 <template>
-  <QueryState :pending="legalPending || providersPending" :error="null">
+  <QueryState
+    :pending="legalPending || providersPending"
+    :error="providersError"
+    @retry="refetch()"
+  >
     <template #loading><span class="sr-only">Loading…</span></template>
     <SetupForm
       v-model:accepted="accepted"

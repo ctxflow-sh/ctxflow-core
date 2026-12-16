@@ -6,9 +6,9 @@
  * secondary action). The parent wires the events to the auth backend.
  */
 import { computed, nextTick, ref, watch } from "vue";
+import AuthCard from "@/components/auth/AuthCard.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
 import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
-import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,6 +46,10 @@ const props = withDefaults(
     privacyUrl?: string;
     /** Organization of the invitation that led here: the page says the user signs in to join it. */
     joinOrganization?: string;
+    /** The email the form is for (an invitation's): shown read-only, never typed. */
+    fixedEmail?: string;
+    /** The line under the logo ("Sign in to continue"). */
+    showLead?: boolean;
   }>(),
   {
     googleEnabled: false,
@@ -58,6 +62,8 @@ const props = withDefaults(
     termsUrl: "",
     privacyUrl: "",
     joinOrganization: undefined,
+    fixedEmail: undefined,
+    showLead: true,
   },
 );
 
@@ -87,7 +93,7 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
   invalid_credentials: "Email or password is not correct.",
 };
 
-const email = ref("");
+const email = ref(props.fixedEmail ?? "");
 const hasSocial = computed(() => props.googleEnabled || props.githubEnabled);
 /** Whether the page has anything to sign in with; the terms checkbox serves every method. */
 const hasMethod = computed(
@@ -195,20 +201,20 @@ function social(provider: "google" | "github"): void {
 </script>
 
 <template>
-  <div
-    data-testid="login-form"
-    class="w-full max-w-sm rounded-xl border border-border bg-card p-8 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
-  >
-    <div class="mb-8 flex flex-col items-center gap-4">
-      <CtxflowLockup :size="22" />
-      <p class="text-sm text-muted-foreground" data-testid="login-lead">
+  <AuthCard data-testid="login-form">
+    <template #lead>
+      <p
+        v-if="showLead"
+        class="text-sm text-muted-foreground"
+        data-testid="login-lead"
+      >
         {{
           joinOrganization
             ? `Sign in to join ${joinOrganization}`
             : "Sign in to continue"
         }}
       </p>
-    </div>
+    </template>
 
     <div
       v-if="errorMessage"
@@ -324,6 +330,8 @@ function social(provider: "google" | "github"): void {
           data-testid="login-email"
           :aria-invalid="emailInvalid"
           :aria-describedby="emailInvalid ? EMAIL_ERROR_ID : undefined"
+          :readonly="fixedEmail !== undefined"
+          :aria-readonly="fixedEmail !== undefined"
           :disabled="pending"
         />
         <p
@@ -404,5 +412,5 @@ function social(provider: "google" | "github"): void {
     >
       Secure, encrypted sign-in. No password required.
     </p>
-  </div>
+  </AuthCard>
 </template>

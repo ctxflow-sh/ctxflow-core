@@ -151,8 +151,9 @@ const invitationBodySchema = z.object({ invitationId: z.string().min(1) });
 
 /**
  * Whether a password sign-up of `email` is allowed: the first admin of an empty instance, or the
- * holder of a pending invitation id. The one decision: the entry points ask it first (to refuse
- * before any hashing and before the email is looked up) and the user-create hook asks it again.
+ * holder of a pending invitation id. Only the `join` entry point asks it first (to refuse before any
+ * hashing and before the email is looked up); `setup` uses the setup refusal rule
+ * (`assertFirstAdminSetup`). The user-create hook asks this decision again for both.
  */
 export function passwordSignupAllowedFor(
   email: string,

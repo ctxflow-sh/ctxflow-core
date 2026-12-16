@@ -11,12 +11,12 @@ import {
   sumDeleteImpacts,
 } from "./organizations.rules";
 
-/** The organization a pending invitation is for; 404 for anything that is not a live invitation. */
+/** What a pending invitation says to the holder of its id; 404 for anything that is not a live invitation. */
 export async function getInvitationPreview(
   id: string,
-): Promise<{ organizationName: string }> {
+): Promise<repo.InvitationPreviewRow> {
   if (!isInvitationId(id)) throw notFound("Invitation not found");
-  const row = await repo.findPendingInvitationOrganization(id);
+  const row = await repo.findPendingInvitationPreview(id);
   if (row === undefined) throw notFound("Invitation not found");
   return row;
 }

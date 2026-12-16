@@ -7,16 +7,17 @@
  */
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import AuthCard from "@/components/auth/AuthCard.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
 import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
-import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { emailError, requiredError } from "@/lib/validation";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "#shared/instance";
 
-type SetupErrorCode = "not_instance_admin" | "already_set_up" | "failed";
+type SetupErrorCode =
+  "not_instance_admin" | "already_set_up" | "failed" | "load_failed";
 
 const props = withDefaults(
   defineProps<{
@@ -51,6 +52,7 @@ const ERROR_MESSAGES: Record<SetupErrorCode, string> = {
   not_instance_admin:
     "This email is not listed as an instance administrator. Use an email from the server configuration.",
   already_set_up: "This instance is already set up. Sign in instead.",
+  load_failed: "Could not load the setup page. Please reload.",
   failed: "Could not create the account. Please try again.",
 };
 
@@ -145,12 +147,8 @@ function submit(): void {
 </script>
 
 <template>
-  <div
-    data-testid="setup-form"
-    class="w-full max-w-sm rounded-xl border border-border bg-card p-8 shadow-[0_18px_48px_rgba(0,0,0,.55)]"
-  >
-    <div class="mb-8 flex flex-col items-center gap-4">
-      <CtxflowLockup :size="22" />
+  <AuthCard data-testid="setup-form">
+    <template #lead>
       <div class="space-y-1 text-center">
         <h1 class="text-lg font-semibold tracking-[-0.01em]">
           Set up your instance
@@ -159,7 +157,7 @@ function submit(): void {
           Create the first administrator account.
         </p>
       </div>
-    </div>
+    </template>
 
     <div
       v-if="!adminConfigured"
@@ -299,5 +297,5 @@ function submit(): void {
         </Button>
       </form>
     </template>
-  </div>
+  </AuthCard>
 </template>

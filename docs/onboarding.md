@@ -15,7 +15,7 @@ The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (a
 
 ## 2. Create your organization
 
-On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours).
+On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email.
 
 ## 3. Create a project and an environment
 
@@ -394,7 +394,7 @@ Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production
 | `CTXFLOW_TRUSTED_IP_HEADER`                                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                                                                                              |
 | `CTXFLOW_DATABASE_MIGRATION_URL`                           | migrations | Postgres connection as the owner role `ctxflow`, for `pnpm db:migrate`, and for the image in its default `auto` mode, where the container does not start without it (see Database) |
 
-**Mail.** Sign-in links and invitations are sent by SMTP. With `magic-link` in `CTXFLOW_AUTH_METHODS`, a built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set; without it, mail is optional and invitations are created but not sent. When `CTXFLOW_AUTH_METHODS` is unset, the email link is on exactly when mail is configured. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
+**Mail.** Sign-in links and invitations are sent by SMTP. With `magic-link` in `CTXFLOW_AUTH_METHODS`, a built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set; without it, mail is optional and invitations are created but not sent: the members page shows the link to copy and send by hand. When `CTXFLOW_AUTH_METHODS` is unset, the email link is on exactly when mail is configured. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
 
 **Database and migrations.** From a checkout (`pnpm`), the server does not migrate by itself (`CTXFLOW_UPGRADE_MODE` defaults to `manual` outside the image, and only the image entrypoint migrates, even with `auto`). Before the first start, and after every upgrade, run the migrations as the owner role, not as `ctxflow_app` (after an upgrade that changes the projection, also `pnpm span:rebuild`):
 

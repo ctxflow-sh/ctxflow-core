@@ -3,7 +3,7 @@ import type { H3Event } from "h3";
 import { APIError } from "better-auth/api";
 import { CLIENT_IP_HEADER } from "../../auth/client-ip";
 import { userHasPassword } from "../../auth/auth.service";
-import { alreadySetUp, signupClosed, type DomainError } from "../../errors";
+import { alreadySetUp, signupClosed } from "../../errors";
 import {
   assertFirstAdminSetup,
   authMethods,
@@ -13,28 +13,29 @@ import {
 import { os } from "../base";
 import { session } from "../middleware";
 
-/** A password sign-up as the entry points state it; `invitationId` is absent for the first admin. */
+/** The account a password sign-up creates. */
 interface NewAccount {
   name: string;
   email: string;
   password: string;
-  invitationId?: string;
 }
 
-/** What a refusal of Better Auth (after the rule said yes) becomes: the refusal of the entry point. */
-type Refusal = () => DomainError;
+/** The entry point of a sign-up: the first admin of an empty instance, or the holder of an invitation. */
+type EntryPoint = { kind: "setup" } | { kind: "join"; invitationId: string };
 
 /**
  * Creates the account through Better Auth and signs the user in (its session cookie goes to the
- * response). The rule is asked first so a refusal costs no hashing and never reveals whether the
- * email has an account; Better Auth's user-create hook asks it again. After that, any refusal of
- * Better Auth (an existing account) is the same `signup_closed`.
+ * response). The entry point decides the refusals: `setup` asks the setup rule (`assertFirstAdminSetup`,
+ * which says why it refuses) and, when Better Auth then refuses, answers `already_set_up`; `join`
+ * asks whether the invitation allows a password sign-up and answers `signup_closed` otherwise, and
+ * also when Better Auth refuses. The rule is asked first so a refusal costs no hashing and never
+ * reveals whether the email has an account; Better Auth's user-create hook enforces it again for both.
  */
-async function signUp(event: H3Event, input: NewAccount, refusal: Refusal) {
+async function signUp(event: H3Event, input: NewAccount, entry: EntryPoint) {
   const email = input.email.toLowerCase();
-  if (input.invitationId === undefined) {
+  if (entry.kind === "setup") {
     await assertFirstAdminSetup(email);
-  } else if (!(await passwordSignupAllowedFor(email, input.invitationId))) {
+  } else if (!(await passwordSignupAllowedFor(email, entry.invitationId))) {
     throw signupClosed();
   }
   const headers = new Headers(event.headers);
@@ -49,9 +50,9 @@ async function signUp(event: H3Event, input: NewAccount, refusal: Refusal) {
           name: input.name,
           email,
           password: input.password,
-          ...(input.invitationId === undefined
-            ? {}
-            : { invitationId: input.invitationId }),
+          ...(entry.kind === "join"
+            ? { invitationId: entry.invitationId }
+            : {}),
         },
         headers,
         returnHeaders: true,
@@ -61,7 +62,9 @@ async function signUp(event: H3Event, input: NewAccount, refusal: Refusal) {
     }
     return { userId: response.user.id };
   } catch (error) {
-    if (error instanceof APIError) throw refusal();
+    if (error instanceof APIError) {
+      throw entry.kind === "setup" ? alreadySetUp() : signupClosed();
+    }
     throw error;
   }
 }
@@ -69,12 +72,15 @@ async function signUp(event: H3Event, input: NewAccount, refusal: Refusal) {
 export const authRouter = {
   setup: {
     create: os.auth.setup.create.handler(({ input, context }) =>
-      signUp(context.event, input, alreadySetUp),
+      signUp(context.event, input, { kind: "setup" }),
     ),
   },
   join: {
     create: os.auth.join.create.handler(({ input, context }) =>
-      signUp(context.event, input, signupClosed),
+      signUp(context.event, input, {
+        kind: "join",
+        invitationId: input.invitationId,
+      }),
     ),
   },
   password: {
