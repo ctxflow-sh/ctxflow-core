@@ -105,7 +105,14 @@ const barEnvironmentId = computed(() =>
     >
     <AppSidebar :shell="shell" />
     <!-- SidebarInset is the page <main> (skip-link target): no nested main. -->
-    <SidebarInset id="main-content" tabindex="-1" class="min-w-0 outline-none">
+    <SidebarInset
+      id="main-content"
+      tabindex="-1"
+      :class="[
+        'min-w-0 outline-none',
+        route.meta.fullBleed ? 'lg:h-svh lg:overflow-hidden' : '',
+      ]"
+    >
       <ContextBar
         :organization="shell.organization.value?.name ?? null"
         :project="shell.onProject.value ? (shell.project.value ?? null) : null"
@@ -125,16 +132,15 @@ const barEnvironmentId = computed(() =>
       />
       <div
         data-testid="app-shell"
-        :class="
-          route.meta.bleed === true
-            ? 'flex min-w-0 flex-1 flex-col'
-            : 'min-w-0 flex-1 p-4 sm:p-8'
-        "
+        :class="[
+          'min-w-0 flex-1',
+          route.meta.fullBleed ? 'flex flex-col lg:min-h-0' : 'p-4 sm:p-8',
+        ]"
       >
         <VolumeBanner
           v-if="volume !== null"
           :usage="volume"
-          :class="route.meta.bleed === true ? 'm-4' : 'mb-6'"
+          :class="route.meta.fullBleed ? 'm-3' : 'mb-6'"
         />
         <slot />
       </div>

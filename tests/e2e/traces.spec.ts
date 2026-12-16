@@ -944,6 +944,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     );
     await page.getByTestId("span-run-link").click();
     await expect(page).toHaveURL(`${envPath}/pipelines/${step?.run_ref}`);
+    await page.getByTestId("panel-tab-executions").click();
     await page.getByTestId("step-group-toggle").click();
     await page.getByTestId("step-toggle").click();
     await page.getByTestId("step-span-link").click();

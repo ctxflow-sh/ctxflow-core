@@ -1,9 +1,10 @@
 /**
  * Projection of a `ProvenanceGraph` into what the canvas draws: one node model per API node
  * (the label is the visible name of `displayName`, never an id), one edge model per API edge, and
- * a pixel layout with one column per step of the chain (sources on the left, the turn on the right).
- * A cycle (a step that outputs the version it takes, as an embed or upsert does) is cut at its back
- * edge: that edge is drawn as an arc under the pair (a self-loop) and does not take a column.
+ * a pixel layout: the shared automatic layout (`auto-layout.ts`, left to right, sources first and the
+ * turn last) with every edge routed around the cards (`graph-layout.ts`). A cycle (a step that outputs
+ * the version it takes, as an embed or upsert does) is cut at its back edge: the layout does not
+ * count it, and it is routed as an arc under the pair, from and to the bottom of the two nodes.
  */
 import type {
   ArtifactNode,
@@ -16,32 +17,42 @@ import type {
   VersionState,
 } from "#shared/provenance";
 import { chunkParts, displayName, turnLabel } from "#shared/display-name";
-import {
-  edgePath,
-  type CanvasEdge,
-  type CanvasLayout,
-  type CanvasNode,
-  type Orientation,
-  type PlacedEdge,
-  type PlacedNode,
+import { autoLayout, type LayoutNode } from "@/lib/auto-layout";
+import type {
+  CanvasEdge,
+  CanvasLayout,
+  CanvasNode,
+  Orientation,
+  PlacedNode,
 } from "@/lib/graph-canvas";
+import {
+  labelWidth,
+  makeBase,
+  measureEpoch,
+  routedLayout,
+} from "@/lib/graph-layout";
 import { plural, versionLabel } from "@/lib/format";
 import type { StateTone } from "@/lib/state-tone";
 
 /** The longest label of a node; longer ones are cut with an ellipsis. */
 const MAX_LABEL = 24;
 const NODE_H = 52;
-const GAP_SLOT = 12;
-const GAP_COL = 56;
-const GAP_COL_LABEL = 96;
-const GAP_ROW = 44;
 const MIN_W = 96;
 const MAX_W = 220;
-const PHONE_PITCH = 112;
 const LABEL_CHAR = 8.6;
 const SUB_CHAR = 7.2;
-/** Room an arc of a loop edge needs under (or beside) the nodes. */
-const LOOP_ROOM = 44;
+/** Space between two nodes of a rank, and between ranks: wide enough for the label of the widest edge, within these bounds. */
+const NODE_GAP = 14;
+const RANK_MIN = 56;
+const RANK_MAX = 140;
+/** Width of a column with the space after it: the order the edges appear in. */
+export const COLUMN_PITCH = 200;
+/** Room an arc of a loop edge needs beside the nodes, on each side. */
+const LOOP_ROOM = 48;
+/** On a phone the nodes are narrower and closer, so the chain keeps a readable zoom in a narrow box. */
+const PHONE_MAX_W = 140;
+const PHONE_GAP = 8;
+const PHONE_LOOP_ROOM = 28;
 
 /** What the node looks like: its icon and border come from this word. */
 export type ProvState =
@@ -69,7 +80,7 @@ export interface ProvEdge extends CanvasEdge {
   loop: boolean;
 }
 
-export interface ProvModel {
+interface ProvModel {
   nodes: ProvNode[];
   edges: ProvEdge[];
   /** "3 steps · 1 link not observed" */
@@ -374,25 +385,6 @@ function backEdges(nodes: ProvNode[], edges: ProvEdge[]): Set<string> {
   return back;
 }
 
-/** Column of every node: the longest path from a source over the edges that are no loop. */
-function columnsOf(nodes: ProvNode[], edges: ProvEdge[]): Map<string, number> {
-  const column = new Map<string, number>(nodes.map((n) => [n.id, 0]));
-  const forward = edges.filter((e) => !e.loop);
-  // Longest path on a DAG: relax once per node is enough.
-  for (let pass = 0; pass < nodes.length; pass++) {
-    let changed = false;
-    for (const e of forward) {
-      const next = (column.get(e.from) ?? 0) + 1;
-      if (next > (column.get(e.to) ?? 0)) {
-        column.set(e.to, next);
-        changed = true;
-      }
-    }
-    if (!changed) break;
-  }
-  return column;
-}
-
 /** Projects the API graph: nodes, edges (loops marked) and the summary line. */
 export function projectProvenance(graph: ProvenanceGraph): ProvModel {
   const nodes = graph.nodes.map(modelNode);
@@ -421,193 +413,102 @@ export function projectProvenance(graph: ProvenanceGraph): ProvModel {
   return { nodes, edges, summary: parts.join(" · ") };
 }
 
-const widthOf = (n: ProvNode): number =>
+const widthOf = (n: ProvNode, cap: number): number =>
   Math.min(
-    MAX_W,
+    cap,
     Math.max(
       MIN_W,
       Math.ceil(
         Math.max(
-          n.label.length * LABEL_CHAR + 44 + (n.record ? 18 : 0),
+          n.label.length * LABEL_CHAR + 44 + (n.kind === "artifact" ? 18 : 0),
           (n.sub?.length ?? 0) * SUB_CHAR + 18,
         ),
       ),
     ),
   );
 
-type Slots = Map<string, number>;
-type Columns = Map<string, number>;
+const memo = new WeakMap<
+  ProvModel,
+  Map<string, CanvasLayout<ProvNode, ProvEdge>>
+>();
 
 /**
- * Slots (position along the minor axis, in node units) of every node: the mean of what comes
- * before it, pushed down so nodes of a column never overlap. Returns them and how many there are.
- */
-function slotsOf(
-  model: ProvModel,
-  column: Columns,
-  columnCount: number,
-): { slot: Slots; count: number } {
-  const slot: Slots = new Map();
-  let count = 0;
-  for (let c = 0; c < columnCount; c++) {
-    const want = (n: ProvNode): number => {
-      const before = model.edges
-        .filter((e) => !e.loop && e.to === n.id)
-        .map((e) => slot.get(e.from))
-        .filter((s) => s !== undefined);
-      return before.length === 0
-        ? Number.POSITIVE_INFINITY
-        : before.reduce((a, b) => a + b, 0) / before.length;
-    };
-    const ordered = model.nodes
-      .filter((n) => column.get(n.id) === c)
-      .map((n, i) => ({ n, i, w: want(n) }))
-      .sort((a, b) => (a.w === b.w ? a.i - b.i : a.w - b.w));
-    let next = 0;
-    for (const { n, w } of ordered) {
-      const at = Number.isFinite(w) ? Math.max(next, w) : next;
-      slot.set(n.id, at);
-      next = at + 1;
-    }
-    count = Math.max(count, next);
-  }
-  return { slot, count: Math.max(1, Math.ceil(count)) };
-}
-
-interface Placement {
-  width: number;
-  height: number;
-  nodes: PlacedNode<ProvNode>[];
-}
-
-/** Whether an edge that leaves column `c` carries a label (the gap after it is wider). */
-const labelled = (model: ProvModel, column: Columns, c: number): boolean =>
-  model.edges.some(
-    (e) => e.label !== null && !e.loop && column.get(e.from) === c,
-  );
-
-/** Every node of the model with the box `box` gives it, in its column. */
-function placeNodes(
-  model: ProvModel,
-  column: Columns,
-  box: (
-    n: ProvNode,
-    c: number,
-  ) => Pick<PlacedNode<ProvNode>, "x" | "y" | "width" | "height">,
-): PlacedNode<ProvNode>[] {
-  return model.nodes.map((n, index) => {
-    const c = column.get(n.id) ?? 0;
-    return { node: n, index, column: c, ...box(n, c) };
-  });
-}
-
-/** Columns left to right, each as wide as its widest node. */
-function placeHorizontal(
-  model: ProvModel,
-  column: Columns,
-  columnCount: number,
-  slots: { slot: Slots; count: number },
-): Placement {
-  const widths = Array.from({ length: columnCount }, (_, c) =>
-    Math.max(
-      MIN_W,
-      ...model.nodes.filter((n) => column.get(n.id) === c).map(widthOf),
-    ),
-  );
-  const xs: number[] = [];
-  let x = 0;
-  widths.forEach((w, c) => {
-    xs.push(x);
-    x += w + (labelled(model, column, c) ? GAP_COL_LABEL : GAP_COL);
-  });
-  const nodes = placeNodes(model, column, (n, c) => ({
-    x: xs[c] ?? 0,
-    y: (slots.slot.get(n.id) ?? 0) * (NODE_H + GAP_SLOT),
-    width: widths[c] ?? MIN_W,
-    height: NODE_H,
-  }));
-  const loop = model.edges.some((e) => e.loop) ? LOOP_ROOM : 0;
-  return {
-    width: (xs.at(-1) ?? 0) + (widths.at(-1) ?? MIN_W),
-    height: slots.count * (NODE_H + GAP_SLOT) - GAP_SLOT + loop,
-    nodes,
-  };
-}
-
-/** Phone: the columns become rows, the sources on top. */
-function placeVertical(
-  model: ProvModel,
-  column: Columns,
-  columnCount: number,
-  slots: { slot: Slots; count: number },
-  room: number,
-): Placement {
-  const pitch = Math.max(PHONE_PITCH, Math.floor(room / slots.count));
-  const ys: number[] = [];
-  let y = 0;
-  for (let c = 0; c < columnCount; c++) {
-    ys.push(y);
-    y += NODE_H + (labelled(model, column, c) ? GAP_ROW + 8 : GAP_ROW);
-  }
-  const inner = Math.max(room, slots.count * pitch);
-  const offset = (inner - slots.count * pitch) / 2;
-  const nodes = placeNodes(model, column, (n, c) => ({
-    x: offset + (slots.slot.get(n.id) ?? 0) * pitch,
-    y: ys[c] ?? 0,
-    width: pitch - GAP_SLOT,
-    height: NODE_H,
-  }));
-  const loop = model.edges.some((e) => e.loop) ? LOOP_ROOM : 0;
-  return { width: inner + loop, height: (ys.at(-1) ?? 0) + NODE_H, nodes };
-}
-
-/** A loop: out of the bottom (the right side on a phone) of `a` and back into `b`. */
-function loopPath(
-  a: PlacedNode<ProvNode>,
-  b: PlacedNode<ProvNode>,
-  orientation: Orientation,
-): { d: string; mx: number; my: number } {
-  const h = orientation === "horizontal";
-  const x1 = h ? a.x + a.width / 2 : a.x + a.width;
-  const y1 = h ? a.y + a.height : a.y + a.height / 2;
-  const x2 = h ? b.x + b.width / 2 : b.x + b.width;
-  const y2 = h ? b.y + b.height : b.y + b.height / 2;
-  const d = h
-    ? `M${x1} ${y1} C${x1} ${y1 + LOOP_ROOM} ${x2} ${y2 + LOOP_ROOM} ${x2} ${y2}`
-    : `M${x1} ${y1} C${x1 + LOOP_ROOM} ${y1} ${x2 + LOOP_ROOM} ${y2} ${x2} ${y2}`;
-  return {
-    d,
-    mx: h ? (x1 + x2) / 2 : Math.max(x1, x2) + LOOP_ROOM * 0.75,
-    my: h ? Math.max(y1, y2) + LOOP_ROOM * 0.75 : (y1 + y2) / 2,
-  };
-}
-
-/**
- * Pixel layout. `horizontal`: columns left to right (the canvas scrolls when wider than `room`).
- * `vertical` (phone): columns become rows, the sources on top.
+ * Pixel layout. `horizontal`: ranks left to right, the sources first and the turn last (the canvas
+ * shrinks to its minimum fit zoom when wider than its box, then pans). `vertical` (phone): ranks top
+ * to bottom. Kept per model and way of reading.
  */
 export function layoutProvenance(
   model: ProvModel,
   orientation: Orientation,
-  room: number,
-): CanvasLayout<ProvNode, ProvEdge> {
-  const column = columnsOf(model.nodes, model.edges);
-  const columnCount = Math.max(0, ...column.values()) + 1;
-  const slots = slotsOf(model, column, columnCount);
-  const placed =
-    orientation === "horizontal"
-      ? placeHorizontal(model, column, columnCount, slots)
-      : placeVertical(model, column, columnCount, slots, room);
-  const byId = new Map(placed.nodes.map((p) => [p.node.id, p]));
-  const edges: PlacedEdge<ProvEdge>[] = [];
-  for (const e of model.edges) {
-    const a = byId.get(e.from);
-    const b = byId.get(e.to);
-    if (a === undefined || b === undefined) continue;
-    const path = e.loop
-      ? loopPath(a, b, orientation)
-      : edgePath(a, b, orientation);
-    edges.push({ edge: e, ...path, column: a.column });
-  }
-  return { ...placed, edges };
+): CanvasLayout<ProvNode, ProvEdge> | null {
+  if (model.nodes.length === 0) return null;
+  // The labels are measured with the font: a layout made before the font loaded is made again.
+  const key = `${orientation}|${measureEpoch()}`;
+  const known = memo.get(model)?.get(key);
+  if (known !== undefined) return known;
+  const labels = model.edges.flatMap((e) =>
+    e.label === null ? [] : [labelWidth(e.label)],
+  );
+  const rankGap = Math.min(
+    RANK_MAX,
+    Math.max(RANK_MIN, Math.max(0, ...labels) + 18),
+  );
+  const vertical = orientation === "vertical";
+  const cap = vertical ? PHONE_MAX_W : MAX_W;
+  const laid = autoLayout(
+    model.nodes.map((n): LayoutNode => ({
+      id: n.id,
+      width: widthOf(n, cap),
+      height: NODE_H,
+    })),
+    model.edges.filter((e) => !e.loop).map((e) => ({ from: e.from, to: e.to })),
+    {
+      orientation,
+      nodeGap: vertical ? PHONE_GAP : NODE_GAP,
+      rankGap,
+      padding: 0,
+      header: 0,
+      rowGap: 0,
+      wrap: Infinity,
+      fill: "balanced",
+    },
+  );
+  // A loop is an arc under or over its two nodes: the layout leaves it room on both sides.
+  const loopRoom = vertical ? PHONE_LOOP_ROOM : LOOP_ROOM;
+  const room = model.edges.some((e) => e.loop) ? loopRoom : 0;
+  const alongY = orientation === "horizontal";
+  const boxes = laid.boxes.map((b) => ({
+    ...b,
+    x: b.x + (alongY ? 0 : room),
+    y: b.y + (alongY ? room : 0),
+  }));
+  const base = makeBase({
+    width: laid.width + (alongY ? 0 : 2 * room),
+    height: laid.height + (alongY ? 2 * room : 0),
+    boxes,
+  });
+  const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  const nodes: PlacedNode<ProvNode>[] = [];
+  boxes.forEach((box, index) => {
+    const node = byId.get(box.id);
+    if (node === undefined) return;
+    nodes.push({
+      node,
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      index,
+      column: Math.max(0, Math.round(box.x / COLUMN_PITCH)),
+    });
+  });
+  const layout = routedLayout(
+    base,
+    nodes,
+    model.edges,
+    orientation,
+    COLUMN_PITCH,
+  );
+  memo.set(model, (memo.get(model) ?? new Map()).set(key, layout));
+  return layout;
 }

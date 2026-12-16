@@ -39,6 +39,11 @@ import {
   pipelineRunDetailSchema,
   pipelineRunPageSchema,
   pipelinesQuerySchema,
+  pipelineRunGraphSchema,
+  runItemPathQuerySchema,
+  runItemPathSchema,
+  runItemsPageSchema,
+  runItemsQuerySchema,
   runParamsSchema,
 } from "../pipelines";
 import {
@@ -253,6 +258,60 @@ export const envActivityContract = {
       })
       .input(runParamsSchema)
       .output(pipelineRunDetailSchema)
+      .errors(readErrors),
+    graph: route({
+      method: "GET",
+      path: `${BASE}/pipelines/{runRef}/graph`,
+      operationId: "getPipelineRunGraph",
+      tags: ["Pipelines"],
+      summary: "Step graph of a pipeline run",
+      description:
+        "One node per step name of the run (with its parent step, executions and failures) and the edges between them: `data` where an item that one step outputs is taken as input by another, `order` between siblings with no data between them.",
+    })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "project",
+        mcp: { expose: false },
+      })
+      .input(runParamsSchema)
+      .output(pipelineRunGraphSchema)
+      .errors(readErrors),
+    items: route({
+      method: "GET",
+      path: `${BASE}/pipelines/{runRef}/items`,
+      operationId: "listPipelineRunItems",
+      tags: ["Pipelines"],
+      summary: "Items a pipeline run generated",
+      description:
+        "The distinct items the steps of the run name (pages, sections, chunks, records...), by kind, ref and version (keyset), with the steps that output and take each. `kind`, `edge` (an edge id of the graph) and `step` (a node id) narrow the page; `kinds` counts the whole run.",
+    })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "project",
+        mcp: { expose: false },
+      })
+      .input(runItemsQuerySchema)
+      .output(runItemsPageSchema)
+      .errors(readErrors),
+    itemPath: route({
+      method: "GET",
+      path: `${BASE}/pipelines/{runRef}/items/path`,
+      operationId: "getPipelineRunItemPath",
+      tags: ["Pipelines"],
+      summary: "Path of one item through the steps of a run",
+      description:
+        "The lineage of one item inside the run, both ways: the items it derives from and the items derived from it, with the nodes, edges and step executions on the path and where the path stops with no step that takes the item.",
+    })
+      .meta({
+        status: "done",
+        audience: "public",
+        scope: "project",
+        mcp: { expose: false },
+      })
+      .input(runItemPathQuerySchema)
+      .output(runItemPathSchema)
       .errors(readErrors),
   },
   traces: {
