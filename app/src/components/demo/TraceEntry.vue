@@ -343,11 +343,11 @@ const openLink = computed(() => {
     ? null
     : {
         label: "Open trace →",
-        to: environmentPath(
+        to: `${environmentPath(
           props.projectId,
           props.environmentId,
-          `traces/${traceRef.value}`,
-        ),
+          "traces",
+        )}?trace=${encodeURIComponent(traceRef.value)}`,
       };
 });
 

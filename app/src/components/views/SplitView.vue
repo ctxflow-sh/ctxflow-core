@@ -21,8 +21,10 @@ const props = withDefaults(
     storageKey: string;
     /** Accessible name of the split and of its separator. */
     label: string;
+    /** `data-testid` of the close button of the header. */
+    closeTestid?: string;
   }>(),
-  { orientation: "horizontal" },
+  { orientation: "horizontal", closeTestid: "split-close" },
 );
 defineEmits<{ close: [] }>();
 
@@ -87,7 +89,7 @@ const { shown, ceiling, dragging, handlers } = usePanelResize({
           type="button"
           class="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:hidden"
           aria-label="Close the detail"
-          data-testid="split-close"
+          :data-testid="closeTestid"
           @click="$emit('close')"
         >
           <X class="size-4" aria-hidden="true" />

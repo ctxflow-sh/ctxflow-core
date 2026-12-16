@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch, onMounted } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { useTraceDetail } from "@/composables/useTraceDetail";
+import { traceTo } from "@/lib/trace-links";
 import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { SpanPage, TracePage } from "#shared/trace-read";
+import type {
+  SpanPage,
+  SpanSummary,
+  TracePage,
+  TraceSummary,
+} from "#shared/trace-read";
 import {
   INDEXED_SORTS,
   LONG_WINDOW_SORT_HINT,
@@ -16,19 +23,15 @@ import {
   MAX_UNINDEXED_SORT_WINDOW_MS,
   tracesQuerySchema,
   spansQuerySchema,
+  traceDetailQuerySchema,
   TRACE_SORT_OPTIONS,
   SPAN_SORT_OPTIONS,
 } from "#shared/trace-read";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import TraceDetailHeader from "@/components/traces/TraceDetailHeader.vue";
+import TraceDetailPanel from "@/components/traces/TraceDetailPanel.vue";
 import TraceExplorerFilters from "@/components/traces/TraceExplorerFilters.vue";
 import TraceList from "@/components/traces/TraceList.vue";
 import SpanList from "@/components/traces/SpanList.vue";
@@ -36,6 +39,8 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
+import SplitView from "@/components/views/SplitView.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
@@ -44,7 +49,7 @@ import { errorCode, errorStatus } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
 const view = useEnvironmentView();
-useTitle(() => `Traces · ${view.environmentName.value} · ctxflow`);
+
 const route = useRoute();
 const router = useRouter();
 const param = useQueryParam();
@@ -126,6 +131,19 @@ function pinnedWindow(
     ? { from, to }
     : null;
 }
+/** Longest `trace` param kept: a ref is 22 characters; a longer one names nothing. */
+const MAX_TRACE_PARAM = 64;
+/** The `trace` (and its `span`) of the URL when they can name one: a span without a trace goes. */
+function openedParams(raw: Record<string, string>): Record<string, string> {
+  if (!raw.trace || raw.trace.length > MAX_TRACE_PARAM) return {};
+  const span = traceDetailQuerySchema.shape.span.safeParse(
+    raw.span || undefined,
+  );
+  return {
+    trace: raw.trace,
+    ...(span.success && span.data ? { span: span.data } : {}),
+  };
+}
 function canonicalize(): Record<string, string> {
   const raw = stringQuery.value;
   const result = canonicalFilters(raw);
@@ -133,6 +151,7 @@ function canonicalize(): Record<string, string> {
   let changedBinding = result.changedBinding;
   if (next.sort === "newest") delete next.sort;
   if (next.limit === "25") delete next.limit;
+  Object.assign(next, openedParams(raw));
   if (raw.tab === "spans") next.tab = "spans";
   else if (raw.tab !== undefined && raw.tab !== "traces") changedBinding = true;
   const pins = pinnedWindow(raw);
@@ -169,11 +188,11 @@ async function normalizeUrl(): Promise<boolean> {
   return true;
 }
 void normalizeUrl();
-/** The valid filters of the URL and the range params: what a filter change keeps. */
+/** The valid filters of the URL, the range params and the open trace: what a filter change keeps. */
 const validQuery = computed<Record<string, string>>(() => {
   const q = stringQuery.value;
   return Object.fromEntries(
-    [...queryKeys, "range", "from", "to"].flatMap((key) =>
+    [...queryKeys, "range", "from", "to", "trace", "span"].flatMap((key) =>
       q[key] ? [[key, q[key]]] : [],
     ),
   );
@@ -200,6 +219,14 @@ function keptRange(): Record<string, string> {
     ),
   );
 }
+/** The trace (and span) open in the split: a filter change keeps it. */
+function openedTrace(): Record<string, string> {
+  return Object.fromEntries(
+    ["trace", "span"].flatMap((key) =>
+      validQuery.value[key] ? [[key, validQuery.value[key]]] : [],
+    ),
+  );
+}
 function apply() {
   dateNotice.value = "";
   const next: Record<string, string> = {
@@ -220,6 +247,7 @@ function reset() {
   sheetOpen.value = false;
   replaceQuery({
     ...keptRange(),
+    ...openedTrace(),
     ...(tab.value === "spans" ? { tab: "spans" } : {}),
   });
 }
@@ -389,11 +417,56 @@ const order = computed(
       (option) => option.value === (query.value.sort ?? "newest"),
     )?.label ?? "",
 );
+/** Ref of the trace open in the split (`?trace=`), and of its selected span (`?span=`). */
+const openTrace = computed(() => stringQuery.value.trace || undefined);
+const openSpan = computed(() => stringQuery.value.span || undefined);
+const detail = useTraceDetail(
+  view,
+  () => openTrace.value ?? "",
+  () => openSpan.value,
+);
+useTitle(() => {
+  const name = openTrace.value ? detail.data.value?.summary.name : undefined;
+  const prefix = name ? `${name} · ` : "";
+  return `${prefix}Traces · ${view.environmentName.value} · ctxflow`;
+});
+/** The query of the URL without the open trace and span. */
+function withoutOpen(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(stringQuery.value).filter(
+      ([key]) => key !== "trace" && key !== "span",
+    ),
+  );
+}
+/** The explorer as it is now with another trace (and span) open; paging and filters stay. */
+function withTrace(trace: string, span?: string): RouteLocationRaw {
+  return {
+    path: base,
+    query: { ...withoutOpen(), ...traceTo(view.pathOf, trace, span).query },
+  };
+}
+const traceRowTo = (row: TraceSummary) => withTrace(row.traceRef);
+const spanRowTo = (row: SpanSummary) => withTrace(row.traceRef, row.spanRef);
+/** Selects a span of the open trace; it replaces the entry, so Back leaves the trace, not each span. */
+function selectSpan(spanRef: string) {
+  void router.replace({ query: { ...stringQuery.value, span: spanRef } });
+}
+/** Closes the split: the query loses `trace` and `span`; the list stays as it is. */
+function closeTrace() {
+  void router.push({ query: withoutOpen() });
+}
+const filterCount = computed(
+  () =>
+    ["q", "service", "status"].filter((k) => Boolean(validQuery.value[k]))
+      .length,
+);
 </script>
+
 <template>
   <EnvironmentBoundary :env="view">
     <div
-      class="mx-auto min-w-0 max-w-6xl space-y-4"
+      class="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden"
+      data-page-edge
       data-testid="trace-explorer"
     >
       <RangePicker
@@ -405,6 +478,7 @@ const order = computed(
       />
       <ViewHeader title="Traces" />
       <EnvironmentGate
+        edge
         :state="view.state.value"
         :loading="loading"
         :caps="view.caps.value"
@@ -412,77 +486,43 @@ const order = computed(
         :keys="view.keys.value"
         @check="view.recheck"
       >
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div
-            class="inline-flex rounded-lg bg-muted p-1"
-            role="tablist"
-            aria-label="Telemetry type"
-          >
-            <button
-              v-for="t in ['traces', 'spans']"
-              :key="t"
-              type="button"
-              role="tab"
-              :aria-selected="tab === t"
-              :data-testid="`trace-tab-${t}`"
-              class="rounded-md px-4 py-1.5 text-sm capitalize focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              :class="
-                tab === t
-                  ? 'bg-background font-medium shadow-sm'
-                  : 'text-muted-foreground'
-              "
-              @click="switchTab(t)"
+        <Toolbar
+          v-model:open="sheetOpen"
+          :active-count="filterCount"
+          open-testid="trace-filters-open"
+          sheet-testid="trace-filters-sheet"
+        >
+          <template #leading>
+            <Tabs
+              :model-value="tab"
+              @update:model-value="switchTab(String($event))"
             >
-              {{ t }}
-            </button>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            data-testid="trace-refresh"
-            @click="refreshPage()"
-            >Refresh</Button
-          >
-        </div>
-        <div class="rounded-lg border bg-card p-4">
-          <TraceExplorerFilters
-            v-if="!sheetOpen"
-            v-model="draft"
-            class="max-lg:hidden"
-            @apply="apply"
-            @reset="reset"
-          />
-          <Sheet v-model:open="sheetOpen"
-            ><SheetTrigger as-child
-              ><Button
-                variant="outline"
-                class="lg:hidden"
-                data-testid="trace-filters-open"
-                >Filters</Button
-              ></SheetTrigger
-            ><SheetContent
-              side="bottom"
-              class="max-h-[85dvh] overflow-y-auto rounded-t-2xl"
-              data-testid="trace-filters-sheet"
-              ><SheetHeader
-                ><SheetTitle>Filters</SheetTitle
-                ><SheetDescription
-                  >Filter received telemetry.</SheetDescription
-                ></SheetHeader
-              >
-              <div class="px-4 pb-6">
-                <TraceExplorerFilters
-                  v-model="draft"
-                  @apply="apply"
-                  @reset="reset"
-                /></div></SheetContent
-          ></Sheet>
-          <div class="mt-4 flex flex-wrap items-end gap-3">
-            <label class="space-y-1 text-sm"
-              ><span class="block">Sort</span
-              ><select
+              <TabsList variant="underline" aria-label="Telemetry type">
+                <TabsTrigger
+                  v-for="t in ['traces', 'spans']"
+                  :key="t"
+                  :value="t"
+                  :data-testid="`trace-tab-${t}`"
+                  class="capitalize"
+                  >{{ t }}</TabsTrigger
+                >
+              </TabsList>
+            </Tabs>
+          </template>
+          <template #filters="{ inSheet }">
+            <TraceExplorerFilters
+              v-model="draft"
+              :in-sheet="inSheet"
+              @apply="apply"
+              @reset="reset"
+            />
+          </template>
+          <template #trailing>
+            <label
+              class="flex items-center gap-1.5 text-xs text-muted-foreground"
+              >Sort<select
                 :value="query.sort ?? 'newest'"
-                class="h-9 max-w-full rounded-md border border-input bg-background px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                class="h-8 max-w-44 rounded-md border border-input bg-background px-2 text-[13px] text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 data-testid="trace-sort"
                 @change="
                   change('sort', ($event.target as HTMLSelectElement).value)
@@ -501,14 +541,14 @@ const order = computed(
               </select></label
             ><span
               v-if="longForSort"
-              class="pb-2 text-xs text-muted-foreground"
+              class="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline"
               data-testid="trace-sort-hint"
               >{{ LONG_WINDOW_SORT_HINT }}</span
-            ><label class="space-y-1 text-sm"
-              ><span class="block">Rows per page</span
-              ><select
+            ><label
+              class="flex items-center gap-1.5 text-xs text-muted-foreground"
+              >Rows<select
                 :value="query.limit ?? '25'"
-                class="h-9 rounded-md border border-input bg-background px-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                class="h-8 rounded-md border border-input bg-background px-2 text-[13px] text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 data-testid="trace-limit"
                 @change="
                   change('limit', ($event.target as HTMLSelectElement).value)
@@ -522,102 +562,159 @@ const order = computed(
                   {{ n }}
                 </option>
               </select></label
+            ><Button
+              variant="outline"
+              size="sm"
+              data-testid="trace-refresh"
+              @click="refreshPage()"
+              >Refresh</Button
             >
-          </div>
-        </div>
-        <p
-          v-if="dateNotice !== '' && normalizationReady"
-          role="alert"
-          class="text-sm text-warning"
+          </template>
+        </Toolbar>
+        <SplitView
+          :open="openTrace !== undefined"
+          orientation="vertical"
+          storage-key="ctxflow.traces-split"
+          label="Trace"
+          close-testid="back-to-traces"
+          @close="closeTrace"
         >
-          The received range in the link {{ dateNotice }} and was reset to the
-          default range.
-        </p>
-        <p
-          v-if="page && !error && !windowTooLong"
-          class="text-sm text-muted-foreground"
-        >
-          {{
-            `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
-          }}
-        </p>
-        <Alert
-          v-if="!windowTooLong && page?.indexing.state === 'building'"
-          status="warning"
-          data-testid="trace-indexing"
-          ><AlertTitle>Older telemetry is not indexed yet</AlertTitle
-          ><AlertDescription
-            >It appears here after the operator rebuilds the span
-            index.</AlertDescription
-          ></Alert
-        >
-        <p
-          v-if="windowTooLong"
-          class="text-sm text-destructive"
-          data-testid="trace-window-error"
-        >
-          This range is longer than the explorer reads. Pick a range of at most
-          {{ MAX_WINDOW_DAYS }} days.
-        </p>
-        <template v-else-if="error"
-          ><p
-            v-if="errorCode(error) === 'sort_window_too_long'"
-            class="text-sm text-destructive"
-            data-testid="trace-sort-window-error"
-          >
-            This sort needs a received range of at most 1 day. Pick a range of
-            one day or sort by newest.
-          </p>
-          <p
-            v-else-if="errorStatus(error) === 503"
-            class="text-sm text-destructive"
-          >
-            This view took too long. Pick a shorter range and retry.
-          </p>
-          <ViewError v-else what="the telemetry" @retry="refresh()"
-        /></template>
-        <template v-else-if="!page"
-          ><ListSkeleton v-if="loading.skeleton.value"
-        /></template>
-        <BusyRegion v-else v-bind="loading.region.value"
-          ><template v-if="page.items.length"
-            ><TraceList
-              v-if="tab === 'traces'"
-              :rows="traceRows"
-              :base="base"
-              :query="stringQuery"
-              :sort="query.sort ?? 'newest'"
-              :long-window="longForSort"
-              @sort="change('sort', $event)" /><SpanList
-              v-else
-              :rows="spanRows"
-              :base="base"
-              :query="stringQuery"
-              :sort="query.sort ?? 'newest'"
-              :long-window="longForSort"
-              @sort="change('sort', $event)" /><PaginationBar
-              :shown="page.items.length"
-              :noun="tab"
-              :order="order"
-              :has-newer="pager.hasNewer.value"
-              :has-older="page.nextCursor !== null"
-              :busy="loading.busy.value"
-              @newer="newer"
-              @older="older"
-          /></template>
-          <div
-            v-else
-            class="rounded-lg border border-dashed p-10 text-center text-sm"
-          >
-            <p>
-              No {{ tab }}
-              {{ filtered ? "match these filters" : "received in this range" }}
-            </p>
-            <Button v-if="filtered" variant="link" @click="reset"
-              >Reset filters</Button
-            >
-          </div></BusyRegion
-        >
+          <template #detail-header>
+            <TraceDetailHeader
+              v-if="detail.data.value"
+              :data="detail.data.value"
+              :path-of="view.pathOf"
+            />
+            <span v-else class="text-muted-foreground">Trace</span>
+          </template>
+          <template #detail>
+            <TraceDetailPanel
+              :data="detail.data.value"
+              :pending="
+                view.pending.value ||
+                (view.ready.value &&
+                  !detail.invalidRef.value &&
+                  detail.isPending.value)
+              "
+              :failure="view.error.value ?? detail.failure.value"
+              :error="detail.error.value"
+              :span="openSpan"
+              @select="selectSpan"
+              @retry="detail.error.value ? detail.refetch() : view.reload()"
+            />
+          </template>
+          <template #list>
+            <div class="flex min-h-full flex-col">
+              <p
+                v-if="dateNotice !== '' && normalizationReady"
+                role="alert"
+                class="px-3 py-2 text-sm text-warning"
+              >
+                The received range in the link {{ dateNotice }} and was reset to
+                the default range.
+              </p>
+              <p
+                v-if="page && !error && !windowTooLong"
+                class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+              >
+                {{
+                  `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
+                }}
+              </p>
+              <Alert
+                v-if="!windowTooLong && page?.indexing.state === 'building'"
+                status="warning"
+                class="m-3 w-auto"
+                data-testid="trace-indexing"
+                ><AlertTitle>Older telemetry is not indexed yet</AlertTitle
+                ><AlertDescription
+                  >It appears here after the operator rebuilds the span
+                  index.</AlertDescription
+                ></Alert
+              >
+              <p
+                v-if="windowTooLong"
+                class="px-3 py-2 text-sm text-destructive"
+                data-testid="trace-window-error"
+              >
+                This range is longer than the explorer reads. Pick a range of at
+                most {{ MAX_WINDOW_DAYS }} days.
+              </p>
+              <template v-else-if="error"
+                ><p
+                  v-if="errorCode(error) === 'sort_window_too_long'"
+                  class="px-3 py-2 text-sm text-destructive"
+                  data-testid="trace-sort-window-error"
+                >
+                  This sort needs a received range of at most 1 day. Pick a
+                  range of one day or sort by newest.
+                </p>
+                <p
+                  v-else-if="errorStatus(error) === 503"
+                  class="px-3 py-2 text-sm text-destructive"
+                >
+                  This view took too long. Pick a shorter range and retry.
+                </p>
+                <ViewError
+                  v-else
+                  class="m-3"
+                  what="the telemetry"
+                  @retry="refresh()"
+              /></template>
+              <template v-else-if="!page"
+                ><ListSkeleton v-if="loading.skeleton.value" class="p-3"
+              /></template>
+              <BusyRegion
+                v-else
+                class="flex flex-1 flex-col"
+                v-bind="loading.region.value"
+                ><template v-if="page.items.length"
+                  ><TraceList
+                    v-if="tab === 'traces'"
+                    :rows="traceRows"
+                    :row-to="traceRowTo"
+                    :selected="openTrace"
+                    :sort="query.sort ?? 'newest'"
+                    :long-window="longForSort"
+                    @sort="change('sort', $event)" /><SpanList
+                    v-else
+                    :rows="spanRows"
+                    :row-to="spanRowTo"
+                    :selected="openSpan"
+                    :sort="query.sort ?? 'newest'"
+                    :long-window="longForSort"
+                    @sort="change('sort', $event)" /><PaginationBar
+                    docked
+                    class="sticky bottom-0 z-20 mt-auto"
+                    :shown="page.items.length"
+                    :noun="tab"
+                    :order="order"
+                    :has-newer="pager.hasNewer.value"
+                    :has-older="page.nextCursor !== null"
+                    :busy="loading.busy.value"
+                    @newer="newer"
+                    @older="older"
+                /></template>
+                <div
+                  v-else
+                  class="m-3 rounded-lg border border-dashed p-10 text-center text-sm"
+                >
+                  <p>
+                    No {{ tab }}
+                    {{
+                      filtered
+                        ? "match these filters"
+                        : "received in this range"
+                    }}
+                  </p>
+                  <Button v-if="filtered" variant="link" @click="reset"
+                    >Reset filters</Button
+                  >
+                </div></BusyRegion
+              >
+            </div>
+          </template>
+        </SplitView>
       </EnvironmentGate>
     </div>
   </EnvironmentBoundary>

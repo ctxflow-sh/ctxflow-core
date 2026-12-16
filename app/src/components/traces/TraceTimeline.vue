@@ -25,7 +25,7 @@ function rowLabel(span: SpanSummary, offsetMs: number | null): string {
 </script>
 <template>
   <section
-    class="min-w-0 rounded-lg border bg-card p-4"
+    class="min-w-0 border-b border-border p-3"
     data-testid="trace-timeline"
   >
     <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
@@ -38,12 +38,12 @@ function rowLabel(span: SpanSummary, offsetMs: number | null): string {
       </p>
     </div>
     <div
-      class="max-h-[28rem] overflow-auto rounded-md border"
+      class="max-h-[28rem] overflow-auto rounded-md border lg:max-h-none"
       data-testid="trace-timeline-scroll"
     >
       <div class="min-w-[34rem] text-sm" role="list">
         <div
-          class="sticky top-0 z-10 grid grid-cols-[minmax(8rem,14rem)_minmax(16rem,1fr)_6.5rem] border-b bg-card text-xs text-muted-foreground"
+          class="sticky top-0 z-10 grid grid-cols-[minmax(8rem,14rem)_minmax(16rem,1fr)_6.5rem] border-b bg-background text-xs text-muted-foreground"
           aria-hidden="true"
         >
           <span class="px-3 py-1.5">Span</span>

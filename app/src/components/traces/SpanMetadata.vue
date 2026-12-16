@@ -58,10 +58,7 @@ const facts = computed(() => [
 ]);
 </script>
 <template>
-  <section
-    class="min-w-0 rounded-lg border bg-card p-4"
-    data-testid="span-detail"
-  >
+  <section class="min-w-0 border-b border-border p-3" data-testid="span-detail">
     <p class="text-xs font-medium text-muted-foreground uppercase">
       Selected span
     </p>

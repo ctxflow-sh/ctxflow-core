@@ -236,8 +236,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await page.getByTestId("turn-trace-link").click();
     await expect(page).toHaveURL(
       (url) =>
-        url.pathname.endsWith(`/traces/${rootSpan?.trace_ref}`) &&
-        url.hash === `#span-${rootSpan?.span_ref}`,
+        url.pathname.endsWith("/traces") &&
+        url.searchParams.get("trace") === rootSpan?.trace_ref &&
+        url.searchParams.get("span") === rootSpan?.span_ref,
     );
     await expect(selectedRow).toHaveAttribute(
       "data-span-ref",
@@ -267,18 +268,18 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     for (const sp of toolSpans) {
       await expect(
         call.locator(
-          `[data-testid="call-span-link"][href$="#span-${sp.span_ref}"]`,
+          `[data-testid="call-span-link"][href$="&span=${sp.span_ref}"]`,
         ),
       ).toHaveCount(1);
     }
     const toolSpan = toolSpans[0];
     await call
       .locator(
-        `[data-testid="call-span-link"][href$="#span-${toolSpan?.span_ref}"]`,
+        `[data-testid="call-span-link"][href$="&span=${toolSpan?.span_ref}"]`,
       )
       .click();
     await expect(page).toHaveURL(
-      (url) => url.hash === `#span-${toolSpan?.span_ref}`,
+      (url) => url.searchParams.get("span") === toolSpan?.span_ref,
     );
     await expect(selectedRow).toHaveAttribute(
       "data-span-ref",
