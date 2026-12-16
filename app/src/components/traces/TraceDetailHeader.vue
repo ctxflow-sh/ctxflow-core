@@ -7,7 +7,7 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { TraceDetail } from "#shared/trace-read";
 import { turnLabel } from "#shared/display-name";
-import CopyIdButton from "@/components/traces/CopyIdButton.vue";
+import CopyId from "@/components/app/CopyId.vue";
 import { Badge } from "@/components/ui/badge";
 import type { PathOf } from "@/lib/trace-links";
 
@@ -72,6 +72,11 @@ const duration = computed(() =>
         >{{ r.runName ?? "Pipeline run" }}</RouterLink
       >
     </span>
-    <CopyIdButton kind="trace" :value="data.summary.traceId" />
+    <CopyId
+      icon
+      :value="data.summary.traceId"
+      :label="`trace ID ${data.summary.traceId}`"
+      testid="copy-trace-id"
+    />
   </div>
 </template>

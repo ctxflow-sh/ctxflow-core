@@ -8,17 +8,11 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import TimingCell from "@/components/traces/TimingCell.vue";
 import { formatDateTime } from "@/lib/format";
 import SortedHead from "@/components/traces/SortedHead.vue";
-import CopyIdButton from "@/components/traces/CopyIdButton.vue";
+import CopyId from "@/components/app/CopyId.vue";
 import { TRACE_SORT_OPTIONS, type TraceSummary } from "#shared/trace-read";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
-import {
-  CARD_BODY,
-  CARD_CELL,
-  CARD_LABELLED,
-  CARD_ROW,
-  CARD_TABLE,
-} from "./card-lg";
+import { CARDS_LG } from "@/lib/table-cards";
 
 defineProps<{
   sort: string;
@@ -46,7 +40,7 @@ const COLUMNS = [
 <template>
   <Table
     size="dense"
-    :class="CARD_TABLE"
+    :class="CARDS_LG.table"
     aria-label="Traces"
     data-testid="trace-list"
   >
@@ -58,11 +52,11 @@ const COLUMNS = [
       :long-window="longWindow"
       @sort="$emit('sort', $event)"
     ></SortedHead>
-    <TableBody :class="CARD_BODY">
+    <TableBody :class="CARDS_LG.body">
       <TableRow
         v-for="r in rows"
         :key="r.traceRef"
-        :class="CARD_ROW"
+        :class="CARDS_LG.row"
         class="relative"
         :aria-current="selected === r.traceRef ? 'true' : undefined"
         :data-state="selected === r.traceRef ? 'selected' : undefined"
@@ -71,7 +65,7 @@ const COLUMNS = [
         :data-received-at="r.lastReceivedAt"
       >
         <TableCell
-          :class="CARD_CELL"
+          :class="CARDS_LG.cell"
           class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <RouterLink
@@ -85,7 +79,12 @@ const COLUMNS = [
             <Badge variant="soft" class="shrink-0">Observed</Badge
             ><Badge v-if="r.errorCount" variant="destructive" class="shrink-0"
               >Error</Badge
-            ><CopyIdButton kind="trace" :value="r.traceId" />
+            ><CopyId
+              icon
+              :value="r.traceId"
+              :label="`trace ID ${r.traceId}`"
+              testid="copy-trace-id"
+            />
             <span
               v-if="otherName(r)"
               class="min-w-0 truncate text-xs text-muted-foreground"
@@ -95,7 +94,7 @@ const COLUMNS = [
           </div>
         </TableCell>
         <TableCell
-          :class="CARD_CELL"
+          :class="CARDS_LG.cell"
           class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <span
@@ -110,13 +109,13 @@ const COLUMNS = [
           r.durationMs === null ? "—" : `${r.durationMs.toFixed(2)} ms`
         }}</TimingCell>
         <TableCell
-          :class="[CARD_CELL, CARD_LABELLED]"
+          :class="[CARDS_LG.cell, CARDS_LG.labelled]"
           class="text-right tabular-nums"
           data-label="Spans"
           >{{ r.spanCount }}</TableCell
         >
         <TableCell
-          :class="[CARD_CELL, CARD_LABELLED]"
+          :class="[CARDS_LG.cell, CARDS_LG.labelled]"
           class="text-right tabular-nums"
           data-label="Errors"
           >{{ r.errorCount }}</TableCell

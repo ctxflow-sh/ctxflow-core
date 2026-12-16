@@ -1,5 +1,9 @@
 <script setup lang="ts">
-/** An id in monospace with a button that copies it to the clipboard. */
+/**
+ * An id in monospace with a button that copies it to the clipboard. With `icon` only a small icon
+ * button shows (for dense rows, where the id is elsewhere or too long): `testid` is then the button's
+ * own test id and `label` completes its aria-label ("Copy {label}").
+ */
 import { Copy } from "@lucide/vue";
 import { toast } from "vue-sonner";
 import { Button } from "@/components/ui/button";
@@ -9,8 +13,10 @@ const props = defineProps<{
   value: string;
   /** What the value is, for the button label (for example "environment id"). */
   label: string;
-  /** Base of the `data-testid` of the value and its button. */
+  /** Base of the `data-testid` of the value and its button (the button's own id with `icon`). */
   testid: string;
+  /** Show only the icon button. */
+  icon?: boolean;
 }>();
 
 async function copy(): Promise<void> {
@@ -24,7 +30,18 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <span class="inline-flex items-center gap-1">
+  <button
+    v-if="icon"
+    type="button"
+    class="relative z-10 shrink-0 rounded text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    :aria-label="`Copy ${label}`"
+    :title="value"
+    :data-testid="testid"
+    @click="copy"
+  >
+    <Copy class="size-3.5" aria-hidden="true" />
+  </button>
+  <span v-else class="inline-flex items-center gap-1">
     <code
       class="font-mono text-[13px] text-muted-foreground"
       :data-testid="`${testid}-value`"

@@ -8,7 +8,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import TimingCell from "@/components/traces/TimingCell.vue";
 import { formatDateTime } from "@/lib/format";
 import SortedHead from "@/components/traces/SortedHead.vue";
-import CopyIdButton from "@/components/traces/CopyIdButton.vue";
+import CopyId from "@/components/app/CopyId.vue";
 import { SPAN_SORT_OPTIONS, type SpanSummary } from "#shared/trace-read";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -18,7 +18,7 @@ import {
   TableHead,
   TableRow,
 } from "@/components/ui/table";
-import { CARD_BODY, CARD_CELL, CARD_ROW, CARD_TABLE } from "./card-lg";
+import { CARDS_LG } from "@/lib/table-cards";
 
 defineProps<{
   sort: string;
@@ -42,7 +42,7 @@ const COLUMNS = [
 <template>
   <Table
     size="dense"
-    :class="CARD_TABLE"
+    :class="CARDS_LG.table"
     aria-label="Spans"
     data-testid="span-list"
   >
@@ -56,11 +56,11 @@ const COLUMNS = [
     >
       <TableHead>Trace</TableHead>
     </SortedHead>
-    <TableBody :class="CARD_BODY">
+    <TableBody :class="CARDS_LG.body">
       <TableRow
         v-for="r in rows"
         :key="r.spanRef"
-        :class="CARD_ROW"
+        :class="CARDS_LG.row"
         class="relative"
         :aria-current="selected === r.spanRef ? 'true' : undefined"
         :data-state="selected === r.spanRef ? 'selected' : undefined"
@@ -69,7 +69,7 @@ const COLUMNS = [
         :data-received-at="r.receivedAt"
       >
         <TableCell
-          :class="CARD_CELL"
+          :class="CARDS_LG.cell"
           class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <RouterLink
@@ -86,7 +86,7 @@ const COLUMNS = [
           >
         </TableCell>
         <TableCell
-          :class="CARD_CELL"
+          :class="CARDS_LG.cell"
           class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <span class="block truncate" :title="r.serviceName ?? ''">{{
@@ -98,16 +98,22 @@ const COLUMNS = [
         }}</TimingCell><TimingCell label="Duration">{{
           r.durationMs === null ? "—" : `${r.durationMs.toFixed(2)} ms`
         }}</TimingCell>
-        <TableCell :class="CARD_CELL"
+        <TableCell :class="CARDS_LG.cell"
           ><Badge :variant="r.status === 'error' ? 'destructive' : 'soft'">{{
             r.status
           }}</Badge></TableCell
         >
-        <TableCell :class="CARD_CELL" class="max-lg:col-span-2">
+        <TableCell :class="CARDS_LG.cell" class="max-lg:col-span-2">
           <span class="flex gap-3"
-            ><CopyIdButton kind="trace" :value="r.traceId" /><CopyIdButton
-              kind="span"
+            ><CopyId
+              icon
+              :value="r.traceId"
+              :label="`trace ID ${r.traceId}`"
+              testid="copy-trace-id" /><CopyId
+              icon
               :value="r.spanId"
+              :label="`span ID ${r.spanId}`"
+              testid="copy-span-id"
           /></span>
         </TableCell>
       </TableRow>

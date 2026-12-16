@@ -1,11 +1,18 @@
 <script setup lang="ts">
 /**
- * Head row of a list of received telemetry: one sortable column per field (with `aria-sort`) and
- * optional plain columns after them (default slot). Hidden below `lg`, where the rows are cards.
+ * Head row of a list of received telemetry: one sortable column per field (a button with `aria-sort`
+ * on its cell) and optional plain columns after them (default slot). Below `lg`, where the rows are
+ * cards, the head stays for screen readers only.
  */
-import SortableHeader from "@/components/views/SortableHeader.vue";
-import type { SortOption } from "#shared/trace-read";
+import { computed } from "vue";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "@lucide/vue";
 import { TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CARDS_LG } from "@/lib/table-cards";
+import {
+  INDEXED_SORTS,
+  LONG_WINDOW_SORT_HINT,
+  type SortOption,
+} from "#shared/trace-read";
 
 const props = defineProps<{
   type: "trace" | "span";
@@ -16,35 +23,80 @@ const props = defineProps<{
   /** The window is longer than the sorts that no index serves accept. */
   longWindow: boolean;
 }>();
-defineEmits<{ sort: [value: string] }>();
-/** `aria-sort` of the column header of `field`: the direction when the list is sorted by it. */
-const ariaSort = (field: string): "ascending" | "descending" | "none" => {
-  const active = props.options.find(
-    (o) => o.field === field && o.value === props.sort,
-  );
-  if (active === undefined) return "none";
-  return active.direction === "asc" ? "ascending" : "descending";
-};
+const emit = defineEmits<{ sort: [value: string] }>();
+
+/** What a column header shows and does: its sort state, the next sort it selects, its label. */
+const heads = computed(() =>
+  props.columns.map((column) => {
+    const entries = props.options.filter((o) => o.field === column.field);
+    const active = entries.find((o) => o.value === props.sort);
+    const nextDirection = active
+      ? active.direction === "asc"
+        ? "desc"
+        : "asc"
+      : entries[0]?.defaultDirection;
+    const next = entries.find((o) => o.direction === nextDirection);
+    /** The sort of this column needs a short window and the window is long. */
+    const disabled =
+      props.longWindow && !entries.some((o) => INDEXED_SORTS.includes(o.value));
+    const text = active
+      ? `${active.header} sorted ${active.direction}; activate to sort ${next?.direction}`
+      : `Sort by ${entries[0]?.header}, ${next?.direction}`;
+    return {
+      ...column,
+      header: entries[0]?.header,
+      active,
+      next,
+      disabled,
+      label: disabled ? `${text}. ${LONG_WINDOW_SORT_HINT}` : text,
+      icon: active
+        ? active.direction === "asc"
+          ? ArrowUp
+          : ArrowDown
+        : ArrowUpDown,
+      ariaSort: active
+        ? active.direction === "asc"
+          ? ("ascending" as const)
+          : ("descending" as const)
+        : ("none" as const),
+    };
+  }),
+);
 </script>
 
 <template>
-  <TableHeader class="max-lg:hidden">
+  <TableHeader :class="CARDS_LG.head">
     <TableRow>
       <TableHead
-        v-for="c in columns"
+        v-for="c in heads"
         :key="c.field"
         role="columnheader"
         :class="c.class"
-        :aria-sort="ariaSort(c.field)"
+        :aria-sort="c.ariaSort"
       >
-        <SortableHeader
-          :type="type"
-          :field="c.field"
-          :current="sort"
-          :options="options"
-          :long-window="longWindow"
-          @sort="$emit('sort', $event)"
-        />
+        <button
+          type="button"
+          class="inline-flex min-w-0 items-center gap-1 rounded text-left enabled:hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          :class="[
+            c.active ? 'font-medium text-foreground' : '',
+            c.disabled ? 'cursor-not-allowed text-muted-foreground/60' : '',
+          ]"
+          :disabled="c.disabled"
+          :title="c.disabled ? LONG_WINDOW_SORT_HINT : undefined"
+          :data-testid="`sort-header-${type}-${c.field}`"
+          :aria-label="c.label"
+          @click="c.next && emit('sort', c.next.value)"
+        >
+          <span>{{ c.header }}</span>
+          <component
+            :is="c.icon"
+            class="size-3 shrink-0"
+            :class="c.disabled ? 'opacity-40' : ''"
+            :data-testid="`sort-icon-${type}-${c.field}`"
+            :data-direction="c.active?.direction ?? 'idle'"
+            aria-hidden="true"
+          />
+        </button>
       </TableHead>
       <slot />
     </TableRow>
