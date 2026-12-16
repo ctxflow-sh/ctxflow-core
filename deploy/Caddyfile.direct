@@ -1,6 +1,6 @@
 # TLS is automatic (Let's Encrypt) for CTXFLOW_DOMAIN: DNS must point here and ports 80/443 must be open.
 # For a private network or a trial, add `tls internal` inside the block (Caddy's own CA, browsers warn).
-{$CTXFLOW_DOMAIN:app.ctxflow.sh} {
+{$CTXFLOW_DOMAIN} {
 	encode zstd gzip
 
 	# OTLP bodies are capped at 5 MB by the core; leave room for the multipart/JSON overhead.

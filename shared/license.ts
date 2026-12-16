@@ -24,7 +24,7 @@ export const RENEW_RETRY_SECONDS = 60 * 60;
 /** Clock skew (seconds) against the license server above which the instance warns: 5 minutes. */
 export const CLOCK_SKEW_WARNING_SECONDS = 5 * 60;
 
-/** What a cert covers: the whole instance (self-hosted), or one organization (Cloud). */
+/** What a cert covers: the whole instance (self-hosted), or one organization (org-scoped certificate). */
 export const LICENSE_SCOPES = ["instance", "org"] as const;
 export type LicenseScope = (typeof LICENSE_SCOPES)[number];
 

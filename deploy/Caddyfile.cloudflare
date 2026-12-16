@@ -8,7 +8,7 @@
 	}
 }
 
-{$CTXFLOW_DOMAIN:app.ctxflow.sh} {
+{$CTXFLOW_DOMAIN} {
 	tls /certs/origin.pem /certs/origin.key
 	encode zstd gzip
 

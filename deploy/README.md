@@ -14,10 +14,10 @@ one-shot, before core: bootstrap-roles (core migrates at its start)
 
 - **Server**: Linux with Docker Engine 24+ and the compose plugin 2.20+ (`docker compose version`). amd64 or arm64 (the image is multi-arch). Start with 2 vCPU, 4 GB RAM and 40 GB of disk; the database grows with the traces.
 - **Ports**: 80 and 443 (TCP, and 443 UDP for HTTP/3) open to the internet. Port 80 is needed for the certificate challenge and the redirect to HTTPS. Nothing else is published.
-- **DNS**: an `A` (and `AAAA` if you have IPv6) record of `CTXFLOW_DOMAIN` (default `app.ctxflow.sh`) pointing to the server, before the first start. In `direct` mode (the default) Caddy needs it to get a certificate (without it Caddy retries and logs the error). The zone is on Cloudflare: see "DNS and TLS on Cloudflare".
+- **DNS**: an `A` (and `AAAA` if you have IPv6) record of `CTXFLOW_DOMAIN` (required, no default; for example `ctxflow.example.com`) pointing to the server, before the first start. In `direct` mode (the default) Caddy needs it to get a certificate (without it Caddy retries and logs the error). If your DNS is on Cloudflare: see "DNS and TLS on Cloudflare".
 - **SMTP**: sign-in links and invitations go by email. With mail configured, people can also sign in with an email link (the default of `CTXFLOW_AUTH_METHODS`); with `CTXFLOW_AUTH_METHODS` listing `magic-link` the server refuses to start without `CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM` (or `CTXFLOW_MAIL_TRANSPORT=log`, for a trial only: anyone with log access can sign in). Without mail, password sign-in is the only email method, and invitations are created but not sent: the members page shows each invitation link, to copy and send by hand (a new person creates their account from the link).
 - **Backup storage**: an S3-compatible bucket and an access key that can read, write and delete in it. Prefer a different provider or region than the server.
-- **External Postgres only**: PostgreSQL 16+ (17 recommended) and an admin user that is a superuser, or (non-superuser, as on Neon's `neondb_owner`, which has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`) has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (see below).
+- **External Postgres only**: PostgreSQL 16+ (17 recommended) and an admin user that is a superuser, or (non-superuser, as the admin role of many managed providers) has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (see below).
 
 ## First deploy
 
@@ -47,7 +47,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), then `core` (applies the pending migrations as the owner role, then starts the server; healthy when `/api/v1/health` answers), then Caddy. `bootstrap-roles` must exit with code 0. This is the default `CTXFLOW_UPGRADE_MODE=auto` (see `.env.example`); with `schema-manual` or `manual` `core` does not migrate: run `docker compose run --rm --no-deps core migrate` first.
 
-3. Check: `curl https://app.ctxflow.sh/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site. With password sign-in on a new instance it opens the setup page: create the first administrator with an email from `CTXFLOW_INSTANCE_ADMINS`. Otherwise sign in with your email. Then create the organization, a project and an API key (see the core `docs/onboarding.md`).
+3. Check: `curl https://<CTXFLOW_DOMAIN>/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site. With password sign-in on a new instance it opens the setup page: create the first administrator with an email from `CTXFLOW_INSTANCE_ADMINS`. Otherwise sign in with your email. Then create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
 
 To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
@@ -78,17 +78,17 @@ services:
 
 If you do not need `verify-full`, use `require`.
 
-### Neon (managed PostgreSQL 18)
+### Managed PostgreSQL
 
-Settings that differ from the generic case:
+Generic guidance for a managed PostgreSQL service (check your provider's documentation for the exact names). Settings that differ from the internal Postgres:
 
-- Create the database `ctxflow` in the Neon project (owner `neondb_owner`). In `.env`: `CTXFLOW_DB_NAME=ctxflow`, `CTXFLOW_DB_ADMIN_USER=neondb_owner`, `CTXFLOW_DB_ADMIN_PASSWORD=<its password>`, `CTXFLOW_DB_HOST=<the endpoint host>`, `CTXFLOW_DB_SSLMODE=require`, remove `internal-db` from `COMPOSE_PROFILES`.
-- **Use the direct endpoint** (the host **without** `-pooler`) for `bootstrap-roles`, the migrations (`CTXFLOW_DATABASE_MIGRATION_URL`) and the backup: they run DDL and `pg_dump`, which need a session connection. That is `CTXFLOW_DB_HOST`. The core uses the same host by default, and that is the recommended setup.
-- The core may use the pooled endpoint (`CTXFLOW_DB_APP_HOST=<host with -pooler>`) if you need many connections. Checked in the code: the core only uses transaction-scoped state (`set_config(..., true)`, `pg_advisory_xact_lock`), which is fine behind a transaction pooler, but its driver (postgres.js) sends named prepared statements and the URL cannot turn that off. Whether that works depends on the pooler version; this was **not** tested against Neon, so leave `CTXFLOW_DB_APP_HOST` empty unless you test it.
-- The admin `neondb_owner` is not a superuser but has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, which is enough (see above). `sslmode=require` works with libpq and with postgres.js. postgres.js also accepts `channel_binding=require` in a URL (it enforces it and fails when the server does not offer it), but the kit does not need it.
-- Neon is PostgreSQL 18, and `pg_dump` must be at least the server's major: set `CTXFLOW_PG_VERSION=18` in `.env` and run `docker compose build backup`. (The setting is also a build argument of `backup/Dockerfile`.)
-- Neon keeps its own history for point-in-time restore: that is the **primary** safety net (restore a branch to a time before a bad upgrade). The daily dumps to S3 are the second copy that does not depend on Neon, and they are how you move to another provider.
-- The compute can scale to zero: the first request after idle can take a second. Set Neon's "suspend after" to a value you accept, or disable it for production.
+- Create the database `ctxflow` on the service. In `.env`: `CTXFLOW_DB_NAME=ctxflow`, `CTXFLOW_DB_ADMIN_USER=<the provider's admin role>`, `CTXFLOW_DB_ADMIN_PASSWORD=<its password>`, `CTXFLOW_DB_HOST=<the direct endpoint host>`, `CTXFLOW_DB_SSLMODE=require`, remove `internal-db` from `COMPOSE_PROFILES`.
+- **Use the direct endpoint** (not the pooled one; many providers mark the pooled host, for example with a `-pooler` suffix) for `bootstrap-roles`, the migrations (`CTXFLOW_DATABASE_MIGRATION_URL`) and the backup: they run DDL and `pg_dump`, which need a session connection. That is `CTXFLOW_DB_HOST`. The core uses the same host by default, and that is the recommended setup.
+- The core may use the pooled endpoint (`CTXFLOW_DB_APP_HOST=<pooled host>`) if you need many connections. Checked in the code: the core only uses transaction-scoped state (`set_config(..., true)`, `pg_advisory_xact_lock`), which is fine behind a transaction pooler, but its driver (postgres.js) sends named prepared statements and the URL cannot turn that off. Whether that works depends on the pooler version; this was **not** tested against any provider's pooler, so leave `CTXFLOW_DB_APP_HOST` empty unless you test it.
+- An admin role that is not a superuser but has `CREATEROLE`, `CREATEDB` and `BYPASSRLS` is enough (see above). `sslmode=require` works with libpq and with postgres.js. postgres.js also accepts `channel_binding=require` in a URL (it enforces it and fails when the server does not offer it), but the kit does not need it.
+- `pg_dump` must be at least the server's major version (for a PostgreSQL 18 server, set `CTXFLOW_PG_VERSION=18` in `.env` and run `docker compose build backup`; the setting is also a build argument of `backup/Dockerfile`).
+- If your provider offers point-in-time restore, it is a good primary safety net (restore to a time before a bad upgrade). The daily dumps to S3 are the second copy that does not depend on the provider, and they are how you move to another provider.
+- If the provider scales the compute to zero, the first request after idle can be slow. Set the idle time to a value you accept, or disable it for production.
 
 If your provider gives no superuser (many managed services), ask the provider whether a role can get `CREATEROLE`, `BYPASSRLS` and `CREATEDB`. If it cannot, the product does not run on that service: pick another provider or the internal Postgres. Passwords in the database settings must be URL-safe (hex), because they are put into connection URLs.
 
@@ -98,16 +98,16 @@ One variable, `CTXFLOW_EDGE_MODE` in `.env`, picks how the public name reaches t
 
 ### `direct` (grey cloud, DNS only)
 
-1. Cloudflare dashboard, the zone `ctxflow.sh`, **DNS > Records**: add an `A` record, name `app`, the server IPv4, **Proxy status: DNS only** (grey cloud). Add an `AAAA` record the same way if the server has IPv6.
+1. Cloudflare dashboard, the zone of your domain (for example `example.com`), **DNS > Records**: add an `A` record, name `ctxflow` (for `ctxflow.example.com`), the server IPv4, **Proxy status: DNS only** (grey cloud). Add an `AAAA` record the same way if the server has IPv6.
 2. `CTXFLOW_EDGE_MODE=direct`. Caddy gets a Let's Encrypt certificate for `CTXFLOW_DOMAIN` by itself (ports 80 and 443 must be open to the internet) and sets the client address from the TCP connection (`X-Real-IP`).
 
 ### `cloudflare` (orange cloud, proxied)
 
 Cloudflare terminates the public TLS (and gives DDoS protection and HTTP/3 to the clients); it connects to the server over HTTPS, which Caddy serves with a **Cloudflare Origin Certificate** (valid only for Cloudflare, so browsers never see it).
 
-1. **DNS > Records**: the `A`/`AAAA` record of `app`, with **Proxy status: Proxied** (orange cloud).
+1. **DNS > Records**: the `A`/`AAAA` record of `ctxflow` (for `ctxflow.example.com`), with **Proxy status: Proxied** (orange cloud).
 2. **SSL/TLS > Overview**: encryption mode **Full (strict)**. Never "Flexible": Cloudflare would talk plain HTTP to the server and Caddy would redirect without end. **SSL/TLS > Edge Certificates**: turn on **Always Use HTTPS**.
-3. **SSL/TLS > Origin Server > Create Certificate**: let Cloudflare generate the key (RSA or ECDSA), hostname `app.ctxflow.sh`, validity as you wish. Save the certificate as `deploy/origin/origin.pem` and the private key as `deploy/origin/origin.key` on the server (`chmod 600 origin/origin.key`). The folder `origin/` is git-ignored: **never commit the key**. Cloudflare shows the key once.
+3. **SSL/TLS > Origin Server > Create Certificate**: let Cloudflare generate the key (RSA or ECDSA), hostname `ctxflow.example.com` (your `CTXFLOW_DOMAIN`), validity as you wish. Save the certificate as `deploy/origin/origin.pem` and the private key as `deploy/origin/origin.key` on the server (`chmod 600 origin/origin.key`). The folder `origin/` is git-ignored: **never commit the key**. Cloudflare shows the key once.
 4. `CTXFLOW_EDGE_MODE=cloudflare`, then `docker compose up -d --wait`.
 
 How the client address stays safe. Caddy trusts a client-address header only when the TCP peer is a Cloudflare address (`trusted_proxies static <ranges>`, in `cloudflare-ips.caddy`). From such a peer it takes `CF-Connecting-IP` (Cloudflare always sets it and replaces any client value). From any other peer it ignores that header and uses the TCP address, so a direct hit to the server cannot spoof an address. Both cases were tested: a request with `CF-Connecting-IP` from an untrusted peer is not believed. The core gets the address in `X-Real-IP` for its rate limits.
@@ -120,7 +120,7 @@ Limits to know in `cloudflare` mode:
 
 - Request body: Cloudflare allows 100 MB on the Free and Pro plans; the stack allows 8 MB at Caddy and 5 MB in the core (OTLP batches are far smaller), so Cloudflare is not the limit. A body over 8 MB gets `413` from Caddy.
 - Timeout: Cloudflare cuts a request after 100 seconds without a response (`524`). Ingest answers in milliseconds.
-- OTLP over HTTP works through the proxy (tested through Caddy in this mode: `POST /v1/traces` with a key gives `200` over HTTP/2, and HTTP/3 answers). The collectors need no change: they use `https://app.ctxflow.sh/v1/traces` in both modes.
+- OTLP over HTTP works through the proxy (tested through Caddy in this mode: `POST /v1/traces` with a key gives `200` over HTTP/2, and HTTP/3 answers). The collectors need no change: they use `https://<CTXFLOW_DOMAIN>/v1/traces` in both modes.
 - Keep any "cache everything" rule of Cloudflare away from this host: the API must not be cached.
 - The Caddy access log shows the Cloudflare address as `remote_ip` and the real client as `client_ip`.
 
@@ -150,7 +150,7 @@ What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build sto
 
 ## Undo a deletion without the app
 
-The app restores a deleted environment, project or organization during the 7-day grace period (`POST .../restore`, see `README.md`, "Deletion"). If you cannot use the app, call the same database function with `psql` connected to the `ctxflow` database as the owner role (`ctxflow`; on Neon, `neondb_owner`) (the migration connection; use `-v ON_ERROR_STOP=1`). The owner may `SET ROLE ctxflow_purger`, which owns the function. Do not clear `deleted_at` by hand: the `UPDATE` matches no row.
+The app restores a deleted environment, project or organization during the 7-day grace period (`POST .../restore`, see `README.md`, "Deletion"). If you cannot use the app, call the same database function with `psql` connected to the `ctxflow` database as the owner role (`ctxflow`) (the migration connection; use `-v ON_ERROR_STOP=1`). The owner may `SET ROLE ctxflow_purger`, which owns the function. Do not clear `deleted_at` by hand: the `UPDATE` matches no row.
 
 ```sql
 begin;
@@ -205,7 +205,7 @@ docker compose run --rm --no-deps --entrypoint psql restore -d template1 -c 'dro
 
 ### Roll back
 
-Use it when an upgrade went wrong and going back one image version is not enough (a migration cannot be undone). You lose the data written since the backup you restore. With a managed database that has point-in-time recovery (Neon: restore a branch), restore to a time before the upgrade instead, and start the old version on it.
+Use it when an upgrade went wrong and going back one image version is not enough (a migration cannot be undone). You lose the data written since the backup you restore. With a managed database that has point-in-time recovery, restore to a time before the upgrade instead, and start the old version on it.
 
 ```sh
 cd ctxflow-core/deploy

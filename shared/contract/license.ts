@@ -1,7 +1,7 @@
 /**
  * Contract of the license: the state of the license of the instance, how an instance admin
  * activates, pastes or renews a cert, and how the owner of an organization refreshes its cert
- * (Cloud). Failures of a call to the license server carry a stable `data.reason`.
+ * (org-scoped certificate). Failures of a call to the license server carry a stable `data.reason`.
  */
 import { z } from "zod";
 import {

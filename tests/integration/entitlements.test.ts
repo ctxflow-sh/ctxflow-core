@@ -340,7 +340,7 @@ describe("entitlements with a license cert over HTTP", () => {
     );
   });
 
-  it("cloud: the license server pushes an org cert, and only that org gets the feature", async () => {
+  it("org cert: the license server pushes an org cert, and only that org gets the feature", async () => {
     await stub.control("/control/org-license", {
       org_id: orgA,
       instance_id: instanceId,
@@ -372,7 +372,7 @@ describe("entitlements with a license cert over HTTP", () => {
     expect(await licensed(cookieB)).toEqual(FREE);
   });
 
-  it("cloud: the owner pulls the org cert, a member cannot, and a cert of another org is refused", async () => {
+  it("org cert: the owner pulls the org cert, a member cannot, and a cert of another org is refused", async () => {
     const refresh = (cookie: string) =>
       sendJson(server, cookie, "POST", "/api/v1/license/org-cert/refresh", {});
     const memberOfA = await seedSession(
@@ -417,7 +417,7 @@ describe("entitlements with a license cert over HTTP", () => {
     await expectNotLicensed(cookieB);
   });
 
-  it("cloud: an org cert for an unknown org, another instance or the wrong scope is rejected", async () => {
+  it("org cert: an org cert for an unknown org, another instance or the wrong scope is rejected", async () => {
     const reason = async (res: Response) =>
       ((await res.json()) as { data?: { reason?: string } }).data?.reason;
     const other = await pushOrgCert(orgCert("org-that-does-not-exist"));
@@ -439,7 +439,7 @@ describe("entitlements with a license cert over HTTP", () => {
     expect(n).toBe(0);
   });
 
-  it("cloud: a chunked push over 64 KiB gets 413 and the server stays up", async () => {
+  it("org cert: a chunked push over 64 KiB gets 413 and the server stays up", async () => {
     const url = new URL(server.baseUrl);
     const status = await new Promise<number>((resolve, reject) => {
       const req = request(
@@ -464,7 +464,7 @@ describe("entitlements with a license cert over HTTP", () => {
     expect((await fetch(`${server.baseUrl}/api/v1/health`)).status).toBe(200);
   });
 
-  it("cloud: an org cert older than the stored one is refused, for the same license and for another", async () => {
+  it("org cert: an org cert older than the stored one is refused, for the same license and for another", async () => {
     const newer = orgCert(orgA, { license_id: "lic_one", iat: now() - 10 });
     expect((await pushOrgCert(newer)).status).toBe(200);
     const stored = async () =>
@@ -487,7 +487,7 @@ describe("entitlements with a license cert over HTTP", () => {
     expect((await paid(cookieA)).status).toBe(200);
   });
 
-  it("cloud: a removed member gets the requirePermission error, not the org plan", async () => {
+  it("org cert: a removed member gets the requirePermission error, not the org plan", async () => {
     // One session per route: the first refusal clears the active org of its session.
     const [onEntitlements, onRoute, stillMember] = [
       await seedSession(admin, tenantAForSessions, undefined, "member"),
