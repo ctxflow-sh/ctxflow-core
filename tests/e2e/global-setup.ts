@@ -7,6 +7,7 @@ import { setupStack } from "../support/stack.ts";
 /** Environment variables through which the workers learn about the stack started here. */
 export const E2E_ENV = {
   adminUrl: "CTXFLOW_E2E_RUNTIME_ADMIN_URL",
+  appUrl: "CTXFLOW_E2E_RUNTIME_APP_URL",
   baseUrl: "CTXFLOW_E2E_RUNTIME_BASE_URL",
   authSecret: "CTXFLOW_E2E_RUNTIME_AUTH_SECRET",
   licenseStubUrl: "CTXFLOW_E2E_RUNTIME_LICENSE_STUB_URL",
@@ -41,6 +42,7 @@ export default async function globalSetup(
       CTXFLOW_LICENSE_CACHE_SECONDS: "0",
     });
     process.env[E2E_ENV.adminUrl] = stack.adminUrl;
+    process.env[E2E_ENV.appUrl] = stack.appUrl;
     process.env[E2E_ENV.baseUrl] = server.baseUrl;
     process.env[E2E_ENV.authSecret] = authSecret;
     process.env[E2E_ENV.licenseStubUrl] = stub.controlUrl;
