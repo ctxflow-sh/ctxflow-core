@@ -16,6 +16,8 @@ const props = defineProps<{
   error: unknown;
   /** The read succeeded and has nothing to show. */
   empty?: boolean;
+  /** The state fills the page (not a panel inside an edge-to-edge page): an error gets the page padding. */
+  page?: boolean;
 }>();
 defineEmits<{ retry: [] }>();
 
@@ -30,13 +32,14 @@ const message = computed(() =>
 <template>
   <div class="contents">
     <slot v-if="pending" name="loading"><SettingsSkeleton /></slot>
-    <ErrorPage
-      v-else-if="error"
-      inline
-      :status-code="statusCode"
-      :message="message"
-      @retry="$emit('retry')"
-    />
+    <div v-else-if="error" :class="page && 'px-4 py-4 sm:px-6'">
+      <ErrorPage
+        inline
+        :status-code="statusCode"
+        :message="message"
+        @retry="$emit('retry')"
+      />
+    </div>
     <slot v-else-if="empty" name="empty" />
     <slot v-else />
   </div>

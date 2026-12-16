@@ -6,7 +6,12 @@
  */
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { tryOnScopeDispose, useEventListener, useTitle } from "@vueuse/core";
+import {
+  tryOnScopeDispose,
+  useEventListener,
+  useMediaQuery,
+  useTitle,
+} from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import QueryState from "@/components/app/QueryState.vue";
@@ -31,6 +36,8 @@ import {
 useTitle("Chat demo · ctxflow");
 
 /** How long the panel keeps polling after a turn ends, and after a pipeline starts (it has no end message). */
+/** The context bar has room for the subtitle (same breakpoint as the view header actions). */
+const wide = useMediaQuery("(min-width: 1280px)");
 const TURN_TAIL_MS = 5000;
 const PIPELINE_POLL_MS = 60_000;
 /** Longest poll after a turn starts without a `turn-ended`, and the least time between token refreshes. */
@@ -200,7 +207,8 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
   <EdgePage class="min-w-0" data-testid="demo-page">
     <ViewHeader title="Chat demo">
       <span
-        class="hidden truncate text-sm text-muted-foreground xl:inline"
+        v-if="wide"
+        class="truncate text-sm text-muted-foreground"
         data-testid="demo-subtitle"
         >· Trix · {{ project?.name ?? "demo" }} · Development</span
       >

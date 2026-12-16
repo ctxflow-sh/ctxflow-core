@@ -267,6 +267,7 @@ async function create(envName: string): Promise<void> {
 
 <template>
   <QueryState
+    page
     :pending="projectQuery.isPending.value"
     :error="projectQuery.error.value"
     @retry="projectQuery.refetch()"

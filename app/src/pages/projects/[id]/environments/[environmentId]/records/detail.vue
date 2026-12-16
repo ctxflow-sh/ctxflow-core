@@ -149,6 +149,7 @@ const at = (iso: string | null): string =>
 
 <template>
   <QueryState
+    page
     :pending="
       view.pending.value || (view.ready.value && !missingId && isPending)
     "

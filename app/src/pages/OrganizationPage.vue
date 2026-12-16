@@ -71,6 +71,7 @@ const { deleting, remove } = useConfirmedDelete({
 
 <template>
   <QueryState
+    page
     :pending="query.isPending.value || now === null"
     :error="query.error.value"
     @retry="query.refetch()"

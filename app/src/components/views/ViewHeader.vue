@@ -6,6 +6,7 @@
  * they fit; between md and xl they sit in a row of their own under it.
  */
 import { useMediaQuery } from "@vueuse/core";
+import { Comment, Fragment, isVNode, useSlots, type VNode } from "vue";
 import { useSidebar } from "@/components/ui/sidebar";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 
@@ -13,6 +14,20 @@ withDefaults(defineProps<{ title: string; info?: string; testid?: string }>(), {
   info: undefined,
   testid: "view-title",
 });
+
+const slots = useSlots();
+/** Whether a node renders something: not a comment, not an empty `v-if` or an empty fragment. */
+function renders(node: VNode): boolean {
+  if (node.type === Comment) return false;
+  if (node.type === Fragment)
+    return (
+      Array.isArray(node.children) &&
+      node.children.some((child) => !isVNode(child) || renders(child))
+    );
+  return true;
+}
+/** The action slot has content to show (an empty slot leaves no row). */
+const hasActions = (): boolean => slots.default?.().some(renders) ?? false;
 
 /** Same breakpoint as the sidebar sheet (below md). */
 const { isMobile } = useSidebar();
@@ -65,7 +80,7 @@ const barFits = useMediaQuery("(min-width: 1280px)");
       </div>
     </Teleport>
     <div
-      v-if="!isMobile && !barFits && $slots.default"
+      v-if="!isMobile && !barFits && hasActions()"
       class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2"
     >
       <slot />

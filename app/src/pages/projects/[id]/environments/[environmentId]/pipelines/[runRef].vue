@@ -318,6 +318,7 @@ function setTab(tab: string | number): void {
 
 <template>
   <QueryState
+    page
     :pending="view.pending.value || (view.ready.value && isPending)"
     :error="failure"
     @retry="view.reload()"

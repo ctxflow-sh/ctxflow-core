@@ -110,6 +110,7 @@ void resolve();
 
 <template>
   <QueryState
+    page
     :pending="resolving"
     :error="projectsQuery.error.value"
     @retry="resolve()"

@@ -249,46 +249,40 @@ const progress = ref(64);
       </KitSection>
 
       <KitSection title="Surfaces">
-        <div>
-          <div>
-            <Tabs default-value="graph">
-              <TabsList>
-                <TabsTrigger value="graph">Graph</TabsTrigger>
-                <TabsTrigger value="flow">Flow</TabsTrigger>
-                <TabsTrigger value="logs">Logs</TabsTrigger>
-              </TabsList>
-              <TabsContent value="graph" class="mt-4 space-y-2.5">
-                <Alert status="success">
-                  <AlertTitle>Sync complete</AlertTitle>
-                  <AlertDescription
-                    >142 nodes indexed in 0.8s.</AlertDescription
-                  >
-                </Alert>
-                <Alert status="destructive">
-                  <AlertTitle>Rate limited</AlertTitle>
-                  <AlertDescription>Retrying in 5s…</AlertDescription>
-                </Alert>
-                <Alert status="warning">
-                  <AlertTitle>Stale index</AlertTitle>
-                  <AlertDescription
-                    >3 chunks point to a superseded version.</AlertDescription
-                  >
-                </Alert>
-              </TabsContent>
-              <TabsContent value="flow" class="mt-4 space-y-3">
-                <Progress v-model="progress" />
-                <p class="text-sm text-muted-foreground">
-                  {{ progress }}% of sources observed.
-                </p>
-              </TabsContent>
-              <TabsContent value="logs" class="mt-4 space-y-2">
-                <Skeleton class="h-4 w-3/4" />
-                <Skeleton class="h-4 w-1/2" />
-                <Skeleton class="h-4 w-2/3" />
-              </TabsContent>
-            </Tabs>
-          </div>
-        </div>
+        <Tabs default-value="graph">
+          <TabsList>
+            <TabsTrigger value="graph">Graph</TabsTrigger>
+            <TabsTrigger value="flow">Flow</TabsTrigger>
+            <TabsTrigger value="logs">Logs</TabsTrigger>
+          </TabsList>
+          <TabsContent value="graph" class="mt-4 space-y-2.5">
+            <Alert status="success">
+              <AlertTitle>Sync complete</AlertTitle>
+              <AlertDescription>142 nodes indexed in 0.8s.</AlertDescription>
+            </Alert>
+            <Alert status="destructive">
+              <AlertTitle>Rate limited</AlertTitle>
+              <AlertDescription>Retrying in 5s…</AlertDescription>
+            </Alert>
+            <Alert status="warning">
+              <AlertTitle>Stale index</AlertTitle>
+              <AlertDescription
+                >3 chunks point to a superseded version.</AlertDescription
+              >
+            </Alert>
+          </TabsContent>
+          <TabsContent value="flow" class="mt-4 space-y-3">
+            <Progress v-model="progress" />
+            <p class="text-sm text-muted-foreground">
+              {{ progress }}% of sources observed.
+            </p>
+          </TabsContent>
+          <TabsContent value="logs" class="mt-4 space-y-2">
+            <Skeleton class="h-4 w-3/4" />
+            <Skeleton class="h-4 w-1/2" />
+            <Skeleton class="h-4 w-2/3" />
+          </TabsContent>
+        </Tabs>
       </KitSection>
 
       <KitSection title="Data">

@@ -325,7 +325,7 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
               class="flex flex-col items-center gap-2 px-6 py-12 text-center"
               data-testid="conversations-no-match"
             >
-              <p class="text-sm">
+              <p class="text-sm text-foreground">
                 No conversation
                 {{
                   issueSpec === null

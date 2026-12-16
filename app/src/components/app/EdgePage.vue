@@ -10,7 +10,6 @@ defineProps<{ workspace?: boolean }>();
 
 <template>
   <div
-    data-page-edge
     class="flex min-h-0 flex-1 flex-col"
     :class="workspace ? 'lg:overflow-hidden' : 'lg:overflow-auto'"
   >
