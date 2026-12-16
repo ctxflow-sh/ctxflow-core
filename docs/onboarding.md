@@ -154,7 +154,7 @@ List the conversations of an environment, newest first (the user id is shown as 
 ```sh
 curl -H "Authorization: Bearer <key>" \
   "<core>/api/v1/environments/<environmentId>/conversations?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
-# {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"luis",
+# {"items":[{"id":12,"key":"...","agent":{"id":3,"serviceName":"my-agent",...},"principalRef":"alice",
 #            "firstSeen":"...","lastSeen":"...","turnCount":2}],"nextCursor":"..."}
 ```
 
@@ -286,7 +286,7 @@ Tool calls of the agent grouped by the user its turns name (`user.id`). One acti
 
 ```sh
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/users?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&limit=20"
-# {"items":[{"userRef":"luis","calls":5,"failures":1,"remoteCalls":3,"localCalls":2,"lastCallAt":"..."}],
+# {"items":[{"userRef":"alice","calls":5,"failures":1,"remoteCalls":3,"localCalls":2,"lastCallAt":"..."}],
 #  "nextCursor":null,"summary":{"totals":{...},"users":1,"byTool":[{"toolName":"write_note","calls":5,"failures":1}]},
 #  "unattributed":{"calls":0,...},"unavailable":null}
 ```
@@ -294,9 +294,9 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 The calls themselves, newest first. `user=<id>` keeps one user, `unattributed=true` the calls with no user (both together answer `400`):
 
 ```sh
-curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/calls?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&user=luis&limit=20"
+curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId>/actions/calls?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&user=alice&limit=20"
 # {"items":[{"id":5,"toolName":"write_note","status":"error","remote":true,"sides":["client","server"],
-#            "userRef":"luis","agentId":3,"conversationId":2,"conversationRef":"...","turnId":7,"turnRef":"...","conversationKey":"...","occurredAt":"..."}],
+#            "userRef":"alice","agentId":3,"conversationId":2,"conversationRef":"...","turnId":7,"turnRef":"...","conversationKey":"...","occurredAt":"..."}],
 #  "nextCursor":null,"unavailable":null}
 ```
 
@@ -402,7 +402,7 @@ Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production
 CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow pnpm db:migrate
 ```
 
-The roles must exist first. They need a Postgres superuser once (or, on PostgreSQL 16+, an admin with `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, as Neon's `neondb_owner`): `ctxflow` (owner, `NOSUPERUSER NOBYPASSRLS`), `ctxflow_app` (`LOGIN`, the role of `CTXFLOW_DATABASE_URL`) and the three `NOLOGIN BYPASSRLS` roles `ctxflow_key_resolver`, `ctxflow_chain_scanner` and `ctxflow_purger`, all granted to the owner. With `docker compose` this happens on the first start of an empty volume (`docker/initdb/01-roles.sh`); on any other Postgres run that script as the admin (`POSTGRES_USER`, `POSTGRES_DB`, `PGHOST`, `PGPASSWORD` set, and `CTXFLOW_OWNER_PASSWORD`, `CTXFLOW_APP_PASSWORD`). A migration that needs a missing role stops with a message that names it. Details: README, "Database roles". The Docker image can migrate and rebuild by itself: README, "Upgrades".
+The roles must exist first. They need a Postgres superuser once (or, on PostgreSQL 16+, an admin with `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, as the admin role of many managed providers): `ctxflow` (owner, `NOSUPERUSER NOBYPASSRLS`), `ctxflow_app` (`LOGIN`, the role of `CTXFLOW_DATABASE_URL`) and the three `NOLOGIN BYPASSRLS` roles `ctxflow_key_resolver`, `ctxflow_chain_scanner` and `ctxflow_purger`, all granted to the owner. With `docker compose` this happens on the first start of an empty volume (`docker/initdb/01-roles.sh`); on any other Postgres run that script as the admin (`POSTGRES_USER`, `POSTGRES_DB`, `PGHOST`, `PGPASSWORD` set, and `CTXFLOW_OWNER_PASSWORD`, `CTXFLOW_APP_PASSWORD`). A migration that needs a missing role stops with a message that names it. Details: README, "Database roles". The Docker image can migrate and rebuild by itself: README, "Upgrades".
 
 **A warning in migration 0004 is harmless.** On a fresh database `pnpm db:migrate` prints PostgreSQL notices from migration `0004_api_key_rls` such as `no privileges could be revoked` or `no privileges were granted`. They come from a grant order that migration `0011_resolver_acl` corrects right after, and it checks the result (it fails if the function is still open to everyone). If `pnpm db:migrate` ends without an error, the database is correct. The 0004 file is not edited, because databases that already applied it must keep the same history.
 

@@ -7,7 +7,7 @@ import { h3ErrorOf } from "../../../http/domain-to-h3";
 import { installOrgCert } from "../../../license/license.service";
 
 /**
- * The license server pushes the cert of one organization here (Cloud). No session and no secret:
+ * The license server pushes the cert of one organization here (per-organization licence). No session and no secret:
  * the signature of the cert is the authentication, and the cert must verify, have scope `org`,
  * be bound to this instance and name an org that exists. 400 with the rejection code otherwise;
  * 409 `older_cert` when the license already had a newer cert. The service throws a `DomainError`;

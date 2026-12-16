@@ -72,7 +72,7 @@ export const licenseIatSeen = licensing.table("license_iat_seen", {
 });
 
 /**
- * The cert of one organization (Cloud), as pushed by the license server. Tenant table: RLS on
+ * The cert of one organization (per-organization licence), as pushed by the license server. Tenant table: RLS on
  * `org_id` (see the migration), read and written through `withTenant`.
  */
 export const orgLicense = licensing.table("org_license", {

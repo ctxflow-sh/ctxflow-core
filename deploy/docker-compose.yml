@@ -84,7 +84,7 @@ services:
       CTXFLOW_UPGRADE_MODE: ${CTXFLOW_UPGRADE_MODE:-auto}
       CTXFLOW_DATABASE_URL: postgres://ctxflow_app:${CTXFLOW_APP_PASSWORD}@${CTXFLOW_DB_APP_HOST:-${CTXFLOW_DB_HOST:-postgres}}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
-      BETTER_AUTH_URL: https://${CTXFLOW_DOMAIN:-app.ctxflow.sh}
+      BETTER_AUTH_URL: https://${CTXFLOW_DOMAIN:?set CTXFLOW_DOMAIN in .env}
       CTXFLOW_SMTP_URL: ${CTXFLOW_SMTP_URL:-}
       CTXFLOW_MAIL_FROM: ${CTXFLOW_MAIL_FROM:-}
       CTXFLOW_MAIL_TRANSPORT: ${CTXFLOW_MAIL_TRANSPORT:-}
@@ -142,7 +142,7 @@ services:
       - "${CTXFLOW_HTTPS_PORT:-443}:443"
       - "${CTXFLOW_HTTPS_PORT:-443}:443/udp"
     environment:
-      CTXFLOW_DOMAIN: ${CTXFLOW_DOMAIN:-app.ctxflow.sh}
+      CTXFLOW_DOMAIN: ${CTXFLOW_DOMAIN:?set CTXFLOW_DOMAIN in .env}
     volumes:
       - ./Caddyfile.${CTXFLOW_EDGE_MODE:-direct}:/etc/caddy/Caddyfile:ro
       - ./cloudflare-ips.caddy:/etc/caddy/cloudflare-ips.caddy:ro
