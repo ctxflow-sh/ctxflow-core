@@ -11,8 +11,8 @@ import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
 import type { C6State } from "#shared/lineage";
 import type { CanvasLayout, Orientation, PlacedNode } from "@/lib/graph-canvas";
 import { makeBase, measureEpoch, routedLayout } from "@/lib/graph-layout";
-import { plural, statusHint, statusLabel } from "@/lib/format";
-import { formatMs, nowVersion, sourceMoved } from "@/lib/turn-view";
+import { formatMs, plural, statusHint, statusLabel } from "@/lib/format";
+import { nowVersion, sourceMoved } from "@/lib/turn-view";
 import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
 type NodeKind =

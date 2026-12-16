@@ -18,9 +18,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, statusHint, statusLabel } from "@/lib/format";
+import {
+  formatDateTime,
+  formatMs,
+  statusHint,
+  statusLabel,
+} from "@/lib/format";
 import { turnLabel } from "#shared/display-name";
-import { formatMs, toolLabel } from "@/lib/turn-view";
+import { toolLabel } from "@/lib/turn-view";
 import { spanTo } from "@/lib/trace-links";
 import { Badge } from "@/components/ui/badge";
 import {

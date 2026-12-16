@@ -5,8 +5,7 @@ import { RouterLink } from "vue-router";
 import type { SpanSummary } from "#shared/trace-read";
 import CopyId from "@/components/app/CopyId.vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
-import { formatDateTime } from "@/lib/format";
-import { formatElapsed } from "@/lib/span-timeline";
+import { formatDateTime, formatMs, MS_ELAPSED } from "@/lib/format";
 import { spanTo } from "@/lib/trace-links";
 
 const props = defineProps<{
@@ -30,7 +29,9 @@ const facts = computed<[string, string][]>(() => [
   ["Kind", props.span.kind],
   [
     "Duration",
-    props.span.durationMs === null ? "—" : formatElapsed(props.span.durationMs),
+    props.span.durationMs === null
+      ? "—"
+      : formatMs(props.span.durationMs, MS_ELAPSED),
   ],
   [
     "Started",

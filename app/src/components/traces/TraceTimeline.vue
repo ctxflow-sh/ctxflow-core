@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { SpanSummary } from "#shared/trace-read";
-import {
-  axisTicks,
-  durationLabel,
-  formatElapsed,
-  spanTimeline,
-} from "@/lib/span-timeline";
+import { formatMs, MS_ELAPSED } from "@/lib/format";
+import { axisTicks, durationLabel, spanTimeline } from "@/lib/span-timeline";
 const props = defineProps<{ spans: SpanSummary[]; selected: string }>();
 const emit = defineEmits<{ select: [ref: string] }>();
 const timeline = computed(() => spanTimeline(props.spans));
@@ -18,7 +14,7 @@ function rowLabel(span: SpanSummary, offsetMs: number | null): string {
   const timing =
     offsetMs === null
       ? "timing unavailable"
-      : `starts at ${formatElapsed(offsetMs)}, lasts ${durationLabel(span)}`;
+      : `starts at ${formatMs(offsetMs, MS_ELAPSED)}, lasts ${durationLabel(span)}`;
   return `${span.name || "Unnamed span"}, ${span.serviceName ?? "no service"}, ${span.status}, ${timing}`;
 }
 </script>
@@ -33,7 +29,8 @@ function rowLabel(span: SpanSummary, offsetMs: number | null): string {
         class="text-xs text-muted-foreground"
         data-testid="trace-timeline-extent"
       >
-        Elapsed {{ formatElapsed(timeline.extentMs) }} from the first span start
+        Elapsed {{ formatMs(timeline.extentMs, MS_ELAPSED) }} from the first
+        span start
       </p>
     </div>
     <div

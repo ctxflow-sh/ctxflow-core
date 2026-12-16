@@ -25,7 +25,7 @@ import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";
-import { versionLabel } from "@/lib/format";
+import { formatMs, versionLabel } from "@/lib/format";
 
 /** The one state mark of a chunk row; null when the source is current. */
 interface ChunkFlag {
@@ -426,11 +426,6 @@ export function tabTone(
     return "attention";
   }
   return null;
-}
-
-/** `420 ms`, `2.1 s`. */
-export function formatMs(ms: number): string {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
 }
 
 /** The name of a tool for people: the tool without a name is "Unnamed tool". */

@@ -187,14 +187,6 @@ export function waterfallExtent(rows: readonly LiveRow[]): {
     : { start, total: Math.max(end - start, 1) };
 }
 
-/** `340 ms`, `1.2 s`, `2 min 5 s` from milliseconds. */
-export function formatMs(ms: number): string {
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
-  const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)} min ${s % 60} s`;
-}
-
 /** One trace or pipeline run followed in this conversation. */
 export interface SessionEntry {
   kind: "trace" | "pipeline";

@@ -20,9 +20,9 @@ import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem } from "@/composables/useTurnSelection";
+import { formatMs } from "@/lib/format";
 import { spanTo } from "@/lib/trace-links";
 import {
-  formatMs,
   callSpanRef,
   hasActivity,
   lowNoRetrieval,

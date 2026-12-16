@@ -13,7 +13,8 @@ import type { RecordWriteView, StepSummary } from "#shared/call-operations";
 import { displayName } from "#shared/display-name";
 import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
 import { spanTo } from "@/lib/trace-links";
-import { formatMs, recordText, writeText } from "@/lib/turn-view";
+import { formatMs } from "@/lib/format";
+import { recordText, writeText } from "@/lib/turn-view";
 
 const props = defineProps<{
   w: RecordWriteView;
