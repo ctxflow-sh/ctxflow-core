@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  * Header of a view: a 1-2 word title, an optional (i) with what the view is, and an action slot.
- * From md up it renders in the context bar (`#context-title`); below md it renders inline at the
- * top of the page, as a compact bar of its own.
+ * From md up the title renders in the context bar (`#context-title`); below md it renders inline at the
+ * top of the page, as a compact bar of its own. The actions go to the context bar only from `xl`, where
+ * they fit; between md and xl they sit in a row of their own under it.
  */
+import { useMediaQuery } from "@vueuse/core";
 import { useSidebar } from "@/components/ui/sidebar";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 
@@ -14,6 +16,8 @@ withDefaults(defineProps<{ title: string; info?: string; testid?: string }>(), {
 
 /** Same breakpoint as the sidebar sheet (below md). */
 const { isMobile } = useSidebar();
+/** From this width the actions fit in the context bar next to the title. */
+const barFits = useMediaQuery("(min-width: 1280px)");
 </script>
 
 <template>
@@ -46,6 +50,7 @@ const { isMobile } = useSidebar();
         />
       </h1>
       <div
+        v-if="isMobile || barFits"
         :class="[
           'flex items-center gap-2',
           isMobile ? '' : 'ml-2 min-w-0 overflow-x-clip py-0.5',
@@ -55,4 +60,10 @@ const { isMobile } = useSidebar();
       </div>
     </div>
   </Teleport>
+  <div
+    v-if="!isMobile && !barFits && $slots.default"
+    class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2"
+  >
+    <slot />
+  </div>
 </template>
