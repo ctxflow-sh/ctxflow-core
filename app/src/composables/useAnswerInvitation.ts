@@ -8,7 +8,7 @@ import {
 } from "@/composables/useOrganizationChange";
 import { errorMessage } from "@/lib/errors";
 
-export type InvitationAnswer = "accepted" | "declined" | "failed";
+type InvitationAnswer = "accepted" | "declined" | "failed";
 
 /**
  * Accepts or declines an organization invitation. Accepting resets the cached data of the previous

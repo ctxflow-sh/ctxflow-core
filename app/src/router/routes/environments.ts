@@ -86,7 +86,7 @@ export const environmentRoutes: RouteRecordRaw[] = [
     path: `${BASE}/pipelines/:runRef`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/pipelines/[runRef].vue"),
-    meta: { layout: "default", fullBleed: true },
+    meta: { layout: "default" },
   },
   {
     path: `${BASE}/records`,
@@ -107,10 +107,20 @@ export const environmentRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    // Old link of one trace: it opens in the split of the explorer (`#span-<ref>` becomes `span`).
     path: `${BASE}/traces/:traceRef`,
-    component: () =>
-      import("@/pages/projects/[id]/environments/[environmentId]/traces/[traceRef].vue"),
-    meta: { layout: "default" },
+    redirect: (to) => {
+      const span = to.hash.startsWith("#span-") ? to.hash.slice(6) : undefined;
+      return {
+        path: to.path.replace(/\/traces\/[^/]+$/, "/traces"),
+        query: {
+          ...(span === undefined ? {} : { span }),
+          ...to.query,
+          trace: String(to.params.traceRef),
+        },
+        hash: "",
+      };
+    },
   },
   {
     path: `${BASE}/turns/:turnRef`,

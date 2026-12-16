@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Index health of an environment: source coverage, ID stability, changes per day and lag. */
 
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
@@ -10,7 +11,7 @@ import type { IndexHealth as IndexHealthData } from "#shared/data-views";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import IndexHealth from "@/components/views/IndexHealth.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
-import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
+import IndexSkeleton from "@/components/views/skeletons/IndexSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { orpc } from "@/lib/orpc";
@@ -36,7 +37,7 @@ env.refreshWhenReady(refresh);
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -53,12 +54,21 @@ env.refreshWhenReady(refresh);
         :keys="env.keys.value"
         @check="env.recheck"
       >
-        <ViewError v-if="error" what="the index health" @retry="refresh()" />
-        <ListSkeleton v-else-if="loading.skeleton.value && !health" :rows="4" />
-        <BusyRegion v-else-if="health" v-bind="loading.region.value">
+        <ViewError
+          v-if="error"
+          class="m-4"
+          what="the index health"
+          @retry="refresh()"
+        />
+        <IndexSkeleton v-else-if="loading.skeleton.value && !health" />
+        <BusyRegion
+          v-else-if="health"
+          v-bind="loading.region.value"
+          class="flex min-h-0 flex-1 flex-col"
+        >
           <IndexHealth :data="health" />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

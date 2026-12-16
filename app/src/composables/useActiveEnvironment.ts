@@ -3,7 +3,7 @@ import { forgetConversationsQuery } from "@/composables/useConversationsListQuer
 import { readCookie, writeCookie } from "@/lib/cookie";
 
 /** The environment the user looked at last: the sidebar links its views from any page. */
-export interface ActiveEnvironment {
+interface ActiveEnvironment {
   projectId: string;
   environmentId: string;
 }

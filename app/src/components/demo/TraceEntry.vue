@@ -13,7 +13,6 @@ import TraceWaterfall from "@/components/demo/TraceWaterfall.vue";
 import { Button } from "@/components/ui/button";
 import {
   entryKey,
-  formatMs,
   pipelineRows,
   traceRows,
   waterfallExtent,
@@ -22,8 +21,9 @@ import {
   type LiveSelection,
   type SessionEntry,
 } from "@/lib/live-trace";
-import { plural } from "@/lib/format";
+import { formatMs, MS_LIVE, plural } from "@/lib/format";
 import { environmentPath } from "@/lib/nav";
+import { traceTo } from "@/lib/trace-links";
 import { orpc } from "@/lib/orpc";
 import { traceRefOf } from "@/lib/trace-ref";
 
@@ -284,7 +284,7 @@ watch(stats, (value) => emit("stats", key.value, value), {
 
 const duration = computed(() => {
   const { total } = waterfallExtent(rows.value);
-  return total === 0 ? null : formatMs(total);
+  return total === 0 ? null : formatMs(total, MS_LIVE);
 });
 
 const label = computed(() => {
@@ -343,10 +343,10 @@ const openLink = computed(() => {
     ? null
     : {
         label: "Open trace →",
-        to: environmentPath(
-          props.projectId,
-          props.environmentId,
-          `traces/${traceRef.value}`,
+        to: traceTo(
+          (segment) =>
+            environmentPath(props.projectId, props.environmentId, segment),
+          traceRef.value,
         ),
       };
 });

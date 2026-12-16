@@ -16,7 +16,7 @@ const ISSUE_SLUGS = [
 ] as const;
 export type IssueSlug = (typeof ISSUE_SLUGS)[number];
 
-export interface IssueSpec {
+interface IssueSpec {
   slug: IssueSlug;
   kind: OmissionKind;
   /** Chip and row name: 2-3 plain words, never a code. */

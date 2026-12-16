@@ -77,7 +77,7 @@ watch(
 
 <template>
   <ol
-    class="divide-y divide-border rounded-lg border border-border bg-card"
+    class="divide-y divide-border border-y border-border"
     data-testid="chunk-rows"
   >
     <li
@@ -90,7 +90,7 @@ watch(
     >
       <button
         type="button"
-        class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1.5 px-3 py-2.5 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:grid-cols-[1.25rem_minmax(0,1fr)_7.5rem_minmax(0,12.5rem)_1rem] sm:px-4"
+        class="grid w-full grid-cols-[1.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1.5 px-3.5 py-2 text-left outline-none hover:bg-accent/30 focus-visible:bg-accent/40 sm:grid-cols-[1.25rem_minmax(0,1fr)_7.5rem_minmax(0,12.5rem)_1rem]"
         :aria-expanded="open.has(r.item.ref)"
         :aria-controls="detailId(r.item.ref)"
         data-testid="chunk-toggle"

@@ -5,6 +5,7 @@ import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import AccountSettings from "@/components/app/AccountSettings.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
 import SettingsSkeleton from "@/components/app/SettingsSkeleton.vue";
 import { Button } from "@/components/ui/button";
 import { useAuthClient } from "@/composables/useAuthClient";
@@ -99,17 +100,15 @@ async function requestDelete(): Promise<void> {
     @delete="requestDelete"
     @change-password="changePassword"
   />
-  <section
-    v-else-if="error"
-    class="mx-auto flex max-w-3xl flex-col items-start gap-3"
-    data-testid="account-error"
-  >
-    <p role="alert" class="text-sm text-destructive">
-      {{ errorMessage(error, "Could not load the account.") }}
-    </p>
-    <Button variant="outline" data-testid="account-retry" @click="refetch()"
-      >Retry</Button
-    >
-  </section>
+  <EdgePage v-else-if="error" data-testid="account-error">
+    <div class="flex flex-col items-start gap-3 px-3.5 py-4">
+      <p role="alert" class="text-sm text-destructive">
+        {{ errorMessage(error, "Could not load the account.") }}
+      </p>
+      <Button variant="outline" data-testid="account-retry" @click="refetch()"
+        >Retry</Button
+      >
+    </div>
+  </EdgePage>
   <SettingsSkeleton v-else />
 </template>

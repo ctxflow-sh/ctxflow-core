@@ -24,6 +24,8 @@ import {
   type EnvironmentKind,
 } from "#shared/environment-status";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
@@ -100,6 +102,18 @@ function derivedAs(
     lastSeen: d.lastSeen,
   };
 }
+/** "8/9": the rows of a group that are receiving, over all its rows (signals and derived). */
+function receivingOf(g: {
+  side: "agent" | "ingestion";
+  rows: SignalCapability[];
+  derived: DerivedCapability[];
+}): string {
+  const states = [
+    ...g.rows.map((r) => stateOf(r, g.side)),
+    ...g.derived.map((d) => stateOf(derivedAs(d), g.side)),
+  ];
+  return `${states.filter((t) => t.tone === "ok").length}/${states.length}`;
+}
 const DOT: Record<StateTone, string> = {
   ok: "bg-success",
   attention: "border-2 border-warning",
@@ -121,140 +135,145 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 sm:gap-5" data-testid="signals-view">
-    <section
-      v-for="g in groups"
-      :key="g.id"
-      class="rounded-lg border border-border bg-card"
-      :data-testid="`received-${g.id}`"
-    >
-      <h2 class="px-4 pt-3 pb-1 text-xs text-muted-foreground sm:px-5">
-        {{ g.label }}
-      </h2>
-      <ul>
-        <li
-          v-for="s in g.rows"
-          :key="s.signal"
-          class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 px-4 py-2.5 text-sm sm:grid-cols-[0.75rem_minmax(0,1fr)_8rem_7rem_1.25rem] sm:px-5"
-          :data-testid="`received-row-${s.signal}`"
-          :data-state="s.state"
-        >
-          <span
-            :class="['size-2 rounded-full', DOT[stateOf(s, g.side).tone]]"
-            aria-hidden="true"
-          />
-          <span class="truncate">{{ s.name }}</span>
-          <span
-            :class="['tabular-nums', TONE_TEXT[stateOf(s, g.side).tone]]"
-            data-testid="received-state"
-            >{{ stateOf(s, g.side).text }}</span
+  <div
+    class="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-auto"
+    data-testid="signals-view"
+  >
+    <div class="grid items-start border-b border-border lg:grid-cols-2">
+      <Panel
+        v-for="g in groups"
+        :key="g.id"
+        class="border-b border-border last:border-b-0 lg:border-b-0 lg:border-r lg:last:border-r-0"
+        :data-testid="`received-${g.id}`"
+      >
+        <template #header>
+          <PanelHeader :title="g.label" :count="receivingOf(g)" />
+        </template>
+        <ul>
+          <li
+            v-for="s in g.rows"
+            :key="s.signal"
+            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] sm:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem] lg:grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
+            :data-testid="`received-row-${s.signal}`"
+            :data-state="s.state"
           >
-          <span
-            class="hidden text-muted-foreground tabular-nums sm:inline"
-            :title="s.emitsOnChange ? 'Last event' : 'Last seen'"
-            data-testid="received-last-seen"
-            >{{ s.lastSeen === null ? "—" : formatDay(s.lastSeen) }}</span
-          >
-          <InfoPopover
-            :label="s.name"
-            :unlocked-by="s.state === 'active' ? null : s.unlockedBy"
-            :docs-path="s.docsPath"
-            :code="s.signal"
-            :testid="`received-info-${s.signal}`"
-          >
-            <p v-if="s.coverage" data-testid="received-coverage">
-              {{ s.coverage.numerator }} of {{ s.coverage.denominator }} carry
-              it.
-            </p>
-            <p v-if="s.state === 'stopped'" data-testid="signal-stopped">
-              Stopped {{ s.stoppedDaysAgo }} days ago while turns keep arriving.
-              Figures that need it cover until
-              {{ s.lastSeen ? formatDay(s.lastSeen) : "" }}. Check the
-              instrumentation of the agent.
-            </p>
-            <p
-              v-if="s.firstSeen"
-              class="text-muted-foreground"
-              data-testid="signal-first-seen"
+            <span
+              :class="['size-2 rounded-full', DOT[stateOf(s, g.side).tone]]"
+              aria-hidden="true"
+            />
+            <span class="truncate">{{ s.name }}</span>
+            <span
+              :class="['tabular-nums', TONE_TEXT[stateOf(s, g.side).tone]]"
+              data-testid="received-state"
+              >{{ stateOf(s, g.side).text }}</span
             >
-              First seen {{ formatDateTime(s.firstSeen) }}
-            </p>
-            <p
-              v-if="s.emitsOnChange && s.state === 'active'"
-              class="text-muted-foreground"
-              data-testid="signal-on-change-note"
+            <span
+              class="hidden text-muted-foreground tabular-nums sm:inline lg:hidden xl:inline"
+              :title="s.emitsOnChange ? 'Last event' : 'Last seen'"
+              data-testid="received-last-seen"
+              >{{ s.lastSeen === null ? "—" : formatDay(s.lastSeen) }}</span
             >
-              Sent on changes only: a quiet period is not a stop.
-            </p>
-            <div v-if="s.unlocks.length > 0">
-              <p class="mb-1 text-xs text-muted-foreground">
-                {{ s.state === "active" ? "Enables" : "Would enable" }}
+            <InfoPopover
+              :label="s.name"
+              :unlocked-by="s.state === 'active' ? null : s.unlockedBy"
+              :docs-path="s.docsPath"
+              :code="s.signal"
+              :testid="`received-info-${s.signal}`"
+            >
+              <p v-if="s.coverage" data-testid="received-coverage">
+                {{ s.coverage.numerator }} of {{ s.coverage.denominator }} carry
+                it.
               </p>
-              <ul class="flex flex-wrap gap-1.5">
-                <li v-for="u in s.unlocks" :key="`${u.kind}-${u.id}`">
-                  <Badge
-                    variant="outline"
-                    class="gap-1.5 font-normal"
-                    data-testid="unlock-chip"
-                    :data-kind="u.kind"
-                    ><span
-                      class="font-mono text-[10px] text-muted-foreground"
-                      >{{ KIND_LABEL[u.kind] }}</span
-                    >{{ u.label }}</Badge
-                  >
-                </li>
-              </ul>
-            </div>
-          </InfoPopover>
-        </li>
-        <li
-          v-for="d in g.derived"
-          :key="d.id"
-          class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 px-4 py-2.5 text-sm sm:grid-cols-[0.75rem_minmax(0,1fr)_8rem_7rem_1.25rem] sm:px-5"
-          :data-testid="`received-row-${d.id}`"
-          :data-state="derivedAs(d).state"
-        >
-          <span
-            :class="[
-              'size-2 rounded-full',
-              DOT[stateOf(derivedAs(d), g.side).tone],
-            ]"
-            aria-hidden="true"
-          />
-          <span class="truncate">{{ d.name }}</span>
-          <span
-            :class="[
-              'tabular-nums',
-              TONE_TEXT[stateOf(derivedAs(d), g.side).tone],
-            ]"
-            data-testid="received-state"
-            >{{ stateOf(derivedAs(d), g.side).text }}</span
+              <p v-if="s.state === 'stopped'" data-testid="signal-stopped">
+                Stopped {{ s.stoppedDaysAgo }} days ago while turns keep
+                arriving. Figures that need it cover until
+                {{ s.lastSeen ? formatDay(s.lastSeen) : "" }}. Check the
+                instrumentation of the agent.
+              </p>
+              <p
+                v-if="s.firstSeen"
+                class="text-muted-foreground"
+                data-testid="signal-first-seen"
+              >
+                First seen {{ formatDateTime(s.firstSeen) }}
+              </p>
+              <p
+                v-if="s.emitsOnChange && s.state === 'active'"
+                class="text-muted-foreground"
+                data-testid="signal-on-change-note"
+              >
+                Sent on changes only: a quiet period is not a stop.
+              </p>
+              <div v-if="s.unlocks.length > 0">
+                <p class="mb-1 text-xs text-muted-foreground">
+                  {{ s.state === "active" ? "Enables" : "Would enable" }}
+                </p>
+                <ul class="flex flex-wrap gap-1.5">
+                  <li v-for="u in s.unlocks" :key="`${u.kind}-${u.id}`">
+                    <Badge
+                      variant="outline"
+                      class="gap-1.5 font-normal"
+                      data-testid="unlock-chip"
+                      :data-kind="u.kind"
+                      ><span
+                        class="font-mono text-[10px] text-muted-foreground"
+                        >{{ KIND_LABEL[u.kind] }}</span
+                      >{{ u.label }}</Badge
+                    >
+                  </li>
+                </ul>
+              </div>
+            </InfoPopover>
+          </li>
+          <li
+            v-for="d in g.derived"
+            :key="d.id"
+            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] sm:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem] lg:grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
+            :data-testid="`received-row-${d.id}`"
+            :data-state="derivedAs(d).state"
           >
-          <span
-            class="hidden text-muted-foreground tabular-nums sm:inline"
-            title="Last seen"
-            data-testid="received-last-seen"
-            >{{ d.lastSeen === null ? "—" : formatDay(d.lastSeen) }}</span
-          >
-          <InfoPopover
-            :label="d.name"
-            :unlocked-by="d.unlockedBy"
-            :testid="`received-info-${d.id}`"
-          >
-            <p
-              class="font-mono text-xs text-muted-foreground"
-              data-testid="received-code"
+            <span
+              :class="[
+                'size-2 rounded-full',
+                DOT[stateOf(derivedAs(d), g.side).tone],
+              ]"
+              aria-hidden="true"
+            />
+            <span class="truncate">{{ d.name }}</span>
+            <span
+              :class="[
+                'tabular-nums',
+                TONE_TEXT[stateOf(derivedAs(d), g.side).tone],
+              ]"
+              data-testid="received-state"
+              >{{ stateOf(derivedAs(d), g.side).text }}</span
             >
-              derived
-            </p>
-          </InfoPopover>
-        </li>
-      </ul>
-    </section>
+            <span
+              class="hidden text-muted-foreground tabular-nums sm:inline lg:hidden xl:inline"
+              title="Last seen"
+              data-testid="received-last-seen"
+              >{{ d.lastSeen === null ? "—" : formatDay(d.lastSeen) }}</span
+            >
+            <InfoPopover
+              :label="d.name"
+              :unlocked-by="d.unlockedBy"
+              :testid="`received-info-${d.id}`"
+            >
+              <p
+                class="font-mono text-xs text-muted-foreground"
+                data-testid="received-code"
+              >
+                derived
+              </p>
+            </InfoPopover>
+          </li>
+        </ul>
+      </Panel>
+    </div>
 
     <p
       v-if="ignored.total > 0"
-      class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
+      class="flex items-center gap-1.5 border-b border-border px-4 py-1.5 text-[13px] text-muted-foreground"
       data-testid="ignored-attributes"
       :data-total="ignored.total"
     >
@@ -304,7 +323,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
     </p>
     <p
       v-if="notCollected.length > 0"
-      class="flex items-center gap-1.5 px-1 text-sm text-muted-foreground"
+      class="flex items-center gap-1.5 border-b border-border px-4 py-1.5 text-[13px] text-muted-foreground"
       data-testid="not-collected"
     >
       Not collected by this version:

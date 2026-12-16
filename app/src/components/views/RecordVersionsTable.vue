@@ -2,11 +2,11 @@
 /**
  * Records one by one: when each was last read, its last written version, who wrote it
  * and when. A record that was only written is a row, with no read. A table from `md`; a card below.
+ * The pagination is the page's.
  */
 
 import { RouterLink } from "vue-router";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
-import PaginationBar from "@/components/views/PaginationBar.vue";
 import {
   Table,
   TableBody,
@@ -28,19 +28,12 @@ import { writtenVersion } from "@/lib/turn-view";
 import type { RecordVersionsPage } from "#shared/data-views";
 
 const pathOf = useEnvPathOf();
-defineProps<{
-  page: RecordVersionsPage;
-  /** Page above the current one exists. */
-  hasNewer?: boolean;
-  /** A page is on its way (the pagination shows it). */
-  busy?: boolean;
-}>();
-defineEmits<{ newer: []; older: [] }>();
+defineProps<{ page: RecordVersionsPage }>();
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-card">
-    <Table :class="CARD_TABLE" data-testid="record-versions-table">
+  <div>
+    <Table size="dense" :class="CARD_TABLE" data-testid="record-versions-table">
       <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>Record</TableHead>
@@ -113,17 +106,5 @@ defineEmits<{ newer: []; older: [] }>();
         </TableRow>
       </TableBody>
     </Table>
-    <PaginationBar
-      v-if="page.nextCursor !== null || hasNewer"
-      :busy="busy"
-      class="border-t border-border px-4 pb-3"
-      :shown="page.items.length"
-      :has-newer="hasNewer ?? false"
-      :has-older="page.nextCursor !== null"
-      noun="records"
-      order="latest activity first"
-      @newer="$emit('newer')"
-      @older="$emit('older')"
-    />
   </div>
 </template>

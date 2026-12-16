@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Usage overview of an environment: stale and delivered context, issues by kind and trace quality. */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
@@ -91,7 +92,7 @@ const rangeLabel = computed(() => {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -103,7 +104,7 @@ const rangeLabel = computed(() => {
         <Badge variant="outline" data-testid="usage-range">{{
           rangeLabel
         }}</Badge>
-        <Badge variant="outline">All agents</Badge>
+        <Badge variant="outline" class="max-xl:hidden">All agents</Badge>
       </ViewHeader>
       <EnvironmentGate
         :state="env.state.value"
@@ -115,6 +116,7 @@ const rangeLabel = computed(() => {
       >
         <ViewError
           v-if="metricsError || omissionsError || deliveredError"
+          class="m-4"
           what="the usage figures"
           @retry="retry"
         />
@@ -126,6 +128,7 @@ const rangeLabel = computed(() => {
         <BusyRegion
           v-else-if="metrics && omissions && delivered"
           v-bind="loading.region.value"
+          class="flex min-h-0 flex-1 flex-col"
         >
           <UsageOverview
             :metrics="metrics"
@@ -141,6 +144,6 @@ const rangeLabel = computed(() => {
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

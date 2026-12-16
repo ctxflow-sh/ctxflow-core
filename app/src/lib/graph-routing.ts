@@ -122,7 +122,7 @@ function pointAt(pts: readonly Pt[], t: number): Pt {
 }
 
 /** Routes of an earlier layout to keep as they are, but those to `redo`; `work` caps the search states of the new ones. */
-export interface Kept {
+interface Kept {
   routes: ReadonlyMap<string, Routed>;
   redo: ReadonlySet<string>;
   work?: number;

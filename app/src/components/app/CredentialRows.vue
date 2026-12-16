@@ -111,7 +111,7 @@ const views = computed(() => {
   <QueryState :pending="pending" :error="error" @retry="$emit('retry')">
     <template #loading>
       <div
-        class="flex flex-col gap-2"
+        class="flex flex-col gap-2 px-3.5 py-3"
         :data-testid="`${testid}-loading`"
         aria-busy="true"
       >
@@ -119,13 +119,10 @@ const views = computed(() => {
         <Skeleton v-for="n in 3" :key="n" class="h-14 w-full" />
       </div>
     </template>
-    <ul
-      class="divide-y divide-border rounded-lg border border-border bg-card"
-      :data-testid="`${testid}-rows`"
-    >
+    <ul class="divide-y divide-border" :data-testid="`${testid}-rows`">
       <li
         v-if="views.length === 0"
-        class="px-4 py-3 text-sm text-muted-foreground sm:px-5"
+        class="px-3.5 py-3 text-sm text-muted-foreground"
         :data-testid="`${testid}-rows-none`"
       >
         {{ emptyText }}
@@ -133,7 +130,7 @@ const views = computed(() => {
       <li
         v-for="v in views"
         :key="v.row.id"
-        class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 sm:px-5"
+        class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3.5 py-2"
         :data-testid="`${testid}-row-${v.row.id}`"
         :data-tone="v.tone"
       >

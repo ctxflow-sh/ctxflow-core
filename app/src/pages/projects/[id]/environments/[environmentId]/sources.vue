@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useViewReads } from "@/composables/useWindowRead";
 /** Source freshness of an environment: each source against the index. */
@@ -35,7 +36,7 @@ const loading = useViewLoading(reads);
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <EdgePage workspace>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -52,9 +53,21 @@ const loading = useViewLoading(reads);
         :keys="env.keys.value"
         @check="env.recheck"
       >
-        <ViewError v-if="error" what="the sources" @retry="refresh()" />
-        <ListSkeleton v-else-if="loading.skeleton.value && !sources" />
-        <BusyRegion v-else-if="sources" v-bind="loading.region.value">
+        <ViewError
+          v-if="error"
+          class="m-3"
+          what="the sources"
+          @retry="refresh()"
+        />
+        <ListSkeleton
+          v-else-if="loading.skeleton.value && !sources"
+          class="p-3"
+        />
+        <BusyRegion
+          v-else-if="sources"
+          class="flex min-h-0 flex-1 flex-col"
+          v-bind="loading.region.value"
+        >
           <SourceFreshness
             :data="sources"
             :has-newer="pager.hasNewer.value"
@@ -64,6 +77,6 @@ const loading = useViewLoading(reads);
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

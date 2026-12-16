@@ -5,8 +5,8 @@
  * no end yet runs to the right edge with a moving edge.
  */
 import { computed, reactive, watch } from "vue";
+import { formatMs, MS_LIVE } from "@/lib/format";
 import {
-  formatMs,
   waterfallExtent,
   type LiveRow,
   type LiveSpanKind,
@@ -67,7 +67,10 @@ const grown = reactive(new Set<string>());
 
 const extent = computed(() => waterfallExtent(props.rows));
 const ticks = computed(() =>
-  TICKS.map((t) => ({ at: t * 100, label: formatMs(t * extent.value.total) })),
+  TICKS.map((t) => ({
+    at: t * 100,
+    label: formatMs(t * extent.value.total, MS_LIVE),
+  })),
 );
 
 /** Left offset and width of a row's bar, in percent of the axis. */

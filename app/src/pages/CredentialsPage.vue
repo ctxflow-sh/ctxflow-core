@@ -4,28 +4,31 @@
  * tokens of the user, the apps the user approved over OAuth, and a way to the ingest keys, which are managed per environment.
  */
 import { useTitle } from "@vueuse/core";
+import EdgePage from "@/components/app/EdgePage.vue";
+import PageNote from "@/components/app/PageNote.vue";
 import ConnectedAppsSection from "@/components/app/ConnectedAppsSection.vue";
 import IngestKeysSection from "@/components/app/IngestKeysSection.vue";
 import PersonalTokensSection from "@/components/app/PersonalTokensSection.vue";
 import ServiceKeysSection from "@/components/app/ServiceKeysSection.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 useTitle("Credentials · ctxflow");
 </script>
 
 <template>
-  <section
-    class="mx-auto flex max-w-3xl flex-col gap-10"
-    data-testid="credentials-page"
-  >
-    <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Credentials</h1>
-      <p class="text-sm text-muted-foreground">
-        Keys and tokens that call the ctxflow API and send data.
-      </p>
+  <EdgePage data-testid="credentials-page">
+    <ViewHeader title="Credentials" />
+    <PageNote
+      >Keys and tokens that call the ctxflow API and send data.</PageNote
+    >
+    <!-- The panels draw their right and bottom lines; the negative margin hides the outer ones. -->
+    <div class="overflow-hidden">
+      <div class="-mr-px -mb-px grid lg:grid-cols-2">
+        <ServiceKeysSection />
+        <PersonalTokensSection />
+        <ConnectedAppsSection />
+        <IngestKeysSection />
+      </div>
     </div>
-    <ServiceKeysSection />
-    <PersonalTokensSection />
-    <ConnectedAppsSection />
-    <IngestKeysSection />
-  </section>
+  </EdgePage>
 </template>

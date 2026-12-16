@@ -16,7 +16,6 @@ import QueryState from "@/components/app/QueryState.vue";
 import RenameForm from "@/components/app/RenameForm.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCancelDeletion } from "@/composables/useCancelDeletion";
@@ -38,6 +37,10 @@ import {
   MAX_TEXT_RETENTION_DAYS,
   type ProjectSettings,
 } from "#shared/tenancy";
+import EdgePage from "@/components/app/EdgePage.vue";
+import SettingsRow from "@/components/views/SettingsRow.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -175,9 +178,6 @@ const { deleting, remove } = useConfirmedDelete({
 /* Page tabs, kept in the URL (`?tab=`) so a link or a reload opens the same one. */
 const PAGE_TABS = ["environments", "export", "settings"] as const;
 type PageTab = (typeof PAGE_TABS)[number];
-/** Underline style of the page tab triggers. */
-const TAB_CLASS =
-  "flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-0.5 pb-2.5 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent";
 const canExport = computed(() => can({ project: ["export"] }));
 const pageTab = computed<PageTab>({
   get: () => {
@@ -267,38 +267,36 @@ async function create(envName: string): Promise<void> {
 
 <template>
   <QueryState
+    page
     :pending="projectQuery.isPending.value"
     :error="projectQuery.error.value"
     @retry="projectQuery.refetch()"
   >
-    <section class="mx-auto flex max-w-3xl flex-col gap-6">
-      <div>
+    <EdgePage>
+      <ViewHeader v-if="project" :title="project.name" testid="project-title">
         <RouterLink
           to="/projects"
           class="text-sm text-muted-foreground hover:underline"
-          >Projects</RouterLink
+          >All projects</RouterLink
         >
-        <h1
-          class="text-2xl font-semibold tracking-[-0.02em]"
-          data-testid="project-title"
-        >
-          {{ project?.name }}
-        </h1>
-        <p class="font-mono text-[13px] text-muted-foreground">
-          {{ project?.slug }}
-        </p>
-        <p class="text-[13px] text-muted-foreground">
+      </ViewHeader>
+      <div
+        class="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b border-border px-3.5 py-2 text-[13px] text-muted-foreground"
+        data-testid="project-facts"
+      >
+        <span class="font-mono">{{ project?.slug }}</span>
+        <span>
           Project id
           <CopyId :value="id" label="project id" testid="project-id" />
-        </p>
-        <p class="text-[13px] text-muted-foreground">
+        </span>
+        <span>
           OTLP endpoint
           <CopyId
             :value="endpoint"
             label="OTLP endpoint"
             testid="project-endpoint"
           />
-        </p>
+        </span>
       </div>
 
       <ProjectStart
@@ -308,50 +306,53 @@ async function create(envName: string): Promise<void> {
         @create-key="showKeys()"
       />
 
-      <Tabs v-model="pageTab" class="gap-6">
-        <TabsList
-          class="h-auto w-full justify-start gap-6 rounded-none border-b border-border bg-transparent p-0"
-          aria-label="Project sections"
+      <Tabs v-model="pageTab" class="min-h-0 flex-1 gap-0">
+        <div
+          class="flex min-h-10 shrink-0 items-center border-b border-border px-3"
         >
-          <TabsTrigger
-            value="environments"
-            :class="TAB_CLASS"
-            data-testid="project-tab-environments"
-            >Environments</TabsTrigger
-          >
-          <TabsTrigger
-            v-if="canExport"
-            value="export"
-            :class="TAB_CLASS"
-            data-testid="project-tab-export"
-            >Export</TabsTrigger
-          >
-          <TabsTrigger
-            value="settings"
-            :class="TAB_CLASS"
-            data-testid="project-tab-settings"
-            >Project settings</TabsTrigger
-          >
-        </TabsList>
+          <TabsList variant="underline" aria-label="Project sections">
+            <TabsTrigger
+              value="environments"
+              data-testid="project-tab-environments"
+              >Environments</TabsTrigger
+            >
+            <TabsTrigger
+              v-if="canExport"
+              value="export"
+              data-testid="project-tab-export"
+              >Export</TabsTrigger
+            >
+            <TabsTrigger value="settings" data-testid="project-tab-settings"
+              >Project settings</TabsTrigger
+            >
+          </TabsList>
+        </div>
 
-        <TabsContent value="environments" class="flex flex-col gap-8">
-          <EnvironmentList
-            v-if="environments"
-            :project-id="id"
-            :environments="environments"
-            :deleted="deletedEnvironments ?? []"
-            :now="now"
-            :can-create="can({ environment: ['create'] })"
-            :can-manage="canManage"
-            :can-read-keys="can({ apiKey: ['read'] })"
-            :creating="pending"
-            :restoring="restoring.size > 0"
-            :purging="purgeNow.purging.value"
-            @create="create"
-            @cancel="cancelDeletion"
-            @purge="purgeNow.ask"
-            @show-keys="showKeys"
-          />
+        <TabsContent
+          value="environments"
+          class="grid min-h-0 flex-1 lg:grid-cols-5"
+        >
+          <div
+            class="flex min-w-0 flex-col border-border max-lg:border-b lg:col-span-3 lg:border-r"
+          >
+            <EnvironmentList
+              v-if="environments"
+              :project-id="id"
+              :environments="environments"
+              :deleted="deletedEnvironments ?? []"
+              :now="now"
+              :can-create="can({ environment: ['create'] })"
+              :can-manage="canManage"
+              :can-read-keys="can({ apiKey: ['read'] })"
+              :creating="pending"
+              :restoring="restoring.size > 0"
+              :purging="purgeNow.purging.value"
+              @create="create"
+              @cancel="cancelDeletion"
+              @purge="purgeNow.ask"
+              @show-keys="showKeys"
+            />
+          </div>
 
           <PurgeNowDialog
             v-model:open="purgeNow.open.value"
@@ -368,19 +369,16 @@ async function create(envName: string): Promise<void> {
           <ProjectKeys
             v-if="can({ apiKey: ['read'] }) && environments?.length"
             v-model="selectedEnv"
+            class="lg:col-span-2"
             :project-id="id"
             :environments="environments"
             @changed="reloadEnvironments"
           />
         </TabsContent>
 
-        <TabsContent
-          v-if="canExport"
-          value="export"
-          class="flex flex-col gap-6"
-        >
-          <section
-            class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+        <TabsContent v-if="canExport" value="export" class="min-h-0 flex-1">
+          <SettingsSection
+            title="Export project data"
             data-testid="project-export-section"
             @click="onExportClick"
           >
@@ -391,27 +389,28 @@ async function create(envName: string): Promise<void> {
               can-export
               :exhausted="exhausted"
             />
-          </section>
+          </SettingsSection>
         </TabsContent>
 
-        <TabsContent value="settings" class="flex flex-col gap-6">
-          <section
+        <TabsContent value="settings" class="min-h-0 flex-1">
+          <SettingsSection
             v-if="settings"
-            class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
-            aria-labelledby="text-settings"
+            title="Text"
             data-testid="text-settings"
           >
-            <h2
-              id="text-settings"
-              class="text-lg font-semibold tracking-[-0.01em]"
-            >
-              Text
-            </h2>
-            <div class="flex items-start justify-between gap-4">
-              <div class="flex flex-col gap-1">
-                <Label for="store-text">Store text</Label>
+            <SettingsRow label="Store text" for="store-text">
+              <div class="flex items-center gap-3">
+                <Switch
+                  id="store-text"
+                  :model-value="settings.storeText"
+                  :disabled="!canEditSettings || saving"
+                  data-testid="store-text"
+                  @update:model-value="
+                    (v: boolean) => saveSettings({ storeText: v })
+                  "
+                />
                 <p
-                  class="text-sm text-muted-foreground"
+                  class="text-xs text-muted-foreground"
                   data-testid="store-text-help"
                 >
                   <template v-if="settings.storeText"
@@ -425,73 +424,68 @@ async function create(envName: string): Promise<void> {
                   >
                 </p>
               </div>
-              <Switch
-                id="store-text"
-                :model-value="settings.storeText"
-                :disabled="!canEditSettings || saving"
-                data-testid="store-text"
-                @update:model-value="
-                  (v: boolean) => saveSettings({ storeText: v })
-                "
-              />
-            </div>
+            </SettingsRow>
             <form
-              class="flex items-end gap-3"
               @submit.prevent="
                 daysValid &&
                 days !== null &&
                 saveSettings({ textRetentionDays: days })
               "
             >
-              <div class="flex flex-col gap-1.75">
-                <Label for="text-retention">Keep text (days)</Label>
-                <Input
-                  id="text-retention"
-                  :model-value="days ?? ''"
-                  type="number"
-                  min="1"
-                  :aria-invalid="!daysValid"
-                  :aria-describedby="
-                    daysValid ? undefined : 'text-retention-error'
-                  "
-                  :max="MAX_TEXT_RETENTION_DAYS"
-                  class="w-28 tabular-nums"
-                  data-testid="text-retention"
-                  :disabled="!canEditSettings || saving"
-                  @update:model-value="
-                    (v: string | number) => (days = parseNumberInput(v))
-                  "
-                />
-              </div>
-              <Button
-                v-if="canEditSettings"
-                type="submit"
-                variant="outline"
-                aria-label="Save text retention"
-                data-testid="text-retention-save"
-                :disabled="
-                  saving || !daysValid || days === settings.textRetentionDays
-                "
-              >
-                Save
-              </Button>
+              <SettingsRow label="Keep text (days)" for="text-retention">
+                <div class="flex items-center gap-2">
+                  <Input
+                    id="text-retention"
+                    size="sm"
+                    :model-value="days ?? ''"
+                    type="number"
+                    min="1"
+                    :aria-invalid="!daysValid"
+                    :aria-describedby="
+                      daysValid ? undefined : 'text-retention-error'
+                    "
+                    :max="MAX_TEXT_RETENTION_DAYS"
+                    class="w-28 tabular-nums"
+                    data-testid="text-retention"
+                    :disabled="!canEditSettings || saving"
+                    @update:model-value="
+                      (v: string | number) => (days = parseNumberInput(v))
+                    "
+                  />
+                  <Button
+                    v-if="canEditSettings"
+                    type="submit"
+                    variant="outline"
+                    size="sm"
+                    aria-label="Save text retention"
+                    data-testid="text-retention-save"
+                    :disabled="
+                      saving ||
+                      !daysValid ||
+                      days === settings.textRetentionDays
+                    "
+                  >
+                    Save
+                  </Button>
+                </div>
+                <p
+                  v-if="daysError !== null"
+                  id="text-retention-error"
+                  class="mt-1 text-sm text-destructive"
+                  data-testid="text-retention-error"
+                >
+                  {{ daysError }}
+                </p>
+              </SettingsRow>
             </form>
             <p
               v-if="!canEditSettings"
-              class="text-sm text-muted-foreground"
+              class="border-b border-border px-3.5 py-2 text-sm text-muted-foreground"
               data-testid="text-settings-readonly"
             >
               {{ OWNER_OR_ADMIN_ONLY }}
             </p>
-            <p
-              v-if="daysError !== null"
-              id="text-retention-error"
-              class="text-sm text-destructive"
-              data-testid="text-retention-error"
-            >
-              {{ daysError }}
-            </p>
-          </section>
+          </SettingsSection>
           <template v-if="canManage && now !== null">
             <RenameForm
               scope="project"
@@ -511,6 +505,6 @@ async function create(envName: string): Promise<void> {
           </template>
         </TabsContent>
       </Tabs>
-    </section>
+    </EdgePage>
   </QueryState>
 </template>

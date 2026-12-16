@@ -124,10 +124,7 @@ const barEnvironmentId = computed(() =>
     <SidebarInset
       id="main-content"
       tabindex="-1"
-      :class="[
-        'min-w-0 outline-none',
-        route.meta.fullBleed ? 'lg:h-svh lg:overflow-hidden' : '',
-      ]"
+      class="min-w-0 outline-none lg:h-svh lg:overflow-hidden"
     >
       <ContextBar
         :organization="shell.organization.value?.name ?? null"
@@ -151,18 +148,15 @@ const barEnvironmentId = computed(() =>
         :pending="pendingRebuild.pending"
         :capped="pendingRebuild.capped"
       />
+      <VolumeBanner v-if="volume !== null" :usage="volume" />
+      <!--
+        Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
+        and the page root (EdgePage) fills this region and scrolls inside it.
+      -->
       <div
         data-testid="app-shell"
-        :class="[
-          'min-w-0 flex-1',
-          route.meta.fullBleed ? 'flex flex-col lg:min-h-0' : 'p-4 sm:p-8',
-        ]"
+        class="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-auto"
       >
-        <VolumeBanner
-          v-if="volume !== null"
-          :usage="volume"
-          :class="route.meta.fullBleed ? 'm-3' : 'mb-6'"
-        />
         <slot />
       </div>
     </SidebarInset>

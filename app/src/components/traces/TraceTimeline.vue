@@ -1,31 +1,26 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { SpanSummary } from "#shared/trace-read";
-import { formatElapsed, spanTimeline } from "@/lib/span-timeline";
+import { formatMs, MS_ELAPSED } from "@/lib/format";
+import { axisTicks, durationLabel, spanTimeline } from "@/lib/span-timeline";
 const props = defineProps<{ spans: SpanSummary[]; selected: string }>();
 const emit = defineEmits<{ select: [ref: string] }>();
 const timeline = computed(() => spanTimeline(props.spans));
 /** Axis ticks at quarters of the real elapsed extent; a single 0 when nothing elapsed. */
 const ticks = computed(() =>
-  (timeline.value.extentMs > 0 ? [0, 25, 50, 75, 100] : [0]).map((pct) => ({
-    pct,
-    label: formatElapsed((timeline.value.extentMs * pct) / 100),
-  })),
+  axisTicks(timeline.value.extentMs, [0, 25, 50, 75, 100]),
 );
-function durationLabel(span: SpanSummary): string {
-  return span.durationMs === null ? "—" : formatElapsed(span.durationMs);
-}
 function rowLabel(span: SpanSummary, offsetMs: number | null): string {
   const timing =
     offsetMs === null
       ? "timing unavailable"
-      : `starts at ${formatElapsed(offsetMs)}, lasts ${durationLabel(span)}`;
+      : `starts at ${formatMs(offsetMs, MS_ELAPSED)}, lasts ${durationLabel(span)}`;
   return `${span.name || "Unnamed span"}, ${span.serviceName ?? "no service"}, ${span.status}, ${timing}`;
 }
 </script>
 <template>
   <section
-    class="min-w-0 rounded-lg border bg-card p-4"
+    class="min-w-0 border-b border-border p-3"
     data-testid="trace-timeline"
   >
     <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
@@ -34,16 +29,17 @@ function rowLabel(span: SpanSummary, offsetMs: number | null): string {
         class="text-xs text-muted-foreground"
         data-testid="trace-timeline-extent"
       >
-        Elapsed {{ formatElapsed(timeline.extentMs) }} from the first span start
+        Elapsed {{ formatMs(timeline.extentMs, MS_ELAPSED) }} from the first
+        span start
       </p>
     </div>
     <div
-      class="max-h-[28rem] overflow-auto rounded-md border"
+      class="max-h-[28rem] overflow-auto rounded-md border lg:max-h-none"
       data-testid="trace-timeline-scroll"
     >
       <div class="min-w-[34rem] text-sm" role="list">
         <div
-          class="sticky top-0 z-10 grid grid-cols-[minmax(8rem,14rem)_minmax(16rem,1fr)_6.5rem] border-b bg-card text-xs text-muted-foreground"
+          class="sticky top-0 z-10 grid grid-cols-[minmax(8rem,14rem)_minmax(16rem,1fr)_6.5rem] border-b bg-background text-xs text-muted-foreground"
           aria-hidden="true"
         >
           <span class="px-3 py-1.5">Span</span>
@@ -51,14 +47,10 @@ function rowLabel(span: SpanSummary, offsetMs: number | null): string {
             <span
               v-for="tick in ticks"
               :key="tick.pct"
-              class="absolute top-1.5 whitespace-nowrap tabular-nums"
-              :class="
-                tick.pct === 0
-                  ? ''
-                  : tick.pct === 100
-                    ? '-translate-x-full'
-                    : '-translate-x-1/2'
-              "
+              :class="[
+                'absolute top-1.5 whitespace-nowrap tabular-nums',
+                tick.shift,
+              ]"
               :style="{ left: `${tick.pct}%` }"
               >{{ tick.label }}</span
             >

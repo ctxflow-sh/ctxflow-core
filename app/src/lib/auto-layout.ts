@@ -59,7 +59,7 @@ export interface LayoutBox {
   row: number;
 }
 
-export interface Layout {
+interface Layout {
   /** Size of the whole graph. */
   width: number;
   height: number;

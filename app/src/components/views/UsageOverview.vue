@@ -22,7 +22,10 @@ import {
 import { OMISSION_CATALOG, type OmissionSummary } from "#shared/omissions";
 import IssueRows from "@/components/views/IssueRows.vue";
 import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
-import StateCard from "@/components/views/StateCard.vue";
+import KpiStrip from "@/components/views/KpiStrip.vue";
+import KpiTile from "@/components/views/KpiTile.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import {
@@ -213,16 +216,19 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <StoppedSignals :signals="stopped" />
-    <div class="grid gap-4 lg:grid-cols-3" data-testid="usage-grid">
-      <div class="flex flex-col gap-4 lg:col-span-2">
-        <div
-          v-if="stale || delivered"
-          class="grid grid-cols-2 gap-3 sm:gap-4"
-          data-testid="usage-cards"
-        >
-          <StateCard
+  <div class="flex flex-col lg:min-h-0 lg:flex-1">
+    <div v-if="stopped.length > 0" class="border-b border-border px-4 py-2">
+      <StoppedSignals :signals="stopped" />
+    </div>
+    <div
+      class="grid lg:min-h-0 lg:flex-1 lg:grid-cols-3"
+      data-testid="usage-grid"
+    >
+      <div
+        class="flex flex-col border-border lg:col-span-2 lg:min-h-0 lg:overflow-auto lg:border-r"
+      >
+        <KpiStrip v-if="stale || delivered" :cols="2" data-testid="usage-cards">
+          <KpiTile
             v-if="stale"
             :title="METRIC_NAME.C6"
             :value="pct(stale)"
@@ -256,8 +262,8 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
                 </dd>
               </dl>
             </template>
-          </StateCard>
-          <StateCard
+          </KpiTile>
+          <KpiTile
             title="Items delivered"
             :value="content === null ? undefined : String(content.chunks)"
             tone="neutral"
@@ -281,57 +287,75 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
                 The bar is the share of turns that were given at least one item.
               </p>
             </template>
-          </StateCard>
+          </KpiTile>
+        </KpiStrip>
+        <div
+          v-if="metricGroups.length > 0"
+          class="border-b border-border px-4 py-2"
+        >
+          <MissingSignalGroups
+            :groups="metricGroups"
+            noun="metrics"
+            part="metrics"
+            testid="group-usage-metrics"
+          />
         </div>
-        <MissingSignalGroups
-          :groups="metricGroups"
-          noun="metrics"
-          part="metrics"
-          testid="group-usage-metrics"
-        />
-        <section
+        <div
           v-if="content !== null && content.turns > 0"
-          class="rounded-lg border border-border bg-card"
+          class="grid border-b border-border"
+          :class="content.topDocuments.length > 0 && 'md:grid-cols-2'"
           data-testid="delivered-detail"
         >
-          <h3 class="px-4 pt-4 pb-2 text-sm font-medium sm:px-5">
-            Turns by items delivered
-          </h3>
-          <ul class="px-4 pb-3 sm:px-5" data-testid="delivered-distribution">
-            <li
-              v-for="b in content.distribution"
-              :key="b.label"
-              class="grid grid-cols-[2.5rem_minmax(0,1fr)_3rem] items-center gap-3 py-1 text-sm"
-              :data-testid="`delivered-bucket-${b.label}`"
-            >
-              <span class="text-muted-foreground tabular-nums">{{
-                b.label
-              }}</span>
-              <span class="h-1 overflow-hidden rounded-full bg-muted">
-                <span
-                  class="block h-full rounded-full bg-foreground/50"
-                  :style="{ width: `${Math.round((b.turns / widest) * 100)}%` }"
-                />
-              </span>
-              <span class="text-right tabular-nums">{{ b.turns }}</span>
-            </li>
-          </ul>
-          <template v-if="content.topDocuments.length > 0">
-            <h3
-              class="border-t border-border px-4 pt-4 pb-2 text-sm font-medium sm:px-5"
-            >
-              Documents delivered most
-            </h3>
+          <Panel
+            :class="
+              content.topDocuments.length > 0 && 'border-border md:border-r'
+            "
+          >
+            <template #header>
+              <PanelHeader title="Turns by items delivered" />
+            </template>
+            <ul class="py-1" data-testid="delivered-distribution">
+              <li
+                v-for="b in content.distribution"
+                :key="b.label"
+                class="grid grid-cols-[2.5rem_minmax(0,1fr)_3rem] items-center gap-3 px-3.5 py-1.5 text-[13px]"
+                :data-testid="`delivered-bucket-${b.label}`"
+              >
+                <span class="font-mono text-muted-foreground tabular-nums">{{
+                  b.label
+                }}</span>
+                <span class="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <span
+                    class="block h-full rounded-full bg-foreground/50"
+                    :style="{
+                      width: `${Math.round((b.turns / widest) * 100)}%`,
+                    }"
+                  />
+                </span>
+                <span class="text-right font-mono tabular-nums">{{
+                  b.turns
+                }}</span>
+              </li>
+            </ul>
+          </Panel>
+          <Panel
+            v-if="content.topDocuments.length > 0"
+            class="border-t border-border md:border-t-0"
+          >
+            <template #header>
+              <PanelHeader title="Documents delivered most" />
+            </template>
             <ul data-testid="delivered-documents">
               <li
                 v-for="d in content.topDocuments"
                 :key="d.sourceId"
+                class="border-b border-border/60"
                 data-testid="delivered-document"
                 :data-source-id="d.sourceId"
               >
                 <RouterLink
                   :to="toDocumentConversations(d.sourceId)"
-                  class="group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/30 sm:px-5"
+                  class="group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-3 px-3.5 py-1.5 text-[13px] transition-colors hover:bg-accent/30"
                 >
                   <span
                     :class="[
@@ -343,22 +367,22 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
                     :title="d.sourceId"
                     >{{ documentName(d.sourceTitle, d.sourceId).label }}</span
                   >
-                  <span class="text-sm tabular-nums"
+                  <span class="font-mono tabular-nums"
                     >{{ d.delivered }}
-                    <span class="text-xs text-muted-foreground"
+                    <span class="font-sans text-xs text-muted-foreground"
                       >in {{ d.turns }}
                       {{ d.turns === 1 ? "turn" : "turns" }}</span
                     ></span
                   >
                   <ChevronRight
-                    class="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                    class="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                     aria-hidden="true"
                   />
                 </RouterLink>
               </li>
             </ul>
-          </template>
-        </section>
+          </Panel>
+        </div>
         <IssueRows
           v-if="kinds.length > 0"
           :kinds="kinds"
@@ -369,44 +393,48 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           :link-to="toConversations"
           @retry="emit('retryCounts')"
         />
-        <MissingSignalGroups
-          :groups="omissionGroups"
-          noun="omission kinds"
-          part="omissions"
-          testid="group-usage-omissions"
-        />
+        <div
+          v-if="omissionGroups.length > 0"
+          class="border-t border-border px-4 py-2"
+        >
+          <MissingSignalGroups
+            :groups="omissionGroups"
+            noun="omission kinds"
+            part="omissions"
+            testid="group-usage-omissions"
+          />
+        </div>
       </div>
 
-      <section
+      <Panel
         v-if="quality.length > 0"
-        class="flex flex-col gap-3"
+        class="border-t border-border bg-sidebar/40 lg:min-h-0 lg:overflow-auto lg:border-t-0"
         data-testid="trace-quality"
       >
-        <h2
-          class="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase"
-        >
-          Trace quality
-        </h2>
-        <StateCard
-          v-for="q in quality"
-          :key="q.id"
-          size="sm"
-          :title="q.title"
-          :value="pct(q.metric)"
-          :tone="qualityTone(q.metric)"
-          :sub="of(q.metric, q.unit)"
-          :ratio="q.metric.ratio ?? 0"
-          :unavailable="unavailableOf(q.metric)"
-          :testid="`card-${q.id.toLowerCase()}`"
-        >
-          <template #info>
-            <p>{{ q.metric.definition }}</p>
-            <p class="text-xs text-muted-foreground">
-              Green from {{ OK_FROM * 100 }} %.
-            </p>
-          </template>
-        </StateCard>
-      </section>
+        <template #header><PanelHeader title="Trace quality" /></template>
+        <div class="overflow-hidden">
+          <div class="-mr-px">
+            <KpiTile
+              v-for="q in quality"
+              :key="q.id"
+              :title="q.title"
+              :value="pct(q.metric)"
+              :tone="qualityTone(q.metric)"
+              :sub="of(q.metric, q.unit)"
+              :ratio="q.metric.ratio ?? 0"
+              :unavailable="unavailableOf(q.metric)"
+              :testid="`card-${q.id.toLowerCase()}`"
+            >
+              <template #info>
+                <p>{{ q.metric.definition }}</p>
+                <p class="text-xs text-muted-foreground">
+                  Green from {{ OK_FROM * 100 }} %.
+                </p>
+              </template>
+            </KpiTile>
+          </div>
+        </div>
+      </Panel>
     </div>
   </div>
 </template>

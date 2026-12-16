@@ -11,6 +11,7 @@ import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
 import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import NeverRetrievedView from "@/components/views/NeverRetrieved.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orpc } from "@/lib/orpc";
@@ -62,28 +63,38 @@ defineExpose({ refresh });
 </script>
 
 <template>
-  <BusyRegion v-if="data" :busy="busy" :dimmed="dimmed">
-    <NeverRetrievedView
-      v-model:level="level"
-      :data="data"
-      :has-newer="pager.hasNewer.value"
+  <div class="contents">
+    <BusyRegion
+      v-if="data"
+      class="flex min-h-0 flex-1 flex-col"
       :busy="busy"
-      @newer="pager.newer()"
-      @older="older"
+      :dimmed="dimmed"
     >
-      <template #tabs><slot name="tabs" /></template>
-    </NeverRetrievedView>
-  </BusyRegion>
-  <div v-else class="flex flex-col gap-4">
-    <slot name="tabs" />
-    <ViewError
-      v-if="error"
-      what="the never retrieved chunks"
-      @retry="refresh()"
-    />
-    <div v-else class="flex flex-col gap-3" data-testid="never-loading">
-      <Skeleton class="h-24 w-full" />
-      <Skeleton class="h-40 w-full" />
-    </div>
+      <NeverRetrievedView
+        v-model:level="level"
+        :data="data"
+        :has-newer="pager.hasNewer.value"
+        :busy="busy"
+        @newer="pager.newer()"
+        @older="older"
+      >
+        <template #tabs><slot name="tabs" /></template>
+      </NeverRetrievedView>
+    </BusyRegion>
+    <template v-else>
+      <Toolbar>
+        <template #leading><slot name="tabs" /></template>
+      </Toolbar>
+      <ViewError
+        v-if="error"
+        class="m-3"
+        what="the never retrieved chunks"
+        @retry="refresh()"
+      />
+      <div v-else class="flex flex-col gap-3 p-3" data-testid="never-loading">
+        <Skeleton class="h-24 w-full" />
+        <Skeleton class="h-40 w-full" />
+      </div>
+    </template>
   </div>
 </template>

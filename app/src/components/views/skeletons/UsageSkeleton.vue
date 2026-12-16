@@ -1,25 +1,23 @@
 <script setup lang="ts">
-/** Placeholder of Usage while its first reads run: two cards, a wide card and a side column of two. */
+/** Placeholder of Usage while its first reads run: a strip of two tiles, two panels and the quality column. */
 import { Skeleton } from "@/components/ui/skeleton";
 </script>
 
 <template>
-  <div
-    class="flex flex-col gap-4 sm:gap-5"
-    aria-busy="true"
-    data-testid="view-skeleton"
-  >
+  <div class="flex flex-col" aria-busy="true" data-testid="view-skeleton">
     <span class="sr-only">Loading…</span>
-    <div class="grid gap-4 sm:grid-cols-2">
-      <Skeleton class="h-40 rounded-lg" />
-      <Skeleton class="h-40 rounded-lg" />
-    </div>
-    <div class="grid gap-4 lg:grid-cols-3">
-      <Skeleton class="h-64 rounded-lg lg:col-span-2" />
-      <div class="flex flex-col gap-4">
-        <Skeleton class="h-30 rounded-lg" />
-        <Skeleton class="h-30 rounded-lg" />
+    <div class="grid lg:grid-cols-3">
+      <div class="lg:col-span-2">
+        <div class="grid border-b border-border sm:grid-cols-2">
+          <Skeleton class="h-24 rounded-none" />
+          <Skeleton class="h-24 rounded-none" />
+        </div>
+        <div class="grid gap-px md:grid-cols-2">
+          <Skeleton class="h-44 rounded-none" />
+          <Skeleton class="h-44 rounded-none" />
+        </div>
       </div>
+      <Skeleton class="h-72 rounded-none" />
     </div>
   </div>
 </template>

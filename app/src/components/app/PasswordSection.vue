@@ -6,7 +6,8 @@
 import { computed, ref, useId, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import SettingsRow from "@/components/views/SettingsRow.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "#shared/instance";
 
 const props = defineProps<{
@@ -46,57 +47,56 @@ function submit(): void {
 </script>
 
 <template>
-  <section
-    class="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
-    data-testid="account-password"
-  >
-    <h2 class="text-lg font-semibold tracking-[-0.01em]">Password</h2>
-    <form class="flex flex-col gap-3" novalidate @submit.prevent="submit">
-      <div class="flex flex-col gap-1.75">
-        <Label :for="currentId">Current password</Label>
+  <SettingsSection title="Password" data-testid="account-password">
+    <form novalidate @submit.prevent="submit">
+      <SettingsRow label="Current password" :for="currentId">
         <Input
           :id="currentId"
           v-model="current"
+          size="sm"
           type="password"
           autocomplete="current-password"
           :disabled="changing"
           data-testid="password-current"
         />
-      </div>
-      <div class="flex flex-col gap-1.75">
-        <Label :for="nextId">New password</Label>
+      </SettingsRow>
+      <SettingsRow label="New password" :for="nextId">
         <Input
           :id="nextId"
           v-model="next"
+          size="sm"
           type="password"
           autocomplete="new-password"
           :disabled="changing"
           :aria-describedby="message ? `${helpId} ${errorId}` : helpId"
           data-testid="password-new"
         />
-        <p :id="helpId" class="text-xs text-muted-foreground">
+        <p :id="helpId" class="mt-1 text-xs text-muted-foreground">
           At least {{ PASSWORD_MIN_LENGTH }} characters.
         </p>
-      </div>
-      <p
-        v-if="message"
-        :id="errorId"
-        role="alert"
-        class="text-sm text-destructive"
-        data-testid="password-error"
+      </SettingsRow>
+      <div
+        class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-2"
       >
-        {{ message }}
-      </p>
-      <div>
         <Button
           type="submit"
           variant="outline"
+          size="sm"
           :disabled="changing"
           data-testid="password-submit"
         >
           Change password
         </Button>
+        <p
+          v-if="message"
+          :id="errorId"
+          role="alert"
+          class="text-sm text-destructive"
+          data-testid="password-error"
+        >
+          {{ message }}
+        </p>
       </div>
     </form>
-  </section>
+  </SettingsSection>
 </template>

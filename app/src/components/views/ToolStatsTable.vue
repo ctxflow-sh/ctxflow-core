@@ -24,6 +24,7 @@ import {
   CARD_LABELLED,
   CARD_ROW,
   CARD_TABLE,
+  TIGHT,
 } from "@/lib/table-cards";
 import { orpc } from "@/lib/orpc";
 import { formatStat, targetText, toolLabel } from "@/lib/turn-view";
@@ -95,8 +96,12 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-card">
-    <Table :class="CARD_TABLE" data-testid="tool-stats-table">
+  <div>
+    <Table
+      size="dense"
+      :class="[CARD_TABLE, TIGHT]"
+      data-testid="tool-stats-table"
+    >
       <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>Tool</TableHead>
@@ -104,7 +109,7 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
           <TableHead class="text-right">Failed</TableHead>
           <TableHead class="text-right">Reads</TableHead>
           <TableHead class="text-right">Writes</TableHead>
-          <TableHead class="text-right">Unknown</TableHead>
+          <TableHead class="text-right">Unkn.</TableHead>
           <TableHead class="text-right">Median</TableHead>
           <TableHead class="text-right">p95</TableHead>
         </TableRow>

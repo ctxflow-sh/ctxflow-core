@@ -25,7 +25,7 @@ import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";
-import { versionLabel } from "@/lib/format";
+import { formatMs, versionLabel } from "@/lib/format";
 
 /** The one state mark of a chunk row; null when the source is current. */
 interface ChunkFlag {
@@ -94,7 +94,7 @@ export interface CallRow {
 }
 
 /** One part of the summary line: a figure and its state colour. */
-export interface SummaryPart {
+interface SummaryPart {
   text: string;
   tone: StateTone;
 }
@@ -322,7 +322,7 @@ export function lowNoRetrieval(turn: TurnDetail): Omission | null {
 }
 
 /** What the environment measures for a turn: a part it does not measure is left out of the summary. */
-export interface Measured {
+interface Measured {
   retrieval: boolean;
   tools: boolean;
   /** The server's `no_retrieval` omission is on this turn. */
@@ -426,11 +426,6 @@ export function tabTone(
     return "attention";
   }
   return null;
-}
-
-/** `420 ms`, `2.1 s`. */
-export function formatMs(ms: number): string {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
 }
 
 /** The name of a tool for people: the tool without a name is "Unnamed tool". */
@@ -566,4 +561,12 @@ export function targetText(t: {
   const parts = TARGET_PARTS[t.protocol](head, t);
   const text = parts.filter((p) => p !== "").join(" · ");
   return text === "" ? TARGET_FALLBACK[t.protocol] : text;
+}
+
+/** The span ref of the call that holds the items of a row: the span that returned them, else the first. */
+export function callSpanRef(row: CallRow): string | null {
+  return (
+    (row.spans.find((s) => s.contextItems.length > 0) ?? row.spans[0])
+      ?.spanRef ?? null
+  );
 }

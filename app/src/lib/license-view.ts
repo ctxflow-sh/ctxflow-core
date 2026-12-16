@@ -4,7 +4,7 @@ import { errorReason, errorStatus } from "@/lib/errors";
 import type { LicenseState } from "#shared/license";
 
 /** A paid feature: internal name plus its display label. */
-export interface LicenseFeature {
+interface LicenseFeature {
   name: string;
   label: string;
 }

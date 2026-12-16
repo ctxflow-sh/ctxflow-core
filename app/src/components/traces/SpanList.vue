@@ -1,134 +1,122 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
-import SortableHeader from "@/components/views/SortableHeader.vue";
-import { SPAN_SORT_OPTIONS } from "#shared/trace-read";
-import { Copy } from "@lucide/vue";
-import { useClipboard } from "@vueuse/core";
-import type { SpanSummary } from "#shared/trace-read";
-import { Badge } from "@/components/ui/badge";
+/**
+ * Received spans as dense rows: the name is the row link (it opens the span's trace in the split of
+ * the explorer with the span selected); service, received time, duration and status follow. A table
+ * from `lg`, a card per span below.
+ */
+import { RouterLink, type RouteLocationRaw } from "vue-router";
+import TimingCell from "@/components/traces/TimingCell.vue";
 import { formatDateTime } from "@/lib/format";
-import { rememberTraceList } from "./list-state";
-const props = defineProps<{
+import SortedHead from "@/components/traces/SortedHead.vue";
+import CopyId from "@/components/app/CopyId.vue";
+import { SPAN_SORT_OPTIONS, type SpanSummary } from "#shared/trace-read";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+} from "@/components/ui/table";
+import { CARDS_LG } from "@/lib/table-cards";
+
+defineProps<{
   sort: string;
   /** The window is longer than the sorts that no index serves accept. */
   longWindow: boolean;
   rows: SpanSummary[];
-  base: string;
-  query: Record<string, string>;
+  /** Where a row leads: the explorer with the trace of this span open and the span selected. */
+  rowTo: (row: SpanSummary) => RouteLocationRaw;
+  /** Ref of the span selected in the split. */
+  selected?: string;
 }>();
-const { copy } = useClipboard();
 defineEmits<{ sort: [value: string] }>();
+const COLUMNS = [
+  { field: "name", class: "w-[40%]" },
+  { field: "service", class: "w-[16%]" },
+  { field: "received", class: "" },
+  { field: "duration", class: "" },
+  { field: "status", class: "" },
+] as const;
 </script>
 <template>
-  <div
-    class="overflow-hidden rounded-lg border bg-card"
+  <Table
+    size="dense"
+    :class="CARDS_LG.table"
+    aria-label="Spans"
     data-testid="span-list"
   >
-    <div
-      class="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_6rem_5rem_5rem] gap-3 border-b px-4 py-2 text-xs text-muted-foreground lg:grid"
+    <SortedHead
+      type="span"
+      :columns="COLUMNS"
+      :options="SPAN_SORT_OPTIONS"
+      :sort="sort"
+      :long-window="longWindow"
+      @sort="$emit('sort', $event)"
     >
-      <SortableHeader
-        type="span"
-        field="name"
-        :current="sort"
-        :options="SPAN_SORT_OPTIONS"
-        :long-window="longWindow"
-        @sort="$emit('sort', $event)"
-      />
-      <SortableHeader
-        type="span"
-        field="service"
-        :current="sort"
-        :options="SPAN_SORT_OPTIONS"
-        :long-window="longWindow"
-        @sort="$emit('sort', $event)"
-      />
-      <SortableHeader
-        type="span"
-        field="received"
-        :current="sort"
-        :options="SPAN_SORT_OPTIONS"
-        :long-window="longWindow"
-        @sort="$emit('sort', $event)"
-      />
-      <SortableHeader
-        type="span"
-        field="duration"
-        :current="sort"
-        :options="SPAN_SORT_OPTIONS"
-        :long-window="longWindow"
-        @sort="$emit('sort', $event)"
-      />
-      <SortableHeader
-        type="span"
-        field="status"
-        :current="sort"
-        :options="SPAN_SORT_OPTIONS"
-        :long-window="longWindow"
-        @sort="$emit('sort', $event)"
-      /><span>Trace</span>
-    </div>
-    <ul class="divide-y">
-      <li
+      <TableHead>Trace</TableHead>
+    </SortedHead>
+    <TableBody :class="CARDS_LG.body">
+      <TableRow
         v-for="r in rows"
         :key="r.spanRef"
-        class="grid min-w-0 gap-2 border-l-2 border-l-primary/30 px-4 py-3 text-sm transition-colors hover:bg-accent/30 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_9rem_6rem_5rem_5rem] lg:items-center lg:gap-3"
+        :class="CARDS_LG.row"
+        class="relative"
+        :aria-current="selected === r.spanRef ? 'true' : undefined"
+        :data-state="selected === r.spanRef ? 'selected' : undefined"
         data-testid="span-row"
         :data-span-ref="r.spanRef"
         :data-received-at="r.receivedAt"
       >
-        <div class="min-w-0">
+        <TableCell
+          :class="CARDS_LG.cell"
+          class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
+        >
           <RouterLink
-            :to="{
-              path: `${base}/${r.traceRef}`,
-              hash: `#span-${r.spanRef}`,
-            }"
-            class="block truncate font-medium hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            :to="rowTo(r)"
+            class="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline max-lg:whitespace-normal"
             :title="r.name"
             data-testid="span-link"
-            @click="rememberTraceList(props.base, props.query)"
             >{{ r.name || "—" }}</RouterLink
           >
-          <p
-            class="truncate text-xs text-muted-foreground"
+          <span
+            class="block truncate text-xs text-muted-foreground"
             :title="`${r.kind} · ${r.scopeName ?? '—'}`"
+            >{{ r.kind }} · {{ r.scopeName ?? "—" }}</span
           >
-            {{ r.kind }} · {{ r.scopeName ?? "—" }}
-          </p>
-        </div>
-        <span class="min-w-0 truncate" :title="r.serviceName ?? ''">{{
-          r.serviceName ?? "—"
-        }}</span><span class="text-muted-foreground">{{
+        </TableCell>
+        <TableCell
+          :class="CARDS_LG.cell"
+          class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
+        >
+          <span class="block truncate" :title="r.serviceName ?? ''">{{
+            r.serviceName ?? "—"
+          }}</span>
+        </TableCell>
+        <TimingCell label="Received" muted>{{
           formatDateTime(r.receivedAt)
-        }}</span
-        ><span>{{
+        }}</TimingCell><TimingCell label="Duration">{{
           r.durationMs === null ? "—" : `${r.durationMs.toFixed(2)} ms`
-        }}</span
-        ><span
+        }}</TimingCell>
+        <TableCell :class="CARDS_LG.cell"
           ><Badge :variant="r.status === 'error' ? 'destructive' : 'soft'">{{
             r.status
-          }}</Badge></span
-        ><span class="flex gap-3"
-          ><button
-            type="button"
-            class="rounded text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            :aria-label="`Copy trace ID ${r.traceId}`"
-            :title="r.traceId"
-            data-testid="copy-trace-id"
-            @click="copy(r.traceId)"
-          >
-            <Copy class="size-4" /></button
-          ><button
-            type="button"
-            class="rounded text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            :aria-label="`Copy span ID ${r.spanId}`"
-            :title="r.spanId"
-            data-testid="copy-span-id"
-            @click="copy(r.spanId)"
-          >
-            <Copy class="size-4" /></button
-        ></span>
-      </li>
-    </ul>
-  </div>
+          }}</Badge></TableCell
+        >
+        <TableCell :class="CARDS_LG.cell" class="max-lg:col-span-2">
+          <span class="flex gap-3"
+            ><CopyId
+              icon
+              :value="r.traceId"
+              :label="`trace ID ${r.traceId}`"
+              testid="copy-trace-id" /><CopyId
+              icon
+              :value="r.spanId"
+              :label="`span ID ${r.spanId}`"
+              testid="copy-span-id"
+          /></span>
+        </TableCell>
+      </TableRow>
+    </TableBody>
+  </Table>
 </template>

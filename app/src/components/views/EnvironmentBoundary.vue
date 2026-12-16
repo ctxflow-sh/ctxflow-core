@@ -8,6 +8,7 @@ defineProps<{ env: EnvironmentView }>();
 
 <template>
   <QueryState
+    page
     :pending="env.pending.value"
     :error="env.error.value"
     @retry="env.reload()"

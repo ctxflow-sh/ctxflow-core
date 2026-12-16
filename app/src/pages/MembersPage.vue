@@ -39,6 +39,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { parseOrgRole, ROLE_DESCRIPTIONS, type OrgRole } from "#shared/access";
+import EdgePage from "@/components/app/EdgePage.vue";
+import PageNote from "@/components/app/PageNote.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 
 useTitle("Members · ctxflow");
 
@@ -202,60 +214,58 @@ async function cancel(invitationId: string): Promise<void> {
 </script>
 
 <template>
-  <section class="mx-auto flex max-w-3xl flex-col gap-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Members</h1>
-      <p class="text-sm text-muted-foreground">
-        Roles apply to the whole organization.
-      </p>
-    </div>
+  <EdgePage data-testid="members-page">
+    <ViewHeader title="Members" />
+    <PageNote>Roles apply to the whole organization.</PageNote>
 
     <form
       v-if="can({ invitation: ['create'] })"
-      class="flex flex-col gap-1.5"
+      class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3.5 py-2"
       novalidate
       @submit.prevent="invite"
     >
-      <div class="flex flex-wrap items-end gap-3">
-        <div class="flex min-w-full flex-1 flex-col gap-1.75 sm:min-w-56">
-          <Label for="invite-email">Invite by email</Label>
-          <Input
-            id="invite-email"
-            v-model="email"
-            type="email"
-            placeholder="teammate@example.com"
-            data-testid="invite-email"
-            :aria-invalid="emailInvalid"
-            :aria-describedby="emailInvalid ? 'invite-email-error' : undefined"
-            :disabled="pending"
-          />
-        </div>
-        <div class="flex w-32 flex-col gap-1.75">
-          <Label for="invite-role">Role</Label>
-          <Select v-model="role">
-            <SelectTrigger
-              id="invite-role"
-              data-testid="invite-role"
-              class="w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent class="max-w-72">
-              <SelectItem
-                v-for="r in INVITE_ROLES"
-                :key="r"
-                :value="r"
-                :description="ROLE_DESCRIPTIONS[r]"
-                :data-testid="`invite-role-option-${r}`"
-                >{{ r }}</SelectItem
-              >
-            </SelectContent>
-          </Select>
-        </div>
-        <Button type="submit" data-testid="invite-submit" :disabled="pending">
-          Invite
-        </Button>
-      </div>
+      <Label for="invite-email" class="text-sm">Invite by email</Label>
+      <Input
+        id="invite-email"
+        v-model="email"
+        size="sm"
+        type="email"
+        placeholder="teammate@example.com"
+        class="w-full sm:w-72"
+        data-testid="invite-email"
+        :aria-invalid="emailInvalid"
+        :aria-describedby="emailInvalid ? 'invite-email-error' : undefined"
+        :disabled="pending"
+      />
+      <Label for="invite-role" class="sr-only">Role</Label>
+      <Select v-model="role">
+        <SelectTrigger
+          id="invite-role"
+          data-testid="invite-role"
+          size="sm"
+          class="w-28"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent class="max-w-72">
+          <SelectItem
+            v-for="r in INVITE_ROLES"
+            :key="r"
+            :value="r"
+            :description="ROLE_DESCRIPTIONS[r]"
+            :data-testid="`invite-role-option-${r}`"
+            >{{ r }}</SelectItem
+          >
+        </SelectContent>
+      </Select>
+      <Button
+        type="submit"
+        size="sm"
+        data-testid="invite-submit"
+        :disabled="pending"
+      >
+        Invite
+      </Button>
       <p
         v-if="emailInvalid"
         id="invite-email-error"
@@ -270,7 +280,7 @@ async function cancel(invitationId: string): Promise<void> {
     <div
       v-if="createdLink"
       role="status"
-      class="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+      class="flex shrink-0 flex-col gap-2 border-b border-border px-3.5 py-3"
     >
       <p class="text-sm" data-testid="invitation-link">
         Mail is not configured on this server. Send this link to
@@ -278,6 +288,7 @@ async function cancel(invitationId: string): Promise<void> {
       </p>
       <div class="flex items-center gap-2">
         <Input
+          size="sm"
           readonly
           aria-label="Invitation link"
           class="font-mono text-xs"
@@ -287,6 +298,7 @@ async function cancel(invitationId: string): Promise<void> {
         <Button
           type="button"
           variant="outline"
+          size="sm"
           data-testid="invitation-link-copy"
           @click="copyText(createdLink.url)"
           >Copy</Button
@@ -296,52 +308,62 @@ async function cancel(invitationId: string): Promise<void> {
 
     <div
       v-if="!organization && query.isPending.value"
-      class="flex flex-col gap-2"
+      class="flex flex-col gap-2 px-3.5 py-3"
       data-testid="members-loading"
       aria-busy="true"
     >
       <span class="sr-only">Loading…</span>
-      <Skeleton class="h-10 w-full" /><Skeleton class="h-10 w-full" /><Skeleton
-        class="h-10 w-full"
+      <Skeleton class="h-8 w-full" /><Skeleton class="h-8 w-full" /><Skeleton
+        class="h-8 w-full"
       />
     </div>
-    <MembersTable
-      v-else
-      :members="members"
-      :current-user-id="currentUserId"
-      :can-manage="can({ member: ['update'] })"
-      :is-owner="myRole === 'owner'"
-      :busy-id="busyId"
-      :organization-name="organization?.name"
-      @change-role="changeRole"
-      @remove="removeMember"
-      @transfer="transferOwnership"
-      @leave="leave"
-    />
+    <Panel v-else :border="['b']">
+      <template #header>
+        <PanelHeader title="Members" :count="members.length" />
+      </template>
+      <MembersTable
+        :members="members"
+        :current-user-id="currentUserId"
+        :can-manage="can({ member: ['update'] })"
+        :is-owner="myRole === 'owner'"
+        :busy-id="busyId"
+        :organization-name="organization?.name"
+        @change-role="changeRole"
+        @remove="removeMember"
+        @transfer="transferOwnership"
+        @leave="leave"
+      />
+    </Panel>
 
-    <div
-      v-if="pendingInvitations.length"
-      class="rounded-xl border border-border bg-card"
-    >
-      <Table data-testid="invitation-list">
-        <TableHeader>
+    <Panel v-if="pendingInvitations.length" :border="['b']">
+      <template #header>
+        <PanelHeader
+          title="Pending invitations"
+          :count="pendingInvitations.length"
+        />
+      </template>
+      <Table size="dense" :class="CARD_TABLE" data-testid="invitation-list">
+        <TableHeader :class="CARD_HEAD">
           <TableRow>
             <TableHead>Pending invitation</TableHead>
             <TableHead>Role</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody :class="CARD_BODY">
           <TableRow
             v-for="i in pendingInvitations"
             :key="i.id"
+            :class="CARD_ROW"
             :data-testid="`invitation-row-${i.email}`"
           >
-            <TableCell>{{ i.email }}</TableCell>
-            <TableCell
+            <TableCell :class="CARD_CELL" class="max-md:col-span-2">{{
+              i.email
+            }}</TableCell>
+            <TableCell :class="CARD_CELL"
               ><Badge variant="outline">{{ i.role }}</Badge></TableCell
             >
-            <TableCell class="text-right">
+            <TableCell :class="CARD_CELL" class="text-right">
               <Button
                 variant="ghost"
                 size="sm"
@@ -362,6 +384,6 @@ async function cancel(invitationId: string): Promise<void> {
           </TableRow>
         </TableBody>
       </Table>
-    </div>
-  </section>
+    </Panel>
+  </EdgePage>
 </template>

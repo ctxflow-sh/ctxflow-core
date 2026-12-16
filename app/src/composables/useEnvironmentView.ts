@@ -52,7 +52,7 @@ export interface RangeSnapshot {
 }
 
 /** What the environment has received: no key traffic, a key but no span yet, or data. */
-export type EnvironmentState = "empty" | "waiting" | "ready";
+type EnvironmentState = "empty" | "waiting" | "ready";
 
 /**
  * The failure a detail page shows as a whole-page error: the environment's own, else the page's

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-/** Aggregate counts above the actions list: totals and calls per tool. */
+/** Aggregate counts above the actions list: totals and calls per tool, as a strip of tiles. */
 import { computed } from "vue";
-import StatTile from "@/components/views/StatTile.vue";
+import KpiStrip from "@/components/views/KpiStrip.vue";
+import KpiTile from "@/components/views/KpiTile.vue";
 import type { ActionsSummary } from "#shared/actions";
 import { toolLabel } from "@/lib/turn-view";
 
@@ -12,36 +13,43 @@ const peak = computed(() =>
 </script>
 
 <template>
-  <div
-    class="grid gap-4 lg:grid-cols-[repeat(3,minmax(0,1fr))_2fr]"
-    data-testid="actions-summary"
-  >
-    <StatTile
-      label="Tool calls"
+  <KpiStrip :cols="5" data-testid="actions-summary">
+    <KpiTile
+      title="Tool calls"
       :value="summary.totals.calls"
-      hint="all calls in range, attributed or not"
+      sub="all calls in range, attributed or not"
+      testid="stat-tile"
+      title-testid="stat-label"
+      value-testid="stat-value"
     />
-    <StatTile
-      label="Failed"
+    <KpiTile
+      title="Failed"
       :value="summary.totals.failures"
-      :tone="summary.totals.failures > 0 ? 'danger' : 'default'"
-      :hint="`${summary.totals.calls - summary.totals.failures} not failed`"
+      :tone="summary.totals.failures > 0 ? 'failed' : 'neutral'"
+      :sub="`${summary.totals.calls - summary.totals.failures} not failed`"
+      testid="stat-tile"
+      title-testid="stat-label"
+      value-testid="stat-value"
     />
-    <StatTile
-      label="End users"
+    <KpiTile
+      title="End users"
+      class="sm:col-span-2 lg:col-span-1"
       :value="summary.users"
-      hint="with at least one call"
+      sub="with at least one call"
+      testid="stat-tile"
+      title-testid="stat-label"
+      value-testid="stat-value"
     />
     <div
-      class="rounded-lg border border-border bg-card p-4"
+      class="min-w-0 border-r border-b border-border bg-background px-4 py-3 sm:col-span-2"
       data-testid="actions-by-tool"
     >
-      <p class="mb-2 text-xs text-muted-foreground">Calls per tool</p>
-      <ul class="flex flex-col gap-1.5">
+      <p class="mb-1.5 text-xs text-muted-foreground">Calls per tool</p>
+      <ul class="flex max-h-24 flex-col gap-1 overflow-y-auto">
         <li
           v-for="t in summary.byTool"
           :key="t.toolName"
-          class="grid grid-cols-[9.5rem_1fr_auto] items-center gap-2 text-xs"
+          class="grid grid-cols-[8rem_1fr_auto] items-center gap-2 text-xs"
         >
           <code class="truncate font-mono">{{ toolLabel(t.toolName) }}</code>
           <div
@@ -53,7 +61,7 @@ const peak = computed(() =>
               :style="{ width: `${(t.calls / peak) * 100}%` }"
             />
           </div>
-          <span class="w-14 text-right tabular-nums">
+          <span class="min-w-14 text-right tabular-nums">
             {{ t.calls
             }}<span v-if="t.failures > 0" class="text-destructive">
               · {{ t.failures }} failed</span
@@ -62,5 +70,5 @@ const peak = computed(() =>
         </li>
       </ul>
     </div>
-  </div>
+  </KpiStrip>
 </template>

@@ -4,8 +4,14 @@
  * talks to this page with `postMessage` (`shared/demo-agent/protocol.ts`): only messages from the
  * origin of the session are read, and only that origin receives the replies.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { tryOnScopeDispose, useEventListener, useTitle } from "@vueuse/core";
+import {
+  tryOnScopeDispose,
+  useEventListener,
+  useMediaQuery,
+  useTitle,
+} from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import QueryState from "@/components/app/QueryState.vue";
@@ -18,6 +24,7 @@ import { useColorMode } from "@/composables/useColorMode";
 import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage, errorStatus } from "@/lib/errors";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { LiveTarget } from "@/lib/live-trace";
 import { orpc } from "@/lib/orpc";
 import {
@@ -29,6 +36,8 @@ import {
 useTitle("Chat demo · ctxflow");
 
 /** How long the panel keeps polling after a turn ends, and after a pipeline starts (it has no end message). */
+/** The context bar has room for the subtitle (same breakpoint as the view header actions). */
+const wide = useMediaQuery("(min-width: 1280px)");
 const TURN_TAIL_MS = 5000;
 const PIPELINE_POLL_MS = 60_000;
 /** Longest poll after a turn starts without a `turn-ended`, and the least time between token refreshes. */
@@ -195,15 +204,11 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
 </script>
 
 <template>
-  <section
-    class="flex min-w-0 flex-1 flex-col min-[1100px]:h-[calc(100dvh-3.5rem)] min-[1100px]:flex-none"
-    data-testid="demo-page"
-  >
-    <Teleport defer to="#context-title">
-      <span class="text-muted-foreground/60" aria-hidden="true">/</span>
-      <h1 class="text-sm font-medium whitespace-nowrap">Chat demo</h1>
+  <EdgePage class="min-w-0" data-testid="demo-page">
+    <ViewHeader title="Chat demo">
       <span
-        class="hidden truncate text-sm text-muted-foreground xl:inline"
+        v-if="wide"
+        class="truncate text-sm text-muted-foreground"
         data-testid="demo-subtitle"
         >· Trix · {{ project?.name ?? "demo" }} · Development</span
       >
@@ -228,7 +233,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           aria-hidden="true"
         />{{ projectData ? "MCP read access" : "project link pending" }}
       </span>
-    </Teleport>
+    </ViewHeader>
     <Teleport v-if="project" defer to="#context-range">
       <Button variant="ghost" size="sm" as-child>
         <RouterLink
@@ -289,7 +294,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       </div>
       <div
         v-else-if="session !== null && sessionSafe"
-        class="grid min-h-0 flex-1 grid-cols-1 min-[1100px]:grid-cols-[minmax(0,11fr)_minmax(360px,9fr)] min-[1100px]:grid-rows-[minmax(0,1fr)]"
+        class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,11fr)_minmax(360px,9fr)] lg:grid-rows-[minmax(0,1fr)]"
       >
         <iframe
           ref="frame"
@@ -297,11 +302,11 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           title="Demo agent chat"
           allow="clipboard-write"
           sandbox="allow-scripts allow-same-origin allow-forms"
-          class="block h-[70dvh] min-h-[520px] w-full border-0 bg-card min-[1100px]:h-full min-[1100px]:min-h-0"
+          class="block h-[70dvh] min-h-[520px] w-full border-0 bg-card lg:h-full lg:min-h-0"
           data-testid="demo-frame"
         />
         <LiveTracePanel
-          class="min-h-[520px] border-t border-border min-[1100px]:min-h-0 min-[1100px]:border-t-0 min-[1100px]:border-l"
+          class="min-h-[520px] border-t border-border lg:min-h-0 lg:border-t-0 lg:border-l"
           :project-id="session.projectId"
           :environment-id="session.environmentId"
           :target="target"
@@ -320,5 +325,5 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
         class="min-h-[520px] flex-1 animate-pulse bg-card motion-reduce:animate-none"
       />
     </QueryState>
-  </section>
+  </EdgePage>
 </template>

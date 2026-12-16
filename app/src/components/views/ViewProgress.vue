@@ -46,7 +46,7 @@ const ratio = computed(() =>
 <template>
   <div
     v-if="card"
-    class="mb-4 rounded-lg border border-border bg-card p-4"
+    class="shrink-0 border-b border-border px-4 py-3"
     data-testid="view-progress"
   >
     <div class="flex items-center gap-3">

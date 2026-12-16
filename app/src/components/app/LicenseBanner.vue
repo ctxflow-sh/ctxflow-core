@@ -27,18 +27,21 @@ const COPY: Record<LicenseBannerKind, { title: string; body: string }> = {
 <template>
   <Alert
     :status="kind === 'expired' ? 'destructive' : 'warning'"
-    class="flex flex-wrap items-center gap-x-3 rounded-none border-x-0 border-t-0 py-2.5"
+    class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-0 rounded-none border-x-0 border-t-0 px-4 py-1 text-[13px]"
     :data-testid="`license-banner-${kind}`"
   >
-    <div class="min-w-0 flex-1">
-      <AlertTitle>{{ COPY[kind].title }}</AlertTitle>
-      <AlertDescription>{{
+    <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+      <AlertTitle class="line-clamp-none min-h-0">{{
+        COPY[kind].title
+      }}</AlertTitle>
+      <AlertDescription class="block text-[13px]">{{
         COPY[kind].body.replace("{date}", date)
       }}</AlertDescription>
     </div>
     <Button
       size="sm"
       variant="outline"
+      class="h-6 px-2 text-xs"
       data-testid="license-banner-action"
       @click="emit('action')"
     >

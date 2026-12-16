@@ -6,8 +6,9 @@
  * block at its natural height).
  */
 import { ChevronDown, ChevronUp } from "@lucide/vue";
-import { useEventListener, useStorage } from "@vueuse/core";
-import { computed, onMounted, ref } from "vue";
+import { useStorage } from "@vueuse/core";
+import { ref } from "vue";
+import { usePanelResize } from "@/composables/usePanelResize";
 
 const props = defineProps<{
   /** Key prefix in `localStorage`. */
@@ -24,55 +25,19 @@ const RESERVE = 220;
 const height = useStorage<number>(`${props.storageKey}.height`, INITIAL);
 const collapsed = useStorage<boolean>(`${props.storageKey}.collapsed`, false);
 const root = ref<HTMLElement | null>(null);
-const dragging = ref(false);
-/** Tallest the panel can be: what the parent has, less the room kept for the main block. */
-const ceiling = ref(900);
-onMounted(measure);
-const STEP = 24;
-const clamp = (n: number): number =>
-  Math.round(Math.min(Math.max(n, MIN), Math.max(MIN, ceiling.value)));
-const shown = computed(() => clamp(height.value));
-
-function measure(): void {
-  // A wrapper with `display: contents` has no box: the first ancestor with one is the parent.
-  let parent = root.value?.parentElement ?? null;
-  while (parent !== null && parent.clientHeight === 0) {
-    parent = parent.parentElement;
-  }
-  if (parent) ceiling.value = parent.clientHeight - RESERVE;
-}
-useEventListener(window, "resize", measure);
-
-function start(e: PointerEvent): void {
-  if (collapsed.value) return;
-  measure();
-  dragging.value = true;
-  if (e.currentTarget instanceof HTMLElement)
-    e.currentTarget.setPointerCapture(e.pointerId);
-}
-function move(e: PointerEvent): void {
-  if (!dragging.value || root.value === null) return;
-  height.value = clamp(root.value.getBoundingClientRect().bottom - e.clientY);
-}
-function end(): void {
-  dragging.value = false;
-}
-function key(e: KeyboardEvent): void {
-  const delta: Record<string, number> = {
-    ArrowUp: STEP,
-    ArrowDown: -STEP,
-    PageUp: 4 * STEP,
-    PageDown: -4 * STEP,
-  };
-  measure();
-  if (e.key in delta) height.value = clamp(shown.value + (delta[e.key] ?? 0));
-  else if (e.key === "Home") height.value = clamp(ceiling.value);
-  else if (e.key === "End") height.value = MIN;
-  else if (e.key === "Enter") collapsed.value = !collapsed.value;
-  else return;
-  e.preventDefault();
-}
-defineExpose({ expand: () => (collapsed.value = false) });
+// The dock hangs from the bottom of its section; its parent bounds it.
+const { shown, ceiling, dragging, handlers } = usePanelResize({
+  size: height,
+  axis: "y",
+  anchor: "end",
+  min: MIN,
+  step: 24,
+  reserve: RESERVE,
+  reference: () => root.value,
+  bound: () => root.value?.parentElement ?? null,
+  onEnter: () => (collapsed.value = !collapsed.value),
+});
+defineExpose({ expand: () => (collapsed.value = false), root });
 </script>
 
 <template>
@@ -98,11 +63,7 @@ defineExpose({ expand: () => (collapsed.value = false) });
       tabindex="0"
       class="group absolute inset-x-0 -top-1.5 z-10 hidden h-3 cursor-row-resize touch-none outline-none lg:block"
       data-testid="run-panel-resize"
-      @pointerdown="start"
-      @pointermove="move"
-      @pointerup="end"
-      @pointercancel="end"
-      @keydown="key"
+      v-on="handlers"
     >
       <span
         :class="[
@@ -113,7 +74,7 @@ defineExpose({ expand: () => (collapsed.value = false) });
     </div>
     <slot name="top" />
     <div class="flex min-h-11 shrink-0 items-center gap-2 px-3 sm:px-4">
-      <div class="min-w-0 flex-1 overflow-x-auto">
+      <div class="min-w-0 flex-1 overflow-x-auto py-1">
         <slot name="header" />
       </div>
       <button

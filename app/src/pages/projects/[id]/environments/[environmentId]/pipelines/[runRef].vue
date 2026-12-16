@@ -4,6 +4,8 @@
  * generated, its executions and its spans. What the reader picks in the panel changes what the graph
  * shows (the path of an item, the items of an edge, a step filter), and the picks live in the URL.
  */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
@@ -44,6 +46,7 @@ import { motionVars } from "@/lib/canvas-motion";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
 import { EXPAND_MAX, itemsLabel, projectRun } from "@/lib/run-graph";
 import { spanTo } from "@/lib/trace-links";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -315,21 +318,19 @@ function setTab(tab: string | number): void {
 
 <template>
   <QueryState
+    page
     :pending="view.pending.value || (view.ready.value && isPending)"
     :error="failure"
     @retry="view.reload()"
   >
     <template #loading>
-      <div
-        class="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4"
-        data-testid="run-loading"
-      >
+      <EdgePage class="gap-3 p-3 sm:p-4" data-testid="run-loading">
         <Skeleton class="h-7 w-2/5" />
         <Skeleton class="h-[60svh] w-full lg:h-auto lg:min-h-0 lg:flex-1" />
         <Skeleton class="h-44 w-full" />
-      </div>
+      </EdgePage>
     </template>
-    <div class="flex min-h-0 flex-1 flex-col overflow-auto lg:overflow-hidden">
+    <EdgePage workspace class="overflow-auto">
       <EnvironmentGate
         :state="view.state.value"
         :caps="view.caps.value"
@@ -349,7 +350,10 @@ function setTab(tab: string | number): void {
           :style="vars"
           data-testid="pipeline-run"
         >
-          <header class="flex shrink-0 flex-col gap-1 px-3 pt-2.5 pb-2 sm:px-4">
+          <ViewHeader :title="name" />
+          <header
+            class="flex shrink-0 flex-col gap-1 border-b border-border px-3 pt-2.5 pb-2 sm:px-4"
+          >
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <RouterLink
                 :to="view.pathOf('pipelines')"
@@ -358,12 +362,6 @@ function setTab(tab: string | number): void {
               >
                 <ChevronLeft class="size-4" /> Pipelines
               </RouterLink>
-              <h1
-                class="text-lg font-semibold tracking-[-0.02em]"
-                data-testid="view-title"
-              >
-                {{ name }}
-              </h1>
               <span
                 v-if="status"
                 :class="['inline-flex items-center gap-1 text-sm', status.tone]"
@@ -420,7 +418,7 @@ function setTab(tab: string | number): void {
           </header>
           <div
             v-if="unretried || run.runErrors.length > 0"
-            class="flex shrink-0 flex-col gap-1.5 px-3 pb-2 sm:px-4"
+            class="flex shrink-0 flex-col gap-1.5 border-b border-border px-3 py-2 sm:px-4"
           >
             <AlertLine v-if="unretried" tone="failed">
               Step
@@ -463,7 +461,7 @@ function setTab(tab: string | number): void {
           </div>
 
           <section
-            class="relative flex h-[62svh] min-h-80 flex-col px-2 pb-2 sm:px-3 lg:h-auto lg:min-h-0 lg:flex-1"
+            class="relative flex h-[62svh] min-h-80 flex-col lg:h-auto lg:min-h-0 lg:flex-1 [&_.fc-root]:rounded-none [&_.fc-root]:border-0"
             aria-label="Step graph"
             data-testid="run-graph"
           >
@@ -545,14 +543,14 @@ function setTab(tab: string | number): void {
               </template>
               <template #header>
                 <TabsList
-                  class="h-11 w-max gap-1 rounded-none bg-transparent p-0"
+                  variant="underline"
+                  class="h-11"
                   aria-label="Run details"
                 >
                   <TabsTrigger
                     v-for="t in PANEL_TABS"
                     :key="t"
                     :value="t"
-                    class="relative h-9 flex-none rounded-md border-0 px-2.5 after:absolute after:inset-x-2 after:-bottom-1 after:h-0.5 after:rounded-full after:bg-primary after:opacity-0 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:after:opacity-100"
                     :data-testid="`panel-tab-${t}`"
                   >
                     {{ TAB_LABELS[t] }}
@@ -605,12 +603,9 @@ function setTab(tab: string | number): void {
                     :turn-to="turnTo"
                     :view="stepsView"
                   />
-                  <p
-                    v-else
-                    class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-                  >
+                  <PanelEmpty v-else class="m-0">
                     This run has no steps.
-                  </p>
+                  </PanelEmpty>
                 </div>
               </TabsContent>
               <TabsContent value="spans" class="rv-in">
@@ -620,7 +615,7 @@ function setTab(tab: string | number): void {
           </Tabs>
         </div>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </QueryState>
 </template>
 

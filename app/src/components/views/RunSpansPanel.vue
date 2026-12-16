@@ -5,7 +5,7 @@ import type { PipelineRunDetail } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { computed } from "vue";
-import { spanTo } from "@/lib/trace-links";
+import { spanTo, traceTo } from "@/lib/trace-links";
 
 const props = defineProps<{ run: PipelineRunDetail }>();
 const pathOf = useEnvPathOf();
@@ -57,7 +57,7 @@ const childState = (c: PipelineRunDetail["children"][number]): string => {
           class="flex items-center gap-2 px-4 py-2 text-sm"
         >
           <RouterLink
-            :to="pathOf(`traces/${t.traceRef}`)"
+            :to="traceTo(pathOf, t.traceRef)"
             class="font-mono text-[13px] text-primary underline-offset-2 hover:underline"
             data-testid="run-trace"
             >{{ t.traceRef.slice(0, 12) }}</RouterLink

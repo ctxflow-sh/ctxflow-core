@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Shows the empty-project or waiting state instead of the view while the environment has no data. */
+/**
+ * Shows the empty-project or waiting state instead of the view while the environment has no data. It fills
+ * the height of its edge-to-edge page and pads its own empty and waiting states.
+ */
 import { useClientNow } from "@/composables/useClientNow";
 import type { useViewLoading } from "@/composables/useViewLoading";
 import { computed } from "vue";
@@ -33,10 +36,13 @@ const rejection = computed(() =>
 </script>
 
 <template>
-  <div class="contents">
+  <div
+    class="flex min-h-0 flex-1 flex-col"
+    :class="(state === 'empty' || state === 'waiting') && 'p-4'"
+  >
     <div
       v-if="rejection"
-      class="mb-4 rounded-lg border border-border bg-card px-4 py-3 text-sm"
+      class="mb-4 border-b border-border pb-3 text-sm"
       data-testid="key-rejected"
     >
       <KeyRejection :rejection="rejection" testid="key-rejected-chip" />

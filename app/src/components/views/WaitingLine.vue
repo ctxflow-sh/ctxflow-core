@@ -27,10 +27,7 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <section
-    class="rounded-lg border border-dashed border-border bg-card px-4 py-4 sm:px-5"
-    data-testid="waiting-for-data"
-  >
+  <section class="p-2 sm:p-4" data-testid="waiting-for-data">
     <p class="flex items-center gap-2.5 text-base font-medium">
       <span class="relative flex size-2.5" aria-hidden="true">
         <span

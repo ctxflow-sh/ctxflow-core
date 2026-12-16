@@ -24,9 +24,12 @@ const baselineDays = computed(
 </script>
 
 <template>
-  <div class="flex flex-col gap-4" data-testid="index-health">
+  <div
+    class="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-auto"
+    data-testid="index-health"
+  >
     <div
-      class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+      class="flex flex-wrap items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground"
       data-testid="range-badge"
     >
       <Badge variant="outline">{{ appliedRangeText(data.range) }}</Badge>
@@ -35,7 +38,7 @@ const baselineDays = computed(
 
     <div
       v-if="state === 'empty'"
-      class="rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center"
+      class="m-4 border border-dashed border-border bg-muted/20 p-8 text-center"
       data-testid="index-empty"
     >
       <Database class="mx-auto mb-3 size-6 text-muted-foreground" />
@@ -44,8 +47,10 @@ const baselineDays = computed(
     </div>
 
     <template v-else>
-      <div class="grid gap-4 lg:grid-cols-2">
+      <div class="grid border-b border-border lg:grid-cols-2">
         <DataFigure
+          panel
+          class="border-b border-border lg:border-r lg:border-b-0"
           label="Source coverage"
           :status="data.coverage.total.status"
           :reason="data.coverage.total.reason"
@@ -118,6 +123,7 @@ const baselineDays = computed(
         </DataFigure>
 
         <DataFigure
+          panel
           label="ID stability"
           :status="data.idStability.status"
           :reason="data.idStability.reason"
@@ -183,151 +189,158 @@ const baselineDays = computed(
         </DataFigure>
       </div>
 
-      <DataFigure
-        label="Changes per UTC day"
-        :status="data.daily.status"
-        :reason="data.daily.reason"
-        :unlocked-by="data.daily.unlockedBy"
-        :docs-path="data.daily.docsPath"
-        definition="Index events by UTC day (not your local day; the range shown is in your time zone): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
-        testid="figure-daily"
-      >
-        <template v-if="data.daily.value">
-          <div class="flex items-baseline gap-2">
-            <span
-              class="text-3xl font-semibold tabular-nums"
-              data-testid="daily-total"
-              >{{ data.daily.value.total }}</span
-            >
-            <Badge
-              variant="soft"
-              data-testid="daily-range"
-              title="The range is in your time zone; the bars are UTC days."
-              >{{ appliedRangeText(data.daily.value.range) }}</Badge
-            >
-          </div>
-          <div
-            class="mt-3 flex h-24 items-end gap-0.5 border-b border-border"
-            role="img"
-            aria-label="Index changes per UTC day"
-            data-testid="daily-chart"
-          >
+      <div class="grid lg:min-h-0 lg:flex-1 lg:grid-cols-4">
+        <DataFigure
+          panel
+          class="border-b border-border lg:col-span-3 lg:border-r lg:border-b-0"
+          label="Changes per UTC day"
+          :status="data.daily.status"
+          :reason="data.daily.reason"
+          :unlocked-by="data.daily.unlockedBy"
+          :docs-path="data.daily.docsPath"
+          definition="Index events by UTC day (not your local day; the range shown is in your time zone): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
+          testid="figure-daily"
+        >
+          <template v-if="data.daily.value">
+            <div class="flex items-baseline gap-2">
+              <span
+                class="text-3xl font-semibold tabular-nums"
+                data-testid="daily-total"
+                >{{ data.daily.value.total }}</span
+              >
+              <Badge
+                variant="soft"
+                data-testid="daily-range"
+                title="The range is in your time zone; the bars are UTC days."
+                >{{ appliedRangeText(data.daily.value.range) }}</Badge
+              >
+            </div>
             <div
-              v-for="d in data.daily.value.days"
-              :key="d.day"
-              class="flex h-full flex-1 items-end"
-              :title="`${d.day}: ${d.total}`"
-              data-testid="daily-bar"
-              :data-day="d.day"
+              class="mt-3 flex h-24 items-end gap-0.5 border-b border-border lg:h-auto lg:max-h-72 lg:min-h-40 lg:flex-1"
+              role="img"
+              aria-label="Index changes per UTC day"
+              data-testid="daily-chart"
             >
               <div
-                class="w-full bg-primary"
-                :style="{
-                  height: `${data.daily.value.peak > 0 ? (d.total / data.daily.value.peak) * 100 : 0}%`,
-                }"
-              />
-            </div>
-          </div>
-          <p
-            class="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground"
-          >
-            <span>{{ data.daily.value.days[0]?.day }}</span>
-            <span>{{ data.daily.value.days.at(-1)?.day }}</span>
-          </p>
-          <p
-            v-if="baselineDays.length > 0"
-            class="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
-            data-testid="daily-baselines"
-          >
-            <RefreshCw class="size-3.5" aria-hidden="true" />
-            <span class="font-mono">{{
-              baselineDays.map((d) => `${d.baselines} on ${d.day}`).join(", ")
-            }}</span>
-          </p>
-        </template>
-      </DataFigure>
-
-      <DataFigure
-        label="Lag"
-        :status="data.lag.status"
-        :reason="data.lag.reason"
-        :unlocked-by="data.lag.unlockedBy"
-        :docs-path="data.lag.docsPath"
-        definition="Time from a source change to the first index event that carries its source_hash. Resync baselines do not count."
-        testid="figure-lag"
-      >
-        <template v-if="data.lag.value">
-          <dl
-            class="grid grid-cols-3 gap-4 sm:grid-cols-5"
-            data-testid="lag-table"
-          >
-            <div>
-              <dd
-                class="text-2xl font-semibold tabular-nums"
-                data-testid="lag-median"
+                v-for="d in data.daily.value.days"
+                :key="d.day"
+                class="flex h-full flex-1 items-end"
+                :title="`${d.day}: ${d.total}`"
+                data-testid="daily-bar"
+                :data-day="d.day"
               >
-                {{ lagText(data.lag.value.medianS) }}
-              </dd>
-              <dt class="text-xs text-muted-foreground">median</dt>
-            </div>
-            <div>
-              <dd
-                class="text-2xl font-semibold tabular-nums"
-                data-testid="lag-p95"
-              >
-                {{ lagText(data.lag.value.p95S) }}
-              </dd>
-              <dt class="text-xs text-muted-foreground">p95</dt>
-            </div>
-            <div>
-              <dd
-                class="text-2xl font-semibold tabular-nums"
-                data-testid="lag-max"
-              >
-                {{ lagText(data.lag.value.maxS) }}
-              </dd>
-              <dt class="text-xs text-muted-foreground">max</dt>
-            </div>
-            <div>
-              <dd
-                :class="[
-                  'text-2xl font-semibold tabular-nums',
-                  data.lag.value.pending.count > 0 ? 'text-warning' : '',
-                ]"
-                data-testid="lag-pending"
-              >
-                {{ data.lag.value.pending.count }}
-              </dd>
-              <dt class="text-xs text-muted-foreground">
-                pending<template
-                  v-if="data.lag.value.pending.oldestAgeS !== null"
-                  >,
-                  <span data-testid="lag-oldest-pending">{{
-                    formatSeconds(data.lag.value.pending.oldestAgeS)
-                  }}</span>
-                  oldest</template
-                >
-              </dt>
-            </div>
-            <div>
-              <dd
-                class="text-2xl font-semibold text-muted-foreground tabular-nums"
-                data-testid="lag-measured"
-              >
-                {{ data.lag.value.measured }}
-              </dd>
-              <dt class="flex items-center gap-1 text-xs text-muted-foreground">
-                measured
-                <InfoPopover
-                  label="lag uncertainty"
-                  :text="`Each lag can be off by up to ±${formatSeconds(data.lag.value.uncertaintyS)} (the timing uncertainty of the two events). Pending changes are not in the median.`"
-                  testid="lag-uncertainty"
+                <div
+                  class="w-full bg-primary"
+                  :style="{
+                    height: `${data.daily.value.peak > 0 ? (d.total / data.daily.value.peak) * 100 : 0}%`,
+                  }"
                 />
-              </dt>
+              </div>
             </div>
-          </dl>
-        </template>
-      </DataFigure>
+            <p
+              class="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground"
+            >
+              <span>{{ data.daily.value.days[0]?.day }}</span>
+              <span>{{ data.daily.value.days.at(-1)?.day }}</span>
+            </p>
+            <p
+              v-if="baselineDays.length > 0"
+              class="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
+              data-testid="daily-baselines"
+            >
+              <RefreshCw class="size-3.5" aria-hidden="true" />
+              <span class="font-mono">{{
+                baselineDays.map((d) => `${d.baselines} on ${d.day}`).join(", ")
+              }}</span>
+            </p>
+          </template>
+        </DataFigure>
+
+        <DataFigure
+          panel
+          label="Lag"
+          :status="data.lag.status"
+          :reason="data.lag.reason"
+          :unlocked-by="data.lag.unlockedBy"
+          :docs-path="data.lag.docsPath"
+          definition="Time from a source change to the first index event that carries its source_hash. Resync baselines do not count."
+          testid="figure-lag"
+        >
+          <template v-if="data.lag.value">
+            <dl
+              class="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5 lg:grid-cols-2"
+              data-testid="lag-table"
+            >
+              <div>
+                <dd
+                  class="text-2xl font-semibold tabular-nums"
+                  data-testid="lag-median"
+                >
+                  {{ lagText(data.lag.value.medianS) }}
+                </dd>
+                <dt class="text-xs text-muted-foreground">median</dt>
+              </div>
+              <div>
+                <dd
+                  class="text-2xl font-semibold tabular-nums"
+                  data-testid="lag-p95"
+                >
+                  {{ lagText(data.lag.value.p95S) }}
+                </dd>
+                <dt class="text-xs text-muted-foreground">p95</dt>
+              </div>
+              <div>
+                <dd
+                  class="text-2xl font-semibold tabular-nums"
+                  data-testid="lag-max"
+                >
+                  {{ lagText(data.lag.value.maxS) }}
+                </dd>
+                <dt class="text-xs text-muted-foreground">max</dt>
+              </div>
+              <div>
+                <dd
+                  :class="[
+                    'text-2xl font-semibold tabular-nums',
+                    data.lag.value.pending.count > 0 ? 'text-warning' : '',
+                  ]"
+                  data-testid="lag-pending"
+                >
+                  {{ data.lag.value.pending.count }}
+                </dd>
+                <dt class="text-xs text-muted-foreground">
+                  pending<template
+                    v-if="data.lag.value.pending.oldestAgeS !== null"
+                    >,
+                    <span data-testid="lag-oldest-pending">{{
+                      formatSeconds(data.lag.value.pending.oldestAgeS)
+                    }}</span>
+                    oldest</template
+                  >
+                </dt>
+              </div>
+              <div>
+                <dd
+                  class="text-2xl font-semibold text-muted-foreground tabular-nums"
+                  data-testid="lag-measured"
+                >
+                  {{ data.lag.value.measured }}
+                </dd>
+                <dt
+                  class="flex items-center gap-1 text-xs text-muted-foreground"
+                >
+                  measured
+                  <InfoPopover
+                    label="lag uncertainty"
+                    :text="`Each lag can be off by up to ±${formatSeconds(data.lag.value.uncertaintyS)} (the timing uncertainty of the two events). Pending changes are not in the median.`"
+                    testid="lag-uncertainty"
+                  />
+                </dt>
+              </div>
+            </dl>
+          </template>
+        </DataFigure>
+      </div>
     </template>
   </div>
 </template>
