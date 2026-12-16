@@ -1,7 +1,7 @@
 /** Layout of received spans on a relative elapsed axis (execution Gantt). */
 
 /** The timing fields of a span that the layout reads. */
-export interface SpanTiming {
+interface SpanTiming {
   startedAt: string | null;
   endedAt: string | null;
   durationMs: number | null;
@@ -100,7 +100,7 @@ export function formatElapsed(ms: number): string {
 }
 
 /** A tick of the elapsed axis: where it sits (percent), its label and how the label hangs from it. */
-export interface AxisTick {
+interface AxisTick {
   pct: number;
   label: string;
   /** Tailwind class that keeps the label inside the axis at both ends. */

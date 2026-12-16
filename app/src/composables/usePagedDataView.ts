@@ -9,13 +9,13 @@ import {
 } from "@/composables/useWindowRead";
 
 /** A contract call as a read takes it: what `orpc.<domain>.<procedure>.queryOptions({ input })` returns. */
-export interface WindowCall<T> {
+interface WindowCall<T> {
   queryKey: QueryKey;
   queryFn: QueryFunction<T, QueryKey>;
 }
 
 /** What a read gives the page. */
-export interface WindowRead<T> {
+interface WindowRead<T> {
   data: ShallowRef<T | null | undefined>;
   error: ComputedRef<Error | null>;
   status: Ref<ReadStatus>;

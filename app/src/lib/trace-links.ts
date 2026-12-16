@@ -5,7 +5,7 @@ import type { SpanLink } from "#shared/trace-read";
 export type PathOf = (segment: string) => string;
 
 /** A router location of the trace explorer with a trace (and optionally a span) open in its split. */
-export interface TraceLocation {
+interface TraceLocation {
   path: string;
   query: { trace: string; span?: string };
 }

@@ -116,7 +116,7 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
 const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
   ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
 
-export interface ProjectNavItem {
+interface ProjectNavItem {
   id: string;
   /** Last path segment of the page: `/projects/:projectId/<segment>`. */
   segment: string;
@@ -139,7 +139,7 @@ export function projectPath(projectId: string, segment: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${segment}`;
 }
 
-export interface LinkNavItem {
+interface LinkNavItem {
   id: string;
   /** Listed only when the server reports a license source (`licenseSource` of `GET /api/v1/entitlements`). */
   licenseOnly?: boolean;

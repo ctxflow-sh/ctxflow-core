@@ -12,7 +12,7 @@ type IssueCountsInput = Exclude<
 >;
 
 /** The slice of conversations that is counted: the input of the read without its environment. */
-export type IssueCountsSlice = Omit<IssueCountsInput, "environmentId">;
+type IssueCountsSlice = Omit<IssueCountsInput, "environmentId">;
 
 /**
  * Conversations with each issue over a slice, as a secondary read of the view: the bars fill in

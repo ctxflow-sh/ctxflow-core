@@ -9,7 +9,7 @@ export const STEP_VIEWS = ["name", "worker", "time"] as const;
 export type StepsView = (typeof STEP_VIEWS)[number];
 
 /** The steps of one group: they keep the order of the run (start time). */
-export interface StepGroup {
+interface StepGroup {
   /** Step name or worker (`service.name`); `""` for steps with no worker. */
   key: string;
   steps: StepView[];

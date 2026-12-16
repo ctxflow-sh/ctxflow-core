@@ -9,7 +9,7 @@ import { loadSession } from "@/composables/useSession";
 import { abortWindowReads } from "@/composables/useWindowRead";
 
 /** Tells which cached queries an organization change leaves as they are. */
-export type KeepQuery = (query: Query) => boolean;
+type KeepQuery = (query: Query) => boolean;
 
 /** Spares the queries whose key starts with one of `keys`. */
 export function keepQueries(...keys: QueryKey[]): KeepQuery {

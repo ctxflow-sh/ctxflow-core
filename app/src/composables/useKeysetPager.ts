@@ -1,7 +1,7 @@
 import { ref, computed } from "vue";
 
 /** Where a keyset pager stands: the cursor of the page and the cursors that led to it. */
-export interface KeysetPosition {
+interface KeysetPosition {
   cursor: string | undefined;
   trail: (string | undefined)[];
 }

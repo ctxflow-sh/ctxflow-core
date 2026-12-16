@@ -23,7 +23,7 @@ export function guideHref(key: string): string | null {
 }
 
 /** A piece of a text; `href` is set on the pieces that are a linked signal id. */
-export interface TextPart {
+interface TextPart {
   text: string;
   href: string | null;
 }

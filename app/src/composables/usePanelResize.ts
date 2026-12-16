@@ -2,7 +2,7 @@ import { useEventListener } from "@vueuse/core";
 import { computed, onMounted, ref, type ComputedRef, type Ref } from "vue";
 
 /** Options of {@link usePanelResize}. */
-export interface PanelResizeOptions {
+interface PanelResizeOptions {
   /** Size of the panel in pixels; the caller persists it. */
   size: Ref<number>;
   /** `y` resizes the height (a horizontal handle), `x` the width. */
@@ -32,7 +32,7 @@ const ARROWS = {
 } as const;
 
 /** What {@link usePanelResize} returns. */
-export interface PanelResize {
+interface PanelResize {
   /** Current size, clamped to the limits. */
   shown: ComputedRef<number>;
   /** Biggest size the bounding box allows. */

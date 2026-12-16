@@ -94,7 +94,7 @@ export interface CallRow {
 }
 
 /** One part of the summary line: a figure and its state colour. */
-export interface SummaryPart {
+interface SummaryPart {
   text: string;
   tone: StateTone;
 }
@@ -322,7 +322,7 @@ export function lowNoRetrieval(turn: TurnDetail): Omission | null {
 }
 
 /** What the environment measures for a turn: a part it does not measure is left out of the summary. */
-export interface Measured {
+interface Measured {
   retrieval: boolean;
   tools: boolean;
   /** The server's `no_retrieval` omission is on this turn. */

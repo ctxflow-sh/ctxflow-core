@@ -4,7 +4,7 @@ import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
 import type { CallRow } from "@/lib/turn-view";
 
 /** «Store text» and retention, for the line that says why a text is missing. */
-export interface TextSettings {
+interface TextSettings {
   storeText: boolean;
   retentionDays: number;
 }

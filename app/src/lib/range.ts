@@ -91,7 +91,7 @@ function dayOfBound(value: string, role: BoundRole): string {
 }
 
 /** Which end of the range a bound is: a day `to` is inclusive, so the API applies the next midnight. */
-export type BoundRole = "from" | "to";
+type BoundRole = "from" | "to";
 
 /**
  * The ISO instant the API applies for a bound: a day `from` is the start of that day in the viewer's
