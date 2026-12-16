@@ -1,0 +1,126 @@
+<script setup lang="ts">
+/**
+ * What the multifunction panel under a turn shows for the selected tab: the timeline of the turn's
+ * spans, the lineage (provenance chain) of the selected item, or the detail of the selected span.
+ * The spans come from the turn's trace and are read only for the tabs that need them.
+ */
+import { useQuery } from "@tanstack/vue-query";
+import { computed } from "vue";
+import type { TurnDetail } from "#shared/agent-read";
+import ChainWalkBody, {
+  chainTitle,
+} from "@/components/views/ChainWalkBody.vue";
+import TurnGantt from "@/components/views/TurnGantt.vue";
+import TurnSpanDetail from "@/components/views/TurnSpanDetail.vue";
+import ViewError from "@/components/views/ViewError.vue";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useEnvPathOf } from "@/composables/useEnvPathOf";
+import {
+  useProvenanceGraph,
+  type ProvenanceStart,
+} from "@/composables/useProvenanceGraph";
+import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
+import { orpc } from "@/lib/orpc";
+import { turnSpans } from "@/lib/turn-gantt";
+
+const props = defineProps<{
+  environmentId: string;
+  turn: TurnDetail;
+  panel: TurnPanelName;
+  /** The item of the lineage panel and its visible name. */
+  item: PickedItem | null;
+  itemName: string;
+  /** Ref of the selected span; the turn's root span when null. */
+  span: string | null;
+}>();
+defineEmits<{ pickSpan: [spanRef: string] }>();
+
+const pathOf = useEnvPathOf();
+const needsSpans = computed(() => props.panel !== "lineage");
+const trace = useQuery(
+  computed(() => ({
+    ...orpc.envActivity.traces.get.queryOptions({
+      input: {
+        environmentId: props.environmentId,
+        traceRef: props.turn.span.traceRef,
+      },
+    }),
+    enabled: needsSpans.value,
+  })),
+);
+/** The turn's own spans: its trace may hold other turns. */
+const spans = computed(() =>
+  turnSpans(
+    trace.data.value?.spans ?? [],
+    props.turn.ref.slice(props.turn.traceId.length + 1),
+  ),
+);
+const selected = computed(
+  () => spans.value.find((s) => s.spanRef === props.span) ?? spans.value[0],
+);
+
+const base = computed<ProvenanceStart | null>(() =>
+  props.panel !== "lineage" || props.item === null
+    ? null
+    : {
+        start: "item",
+        turn: props.turn.ref,
+        call: props.item.call,
+        rank: props.item.rank,
+      },
+);
+const chain = useProvenanceGraph(props.environmentId, base, "backward");
+/** Heading of the lineage tab: the item as the graph names it. */
+const title = computed(() => chainTitle(chain, props.itemName));
+const turnTo = (ref: string): string => pathOf(`turns/${ref}`);
+const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
+</script>
+
+<template>
+  <div>
+    <div v-if="panel === 'lineage'" data-testid="panel-lineage">
+      <p
+        v-if="item === null"
+        class="px-3.5 py-3 text-sm text-muted-foreground"
+        data-testid="panel-lineage-empty"
+      >
+        Select a chunk or a record of the turn to see where it came from.
+      </p>
+      <div v-else class="flex flex-col gap-2 px-3.5 py-2.5">
+        <p class="text-sm" data-testid="panel-lineage-title">
+          Chain of <span class="font-medium">{{ title }}</span>
+        </p>
+        <ChainWalkBody :chain="chain" :turn-to="turnTo" :run-to="runTo" />
+      </div>
+    </div>
+    <template v-else>
+      <ViewError
+        v-if="trace.isError.value"
+        class="m-3.5"
+        what="the spans of the turn"
+        @retry="void trace.refetch()"
+      />
+      <div v-else-if="trace.isPending.value" class="flex flex-col gap-2 p-3.5">
+        <Skeleton class="h-5 w-1/3" />
+        <Skeleton class="h-24 w-full" />
+      </div>
+      <p
+        v-else-if="spans.length === 0"
+        class="px-3.5 py-3 text-sm text-muted-foreground"
+        data-testid="panel-no-spans"
+      >
+        No spans of this turn were received.
+      </p>
+      <div v-else-if="panel === 'timeline'" data-testid="panel-timeline">
+        <TurnGantt
+          :spans="spans"
+          :selected="selected?.spanRef ?? null"
+          @select="(ref) => $emit('pickSpan', ref)"
+        />
+      </div>
+      <div v-else-if="selected !== undefined" data-testid="panel-detail">
+        <TurnSpanDetail :span="selected" :spans="spans" />
+      </div>
+    </template>
+  </div>
+</template>

@@ -6,7 +6,7 @@ import { ref, computed, nextTick } from "vue";
  * measure is one plain line, never an empty list that reads as "none".
  */
 
-import { useRoute, useRouter, RouterLink } from "vue-router";
+import { RouterLink } from "vue-router";
 import type { TurnDetail } from "#shared/agent-read";
 import { Badge } from "@/components/ui/badge";
 import AnswerLine from "@/components/views/AnswerLine.vue";
@@ -15,14 +15,15 @@ import CallRows from "@/components/views/CallRows.vue";
 import ChunkRows from "@/components/views/ChunkRows.vue";
 import LineageGraph from "@/components/views/LineageGraph.vue";
 import OperationLine from "@/components/views/OperationLine.vue";
-import ProvenanceSheet from "@/components/views/ProvenanceSheet.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import { ISSUES } from "@/lib/issues";
-import { environmentPath } from "@/lib/nav";
+import { useEnvPathOf } from "@/composables/useEnvPathOf";
+import type { PickedItem } from "@/composables/useTurnSelection";
 import { spanTo } from "@/lib/trace-links";
 import {
   formatMs,
+  callSpanRef,
   hasActivity,
   lowNoRetrieval,
   type CallRow,
@@ -107,54 +108,12 @@ async function pickChunk(ref: string): Promise<void> {
     ?.focus();
 }
 
-/**
- * The chain of an item: `?chain=<spanRef>:<rank>` names the tool call and the rank of the
- * item, so the link opens the same sheet after a reload or a replay.
- */
-const route = useRoute();
-const router = useRouter();
-const projectId = String(route.params.id);
-const environmentId = String(route.params.environmentId);
-const pathOf = (segment: string): string =>
-  environmentPath(projectId, environmentId, segment);
-const chain = computed(() => {
-  const raw = route.query.chain;
-  const value = typeof raw === "string" ? raw : "";
-  const at = value.lastIndexOf(":");
-  const rank = Number(value.slice(at + 1));
-  return at > 0 && Number.isInteger(rank) && rank >= 0
-    ? { call: value.slice(0, at), rank }
-    : null;
-});
-/** The span of the call that holds the items of a retrieval row. */
-const callOf = (r: CallRow): string | null =>
-  (r.spans.find((s) => s.contextItems.length > 0) ?? r.spans[0])?.spanRef ??
-  null;
-const chainName = computed(() => {
-  const c = chain.value;
-  const row = c === null ? undefined : retrievalsOf(c.call, c.rank);
-  return row === undefined
-    ? "the item"
-    : [row.document, row.ordinal].filter((p) => p !== null).join(" · ");
-});
-function retrievalsOf(call: string, rank: number) {
-  return props.calls
-    .filter((r) => callOf(r) === call)
-    .flatMap((r) => r.chunks)
-    .find((x) => x.item.rank === rank);
-}
+const pathOf = useEnvPathOf();
+const emit = defineEmits<{ pickItem: [item: PickedItem] }>();
+/** "Show chain" of a row: the lineage panel opens on that item. */
 function showChain(r: CallRow, rank: number): void {
-  const call = callOf(r);
-  if (call === null) return;
-  void router.replace({
-    query: { ...route.query, chain: `${call}:${rank}` },
-  });
-}
-function setChainOpen(open: boolean): void {
-  if (open) return;
-  const rest = { ...route.query };
-  delete rest.chain;
-  void router.replace({ query: rest });
+  const call = callSpanRef(r);
+  if (call !== null) emit("pickItem", { call, rank });
 }
 
 const retrievals = computed(() => props.calls.filter((c) => c.retrieval));
@@ -180,11 +139,11 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
 </script>
 
 <template>
-  <div class="flex flex-col gap-6" data-testid="timeline">
+  <div class="flex flex-col gap-5 py-3" data-testid="timeline">
     <section aria-labelledby="turn-context" data-testid="turn-context">
       <h2
         id="turn-context"
-        class="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm font-medium"
+        class="mb-2 flex flex-wrap items-baseline gap-x-2 px-3.5 text-sm font-medium"
       >
         Context delivered
         <span
@@ -225,23 +184,6 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
           chainable
           @chain="(rank) => showChain(r, rank)"
         />
-        <ProvenanceSheet
-          v-if="chain"
-          :open="true"
-          :environment-id="environmentId"
-          :turn-ref="turn.ref"
-          :call="chain.call"
-          :rank="chain.rank"
-          :name="chainName"
-          :turn-to="
-            (ref) => environmentPath(projectId, environmentId, `turns/${ref}`)
-          "
-          :run-to="
-            (ref) =>
-              environmentPath(projectId, environmentId, `pipelines/${ref}`)
-          "
-          @update:open="setChainOpen"
-        />
         <p
           v-if="retrievals.some((r) => r.truncated)"
           class="mt-2 text-xs text-muted-foreground"
@@ -260,7 +202,7 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       </template>
       <p
         v-else-if="!noRetrieval"
-        class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+        class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 text-sm text-muted-foreground"
         data-testid="no-retrieval-call"
       >
         No retrieval call in this turn.
@@ -275,7 +217,7 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       </p>
       <p
         v-else
-        class="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2.5 text-sm sm:px-4"
+        class="flex items-center gap-2 border-y border-warning/40 bg-warning/5 px-3.5 py-2 text-sm"
         data-testid="no-retrieval"
       >
         <component
@@ -292,7 +234,7 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       aria-labelledby="turn-tools"
       data-testid="turn-tools"
     >
-      <h2 id="turn-tools" class="mb-2 text-sm font-medium">Tools</h2>
+      <h2 id="turn-tools" class="mb-2 px-3.5 text-sm font-medium">Tools</h2>
       <PlainUnavailable
         v-if="missing.tools.length > 0"
         text="Tool calls are not measured here. It needs the tool spans of the agent."
@@ -302,6 +244,7 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       />
       <CallRows
         v-else
+        flat
         :rows="tools"
         :default-open="openCall ?? null"
         :texts="callRowTexts()"
@@ -315,17 +258,17 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       aria-labelledby="turn-outside-tool"
       data-testid="turn-outside-tool"
     >
-      <h2 id="turn-outside-tool" class="mb-2 text-sm font-medium">
+      <h2 id="turn-outside-tool" class="mb-2 px-3.5 text-sm font-medium">
         Outside a tool
       </h2>
-      <div class="rounded-lg border border-border bg-card px-3 py-1 sm:px-4">
+      <div class="border-y border-border px-3.5 py-1">
         <CallActivityLines :activity="turn.outsideTool" />
       </div>
     </section>
 
     <details
       v-if="turn.protocolCalls.count > 0"
-      class="rounded-lg border border-border bg-card px-3 py-2 text-sm sm:px-4"
+      class="border-y border-border px-3.5 py-2 text-sm"
       data-testid="turn-protocol-calls"
     >
       <summary class="cursor-pointer" data-testid="protocol-calls-summary">
@@ -346,7 +289,7 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
 
     <details
       v-if="turn.modelTransport.length > 0"
-      class="rounded-lg border border-border bg-card px-3 py-2 text-sm sm:px-4"
+      class="border-y border-border px-3.5 py-2 text-sm"
       data-testid="turn-model-transport"
     >
       <summary class="cursor-pointer" data-testid="model-transport-summary">
