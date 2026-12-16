@@ -100,6 +100,7 @@ const serverEnv = (): Record<string, string> => ({
   BETTER_AUTH_SECRET: AUTH_SECRET,
   BETTER_AUTH_URL: APP_URL,
   CTXFLOW_MAIL_TRANSPORT: "log",
+  CTXFLOW_AUTH_METHODS: "magic-link",
   CTXFLOW_SIGNUP: "open",
 });
 
