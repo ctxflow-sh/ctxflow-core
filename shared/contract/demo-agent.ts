@@ -17,7 +17,7 @@ export const demoAgentContract = {
     tags,
     summary: "Create the demo agent project with sample data",
     description:
-      "Creates the `demo-agent` project with its default environments and loads sample spans into Development. 404 `NOT_FOUND` when the demo agent is not configured; 409 `CONFLICT` when the project exists; 409 `LIMIT_EXCEEDED` at `projects.max`.",
+      "Creates the demo project (the first free name of `demo-agent`, `demo-agent-2`, …) with its default environments and loads sample spans into Development. 404 `NOT_FOUND` when the demo agent is not configured; 409 `CONFLICT` when the organization already has a demo project; 409 `LIMIT_EXCEEDED` at `projects.max`.",
   })
     .meta({ status: "done", audience: "internal" })
     .input(noInput)

@@ -210,7 +210,7 @@ async function create(): Promise<void> {
                   >{{ p.name }}</RouterLink
                 >
                 <Badge
-                  v-if="isDemoProject(p.slug)"
+                  v-if="isDemoProject(p)"
                   variant="soft"
                   class="ml-2 px-2 py-0 text-[11px]"
                   :data-testid="`project-demo-badge-${p.slug}`"

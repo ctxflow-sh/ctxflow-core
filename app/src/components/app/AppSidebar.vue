@@ -10,7 +10,7 @@ import type { Shell } from "@/composables/useShell";
 import { useThemeToggle } from "@/composables/useThemeToggle";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { useDemoAgentStatus } from "@/composables/useDemoAgent";
+import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
 import { useSession } from "@/composables/useSession";
 import { abortWindowReads } from "@/composables/useWindowRead";
 import { useAuthClient } from "@/composables/useAuthClient";
@@ -90,6 +90,14 @@ const { can } = useOrgRole();
 const demoStatus = useDemoAgentStatus();
 const environmentId = computed(() => props.shell.environmentId.value);
 const projectId = computed(() => props.shell.projectId.value);
+const { project: demoProject } = useDemoProject();
+/** The chat demo entry: the demo agent can chat and the active project is the organization's demo project. */
+const showDemoNav = computed(
+  () =>
+    demoStatus.data.value?.chat === true &&
+    projectId.value !== null &&
+    projectId.value === demoProject.value?.id,
+);
 /** Groups the user opened or closed by hand, by label; the rest follow the active item. */
 const groupOpen = ref(new Map<string, boolean>());
 function isGroupOpen(group: EnvironmentNavGroup): boolean {
@@ -182,7 +190,7 @@ async function signOut(): Promise<void> {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      <SidebarGroup v-if="demoStatus.data.value?.chat === true" class="py-0">
+      <SidebarGroup v-if="showDemoNav" class="py-0">
         <SidebarGroupContent>
           <SidebarMenu>
             <SidebarMenuItem>

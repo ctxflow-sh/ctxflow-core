@@ -8,6 +8,21 @@ export function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
+/** The constraint of a unique violation (23505), also when wrapped; undefined for any other error. */
+export function uniqueViolationConstraint(error: unknown): string | undefined {
+  let current: unknown = error;
+  while (typeof current === "object" && current !== null) {
+    if ("code" in current && current.code === "23505") {
+      return "constraint_name" in current &&
+        typeof current.constraint_name === "string"
+        ? current.constraint_name
+        : undefined;
+    }
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+}
+
 /** The last error of the `cause` chain (the driver's own error under Drizzle's wrapper). */
 function innermost(error: unknown): unknown {
   let current: unknown = error;

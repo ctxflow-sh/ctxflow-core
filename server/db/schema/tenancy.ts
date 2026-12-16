@@ -13,6 +13,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { PROJECT_KINDS } from "../../../shared/project-kind";
 import { organization, user } from "./auth";
 
 /**
@@ -48,9 +49,15 @@ export const project = pgTable(
      * gone for the app at once; `purge:sweep` deletes it for good after the grace period.
      */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    /** `demo` for the sample project of the demo agent (one per organization), `standard` otherwise. */
+    kind: text("kind", { enum: PROJECT_KINDS }).notNull().default("standard"),
   },
   (table) => [
     uniqueIndex("project_tenant_slug_uq").on(table.tenantId, table.slug),
+    uniqueIndex("project_tenant_demo_uq")
+      .on(table.tenantId)
+      .where(sql`${table.kind} = 'demo'`),
+    check("project_kind_ck", sql`${table.kind} in ('standard', 'demo')`),
     // Target of the composite FK from environment: keeps tenant_id consistent.
     unique("project_tenant_id_id_uq").on(table.tenantId, table.id),
     check(

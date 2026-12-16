@@ -13,6 +13,7 @@ import DemoTryButton from "@/components/demo/DemoTryButton.vue";
 import LiveTracePanel from "@/components/demo/LiveTracePanel.vue";
 import ErrorPage from "@/components/app/ErrorPage.vue";
 import { Button } from "@/components/ui/button";
+import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useColorMode } from "@/composables/useColorMode";
 import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
 import { useOrgRole } from "@/composables/useOrgRole";
@@ -68,6 +69,18 @@ watch(
   (value) => {
     if (value && session.value === null && !openSession.isPending.value)
       void start();
+  },
+  { immediate: true },
+);
+
+// `/demo` has no project in its route: the demo project becomes the shell's active one, so the
+// sidebar (and its chat demo entry), the switcher and this page agree.
+const activeEnvironment = useActiveEnvironment();
+watch(
+  () => [project.value?.id, session.value?.environmentId] as const,
+  ([projectId, environmentId]) => {
+    if (projectId !== undefined && environmentId !== undefined)
+      activeEnvironment.set({ projectId, environmentId });
   },
   { immediate: true },
 );
@@ -192,7 +205,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       <span
         class="hidden truncate text-sm text-muted-foreground xl:inline"
         data-testid="demo-subtitle"
-        >· Trix · demo-agent · Development</span
+        >· Trix · {{ project?.name ?? "demo" }} · Development</span
       >
       <span
         v-if="projectData !== null"
@@ -221,7 +234,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
         <RouterLink
           :to="`/projects/${encodeURIComponent(project.id)}`"
           data-testid="demo-open-project"
-          >Open demo-agent</RouterLink
+          >Open {{ project.name }}</RouterLink
         >
       </Button>
     </Teleport>
