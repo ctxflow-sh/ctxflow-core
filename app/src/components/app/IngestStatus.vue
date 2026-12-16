@@ -20,7 +20,7 @@ import {
 } from "#shared/environment-status";
 import StatusDot from "@/components/app/StatusDot.vue";
 import { REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 import { TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{
@@ -48,7 +48,7 @@ function sayOf(side: SideStatus, short: boolean): string {
     return side.state === "silent" ? "silent" : "receiving";
   if (side.state === "receiving") return formatAgo(side.lastEventAt, props.now);
   const days = Math.floor((props.now - Date.parse(side.lastEventAt)) / DAY_MS);
-  return short ? `silent ${days} d` : `silent ${days} days`;
+  return short ? `silent ${days} d` : `silent ${plural(days, "day")}`;
 }
 
 /** The sides that exist, in line order. */

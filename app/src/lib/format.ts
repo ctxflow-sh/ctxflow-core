@@ -175,6 +175,11 @@ export function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/** `3 chunks`, `1 chunk` for a free-text noun (a kind): a word that already ends in "s" stays as it is. */
+export function countOf(n: number, noun: string): string {
+  return plural(n, noun, noun.endsWith("s") ? noun : undefined);
+}
+
 /** `1 step`, `2 steps`; pass `many` for an irregular plural. */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;

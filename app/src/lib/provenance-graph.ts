@@ -31,7 +31,7 @@ import {
   measureEpoch,
   routedLayout,
 } from "@/lib/graph-layout";
-import { plural, versionLabel } from "@/lib/format";
+import { countOf, plural, versionLabel } from "@/lib/format";
 import type { StateTone } from "@/lib/state-tone";
 
 /** The longest label of a node; longer ones are cut with an ellipsis. */
@@ -289,8 +289,8 @@ function turnNode(n: TurnNode): ProvNode {
 /** `50 chunks`, `3 turns`, `4 values`. */
 function groupWhat(n: GroupNode): string {
   if (n.of === "turn") return plural(n.count, "turn");
-  if (n.kind === null || n.kind === "") return `${n.count} values`;
-  return plural(n.count, n.kind, n.kind.endsWith("s") ? n.kind : undefined);
+  if (n.kind === null || n.kind === "") return countOf(n.count, "value");
+  return countOf(n.count, n.kind);
 }
 
 function groupNode(n: GroupNode): ProvNode {

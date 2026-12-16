@@ -85,14 +85,14 @@ defineProps<{ page: RecordVersionsPage }>();
             class="tabular-nums"
             data-label="Last written"
             data-testid="record-last-written"
-            >{{ writtenVersion(r.lastWrittenVersion) ?? "" }}</TableCell
+            >{{ writtenVersion(r.lastWrittenVersion) ?? "—" }}</TableCell
           >
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
             class="text-sm"
             data-label="Writer"
             data-testid="record-writer"
-            >{{ r.writer ?? "" }}</TableCell
+            >{{ r.writer ?? "—" }}</TableCell
           >
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
@@ -100,7 +100,7 @@ defineProps<{ page: RecordVersionsPage }>();
             data-label="Written at"
             data-testid="record-written-at"
             >{{
-              r.lastWrittenAt === null ? "" : formatDateTime(r.lastWrittenAt)
+              r.lastWrittenAt === null ? "—" : formatDateTime(r.lastWrittenAt)
             }}</TableCell
           >
         </TableRow>
