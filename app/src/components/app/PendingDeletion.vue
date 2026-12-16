@@ -28,8 +28,6 @@ const props = defineProps<{
   purgeTestid?: string;
   /** What the purge takes with it, in a short phrase: `its data and API keys`. */
   lost?: string;
-  /** Shown to who may not act; defaults to the owner-or-admin rule. */
-  readonlyNote?: string;
   /** Current time in ms; defaults to the browser clock after mount (no time left before). */
   now?: number;
 }>();
@@ -118,7 +116,7 @@ const locked = computed(() => props.busy || props.purging);
       class="text-sm text-muted-foreground"
       data-testid="pending-readonly"
     >
-      {{ readonlyNote ?? "Only an owner or an admin can restore it." }}
+      Only an owner or an admin can restore it.
     </p>
   </div>
 </template>
