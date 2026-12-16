@@ -1,4 +1,5 @@
 import { getRequestURL } from "h3";
+import { getDemoAgentStatus } from "../../demo-agent/demo-agent.service";
 import { enabledSocialProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
@@ -55,6 +56,9 @@ export const instanceRouter = {
   },
   authProviders: {
     get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
+  },
+  demoAgent: {
+    get: os.instance.demoAgent.get.handler(() => getDemoAgentStatus()),
   },
   usage: {
     get: os.instance.usage.get

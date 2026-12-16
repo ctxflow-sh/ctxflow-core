@@ -19,7 +19,7 @@ import { os } from "../base";
 import { permission } from "../middleware";
 
 /** The wire form of a project row: every field the table holds, times as ISO 8601. */
-function toProject(row: ProjectRow): Project {
+export function toProject(row: ProjectRow): Project {
   return {
     id: row.id,
     tenantId: row.tenantId,

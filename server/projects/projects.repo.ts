@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DeleteImpact, PurgeIds } from "#shared/purge";
 import { environment, organization, project } from "../db/schema";
@@ -44,6 +44,25 @@ export async function find(
     .select()
     .from(project)
     .where(and(eq(project.tenantId, tenantId), eq(project.id, projectId)));
+  return found;
+}
+
+/** The live (not deleted) project of the tenant with this slug, or undefined. */
+export async function findLiveBySlug(
+  uow: Tx,
+  tenantId: string,
+  slug: string,
+): Promise<ProjectRow | undefined> {
+  const [found] = await dbOf(uow)
+    .select()
+    .from(project)
+    .where(
+      and(
+        eq(project.tenantId, tenantId),
+        eq(project.slug, slug),
+        isNull(project.deletedAt),
+      ),
+    );
   return found;
 }
 

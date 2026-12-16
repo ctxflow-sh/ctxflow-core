@@ -277,6 +277,17 @@
     background-clip: text;
     color: transparent;
   }
+  /* brand-gradient 1 px border over a flat fill (`--gradient-fill`, the page background by default) */
+  .border-gradient-brand {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(
+          var(--gradient-fill, var(--background)),
+          var(--gradient-fill, var(--background))
+        )
+        padding-box,
+      var(--brand-gradient) border-box;
+  }
   /* aqua glow for the logo / hero CTAs */
   .shadow-glow {
     box-shadow: var(--brand-glow);

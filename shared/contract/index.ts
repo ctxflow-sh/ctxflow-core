@@ -3,6 +3,7 @@
  * OpenAPI documents. One file per domain, so tasks that add procedures never edit the same file.
  */
 import { credentialsContract } from "./credentials";
+import { demoAgentContract } from "./demo-agent";
 import { envActivityContract } from "./env-activity";
 import { envReadsContract } from "./env-reads";
 import { instanceContract } from "./instance";
@@ -22,6 +23,7 @@ export const contract = {
   envActivity: envActivityContract,
   credentials: credentialsContract,
   oauth: oauthContract,
+  demoAgent: demoAgentContract,
 };
 
 export type Contract = typeof contract;
