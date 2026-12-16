@@ -75,7 +75,7 @@ const KIND_LABEL = { item: "Item", tool: "Tool", call: "Call" } as const;
 <template>
   <div
     v-if="chips.length > 0"
-    class="flex max-h-24 flex-wrap items-center gap-1.5 overflow-auto border-b border-border px-3.5 py-2"
+    class="flex max-h-24 shrink-0 flex-wrap items-center gap-1.5 overflow-auto border-b border-border px-3.5 py-2"
     role="group"
     aria-label="Read and called"
     data-testid="turn-chips"

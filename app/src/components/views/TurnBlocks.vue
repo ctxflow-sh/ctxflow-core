@@ -237,8 +237,8 @@ const itemName = computed(() => {
         class="flex min-h-0 flex-col lg:flex-1 lg:overflow-auto"
         data-testid="turn-body"
       >
-        <StoppedSignals class="m-3.5 mb-0" :signals="stopped" />
-        <header class="flex flex-col gap-1 px-3.5 pt-3">
+        <StoppedSignals class="m-3.5 mb-0 shrink-0" :signals="stopped" />
+        <header class="flex shrink-0 flex-col gap-1 px-3.5 pt-3">
           <p
             v-if="step"
             class="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
@@ -300,6 +300,7 @@ const itemName = computed(() => {
           @span="selection.pickSpan"
         />
         <TurnTimeline
+          class="shrink-0"
           :turn="turn"
           :calls="calls"
           :missing="missing"

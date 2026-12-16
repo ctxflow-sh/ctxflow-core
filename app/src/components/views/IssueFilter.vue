@@ -51,7 +51,7 @@ const ACTIVE_RING: Record<string, string> = {
       :to="{ query: withIssue(null) }"
       :aria-current="active === null ? 'true' : undefined"
       :class="[
-        'shrink-0 rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+        'inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-2.5 py-0.5 text-xs transition-colors',
         active === null
           ? 'border-foreground/40 bg-secondary text-foreground'
           : 'border-border text-muted-foreground hover:text-foreground',
@@ -78,7 +78,7 @@ const ACTIVE_RING: Record<string, string> = {
         :to="{ query: withIssue(active === i.slug ? null : i.slug) }"
         :aria-current="active === i.slug ? 'true' : undefined"
         :class="[
-          'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+          'inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors',
           active === i.slug
             ? `${ACTIVE_RING[i.tone]} text-foreground`
             : 'border-border text-muted-foreground hover:text-foreground',

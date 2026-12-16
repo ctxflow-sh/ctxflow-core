@@ -33,7 +33,7 @@ async function copy(): Promise<void> {
   <button
     v-if="icon"
     type="button"
-    class="relative z-10 shrink-0 rounded text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    class="relative z-10 inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
     :aria-label="`Copy ${label}`"
     :title="value"
     :data-testid="testid"

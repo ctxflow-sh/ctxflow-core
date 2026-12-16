@@ -9,6 +9,10 @@ const props = defineProps<
   SwitchRootProps & { class?: HTMLAttributes["class"] }
 >();
 
+/** Grows the hit area to 25 px high (WCAG 2.5.8) without changing the look. */
+const HIT_AREA =
+  "relative after:absolute after:-inset-y-px after:inset-x-0 after:content-['']";
+
 const emits = defineEmits<SwitchRootEmits>();
 
 const delegatedProps = reactiveOmit(props, "class");
@@ -23,7 +27,8 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
     v-bind="forwarded"
     :class="
       cn(
-        'peer data-[state=checked]:bg-primary data-[state=unchecked]:bg-input focus-visible:border-ring focus-visible:ring-ring/50 inline-flex h-[23px] w-10 shrink-0 px-[1.5px] items-center rounded-full border border-transparent shadow-xs transition-all outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50',
+        HIT_AREA,
+        'peer data-[state=checked]:bg-primary data-[state=unchecked]:bg-input focus-visible:border-ring focus-visible:ring-ring/50 inline-flex relative h-[23px] w-10 shrink-0 px-[1.5px] items-center rounded-full border border-transparent shadow-xs transition-all outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50',
         props.class,
       )
     "

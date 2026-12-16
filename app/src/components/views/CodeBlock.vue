@@ -21,20 +21,21 @@ function copy(): Promise<void> {
 </script>
 
 <template>
-  <div class="surface-terminal relative">
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      class="absolute top-2 right-2"
-      type="button"
-      :aria-label="label"
-      :data-testid="`${testid}-copy`"
-      @click="copy"
-    >
-      <Copy />
-    </Button>
+  <div class="surface-terminal">
+    <div class="flex justify-end px-2 pt-2">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        type="button"
+        :aria-label="label"
+        :data-testid="`${testid}-copy`"
+        @click="copy"
+      >
+        <Copy />
+      </Button>
+    </div>
     <pre
-      class="overflow-x-auto p-4 pr-10 text-[12.5px] leading-relaxed"
+      class="overflow-x-auto px-4 pt-1 pb-4 text-[12.5px] leading-relaxed"
       :data-testid="testid"
       >{{ code }}</pre>
   </div>
