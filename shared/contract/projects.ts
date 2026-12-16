@@ -5,6 +5,7 @@
  * is not here: it streams a file, so it stays an h3 route.
  */
 import { z } from "zod";
+import { PROJECT_KINDS } from "../project-kind";
 import {
   catalogChunksPageSchema,
   catalogQuerySchema,
@@ -40,6 +41,8 @@ export const projectSchema = z.object({
   /** Stable identifier of the project in URLs and exports: it does not change when the project is renamed. */
   slug: z.string(),
   createdAt: isoDateTime,
+  /** `demo` for the sample project of the demo agent, `standard` otherwise. */
+  kind: z.enum(PROJECT_KINDS),
   /** «Store text»: content attributes are kept in `span_text`. */
   storeText: z.boolean(),
   /** Days the text is kept, from its arrival. */

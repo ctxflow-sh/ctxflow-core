@@ -26,6 +26,7 @@ export function toProject(row: ProjectRow): Project {
     name: row.name,
     slug: row.slug,
     createdAt: row.createdAt.toISOString(),
+    kind: row.kind,
     storeText: row.storeText,
     textRetentionDays: row.textRetentionDays,
     deletedAt: row.deletedAt?.toISOString() ?? null,

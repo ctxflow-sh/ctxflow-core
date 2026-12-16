@@ -185,7 +185,7 @@ async function createDemoProject(): Promise<{
   } catch (e) {
     if (!(e instanceof ORPCError) || e.code !== "CONFLICT") throw e;
     const projects = await orpc.projects.list.call();
-    const existing = projects.find((p) => isDemoProject(p.slug));
+    const existing = projects.find((p) => isDemoProject(p));
     if (existing === undefined) throw e;
     return { projectId: existing.id, environmentId: null };
   }

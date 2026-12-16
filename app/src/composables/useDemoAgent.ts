@@ -5,11 +5,11 @@ import { toast } from "vue-sonner";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import { orpc } from "@/lib/orpc";
-import { DEMO_PROJECT_SLUG } from "#shared/demo-agent-project";
+import type { ProjectKind } from "#shared/project-kind";
 
-/** True when `slug` is the demo agent project. */
-export function isDemoProject(slug: string): boolean {
-  return slug === DEMO_PROJECT_SLUG;
+/** True when the project is the demo agent project. */
+export function isDemoProject(project: { kind: ProjectKind }): boolean {
+  return project.kind === "demo";
 }
 
 /** Whether the instance has a demo agent (`enabled`) and it can chat (`chat`). */
@@ -25,9 +25,7 @@ export function useDemoProject() {
   const projects = useQuery(orpc.projects.list.queryOptions());
   return {
     query: projects,
-    project: computed(() =>
-      projects.data.value?.find((p) => isDemoProject(p.slug)),
-    ),
+    project: computed(() => projects.data.value?.find((p) => isDemoProject(p))),
   };
 }
 

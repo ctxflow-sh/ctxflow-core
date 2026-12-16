@@ -47,11 +47,10 @@ export async function find(
   return found;
 }
 
-/** The live (not deleted) project of the tenant with this slug, or undefined. */
-export async function findLiveBySlug(
+/** The live demo project of the tenant (at most one), or undefined. */
+export async function findLiveDemo(
   uow: Tx,
   tenantId: string,
-  slug: string,
 ): Promise<ProjectRow | undefined> {
   const [found] = await dbOf(uow)
     .select()
@@ -59,7 +58,7 @@ export async function findLiveBySlug(
     .where(
       and(
         eq(project.tenantId, tenantId),
-        eq(project.slug, slug),
+        eq(project.kind, "demo"),
         isNull(project.deletedAt),
       ),
     );
@@ -144,7 +143,11 @@ export async function insert(
     return inserted;
   } catch (error) {
     if (isUniqueViolation(error)) {
-      throw conflict("A project with this name already exists");
+      throw conflict(
+        values.kind === "demo"
+          ? "The demo project already exists"
+          : "A project with this name already exists",
+      );
     }
     throw error;
   }

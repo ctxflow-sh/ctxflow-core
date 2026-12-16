@@ -3,7 +3,6 @@ import {
   EMBED_TOKEN_MAX_SECONDS,
   signEmbedToken,
 } from "#shared/demo-agent/protocol";
-import { DEMO_PROJECT_SLUG } from "#shared/demo-agent-project";
 import { createApiKey } from "../api-keys/api-keys.service";
 import { toServiceKeySummary } from "../credentials/credentials.rules";
 import {
@@ -29,8 +28,8 @@ import {
 import { demoAgentConfig } from "./demo-agent.config";
 import { loadSampleData } from "./sample";
 
-/** Slug and name of the demo project, and the slug of its environment that receives the traces. */
-const DEMO_PROJECT = DEMO_PROJECT_SLUG;
+/** Name of the demo project (its slug follows), and the slug of its environment that receives the traces. */
+const DEMO_PROJECT = "demo-agent";
 const DEMO_ENVIRONMENT_SLUG = "dev";
 /** Name of the read keys the core mints for the service, to find the previous one and revoke it. */
 const READ_KEY_NAME = "demo-agent-read";
@@ -57,14 +56,14 @@ export async function getDemoAgentStatus(): Promise<{
   return { enabled: true, chat };
 }
 
-/** Creates the `demo-agent` project (CONFLICT when it exists) and loads its sample data into Development. */
+/** Creates the demo project (kind `demo`) (CONFLICT when it exists) and loads its sample data into Development. */
 export async function createDemoProject(ctx: TenantContext): Promise<{
   project: ProjectRow;
   environmentId: string;
   sampleSpans: number;
 }> {
   if (demoAgentConfig() === null) throw notFound("The demo agent is not on");
-  const project = await createProject(ctx, DEMO_PROJECT);
+  const project = await createProject(ctx, DEMO_PROJECT, "demo");
   const environmentId = await withTenant(
     ctx,
     (uow) =>
@@ -151,11 +150,7 @@ export async function openDemoSession(
     throw notFound("The demo agent cannot chat");
   }
   const found = await withTenant(ctx, async (uow) => {
-    const project = await projectRepo.findLiveBySlug(
-      uow,
-      ctx.tenantId,
-      DEMO_PROJECT,
-    );
+    const project = await projectRepo.findLiveDemo(uow, ctx.tenantId);
     if (project === undefined) return undefined;
     const environmentId = await environmentRepo.findLiveIdBySlug(
       uow,
