@@ -103,9 +103,10 @@ function testidOf(o: ChipOption): string {
         v-else
         type="button"
         :class="chipClass(current === o.id)"
-        role="radio"
-        :aria-checked="current === o.id"
-        :tabindex="o.id === stopId ? 0 : -1"
+        :role="radios ? 'radio' : undefined"
+        :aria-checked="radios ? current === o.id : undefined"
+        :aria-pressed="radios ? undefined : current === o.id"
+        :tabindex="radios ? (o.id === stopId ? 0 : -1) : undefined"
         :data-testid="testidOf(o)"
         :data-value="o.id"
         @click="$emit('select', o.id)"

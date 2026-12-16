@@ -310,8 +310,9 @@ const MAX_WINDOW_DAYS = Math.round(MAX_TRACE_WINDOW_MS / 86_400_000);
 /** A cursor pinned a window other than the selector's (a reload or a shared link on a later page): the page says so. */
 const pinnedWindowDiffers = computed(
   () =>
-    requestWindow.value.from !== view.range.value.from ||
-    requestWindow.value.to !== view.range.value.to,
+    Date.parse(requestWindow.value.from) !==
+      Date.parse(view.range.value.from) ||
+    Date.parse(requestWindow.value.to) !== Date.parse(view.range.value.to),
 );
 const windowTooLong = computed(() => windowMs.value > MAX_TRACE_WINDOW_MS);
 /** Sorts that no index serves are refused for a window longer than this: their options wait for a shorter range. */

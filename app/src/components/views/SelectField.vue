@@ -3,7 +3,8 @@
  * A select with its visible label, for toolbars and filter sheets: the app's {@link Select} under a
  * text label (inline in a toolbar, above the field when `stacked`). An empty option value ("Any") is
  * allowed: the select itself cannot hold an empty string, so it is swapped for a placeholder value here.
- * `hint` is helper text next to the field, for what a disabled option needs.
+ * `hint` is helper text for what a disabled option needs: beside the field from `xl`, below it the
+ * description and tooltip of the trigger.
  */
 import { computed, useId } from "vue";
 import { Label } from "@/components/ui/label";
@@ -41,6 +42,7 @@ defineProps<{
 const model = defineModel<string>({ required: true });
 
 const id = useId();
+const hintId = `${id}-hint`;
 const inner = computed({
   get: () => (model.value === "" ? EMPTY : model.value),
   set: (v: string) => {
@@ -70,6 +72,8 @@ const inner = computed({
         :size="stacked ? 'default' : 'sm'"
         :class="[stacked ? 'w-full' : 'text-[13px]', triggerClass]"
         :data-testid="testid"
+        :title="hint"
+        :aria-describedby="hint ? hintId : undefined"
         :data-value="model"
       >
         <SelectValue />
@@ -86,7 +90,8 @@ const inner = computed({
     </Select>
     <span
       v-if="hint"
-      class="text-xs whitespace-nowrap text-muted-foreground"
+      :id="hintId"
+      class="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline"
       :data-testid="hintTestid"
       >{{ hint }}</span
     >
