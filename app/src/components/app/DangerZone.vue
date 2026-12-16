@@ -100,11 +100,7 @@ const blocked = computed(() => props.blockedBy.length > 0);
     :data-testid="`danger-zone-${scope}`"
     :aria-labelledby="titleId"
   >
-    <PanelHeader
-      :id="titleId"
-      title="Danger zone"
-      class="border-t border-destructive/40 text-destructive"
-    />
+    <PanelHeader :id="titleId" title="Danger zone" tone="destructive" />
 
     <div v-if="blocked" class="border-b border-border px-3.5 py-3">
       <Alert status="warning" data-testid="danger-blocked">

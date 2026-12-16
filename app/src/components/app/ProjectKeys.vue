@@ -36,6 +36,11 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
   <Panel id="api-keys" class="scroll-mt-20" data-testid="project-keys">
     <template #header>
       <PanelHeader title="API keys" />
+      <p
+        class="border-b border-border px-3.5 py-2 text-xs text-muted-foreground"
+      >
+        A key sends traces to one environment.
+      </p>
     </template>
     <Tabs v-model="selected" class="gap-0">
       <div class="flex min-h-10 items-center border-b border-border px-3">
@@ -66,27 +71,27 @@ const keysLabel = (n: number): string => `${n} ${n === 1 ? "key" : "keys"}`;
             </SelectContent>
           </Select>
         </div>
-        <TabsList
-          variant="underline"
-          class="max-w-full"
-          :class="useSelect ? 'hidden' : 'hidden sm:flex'"
-          aria-label="Environment of the keys"
+        <div
+          class="min-w-0 flex-1 overflow-x-auto pb-1"
+          :class="useSelect ? 'hidden' : 'hidden sm:block'"
         >
-          <TabsTrigger
-            v-for="env in environments"
-            :key="env.id"
-            :value="env.slug"
-            :aria-label="`${env.name}, ${keysLabel(env.status.activeKeys)}`"
-            :data-testid="`keys-tab-${env.slug}`"
-          >
-            {{ env.name }}
-            <span
-              class="font-mono text-xs text-muted-foreground tabular-nums"
-              aria-hidden="true"
-              >{{ env.status.activeKeys }}</span
+          <TabsList variant="underline" aria-label="Environment of the keys">
+            <TabsTrigger
+              v-for="env in environments"
+              :key="env.id"
+              :value="env.slug"
+              :aria-label="`${env.name}, ${keysLabel(env.status.activeKeys)}`"
+              :data-testid="`keys-tab-${env.slug}`"
             >
-          </TabsTrigger>
-        </TabsList>
+              {{ env.name }}
+              <span
+                class="font-mono text-xs text-muted-foreground tabular-nums"
+                aria-hidden="true"
+                >{{ env.status.activeKeys }}</span
+              >
+            </TabsTrigger>
+          </TabsList>
+        </div>
       </div>
       <TabsContent v-for="env in environments" :key="env.id" :value="env.slug">
         <ApiKeys

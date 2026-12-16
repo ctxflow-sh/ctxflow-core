@@ -20,6 +20,17 @@ import EdgePage from "@/components/app/EdgePage.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
+/** Section index shown from `lg`: the ids are on the sections below. */
+const NAV = [
+  { id: "ledger", label: "Ledger", destructive: false },
+  { id: "name", label: "Name", destructive: false },
+  { id: "danger", label: "Danger zone", destructive: true },
+] as const;
+/** Scrolls to a section; a plain hash link would go through the router. */
+function goTo(id: string): void {
+  document.getElementById(id)?.scrollIntoView({ block: "start" });
+}
+
 const env = useEnvironmentView();
 useTitle(() => `Settings · ${env.environmentName.value} · ctxflow`);
 
@@ -97,47 +108,71 @@ const { deleting, remove } = useConfirmedDelete({
   <EnvironmentBoundary :env="env">
     <EdgePage>
       <ViewHeader title="Settings" />
-      <p
-        v-if="settingsError"
-        class="border-b border-destructive/40 px-3.5 py-3 text-sm text-destructive"
-        data-testid="ledger-settings-error"
-        role="alert"
-      >
-        {{
-          errorMessage(settingsError, "Could not load the ledger retention.")
-        }}
-      </p>
-      <SettingsSection
-        v-else-if="settings"
-        title="Ledger"
-        data-testid="ledger-settings"
-      >
-        <LedgerRetention
-          :slug="env.environment.value?.slug ?? ''"
-          :days="settings.ledgerRetentionDays"
-          :can-edit="canEditRetention"
-          :saving="savingRetention"
-          @save="saveRetention"
-        />
-      </SettingsSection>
-      <RenameForm
-        v-if="canManage"
-        scope="environment"
-        :name="env.environmentName.value"
-        :renaming="renaming"
-        @rename="rename"
-      />
-      <DangerZone
-        v-if="now !== null"
-        v-model:open="deleteOpen"
-        scope="environment"
-        :name="env.environmentName.value"
-        :impact="impact ?? null"
-        :now="now"
-        :can-manage="canManage"
-        :deleting="deleting"
-        @delete="remove"
-      />
+      <div class="flex min-h-0 flex-1">
+        <nav
+          class="hidden w-[180px] shrink-0 flex-col gap-px border-r border-border p-2 text-[13px] lg:flex"
+          aria-label="Sections"
+          data-testid="settings-nav"
+        >
+          <a
+            v-for="l in NAV"
+            :key="l.id"
+            :href="`#${l.id}`"
+            :class="[
+              'rounded-md px-2 py-1 hover:bg-accent/40',
+              l.destructive ? 'text-destructive' : 'text-foreground',
+            ]"
+            @click.prevent="goTo(l.id)"
+            >{{ l.label }}</a
+          >
+        </nav>
+        <div class="min-w-0 flex-1">
+          <p
+            v-if="settingsError"
+            class="border-b border-destructive/40 px-3.5 py-3 text-sm text-destructive"
+            data-testid="ledger-settings-error"
+            role="alert"
+          >
+            {{
+              errorMessage(
+                settingsError,
+                "Could not load the ledger retention.",
+              )
+            }}
+          </p>
+          <SettingsSection
+            v-else-if="settings"
+            title="Ledger"
+            data-testid="ledger-settings"
+          >
+            <LedgerRetention
+              :slug="env.environment.value?.slug ?? ''"
+              :days="settings.ledgerRetentionDays"
+              :can-edit="canEditRetention"
+              :saving="savingRetention"
+              @save="saveRetention"
+            />
+          </SettingsSection>
+          <RenameForm
+            v-if="canManage"
+            scope="environment"
+            :name="env.environmentName.value"
+            :renaming="renaming"
+            @rename="rename"
+          />
+          <DangerZone
+            v-if="now !== null"
+            v-model:open="deleteOpen"
+            scope="environment"
+            :name="env.environmentName.value"
+            :impact="impact ?? null"
+            :now="now"
+            :can-manage="canManage"
+            :deleting="deleting"
+            @delete="remove"
+          />
+        </div>
+      </div>
     </EdgePage>
   </EnvironmentBoundary>
 </template>
