@@ -1,4 +1,5 @@
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
+import type { ProjectKind } from "#shared/project-kind";
 import type { DeleteImpact, PendingDeletion } from "#shared/purge";
 import {
   capToLimit,
@@ -33,6 +34,7 @@ const NOT_FOUND = "Project not found";
 export async function createProject(
   ctx: TenantContext,
   name: string,
+  kind: ProjectKind = "standard",
 ): Promise<ProjectRow> {
   // A key limited to a project cannot make another one.
   if (ctx.projectId !== undefined) throw forbidden();
@@ -55,6 +57,7 @@ export async function createProject(
       tenantId,
       name,
       slug,
+      kind,
       textRetentionDays: capToLimit(
         entitlements,
         "retention.max_days",

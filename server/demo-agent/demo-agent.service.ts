@@ -3,7 +3,6 @@ import {
   EMBED_TOKEN_MAX_SECONDS,
   signEmbedToken,
 } from "#shared/demo-agent/protocol";
-import { DEMO_PROJECT_SLUG } from "#shared/demo-agent-project";
 import { createApiKey } from "../api-keys/api-keys.service";
 import { toServiceKeySummary } from "../credentials/credentials.rules";
 import {
@@ -14,10 +13,10 @@ import {
   type KeyIssuer,
 } from "../credentials/credentials.service";
 import * as environmentRepo from "../environments/environments.repo";
-import { domainError, notFound } from "../errors";
+import { DomainError, domainError, notFound } from "../errors";
 import { log } from "../log";
 import * as projectRepo from "../projects/projects.repo";
-import type { ProjectRow } from "../projects/projects.repo";
+import { NAME_TAKEN_MESSAGE, type ProjectRow } from "../projects/projects.repo";
 import { createProject } from "../projects/projects.service";
 import type { TenantContext } from "../utils/tenant-context";
 import { withTenant } from "../utils/tenant";
@@ -29,8 +28,8 @@ import {
 import { demoAgentConfig } from "./demo-agent.config";
 import { loadSampleData } from "./sample";
 
-/** Slug and name of the demo project, and the slug of its environment that receives the traces. */
-const DEMO_PROJECT = DEMO_PROJECT_SLUG;
+/** Name of the demo project (its slug follows), and the slug of its environment that receives the traces. */
+const DEMO_PROJECT = "demo-agent";
 const DEMO_ENVIRONMENT_SLUG = "dev";
 /** Name of the read keys the core mints for the service, to find the previous one and revoke it. */
 const READ_KEY_NAME = "demo-agent-read";
@@ -57,14 +56,34 @@ export async function getDemoAgentStatus(): Promise<{
   return { enabled: true, chat };
 }
 
-/** Creates the `demo-agent` project (CONFLICT when it exists) and loads its sample data into Development. */
+/** How many names (`demo-agent`, `demo-agent-2`, …) are tried before giving up. */
+const DEMO_NAME_TRIES = 20;
+
+/** Inserts the demo project under the first free name: the demo is found by its kind, so the name is free. */
+async function createDemoProjectRow(ctx: TenantContext): Promise<ProjectRow> {
+  for (let attempt = 1; attempt < DEMO_NAME_TRIES; attempt++) {
+    const name = attempt === 1 ? DEMO_PROJECT : `${DEMO_PROJECT}-${attempt}`;
+    try {
+      return await createProject(ctx, name, "demo");
+    } catch (error) {
+      const nameTaken =
+        error instanceof DomainError &&
+        error.code === "CONFLICT" &&
+        error.message === NAME_TAKEN_MESSAGE;
+      if (!nameTaken) throw error;
+    }
+  }
+  return createProject(ctx, `${DEMO_PROJECT}-${DEMO_NAME_TRIES}`, "demo");
+}
+
+/** Creates the demo project (kind `demo`) (CONFLICT when it exists) and loads its sample data into Development. */
 export async function createDemoProject(ctx: TenantContext): Promise<{
   project: ProjectRow;
   environmentId: string;
   sampleSpans: number;
 }> {
   if (demoAgentConfig() === null) throw notFound("The demo agent is not on");
-  const project = await createProject(ctx, DEMO_PROJECT);
+  const project = await createDemoProjectRow(ctx);
   const environmentId = await withTenant(
     ctx,
     (uow) =>
@@ -151,11 +170,7 @@ export async function openDemoSession(
     throw notFound("The demo agent cannot chat");
   }
   const found = await withTenant(ctx, async (uow) => {
-    const project = await projectRepo.findLiveBySlug(
-      uow,
-      ctx.tenantId,
-      DEMO_PROJECT,
-    );
+    const project = await projectRepo.findLiveDemo(uow, ctx.tenantId);
     if (project === undefined) return undefined;
     const environmentId = await environmentRepo.findLiveIdBySlug(
       uow,

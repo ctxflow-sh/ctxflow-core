@@ -185,7 +185,7 @@ async function createDemoProject(): Promise<{
   } catch (e) {
     if (!(e instanceof ORPCError) || e.code !== "CONFLICT") throw e;
     const projects = await orpc.projects.list.call();
-    const existing = projects.find((p) => isDemoProject(p.slug));
+    const existing = projects.find((p) => isDemoProject(p));
     if (existing === undefined) throw e;
     return { projectId: existing.id, environmentId: null };
   }
@@ -480,8 +480,8 @@ async function submitSetUp(): Promise<void> {
           />
           {{
             demoChat
-              ? "We create the project demo-agent with sample data and open Chat demo."
-              : "We create the project demo-agent with sample data. Live chat is off on this instance."
+              ? "We create a demo project with sample data and open Chat demo."
+              : "We create a demo project with sample data. Live chat is off on this instance."
           }}
         </p>
         <div v-if="!demo" class="flex flex-col gap-2">
