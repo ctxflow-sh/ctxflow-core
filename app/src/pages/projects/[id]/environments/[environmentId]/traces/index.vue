@@ -38,6 +38,7 @@ import TraceExplorerFilters from "@/components/traces/TraceExplorerFilters.vue";
 import TraceList from "@/components/traces/TraceList.vue";
 import SpanList from "@/components/traces/SpanList.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
+import SelectField from "@/components/views/SelectField.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -46,7 +47,6 @@ import Toolbar from "@/components/views/Toolbar.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import { formatDateTime } from "@/lib/format";
 import { errorCode, errorStatus } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
@@ -423,6 +423,18 @@ const filtered = computed(() =>
 const sortOptions = computed(() =>
   tab.value === "spans" ? SPAN_SORT_OPTIONS : TRACE_SORT_OPTIONS,
 );
+/** Options of the Sort select: the sorts no index serves are disabled for a long range. */
+const sortSelectOptions = computed(() =>
+  sortOptions.value.map((option) => ({
+    value: option.value,
+    label: option.label,
+    disabled: longForSort.value && !INDEXED_SORTS.includes(option.value),
+  })),
+);
+const LIMIT_OPTIONS = [10, 25, 50, 100].map((n) => ({
+  value: String(n),
+  label: String(n),
+}));
 const order = computed(
   () =>
     sortOptions.value.find(
@@ -525,47 +537,21 @@ const filterCount = computed(
             />
           </template>
           <template #trailing>
-            <label
-              class="flex items-center gap-1.5 text-xs text-muted-foreground"
-              >Sort<select
-                :value="query.sort ?? 'newest'"
-                class="h-8 max-w-44 rounded-md border border-input bg-background px-2 text-[13px] text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                :title="longForSort ? LONG_WINDOW_SORT_HINT : undefined"
-                data-testid="trace-sort"
-                @change="
-                  change('sort', ($event.target as HTMLSelectElement).value)
-                "
-              >
-                <option
-                  v-for="option in sortOptions"
-                  :key="option.value"
-                  :value="option.value"
-                  :disabled="
-                    longForSort && !INDEXED_SORTS.includes(option.value)
-                  "
-                >
-                  {{ option.label }}
-                </option>
-              </select></label
-            ><label
-              class="flex items-center gap-1.5 text-xs text-muted-foreground"
-              >Rows<select
-                :value="query.limit ?? '25'"
-                class="h-8 rounded-md border border-input bg-background px-2 text-[13px] text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                data-testid="trace-limit"
-                @change="
-                  change('limit', ($event.target as HTMLSelectElement).value)
-                "
-              >
-                <option
-                  v-for="n in [10, 25, 50, 100]"
-                  :key="n"
-                  :value="String(n)"
-                >
-                  {{ n }}
-                </option>
-              </select></label
-            ><Button
+            <SelectField
+              :model-value="query.sort ?? 'newest'"
+              :options="sortSelectOptions"
+              label="Sort"
+              :hint="longForSort ? LONG_WINDOW_SORT_HINT : undefined"
+              trigger-class="max-w-48"
+              testid="trace-sort"
+              @update:model-value="change('sort', $event)"
+            /><SelectField
+              :model-value="query.limit ?? '25'"
+              :options="LIMIT_OPTIONS"
+              label="Rows"
+              testid="trace-limit"
+              @update:model-value="change('limit', $event)"
+            /><Button
               variant="outline"
               size="sm"
               data-testid="trace-refresh"
@@ -616,21 +602,6 @@ const filterCount = computed(
               >
                 The received range in the link {{ dateNotice }} and was reset to
                 the default range.
-              </p>
-              <p
-                v-if="longForSort"
-                class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
-                data-testid="trace-sort-hint"
-              >
-                {{ LONG_WINDOW_SORT_HINT }}
-              </p>
-              <p
-                v-if="page && !error && !windowTooLong"
-                class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
-              >
-                {{
-                  `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
-                }}
               </p>
               <Alert
                 v-if="!windowTooLong && page?.indexing.state === 'building'"

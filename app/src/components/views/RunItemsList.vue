@@ -5,10 +5,12 @@
  * by kind, by a step or by a data edge of the graph; the server does it, so there is no text filter over a
  * partial page.
  */
+import { computed } from "vue";
 import { Check, X } from "@lucide/vue";
 import type { ArtifactCount, RunItem } from "#shared/pipelines";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import ChipGroup, { type ChipOption } from "@/components/views/ChipGroup.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { isSamePick, type PickedItem } from "@/composables/useRunPageState";
 import { kindName, versionText } from "@/lib/run-graph";
@@ -43,6 +45,16 @@ defineEmits<{
 }>();
 
 const total = (): number => props.kinds.reduce((n, k) => n + k.count, 0);
+/** "All" (id empty) and one chip per kind, each with its count of the whole run. */
+const kindOptions = computed<ChipOption[]>(() => [
+  { id: "", label: "All", count: total(), testid: "kind-chip" },
+  ...props.kinds.map((k) => ({
+    id: k.kind,
+    label: kindName(k.kind),
+    count: k.count,
+    testid: "kind-chip",
+  })),
+]);
 const isPicked = (i: RunItem): boolean => isSamePick(props.picked, i);
 const steps = (ids: string[]): string =>
   ids.length === 0 ? "—" : ids.join(", ");
@@ -53,40 +65,14 @@ const chip =
 <template>
   <div class="flex flex-col gap-3 pt-1" data-testid="run-items">
     <div class="flex flex-wrap items-center gap-2" data-testid="run-kinds">
-      <button
-        type="button"
-        :class="[
-          chip,
-          kind === null
-            ? 'border-primary bg-primary/15 text-foreground'
-            : 'border-border text-muted-foreground hover:text-foreground',
-        ]"
-        :aria-pressed="kind === null"
-        data-testid="kind-chip"
-        data-kind=""
-        @click="$emit('setKind', null)"
-      >
-        All
-        <span class="tabular-nums text-muted-foreground">{{ total() }}</span>
-      </button>
-      <button
-        v-for="k in kinds"
-        :key="k.kind"
-        type="button"
-        :class="[
-          chip,
-          kind === k.kind
-            ? 'border-primary bg-primary/15 text-foreground'
-            : 'border-border text-muted-foreground hover:text-foreground',
-        ]"
-        :aria-pressed="kind === k.kind"
-        data-testid="kind-chip"
-        :data-kind="k.kind"
-        @click="$emit('setKind', k.kind)"
-      >
-        {{ kindName(k.kind) }}
-        <span class="tabular-nums text-muted-foreground">{{ k.count }}</span>
-      </button>
+      <ChipGroup
+        wrap
+        :options="kindOptions"
+        :current="kind ?? ''"
+        label="Kind"
+        testid="run-kind-chips"
+        @select="(id) => $emit('setKind', id === '' ? null : id)"
+      />
       <template v-if="step !== null || edgeText !== null">
         <span class="mx-1 h-5 w-px bg-border" aria-hidden="true" />
         <button

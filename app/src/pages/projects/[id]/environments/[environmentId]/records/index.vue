@@ -24,9 +24,7 @@ import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { Badge } from "@/components/ui/badge";
 import { orpc } from "@/lib/orpc";
-import { rangeText } from "@/lib/range";
 
 const env = useEnvironmentView();
 useTitle(() => `Records · ${env.environmentName.value} · ctxflow`);
@@ -129,16 +127,7 @@ function olderVersions(): void {
               <template v-if="versions">
                 <Panel scroll>
                   <template #header>
-                    <PanelHeader title="Per record">
-                      <Badge
-                        variant="outline"
-                        class="text-muted-foreground"
-                        data-testid="record-versions-window"
-                        >{{
-                          rangeText(versions.window.from, versions.window.to)
-                        }}</Badge
-                      >
-                    </PanelHeader>
+                    <PanelHeader title="Per record"> </PanelHeader>
                   </template>
                   <RecordVersionsTable
                     v-if="

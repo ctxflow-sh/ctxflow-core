@@ -285,23 +285,18 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "data-direction",
     "asc",
   );
-  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "name_asc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await nameHeader.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/[?&]sort=name_desc/);
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await expect(page.getByTestId("sort-icon-trace-name")).toHaveAttribute(
     "data-direction",
@@ -314,13 +309,12 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await page.getByTestId("sort-header-trace-spans").click();
   await expect(page).toHaveURL(/[?&]sort=spans_desc/);
   await expect(page).not.toHaveURL(/[?&](cursor|windowFrom|windowTo)=/);
-  await expect(page.getByTestId("trace-sort")).toHaveValue("spans_desc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "spans_desc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   const spanRequests: string[] = [];
   const observeSpan = (request: import("@playwright/test").Request) => {
@@ -350,38 +344,38 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "data-direction",
     "asc",
   );
-  await expect(page.getByTestId("trace-sort")).toHaveValue("status_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "status_asc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("sort-header-span-status").click();
-  await expect(page.getByTestId("trace-sort")).toHaveValue("status_desc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "status_desc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("sort-header-span-duration").click();
   await page.getByTestId("sort-header-span-duration").click();
-  await expect(page.getByTestId("trace-sort")).toHaveValue("duration_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "duration_asc",
+  );
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("sort-header-span-name").click();
   await expect(page).toHaveURL(/[?&]sort=name_asc/);
   await page.getByTestId("trace-tab-traces").click();
   await expect(page).toHaveURL(/[?&]sort=name_asc/);
-  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "name_asc",
+  );
   const explorerPath = `/projects/${tenant.projectId}/environments/${tenant.environmentId}/traces`;
   const queryRequests: string[] = [];
   const observeRequest = (request: import("@playwright/test").Request) => {
@@ -548,7 +542,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
     "name_asc",
     "Trace name A–Z",
   );
-  await expect(page.getByTestId("trace-sort")).toHaveValue("name_asc");
+  await expect(page.getByTestId("trace-sort")).toHaveAttribute(
+    "data-value",
+    "name_asc",
+  );
   await expect(page.getByTestId("pagination-older")).toBeEnabled();
   await page.getByTestId("pagination-older").click();
   await expect(page.getByTestId("pagination-newer")).toBeEnabled();
@@ -675,11 +672,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   );
   await expect(page).toHaveURL(/[?&]sort=service_asc/);
   await expect(page.getByTestId("pagination-count")).toContainText(
-    (
-      await page
-        .locator('[data-testid="trace-sort"] option:checked')
-        .innerText()
-    ).trim(),
+    (await page.getByTestId("trace-sort").innerText()).trim(),
   );
   await page.getByTestId("trace-filters-open").click();
   await expect(page.getByTestId("trace-filters-sheet")).toBeVisible();

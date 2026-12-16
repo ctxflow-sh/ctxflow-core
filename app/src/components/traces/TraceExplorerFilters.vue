@@ -2,6 +2,14 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import SelectField from "@/components/views/SelectField.vue";
+
+const STATUS_OPTIONS = [
+  { value: "", label: "Any" },
+  { value: "unset", label: "Unset" },
+  { value: "ok", label: "OK" },
+  { value: "error", label: "Error" },
+];
 
 const filters = defineModel<{
   q: string;
@@ -48,21 +56,14 @@ defineEmits<{ apply: []; reset: [] }>();
         data-testid="trace-filter-service"
       />
     </div>
-    <div :class="inSheet ? 'min-w-0 space-y-1' : 'shrink-0'">
-      <Label for="trace-status" :class="!inSheet && 'sr-only'">Status</Label
-      ><select
-        id="trace-status"
-        v-model="filters.status"
-        class="rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        :class="inSheet ? 'h-9 w-full' : 'h-8 text-[13px]'"
-        data-testid="trace-filter-status"
-      >
-        <option value="">Any</option>
-        <option value="unset">Unset</option>
-        <option value="ok">OK</option>
-        <option value="error">Error</option>
-      </select>
-    </div>
+    <SelectField
+      v-model="filters.status"
+      :options="STATUS_OPTIONS"
+      label="Status"
+      :stacked="inSheet"
+      trigger-class="min-w-24"
+      testid="trace-filter-status"
+    />
     <div class="flex shrink-0 flex-wrap gap-2">
       <Button size="sm" type="submit" data-testid="trace-filters-apply"
         >Apply filters</Button

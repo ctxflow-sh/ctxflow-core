@@ -30,9 +30,9 @@ const baselineDays = computed(
   >
     <div
       class="flex flex-wrap items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground"
-      data-testid="range-badge"
+      data-testid="index-as-of"
     >
-      <Badge variant="outline">{{ appliedRangeText(data.range) }}</Badge>
+      <span>As of</span>
       <span class="font-mono">{{ formatDateTime(data.asOf) }}</span>
     </div>
 

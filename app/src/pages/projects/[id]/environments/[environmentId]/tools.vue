@@ -23,7 +23,6 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { Badge } from "@/components/ui/badge";
 import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +33,6 @@ import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { orpc } from "@/lib/orpc";
-import { rangeText } from "@/lib/range";
 
 const env = useEnvironmentView();
 useTitle(() => `Tools · ${env.environmentName.value} · ctxflow`);
@@ -130,12 +128,6 @@ const {
     }),
 });
 const loading = useViewLoading(reads);
-/** The window the per-tool figures cover, as the API applied it. */
-const toolStatsWindow = computed(() =>
-  toolStats.value === null || toolStats.value === undefined
-    ? null
-    : rangeText(toolStats.value.window.from, toolStats.value.window.to),
-);
 
 /** Tools read after the first page ("more", D1: none is out of reach); a new response starts again. */
 const furtherTools = ref<ToolStatsPage["items"]>([]);
@@ -324,15 +316,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
               <template v-else>
                 <Panel v-if="toolStats && !toolStats.unavailable">
                   <template #header>
-                    <PanelHeader title="Per tool">
-                      <Badge
-                        v-if="toolStatsWindow !== null"
-                        variant="outline"
-                        class="text-muted-foreground"
-                        data-testid="tool-stats-window"
-                        >{{ toolStatsWindow }}</Badge
-                      >
-                    </PanelHeader>
+                    <PanelHeader title="Per tool" />
                   </template>
                   <ToolStatsTable
                     v-if="shownToolStats && shownToolStats.items.length > 0"
