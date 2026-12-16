@@ -4,6 +4,7 @@
  * generated, its executions and its spans. What the reader picks in the panel changes what the graph
  * shows (the path of an item, the items of an edge, a step filter), and the picks live in the URL.
  */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
@@ -601,12 +602,9 @@ function setTab(tab: string | number): void {
                     :turn-to="turnTo"
                     :view="stepsView"
                   />
-                  <p
-                    v-else
-                    class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-                  >
+                  <PanelEmpty v-else class="m-0">
                     This run has no steps.
-                  </p>
+                  </PanelEmpty>
                 </div>
               </TabsContent>
               <TabsContent value="spans" class="rv-in">

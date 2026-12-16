@@ -261,9 +261,9 @@ const expired = computed(() => props.status.state === "expired");
         >
           <div class="flex items-center gap-2">
             <Input
-              size="sm"
               id="license-key"
               v-model="key"
+              size="sm"
               placeholder="XXXX-XXXX-XXXX"
               autocomplete="off"
               class="font-mono"

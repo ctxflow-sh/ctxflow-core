@@ -10,7 +10,7 @@
  * aligned. `labelled`: a cell that shows its `data-label` and a space before the value ("Chunks 25"); the
  * label is CSS content, so it is not part of the cell text. `head`: the header stays for screen readers.
  */
-export const CARDS_MD = {
+const CARDS_MD = {
   table: "max-md:block",
   head: "max-md:sr-only",
   body: "max-md:block",

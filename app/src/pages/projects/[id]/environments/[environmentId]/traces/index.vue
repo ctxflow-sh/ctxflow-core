@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch, onMounted } from "vue";
@@ -705,10 +706,7 @@ const filterCount = computed(
                     @newer="newer"
                     @older="older"
                 /></template>
-                <div
-                  v-else
-                  class="m-3 rounded-lg border border-dashed p-10 text-center text-sm"
-                >
+                <PanelEmpty v-else class="p-10 text-center text-foreground">
                   <p>
                     No {{ tab }}
                     {{
@@ -720,7 +718,7 @@ const filterCount = computed(
                   <Button v-if="filtered" variant="link" @click="reset"
                     >Reset filters</Button
                   >
-                </div></BusyRegion
+                </PanelEmpty></BusyRegion
               >
             </div>
           </template>

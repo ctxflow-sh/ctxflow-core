@@ -51,9 +51,9 @@ function submit(): void {
     <form novalidate @submit.prevent="submit">
       <SettingsRow label="Current password" :for="currentId">
         <Input
-          size="sm"
           :id="currentId"
           v-model="current"
+          size="sm"
           type="password"
           autocomplete="current-password"
           :disabled="changing"
@@ -62,9 +62,9 @@ function submit(): void {
       </SettingsRow>
       <SettingsRow label="New password" :for="nextId">
         <Input
-          size="sm"
           :id="nextId"
           v-model="next"
+          size="sm"
           type="password"
           autocomplete="new-password"
           :disabled="changing"

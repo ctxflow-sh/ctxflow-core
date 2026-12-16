@@ -23,7 +23,17 @@ const props = defineProps<{
   /** The window is longer than the sorts that no index serves accept. */
   longWindow: boolean;
 }>();
+const ICONS = { asc: ArrowUp, desc: ArrowDown, idle: ArrowUpDown } as const;
+const ARIA_SORT = {
+  asc: "ascending",
+  desc: "descending",
+  idle: "none",
+} as const;
 const emit = defineEmits<{ sort: [value: string] }>();
+
+/** The direction a sort option takes after `direction` (a sort that is not active starts at its default). */
+const flip = (direction: "asc" | "desc"): "asc" | "desc" =>
+  direction === "asc" ? "desc" : "asc";
 
 /** What a column header shows and does: its sort state, the next sort it selects, its label. */
 const heads = computed(() =>
@@ -31,9 +41,7 @@ const heads = computed(() =>
     const entries = props.options.filter((o) => o.field === column.field);
     const active = entries.find((o) => o.value === props.sort);
     const nextDirection = active
-      ? active.direction === "asc"
-        ? "desc"
-        : "asc"
+      ? flip(active.direction)
       : entries[0]?.defaultDirection;
     const next = entries.find((o) => o.direction === nextDirection);
     /** The sort of this column needs a short window and the window is long. */
@@ -42,6 +50,7 @@ const heads = computed(() =>
     const text = active
       ? `${active.header} sorted ${active.direction}; activate to sort ${next?.direction}`
       : `Sort by ${entries[0]?.header}, ${next?.direction}`;
+    const direction = active?.direction;
     return {
       ...column,
       header: entries[0]?.header,
@@ -49,16 +58,8 @@ const heads = computed(() =>
       next,
       disabled,
       label: disabled ? `${text}. ${LONG_WINDOW_SORT_HINT}` : text,
-      icon: active
-        ? active.direction === "asc"
-          ? ArrowUp
-          : ArrowDown
-        : ArrowUpDown,
-      ariaSort: active
-        ? active.direction === "asc"
-          ? ("ascending" as const)
-          : ("descending" as const)
-        : ("none" as const),
+      icon: ICONS[direction ?? "idle"],
+      ariaSort: ARIA_SORT[direction ?? "idle"],
     };
   }),
 );

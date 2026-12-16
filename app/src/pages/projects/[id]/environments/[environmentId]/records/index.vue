@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Records read by the tools of an environment, by data source. */
 
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { watch } from "vue";
@@ -145,13 +146,9 @@ function olderVersions(): void {
                     "
                     :page="versions"
                   />
-                  <p
-                    v-else
-                    class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-                    data-testid="record-versions-empty"
-                  >
+                  <PanelEmpty v-else data-testid="record-versions-empty">
                     No records in the window.
-                  </p>
+                  </PanelEmpty>
                 </Panel>
                 <PaginationBar
                   v-if="

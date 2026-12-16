@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Conversations of an environment: the range of the page and filters (issue, user, agent, document), keyset pagination and per-row issues. */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
@@ -312,16 +313,16 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
               testid="unavailable-conversations"
               :missing="missingIdentity"
             />
-            <p
+            <PanelEmpty
               v-else-if="!filtered"
-              class="m-3 rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+              class="p-10 text-center"
               data-testid="conversations-none"
             >
               No conversations yet in this environment.
-            </p>
-            <div
+            </PanelEmpty>
+            <PanelEmpty
               v-else
-              class="m-3 flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
+              class="flex flex-col items-center gap-2 px-6 py-12 text-center"
               data-testid="conversations-no-match"
             >
               <p class="text-sm">
@@ -347,7 +348,7 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
                   >Clear filters</RouterLink
                 >
               </div>
-            </div>
+            </PanelEmpty>
           </Panel>
           <PaginationBar
             v-if="showPagination"

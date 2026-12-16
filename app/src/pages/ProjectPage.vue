@@ -434,8 +434,8 @@ async function create(envName: string): Promise<void> {
               <SettingsRow label="Keep text (days)" for="text-retention">
                 <div class="flex items-center gap-2">
                   <Input
-                    size="sm"
                     id="text-retention"
+                    size="sm"
                     :model-value="days ?? ''"
                     type="number"
                     min="1"

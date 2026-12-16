@@ -6,6 +6,7 @@
  * around the write and the call that caused it); from `lg` the newest write is open by default. The record is named by `source` and `id` in the query: either may hold a `/`.
  */
 
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import { useKeysetPager } from "@/composables/useKeysetPager";
@@ -237,13 +238,9 @@ const at = (iso: string | null): string =>
                     :selected="currentKey"
                     @select="select"
                   />
-                  <p
-                    v-else
-                    class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-                    data-testid="record-no-writes"
-                  >
+                  <PanelEmpty v-else data-testid="record-no-writes">
                     No write of this record was reported.
-                  </p>
+                  </PanelEmpty>
                   <RecordReads
                     v-if="!panelOpen && summary.reads.total > 0"
                     :total="summary.reads.total"

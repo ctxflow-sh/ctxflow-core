@@ -17,10 +17,7 @@ const snippet = otlpSnippet(endpoint, "<your API key>");
 </script>
 
 <template>
-  <section
-    class="rounded-xl border border-border bg-card p-8"
-    data-testid="empty-project"
-  >
+  <section class="p-2 sm:p-4" data-testid="empty-project">
     <p
       class="font-mono text-[11px] tracking-[0.18em] text-brand-aqua uppercase"
     >

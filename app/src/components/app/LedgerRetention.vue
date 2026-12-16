@@ -91,8 +91,8 @@ const shortens = computed(
       :for="`ledger-days-${slug}`"
     >
       <Input
-        size="sm"
         :id="`ledger-days-${slug}`"
+        size="sm"
         :model-value="draft ?? ''"
         type="number"
         min="1"

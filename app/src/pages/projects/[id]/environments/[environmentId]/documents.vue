@@ -4,6 +4,7 @@
  * document (`doc` in the query) in a panel with its chunks and versions.
  */
 
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
@@ -246,13 +247,12 @@ env.refreshWhenReady(refresh);
               <template #list>
                 <div class="flex h-full min-h-0 flex-col">
                   <Panel scroll>
-                    <p
+                    <PanelEmpty
                       v-if="page.items.length === 0"
-                      class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
                       data-testid="catalog-empty"
                     >
                       No retrievals in this environment for the range.
-                    </p>
+                    </PanelEmpty>
                     <template v-else>
                       <UnavailableBanner
                         v-if="env.missing(['S5']).length > 0"

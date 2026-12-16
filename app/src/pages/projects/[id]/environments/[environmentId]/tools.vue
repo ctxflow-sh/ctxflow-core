@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Tool calls per end user of an environment: per-user summary and the calls list. */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
@@ -381,13 +382,12 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                       </Button>
                     </template>
                   </div>
-                  <p
+                  <PanelEmpty
                     v-if="toolStats.items.length === 0"
-                    class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
                     data-testid="tool-stats-empty"
                   >
                     No tool calls in the window.
-                  </p>
+                  </PanelEmpty>
                 </Panel>
                 <Panel :border="['t']">
                   <template #header>
@@ -461,25 +461,20 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                   :turn-to="turnTo"
                   :conversation-to="conversationTo"
                 />
-                <p
+                <PanelEmpty
                   v-else-if="callsPage.nextCursor !== null"
-                  class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
                   data-testid="actions-empty-more"
                 >
                   No matching calls in this part of the range. Select Older to
                   search earlier calls.
-                </p>
-                <p
-                  v-else
-                  class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-                  data-testid="actions-empty"
-                >
+                </PanelEmpty>
+                <PanelEmpty v-else data-testid="actions-empty">
                   {{
                     filtered
                       ? "No calls match this filter in the range."
                       : "No tool calls in the range."
                   }}
-                </p>
+                </PanelEmpty>
               </Panel>
               <PaginationBar
                 docked

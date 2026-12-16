@@ -42,7 +42,7 @@ const rejection = computed(() =>
   >
     <div
       v-if="rejection"
-      class="mb-4 rounded-lg border border-border bg-card px-4 py-3 text-sm"
+      class="mb-4 border-b border-border pb-3 text-sm"
       data-testid="key-rejected"
     >
       <KeyRejection :rejection="rejection" testid="key-rejected-chip" />
@@ -56,7 +56,6 @@ const rejection = computed(() =>
     <template v-else>
       <ViewProgress
         v-if="loading"
-        class="m-4"
         :card="loading.progressCard.value"
         @cancel="loading.cancel()"
       />

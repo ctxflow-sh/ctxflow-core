@@ -4,6 +4,7 @@
  * filter and keyset paging, or the same runs grouped by pipeline, worker, status or day with each group
  * opening to its runs. The state is in the URL.
  */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
@@ -330,9 +331,9 @@ const hasResults = computed(() =>
               :rows="rows"
               :row-to="rowTo"
             />
-            <p
+            <PanelEmpty
               v-if="!hasResults && filtered"
-              class="m-3 flex flex-wrap items-center gap-x-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+              class="flex flex-wrap items-center gap-x-3"
               data-testid="pipelines-no-results"
             >
               No pipeline runs match these filters.
@@ -342,14 +343,10 @@ const hasResults = computed(() =>
                 data-testid="pipelines-clear-filters"
                 >Clear filters</RouterLink
               >
-            </p>
-            <p
-              v-else-if="!hasResults"
-              class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-              data-testid="pipelines-empty"
-            >
+            </PanelEmpty>
+            <PanelEmpty v-else-if="!hasResults" data-testid="pipelines-empty">
               No pipeline runs in the window.
-            </p>
+            </PanelEmpty>
           </Panel>
           <PaginationBar
             v-if="

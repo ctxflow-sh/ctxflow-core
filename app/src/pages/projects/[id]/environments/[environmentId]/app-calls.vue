@@ -4,6 +4,7 @@
  * (`group` in the query) in a panel with its figures and its calls.
  */
 
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
@@ -182,13 +183,9 @@ async function loadMore(): Promise<void> {
                     :selected="selected === null ? null : groupKey(selected)"
                     @select="select"
                   />
-                  <p
-                    v-else
-                    class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-                    data-testid="app-calls-empty"
-                  >
+                  <PanelEmpty v-else data-testid="app-calls-empty">
                     No app calls in the window.
-                  </p>
+                  </PanelEmpty>
                 </Panel>
                 <div
                   v-if="page.groupCount > shown.items.length"

@@ -244,7 +244,6 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       />
       <CallRows
         v-else
-        flat
         :rows="tools"
         :default-open="openCall ?? null"
         :texts="callRowTexts()"

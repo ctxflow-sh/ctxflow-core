@@ -76,10 +76,10 @@ const errorId = useId();
       >
         <div class="flex items-center gap-2">
           <Input
-            size="sm"
             :id="inputId"
             ref="renameInput"
             v-model="draft"
+            size="sm"
             class="flex-1"
             :disabled="!canManage || renaming"
             :aria-invalid="invalid"

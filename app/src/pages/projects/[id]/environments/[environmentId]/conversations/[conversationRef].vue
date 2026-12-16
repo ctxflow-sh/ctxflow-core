@@ -5,6 +5,7 @@
  * the screen itself on a phone until a turn is picked). The selected turn is `?turn=<ref>`; with none,
  * the first turn opens. `turns/:turnRef` redirects here.
  */
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useInfiniteQuery } from "@tanstack/vue-query";
 import { useMediaQuery, useTitle } from "@vueuse/core";
@@ -148,8 +149,8 @@ const turnTo = (ref: string) => selection.turnLocation(ref);
         </template>
         <template v-else-if="first === undefined">
           <ViewHeader title="Conversation" />
-          <p
-            class="m-4 rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+          <PanelEmpty
+            class="m-4 p-10 text-center"
             data-testid="conversation-no-turns"
           >
             This conversation has no turns yet.
@@ -158,7 +159,7 @@ const turnTo = (ref: string) => selection.turnLocation(ref);
               class="text-primary underline-offset-4 hover:underline"
               >Back to conversations</RouterLink
             >
-          </p>
+          </PanelEmpty>
         </template>
         <div
           v-else

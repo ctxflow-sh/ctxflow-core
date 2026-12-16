@@ -241,7 +241,7 @@ const redact = ref(true);
           description="How long raw payloads are kept before they are dropped."
           for="kit-retention"
         >
-          <Input size="sm" id="kit-retention" v-model="retention" />
+          <Input id="kit-retention" v-model="retention" size="sm" />
         </SettingsRow>
         <SettingsRow
           label="Redact prompts"

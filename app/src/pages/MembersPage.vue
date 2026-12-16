@@ -226,9 +226,9 @@ async function cancel(invitationId: string): Promise<void> {
     >
       <Label for="invite-email" class="text-sm">Invite by email</Label>
       <Input
-        size="sm"
         id="invite-email"
         v-model="email"
+        size="sm"
         type="email"
         placeholder="teammate@example.com"
         class="w-full sm:w-72"
