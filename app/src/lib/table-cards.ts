@@ -9,6 +9,8 @@
  * `row`: a card with two columns, the cells placed by the table. `cell`: no padding, text wraps, left
  * aligned. `labelled`: a cell that shows its `data-label` and a space before the value ("Chunks 25"); the
  * label is CSS content, so it is not part of the cell text. `head`: the header stays for screen readers.
+ * `CARDS_LG` has no `head`: the trace and span lists hide their sortable header below `lg` and sort
+ * with a select there.
  */
 const CARDS_MD = {
   table: "max-md:block",
@@ -21,7 +23,6 @@ const CARDS_MD = {
 } as const;
 export const CARDS_LG = {
   table: "max-lg:block",
-  head: "max-lg:sr-only",
   body: "max-lg:block",
   row: "max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-3 max-lg:gap-y-1 max-lg:px-4 max-lg:py-2.5",
   cell: "max-lg:min-w-0 max-lg:p-0 max-lg:text-left max-lg:whitespace-normal",

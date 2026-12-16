@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /**
  * Head row of a list of received telemetry: one sortable column per field (a button with `aria-sort`
- * on its cell) and optional plain columns after them (default slot). Below `lg`, where the rows are
- * cards, the head stays for screen readers only.
+ * on its cell) and optional plain columns after them (default slot). Hidden below `lg`, where the rows
+ * are cards and a select sorts.
  */
 import { computed } from "vue";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "@lucide/vue";
 import { TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CARDS_LG } from "@/lib/table-cards";
 import {
   INDEXED_SORTS,
   LONG_WINDOW_SORT_HINT,
@@ -66,7 +65,7 @@ const heads = computed(() =>
 </script>
 
 <template>
-  <TableHeader :class="CARDS_LG.head">
+  <TableHeader class="max-lg:hidden">
     <TableRow>
       <TableHead
         v-for="c in heads"
