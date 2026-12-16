@@ -112,12 +112,20 @@ const TICK_SHIFT: Record<number, string> = {
   100: "-translate-x-full",
 };
 
-/** Ticks at the start, middle and end of the elapsed extent; a single 0 when nothing elapsed. */
-export function axisTicks(extentMs: number): AxisTick[] {
-  const marks = extentMs > 0 ? [0, 50, 100] : [0];
+/** Ticks along the elapsed extent at `pcts` (default start, middle, end); a single 0 when nothing elapsed. */
+export function axisTicks(
+  extentMs: number,
+  pcts: readonly number[] = [0, 50, 100],
+): AxisTick[] {
+  const marks = extentMs > 0 ? pcts : [0];
   return marks.map((pct) => ({
     pct,
     label: formatElapsed((extentMs * pct) / 100),
     shift: TICK_SHIFT[pct] ?? "-translate-x-1/2",
   }));
+}
+
+/** Duration label of a span row: its elapsed time, or a dash when it has none. */
+export function durationLabel(span: { durationMs: number | null }): string {
+  return span.durationMs === null ? "—" : formatElapsed(span.durationMs);
 }

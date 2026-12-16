@@ -5,7 +5,7 @@
  * bar, instant for a zero duration, "No timing" when the span has no times.
  */
 import { computed } from "vue";
-import { axisTicks, formatElapsed } from "@/lib/span-timeline";
+import { axisTicks, durationLabel, formatElapsed } from "@/lib/span-timeline";
 import { turnTimeline, type TurnSpan } from "@/lib/turn-gantt";
 
 const props = defineProps<{
@@ -17,8 +17,6 @@ const emit = defineEmits<{ select: [spanRef: string] }>();
 
 const timeline = computed(() => turnTimeline(props.spans));
 const ticks = computed(() => axisTicks(timeline.value.extentMs));
-const durationLabel = (s: TurnSpan): string =>
-  s.durationMs === null ? "—" : formatElapsed(s.durationMs);
 </script>
 
 <template>

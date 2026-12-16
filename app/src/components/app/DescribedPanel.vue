@@ -3,6 +3,7 @@
  * A {@link Panel} with its title row (actions on the right) and a one-line description under it.
  * Used by the sections of the credentials page, which sit in a grid that draws their lines.
  */
+import PageNote from "@/components/app/PageNote.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 
@@ -17,12 +18,9 @@ defineProps<{
   <Panel :border="border">
     <template #header>
       <PanelHeader :title="title"><slot name="actions" /></PanelHeader>
-      <p
-        v-if="$slots.description"
-        class="border-b border-border px-3.5 py-2 text-xs text-muted-foreground"
-      >
+      <PageNote v-if="$slots.description" size="xs">
         <slot name="description" />
-      </p>
+      </PageNote>
     </template>
     <slot />
   </Panel>
