@@ -4,7 +4,6 @@
  * boxes, `graph-routing.ts` the routes and labels); on a phone the flow is top to bottom, curved and not
  * folded. Pure apart from the text measures, which are kept per page font.
  */
-import type { PipelineRunGraph } from "#shared/pipelines";
 import { autoLayout, type LayoutNode } from "@/lib/auto-layout";
 import {
   CANVAS_INSETS,
@@ -43,7 +42,6 @@ const stepWidth = (name: string): number =>
   );
 /** Places the steps for `orientation`, folding wide levels to `wrap` pixels; null when the run has no steps. */
 function placeBase(
-  graph: PipelineRunGraph,
   model: RunModel,
   orientation: Orientation,
   wrap: number,
@@ -138,7 +136,6 @@ const QUANTUM = 24;
  * On a phone the flow is top to bottom, curved and not folded. Results are kept per model and size.
  */
 export function layoutRun(
-  graph: PipelineRunGraph,
   model: RunModel,
   orientation: Orientation,
   room: number,
@@ -160,21 +157,14 @@ export function layoutRun(
     RANK_MAX,
     Math.max(RANK_MIN, Math.max(0, ...labels) + 18),
   );
-  const unfolded = placeBase(
-    graph,
-    model,
-    orientation,
-    Infinity,
-    rankGap,
-    "balanced",
-  );
+  const unfolded = placeBase(model, orientation, Infinity, rankGap, "balanced");
   if (unfolded === null) return null;
   let chosen = unfolded;
   if (orientation === "horizontal") {
     const tried = [{ base: unfolded, zoom: zoomOf(unfolded, qRoom, qHeight) }];
     const attempt = (wrap: number, fill: "balanced" | "full"): void => {
       if (wrap >= unfolded.width - 1) return;
-      const base = placeBase(graph, model, orientation, wrap, rankGap, fill);
+      const base = placeBase(model, orientation, wrap, rankGap, fill);
       // The same fold from another width or fill is kept once.
       if (
         base === null ||

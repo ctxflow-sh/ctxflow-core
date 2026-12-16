@@ -86,13 +86,7 @@ const {
   (room) => {
     // Reading the counter makes a font load re-run the layout.
     if (fonts.value < 0) return null;
-    return layoutRun(
-      props.graph,
-      model.value,
-      orientation.value,
-      room,
-      blockHeight.value,
-    );
+    return layoutRun(model.value, orientation.value, room, blockHeight.value);
   },
   (layout, places) => moveNodes(layout, places, RUN_COLUMN),
   [() => props.graph, orientation],
