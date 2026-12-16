@@ -111,6 +111,8 @@ const OVERLAY_GAP = 16;
 const OVERLAY_MARGIN = 8;
 /** Height of the canvas when its parent gives none and no `height` range is set. */
 const FILL_MIN_HEIGHT = 320;
+/** Height the minimap takes at the bottom of the box (its own height and the gap to the edge). */
+const MINIMAP_ROOM = 115;
 /** How long the hint about the wheel stays on screen, in milliseconds. */
 const HINT_MS = 2200;
 
@@ -148,10 +150,14 @@ const ownHeight = computed(() => {
   const l = layout.value;
   const range = props.height;
   if (l === null || range === undefined) return null;
+  const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
+  // A graph wider than the box is panned and has a minimap: it sits under the graph, not over it.
+  const panned = props.minimap && l.width * wholeZoom.value > availW + 1;
   const content =
     Math.ceil(l.height * wholeZoom.value) +
     FILL_INSETS.top +
-    FILL_INSETS.bottom;
+    FILL_INSETS.bottom +
+    (panned ? MINIMAP_ROOM : 0);
   // A graph read top to bottom (a phone) takes the room it needs: the page scrolls past it.
   const most =
     l.orientation === "vertical"
@@ -423,10 +429,18 @@ function onDragStop({ nodes: grabbed }: NodeDragEvent): void {
   });
   dragging.value = new Set();
   moving.value = false;
-  emit(
-    "move",
-    grabbed.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })),
-  );
+  // A drop that left every box where it was (a press, a jitter) is not a move: no Reset, no new layout.
+  const places = grabbed
+    .filter((n) => {
+      const at = placedById.value.get(n.id);
+      return (
+        at === undefined ||
+        Math.abs(at.x - n.position.x) >= 1 ||
+        Math.abs(at.y - n.position.y) >= 1
+      );
+    })
+    .map((n) => ({ id: n.id, x: n.position.x, y: n.position.y }));
+  if (places.length > 0) emit("move", places);
 }
 /** The edge as it is drawn now: without its route while one of its ends is dragged (the canvas draws a line between the two nodes as they are). */
 function drawn(p: PlacedEdge<E>): PlacedEdge<E> {

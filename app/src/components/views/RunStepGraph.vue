@@ -15,6 +15,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import type { PipelineRunGraph, RunItem } from "#shared/pipelines";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import RunEdgeItems from "@/components/views/RunEdgeItems.vue";
+import { EDGE_LABEL, EDGE_STROKE, NODE_LOOK } from "@/lib/graph-style";
 import RunStepCard from "@/components/views/RunStepCard.vue";
 import { useMovedLayout } from "@/composables/useMovedLayout";
 import type { PickedItem } from "@/composables/useRunPageState";
@@ -114,7 +115,7 @@ function look(n: RunStepNode): string {
     n.container
       ? "border-muted-foreground/50! bg-muted-foreground/[0.06]!"
       : "",
-    n.state === "failed" ? "border-destructive/70 bg-destructive/5" : "",
+    n.state === "failed" ? NODE_LOOK.failed : "",
     ends.value.has(n.id) ? "border-warning" : "",
     props.stepFilter === n.id ? "ring-2 ring-primary/70 border-primary" : "",
     "relative",
@@ -123,9 +124,9 @@ function look(n: RunStepNode): string {
 }
 function edgeClass(e: RunEdge): string {
   if (e.id === props.expanded) return "stroke-primary [stroke-width:3]";
-  if (e.dotted) return "stroke-muted-foreground/50";
+  if (e.dotted) return EDGE_STROKE.dotted;
   if (e.faint) return "stroke-primary/35 [stroke-width:1.5]";
-  return "stroke-primary/80";
+  return EDGE_STROKE.data;
 }
 const nodeAttrs = (n: RunStepNode): Record<string, string | undefined> => ({
   "data-step": n.step.name,
@@ -192,7 +193,7 @@ defineExpose({
         :node-attrs="nodeAttrs"
         :edge-attrs="edgeAttrs"
         :highlight="highlight"
-        label-class="font-medium text-primary !text-[13px]"
+        :label-class="EDGE_LABEL"
         @press="(n: RunStepNode) => emit('pressStep', n.id)"
         @press-edge="(e: RunEdge) => emit('pressEdge', e.id)"
         @press-pane="expandedEdge !== null && emit('closeEdge')"

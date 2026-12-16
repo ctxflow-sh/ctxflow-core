@@ -27,6 +27,8 @@ import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
+import GraphLegend from "@/components/views/GraphLegend.vue";
+import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { useMovedLayout } from "@/composables/useMovedLayout";
 import { FILL_INSETS } from "@/lib/graph-canvas";
@@ -39,7 +41,14 @@ import {
   type GraphNode,
   type NodeState,
 } from "@/lib/lineage-graph";
-import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+import {
+  EDGE_LABEL_ATTENTION,
+  EDGE_STROKE,
+  NODE_LOOK,
+  type LegendItem,
+  type NodeLook,
+} from "@/lib/graph-style";
+import type { StateTone } from "@/lib/state-tone";
 import type { CallRow } from "@/lib/turn-view";
 
 const props = defineProps<{
@@ -67,6 +76,13 @@ const graph = computed(() =>
 
 const orientation = computed(() => (phone.value ? "vertical" : "horizontal"));
 const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
+/** Open on its own with a stale or unclear chunk, and always on a phone; the reader can toggle. */
+const userOpen = ref<boolean | null>(null);
+const open = computed(
+  () => userOpen.value ?? (phone.value || graph.value?.attention === true),
+);
+const bodyId = useId();
+
 /** Smallest zoom of the first view and the height the canvas takes: its content, between the least and a share of the window. */
 const FIT_MIN_ZOOM = 0.7;
 const HEIGHT = { min: 176, maxViewport: 0.6 } as const;
@@ -88,15 +104,8 @@ const {
         );
   },
   (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
-  [graph, orientation],
+  [graph, orientation, open],
 );
-
-/** Open on its own with a stale or unclear chunk, and always on a phone; the reader can toggle. */
-const userOpen = ref<boolean | null>(null);
-const open = computed(
-  () => userOpen.value ?? (phone.value || graph.value?.attention === true),
-);
-const bodyId = useId();
 
 async function toggleDocument(key: string): Promise<void> {
   const next = new Set(expanded.value);
@@ -129,20 +138,35 @@ const TONE: Record<NodeState, StateTone> = {
   not_measured: "neutral",
   failed: "failed",
 };
-const LOOK: Record<NodeState, string> = {
-  current: "border-success/60",
-  stale:
-    "border-warning bg-warning/5 shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--warning)]",
-  ambiguous: "border-dashed border-muted-foreground/70",
-  unknown: "border-dashed border-muted-foreground/50",
-  not_measured: "border-border",
-  failed: "border-destructive bg-destructive/5",
+const LOOK: Record<NodeState, NodeLook> = {
+  current: "plain",
+  stale: "attention",
+  ambiguous: "unclear",
+  unknown: "unclear",
+  not_measured: "plain",
+  failed: "failed",
 };
-const EDGE: Record<string, string> = {
-  neutral: "stroke-muted-foreground/70",
-  attention: "stroke-warning",
-  failed: "stroke-destructive",
+/** Edge colour by tone: the data colour, or the one of the state it tells about. */
+const EDGE: Record<GraphEdge["tone"], string> = {
+  neutral: EDGE_STROKE.data,
+  attention: EDGE_STROKE.attention,
+  failed: EDGE_STROKE.failed,
 };
+const LEGEND: LegendItem[] = [
+  { label: "Current", state: { icon: CircleCheck, tone: "ok", look: "plain" } },
+  {
+    label: "Stale",
+    state: { icon: FileClock, tone: "attention", look: "attention" },
+  },
+  {
+    label: "Unclear or unknown",
+    state: { icon: CircleHelp, tone: "neutral", look: "unclear" },
+  },
+  {
+    label: "Not measured",
+    state: { icon: CircleMinus, tone: "neutral", look: "plain" },
+  },
+];
 const iconOf = (n: GraphNode): Component =>
   n.state === "stale" && n.deleted ? Trash2 : ICON[n.state];
 
@@ -228,44 +252,42 @@ onBeforeUnmount(() => clearTimeout(timer));
         draggable
         :moved="moved"
         :pressable="pressable"
-        :look="(n: GraphNode) => LOOK[n.state]"
+        :look="(n: GraphNode) => NODE_LOOK[LOOK[n.state]]"
         :expanded-of="
           (n: GraphNode) => (n.toggles !== null ? n.expanded : undefined)
         "
-        :edge-class="(e: GraphEdge) => EDGE[e.tone] ?? ''"
+        :edge-class="
+          (e: GraphEdge) => (e.dotted ? EDGE_STROKE.dotted : EDGE[e.tone])
+        "
+        :label-class="EDGE_LABEL_ATTENTION"
         @press="press"
         @move="onMove"
         @reset-layout="resetMoves"
       >
         <template #node="{ node: n }">
-          <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
-            <component
-              :is="iconOf(n)"
-              :class="['size-3.5 shrink-0', TONE_TEXT[TONE[n.state]]]"
-              aria-hidden="true"
-            />
-            <Database
-              v-if="n.kind === 'record'"
-              class="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-              data-testid="graph-record-mark"
-            />
-            <span class="min-w-0 truncate" aria-hidden="true">{{
-              n.label
-            }}</span>
-            <span
-              v-if="n.changedAfter"
-              class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
-              aria-hidden="true"
-              data-testid="graph-changed-after"
-            />
-          </span>
-          <span
-            v-if="n.sub"
-            class="min-w-0 truncate text-xs text-muted-foreground"
-            aria-hidden="true"
-            >{{ n.sub }}</span
+          <GraphNodeCard
+            :icon="iconOf(n)"
+            :tone="TONE[n.state]"
+            :label="n.label"
+            :sub="n.sub"
           >
+            <template #lead>
+              <Database
+                v-if="n.kind === 'record'"
+                class="size-3.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+                data-testid="graph-record-mark"
+              />
+            </template>
+            <template #trail>
+              <span
+                v-if="n.changedAfter"
+                class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+                aria-hidden="true"
+                data-testid="graph-changed-after"
+              />
+            </template>
+          </GraphNodeCard>
         </template>
       </LazyFlowCanvas>
 
@@ -302,27 +324,7 @@ onBeforeUnmount(() => clearTimeout(timer));
         >
       </p>
 
-      <ul
-        class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-        data-testid="graph-legend"
-      >
-        <li class="flex items-center gap-1.5">
-          <span class="size-3 rounded-sm border border-success/60" />Current
-        </li>
-        <li class="flex items-center gap-1.5">
-          <span
-            class="size-3 rounded-sm border border-warning shadow-[0_0_0_1px_var(--card),0_0_0_2px_var(--warning)]"
-          />Stale
-        </li>
-        <li class="flex items-center gap-1.5">
-          <span
-            class="size-3 rounded-sm border border-dashed border-muted-foreground/70"
-          />Unclear or unknown
-        </li>
-        <li class="flex items-center gap-1.5">
-          <span class="size-3 rounded-sm border border-border" />Not measured
-        </li>
-      </ul>
+      <GraphLegend class="mt-2" :items="LEGEND" testid="graph-legend" />
     </div>
   </section>
 </template>

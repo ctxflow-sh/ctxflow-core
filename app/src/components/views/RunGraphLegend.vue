@@ -3,7 +3,9 @@
 import { List } from "@lucide/vue";
 import { ref } from "vue";
 import type { RunGraphEdge } from "#shared/pipelines";
+import GraphLegend from "@/components/views/GraphLegend.vue";
 import { Button } from "@/components/ui/button";
+import type { LegendItem } from "@/lib/graph-style";
 import {
   Popover,
   PopoverContent,
@@ -11,6 +13,10 @@ import {
 } from "@/components/ui/popover";
 import { itemsLabel } from "@/lib/run-graph";
 
+const LINES: LegendItem[] = [
+  { label: "data: an item one step outputs, the next takes", line: "solid" },
+  { label: "order only: no data declared", line: "dotted" },
+];
 defineProps<{ flows: RunGraphEdge[] }>();
 const emit = defineEmits<{ press: [edgeId: string] }>();
 const open = ref(false);
@@ -29,38 +35,7 @@ function keepFocus(e: Event): void {
 </script>
 
 <template>
-  <div
-    class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
-    data-testid="run-graph-legend"
-  >
-    <span class="flex items-center gap-1.5">
-      <svg class="h-2 w-7" aria-hidden="true">
-        <line
-          x1="0"
-          y1="4"
-          x2="28"
-          y2="4"
-          class="stroke-primary/80"
-          stroke-width="2"
-        />
-      </svg>
-      data: an item one step outputs, the next takes
-    </span>
-    <span class="flex items-center gap-1.5">
-      <svg class="h-2 w-7" aria-hidden="true">
-        <line
-          x1="0"
-          y1="4"
-          x2="28"
-          y2="4"
-          class="stroke-muted-foreground/60"
-          stroke-width="2"
-          stroke-dasharray="2 5"
-          stroke-linecap="round"
-        />
-      </svg>
-      order only: no data declared
-    </span>
+  <GraphLegend :items="LINES" testid="run-graph-legend">
     <Popover v-if="flows.length > 0" v-model:open="open">
       <PopoverTrigger as-child>
         <Button variant="outline" size="xs" data-testid="run-graph-flows">
@@ -90,5 +65,5 @@ function keepFocus(e: Event): void {
         </ul>
       </PopoverContent>
     </Popover>
-  </div>
+  </GraphLegend>
 </template>

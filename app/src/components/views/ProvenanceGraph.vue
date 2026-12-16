@@ -29,11 +29,21 @@ import {
   type VersionState,
 } from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
+import GraphLegend from "@/components/views/GraphLegend.vue";
+import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import { Button } from "@/components/ui/button";
 import { useMovedLayout } from "@/composables/useMovedLayout";
 import { formatDateTime } from "@/lib/format";
 import { moveNodes } from "@/lib/graph-layout";
+import {
+  EDGE_LABEL,
+  EDGE_MATCHED,
+  EDGE_STROKE,
+  NODE_LOOK,
+  type LegendItem,
+  type NodeLook,
+} from "@/lib/graph-style";
 import {
   artifactName,
   artifactVersion,
@@ -44,7 +54,6 @@ import {
   type ProvNode,
   type ProvState,
 } from "@/lib/provenance-graph";
-import { TONE_TEXT } from "@/lib/state-tone";
 import { displayName } from "#shared/display-name";
 import type { useProvenanceGraph } from "@/composables/useProvenanceGraph";
 
@@ -91,32 +100,47 @@ const ICON: Record<ProvState, Component> = {
   open: Hourglass,
   turn: MessagesSquare,
 };
-const LOOK: Record<ProvState, string> = {
-  current: "border-success/60",
-  replaced:
-    "border-warning bg-warning/5 shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--warning)]",
-  deleted:
-    "border-warning bg-warning/5 shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--warning)]",
-  unknown: "border-dashed border-muted-foreground/50",
-  ambiguous: "border-dashed border-muted-foreground/70",
-  ok: "border-border",
-  failed: "border-destructive bg-destructive/5",
-  retried: "border-border",
-  open: "border-border",
-  turn: "border-border",
+const LOOK: Record<ProvState, NodeLook> = {
+  current: "plain",
+  replaced: "attention",
+  deleted: "attention",
+  unknown: "unclear",
+  ambiguous: "unclear",
+  ok: "plain",
+  failed: "failed",
+  retried: "plain",
+  open: "plain",
+  turn: "plain",
 };
-/** Steps are pills. */
-const look = (n: ProvNode): string =>
-  `${LOOK[n.state]} ${n.kind === "step" ? "rounded-full!" : ""}`;
+/** A step is the plain card; an artifact is a little deeper, so the two read apart besides their icons. */
+const look = (n: ProvNode): string => {
+  const classes = NODE_LOOK[LOOK[n.state]];
+  const item = n.kind === "artifact" && LOOK[n.state] !== "attention";
+  return item ? `${classes} bg-muted/40!` : classes;
+};
+const LEGEND: LegendItem[] = [
+  { label: "declared", line: "solid" },
+  { label: "matched", line: "matched" },
+  { label: "not observed", line: "dotted" },
+  { label: "current", state: { icon: CircleCheck, tone: "ok", look: "plain" } },
+  {
+    label: "replaced or deleted",
+    state: { icon: FileClock, tone: "attention", look: "attention" },
+  },
+  {
+    label: "unknown or unclear",
+    state: { icon: CircleHelp, tone: "neutral", look: "unclear" },
+  },
+];
 const iconOf = (n: ProvNode): Component => ICON[n.state];
 
 function edgeClass(e: ProvEdge): string {
   const s = e.source;
-  if (s.ended === "failed") return "stroke-destructive";
-  if (s.confidence === "unobserved") return "stroke-muted-foreground/70";
+  if (s.ended === "failed") return EDGE_STROKE.failed;
+  if (s.confidence === "unobserved") return EDGE_STROKE.dotted;
   if (s.confidence === "matched" || s.match === "ambiguous")
-    return "stroke-muted-foreground/70 [stroke-dasharray:6_4]";
-  return "stroke-muted-foreground/70";
+    return EDGE_MATCHED;
+  return EDGE_STROKE.data;
 }
 const edgeAttrs = (e: ProvEdge) => ({
   "data-kind": e.source.kind,
@@ -245,106 +269,40 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
       :edge-class="edgeClass"
       :edge-attrs="edgeAttrs"
       :node-attrs="nodeAttrs"
-      label-class="text-muted-foreground"
+      :label-class="EDGE_LABEL"
       @press="press"
       @move="onMove"
       @reset-layout="resetMoves"
     >
       <template #node="{ node: n }">
-        <span class="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
-          <component
-            :is="iconOf(n)"
-            :class="['size-3.5 shrink-0', TONE_TEXT[n.tone]]"
-            aria-hidden="true"
-          />
-          <Database
-            v-if="n.record"
-            class="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span
-            :class="[
-              'min-w-0 truncate',
-              n.state === 'retried' ? 'text-muted-foreground' : '',
-            ]"
-            aria-hidden="true"
-            >{{ n.label }}</span
-          >
-        </span>
-        <span
-          v-if="n.sub"
-          class="min-w-0 truncate text-xs text-muted-foreground"
-          aria-hidden="true"
-          >{{ n.sub }}</span
+        <GraphNodeCard
+          :icon="iconOf(n)"
+          :tone="n.tone"
+          :label="n.label"
+          :sub="n.sub"
+          :muted="n.state === 'retried'"
         >
+          <template #lead>
+            <Database
+              v-if="n.record"
+              class="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </template>
+        </GraphNodeCard>
       </template>
     </LazyFlowCanvas>
 
-    <ul
-      class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-      data-testid="provenance-legend"
-    >
-      <li class="flex items-center gap-1.5">
-        <svg class="h-2 w-6" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="24"
-            y2="4"
-            class="stroke-muted-foreground"
-            stroke-width="2"
-          /></svg
-        >declared
-      </li>
-      <li class="flex items-center gap-1.5">
-        <svg class="h-2 w-6" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="24"
-            y2="4"
-            class="stroke-muted-foreground"
-            stroke-width="2"
-            stroke-dasharray="6 4"
-          /></svg
-        >matched
-      </li>
-      <li class="flex items-center gap-1.5">
-        <svg class="h-2 w-6" aria-hidden="true">
-          <line
-            x1="0"
-            y1="4"
-            x2="24"
-            y2="4"
-            class="stroke-muted-foreground"
-            stroke-width="2"
-            stroke-dasharray="2 5"
-            stroke-linecap="round"
-          /></svg
-        >not observed
-      </li>
-      <li class="flex items-center gap-1.5">
-        <span class="size-3 rounded-sm border border-success/60" />current
-      </li>
-      <li class="flex items-center gap-1.5">
-        <span
-          class="size-3 rounded-sm border border-warning shadow-[0_0_0_1px_var(--card),0_0_0_2px_var(--warning)]"
-        />replaced or deleted
-      </li>
-      <li class="flex items-center gap-1.5">
-        <span
-          class="size-3 rounded-sm border border-dashed border-muted-foreground/60"
-        />unknown or unclear
-      </li>
-      <li
+    <GraphLegend :items="LEGEND" testid="provenance-legend">
+      <span
         v-if="hasLoop"
         class="flex items-center gap-1.5"
         data-testid="provenance-loop-note"
       >
         A line that loops back, under or over two nodes: the step wrote the
         version it took.
-      </li>
-    </ul>
+      </span>
+    </GraphLegend>
 
     <div
       class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"

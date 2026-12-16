@@ -3,7 +3,9 @@
 import { CircleCheck, CircleX, Hourglass, OctagonMinus } from "@lucide/vue";
 import { computed } from "vue";
 import { formatSpan } from "@/lib/format";
+import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
 import type { RunStepNode } from "@/lib/run-graph";
+import type { StateTone } from "@/lib/state-tone";
 
 const props = defineProps<{
   node: RunStepNode;
@@ -18,9 +20,9 @@ const icon = computed(() => {
   if (step.value.status === "failed") return CircleX;
   return step.value.endedAt === null ? Hourglass : CircleCheck;
 });
-const tone = computed(() => {
-  if (step.value.status === "failed") return "text-destructive";
-  return step.value.endedAt === null ? "text-muted-foreground" : "text-success";
+const tone = computed<StateTone>(() => {
+  if (step.value.status === "failed") return "failed";
+  return step.value.endedAt === null ? "neutral" : "ok";
 });
 const meta = computed(() => {
   const s = step.value;
@@ -32,7 +34,14 @@ const meta = computed(() => {
 </script>
 
 <template>
-  <span class="contents">
+  <GraphNodeCard
+    :icon="icon"
+    :tone="tone"
+    :label="step.name"
+    :sub="meta"
+    :sub-failed="step.status === 'failed'"
+    :container="container"
+  >
     <span
       v-if="endKind !== null"
       class="absolute -top-2.5 right-2 inline-flex items-center gap-1 rounded-full border border-warning bg-card px-1.5 text-[10px] font-medium text-warning"
@@ -42,35 +51,5 @@ const meta = computed(() => {
       <OctagonMinus class="size-3" aria-hidden="true" />
       stops here
     </span>
-    <span
-      :class="[
-        'flex min-w-0 items-center gap-1.5',
-        container ? 'text-[13px]' : 'text-[14px]',
-      ]"
-    >
-      <component
-        :is="icon"
-        :class="['size-3.5 shrink-0', tone]"
-        aria-hidden="true"
-      />
-      <span class="min-w-0 truncate font-medium" aria-hidden="true">{{
-        step.name
-      }}</span>
-      <span
-        v-if="container"
-        class="shrink-0 text-[12px] text-muted-foreground"
-        aria-hidden="true"
-        >{{ meta }}</span
-      >
-    </span>
-    <span
-      v-if="!container"
-      :class="[
-        'truncate text-[12px]',
-        step.status === 'failed' ? 'text-destructive' : 'text-muted-foreground',
-      ]"
-      aria-hidden="true"
-      >{{ meta }}</span
-    >
-  </span>
+  </GraphNodeCard>
 </template>
