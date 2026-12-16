@@ -10,6 +10,7 @@ import { useClientNow } from "@/composables/useClientNow";
 import { formatAgo } from "@/lib/api-keys";
 import { toast } from "vue-sonner";
 import OAuthOriginBadge from "@/components/app/OAuthOriginBadge.vue";
+import DescribedPanel from "@/components/app/DescribedPanel.vue";
 import QueryState from "@/components/app/QueryState.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -59,14 +60,15 @@ async function revoke(): Promise<void> {
 </script>
 
 <template>
-  <section class="flex flex-col gap-3" data-testid="connected-apps">
-    <div class="flex flex-col gap-0.5">
-      <h2 class="text-lg font-semibold tracking-[-0.01em]">Connected apps</h2>
-      <p class="text-sm text-muted-foreground">
-        Apps you approved to use ctxflow as you. Revoke one to disconnect it at
-        once.
-      </p>
-    </div>
+  <DescribedPanel
+    title="Connected apps"
+    :border="['r', 'b']"
+    data-testid="connected-apps"
+  >
+    <template #description>
+      Apps you approved to use ctxflow as you. Revoke one to disconnect it at
+      once.
+    </template>
 
     <QueryState
       :pending="appsQuery.isPending.value"
@@ -75,7 +77,7 @@ async function revoke(): Promise<void> {
     >
       <template #loading>
         <div
-          class="flex flex-col gap-2"
+          class="flex flex-col gap-2 px-3.5 py-3"
           data-testid="oauth-apps-loading"
           aria-busy="true"
         >
@@ -83,13 +85,10 @@ async function revoke(): Promise<void> {
           <Skeleton v-for="n in 2" :key="n" class="h-14 w-full" />
         </div>
       </template>
-      <ul
-        class="divide-y divide-border rounded-lg border border-border bg-card"
-        data-testid="oauth-apps-rows"
-      >
+      <ul class="divide-y divide-border" data-testid="oauth-apps-rows">
         <li
           v-if="(appsQuery.data.value ?? []).length === 0"
-          class="px-4 py-3 text-sm text-muted-foreground sm:px-5"
+          class="px-3.5 py-3 text-sm text-muted-foreground"
           data-testid="oauth-apps-empty"
         >
           No connected apps yet.
@@ -97,7 +96,7 @@ async function revoke(): Promise<void> {
         <li
           v-for="app in appsQuery.data.value ?? []"
           :key="app.id"
-          class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 sm:px-5"
+          class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3.5 py-2"
           :data-testid="`oauth-app-row-${app.id}`"
         >
           <span
@@ -177,5 +176,5 @@ async function revoke(): Promise<void> {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  </section>
+  </DescribedPanel>
 </template>

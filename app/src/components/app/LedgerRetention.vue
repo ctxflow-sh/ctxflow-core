@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /**
- * Ledger retention of one environment: a number of days or "keep forever". Styled like the text
- * retention of the project page. Presentational: `save` carries the days, or null for forever.
+ * Ledger retention of one environment: a number of days or "keep forever". Rows of a settings section. Presentational: `save` carries the days, or null for forever.
  */
 import { computed, ref, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import SettingsRow from "@/components/views/SettingsRow.vue";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
 import { MAX_LEDGER_RETENTION_DAYS } from "#shared/tenancy";
@@ -56,15 +55,24 @@ const shortens = computed(
 
 <template>
   <form
-    class="flex flex-col gap-4"
+    class="flex flex-col"
     :data-testid="`ledger-retention-${slug}`"
     @submit.prevent="valid && dirty && emit('save', next)"
   >
-    <div class="flex items-start justify-between gap-4">
-      <div class="flex flex-col gap-1">
-        <Label :for="`ledger-forever-${slug}`">Keep the ledger forever</Label>
+    <SettingsRow
+      label="Keep the ledger forever"
+      :for="`ledger-forever-${slug}`"
+    >
+      <div class="flex items-center gap-3">
+        <Switch
+          :id="`ledger-forever-${slug}`"
+          :model-value="forever"
+          :disabled="!canEdit || saving"
+          :data-testid="`ledger-forever-${slug}`"
+          @update:model-value="(v: boolean) => (forever = v)"
+        />
         <p
-          class="text-sm text-muted-foreground"
+          class="text-xs text-muted-foreground"
           :data-testid="`ledger-help-${slug}`"
         >
           <template v-if="forever"
@@ -76,67 +84,66 @@ const shortens = computed(
           >
         </p>
       </div>
-      <Switch
-        :id="`ledger-forever-${slug}`"
-        :model-value="forever"
-        :disabled="!canEdit || saving"
-        :data-testid="`ledger-forever-${slug}`"
-        @update:model-value="(v: boolean) => (forever = v)"
+    </SettingsRow>
+    <SettingsRow
+      v-if="!forever"
+      label="Keep evidence (days)"
+      :for="`ledger-days-${slug}`"
+    >
+      <Input
+        :id="`ledger-days-${slug}`"
+        :model-value="draft ?? ''"
+        type="number"
+        min="1"
+        :max="MAX_LEDGER_RETENTION_DAYS"
+        class="h-8 w-28 tabular-nums"
+        :aria-invalid="rangeError !== null"
+        :aria-describedby="
+          rangeError !== null ? `ledger-days-error-${slug}` : undefined
+        "
+        :disabled="!canEdit || saving || forever"
+        :data-testid="`ledger-days-${slug}`"
+        @update:model-value="
+          (v: string | number) => (draft = parseNumberInput(v))
+        "
       />
-    </div>
-    <div class="flex items-end gap-3">
-      <div v-if="!forever" class="flex flex-col gap-1.75">
-        <Label :for="`ledger-days-${slug}`">Keep evidence (days)</Label>
-        <Input
-          :id="`ledger-days-${slug}`"
-          :model-value="draft ?? ''"
-          type="number"
-          min="1"
-          :max="MAX_LEDGER_RETENTION_DAYS"
-          class="w-28 tabular-nums"
-          :aria-invalid="rangeError !== null"
-          :aria-describedby="
-            rangeError !== null ? `ledger-days-error-${slug}` : undefined
-          "
-          :disabled="!canEdit || saving || forever"
-          :data-testid="`ledger-days-${slug}`"
-          @update:model-value="
-            (v: string | number) => (draft = parseNumberInput(v))
-          "
-        />
-      </div>
+    </SettingsRow>
+    <div
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-2"
+    >
       <Button
         v-if="canEdit"
         type="submit"
         variant="outline"
+        size="sm"
         :disabled="saving || !valid || !dirty"
         aria-label="Save ledger retention"
         :data-testid="`ledger-save-${slug}`"
       >
         Save
       </Button>
+      <p
+        v-if="!canEdit"
+        class="text-sm text-muted-foreground"
+        :data-testid="`ledger-readonly-${slug}`"
+      >
+        {{ OWNER_OR_ADMIN_ONLY }}
+      </p>
+      <p
+        v-if="rangeError !== null"
+        :id="`ledger-days-error-${slug}`"
+        class="text-sm text-destructive"
+        :data-testid="`ledger-days-error-${slug}`"
+      >
+        {{ rangeError }}
+      </p>
+      <p
+        v-if="valid && shortens && dirty"
+        class="text-sm text-warning"
+        :data-testid="`ledger-warning-${slug}`"
+      >
+        Rows older than the new limit are deleted at the next daily sweep.
+      </p>
     </div>
-    <p
-      v-if="!canEdit"
-      class="text-sm text-muted-foreground"
-      :data-testid="`ledger-readonly-${slug}`"
-    >
-      {{ OWNER_OR_ADMIN_ONLY }}
-    </p>
-    <p
-      v-if="rangeError !== null"
-      :id="`ledger-days-error-${slug}`"
-      class="text-sm text-destructive"
-      :data-testid="`ledger-days-error-${slug}`"
-    >
-      {{ rangeError }}
-    </p>
-    <p
-      v-if="valid && shortens && dirty"
-      class="text-sm text-warning"
-      :data-testid="`ledger-warning-${slug}`"
-    >
-      Rows older than the new limit are deleted at the next daily sweep.
-    </p>
   </form>
 </template>

@@ -88,13 +88,10 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <ul
-    class="divide-y divide-border rounded-lg border border-border bg-card"
-    data-testid="key-rows"
-  >
+  <ul class="@container divide-y divide-border" data-testid="key-rows">
     <li
       v-if="rows.length === 0"
-      class="px-4 py-3 text-sm text-muted-foreground sm:px-5"
+      class="px-3.5 py-3 text-sm text-muted-foreground"
       data-testid="key-rows-none"
     >
       {{ emptyText ?? "No keys yet." }}
@@ -102,7 +99,7 @@ const rows = computed(() => {
     <li
       v-for="{ k, s } in rows"
       :key="k.id"
-      class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3 sm:grid-cols-[0.75rem_minmax(0,1.2fr)_8rem_minmax(0,1.6fr)_6.5rem] sm:px-5"
+      class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3.5 py-2 @2xl:grid-cols-[0.75rem_minmax(0,1.2fr)_8rem_minmax(0,1.6fr)_6.5rem]"
       :data-testid="`key-row-${k.id}`"
       :data-tone="s.tone"
     >
@@ -118,12 +115,12 @@ const rows = computed(() => {
         >{{ k.name }}</span
       >
       <code
-        class="col-start-2 row-start-2 truncate font-mono text-xs text-muted-foreground sm:col-start-auto sm:row-start-auto"
+        class="col-start-2 row-start-2 truncate font-mono text-xs text-muted-foreground @2xl:col-start-auto @2xl:row-start-auto"
         >{{ k.prefix }}…</code
       >
       <span
         :class="[
-          'col-start-2 row-start-3 inline-flex items-center gap-1 text-sm tabular-nums sm:col-start-auto sm:row-start-auto',
+          'col-start-2 row-start-3 inline-flex items-center gap-1 text-sm tabular-nums @2xl:col-start-auto @2xl:row-start-auto',
           TONE_TEXT[s.tone],
         ]"
         :data-testid="`key-state-${k.id}`"
@@ -142,7 +139,7 @@ const rows = computed(() => {
         />
       </span>
       <span
-        class="col-start-3 row-span-3 row-start-1 flex justify-end sm:col-start-auto sm:row-span-1 sm:row-start-auto"
+        class="col-start-3 row-span-3 row-start-1 flex justify-end @2xl:col-start-auto @2xl:row-span-1 @2xl:row-start-auto"
       >
         <Button
           v-if="k.revokedAt === null && k.replacedById === null && canRotate"

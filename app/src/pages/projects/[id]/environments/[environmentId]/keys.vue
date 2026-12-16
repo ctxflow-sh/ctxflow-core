@@ -20,6 +20,10 @@ import KeyRows from "@/components/app/KeyRows.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
 import SecretOnce from "@/components/app/SecretOnce.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -179,50 +183,61 @@ async function revokeConfirmed(): Promise<void> {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto flex max-w-4xl flex-col gap-4">
-      <ViewHeader title="Keys">
-        <Button
-          v-if="can({ apiKey: ['create'] })"
-          size="sm"
-          data-testid="key-create"
-          @click="createOpen = true"
-          ><Plus />Create key</Button
+    <EdgePage>
+      <ViewHeader title="Keys" />
+      <Toolbar>
+        <template #leading>
+          <p
+            class="flex items-center gap-2 text-sm text-muted-foreground"
+            data-testid="keys-endpoint"
+          >
+            Endpoint
+            <CopyId :value="endpoint" label="endpoint" testid="endpoint" />
+          </p>
+        </template>
+        <template #trailing>
+          <Button
+            v-if="can({ apiKey: ['create'] })"
+            size="sm"
+            data-testid="key-create"
+            @click="createOpen = true"
+            ><Plus />Create key</Button
+          >
+        </template>
+      </Toolbar>
+      <div v-if="rejected" class="border-b border-border px-3.5 py-2">
+        <AlertLine
+          tone="failed"
+          :action="
+            can({ apiKey: ['create'] })
+              ? { label: 'Create key', to: { query: { create: '1' } } }
+              : undefined
+          "
         >
-      </ViewHeader>
-      <p
-        class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
-        data-testid="keys-endpoint"
-      >
-        Endpoint
-        <CopyId :value="endpoint" label="endpoint" testid="endpoint" />
-      </p>
-      <AlertLine
-        v-if="rejected"
-        tone="failed"
-        :action="
-          can({ apiKey: ['create'] })
-            ? { label: 'Create key', to: { query: { create: '1' } } }
-            : undefined
-        "
-      >
-        <template v-if="rejected.revokedAt !== null">
-          The collector still sends
-          <strong class="font-medium">{{ rejected.name }}</strong>, which is
-          revoked.
-        </template>
-        <template v-else>
-          The collector sends
-          <strong class="font-medium">{{ rejected.name }}</strong> with a wrong
-          secret.
-        </template>
-      </AlertLine>
-      <KeyRows
-        :keys="keys"
-        :can-rotate="can({ apiKey: ['create'] })"
-        :can-revoke="can({ apiKey: ['revoke'] })"
-        @rotate="startRotate"
-        @revoke="(k: ApiKeySummary) => (revokeTarget = k)"
-      />
+          <template v-if="rejected.revokedAt !== null">
+            The collector still sends
+            <strong class="font-medium">{{ rejected.name }}</strong>, which is
+            revoked.
+          </template>
+          <template v-else>
+            The collector sends
+            <strong class="font-medium">{{ rejected.name }}</strong> with a
+            wrong secret.
+          </template>
+        </AlertLine>
+      </div>
+      <Panel scroll>
+        <template #header
+          ><PanelHeader title="Keys" :count="keys.length"
+        /></template>
+        <KeyRows
+          :keys="keys"
+          :can-rotate="can({ apiKey: ['create'] })"
+          :can-revoke="can({ apiKey: ['revoke'] })"
+          @rotate="startRotate"
+          @revoke="(k: ApiKeySummary) => (revokeTarget = k)"
+        />
+      </Panel>
 
       <CredentialDialogs
         v-model:create-open="createOpen"
@@ -349,6 +364,6 @@ async function revokeConfirmed(): Promise<void> {
           </template>
         </DialogContent>
       </Dialog>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

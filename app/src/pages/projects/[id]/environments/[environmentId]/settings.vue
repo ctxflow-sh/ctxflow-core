@@ -16,7 +16,17 @@ import RenameForm from "@/components/app/RenameForm.vue";
 import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
+import EdgePage from "@/components/app/EdgePage.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+
+/** Scrolls to a section and moves focus to it, so a keyboard user lands there. */
+function goTo(id: string): void {
+  const el = document.getElementById(id);
+  if (el === null) return;
+  el.scrollIntoView({ block: "start" });
+  el.focus({ preventScroll: true });
+}
 
 const env = useEnvironmentView();
 useTitle(() => `Settings · ${env.environmentName.value} · ctxflow`);
@@ -27,6 +37,29 @@ const queryClient = useQueryClient();
 const router = useRouter();
 const params = { projectId: env.projectId, environmentId: env.environmentId };
 const canManage = computed(() => can({ environment: ["delete"] }));
+/** Index links, only for the sections that are shown (same conditions as the template). */
+const navLinks = computed(() =>
+  [
+    {
+      id: "settings-ledger",
+      label: "Ledger",
+      destructive: false,
+      shown: settings.value !== undefined && !settingsError.value,
+    },
+    {
+      id: "settings-name",
+      label: "Name",
+      destructive: false,
+      shown: canManage.value,
+    },
+    {
+      id: "settings-danger",
+      label: "Danger zone",
+      destructive: true,
+      shown: canManage.value && now.value !== null,
+    },
+  ].filter((l) => l.shown),
+);
 const { impact, open: deleteOpen } = useDeleteImpact(
   orpc.projectEnvironments.environments.deleteImpact.queryOptions({
     input: params,
@@ -93,56 +126,82 @@ const { deleting, remove } = useConfirmedDelete({
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto flex max-w-3xl flex-col gap-4">
+    <EdgePage>
       <ViewHeader title="Settings" />
-      <p
-        v-if="settingsError"
-        class="rounded-xl border border-destructive/40 bg-card p-4 text-sm text-destructive"
-        data-testid="ledger-settings-error"
-        role="alert"
-      >
-        {{
-          errorMessage(settingsError, "Could not load the ledger retention.")
-        }}
-      </p>
-      <section
-        v-else-if="settings"
-        class="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
-        aria-labelledby="ledger-settings"
-        data-testid="ledger-settings"
-      >
-        <h2
-          id="ledger-settings"
-          class="text-lg font-semibold tracking-[-0.01em]"
+      <div class="flex min-h-0 flex-1">
+        <nav
+          class="hidden w-[180px] shrink-0 flex-col gap-px border-r border-border p-2 text-[13px] lg:flex"
+          aria-label="Sections"
+          data-testid="settings-nav"
         >
-          Ledger
-        </h2>
-        <LedgerRetention
-          :slug="env.environment.value?.slug ?? ''"
-          :days="settings.ledgerRetentionDays"
-          :can-edit="canEditRetention"
-          :saving="savingRetention"
-          @save="saveRetention"
-        />
-      </section>
-      <RenameForm
-        v-if="canManage"
-        scope="environment"
-        :name="env.environmentName.value"
-        :renaming="renaming"
-        @rename="rename"
-      />
-      <DangerZone
-        v-if="now !== null"
-        v-model:open="deleteOpen"
-        scope="environment"
-        :name="env.environmentName.value"
-        :impact="impact ?? null"
-        :now="now"
-        :can-manage="canManage"
-        :deleting="deleting"
-        @delete="remove"
-      />
-    </div>
+          <a
+            v-for="l in navLinks"
+            :key="l.id"
+            :href="`#${l.id}`"
+            :class="[
+              'rounded-md px-2 py-1 hover:bg-accent/40',
+              l.destructive ? 'text-destructive' : 'text-foreground',
+            ]"
+            @click.prevent="goTo(l.id)"
+            >{{ l.label }}</a
+          >
+        </nav>
+        <div class="min-w-0 flex-1">
+          <p
+            v-if="settingsError"
+            class="border-b border-destructive/40 px-3.5 py-3 text-sm text-destructive"
+            data-testid="ledger-settings-error"
+            role="alert"
+          >
+            {{
+              errorMessage(
+                settingsError,
+                "Could not load the ledger retention.",
+              )
+            }}
+          </p>
+          <SettingsSection
+            v-else-if="settings"
+            id="settings-ledger"
+            title="Ledger"
+            tabindex="-1"
+            class="outline-none"
+            data-testid="ledger-settings"
+          >
+            <LedgerRetention
+              :slug="env.environment.value?.slug ?? ''"
+              :days="settings.ledgerRetentionDays"
+              :can-edit="canEditRetention"
+              :saving="savingRetention"
+              @save="saveRetention"
+            />
+          </SettingsSection>
+          <RenameForm
+            v-if="canManage"
+            id="settings-name"
+            tabindex="-1"
+            class="outline-none"
+            scope="environment"
+            :name="env.environmentName.value"
+            :renaming="renaming"
+            @rename="rename"
+          />
+          <DangerZone
+            v-if="now !== null"
+            id="settings-danger"
+            v-model:open="deleteOpen"
+            tabindex="-1"
+            class="outline-none"
+            scope="environment"
+            :name="env.environmentName.value"
+            :impact="impact ?? null"
+            :now="now"
+            :can-manage="canManage"
+            :deleting="deleting"
+            @delete="remove"
+          />
+        </div>
+      </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

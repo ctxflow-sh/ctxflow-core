@@ -9,6 +9,8 @@ import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import EdgePage from "@/components/app/EdgePage.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 import LicenseActivate, {
   type CurrentLicense,
 } from "@/components/app/LicenseActivate.vue";
@@ -120,14 +122,17 @@ function cancel(): void {
 </script>
 
 <template>
-  <div class="flex justify-center pt-8" data-testid="license-activate-page">
-    <LicenseActivate
-      :state="state"
-      :plan="plan"
-      :current="current"
-      @action="router.push('/license')"
-      @confirm="confirm"
-      @cancel="cancel"
-    />
-  </div>
+  <EdgePage data-testid="license-activate-page">
+    <ViewHeader title="Activate license" />
+    <div class="flex justify-center px-4 pt-8">
+      <LicenseActivate
+        :state="state"
+        :plan="plan"
+        :current="current"
+        @action="router.push('/license')"
+        @confirm="confirm"
+        @cancel="cancel"
+      />
+    </div>
+  </EdgePage>
 </template>

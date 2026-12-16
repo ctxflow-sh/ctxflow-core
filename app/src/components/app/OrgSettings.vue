@@ -3,9 +3,12 @@
 import { ArrowRightIcon, UsersIcon } from "@lucide/vue";
 import { RouterLink } from "vue-router";
 import DangerZone from "@/components/app/DangerZone.vue";
+import EdgePage from "@/components/app/EdgePage.vue";
+import PageNote from "@/components/app/PageNote.vue";
 import RenameForm from "@/components/app/RenameForm.vue";
 import type { DeleteImpact } from "@/lib/account-data";
 import { plural } from "@/lib/format";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 
 defineProps<{
@@ -27,41 +30,38 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
 </script>
 
 <template>
-  <section
-    class="mx-auto flex max-w-3xl flex-col gap-6"
-    data-testid="org-settings"
-  >
-    <div>
-      <ViewHeader title="Organization" />
-      <p class="text-sm text-muted-foreground">
-        <template v-if="canManage"
-          >Name, team and deletion of this organization.</template
-        ><template v-else
-          ><strong class="font-medium text-foreground" data-testid="org-name">{{
-            name
-          }}</strong
-          >. Only an owner or admin can change its settings.</template
-        >
-      </p>
-    </div>
+  <EdgePage data-testid="org-settings">
+    <ViewHeader title="Organization" />
+    <PageNote>
+      <template v-if="canManage"
+        >Name, team and deletion of this organization.</template
+      ><template v-else
+        ><strong class="font-medium text-foreground" data-testid="org-name">{{
+          name
+        }}</strong
+        >. Only an owner or admin can change its settings.</template
+      >
+    </PageNote>
 
-    <RouterLink
-      to="/members"
-      class="group flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:bg-accent"
-      data-testid="org-members-link"
-    >
-      <UsersIcon class="size-4 text-muted-foreground" aria-hidden="true" />
-      <div class="flex flex-col">
-        <span class="text-sm font-medium">Members</span>
-        <span class="text-sm text-muted-foreground"
-          >{{ plural(memberCount, "member") }} · roles, invitations</span
-        >
-      </div>
-      <ArrowRightIcon
-        class="ml-auto size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-        aria-hidden="true"
-      />
-    </RouterLink>
+    <SettingsSection title="Team">
+      <RouterLink
+        to="/members"
+        class="group flex items-center gap-3 border-b border-border px-3.5 py-3 transition-colors hover:bg-accent/40"
+        data-testid="org-members-link"
+      >
+        <UsersIcon class="size-4 text-muted-foreground" aria-hidden="true" />
+        <div class="flex flex-col">
+          <span class="text-sm font-medium">Members</span>
+          <span class="text-xs text-muted-foreground"
+            >{{ plural(memberCount, "member") }} · roles, invitations</span
+          >
+        </div>
+        <ArrowRightIcon
+          class="ml-auto size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+          aria-hidden="true"
+        />
+      </RouterLink>
+    </SettingsSection>
 
     <RenameForm
       v-if="canManage"
@@ -82,5 +82,5 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
       :deleting="deleting"
       @delete="$emit('delete')"
     />
-  </section>
+  </EdgePage>
 </template>

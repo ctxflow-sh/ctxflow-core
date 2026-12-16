@@ -36,7 +36,17 @@ import { formatDate } from "@/lib/format";
 import { orpc } from "@/lib/orpc";
 import { requiredError } from "@/lib/validation";
 import type { PendingDeletion as PendingItem } from "#shared/purge";
+import EdgePage from "@/components/app/EdgePage.vue";
+import PageNote from "@/components/app/PageNote.vue";
+import Panel from "@/components/views/Panel.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 
 useTitle("Projects · ctxflow");
 
@@ -127,72 +137,80 @@ async function create(): Promise<void> {
 </script>
 
 <template>
-  <section class="mx-auto flex max-w-3xl flex-col gap-6">
-    <div class="flex items-start justify-between gap-4">
-      <div>
-        <ViewHeader title="Projects" />
-        <p class="text-sm text-muted-foreground">
-          A project is the isolation boundary: its data and keys never mix with
-          another project.
-        </p>
-      </div>
-      <DemoTryButton v-if="showDemoButton" />
-    </div>
+  <EdgePage data-testid="projects-page">
+    <ViewHeader title="Projects" />
+    <PageNote>
+      A project is the isolation boundary: its data and keys never mix with
+      another project.
+    </PageNote>
 
-    <form
-      v-if="can({ project: ['create'] })"
-      class="flex flex-col gap-1.5"
-      novalidate
-      @submit.prevent="create"
+    <div
+      v-if="can({ project: ['create'] }) || showDemoButton"
+      class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3.5 py-2"
     >
-      <div class="flex items-end gap-3">
-        <div class="flex flex-1 flex-col gap-1.75">
-          <Label for="project-name">New project</Label>
-          <Input
-            id="project-name"
-            v-model="name"
-            placeholder="support-agent"
-            data-testid="project-name"
-            :aria-invalid="nameInvalid"
-            :aria-describedby="nameInvalid ? 'project-name-error' : undefined"
-            :disabled="pending"
-          />
-        </div>
-        <Button type="submit" data-testid="project-create" :disabled="pending">
+      <form
+        v-if="can({ project: ['create'] })"
+        class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5"
+        novalidate
+        @submit.prevent="create"
+      >
+        <Label for="project-name" class="text-sm">New project</Label>
+        <Input
+          id="project-name"
+          v-model="name"
+          placeholder="support-agent"
+          class="h-8 w-full sm:w-64"
+          data-testid="project-name"
+          :aria-invalid="nameInvalid"
+          :aria-describedby="nameInvalid ? 'project-name-error' : undefined"
+          :disabled="pending"
+        />
+        <Button
+          type="submit"
+          size="sm"
+          data-testid="project-create"
+          :disabled="pending"
+        >
           Create project
         </Button>
-      </div>
-      <p
-        v-if="nameInvalid"
-        id="project-name-error"
-        role="alert"
-        class="text-sm text-destructive"
-        data-testid="project-name-error"
-      >
-        Enter a project name.
-      </p>
-    </form>
+        <p
+          v-if="nameInvalid"
+          id="project-name-error"
+          role="alert"
+          class="text-sm text-destructive"
+          data-testid="project-name-error"
+        >
+          Enter a project name.
+        </p>
+      </form>
+      <DemoTryButton v-if="showDemoButton" class="ml-auto" />
+    </div>
 
     <QueryState
       :pending="projectsQuery.isPending.value"
       :error="projectsQuery.error.value"
       @retry="projectsQuery.refetch()"
     >
-      <div class="rounded-xl border border-border bg-card">
-        <Table data-testid="project-list">
-          <TableHeader>
+      <Panel scroll>
+        <Table size="dense" :class="CARD_TABLE" data-testid="project-list">
+          <TableHeader :class="CARD_HEAD">
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Slug</TableHead>
               <TableHead class="text-right">Created</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody :class="CARD_BODY">
             <TableRow
               v-if="!projects?.length && !deletedProjects.length"
+              :class="CARD_ROW"
               data-testid="project-empty"
             >
-              <TableCell colspan="3" class="text-center text-muted-foreground">
+              <TableCell
+                colspan="3"
+                :class="CARD_CELL"
+                class="text-center text-muted-foreground max-md:col-span-2"
+              >
                 No projects yet.
               </TableCell>
             </TableRow>
@@ -201,13 +219,14 @@ async function create(): Promise<void> {
               :id="`project-live-${p.id}`"
               :key="p.id"
               tabindex="-1"
+              :class="CARD_ROW"
               class="relative outline-none"
               :data-testid="`project-row-${p.slug}`"
             >
-              <TableCell>
+              <TableCell :class="CARD_CELL" class="max-md:col-span-2">
                 <RouterLink
                   :to="`/projects/${p.id}`"
-                  class="outline-none after:absolute after:inset-0 hover:text-primary focus-visible:underline"
+                  class="font-medium outline-none after:absolute after:inset-0 hover:text-primary focus-visible:underline"
                   >{{ p.name }}</RouterLink
                 >
                 <Badge
@@ -218,18 +237,27 @@ async function create(): Promise<void> {
                   >Demo</Badge
                 >
               </TableCell>
-              <TableCell class="font-mono text-[13px]">{{ p.slug }}</TableCell>
-              <TableCell class="text-right text-muted-foreground">{{
-                formatDate(p.createdAt)
+              <TableCell :class="CARD_CELL" class="font-mono text-[13px]">{{
+                p.slug
               }}</TableCell>
+              <TableCell
+                :class="CARD_CELL"
+                class="text-right text-muted-foreground"
+                >{{ formatDate(p.createdAt) }}</TableCell
+              >
             </TableRow>
             <TableRow
               v-for="p in deletedProjects"
               :key="p.id"
+              :class="CARD_ROW"
               class="bg-destructive/5 text-muted-foreground"
               :data-testid="`project-pending-${p.id}`"
             >
-              <TableCell colspan="3">
+              <TableCell
+                colspan="3"
+                :class="CARD_CELL"
+                class="max-md:col-span-2"
+              >
                 <PendingDeletion
                   :name="p.name"
                   :purge-after="p.purgeAfter"
@@ -246,7 +274,7 @@ async function create(): Promise<void> {
             </TableRow>
           </TableBody>
         </Table>
-      </div>
+      </Panel>
     </QueryState>
     <PurgeNowDialog
       v-model:open="purgeNow.open.value"
@@ -259,5 +287,5 @@ async function create(): Promise<void> {
       :now="now"
       @confirm="purge"
     />
-  </section>
+  </EdgePage>
 </template>

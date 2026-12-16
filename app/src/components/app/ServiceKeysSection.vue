@@ -7,6 +7,7 @@
 import { Plus } from "@lucide/vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
+import DescribedPanel from "@/components/app/DescribedPanel.vue";
 import CredentialDialogs from "@/components/app/CredentialDialogs.vue";
 import CredentialRows from "@/components/app/CredentialRows.vue";
 import { Button } from "@/components/ui/button";
@@ -124,26 +125,28 @@ function scopeOf(row: { projectId?: string | null }): string | null {
 </script>
 
 <template>
-  <section class="flex flex-col gap-3" data-testid="service-keys">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div class="flex flex-col gap-0.5">
-        <h2 class="text-lg font-semibold tracking-[-0.01em]">Service keys</h2>
-        <p class="text-sm text-muted-foreground">
-          {{
-            canCreate || myRole === null
-              ? "Owned by the organization. For CI and automation."
-              : "You can see the keys. Members and admins create and revoke them."
-          }}
-        </p>
-      </div>
+  <DescribedPanel
+    title="Service keys"
+    :border="['r', 'b']"
+    data-testid="service-keys"
+  >
+    <template #actions>
       <Button
+        size="xs"
         :disabled="!canCreate || pending"
         :aria-describedby="canCreate ? undefined : NOTE_ID"
         data-testid="service-key-create"
         @click="openCreate"
         ><Plus />Create service key</Button
       >
-    </div>
+    </template>
+    <template #description>
+      {{
+        canCreate || myRole === null
+          ? "Owned by the organization. For CI and automation."
+          : "You can see the keys. Members and admins create and revoke them."
+      }}
+    </template>
 
     <CredentialRows
       :pending="keysQuery.isPending.value"
@@ -161,7 +164,7 @@ function scopeOf(row: { projectId?: string | null }): string | null {
     <p
       v-if="!canCreate && myRole !== null"
       :id="NOTE_ID"
-      class="text-[13px] text-muted-foreground"
+      class="px-3.5 py-2 text-[13px] text-muted-foreground"
       data-testid="service-keys-note"
     >
       Your role is {{ myRole }}. Ask a member or an admin of the organization to
@@ -278,5 +281,5 @@ function scopeOf(row: { projectId?: string | null }): string | null {
         </div>
       </template>
     </CredentialDialogs>
-  </section>
+  </DescribedPanel>
 </template>

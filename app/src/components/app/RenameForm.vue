@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * Name of a project, environment or organization, in its own card with its own heading. Saving an empty
+ * Name of a project, environment or organization, as a settings section. Saving an empty
  * name shows the reason next to the field. Presentational: the parent sends the request and sets `renaming`.
  */
 import { computed, nextTick, ref, useId, watch } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import SettingsRow from "@/components/views/SettingsRow.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import { requiredError } from "@/lib/validation";
 
 const props = withDefaults(
@@ -60,59 +61,52 @@ watch(
       el.focus();
   },
 );
-const headingId = useId();
 const inputId = useId();
 const errorId = useId();
 </script>
 
 <template>
-  <section
-    class="flex flex-col gap-3 rounded-xl border border-border bg-card p-5"
-    :aria-labelledby="headingId"
-    :data-testid="`rename-section-${scope}`"
-  >
-    <h2 :id="headingId" class="text-lg font-semibold tracking-[-0.01em]">
-      Name
-    </h2>
-    <form
-      class="flex flex-col gap-1.5"
-      novalidate
-      :data-testid="`rename-form-${scope}`"
-      @submit.prevent="submit"
-    >
-      <div class="flex items-end gap-3">
-        <div class="flex flex-1 flex-col gap-1.75">
-          <Label :for="inputId">Name</Label>
+  <SettingsSection title="Name" :data-testid="`rename-section-${scope}`">
+    <SettingsRow label="Name" :for="inputId">
+      <form
+        class="flex flex-col gap-1.5"
+        novalidate
+        :data-testid="`rename-form-${scope}`"
+        @submit.prevent="submit"
+      >
+        <div class="flex items-center gap-2">
           <Input
             :id="inputId"
             ref="renameInput"
             v-model="draft"
+            class="h-8 flex-1"
             :disabled="!canManage || renaming"
             :aria-invalid="invalid"
             :aria-describedby="invalid ? errorId : undefined"
             :data-testid="`rename-input-${scope}`"
           />
+          <Button
+            v-if="canManage"
+            type="submit"
+            variant="outline"
+            size="sm"
+            :disabled="unchanged || renaming"
+            :aria-label="`Save ${scope} name`"
+            :data-testid="`rename-save-${scope}`"
+          >
+            Save
+          </Button>
         </div>
-        <Button
-          v-if="canManage"
-          type="submit"
-          variant="outline"
-          :disabled="unchanged || renaming"
-          :aria-label="`Save ${scope} name`"
-          :data-testid="`rename-save-${scope}`"
+        <p
+          v-if="invalid"
+          :id="errorId"
+          role="alert"
+          class="text-sm text-destructive"
+          :data-testid="`rename-error-${scope}`"
         >
-          Save
-        </Button>
-      </div>
-      <p
-        v-if="invalid"
-        :id="errorId"
-        role="alert"
-        class="text-sm text-destructive"
-        :data-testid="`rename-error-${scope}`"
-      >
-        {{ error }}
-      </p>
-    </form>
-  </section>
+          {{ error }}
+        </p>
+      </form>
+    </SettingsRow>
+  </SettingsSection>
 </template>

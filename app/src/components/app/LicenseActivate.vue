@@ -5,14 +5,7 @@
  */
 import { CircleAlert, CircleCheck, Loader, TriangleAlert } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import Panel from "@/components/views/Panel.vue";
 import { STATE_LABEL, formatEpochDay } from "@/lib/license-view";
 import type { ActivationState } from "@/lib/license-view";
 import type { LicenseState } from "#shared/license";
@@ -65,12 +58,13 @@ const ERRORS: Record<
 </script>
 
 <template>
-  <Card
-    class="w-full max-w-md text-center"
+  <Panel
+    :border="['t', 'r', 'b', 'l']"
+    class="w-full max-w-md py-6 text-center"
     :data-testid="`activate-${state}`"
     role="status"
   >
-    <CardHeader class="justify-items-center">
+    <div class="flex flex-col items-center gap-1.5 px-6">
       <span
         class="mb-1 flex size-11 items-center justify-center rounded-full border border-border"
         :class="
@@ -88,28 +82,35 @@ const ERRORS: Record<
         <CircleCheck v-else-if="state === 'success'" class="size-5" />
         <CircleAlert v-else class="size-5" />
       </span>
-      <CardTitle>{{
-        state === "loading"
-          ? "Activating license"
-          : state === "confirm"
-            ? "Activate this license?"
-            : state === "success"
-              ? "License activated"
-              : ERRORS[state].title
-      }}</CardTitle>
-      <CardDescription>{{
-        state === "loading"
-          ? "Contacting the license server."
-          : state === "confirm"
-            ? "A link asked to activate a license on this instance. Activate it only if you expect it and trust where the link came from."
-            : state === "success"
-              ? plan
-                ? `Plan ${plan} is active on this instance.`
-                : "This instance is licensed."
-              : ERRORS[state].body
-      }}</CardDescription>
-    </CardHeader>
-    <CardContent v-if="state === 'confirm'" class="flex flex-col gap-3 text-sm">
+      <h2 class="text-base font-semibold">
+        {{
+          state === "loading"
+            ? "Activating license"
+            : state === "confirm"
+              ? "Activate this license?"
+              : state === "success"
+                ? "License activated"
+                : ERRORS[state].title
+        }}
+      </h2>
+      <p class="text-sm text-muted-foreground">
+        {{
+          state === "loading"
+            ? "Contacting the license server."
+            : state === "confirm"
+              ? "A link asked to activate a license on this instance. Activate it only if you expect it and trust where the link came from."
+              : state === "success"
+                ? plan
+                  ? `Plan ${plan} is active on this instance.`
+                  : "This instance is licensed."
+                : ERRORS[state].body
+        }}
+      </p>
+    </div>
+    <div
+      v-if="state === 'confirm'"
+      class="flex flex-col gap-3 px-6 pt-4 text-sm"
+    >
       <p
         v-if="current && current.state !== 'unlicensed'"
         class="rounded-md border border-warning p-3 text-left"
@@ -127,8 +128,8 @@ const ERRORS: Record<
       <p v-else class="text-muted-foreground" data-testid="activate-no-current">
         This instance has no license yet.
       </p>
-    </CardContent>
-    <CardFooter v-if="state === 'confirm'" class="justify-center gap-2">
+    </div>
+    <div v-if="state === 'confirm'" class="flex justify-center gap-2 px-6 pt-4">
       <Button
         variant="outline"
         data-testid="activate-dismiss"
@@ -139,15 +140,15 @@ const ERRORS: Record<
       <Button data-testid="activate-submit" @click="emit('confirm')">
         Activate
       </Button>
-    </CardFooter>
-    <CardContent v-else-if="state === 'loading'">
+    </div>
+    <div v-else-if="state === 'loading'" class="px-6 pt-4">
       <div class="mx-auto h-1 w-40 overflow-hidden rounded-full bg-muted">
         <div class="h-full w-1/3 animate-pulse rounded-full bg-primary" />
       </div>
-    </CardContent>
-    <CardFooter
+    </div>
+    <div
       v-if="state !== 'loading' && state !== 'confirm'"
-      class="justify-center"
+      class="flex justify-center px-6 pt-4"
     >
       <Button
         :variant="state === 'success' ? 'default' : 'outline'"
@@ -156,6 +157,6 @@ const ERRORS: Record<
       >
         {{ state === "success" ? "Go to license" : ERRORS[state].action }}
       </Button>
-    </CardFooter>
-  </Card>
+    </div>
+  </Panel>
 </template>

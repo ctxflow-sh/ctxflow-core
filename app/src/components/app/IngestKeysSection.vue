@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import DescribedPanel from "@/components/app/DescribedPanel.vue";
 import QueryState from "@/components/app/QueryState.vue";
 import { Label } from "@/components/ui/label";
 import {
@@ -26,13 +27,14 @@ const projectId = computed(() => picked.value ?? projects.value[0]?.id ?? null);
 </script>
 
 <template>
-  <section class="flex flex-col gap-3" data-testid="ingest-keys">
-    <div class="flex flex-col gap-0.5">
-      <h2 class="text-lg font-semibold tracking-[-0.01em]">Ingest keys</h2>
-      <p class="text-sm text-muted-foreground">
-        Send traces to one environment. Managed per environment.
-      </p>
-    </div>
+  <DescribedPanel
+    title="Ingest keys"
+    :border="['r', 'b']"
+    data-testid="ingest-keys"
+  >
+    <template #description>
+      Send traces to one environment. Managed per environment.
+    </template>
     <QueryState
       :pending="projectsQuery.isPending.value"
       :error="projectsQuery.error.value"
@@ -40,7 +42,7 @@ const projectId = computed(() => picked.value ?? projects.value[0]?.id ?? null);
     >
       <template #loading>
         <div
-          class="flex flex-col gap-2"
+          class="flex flex-col gap-2 px-3.5 py-3"
           data-testid="ingest-keys-loading"
           aria-busy="true"
         >
@@ -49,7 +51,7 @@ const projectId = computed(() => picked.value ?? projects.value[0]?.id ?? null);
         </div>
       </template>
       <div
-        class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:px-5"
+        class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3"
       >
         <p
           v-if="projectId === null"
@@ -93,5 +95,5 @@ const projectId = computed(() => picked.value ?? projects.value[0]?.id ?? null);
         </template>
       </div>
     </QueryState>
-  </section>
+  </DescribedPanel>
 </template>
