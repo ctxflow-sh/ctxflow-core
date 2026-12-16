@@ -24,7 +24,6 @@ const tabs = computed(() =>
 
 <template>
   <LinkTabs
-    variant="underline"
     :tabs="tabs"
     :current="current"
     label="Documents"

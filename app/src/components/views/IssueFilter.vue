@@ -10,6 +10,7 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import type { OmissionCounts } from "#shared/agent-read";
 import type { OmissionKind } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
+import { chipClass } from "@/lib/chip";
 import { TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{
@@ -50,12 +51,7 @@ const ACTIVE_RING: Record<string, string> = {
     <RouterLink
       :to="{ query: withIssue(null) }"
       :aria-current="active === null ? 'true' : undefined"
-      :class="[
-        'inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-2.5 py-0.5 text-xs transition-colors',
-        active === null
-          ? 'border-foreground/40 bg-secondary text-foreground'
-          : 'border-border text-muted-foreground hover:text-foreground',
-      ]"
+      :class="chipClass(active === null)"
       data-testid="issue-chip-all"
       >All</RouterLink
     >

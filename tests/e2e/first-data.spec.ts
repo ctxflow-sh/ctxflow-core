@@ -37,7 +37,7 @@ async function openWaitingThenIngest(
   await page.goto(
     `/projects/${tenant.projectId}/environments/${tenant.environmentId}/usage${query}`,
   );
-  await expect(page.getByTestId("usage-range")).toBeVisible();
+  await expect(page.getByTestId("range-picker")).toBeVisible();
   await expect(page.getByTestId("usage-grid")).toHaveCount(0);
   // Frozen: the poller must not notice the data before the clock has moved on.
   await page.clock.pauseAt(Date.now() + 5_000);

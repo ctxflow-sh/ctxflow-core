@@ -29,10 +29,8 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { Badge } from "@/components/ui/badge";
 import { groupDestination, groupKey } from "@/lib/app-call-group";
 import { orpc } from "@/lib/orpc";
-import { rangeText } from "@/lib/range";
 
 const env = useEnvironmentView();
 const route = useRoute();
@@ -167,14 +165,6 @@ async function loadMore(): Promise<void> {
                 <Panel scroll>
                   <template #header>
                     <PanelHeader title="Calls by service and destination">
-                      <Badge
-                        variant="outline"
-                        class="text-muted-foreground"
-                        data-testid="app-calls-window"
-                        >{{
-                          rangeText(page.window.from, page.window.to)
-                        }}</Badge
-                      >
                     </PanelHeader>
                   </template>
                   <AppCallGroups

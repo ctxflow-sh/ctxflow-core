@@ -119,10 +119,9 @@ const redact = ref(true);
     </div>
 
     <div class="border border-border" data-testid="kit-linktabs">
-      <PanelHeader title="LinkTabs · underline" />
+      <PanelHeader title="LinkTabs" />
       <div class="px-3 py-1">
         <LinkTabs
-          variant="underline"
           label="Kit sections"
           testid="kit-linktabs-nav"
           item-testid="kit-linktab-"

@@ -1,11 +1,9 @@
 <script setup lang="ts">
 /** Records view: renders one `RecordsRead` response (the records read and written, by data source). */
 import { Database } from "@lucide/vue";
-import { appliedRangeText } from "@/lib/range";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
-import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -42,11 +40,7 @@ defineEmits<{ newer: []; older: [] }>();
   >
     <Panel scroll>
       <template #header>
-        <PanelHeader title="Sources" :count="data.items.length">
-          <Badge variant="outline" data-testid="range-badge">{{
-            appliedRangeText(data.range)
-          }}</Badge>
-        </PanelHeader>
+        <PanelHeader title="Sources" :count="data.items.length" />
       </template>
 
       <PanelEmpty

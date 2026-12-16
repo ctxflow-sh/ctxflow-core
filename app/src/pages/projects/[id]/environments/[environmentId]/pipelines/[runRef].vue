@@ -17,7 +17,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
-import LinkTabs from "@/components/views/LinkTabs.vue";
+import ChipGroup from "@/components/views/ChipGroup.vue";
 import PipelineSteps from "@/components/views/PipelineSteps.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
 import RunGraphLegend from "@/components/views/RunGraphLegend.vue";
@@ -589,8 +589,9 @@ function setTab(tab: string | number): void {
               </TabsContent>
               <TabsContent value="executions" class="rv-in">
                 <div class="flex flex-col gap-2 pt-1" data-testid="run-steps">
-                  <LinkTabs
-                    :tabs="stepViewTabs"
+                  <ChipGroup
+                    wrap
+                    :options="stepViewTabs"
                     :current="stepsView"
                     label="Steps view"
                     testid="steps-view"
