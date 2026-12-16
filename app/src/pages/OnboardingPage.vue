@@ -480,8 +480,8 @@ async function submitSetUp(): Promise<void> {
           />
           {{
             demoChat
-              ? "We create the project demo-agent with sample data and open Chat demo."
-              : "We create the project demo-agent with sample data. Live chat is off on this instance."
+              ? "We create a demo project with sample data and open Chat demo."
+              : "We create a demo project with sample data. Live chat is off on this instance."
           }}
         </p>
         <div v-if="!demo" class="flex flex-col gap-2">

@@ -205,7 +205,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       <span
         class="hidden truncate text-sm text-muted-foreground xl:inline"
         data-testid="demo-subtitle"
-        >· Trix · demo-agent · Development</span
+        >· Trix · {{ project?.name ?? "demo" }} · Development</span
       >
       <span
         v-if="projectData !== null"
@@ -234,7 +234,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
         <RouterLink
           :to="`/projects/${encodeURIComponent(project.id)}`"
           data-testid="demo-open-project"
-          >Open demo-agent</RouterLink
+          >Open {{ project.name }}</RouterLink
         >
       </Button>
     </Teleport>
