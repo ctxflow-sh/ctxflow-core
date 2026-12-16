@@ -9,13 +9,17 @@
 import { ref, computed, watch } from "vue";
 import { RouterLink } from "vue-router";
 import {
+  Blocks,
   CircleCheck,
   CircleHelp,
   CircleX,
   Database,
   FileClock,
+  FileText,
+  Hash,
   Hourglass,
   MessagesSquare,
+  Package,
   Split,
   Trash2,
   Undo2,
@@ -112,13 +116,22 @@ const LOOK: Record<ProvState, NodeLook> = {
   open: "plain",
   turn: "plain",
 };
-/** A step is the plain card; an artifact is a little deeper, so the two read apart besides their icons. */
-const look = (n: ProvNode): string => {
-  const classes = NODE_LOOK[LOOK[n.state]];
-  const item = n.kind === "artifact" && LOOK[n.state] !== "attention";
-  return item ? `${classes} bg-muted/40!` : classes;
+const look = (n: ProvNode): string => NODE_LOOK[LOOK[n.state]];
+/** The icon of the kind of an artifact, before its name: a step has only its status icon. */
+const KIND_ICON: Record<string, Component> = {
+  document: FileText,
+  chunk: Blocks,
+  record: Database,
+  "": Hash,
 };
+const kindIconOf = (n: ProvNode): Component | null =>
+  n.source.type === "artifact" ? (KIND_ICON[n.source.kind] ?? Package) : null;
 const LEGEND: LegendItem[] = [
+  { label: "step", state: { icon: CircleCheck, tone: "ok", look: "plain" } },
+  {
+    label: "item (document, chunk, record…)",
+    state: { icon: CircleCheck, tone: "ok", look: "plain", kind: FileText },
+  },
   { label: "declared", line: "solid" },
   { label: "matched", line: "matched" },
   { label: "not observed", line: "dotted" },
@@ -128,9 +141,14 @@ const LEGEND: LegendItem[] = [
     state: { icon: FileClock, tone: "attention", look: "attention" },
   },
   {
-    label: "unknown or unclear",
+    label: "unknown",
     state: { icon: CircleHelp, tone: "neutral", look: "unclear" },
   },
+  {
+    label: "unclear (several match)",
+    state: { icon: Split, tone: "neutral", look: "unclear" },
+  },
+  { label: "failed", state: { icon: CircleX, tone: "failed", look: "failed" } },
 ];
 const iconOf = (n: ProvNode): Component => ICON[n.state];
 
@@ -283,10 +301,12 @@ const hasLoop = computed(() => model.value.edges.some((e) => e.loop));
           :muted="n.state === 'retried'"
         >
           <template #lead>
-            <Database
-              v-if="n.record"
+            <component
+              :is="kindIconOf(n)"
+              v-if="kindIconOf(n)"
               class="size-3.5 shrink-0 text-muted-foreground"
               aria-hidden="true"
+              data-testid="graph-kind-mark"
             />
           </template>
         </GraphNodeCard>

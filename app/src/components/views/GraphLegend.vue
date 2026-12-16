@@ -16,11 +16,11 @@ const strokeOf = (line: keyof typeof LEGEND_DASH): string =>
 </script>
 
 <template>
-  <div
+  <ul
     class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
     :data-testid="testid"
   >
-    <span v-for="i in items" :key="i.label" class="flex items-center gap-1.5">
+    <li v-for="i in items" :key="i.label" class="flex items-center gap-1.5">
       <svg v-if="i.line" class="h-2 w-7" aria-hidden="true">
         <line
           x1="0"
@@ -36,7 +36,7 @@ const strokeOf = (line: keyof typeof LEGEND_DASH): string =>
       <span
         v-else-if="i.state"
         :class="[
-          'inline-flex size-4 items-center justify-center rounded-sm border bg-card',
+          'inline-flex h-4 items-center justify-center gap-0.5 rounded-sm border bg-card px-0.5',
           NODE_LOOK[i.state.look],
         ]"
         aria-hidden="true"
@@ -45,9 +45,16 @@ const strokeOf = (line: keyof typeof LEGEND_DASH): string =>
           :is="i.state.icon"
           :class="['size-3', TONE_TEXT[i.state.tone]]"
         />
+        <component
+          :is="i.state.kind"
+          v-if="i.state.kind"
+          class="size-3 text-muted-foreground"
+        />
       </span>
       {{ i.label }}
-    </span>
-    <slot />
-  </div>
+    </li>
+    <li v-if="$slots.default" class="flex items-center gap-1.5">
+      <slot />
+    </li>
+  </ul>
 </template>

@@ -420,7 +420,7 @@ const widthOf = (n: ProvNode, cap: number): number =>
       MIN_W,
       Math.ceil(
         Math.max(
-          n.label.length * LABEL_CHAR + 44 + (n.record ? 18 : 0),
+          n.label.length * LABEL_CHAR + 44 + (n.kind === "artifact" ? 18 : 0),
           (n.sub?.length ?? 0) * SUB_CHAR + 18,
         ),
       ),

@@ -50,6 +50,7 @@ import {
 } from "vue";
 import { RouterLink } from "vue-router";
 import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
+import { DOTTED_DASH } from "@/lib/graph-style";
 import {
   CANVAS_INSETS,
   type CanvasEdge,
@@ -57,6 +58,7 @@ import {
   type FlowCanvasProps,
   type FlowCanvasSlots,
   type CanvasNode,
+  type CanvasLayout,
   type PlacedEdge,
   type PlacedNode,
 } from "@/lib/graph-canvas";
@@ -110,8 +112,8 @@ const OVERLAY_GAP = 16;
 const OVERLAY_MARGIN = 8;
 /** Height of the canvas when its parent gives none and no `height` range is set. */
 const DEFAULT_MIN_HEIGHT = 320;
-/** Height the minimap takes at the bottom of the box (its own height and the gap to the edge). */
-const MINIMAP_ROOM = 115;
+/** The minimap: its size and the gap to the corner of the box, in pixels. */
+const MINIMAP = { width: 150, height: 100, margin: 15, clear: 8 } as const;
 /** How long the hint about the wheel stays on screen, in milliseconds. */
 const HINT_MS = 2200;
 
@@ -147,6 +149,18 @@ const wholeZoom = computed(() => {
     Math.min(1, availW / Math.max(l.width, 1)),
   );
 });
+/** The height at which the minimap, in the bottom right corner, covers none of the nodes of the first view (at `zoom`, from the top left). */
+function minimapNeed(l: CanvasLayout<N, E>, zoom: number): number {
+  const from = room.value - MINIMAP.width - MINIMAP.margin;
+  let bottom = 0;
+  for (const p of l.nodes) {
+    const at = absolute(p);
+    const x0 = CANVAS_INSETS.left + at.x * zoom;
+    if (x0 + p.width * zoom <= from || x0 >= room.value) continue;
+    bottom = Math.max(bottom, CANVAS_INSETS.top + (at.y + p.height) * zoom);
+  }
+  return Math.ceil(bottom + MINIMAP.clear + MINIMAP.height + MINIMAP.margin);
+}
 /** With a `height` range: the height of the content at its fit zoom, held between the least height and the share of the window. */
 const ownHeight = computed(() => {
   const l = layout.value;
@@ -156,19 +170,22 @@ const ownHeight = computed(() => {
     room.value - CANVAS_INSETS.left - CANVAS_INSETS.right,
     1,
   );
-  // A graph wider than the box is panned and has a minimap: it sits under the graph, not over it.
-  const panned = props.minimap && l.width * wholeZoom.value > availW + 1;
   const content =
     Math.ceil(l.height * wholeZoom.value) +
     CANVAS_INSETS.top +
-    CANVAS_INSETS.bottom +
-    (panned ? MINIMAP_ROOM : 0);
+    CANVAS_INSETS.bottom;
+  // A graph wider than the box is panned and has a minimap in the corner: the box is as tall as it
+  // takes for the nodes under the minimap to end above it, and no taller.
+  const needed =
+    props.minimap && l.width * wholeZoom.value > availW + 1
+      ? minimapNeed(l, wholeZoom.value)
+      : 0;
   // A graph read top to bottom (a phone) takes the room it needs: the page scrolls past it.
   const most =
     l.orientation === "vertical"
       ? Number.POSITIVE_INFINITY
       : Math.max(range.min, windowHeight.value * range.maxViewport);
-  return Math.round(Math.min(most, Math.max(range.min, content)));
+  return Math.round(Math.min(most, Math.max(range.min, content, needed)));
 });
 /**
  * The viewport that shows the graph: it fits between the insets (the zoom buttons) or, when that would be smaller than `fitMinZoom`, starts at that zoom from the top left.
@@ -845,6 +862,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     ]"
     :style="[
       vars,
+      { '--fc-dotted-dash': DOTTED_DASH },
       ownHeight === null
         ? { minHeight: `${DEFAULT_MIN_HEIGHT}px` }
         : { height: `${ownHeight}px` },
@@ -897,8 +915,8 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
         v-if="showMinimap"
         pannable
         zoomable
-        :width="150"
-        :height="100"
+        :width="MINIMAP.width"
+        :height="MINIMAP.height"
         :node-class-name="MINIMAP_NODE_CLASS"
         aria-label="Minimap"
       />
@@ -1210,7 +1228,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
   z-index: 10;
 }
 .fc-root .fc-edge.fc-dotted {
-  stroke-dasharray: 2 6;
+  stroke-dasharray: var(--fc-dotted-dash);
   stroke-linecap: round;
 }
 .fc-root .fc-container {

@@ -153,19 +153,26 @@ const EDGE: Record<GraphEdge["tone"], string> = {
   failed: EDGE_STROKE.failed,
 };
 const LEGEND: LegendItem[] = [
+  { label: "Source known", line: "solid" },
+  { label: "Source not known", line: "dotted" },
   { label: "Current", state: { icon: CircleCheck, tone: "ok", look: "plain" } },
   {
     label: "Stale",
     state: { icon: FileClock, tone: "attention", look: "attention" },
   },
   {
-    label: "Unclear or unknown",
+    label: "Unknown",
     state: { icon: CircleHelp, tone: "neutral", look: "unclear" },
+  },
+  {
+    label: "Unclear",
+    state: { icon: Split, tone: "neutral", look: "unclear" },
   },
   {
     label: "Not measured",
     state: { icon: CircleMinus, tone: "neutral", look: "plain" },
   },
+  { label: "Failed", state: { icon: CircleX, tone: "failed", look: "failed" } },
 ];
 const iconOf = (n: GraphNode): Component =>
   n.state === "stale" && n.deleted ? Trash2 : ICON[n.state];
@@ -258,7 +265,8 @@ onBeforeUnmount(() => clearTimeout(timer));
           (n: GraphNode) => (n.toggles !== null ? n.expanded : undefined)
         "
         :edge-class="
-          (e: GraphEdge) => (e.dotted ? EDGE_STROKE.dotted : EDGE[e.tone])
+          (e: GraphEdge) =>
+            e.dotted && e.tone === 'neutral' ? EDGE_STROKE.dotted : EDGE[e.tone]
         "
         :label-class="EDGE_LABEL_ATTENTION"
         @press="press"
