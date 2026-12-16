@@ -1,7 +1,7 @@
 /** The texts of a turn matched to the rows the turn view shows. */
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
 import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, utf8Bytes } from "@/lib/format";
 import type { CallRow } from "@/lib/turn-view";
 
 /** «Store text» and retention, for the line that says why a text is missing. */
@@ -112,4 +112,10 @@ export function textReason(
         : "Not stored: Store text is off for this project.";
   }
   return null;
+}
+
+/** The note for a text cut at the per-attribute cap; null when the text is whole or missing. */
+export function truncatedNote(v: TextValue): string | null {
+  if (v.state !== "truncated") return null;
+  return `First ${formatBytes(utf8Bytes(v.text ?? ""))} of ${formatBytes(v.bytes ?? 0)} kept.`;
 }

@@ -7,8 +7,7 @@
 
 import { computed } from "vue";
 import type { TextValue } from "#shared/turn-text";
-import { formatBytes, utf8Bytes } from "@/lib/format";
-import { textReason } from "@/lib/turn-text";
+import { textReason, truncatedNote } from "@/lib/turn-text";
 
 const props = defineProps<{
   label: string;
@@ -41,11 +40,10 @@ const reason = computed((): string | null =>
         data-testid="text-value"
         >{{ value.text }}</pre>
       <span
-        v-if="value.state === 'truncated'"
+        v-if="truncatedNote(value) !== null"
         class="text-xs text-muted-foreground tabular-nums"
         data-testid="text-truncated"
-        >First {{ formatBytes(utf8Bytes(value.text ?? "")) }} of
-        {{ formatBytes(value.bytes ?? 0) }} kept.</span
+        >{{ truncatedNote(value) }}</span
       >
     </template>
   </div>
