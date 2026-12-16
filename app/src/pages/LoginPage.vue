@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Sign-in route: magic link, Google and GitHub through Better Auth. */
+/** Sign-in route: the methods the instance enables (magic link, Google, GitHub) through Better Auth. */
 import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
@@ -164,6 +164,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
       :privacy-url="privacyUrl"
       :google-enabled="providers?.google ?? false"
       :github-enabled="providers?.github ?? false"
+      :magic-link-enabled="providers?.magicLink ?? false"
       :join-organization="invitationPreview?.organizationName"
       @magic-link="onMagicLink"
       @google="onSocial('google')"

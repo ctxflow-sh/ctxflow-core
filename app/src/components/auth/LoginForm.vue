@@ -27,6 +27,8 @@ const props = withDefaults(
   defineProps<{
     googleEnabled?: boolean;
     githubEnabled?: boolean;
+    /** The email-link form is shown only when the instance enables magic link. */
+    magicLinkEnabled?: boolean;
     /** An auth request is in flight: every CTA is disabled. */
     pending?: boolean;
     /** Error code from the auth flow; never shown verbatim. */
@@ -43,6 +45,7 @@ const props = withDefaults(
   {
     googleEnabled: false,
     githubEnabled: false,
+    magicLinkEnabled: false,
     pending: false,
     error: undefined,
     sent: false,
@@ -78,6 +81,8 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
 
 const email = ref("");
 const hasSocial = computed(() => props.googleEnabled || props.githubEnabled);
+/** Whether the page has anything to sign in with; the terms checkbox serves every method. */
+const hasMethod = computed(() => hasSocial.value || props.magicLinkEnabled);
 const errorMessage = computed(() => {
   if (props.error === undefined) return undefined;
   return props.error in ERROR_MESSAGES
@@ -218,17 +223,25 @@ function social(provider: "google" | "github"): void {
           Continue with GitHub
         </Button>
       </div>
-      <div class="mb-6 flex items-center gap-3">
+      <div v-if="magicLinkEnabled" class="mb-6 flex items-center gap-3">
         <Separator class="flex-1" />
         <span class="text-xs text-muted-foreground">or</span>
         <Separator class="flex-1" />
       </div>
     </template>
 
+    <p
+      v-if="!hasMethod"
+      data-testid="login-no-method"
+      class="text-center text-sm text-muted-foreground"
+    >
+      No sign-in method is enabled on this instance.
+    </p>
+
     <!-- Form and success message share one grid cell: the card keeps its height on success. -->
-    <div class="grid">
+    <div v-if="hasMethod" class="grid">
       <div
-        v-if="showSent"
+        v-if="magicLinkEnabled && showSent"
         role="status"
         data-testid="login-sent"
         class="col-start-1 row-start-1 self-center rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success"
@@ -251,8 +264,11 @@ function social(provider: "google" | "github"): void {
         :inert="showSent"
         @submit.prevent="submit"
       >
-        <Label :for="EMAIL_ID" class="sr-only">Email</Label>
+        <Label v-if="magicLinkEnabled" :for="EMAIL_ID" class="sr-only"
+          >Email</Label
+        >
         <Input
+          v-if="magicLinkEnabled"
           :id="EMAIL_ID"
           v-model="email"
           type="email"
@@ -265,7 +281,7 @@ function social(provider: "google" | "github"): void {
           :disabled="pending"
         />
         <p
-          v-if="emailInvalid"
+          v-if="magicLinkEnabled && emailInvalid"
           :id="EMAIL_ERROR_ID"
           role="alert"
           class="text-sm text-destructive"
@@ -322,6 +338,7 @@ function social(provider: "google" | "github"): void {
           </p>
         </div>
         <Button
+          v-if="magicLinkEnabled"
           type="submit"
           class="w-full"
           data-testid="login-magic-link-submit"
@@ -332,7 +349,10 @@ function social(provider: "google" | "github"): void {
       </form>
     </div>
 
-    <p class="mt-6 text-center text-xs text-muted-foreground">
+    <p
+      v-if="magicLinkEnabled"
+      class="mt-6 text-center text-xs text-muted-foreground"
+    >
       Secure, encrypted sign-in. No password required.
     </p>
   </div>
