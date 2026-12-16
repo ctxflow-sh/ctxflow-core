@@ -47,7 +47,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), then `core` (applies the pending migrations as the owner role, then starts the server; healthy when `/api/v1/health` answers), then Caddy. `bootstrap-roles` must exit with code 0. This is the default `CTXFLOW_UPGRADE_MODE=auto` (see `.env.example`); with `schema-manual` or `manual` `core` does not migrate: run `docker compose run --rm --no-deps core migrate` first.
 
-3. Check: `curl https://app.ctxflow.sh/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site, sign in with your email, create the organization, a project and an API key (see the core `docs/onboarding.md`).
+3. Check: `curl https://app.ctxflow.sh/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site. With password sign-in on a new instance it opens the setup page: create the first administrator with an email from `CTXFLOW_INSTANCE_ADMINS`. Otherwise sign in with your email. Then create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
 
 To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
