@@ -83,11 +83,15 @@ watch(
 // The open turn, or the first one on a phone's list: it names the conversation and its totals.
 const head = useTurnDetail(() => current.value ?? first.value?.ref ?? null);
 const position = computed(() => head.data.value?.conversation ?? null);
-// A turn beyond the loaded pages (a deep link to turn 120): keep loading until the list holds it.
+// A turn beyond the loaded pages (a deep link to turn 120): keep loading until the list holds it. Only for a
+// turn of this conversation: another conversation's turn, or one that does not exist, would load every page.
+const inThisConversation = computed(
+  () => head.data.value?.conversationRef === conversationRef.value,
+);
 watch(
-  [current, turns, hasNextPage, isFetchingNextPage],
-  ([ref, loaded, more, busy]) => {
-    if (ref === null || !more || busy) return;
+  [current, turns, hasNextPage, isFetchingNextPage, inThisConversation],
+  ([ref, loaded, more, busy, mine]) => {
+    if (ref === null || !more || busy || !mine) return;
     if (!loaded.some((t) => t.ref === ref)) void fetchNextPage();
   },
 );

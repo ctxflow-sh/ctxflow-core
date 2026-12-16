@@ -6,7 +6,7 @@
  * Timeline, Lineage and Detail. The selection (`panel`, `item`, `span`) lives in the URL.
  */
 
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
 import { useMediaQuery, useTitle } from "@vueuse/core";
@@ -72,12 +72,17 @@ async function reveal(scroll: boolean): Promise<void> {
 }
 // Every change of the selection (a chip, "Show chain", a tab, back/forward) shows the panel.
 watch(
-  () => [selection.panel.value, selection.item.value, selection.span.value],
+  // Strings, not the parsed item: navigation that leaves the selection alone does not reopen the panel.
+  () => [
+    selection.panel.value,
+    String(route.query.item ?? ""),
+    selection.span.value,
+  ],
   () => void reveal(true),
 );
-// A deep link with a panel opens it.
-onMounted(() => {
-  if (route.query.panel !== undefined) void reveal(false);
+// A deep link with a panel opens it; the dock exists only once the turn has loaded.
+watch(dock, (d) => {
+  if (d !== null && route.query.panel !== undefined) d.expand();
 });
 const {
   data: detail,

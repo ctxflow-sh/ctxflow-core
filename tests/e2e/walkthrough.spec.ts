@@ -995,13 +995,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         .getByTestId("secondary-label"),
     ).toHaveText("Items per turn");
 
-    // The trace id of the turn opens the turn: the URL becomes the canonical one, the conversation
-    // with the turn selected, or the turn URL itself for a turn with no conversation.
+    // The trace id of the turn opens the turn: the URL becomes the conversation with the turn
+    // selected.
+    expect(callConversation?.ref).toBeTruthy();
     await page.goto(`${envPath}/turns/${trace}`);
     await expect(page).toHaveURL(
-      callConversation?.ref
-        ? `${envPath}/conversations/${callConversation.ref}?turn=${callTurn?.ref}`
-        : `${envPath}/turns/${callTurn?.ref}`,
+      `${envPath}/conversations/${callConversation?.ref}?turn=${callTurn?.ref}`,
     );
     await expect(
       page
