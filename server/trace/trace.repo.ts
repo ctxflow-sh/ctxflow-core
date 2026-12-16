@@ -11,6 +11,8 @@ import {
   getTableColumns,
   gt,
   inArray,
+  isNotNull,
+  ne,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -886,6 +888,19 @@ export function projectionHook(chain: LedgerContext): AppendHook {
         projectionTag: info.previousHeadSeq === 0 ? PROJECTION_TAG : null,
       })
       .onConflictDoNothing();
+    // A chain marked with another tag (a newer or older server wrote it): rows this code projects
+    // may differ from what that tag stands for, so drop the tag and let the rebuild list the chain
+    // again. A chain with the own tag, or none, is not written.
+    await tx
+      .update(spanRebuildCursor)
+      .set({ projectionTag: null, updatedAt: new Date() })
+      .where(
+        and(
+          chainCursor(chain),
+          isNotNull(spanRebuildCursor.projectionTag),
+          ne(spanRebuildCursor.projectionTag, PROJECTION_TAG),
+        ),
+      );
     await tx
       .update(spanRebuildCursor)
       .set({ lastSeq: info.headSeq, updatedAt: new Date() })
