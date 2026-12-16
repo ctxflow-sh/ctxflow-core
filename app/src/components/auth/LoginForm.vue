@@ -86,7 +86,7 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
   email_failed:
     "We could not send the sign-in email. Please try again in a minute.",
   forbidden:
-    "Sign-in is not allowed from this address. Open the app at its configured URL.",
+    "Sign-in is not allowed from this URL. Open the app at its configured address.",
   expired: "This sign-in link is invalid or has expired. Request a new one.",
   rate_limited:
     "Too many sign-in requests. Please wait a minute and try again.",

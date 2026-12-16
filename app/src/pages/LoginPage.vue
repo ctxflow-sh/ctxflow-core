@@ -8,6 +8,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { useTerms } from "@/composables/useTerms";
+import { absoluteAppUrl } from "@/lib/app-url";
 import { orpc } from "@/lib/orpc";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { oauthResumePath } from "@/lib/oauth-consent";
@@ -115,10 +116,8 @@ async function onMagicLink(email: string): Promise<void> {
     () =>
       authClient.signIn.magicLink({
         email,
-        // Absolute, on the origin the SPA is open at: the emailed link points at the server
-        // (`BETTER_AUTH_URL`), and in `pnpm dev` that is not the Vite origin the user is on.
-        callbackURL: new URL(next.value, location.origin).href,
-        errorCallbackURL: new URL("/login", location.origin).href,
+        callbackURL: absoluteAppUrl(next.value),
+        errorCallbackURL: absoluteAppUrl("/login"),
       }),
     "email_failed",
     { 403: "forbidden" },
@@ -145,8 +144,8 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
     () =>
       authClient.signIn.social({
         provider,
-        callbackURL: next.value,
-        errorCallbackURL: "/login",
+        callbackURL: absoluteAppUrl(next.value),
+        errorCallbackURL: absoluteAppUrl("/login"),
       }),
     "failed",
   );

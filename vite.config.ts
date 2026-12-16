@@ -21,6 +21,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // The dev server trusts only this origin for sign-in (server/http/auth.ts): never move to 5174.
+    strictPort: true,
     // Dev: Vite serves the SPA with HMR; API calls go to the Nitro dev server (scripts/dev.ts).
     proxy: { "/api": nitro, "/v1": nitro },
   },
