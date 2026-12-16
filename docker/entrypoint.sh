@@ -18,7 +18,15 @@ upgrade_schema() {
         echo "[ctxflow] CTXFLOW_UPGRADE_MODE=auto applies the migrations at start and needs CTXFLOW_DATABASE_MIGRATION_URL (the owner-role connection). Set it, or set CTXFLOW_UPGRADE_MODE=schema-manual and run the 'migrate' command yourself." >&2
         exit 1
       fi
-      node tools/db-migrate.mjs tools/migrations
+      # A child, so TERM and INT (docker stop) reach it: `sh` as PID 1 ignores them otherwise.
+      node tools/db-migrate.mjs tools/migrations &
+      child=$!
+      trap 'kill -TERM "$child" 2>/dev/null' TERM INT
+      status=0
+      wait "$child" || status=$?
+      if [ "$status" -ne 0 ] && kill -0 "$child" 2>/dev/null; then wait "$child" || status=$?; fi
+      trap - TERM INT
+      [ "$status" -eq 0 ] || exit "$status"
       ;;
     schema-manual | manual) ;;
     *)
