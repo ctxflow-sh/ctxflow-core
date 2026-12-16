@@ -4,6 +4,7 @@
 // Connects as the app role (CTXFLOW_DATABASE_URL), so row-level security applies to every query.
 import { parseArgs } from "node:util";
 import {
+  DEFAULT_BATCH_SIZE,
   describeError,
   rebuildSpans,
   type RebuildOptions,
@@ -18,7 +19,7 @@ const USAGE = `usage: span:rebuild [options]   (from the repository: pnpm span:r
   --all               project every chain again from its first event (default: chains behind their ledger head,
                       or written by another projection version, or with an unfinished run)
   --dry-run           list what would be rebuilt and write nothing
-  --batch-size <n>    ledger events per transaction (default 1000)
+  --batch-size <n>    ledger events per transaction (default ${DEFAULT_BATCH_SIZE})
 
   exit code: 0 nothing is pending; 1 a chain failed; 2 no failure, but chains are still pending (another
              run handles them, or they keep being reset): run it again later; 130 stopped by a signal.
@@ -39,7 +40,7 @@ function parse(): { help: boolean; options: RebuildOptions } | string {
         project: { type: "string" },
         all: { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
-        "batch-size": { type: "string", default: "1000" },
+        "batch-size": { type: "string", default: String(DEFAULT_BATCH_SIZE) },
         help: { type: "boolean", default: false },
       },
     }).values;

@@ -10,21 +10,22 @@ import { databaseUrl } from "../utils/db";
 import { isWorkers } from "../utils/request-scope";
 import { upgradeMode } from "../utils/upgrade-mode";
 import { pendingRebuildChains } from "./trace.repo";
-import { rebuildSpans, type RebuildOptions } from "./rebuild.service";
+import {
+  DEFAULT_BATCH_SIZE,
+  rebuildSpans,
+  type RebuildOptions,
+} from "./rebuild.service";
 
 /** Pause before the second try; it doubles after each try up to `MAX_PAUSE_MS`. */
 const FIRST_PAUSE_MS = 30_000;
 const MAX_PAUSE_MS = 5 * 60_000;
-
-/** Ledger events per transaction (the default of the `span:rebuild` command). */
-const BATCH_SIZE = 1000;
 
 const OPTIONS: RebuildOptions = {
   environment: null,
   project: null,
   all: false,
   dry: false,
-  batchSize: BATCH_SIZE,
+  batchSize: DEFAULT_BATCH_SIZE,
 };
 
 /** Resolves after `ms`, or at once when `signal` aborts; the timer is always cleared. */
