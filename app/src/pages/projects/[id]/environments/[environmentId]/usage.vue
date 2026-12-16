@@ -103,7 +103,7 @@ const rangeLabel = computed(() => {
         <Badge variant="outline" data-testid="usage-range">{{
           rangeLabel
         }}</Badge>
-        <Badge variant="outline">All agents</Badge>
+        <Badge variant="outline" class="max-xl:hidden">All agents</Badge>
       </ViewHeader>
       <EnvironmentGate
         edge

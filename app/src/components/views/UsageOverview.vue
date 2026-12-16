@@ -302,10 +302,15 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
         </div>
         <div
           v-if="content !== null && content.turns > 0"
-          class="grid border-b border-border md:grid-cols-2"
+          class="grid border-b border-border"
+          :class="content.topDocuments.length > 0 && 'md:grid-cols-2'"
           data-testid="delivered-detail"
         >
-          <Panel class="border-border md:border-r">
+          <Panel
+            :class="
+              content.topDocuments.length > 0 && 'border-border md:border-r'
+            "
+          >
             <template #header>
               <PanelHeader title="Turns by items delivered" />
             </template>

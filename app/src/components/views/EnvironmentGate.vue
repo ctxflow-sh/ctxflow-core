@@ -61,6 +61,7 @@ const rejection = computed(() =>
     <template v-else>
       <ViewProgress
         v-if="loading"
+        :class="edge && 'm-4'"
         :card="loading.progressCard.value"
         @cancel="loading.cancel()"
       />

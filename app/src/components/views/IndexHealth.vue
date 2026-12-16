@@ -24,7 +24,10 @@ const baselineDays = computed(
 </script>
 
 <template>
-  <div class="flex flex-col lg:min-h-0 lg:flex-1" data-testid="index-health">
+  <div
+    class="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-auto"
+    data-testid="index-health"
+  >
     <div
       class="flex flex-wrap items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground"
       data-testid="range-badge"
@@ -213,7 +216,7 @@ const baselineDays = computed(
               >
             </div>
             <div
-              class="mt-3 flex h-24 items-end gap-0.5 border-b border-border lg:h-auto lg:min-h-40 lg:flex-1"
+              class="mt-3 flex h-24 items-end gap-0.5 border-b border-border lg:h-auto lg:max-h-72 lg:min-h-40 lg:flex-1"
               role="img"
               aria-label="Index changes per UTC day"
               data-testid="daily-chart"

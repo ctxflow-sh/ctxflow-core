@@ -45,7 +45,7 @@ const rejection = computed(() => status.value?.rejection ?? null);
       >
         <RouterLink
           :to="env.pathOf('traces')"
-          class="text-sm text-primary underline-offset-2 hover:underline"
+          class="text-sm whitespace-nowrap text-primary underline-offset-2 hover:underline"
           data-testid="data-received-traces-link"
           >View traces</RouterLink
         >

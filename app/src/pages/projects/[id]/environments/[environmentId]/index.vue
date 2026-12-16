@@ -372,7 +372,7 @@ const alert = computed(() => {
               >
             </div>
           </section>
-          <template v-else>
+          <template v-if="!emptyRange">
             <KpiStrip :cols="4" data-testid="health-tiles">
               <KpiTile
                 v-for="t in tiles"
@@ -447,47 +447,48 @@ const alert = computed(() => {
                 </RouterLink>
               </div>
             </KpiStrip>
-
-            <div
-              class="grid grid-cols-1 md:grid-cols-2 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:overflow-auto"
-            >
-              <div
-                class="flex flex-col border-b border-border md:border-r lg:border-b-0"
-              >
-                <AttentionRows
-                  :items="health.attention"
-                  :more="health.moreAttention"
-                  :path-of="env.pathOf"
-                  :range="range"
-                />
-                <HealthKpiGroup
-                  v-for="g in column(['freshness'])"
-                  :key="g.id"
-                  :group="g"
-                  class="border-t border-border"
-                />
-              </div>
-              <div
-                class="flex flex-col border-b border-border lg:border-r lg:border-b-0"
-              >
-                <HealthKpiGroup
-                  v-for="g in column(['ingest', 'artifacts'])"
-                  :key="g.id"
-                  :group="g"
-                  class="not-first:border-t not-first:border-border"
-                />
-              </div>
-              <div
-                class="flex flex-col border-b border-border md:col-span-2 lg:col-span-1 lg:border-b-0"
-              >
-                <HealthKpiGroup
-                  v-for="g in column(['pipelines'])"
-                  :key="g.id"
-                  :group="g"
-                />
-              </div>
-            </div>
           </template>
+
+          <div
+            class="grid grid-cols-1 md:grid-cols-2 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:overflow-auto"
+          >
+            <div
+              class="flex flex-col border-b border-border md:border-r lg:border-b-0"
+            >
+              <AttentionRows
+                v-if="!emptyRange"
+                :items="health.attention"
+                :more="health.moreAttention"
+                :path-of="env.pathOf"
+                :range="range"
+              />
+              <HealthKpiGroup
+                v-for="g in column(['freshness'])"
+                :key="g.id"
+                :group="g"
+                class="border-t border-border"
+              />
+            </div>
+            <div
+              class="flex flex-col border-b border-border lg:border-r lg:border-b-0"
+            >
+              <HealthKpiGroup
+                v-for="g in column(['ingest', 'artifacts'])"
+                :key="g.id"
+                :group="g"
+                class="not-first:border-t not-first:border-border"
+              />
+            </div>
+            <div
+              class="flex flex-col border-b border-border md:col-span-2 lg:col-span-1 lg:border-b-0"
+            >
+              <HealthKpiGroup
+                v-for="g in column(['pipelines'])"
+                :key="g.id"
+                :group="g"
+              />
+            </div>
+          </div>
 
           <details
             v-if="health.notMeasured.length > 0"

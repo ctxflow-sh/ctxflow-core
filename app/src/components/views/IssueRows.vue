@@ -95,11 +95,11 @@ const measured = computed(() =>
         Retry
       </button>
     </p>
-    <ul class="grid sm:grid-cols-2">
+    <ul class="grid 2xl:grid-cols-2">
       <li
         v-for="r in rows"
         :key="r.spec.slug"
-        class="border-b border-border/60 sm:odd:border-r"
+        class="border-b border-border/60 2xl:odd:border-r 2xl:last:border-r-0"
         :data-testid="`issue-row-${r.spec.slug}`"
         :data-status="r.kind.status"
       >
