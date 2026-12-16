@@ -43,14 +43,19 @@ defineEmits<{ "refresh-environments": [] }>();
       data-testid="context-path"
     >
       <span
-        v-if="organization"
+        v-if="organization && environmentId !== null"
+        class="hidden min-w-0 items-center gap-1 text-muted-foreground xl:flex"
+      >
+        <span class="truncate" data-testid="context-org">{{
+          organization
+        }}</span>
+        <span class="text-muted-foreground/60">/</span>
+      </span>
+      <span
+        v-else-if="organization"
         :class="[
           'truncate',
-          environmentId !== null
-            ? 'hidden text-muted-foreground lg:inline'
-            : project === null
-              ? 'font-medium'
-              : 'text-muted-foreground',
+          project === null ? 'font-medium' : 'text-muted-foreground',
         ]"
         data-testid="context-org"
         >{{ organization }}</span
@@ -62,13 +67,14 @@ defineEmits<{ "refresh-environments": [] }>();
         }}</span>
       </template>
       <template v-else-if="environmentId !== null && project">
-        <span class="hidden text-muted-foreground/60 lg:inline">/</span>
         <span
-          class="hidden min-w-0 truncate text-muted-foreground md:inline"
-          data-testid="context-project"
-          >{{ project.name }}</span
+          class="hidden min-w-[6ch] shrink-[2] items-center gap-1 text-muted-foreground md:flex"
         >
-        <span class="hidden text-muted-foreground/60 md:inline">/</span>
+          <span class="truncate" data-testid="context-project">{{
+            project.name
+          }}</span>
+          <span class="text-muted-foreground/60">/</span>
+        </span>
         <EnvSwitcher
           :project="project"
           :projects="projects"
@@ -81,10 +87,10 @@ defineEmits<{ "refresh-environments": [] }>();
         />
         <template v-if="status">
           <span class="text-muted-foreground/60" aria-hidden="true">·</span>
-          <span class="hidden shrink-0 whitespace-nowrap lg:contents">
+          <span class="hidden shrink-0 whitespace-nowrap xl:contents">
             <IngestStatus :status="status" :now="now" :keys-to="keysTo" live />
           </span>
-          <span class="contents lg:hidden">
+          <span class="contents xl:hidden">
             <IngestStatus
               :status="status"
               :now="now"

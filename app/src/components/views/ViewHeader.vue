@@ -21,7 +21,7 @@ const { isMobile } = useSidebar();
     <div
       :class="
         isMobile
-          ? 'mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 in-[[data-page-edge]]:px-4 [.flex>&]:mb-0'
+          ? 'flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 in-[[data-page-edge]]:px-4'
           : 'contents'
       "
     >
@@ -48,7 +48,7 @@ const { isMobile } = useSidebar();
       <div
         :class="[
           'flex items-center gap-2',
-          isMobile ? '' : 'ml-2 min-w-0 overflow-hidden',
+          isMobile ? '' : 'ml-2 min-w-0 overflow-x-clip py-0.5',
         ]"
       >
         <slot />
