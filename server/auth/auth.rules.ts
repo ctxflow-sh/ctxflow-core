@@ -126,16 +126,21 @@ export function signupAllowed(input: {
 /**
  * Whether an account may be created with a password, which proves nothing about the email. Only
  * the first admin of an empty instance (an email that `CTXFLOW_INSTANCE_ADMINS` lists) and a person
- * who holds the id of a pending invitation to that email may, whatever `CTXFLOW_SIGNUP` says.
+ * who holds the id of a pending invitation to that email may, whatever `CTXFLOW_SIGNUP` says. An
+ * invitation to an email of that list counts only when an instance admin sent it: otherwise anyone
+ * who can create an organization could invite a listed address and take it.
  */
 export function passwordSignupAllowed(input: {
   passwordEnabled: boolean;
   noUsersYet: boolean;
   listedAdmin: boolean;
   invitationMatches: boolean;
+  inviterIsInstanceAdmin: boolean;
 }): boolean {
   return (
     input.passwordEnabled &&
-    ((input.noUsersYet && input.listedAdmin) || input.invitationMatches)
+    ((input.noUsersYet && input.listedAdmin) ||
+      (input.invitationMatches &&
+        (!input.listedAdmin || input.inviterIsInstanceAdmin)))
   );
 }

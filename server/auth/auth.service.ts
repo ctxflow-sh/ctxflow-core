@@ -160,23 +160,35 @@ export async function isSignupAllowed(
 
 /**
  * Whether an account may be created with a password (see `passwordSignupAllowed`): the first admin
- * of an empty instance, or the holder of the id of a pending invitation to `email`. The caller
- * states whether password sign-in is enabled and whether `email` is in `CTXFLOW_INSTANCE_ADMINS`.
+ * of an empty instance, or the holder of the id of a pending invitation to `email` (to an instance
+ * admin's email only when an instance admin sent it). The caller states whether password sign-in is
+ * enabled and decides who is an instance admin (`CTXFLOW_INSTANCE_ADMINS`).
  */
 export async function isPasswordSignupAllowed(input: {
   email: string;
   invitationId: string | undefined;
   passwordEnabled: boolean;
-  listedAdmin: boolean;
+  isInstanceAdmin: (user: { email: string; emailVerified: boolean }) => boolean;
 }): Promise<boolean> {
   if (!input.passwordEnabled) return false;
+  const listedAdmin = input.isInstanceAdmin({
+    email: input.email,
+    emailVerified: true,
+  });
+  const inviter =
+    input.invitationId === undefined
+      ? undefined
+      : await repo.findPendingInvitationInviter(
+          input.email,
+          input.invitationId,
+        );
   return passwordSignupAllowed({
     passwordEnabled: true,
-    listedAdmin: input.listedAdmin,
-    noUsersYet: input.listedAdmin ? await repo.noUsersYet() : false,
-    invitationMatches:
-      input.invitationId !== undefined &&
-      (await repo.hasPendingInvitation(input.email, input.invitationId)),
+    listedAdmin,
+    noUsersYet: listedAdmin ? await repo.noUsersYet() : false,
+    invitationMatches: inviter !== undefined,
+    inviterIsInstanceAdmin:
+      inviter !== undefined && input.isInstanceAdmin(inviter),
   });
 }
 

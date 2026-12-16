@@ -158,7 +158,8 @@ export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
       }
       if (ctx.path === "/change-password") {
         assertPasswordChanged(ctx.body);
-        return;
+        // Every other session of the user ends with the change, whatever the client asked for.
+        return { context: { body: { revokeOtherSessions: true } } };
       }
       if (ctx.path === "/oauth2/register") return limitRegistration(ctx, oauth);
       if (ctx.path === "/oauth2/authorize") {

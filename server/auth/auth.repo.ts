@@ -122,17 +122,27 @@ export async function findUserIdByEmail(
   return user?.id;
 }
 
+/** Who sent an invitation: the email and whether it is verified (what the instance-admin check reads). */
+export interface Inviter {
+  email: string;
+  emailVerified: boolean;
+}
+
 /**
- * Whether a pending, unexpired invitation was sent to `email` (case-insensitive); with `id`, whether
- * that very invitation was (the id is the proof).
+ * The inviter of a pending, unexpired invitation sent to `email` (case-insensitive); with `id`, of
+ * that very invitation (the id is the proof). Undefined when there is none.
  */
-export async function hasPendingInvitation(
+export async function findPendingInvitationInviter(
   email: string,
   id?: string,
-): Promise<boolean> {
+): Promise<Inviter | undefined> {
   const [row] = await useDb()
-    .select({ id: schema.invitation.id })
+    .select({
+      email: schema.user.email,
+      emailVerified: schema.user.emailVerified,
+    })
     .from(schema.invitation)
+    .innerJoin(schema.user, eq(schema.user.id, schema.invitation.inviterId))
     .where(
       and(
         eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
@@ -142,7 +152,12 @@ export async function hasPendingInvitation(
       ),
     )
     .limit(1);
-  return row !== undefined;
+  return row;
+}
+
+/** Whether a pending, unexpired invitation was sent to `email` (case-insensitive). */
+export async function hasPendingInvitation(email: string): Promise<boolean> {
+  return (await findPendingInvitationInviter(email)) !== undefined;
 }
 
 /** Whether no user exists yet (a fresh instance). */

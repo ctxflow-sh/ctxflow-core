@@ -92,6 +92,25 @@ function post(
   });
 }
 
+/** Better Auth endpoints that stay closed (404) whatever the sign-in methods: no sign-up through them, no reset, no verification mail. */
+async function expectAlwaysClosed(server: RunningServer): Promise<void> {
+  for (const path of [
+    "/sign-up/email",
+    "/request-password-reset",
+    "/reset-password",
+    "/send-verification-email",
+    "/verify-password",
+  ]) {
+    const res = await post(server, `/api/auth${path}`, {});
+    expect(res.status, path).toBe(404);
+  }
+  const callback = await fetch(
+    `${server.baseUrl}/api/auth/reset-password/token?callbackURL=/`,
+    { redirect: "manual" },
+  );
+  expect(callback.status, "/reset-password/:token").toBe(404);
+}
+
 const setup = (server: RunningServer, account: Account) =>
   post(server, "/api/v1/auth/setup", account);
 const join = (server: RunningServer, account: Account) =>
@@ -207,10 +226,11 @@ describe("password sign-up gate", () => {
       email: string,
       status = "pending",
       expires = "1 day",
+      inviterId = inviter.id,
     ): Promise<string> => {
       const id = randomUUID().replaceAll("-", "");
       await admin`insert into invitation (id, organization_id, email, role, status, expires_at, inviter_id)
-        values (${id}, ${organizationId}, ${email}, 'member', ${status}, now() + ${expires}::interval, ${inviter.id})`;
+        values (${id}, ${organizationId}, ${email}, 'member', ${status}, now() + ${expires}::interval, ${inviterId})`;
       return id;
     };
     const account = (email: string, invitationId?: string): Account => ({
@@ -256,6 +276,48 @@ describe("password sign-up gate", () => {
     // The email has an account now: the same refusal, and the password is not replaced.
     await closed(await join(server, account(email, id)));
     expect((await signIn(server, email, PASSWORD)).status).toBe(200);
+
+    // An ordinary user (who may create an organization and invite) cannot take a listed admin
+    // address by inviting it; an invitation of an instance admin to it is served; an ordinary
+    // user's invitation to an ordinary address still is.
+    const [member] = await admin<
+      { id: string }[]
+    >`insert into "user" (id, name, email, email_verified) values (${`usr-${randomUUID()}`}, 'Member', 'ordinary-member@example.test', true) returning id`;
+    if (member === undefined) throw new Error("the member was not created");
+    const toAdminByMember = await invite(
+      OTHER_ADMIN,
+      "pending",
+      "1 day",
+      member.id,
+    );
+    await closed(await join(server, account(OTHER_ADMIN, toAdminByMember)));
+    expect(
+      await admin`select id from "user" where email = ${OTHER_ADMIN}`,
+    ).toHaveLength(0);
+    const toOrdinaryByMember = await invite(
+      "ordinary-guest@example.test",
+      "pending",
+      "1 day",
+      member.id,
+    );
+    expect(
+      (
+        await join(
+          server,
+          account("ordinary-guest@example.test", toOrdinaryByMember),
+        )
+      ).status,
+    ).toBe(200);
+    const toAdminByAdmin = await invite(OTHER_ADMIN);
+    const adminJoined = await join(
+      server,
+      account(OTHER_ADMIN, toAdminByAdmin),
+    );
+    expect(adminJoined.status).toBe(200);
+  });
+
+  it("keeps the reset, verification and sign-up endpoints closed with password enabled", async () => {
+    await expectAlwaysClosed(server);
   });
 
   it("answers a failed sign-in the same whatever the reason", async () => {
@@ -303,7 +365,7 @@ describe("password sign-up gate", () => {
       sendJson(server, cookie, "POST", "/api/auth/change-password", {
         currentPassword: current,
         newPassword: next,
-        revokeOtherSessions: true,
+        // The server revokes the other sessions whether or not the client asks.
       });
     expect((await change(PASSWORD, PASSWORD)).status).toBe(400);
     expect((await change("wrong password here", "x".repeat(14))).status).toBe(
@@ -374,23 +436,11 @@ describe("password routes with password off", () => {
 
   it("answers 404 on every password endpoint and serves no sign-up", async () => {
     expect((await providers(server)).setupOpen).toBe(false);
-    for (const path of [
-      "/sign-in/email",
-      "/sign-up/email",
-      "/change-password",
-      "/request-password-reset",
-      "/reset-password",
-      "/send-verification-email",
-      "/verify-password",
-    ]) {
+    for (const path of ["/sign-in/email", "/change-password"]) {
       const res = await post(server, `/api/auth${path}`, {});
       expect(res.status, path).toBe(404);
     }
-    const callback = await fetch(
-      `${server.baseUrl}/api/auth/reset-password/token?callbackURL=/`,
-      { redirect: "manual" },
-    );
-    expect(callback.status).toBe(404);
+    await expectAlwaysClosed(server);
 
     const res = await setup(server, {
       name: "Admin",

@@ -158,7 +158,7 @@ export function passwordSignupAllowedFor(
     email,
     invitationId,
     passwordEnabled: authMethods().includes("password"),
-    listedAdmin: isInstanceAdmin({ email, emailVerified: true }),
+    isInstanceAdmin,
   });
 }
 
