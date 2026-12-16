@@ -37,6 +37,7 @@ import TraceDetailPanel from "@/components/traces/TraceDetailPanel.vue";
 import TraceExplorerFilters from "@/components/traces/TraceExplorerFilters.vue";
 import TraceList from "@/components/traces/TraceList.vue";
 import SpanList from "@/components/traces/SpanList.vue";
+import { formatDateTime } from "@/lib/format";
 import RangePicker from "@/components/app/RangePicker.vue";
 import SelectField from "@/components/views/SelectField.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
@@ -306,6 +307,12 @@ const windowMs = computed(
     Date.parse(requestWindow.value.to) - Date.parse(requestWindow.value.from),
 );
 const MAX_WINDOW_DAYS = Math.round(MAX_TRACE_WINDOW_MS / 86_400_000);
+/** A cursor pinned a window other than the selector's (a reload or a shared link on a later page): the page says so. */
+const pinnedWindowDiffers = computed(
+  () =>
+    requestWindow.value.from !== view.range.value.from ||
+    requestWindow.value.to !== view.range.value.to,
+);
 const windowTooLong = computed(() => windowMs.value > MAX_TRACE_WINDOW_MS);
 /** Sorts that no index serves are refused for a window longer than this: their options wait for a shorter range. */
 const longForSort = computed(
@@ -544,6 +551,7 @@ const filterCount = computed(
               :hint="longForSort ? LONG_WINDOW_SORT_HINT : undefined"
               trigger-class="max-w-48"
               testid="trace-sort"
+              hint-testid="trace-sort-hint"
               @update:model-value="change('sort', $event)"
             /><SelectField
               :model-value="query.limit ?? '25'"
@@ -602,6 +610,15 @@ const filterCount = computed(
               >
                 The received range in the link {{ dateNotice }} and was reset to
                 the default range.
+              </p>
+              <p
+                v-if="page && !error && !windowTooLong && pinnedWindowDiffers"
+                class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+                data-testid="trace-pinned-window"
+              >
+                {{
+                  `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
+                }}
               </p>
               <Alert
                 v-if="!windowTooLong && page?.indexing.state === 'building'"

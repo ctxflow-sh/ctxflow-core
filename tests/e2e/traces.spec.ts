@@ -187,10 +187,11 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await expect(page).toHaveTitle(/Traces · prod · ctxflow/);
   await expect(page.getByTestId("trace-tab-traces")).toBeVisible();
   await expect(page.getByTestId("trace-tab-spans")).toBeVisible();
-  await expect(page.getByText(/^Received .+ – .+/)).toBeVisible();
+  // The window the selector says it covers (its tooltip holds the dates).
+  await expect(page.getByTestId("range-picker")).toHaveAttribute("title", /\d/);
   const firstWindowText = await page
-    .getByText(/^Received .+ – .+/)
-    .textContent();
+    .getByTestId("range-picker")
+    .getAttribute("title");
 
   const isTraceResponse = (url: string) =>
     new URL(url).pathname ===
@@ -240,8 +241,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   expect.soft(traceRequestUrls.length).toBe(requestsBeforeNewer);
   page.off("request", observeTrace);
   expect
-    .soft(await page.getByText(/^Received .+ – .+/).textContent())
+    .soft(await page.getByTestId("range-picker").getAttribute("title"))
     .toBe(firstWindowText);
+  await expect(page.getByTestId("trace-pinned-window")).toHaveCount(0);
   for (const field of [
     "name",
     "service",

@@ -127,7 +127,7 @@ function olderVersions(): void {
               <template v-if="versions">
                 <Panel scroll>
                   <template #header>
-                    <PanelHeader title="Per record"> </PanelHeader>
+                    <PanelHeader title="Per record" />
                   </template>
                   <RecordVersionsTable
                     v-if="

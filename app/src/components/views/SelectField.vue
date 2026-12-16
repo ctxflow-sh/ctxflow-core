@@ -3,7 +3,7 @@
  * A select with its visible label, for toolbars and filter sheets: the app's {@link Select} under a
  * text label (inline in a toolbar, above the field when `stacked`). An empty option value ("Any") is
  * allowed: the select itself cannot hold an empty string, so it is swapped for a placeholder value here.
- * `hint` adds an (i) next to the field for what a disabled option needs.
+ * `hint` is helper text next to the field, for what a disabled option needs.
  */
 import { computed, useId } from "vue";
 import { Label } from "@/components/ui/label";
@@ -14,7 +14,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import InfoPopover from "@/components/views/InfoPopover.vue";
 
 interface SelectFieldOption {
   value: string;
@@ -32,8 +31,10 @@ defineProps<{
   testid: string;
   /** Label above the field (a sheet) instead of inline before it (a toolbar). */
   stacked?: boolean;
-  /** Explains the options that are disabled; shown as an (i) next to the field. */
+  /** Explains the options that are disabled; shown as text next to the field. */
   hint?: string;
+  /** `data-testid` of the hint. */
+  hintTestid?: string;
   /** Classes of the trigger (its width). */
   triggerClass?: string;
 }>();
@@ -83,6 +84,11 @@ const inner = computed({
         >
       </SelectContent>
     </Select>
-    <InfoPopover v-if="hint" :label="label" :text="hint" />
+    <span
+      v-if="hint"
+      class="text-xs whitespace-nowrap text-muted-foreground"
+      :data-testid="hintTestid"
+      >{{ hint }}</span
+    >
   </div>
 </template>

@@ -165,7 +165,7 @@ function apply(): void {
       >by time received</span
     >
     <span
-      v-if="absolute !== ''"
+      v-if="absolute !== '' && preset !== 'custom'"
       class="hidden shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums 2xl:inline"
       data-testid="range-absolute"
       >{{ absolute }}</span

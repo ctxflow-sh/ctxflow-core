@@ -31,6 +31,7 @@ import {
   isoBound,
   presetFrom,
   rangePresetOf,
+  rangeText,
   type RangePreset,
 } from "@/lib/range";
 import { hasSignals, missingSignals } from "@/lib/signals";
@@ -359,9 +360,14 @@ export function useEnvironmentView() {
   /** Says it when `callWindow` cut the range the user asked for (longer than 30 days); null otherwise. */
   const callWindowNote = computed<string | null>(() => {
     const { from, to } = range.value;
-    return Date.parse(to) - Date.parse(from) > MAX_WINDOW_MS
-      ? "This range is longer than 30 days: the call views show the last 30 days of it."
-      : null;
+    if (Date.parse(to) - Date.parse(from) <= MAX_WINDOW_MS) return null;
+    const shown = rangeText(callWindow.value.from, callWindow.value.to);
+    const suffix = shown === null ? "" : " (" + shown + ")";
+    return (
+      "This range is longer than 30 days: the call views show the last 30 days of it" +
+      suffix +
+      "."
+    );
   });
 
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
