@@ -156,10 +156,11 @@ async function create(): Promise<void> {
       >
         <Label for="project-name" class="text-sm">New project</Label>
         <Input
+          size="sm"
           id="project-name"
           v-model="name"
           placeholder="support-agent"
-          class="h-8 w-full sm:w-64"
+          class="w-full sm:w-64"
           data-testid="project-name"
           :aria-invalid="nameInvalid"
           :aria-describedby="nameInvalid ? 'project-name-error' : undefined"

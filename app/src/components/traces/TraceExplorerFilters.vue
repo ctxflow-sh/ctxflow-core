@@ -27,10 +27,11 @@ defineEmits<{ apply: []; reset: [] }>();
     <div :class="inSheet ? 'min-w-0 space-y-1' : 'shrink-0'">
       <Label for="trace-q" :class="!inSheet && 'sr-only'">Search</Label
       ><Input
+        :size="inSheet ? 'default' : 'sm'"
         id="trace-q"
         v-model="filters.q"
         maxlength="200"
-        :class="!inSheet && 'h-8 w-52 text-[13px]'"
+        :class="!inSheet && 'w-52 text-[13px]'"
         placeholder="Span name, trace ID or span ID"
         data-testid="trace-filter-q"
       />
@@ -38,11 +39,12 @@ defineEmits<{ apply: []; reset: [] }>();
     <div :class="inSheet ? 'min-w-0 space-y-1' : 'shrink-0'">
       <Label for="trace-service" :class="!inSheet && 'sr-only'">Service</Label
       ><Input
+        :size="inSheet ? 'default' : 'sm'"
         id="trace-service"
         v-model="filters.service"
         maxlength="200"
         placeholder="Service"
-        :class="!inSheet && 'h-8 w-32 text-[13px]'"
+        :class="!inSheet && 'w-32 text-[13px]'"
         data-testid="trace-filter-service"
       />
     </div>

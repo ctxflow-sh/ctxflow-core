@@ -51,22 +51,22 @@ function submit(): void {
     <form novalidate @submit.prevent="submit">
       <SettingsRow label="Current password" :for="currentId">
         <Input
+          size="sm"
           :id="currentId"
           v-model="current"
           type="password"
           autocomplete="current-password"
-          class="h-8"
           :disabled="changing"
           data-testid="password-current"
         />
       </SettingsRow>
       <SettingsRow label="New password" :for="nextId">
         <Input
+          size="sm"
           :id="nextId"
           v-model="next"
           type="password"
           autocomplete="new-password"
-          class="h-8"
           :disabled="changing"
           :aria-describedby="message ? `${helpId} ${errorId}` : helpId"
           data-testid="password-new"

@@ -91,12 +91,13 @@ const shortens = computed(
       :for="`ledger-days-${slug}`"
     >
       <Input
+        size="sm"
         :id="`ledger-days-${slug}`"
         :model-value="draft ?? ''"
         type="number"
         min="1"
         :max="MAX_LEDGER_RETENTION_DAYS"
-        class="h-8 w-28 tabular-nums"
+        class="w-28 tabular-nums"
         :aria-invalid="rangeError !== null"
         :aria-describedby="
           rangeError !== null ? `ledger-days-error-${slug}` : undefined

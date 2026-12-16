@@ -226,11 +226,12 @@ async function cancel(invitationId: string): Promise<void> {
     >
       <Label for="invite-email" class="text-sm">Invite by email</Label>
       <Input
+        size="sm"
         id="invite-email"
         v-model="email"
         type="email"
         placeholder="teammate@example.com"
-        class="h-8 w-full sm:w-72"
+        class="w-full sm:w-72"
         data-testid="invite-email"
         :aria-invalid="emailInvalid"
         :aria-describedby="emailInvalid ? 'invite-email-error' : undefined"
@@ -287,9 +288,10 @@ async function cancel(invitationId: string): Promise<void> {
       </p>
       <div class="flex items-center gap-2">
         <Input
+          size="sm"
           readonly
           aria-label="Invitation link"
-          class="h-8 font-mono text-xs"
+          class="font-mono text-xs"
           data-testid="invitation-link-url"
           :model-value="createdLink.url"
         />

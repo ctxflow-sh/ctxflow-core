@@ -116,11 +116,12 @@ async function copyId(id: string): Promise<void> {
       >
         <Label for="env-name" class="text-sm">New environment</Label>
         <Input
+          size="sm"
           id="env-name"
           ref="nameInput"
           v-model="name"
           placeholder="QA"
-          class="h-8 w-48"
+          class="w-48"
           data-testid="env-name"
           :disabled="creating"
         />

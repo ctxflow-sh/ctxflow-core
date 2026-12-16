@@ -434,6 +434,7 @@ async function create(envName: string): Promise<void> {
               <SettingsRow label="Keep text (days)" for="text-retention">
                 <div class="flex items-center gap-2">
                   <Input
+                    size="sm"
                     id="text-retention"
                     :model-value="days ?? ''"
                     type="number"
@@ -443,7 +444,7 @@ async function create(envName: string): Promise<void> {
                       daysValid ? undefined : 'text-retention-error'
                     "
                     :max="MAX_TEXT_RETENTION_DAYS"
-                    class="h-8 w-28 tabular-nums"
+                    class="w-28 tabular-nums"
                     data-testid="text-retention"
                     :disabled="!canEditSettings || saving"
                     @update:model-value="

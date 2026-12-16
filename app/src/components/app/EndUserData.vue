@@ -119,11 +119,12 @@ const hasShared = computed(() => {
     >
       <Label for="end-user-id" class="text-sm">End-user ID</Label>
       <Input
+        size="sm"
         id="end-user-id"
         v-model="query"
         aria-describedby="end-user-id-help"
         placeholder="user_8f3a21"
-        class="h-8 w-full font-mono sm:w-80"
+        class="w-full font-mono sm:w-80"
         autocomplete="off"
         data-testid="end-user-id"
         :disabled="searching"

@@ -97,7 +97,8 @@ const redact = ref(true);
         </template>
         <template #filters="{ inSheet }">
           <Input
-            class="h-8 w-44 text-[13px]"
+            size="sm"
+            class="w-44 text-[13px]"
             :class="inSheet && 'w-full'"
             placeholder="Search traces"
             aria-label="Search traces"
@@ -240,7 +241,7 @@ const redact = ref(true);
           description="How long raw payloads are kept before they are dropped."
           for="kit-retention"
         >
-          <Input id="kit-retention" v-model="retention" class="h-8" />
+          <Input size="sm" id="kit-retention" v-model="retention" />
         </SettingsRow>
         <SettingsRow
           label="Redact prompts"
