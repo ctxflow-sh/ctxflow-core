@@ -418,6 +418,8 @@ Setup for the RLS and ingestion tests: `docker compose up -d --wait postgres`, `
 
 Run them with `pnpm test:integration` (Docker needed): it starts the compose postgres as project `ctxflow-it` on port 55987, migrates as the owner, builds the app once and starts `.output/server/index.mjs` for the ingestion test and removes the container and volume at the end. With `CTXFLOW_IT_ADMIN_URL`, `CTXFLOW_IT_OWNER_URL` and `CTXFLOW_IT_APP_URL` set (as in CI) it uses that already bootstrapped database instead.
 
+The upgrade test (`pnpm test:upgrade`) upgrades a database with data from the previous release image to the current one. It needs Docker and two local images: `CTXFLOW_UPGRADE_TO_IMAGE` (required, for example built with `docker build -t ctxflow-core:local .`) and `CTXFLOW_UPGRADE_FROM_IMAGE` (default `ghcr.io/ctxflow-sh/ctxflow-core:0.6.0`).
+
 ### Read model
 
 The ledger is the only source of truth. Everything the API shows is read from `span` and its child tables (see Evidence ledger: the append transaction projects every span, `pnpm span:rebuild` projects the ledger again), and from the ledger itself for verification and export. No entity tables hold conversations, turns, tool calls, context items, steps or signals: they are computed when a page asks for them, from the latest version of each span, and a rebuild gives the same answers.

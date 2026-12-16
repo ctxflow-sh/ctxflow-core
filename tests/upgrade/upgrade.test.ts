@@ -37,6 +37,9 @@ const FROM_IMAGE =
   "ghcr.io/ctxflow-sh/ctxflow-core:0.6.0";
 const TO_IMAGE = process.env["CTXFLOW_UPGRADE_TO_IMAGE"];
 
+/** A projection tag no release has: marks every chain as written by another projection version. */
+const OTHER_TAG = "span-projection@upgrade-test";
+
 const AUTH_SECRET = "upgrade-test-secret-0123456789abcdef0123";
 const CASES = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
 type Case = (typeof CASES)[number];
@@ -244,6 +247,14 @@ describe("upgrade from the previous release image to the current one", () => {
     }
   });
 
+  it("marks every chain as projected by another version", () => {
+    // As an upgrade that changes the projection: the new code must project every chain again.
+    const marked = stack.psql(
+      `with u as (update span_rebuild_cursor set projection_tag = '${OTHER_TAG}' returning 1) select count(*) from u`,
+    );
+    expect(Number(marked)).toBeGreaterThan(0);
+  });
+
   it("upgrades: the current image migrates and becomes healthy", async () => {
     current?.stop();
     const before = stack.psql(
@@ -275,6 +286,12 @@ describe("upgrade from the previous release image to the current one", () => {
     const dry = stack.run(TO_IMAGE ?? "", ["rebuild", "--dry-run"], env);
     expect(dry.status, dry.output).toBe(0);
     expect(dry.output).toContain("would rebuild 0 chain(s)");
+    // Every chain was projected again: none keeps the other tag (the server may have done it itself).
+    expect(
+      stack.psql(
+        `select count(*) from span_rebuild_cursor where projection_tag is null or projection_tag = '${OTHER_TAG}'`,
+      ),
+    ).toBe("0\n");
   });
 
   for (const name of CASES) {

@@ -137,8 +137,10 @@ jobs:
       # Reads the previous release image (a package of this repository) with the workflow token.
       packages: read
     env:
-      # The previous release. Update it when a release is cut.
-      PREVIOUS_IMAGE: ghcr.io/ctxflow-sh/ctxflow-core:0.6.0
+      # The previous release (tag v$PREVIOUS_VERSION, image ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION). Update it when a release is cut.
+      PREVIOUS_VERSION: 0.6.0
+      # Local tag of the previous image when it is built from its release tag (see "Previous release image").
+      BUILT_PREVIOUS_IMAGE: ctxflow-core:previous-${{ github.run_id }}-${{ github.run_attempt }}
       # Local tag of the image of this commit; unique per run, because a self-hosted runner shares its Docker.
       CURRENT_IMAGE: ctxflow-core:upgrade-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -169,15 +171,34 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: docker pull "$PREVIOUS_IMAGE"
+      # Pulls the previous release image. When the pull fails (no read access to the package), builds the image
+      # from the release tag instead. The `image` output is the image the test uses.
+      - name: Previous release image
+        id: previous
+        run: |
+          image="ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION"
+          if docker pull "$image"; then
+            echo "::notice::Previous release image: pulled $image"
+          else
+            tmp=$(mktemp -d)
+            echo "PREVIOUS_SRC=$tmp" >> "$GITHUB_ENV"
+            git fetch --depth=1 origin tag "v$PREVIOUS_VERSION"
+            git archive "v$PREVIOUS_VERSION" | tar -x -C "$tmp"
+            docker buildx build --load -t "$BUILT_PREVIOUS_IMAGE" "$tmp"
+            image="$BUILT_PREVIOUS_IMAGE"
+            echo "::notice::Previous release image: pull failed, built from tag v$PREVIOUS_VERSION"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
       # Starts the previous image, ingests the spike fixtures, upgrades to the current image and reads them back.
       - run: pnpm test:upgrade
         env:
-          CTXFLOW_UPGRADE_FROM_IMAGE: ${{ env.PREVIOUS_IMAGE }}
+          CTXFLOW_UPGRADE_FROM_IMAGE: ${{ steps.previous.outputs.image }}
           CTXFLOW_UPGRADE_TO_IMAGE: ${{ env.CURRENT_IMAGE }}
-      # A self-hosted runner keeps its images: remove the one of this run.
+      # A self-hosted runner keeps its images and files: remove the ones of this run.
       - if: always()
-        run: docker image rm "$CURRENT_IMAGE" || true
+        run: |
+          docker image rm "$CURRENT_IMAGE" "$BUILT_PREVIOUS_IMAGE" || true
+          if [ -n "${PREVIOUS_SRC:-}" ]; then rm -rf "$PREVIOUS_SRC"; fi
 
   e2e:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
