@@ -9,6 +9,8 @@ import TimingCell from "@/components/traces/TimingCell.vue";
 import { formatDateTime, formatMs, MS_ELAPSED } from "@/lib/format";
 import SortedHead from "@/components/traces/SortedHead.vue";
 import CopyId from "@/components/app/CopyId.vue";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import { OBSERVED_HINT } from "@/lib/trace-links";
 import { TRACE_SORT_OPTIONS, type TraceSummary } from "#shared/trace-read";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
@@ -77,7 +79,12 @@ const COLUMNS = [
           >
           <div class="flex min-w-0 items-center gap-2">
             <Badge variant="soft" class="shrink-0">Observed</Badge
-            ><Badge v-if="r.errorCount" variant="destructive" class="shrink-0"
+            ><InfoPopover
+              label="observed traces"
+              :text="OBSERVED_HINT"
+              class="relative z-10"
+              testid="trace-observed-info"
+            /><Badge v-if="r.errorCount" variant="destructive" class="shrink-0"
               >Error</Badge
             ><CopyId
               icon

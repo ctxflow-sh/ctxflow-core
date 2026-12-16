@@ -14,6 +14,7 @@ import type {
 } from "#shared/pipelines";
 import PipelineGroupRuns from "@/components/views/PipelineGroupRuns.vue";
 import { formatDateTime, plural } from "@/lib/format";
+import { NOT_THROUGH_HINT } from "@/lib/pipeline-list";
 
 const props = defineProps<{
   groups: PipelineRunGroup[];
@@ -83,7 +84,8 @@ const queryOf = (key: string) => ({
           v-if="g.notThroughRuns > 0"
           class="text-xs text-muted-foreground tabular-nums"
           data-testid="pipeline-group-not-through"
-          >{{ g.notThroughRuns }} not through</span
+          :title="NOT_THROUGH_HINT"
+          >{{ g.notThroughRuns }} with inputs that did not get through</span
         >
         <span
           class="text-xs text-muted-foreground tabular-nums"

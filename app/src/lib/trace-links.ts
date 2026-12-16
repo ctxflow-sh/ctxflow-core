@@ -2,6 +2,10 @@
 import type { SpanLink } from "#shared/trace-read";
 
 /** Path builder of a view of the environment (`useEnvPathOf`, `view.pathOf`). */
+/** What "Observed" means on a trace: its figures are those of the spans ctxflow has received so far. */
+export const OBSERVED_HINT =
+  "Seen by ctxflow: the span count, errors and duration come from the spans received so far (earliest start to latest end). A trace that is still arriving can grow.";
+
 export type PathOf = (segment: string) => string;
 
 /** A router location of the trace explorer with a trace (and optionally a span) open in its split. */

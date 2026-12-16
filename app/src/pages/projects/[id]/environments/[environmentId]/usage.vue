@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Usage overview of an environment: stale and delivered context, issues by kind and trace quality. */
+/** Context quality of an environment (route `/usage`): stale and delivered context, issues by kind and trace quality. */
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
@@ -20,9 +20,9 @@ import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
 
 const env = useEnvironmentView();
-useTitle(() => `Usage · ${env.environmentName.value} · ctxflow`);
+useTitle(() => `Context quality · ${env.environmentName.value} · ctxflow`);
 
-const reads = useViewReads("Usage", env);
+const reads = useViewReads("Context quality", env);
 const {
   data: metrics,
   error: metricsError,
@@ -100,7 +100,7 @@ const rangeLabel = computed(() => {
         @select="env.setRange"
         @apply="env.setCustomRange"
       />
-      <ViewHeader title="Usage">
+      <ViewHeader title="Context quality">
         <Badge variant="outline" data-testid="usage-range">{{
           rangeLabel
         }}</Badge>

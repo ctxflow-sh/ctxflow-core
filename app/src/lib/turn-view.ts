@@ -428,6 +428,12 @@ export function tabTone(
   return null;
 }
 
+/** Where a tool call ran: crossed a process boundary, or inside the agent. */
+export const REMOTE_HINT =
+  "Remote: the call crossed a process boundary (client and server spans).";
+export const LOCAL_HINT =
+  "Local: the tool ran inside the agent process; there is no server span.";
+
 /** The name of a tool for people: the tool without a name is "Unnamed tool". */
 export function toolLabel(toolName: string): string {
   return toolName === UNNAMED_TOOL ? "Unnamed tool" : toolName;

@@ -43,7 +43,7 @@ interface EnvironmentNavItem {
 export interface EnvironmentNavGroup {
   /** Null for the first group, which has no heading. */
   label: string | null;
-  /** Shown as a disclosure: closed unless its active view is inside (or the user opens it). */
+  /** Shown as a disclosure: open by default; the sidebar keeps the user's choice in this browser. */
   collapsible?: boolean;
   items: readonly EnvironmentNavItem[];
 }
@@ -73,7 +73,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
         label: "App calls",
         icon: ArrowLeftRight,
       },
-      { id: "usage", segment: "usage", label: "Usage", icon: Gauge },
+      {
+        id: "usage",
+        segment: "usage",
+        label: "Context quality",
+        icon: Gauge,
+      },
     ],
   },
   {

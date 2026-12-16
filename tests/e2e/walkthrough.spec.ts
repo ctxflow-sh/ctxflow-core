@@ -391,12 +391,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
           group by 1, 2) v using (source_id)
         group by d.source_id) docs`;
     expect(documents).toBeGreaterThan(0);
-    // Knowledge is closed by default when none of its views is active.
+    // Knowledge is open by default.
     await expect(page.getByTestId("nav-group-knowledge")).toHaveAttribute(
       "aria-expanded",
-      "false",
+      "true",
     );
-    await page.getByTestId("nav-group-knowledge").click();
     await page.getByTestId("nav-documents").click();
     await expect(page.getByTestId("catalog-doc-row")).toHaveCount(documents);
     const cells = page.getByTestId("cell-versions");
@@ -535,12 +534,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       (i) => i.versionFacts !== null,
     ).length;
     expect(versioned).toBeGreaterThan(0);
-    // Knowledge is closed by default when none of its views is active.
+    // Knowledge is open by default.
     await expect(page.getByTestId("nav-group-knowledge")).toHaveAttribute(
       "aria-expanded",
-      "false",
+      "true",
     );
-    await page.getByTestId("nav-group-knowledge").click();
     await page.getByTestId("nav-sources").click();
     await expect(page.getByTestId("source-row")).toHaveCount(sources);
     const cells = page.getByTestId("cell-version");

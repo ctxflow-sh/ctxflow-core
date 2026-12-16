@@ -122,6 +122,11 @@ export function statusLabel(status: string | null): string | null {
   return status === "error" ? "Failed" : null;
 }
 
+/** Span status as shown: the OTel value, with `unset` read as "not set". */
+export function spanStatusText(status: string): string {
+  return status === "unset" ? "not set" : status;
+}
+
 /** Tooltip of the mark of a span status; undefined when it has no mark. */
 export function statusHint(status: string | null): string | undefined {
   return status === "error" ? "The call ended with status error." : undefined;
