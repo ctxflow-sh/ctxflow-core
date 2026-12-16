@@ -76,7 +76,7 @@ const heads = computed(() =>
       >
         <button
           type="button"
-          class="inline-flex min-w-0 items-center gap-1 rounded text-left enabled:hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          class="inline-flex min-h-6 min-w-0 items-center gap-1 rounded text-left enabled:hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           :class="[
             c.active ? 'font-medium text-foreground' : '',
             c.disabled ? 'cursor-not-allowed text-muted-foreground/60' : '',

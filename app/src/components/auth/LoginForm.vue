@@ -313,7 +313,7 @@ function social(provider: "google" | "github"): void {
       <form
         class="col-start-1 row-start-1 space-y-3"
         novalidate
-        :class="{ invisible: showSent }"
+        :class="{ hidden: showSent }"
         :inert="showSent"
         @submit.prevent="submit"
       >
