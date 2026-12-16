@@ -17,26 +17,41 @@ function onDatabase(url: string, name: string): string {
   return parsed.toString();
 }
 
+/** Waits `ms` milliseconds. */
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
- * A migrated copy of the test database with no user in it, as a fresh instance is. The tests of
- * the other files only read their own rows, so the copy is the way to an empty `user` table.
+ * A migrated copy of the test database with no user in it, as a fresh instance is. Files run one
+ * after the other, so no other file is connected while this one starts; the servers of the file
+ * before may still be closing their connections, which a copy cannot be made under, so it waits
+ * for them (no connection is ever terminated).
  */
 async function emptyInstance(): Promise<{
-  name: string;
   appUrl: string;
   adminUrl: string;
   drop: () => Promise<void>;
 }> {
+  const template = new URL(inject("adminUrl")).pathname.slice(1);
   const name = `it_pw_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const maintenance = postgres(onDatabase(inject("adminUrl"), "postgres"));
   try {
-    await maintenance`select pg_terminate_backend(pid) from pg_stat_activity where datname = 'ctxflow' and pid <> pg_backend_pid()`;
-    await maintenance.unsafe(`create database ${name} template ctxflow`);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await maintenance.unsafe(
+          `create database ${name} template ${template}`,
+        );
+        break;
+      } catch (error) {
+        const busy =
+          error instanceof postgres.PostgresError && error.code === "55006";
+        if (!busy || attempt >= 40) throw error;
+        await sleep(500);
+      }
+    }
   } finally {
     await maintenance.end();
   }
   return {
-    name,
     appUrl: onDatabase(inject("appUrl"), name),
     adminUrl: onDatabase(inject("adminUrl"), name),
     drop: async () => {
