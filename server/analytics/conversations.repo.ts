@@ -26,6 +26,7 @@ import {
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import { dbOf, type Tx } from "../utils/tenant";
+import { c6Aggregate, C6_CAPPED_REASON, withoutJit } from "./lineage.repo";
 import { conversationRefOf } from "./refs.repo";
 import {
   conversationOmissionKinds,
@@ -538,11 +539,36 @@ export async function listConversations(
 const countRow = z.object({ kind: z.string(), n: z.coerce.number() });
 
 /**
+ * Conversations of the filters with a stale item. C6 evaluates the window and agent first (the
+ * narrowing it can use); the turns it finds stale are then looked up among the counted conversations.
+ */
+async function staleConversations(
+  tx: Tx,
+  chain: LedgerContext,
+  query: ConversationListFilters,
+): Promise<{ conversations: number; truncated: boolean }> {
+  await withoutJit(tx);
+  const agg = await c6Aggregate(tx, chain, query, { staleTurns: true });
+  const truncated = agg.coverage.truncated;
+  const traces = agg.staleTurns ?? [];
+  if (traces.length === 0) return { conversations: 0, truncated };
+  const [row] = await withoutNestedLoops(tx, () =>
+    dbOf(tx).execute(sql`
+      with ${windowTurnCtes(chain, query, traces)},
+      conv as (select conversation_key from (${candidatesSql(chain, query, true)}) c)
+      select count(distinct t.conv)::int as n from tstat t
+      where t.conv in (select conversation_key from conv)${agentFilter("t", query)}`),
+  );
+  return { conversations: totalRow.parse(row ?? { n: 0 }).n, truncated };
+}
+
+/**
  * Of the conversations that match `query` (the list filters, no page, no kind), how many have at
  * least one omission of each kind. The counts of `no_retrieval`, `tool_failed` and `retrieval_failed`
  * come from the turns of the range in SQL (a conversation is the conversation key on the activity
- * spans of the trace of its turns); `stale_context` is not counted per conversation (it needs the
- * lineage of every item): it is available or not, and `?issue=stale` lists it exactly. A kind the environment cannot compute is null, never 0.
+ * spans of the trace of its turns); `stale_context` comes from the C6 evaluation of the window (the
+ * lineage of every item): the stale turns it finds, mapped to the conversations that are counted.
+ * A kind the environment cannot compute is null, never 0.
  */
 export async function conversationIssueCounts(
   tx: Tx,
@@ -553,7 +579,6 @@ export async function conversationIssueCounts(
     tx,
     chain,
   );
-  // `stale_context` has no per-conversation count: its chip opens the exact list.
   const countable: OmissionKind[] = kinds.filter((k) => k !== "stale_context");
   const [total] = await withoutNestedLoops(tx, () =>
     dbOf(tx).execute(
@@ -585,9 +610,21 @@ export async function conversationIssueCounts(
     }
   }
   const have = new Set(countable);
+  const partial: IssueCounts["partial"] = [];
+  if (kinds.includes("stale_context")) {
+    const stale = await staleConversations(tx, chain, query);
+    counts.set("stale_context", stale.conversations);
+    have.add("stale_context");
+    if (stale.truncated)
+      partial.push({
+        kind: "stale_context",
+        reason: C6_CAPPED_REASON,
+      });
+  }
   return {
     conversations,
     byKind: omissionCountsOf(have, counts),
     unavailable,
+    partial,
   };
 }

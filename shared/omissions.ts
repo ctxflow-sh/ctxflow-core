@@ -86,6 +86,8 @@ const omissionKindSummarySchema = z.object({
   reason: z.string().nullable(),
   /** The integration that unlocks the kind; null when available or when none helps. */
   unlockedBy: z.string().nullable(),
+  /** Set when `count` is an undercount (a read cap cut the evaluation): why. Null when exact. */
+  partialReason: z.string().nullable(),
 });
 export type OmissionKindSummary = z.infer<typeof omissionKindSummarySchema>;
 

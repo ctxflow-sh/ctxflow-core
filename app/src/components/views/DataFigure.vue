@@ -15,7 +15,7 @@ const FRAME: Record<DataStatus, string> = {
   unavailable: "border-dashed border-border",
 };
 
-defineProps<{
+const props = defineProps<{
   label: string;
   status: DataStatus;
   reason: string | null;
@@ -24,6 +24,8 @@ defineProps<{
   /** What the figure measures; shown in the popover. */
   definition?: string;
   testid: string;
+  /** What the "unavailable" state says in place of the value (default "n/a"). */
+  unavailableText?: string;
   /** Flat section with a panel header, for a workspace grid, instead of a bordered card. */
   panel?: boolean;
 }>();
@@ -79,9 +81,9 @@ defineProps<{
       />
     </div>
     <p v-else :class="panel ? 'px-3.5 py-3' : 'mt-2'" data-testid="figure-na">
-      <span class="font-mono text-2xl font-semibold text-muted-foreground"
-        >n/a</span
-      >
+      <span class="font-mono text-2xl font-semibold text-muted-foreground">{{
+        props.unavailableText ?? "n/a"
+      }}</span>
     </p>
   </article>
 </template>

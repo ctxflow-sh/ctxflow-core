@@ -40,6 +40,7 @@ import { ISSUES } from "@/lib/issues";
 import {
   formatDateTime,
   formatPerTurn,
+  plural,
   formatRatio,
   formatSeconds,
 } from "@/lib/format";
@@ -214,7 +215,7 @@ const secondary = computed((): SecondaryStat[] => {
       value:
         failedRetrievals === null
           ? "—"
-          : `${failedRetrievals.numerator} of ${failedRetrievals.denominator}`,
+          : `${failedRetrievals.numerator} of ${plural(failedRetrievals.denominator, "call")}`,
       to: conversations("failed-retrieval"),
       spark: null,
       tone: (failedRetrievals?.numerator ?? 0) > 0 ? "failed" : "neutral",
@@ -235,7 +236,7 @@ const secondary = computed((): SecondaryStat[] => {
     {
       id: "index-lag",
       label: HEALTH_FIGURE_LABEL["index-lag"],
-      value: lag?.medianS == null ? "—" : formatSeconds(lag.medianS),
+      value: lag?.medianS == null ? "not measured" : formatSeconds(lag.medianS),
       to: env.pathOf("index-health"),
       spark: null,
       tone: "neutral",

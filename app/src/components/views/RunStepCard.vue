@@ -27,7 +27,12 @@ const tone = computed<StateTone>(() => {
 const meta = computed(() => {
   const s = step.value;
   const span = formatSpan(s.startedAt || null, s.endedAt);
-  return [`×${s.executions}`, s.failed > 0 ? `${s.failed} failed` : null, span]
+  return [
+    `×${s.executions}`,
+    s.failed > 0 ? `${s.failed} failed` : null,
+    s.retried > 0 ? `${s.retried} retried` : null,
+    span,
+  ]
     .filter((x) => x !== null)
     .join(" · ");
 });

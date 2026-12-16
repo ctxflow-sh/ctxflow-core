@@ -148,7 +148,12 @@ const QUALITY = [
     title: METRIC_NAME.M3,
     unit: "retrieval calls and record reads",
   },
-  { id: "M4", title: METRIC_NAME.M4, unit: "tool calls" },
+  {
+    id: "M4",
+    // The Tools page counts every call; this one only those the server saw.
+    title: `Server ${METRIC_NAME.M4.toLowerCase()}`,
+    unit: "server tool calls",
+  },
   { id: "M5", title: METRIC_NAME.M5, unit: "turns" },
 ] as const;
 const quality = computed(() =>
@@ -160,11 +165,13 @@ const quality = computed(() =>
 const kinds = computed(() =>
   props.omissions.kinds.filter((k) => !hiddenKinds.value.has(k.kind)),
 );
-/** An issue kind is not available, shown or folded into a line: the issue total is partial. */
+/** An issue kind is not available, folded into a line, or counted on part of the range: the list is partial. */
 const partialIssues = computed(() =>
   ISSUE_LIST.some((i) =>
     props.omissions.kinds.some(
-      (k) => k.kind === i.kind && k.status === "unavailable",
+      (k) =>
+        k.kind === i.kind &&
+        (k.status === "unavailable" || k.partialReason !== null),
     ),
   ),
 );
@@ -387,6 +394,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           v-if="kinds.length > 0"
           :kinds="kinds"
           :affected="issueCounts?.byKind ?? null"
+          :affected-partial="issueCounts?.partial ?? []"
           :conversations="issueCounts?.conversations ?? 0"
           :partial="partialIssues"
           :counts-failed="countsFailed === true"

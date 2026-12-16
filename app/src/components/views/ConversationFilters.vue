@@ -121,6 +121,7 @@ const BUTTON =
         :active="filters.issue"
         :counts="issueCounts?.byKind ?? null"
         :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
+        :partial="issueCounts?.partial"
         :query="route.query"
       />
     </div>

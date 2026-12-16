@@ -13,9 +13,9 @@ import type { IndexHealth } from "#shared/data-views";
 import { viewStateOf } from "@/lib/data-views";
 
 const props = defineProps<{ data: IndexHealth }>();
-/** A lag in words; "n/a" while no change was measured (never a 0). */
+/** A lag in words; "not measured" while no change was measured (never a 0). */
 const lagText = (seconds: number | null): string =>
-  seconds === null ? "n/a" : formatSeconds(seconds);
+  seconds === null ? "not measured" : formatSeconds(seconds);
 const state = computed(() => viewStateOf(props.data));
 
 const baselineDays = computed(
@@ -259,6 +259,7 @@ const baselineDays = computed(
         <DataFigure
           panel
           label="Lag"
+          unavailable-text="not measured"
           :status="data.lag.status"
           :reason="data.lag.reason"
           :unlocked-by="data.lag.unlockedBy"
@@ -267,6 +268,14 @@ const baselineDays = computed(
           testid="figure-lag"
         >
           <template v-if="data.lag.value">
+            <p
+              v-if="data.lag.value.medianS === null"
+              class="text-xs text-muted-foreground"
+              data-testid="lag-none"
+            >
+              No source change reached the index in this range: the lag is
+              measured from a source change to its index write.
+            </p>
             <dl
               class="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5 lg:grid-cols-2"
               data-testid="lag-table"
