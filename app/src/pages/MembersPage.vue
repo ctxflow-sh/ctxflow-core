@@ -27,6 +27,7 @@ import { copyText } from "@/lib/clipboard";
 import { errorMessage, errorStatus } from "@/lib/errors";
 import { invitationLink } from "@/lib/invitation-link";
 import { orpc } from "@/lib/orpc";
+import { authProvidersQueryOptions } from "@/lib/query-client";
 import { emailError } from "@/lib/validation";
 import type { MemberRow } from "@/lib/account-data";
 import {
@@ -53,9 +54,7 @@ const organization = computed(() => query.data.value ?? null);
 const refresh = () =>
   queryClient.invalidateQueries({ queryKey: ["full-organization"] });
 
-const { data: providers } = useQuery(
-  orpc.instance.authProviders.get.queryOptions(),
-);
+const { data: providers } = useQuery(authProvidersQueryOptions());
 /** The invitation just created, when the instance cannot mail it: its link is shown to be sent by hand. */
 const createdLink = ref<{ email: string; url: string } | null>(null);
 

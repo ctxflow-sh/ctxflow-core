@@ -6,6 +6,7 @@
  * secondary action). The parent wires the events to the auth backend.
  */
 import { computed, nextTick, ref, watch } from "vue";
+import AuthAlert from "@/components/auth/AuthAlert.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
 import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
@@ -216,15 +217,13 @@ function social(provider: "google" | "github"): void {
       </p>
     </template>
 
-    <div
+    <AuthAlert
       v-if="errorMessage"
-      role="alert"
       data-testid="login-error"
       :data-error-code="error"
-      class="mb-6 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
     >
       {{ errorMessage }}
-    </div>
+    </AuthAlert>
 
     <template v-if="hasSocial">
       <div class="mb-6 space-y-3">

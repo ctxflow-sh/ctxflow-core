@@ -20,6 +20,7 @@ import { abortWindowReads } from "@/composables/useWindowRead";
 import LoginPage from "@/pages/LoginPage.vue";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
+import { authProvidersQueryOptions } from "@/lib/query-client";
 
 useTitle("Invitation · ctxflow");
 
@@ -42,7 +43,7 @@ const {
   retry: false,
 });
 const { data: providers, isPending: providersPending } = useQuery(
-  orpc.instance.authProviders.get.queryOptions(),
+  authProvidersQueryOptions(),
 );
 /** Reactive, so the template reads its refs plainly. */
 const terms = reactive(useTerms());

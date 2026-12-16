@@ -7,6 +7,7 @@
  */
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import AuthAlert from "@/components/auth/AuthAlert.vue";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import PasswordField from "@/components/auth/PasswordField.vue";
 import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
@@ -183,12 +184,10 @@ function submit(): void {
     </div>
 
     <template v-else>
-      <div
+      <AuthAlert
         v-if="errorMessage"
-        role="alert"
         data-testid="setup-error"
         :data-error-code="error"
-        class="mb-6 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
       >
         {{ errorMessage }}
         <template v-if="error === 'already_set_up'">
@@ -200,7 +199,7 @@ function submit(): void {
             Go to sign in
           </RouterLink>
         </template>
-      </div>
+      </AuthAlert>
 
       <form class="space-y-4" novalidate @submit.prevent="submit">
         <div class="space-y-1.5">
