@@ -78,14 +78,23 @@ export function parseSignupMode(value: string | undefined): SignupMode {
 const AUTH_METHODS = ["password", "magic-link"] as const;
 export type AuthMethod = (typeof AUTH_METHODS)[number];
 
-/** `CTXFLOW_AUTH_METHODS`: comma-separated list of `password` and `magic-link`; unset or empty means `password`. Throws on any other value. */
-export function parseAuthMethods(value: string | undefined): AuthMethod[] {
+/**
+ * `CTXFLOW_AUTH_METHODS`: comma-separated list of `password` and `magic-link`, taken as written.
+ * Unset or empty means `password`, plus `magic-link` when `mailConfigured` (an instance that has
+ * mail keeps its email links). Throws on any other value.
+ */
+export function parseAuthMethods(
+  value: string | undefined,
+  mailConfigured: boolean,
+): AuthMethod[] {
   const allowed = AUTH_METHODS.map((method) => `"${method}"`).join(", ");
   const names = (value ?? "")
     .split(",")
     .map((name) => name.trim().toLowerCase())
     .filter((name) => name !== "");
-  if (names.length === 0) return ["password"];
+  if (names.length === 0) {
+    return mailConfigured ? ["password", "magic-link"] : ["password"];
+  }
   const methods: AuthMethod[] = [];
   for (const name of names) {
     const method = AUTH_METHODS.find((known) => known === name);
@@ -111,5 +120,22 @@ export function signupAllowed(input: {
     input.instanceAdmin ||
     input.invited ||
     input.firstUser
+  );
+}
+
+/**
+ * Whether an account may be created with a password, which proves nothing about the email. Only
+ * the first admin of an empty instance (an email that `CTXFLOW_INSTANCE_ADMINS` lists) and a person
+ * who holds the id of a pending invitation to that email may, whatever `CTXFLOW_SIGNUP` says.
+ */
+export function passwordSignupAllowed(input: {
+  passwordEnabled: boolean;
+  noUsersYet: boolean;
+  listedAdmin: boolean;
+  invitationMatches: boolean;
+}): boolean {
+  return (
+    input.passwordEnabled &&
+    ((input.noUsersYet && input.listedAdmin) || input.invitationMatches)
   );
 }

@@ -1,5 +1,5 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import { member, session } from "../db/schema";
@@ -138,6 +138,26 @@ export async function hasPendingInvitation(email: string): Promise<boolean> {
   return row !== undefined;
 }
 
+/** Whether the invitation `id` is pending and unexpired and was sent to `email` (case-insensitive): the id is the proof. */
+export async function invitationMatches(
+  id: string,
+  email: string,
+): Promise<boolean> {
+  const [row] = await useDb()
+    .select({ id: schema.invitation.id })
+    .from(schema.invitation)
+    .where(
+      and(
+        eq(schema.invitation.id, id),
+        eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
+        eq(schema.invitation.status, "pending"),
+        gt(schema.invitation.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 /** Whether no user exists yet (a fresh instance). */
 export async function noUsersYet(): Promise<boolean> {
   const [row] = await useDb()
@@ -171,4 +191,20 @@ export async function countPendingInvitations(
       ),
     );
   return row?.n ?? 0;
+}
+
+/** Whether the user has a password (a credential account with one set). */
+export async function hasPassword(userId: string): Promise<boolean> {
+  const [row] = await useDb()
+    .select({ id: schema.account.id })
+    .from(schema.account)
+    .where(
+      and(
+        eq(schema.account.userId, userId),
+        eq(schema.account.providerId, "credential"),
+        isNotNull(schema.account.password),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }

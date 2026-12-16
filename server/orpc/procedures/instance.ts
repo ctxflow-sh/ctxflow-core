@@ -1,4 +1,5 @@
 import { getRequestURL } from "h3";
+import { instanceHasNoUsers } from "../../auth/auth.service";
 import { enabledAuthProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
@@ -56,7 +57,13 @@ export const instanceRouter = {
     get: os.instance.legal.get.handler(() => legalLinks()),
   },
   authProviders: {
-    get: os.instance.authProviders.get.handler(() => enabledAuthProviders()),
+    get: os.instance.authProviders.get.handler(async () => {
+      const providers = enabledAuthProviders();
+      return {
+        ...providers,
+        setupOpen: providers.password && (await instanceHasNoUsers()),
+      };
+    }),
   },
   rebuild: {
     get: os.instance.rebuild.get.use(instanceAdmin()).handler(async () => {

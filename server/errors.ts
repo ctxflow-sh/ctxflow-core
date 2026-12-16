@@ -80,3 +80,7 @@ export function limitExceeded(
     ...data,
   });
 }
+
+/** A password sign-up that the instance does not allow. */
+export const signupClosed = (): DomainError<"SIGNUP_CLOSED"> =>
+  new DomainError("SIGNUP_CLOSED", undefined, { code: "signup_closed" });

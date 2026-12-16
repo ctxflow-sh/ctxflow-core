@@ -88,6 +88,12 @@ export const errors = {
     message: "License request failed",
     data: z.object({ reason: licenseReasonSchema }),
   },
+  /** A password sign-up that the instance does not allow (it is the same answer whether or not the email has an account). */
+  SIGNUP_CLOSED: {
+    status: 403,
+    message: "Sign-up is closed on this instance.",
+    data: z.object({ code: z.literal("signup_closed") }),
+  },
   /** The caller asked for more than its rate allows. */
   RATE_LIMITED: { status: 429, message: "Too many requests" },
   /** The body is bigger than the endpoint accepts. */

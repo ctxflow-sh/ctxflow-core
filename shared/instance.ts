@@ -8,9 +8,19 @@ export const legalLinksSchema = z.object({
   termsVersion: z.string(),
 });
 
+/** Length of an account password: no composition rules. */
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 128;
+export const passwordSchema = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH)
+  .max(PASSWORD_MAX_LENGTH);
+
 /** Which sign-in methods are enabled, and whether the instance can send email. */
 export const authProvidersSchema = z.object({
   password: z.boolean(),
+  /** Password is enabled and no user exists yet: the instance waits for its first admin to sign up. */
+  setupOpen: z.boolean(),
   magicLink: z.boolean(),
   /** A mail transport is configured. */
   mail: z.boolean(),

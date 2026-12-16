@@ -67,6 +67,14 @@ export async function asApiError<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Code of the 400 for a password change to the same password. */
+export const PASSWORD_UNCHANGED_CODE = "PASSWORD_UNCHANGED";
+
+const passwordChangeSchema = z.object({
+  currentPassword: z.string(),
+  newPassword: z.string(),
+});
+
 const orgRefSchema = z.object({
   organizationId: z.string().optional(),
   organizationSlug: z.string().optional(),
@@ -130,6 +138,24 @@ function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
 export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
   return createAuthMiddleware((ctx) =>
     asApiError(async () => {
+      // The reset link of an email we do not send: its path has a parameter, so `disabledPaths` cannot close it.
+      if (ctx.path === "/reset-password/:token") {
+        throw new APIError("NOT_FOUND", { message: "Not found" });
+      }
+      // Better Auth does not compare them; a change to the same password is a mistake.
+      if (ctx.path === "/change-password") {
+        const body = passwordChangeSchema.safeParse(ctx.body);
+        if (
+          body.success &&
+          body.data.newPassword === body.data.currentPassword
+        ) {
+          throw new APIError("BAD_REQUEST", {
+            message: "The new password is the same as the current one.",
+            code: PASSWORD_UNCHANGED_CODE,
+          });
+        }
+        return;
+      }
       if (ctx.path === "/oauth2/register") return limitRegistration(ctx, oauth);
       if (ctx.path === "/oauth2/authorize") {
         return defaultResources(ctx, identity);

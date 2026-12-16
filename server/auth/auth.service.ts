@@ -14,6 +14,7 @@ import {
   grantsOwner,
   isOwner,
   lastOwner,
+  passwordSignupAllowed,
   signupAllowed,
   type MemberRow,
   type SignupMode,
@@ -155,4 +156,36 @@ export async function isSignupAllowed(
     invited: await repo.hasPendingInvitation(email),
     firstUser: await repo.noUsersYet(),
   });
+}
+
+/**
+ * Whether an account may be created with a password (see `passwordSignupAllowed`): the first admin
+ * of an empty instance, or the holder of the id of a pending invitation to `email`. The caller
+ * states whether password sign-in is enabled and whether `email` is in `CTXFLOW_INSTANCE_ADMINS`.
+ */
+export async function isPasswordSignupAllowed(input: {
+  email: string;
+  invitationId: string | undefined;
+  passwordEnabled: boolean;
+  listedAdmin: boolean;
+}): Promise<boolean> {
+  if (!input.passwordEnabled) return false;
+  return passwordSignupAllowed({
+    passwordEnabled: true,
+    listedAdmin: input.listedAdmin,
+    noUsersYet: input.listedAdmin ? await repo.noUsersYet() : false,
+    invitationMatches:
+      input.invitationId !== undefined &&
+      (await repo.invitationMatches(input.invitationId, input.email)),
+  });
+}
+
+/** Whether the instance has no user yet (it waits for its first admin). */
+export function instanceHasNoUsers(): Promise<boolean> {
+  return repo.noUsersYet();
+}
+
+/** Whether the user has a password. */
+export function userHasPassword(userId: string): Promise<boolean> {
+  return repo.hasPassword(userId);
 }

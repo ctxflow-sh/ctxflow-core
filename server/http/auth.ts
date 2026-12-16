@@ -2,7 +2,12 @@ import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
-import type { AuthProviders } from "#shared/instance";
+import { z } from "zod";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  type AuthProviders,
+} from "#shared/instance";
 import { ac, roles } from "#shared/access";
 import {
   CREDENTIAL_PREFIXES,
@@ -24,7 +29,11 @@ import {
   parseSignupMode,
   type AuthMethod,
 } from "../auth/auth.rules";
-import { assertMemberRoom, isSignupAllowed } from "../auth/auth.service";
+import {
+  assertMemberRoom,
+  isPasswordSignupAllowed,
+  isSignupAllowed,
+} from "../auth/auth.service";
 import { CLIENT_IP_HEADER } from "../auth/client-ip";
 import { sendDeleteAccount } from "../auth/send-delete-account";
 import { sendInvitation } from "../auth/send-invitation";
@@ -72,11 +81,14 @@ function oauthCredentials(provider: SocialProvider): OAuthCredentials | null {
 export function authMethods(
   env: NodeJS.ProcessEnv = process.env,
 ): AuthMethod[] {
-  return parseAuthMethods(env.CTXFLOW_AUTH_METHODS);
+  const value = env.CTXFLOW_AUTH_METHODS;
+  // Mail only matters for the default, so an explicit list never reads the mail configuration.
+  const defaulted = (value ?? "").trim() === "";
+  return parseAuthMethods(value, defaulted && mailConfigured(env));
 }
 
-/** Which sign-in methods and providers are enabled in the environment, and whether mail is configured. */
-export function enabledAuthProviders(): AuthProviders {
+/** Which sign-in methods and providers are enabled in the environment, and whether mail is configured (`setupOpen` needs the database: the procedure adds it). */
+export function enabledAuthProviders(): Omit<AuthProviders, "setupOpen"> {
   const methods = authMethods();
   return {
     password: methods.includes("password"),
@@ -108,6 +120,47 @@ const API_KEY_DISABLED_PATHS = [
  * list would drop its session and user types from the instance type the rest of the server uses.
  */
 const MAGIC_LINK_PATHS = ["/sign-in/magic-link", "/magic-link/verify"];
+
+/**
+ * Endpoints that the password method adds and that stay answered 404 whatever `CTXFLOW_AUTH_METHODS`
+ * says: the account is created only by our own entry points (`server/orpc/procedures/auth.ts`),
+ * and the reset and email-verification mails are not offered. `auth.api.signUpEmail` still works
+ * from the server; the user-create hook decides every call (see `isPasswordSignupAllowed`).
+ * `/reset-password/:token` has a parameter, so it is closed in the before hook (`beforeHook`).
+ */
+const PASSWORD_ALWAYS_CLOSED_PATHS = [
+  "/sign-up/email",
+  "/request-password-reset",
+  "/reset-password",
+  "/send-verification-email",
+  "/verify-password",
+];
+
+/** Endpoints answered 404 unless `CTXFLOW_AUTH_METHODS` has `password`. `/set-password` has no HTTP route (server only). */
+const PASSWORD_PATHS = ["/sign-in/email", "/change-password"];
+
+/** Path of the Better Auth endpoint that creates an account with a password. */
+const PASSWORD_SIGNUP_PATH = "/sign-up/email";
+
+/** The invitation id that a password sign-up carries in its body (only our own `join` procedure sets it). */
+const invitationBodySchema = z.object({ invitationId: z.string().min(1) });
+
+/**
+ * Whether a password sign-up of `email` is allowed: the first admin of an empty instance, or the
+ * holder of a pending invitation id. The one decision: the entry points ask it first (to refuse
+ * before any hashing and before the email is looked up) and the user-create hook asks it again.
+ */
+export function passwordSignupAllowedFor(
+  email: string,
+  invitationId: string | undefined,
+): Promise<boolean> {
+  return isPasswordSignupAllowed({
+    email,
+    invitationId,
+    passwordEnabled: authMethods().includes("password"),
+    listedAdmin: isInstanceAdmin({ email, emailVerified: true }),
+  });
+}
 
 /**
  * Options both api-key configurations share. The plugin's rate limit is off: its window restarts
@@ -229,12 +282,19 @@ function createAuth(db: AuthDb) {
     },
     disabledPaths: [
       ...API_KEY_DISABLED_PATHS,
+      ...PASSWORD_ALWAYS_CLOSED_PATHS,
+      ...(methods.includes("password") ? [] : PASSWORD_PATHS),
       ...(methods.includes("magic-link") ? [] : MAGIC_LINK_PATHS),
       ...oauthDisabledPaths(oauth),
     ],
     // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
     onAPIError: { throw: true },
     database: authDatabase(db),
+    emailAndPassword: {
+      enabled: methods.includes("password"),
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
+    },
     socialProviders: {
       ...(google === null ? {} : { google }),
       ...(github === null ? {} : { github }),
@@ -265,7 +325,26 @@ function createAuth(db: AuthDb) {
           // email, or to be an instance admin. This runs for every path that creates a user, so
           // the magic link and the social callbacks are covered the same way; the browser lands
           // on `/login?error=signup_closed`.
-          before: async (user) => {
+          //
+          // A password sign-up proves nothing about the email, so it has its own rule: only the
+          // first admin of an empty instance and an invitation holder, whatever `CTXFLOW_SIGNUP`
+          // says, and then the account is created verified (the admin list is configuration, the
+          // invitation link is what the invited person received).
+          before: async (user, context) => {
+            if (context?.path === PASSWORD_SIGNUP_PATH) {
+              const invitation = invitationBodySchema.safeParse(context.body);
+              const allowed = await passwordSignupAllowedFor(
+                user.email,
+                invitation.success ? invitation.data.invitationId : undefined,
+              );
+              if (!allowed) {
+                throw new APIError("FORBIDDEN", {
+                  message: "Sign-up is closed on this instance.",
+                  code: SIGNUP_CLOSED_CODE,
+                });
+              }
+              return { data: { emailVerified: true } };
+            }
             if (!user.emailVerified) return false;
             const allowed = await isSignupAllowed(
               signupMode,
