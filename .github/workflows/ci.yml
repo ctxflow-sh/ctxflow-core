@@ -264,9 +264,9 @@ jobs:
       - run: pnpm test:e2e
 
   # After every job above is green on main, sends one deploy signal: a POST to the URL held in the secret
-  # DEPLOY_HOOK_URL, with the commit sha as JSON. The URL is the credential: it is never printed, and the
-  # response is discarded. Building, migrating and deploying happen outside this repository.
-  # The job fails when the secret is empty or the POST fails. It runs only in the upstream repository.
+  # DEPLOY_HOOK_URL, authorized with the secret DEPLOY_HOOK_TOKEN, with the commit sha as JSON. Neither secret
+  # is ever printed, and the response is discarded. Building, migrating and deploying happen outside this repository.
+  # The job fails when a secret is empty or the POST fails. It runs only in the upstream repository.
   deploy-signal:
     name: Deploy signal
     needs: [integration, gates, image, upgrade, e2e]
@@ -300,14 +300,20 @@ jobs:
         if: steps.fresh.outputs.current == 'true'
         env:
           DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+          DEPLOY_HOOK_TOKEN: ${{ secrets.DEPLOY_HOOK_TOKEN }}
         run: |
-          if [ -z "$DEPLOY_HOOK_URL" ]; then
+          if [ -z "$DEPLOY_HOOK_URL" ] || [ -z "$DEPLOY_HOOK_TOKEN" ]; then
             echo "::error::deploy hook is not configured"
             exit 1
           fi
-          body=$(printf '{"sha":"%s"}' "$GITHUB_SHA")
+          body=$(printf '{"event_type":"deploy","client_payload":{"sha":"%s"}}' "$GITHUB_SHA")
+          # The token goes through a header file, never through the command line.
+          printf 'Authorization: Bearer %s\n' "$DEPLOY_HOOK_TOKEN" > "$RUNNER_TEMP/deploy-hook-header"
           curl --silent --fail --output /dev/null --retry 3 --retry-delay 5 --max-time 30 \
-            -X POST -H 'Content-Type: application/json' --data-binary "$body" "$DEPLOY_HOOK_URL" > /dev/null 2>&1 || {
+            -X POST -H 'Content-Type: application/json' -H "@$RUNNER_TEMP/deploy-hook-header" \
+            --data-binary "$body" "$DEPLOY_HOOK_URL" > /dev/null 2>&1 || {
+            rm -f "$RUNNER_TEMP/deploy-hook-header"
             echo "::error::deploy signal failed"
             exit 1
           }
+          rm -f "$RUNNER_TEMP/deploy-hook-header"
