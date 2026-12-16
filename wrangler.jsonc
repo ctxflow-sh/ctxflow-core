@@ -43,6 +43,7 @@
     "CTXFLOW_INGEST_MAX_LINKS": "50000",
     // Anyone may sign up on the hosted service. Without this var the default is closed (self-hosted).
     "CTXFLOW_SIGNUP": "open",
+    "CTXFLOW_AUTH_METHODS": "magic-link",
     // Sign-in terms shown on /login (read at runtime). Bump the version with each new terms text.
     "CTXFLOW_LEGAL_TERMS_URL": "https://ctxflow.sh/terms",
     "CTXFLOW_LEGAL_PRIVACY_URL": "https://ctxflow.sh/privacy",
