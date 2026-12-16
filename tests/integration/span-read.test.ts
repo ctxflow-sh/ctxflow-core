@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   WINDOW,
   getJson,
+  omissionsByConversation,
   getRaw,
   ingestFixture,
   postTraces,
@@ -45,11 +46,7 @@ import type {
 } from "../../shared/agent-read";
 import type { TraceDetail } from "../../shared/trace-read";
 import type { EnvironmentMetrics } from "../../shared/metrics";
-import type {
-  OmissionKind,
-  OmissionPage,
-  OmissionSummary,
-} from "../../shared/omissions";
+import type { OmissionKind, OmissionSummary } from "../../shared/omissions";
 
 const cases = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
 let admin: postgres.Sql;
@@ -252,35 +249,11 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       }
 
       // Per conversation: the omissions of the list, grouped by the conversation key.
-      const keyOf = new Map(
-        (
-          await getJson<Page<ConversationSummary>>(
-            server,
-            cookie,
-            `${base}/conversations?${WINDOW}&limit=100`,
-          )
-        ).items.map((c) => [c.ref, c.key]),
+      const perConversation = await omissionsByConversation(
+        server,
+        cookie,
+        base,
       );
-      const perConversation: Record<
-        string,
-        Partial<Record<OmissionKind, number>>
-      > = {};
-      let cursor: string | null = null;
-      do {
-        const page: OmissionPage = await getJson<OmissionPage>(
-          server,
-          cookie,
-          `${base}/omissions?${WINDOW}&limit=100${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
-        );
-        for (const o of page.items) {
-          const key = keyOf.get(o.conversationRef ?? "");
-          if (key === undefined)
-            throw new Error("omission without conversation");
-          const kinds = (perConversation[key] ??= {});
-          kinds[o.kind] = (kinds[o.kind] ?? 0) + 1;
-        }
-        cursor = page.nextCursor;
-      } while (cursor !== null);
       const expectedByConversation = Object.fromEntries(
         Object.entries(usage.byConversation).flatMap(([key, kinds]) => {
           const kept = Object.fromEntries(
