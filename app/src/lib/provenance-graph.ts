@@ -80,7 +80,7 @@ export interface ProvEdge extends CanvasEdge {
   loop: boolean;
 }
 
-export interface ProvModel {
+interface ProvModel {
   nodes: ProvNode[];
   edges: ProvEdge[];
   /** "3 steps · 1 link not observed" */

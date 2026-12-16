@@ -7,7 +7,7 @@
 import type { PipelineRunGraph } from "#shared/pipelines";
 import { autoLayout, type LayoutNode } from "@/lib/auto-layout";
 import {
-  FILL_INSETS,
+  CANVAS_INSETS,
   type CanvasLayout,
   type Orientation,
   type PlacedNode,
@@ -104,8 +104,8 @@ function finish(
 
 /** Zoom the canvas fits a layout at: the whole of it between the insets, never past 1. */
 function zoomOf(base: Base, room: number, height: number): number {
-  const availW = Math.max(room - FILL_INSETS.left - FILL_INSETS.right, 1);
-  const availH = Math.max(height - FILL_INSETS.top - FILL_INSETS.bottom, 1);
+  const availW = Math.max(room - CANVAS_INSETS.left - CANVAS_INSETS.right, 1);
+  const availH = Math.max(height - CANVAS_INSETS.top - CANVAS_INSETS.bottom, 1);
   return Math.min(
     1,
     availW / Math.max(base.width, 1),

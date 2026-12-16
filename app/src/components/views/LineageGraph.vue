@@ -3,8 +3,8 @@
  * The lineage of the context of a turn as a graph: Source → Version served → Chunk →
  * Retrieval → Answer. It augments the chunk list, which stays below as the text equivalent. Nodes
  * are HTML boxes over an SVG of edges, so they keep native focus, names and truncation. A stale
- * node differs by shape (double border and an icon) and by its word, not only by colour; red is
- * for a failed call only. It is on the same canvas as the step graph: dotted background, zoom
+ * node differs by its icon, its tint and its word, not only by colour; red is for a failed call
+ * only. It is on the same canvas as the step graph: dotted background, zoom
  * buttons, minimap, drag to pan, nodes that can be moved. The page scrolls with the plain wheel; the
  * zoom is ctrl/cmd + wheel or pinch. The entrance animation runs once on mount and not at all with
  * `prefers-reduced-motion: reduce`.
@@ -31,7 +31,7 @@ import GraphLegend from "@/components/views/GraphLegend.vue";
 import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { useMovedLayout } from "@/composables/useMovedLayout";
-import { FILL_INSETS } from "@/lib/graph-canvas";
+import { CANVAS_INSETS } from "@/lib/graph-canvas";
 import { moveNodes } from "@/lib/graph-layout";
 import {
   buildLineageGraph,
@@ -100,7 +100,7 @@ const {
       : layoutGraph(
           g,
           orientation.value,
-          room - FILL_INSETS.left - FILL_INSETS.right,
+          room - CANVAS_INSETS.left - CANVAS_INSETS.right,
         );
   },
   (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
@@ -241,6 +241,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       <LazyFlowCanvas
         ref="canvas"
         :build="build"
+        testid="lineage-graph"
         :label="`Lineage of the context delivered: ${graph.summary}`"
         :fit-min-zoom="FIT_MIN_ZOOM"
         :height="HEIGHT"

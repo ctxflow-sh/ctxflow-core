@@ -63,7 +63,7 @@ export interface PlacedEdge<E> {
 }
 
 /** Space the canvas keeps free around the fitted graph for the zoom buttons (left) and the edges of the box, in pixels. A model that chooses its layout by the zoom reads it too. */
-export const FILL_INSETS = {
+export const CANVAS_INSETS = {
   left: 60,
   right: 12,
   top: 12,
@@ -88,7 +88,8 @@ export interface FlowCanvasProps<N extends CanvasNode, E extends CanvasEdge> {
   build: (room: number) => CanvasLayout<N, E> | null;
   /** Name of the graph for assistive tech. */
   label: string;
-  testid?: string;
+  /** Test id of the root of the canvas. */
+  testid: string;
   /** Smallest zoom of the first view. A graph that would fit smaller starts at this zoom, from its top left corner; the minimap shows the rest. Default: always fit the whole graph. */
   fitMinZoom?: number;
   /** The canvas takes a height of its own from the graph: its content at the fit zoom, held between `min` pixels and `maxViewport` (a share of the window height, 0 to 1). Default: it fills its parent. */

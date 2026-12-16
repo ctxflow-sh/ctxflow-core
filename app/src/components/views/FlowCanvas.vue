@@ -51,7 +51,7 @@ import {
 import { RouterLink } from "vue-router";
 import { CANVAS_MOTION, motionVars } from "@/lib/canvas-motion";
 import {
-  FILL_INSETS,
+  CANVAS_INSETS,
   type CanvasEdge,
   type FlowCanvasEmits,
   type FlowCanvasProps,
@@ -63,7 +63,6 @@ import {
 import "@xyflow/vue/dist/base.css";
 
 const props = withDefaults(defineProps<FlowCanvasProps<N, E>>(), {
-  testid: "lineage-graph",
   height: undefined,
   scrollsPage: false,
   controls: false,
@@ -110,7 +109,7 @@ const ARROW = 9;
 const OVERLAY_GAP = 16;
 const OVERLAY_MARGIN = 8;
 /** Height of the canvas when its parent gives none and no `height` range is set. */
-const FILL_MIN_HEIGHT = 320;
+const DEFAULT_MIN_HEIGHT = 320;
 /** Height the minimap takes at the bottom of the box (its own height and the gap to the edge). */
 const MINIMAP_ROOM = 115;
 /** How long the hint about the wheel stays on screen, in milliseconds. */
@@ -139,7 +138,10 @@ const { height: windowHeight } = useWindowSize();
 const wholeZoom = computed(() => {
   const l = layout.value;
   if (l === null) return 1;
-  const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
+  const availW = Math.max(
+    room.value - CANVAS_INSETS.left - CANVAS_INSETS.right,
+    1,
+  );
   return Math.max(
     props.fitMinZoom ?? 0,
     Math.min(1, availW / Math.max(l.width, 1)),
@@ -150,13 +152,16 @@ const ownHeight = computed(() => {
   const l = layout.value;
   const range = props.height;
   if (l === null || range === undefined) return null;
-  const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
+  const availW = Math.max(
+    room.value - CANVAS_INSETS.left - CANVAS_INSETS.right,
+    1,
+  );
   // A graph wider than the box is panned and has a minimap: it sits under the graph, not over it.
   const panned = props.minimap && l.width * wholeZoom.value > availW + 1;
   const content =
     Math.ceil(l.height * wholeZoom.value) +
-    FILL_INSETS.top +
-    FILL_INSETS.bottom +
+    CANVAS_INSETS.top +
+    CANVAS_INSETS.bottom +
     (panned ? MINIMAP_ROOM : 0);
   // A graph read top to bottom (a phone) takes the room it needs: the page scrolls past it.
   const most =
@@ -172,9 +177,12 @@ const ownHeight = computed(() => {
 function viewportOf(whole: boolean): { x: number; y: number; zoom: number } {
   const l = layout.value;
   if (l === null) return { x: 0, y: 0, zoom: 1 };
-  const h = roomHeight.value > 0 ? roomHeight.value : FILL_MIN_HEIGHT;
-  const availW = Math.max(room.value - FILL_INSETS.left - FILL_INSETS.right, 1);
-  const availH = Math.max(h - FILL_INSETS.top - FILL_INSETS.bottom, 1);
+  const h = roomHeight.value > 0 ? roomHeight.value : DEFAULT_MIN_HEIGHT;
+  const availW = Math.max(
+    room.value - CANVAS_INSETS.left - CANVAS_INSETS.right,
+    1,
+  );
+  const availH = Math.max(h - CANVAS_INSETS.top - CANVAS_INSETS.bottom, 1);
   const fit = Math.min(
     1,
     availW / Math.max(l.width, 1),
@@ -182,11 +190,11 @@ function viewportOf(whole: boolean): { x: number; y: number; zoom: number } {
   );
   const min = props.fitMinZoom;
   if (!whole && min !== undefined && roomHeight.value > 0 && fit < min) {
-    return { x: FILL_INSETS.left, y: FILL_INSETS.top, zoom: min };
+    return { x: CANVAS_INSETS.left, y: CANVAS_INSETS.top, zoom: min };
   }
   return {
-    x: FILL_INSETS.left + (availW - l.width * fit) / 2,
-    y: FILL_INSETS.top + (availH - l.height * fit) / 2,
+    x: CANVAS_INSETS.left + (availW - l.width * fit) / 2,
+    y: CANVAS_INSETS.top + (availH - l.height * fit) / 2,
     zoom: fit,
   };
 }
@@ -744,7 +752,7 @@ function coveredBy(at: Spot, w: number, h: number): number {
 }
 /** The places the overlay (`w` x `h`) may take around its anchor at (`sx`, `sy`): below, above, right and left of it, inside the canvas. */
 function overlaySpots(sx: number, sy: number, w: number, h: number): Spot[] {
-  const bottom = roomHeight.value - FILL_INSETS.bottom;
+  const bottom = roomHeight.value - CANVAS_INSETS.bottom;
   const across = (x: number): number =>
     Math.min(
       Math.max(x, OVERLAY_MARGIN),
@@ -838,7 +846,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     :style="[
       vars,
       ownHeight === null
-        ? { minHeight: `${FILL_MIN_HEIGHT}px` }
+        ? { minHeight: `${DEFAULT_MIN_HEIGHT}px` }
         : { height: `${ownHeight}px` },
     ]"
     role="group"
@@ -884,7 +892,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
       @node-drag-stop="onDragStop"
       @nodes-change="onNodesChange"
     >
-      <Background v-if="background" :gap="20" :size="1.5" class="fc-dots" />
+      <Background v-if="background" :gap="20" :size="1.5" />
       <MiniMap
         v-if="showMinimap"
         pannable
@@ -1080,7 +1088,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
                 :class="[
                   'fc-label absolute rounded bg-card text-xs whitespace-nowrap',
                   edgePressable(p.edge)
-                    ? 'fc-edge-button pointer-events-auto cursor-pointer border border-border outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
+                    ? 'pointer-events-auto cursor-pointer border border-border outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
                     : 'pointer-events-none',
                   edgePressable(p.edge) && p.edge.label === null
                     ? 'size-3 rounded-full p-0'
@@ -1168,7 +1176,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
 .fc-root .vue-flow__pane.dragging {
   cursor: grabbing;
 }
-/* Vue Flow turns pointer events off for nodes it does not drag or select; ours are the real controls. */
+/* The graph library turns pointer events off for nodes it does not drag or select; ours are the real controls. */
 .fc-root .fc-node {
   pointer-events: auto;
 }

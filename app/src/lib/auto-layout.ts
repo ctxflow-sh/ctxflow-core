@@ -18,12 +18,12 @@ export interface LayoutNode {
   height: number;
 }
 
-export interface LayoutEdge {
+interface LayoutEdge {
   from: string;
   to: string;
 }
 
-export interface LayoutOptions {
+interface LayoutOptions {
   /** Direction of the flow. */
   orientation: Orientation;
   /** Space between two nodes of the same rank, and between ranks. */

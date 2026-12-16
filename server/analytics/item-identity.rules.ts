@@ -5,7 +5,7 @@
  */
 
 /** An artifact version; `versionKey` `''` is the unknown version. */
-export interface ItemVersion {
+interface ItemVersion {
   kind: string;
   ref: string;
   versionKey: string;

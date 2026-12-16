@@ -478,7 +478,7 @@ export function runKinds(model: RunModel): ArtifactCount[] {
 }
 
 /** Filters of a page of items. */
-export interface ItemsFilter {
+interface ItemsFilter {
   kind?: string;
   /** Edge id: only the items that flow on it. */
   edge?: string;
@@ -528,12 +528,12 @@ function compareItem(
 }
 
 /** An item path before the repo adds the span link of each execution. */
-export type ItemPath = Omit<RunItemPath, "executions"> & {
+type ItemPath = Omit<RunItemPath, "executions"> & {
   executions: { node: string; traceId: string; spanId: string }[];
 };
 
 /** The identity of the item a path starts at; `version` null stands for every version. */
-export interface PathStart {
+interface PathStart {
   kind: string;
   ref: string;
   version: string | null;
