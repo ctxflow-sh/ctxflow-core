@@ -1,5 +1,5 @@
 import { getRequestURL } from "h3";
-import { enabledSocialProviders } from "../../http/auth";
+import { enabledAuthProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";
@@ -56,7 +56,7 @@ export const instanceRouter = {
     get: os.instance.legal.get.handler(() => legalLinks()),
   },
   authProviders: {
-    get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
+    get: os.instance.authProviders.get.handler(() => enabledAuthProviders()),
   },
   rebuild: {
     get: os.instance.rebuild.get.use(instanceAdmin()).handler(async () => {

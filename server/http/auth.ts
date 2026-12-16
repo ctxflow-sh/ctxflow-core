@@ -18,13 +18,19 @@ import {
   findOldestLiveOrganizationId,
   type AuthDb,
 } from "../auth/auth.repo";
-import { SIGNUP_CLOSED_CODE, parseSignupMode } from "../auth/auth.rules";
+import {
+  SIGNUP_CLOSED_CODE,
+  parseAuthMethods,
+  parseSignupMode,
+  type AuthMethod,
+} from "../auth/auth.rules";
 import { assertMemberRoom, isSignupAllowed } from "../auth/auth.service";
 import { CLIENT_IP_HEADER } from "../auth/client-ip";
 import { sendDeleteAccount } from "../auth/send-delete-account";
 import { sendInvitation } from "../auth/send-invitation";
 import { sendMagicLink } from "../auth/send-magic-link";
 import { logLine } from "../log";
+import { mailConfigured } from "../mail";
 import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
 import {
@@ -62,9 +68,20 @@ function oauthCredentials(provider: SocialProvider): OAuthCredentials | null {
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
-/** Which optional sign-in providers are configured in the environment. */
-export function enabledSocialProviders(): AuthProviders {
+/** The sign-in methods `CTXFLOW_AUTH_METHODS` enables. */
+export function authMethods(
+  env: NodeJS.ProcessEnv = process.env,
+): AuthMethod[] {
+  return parseAuthMethods(env.CTXFLOW_AUTH_METHODS);
+}
+
+/** Which sign-in methods and providers are enabled in the environment, and whether mail is configured. */
+export function enabledAuthProviders(): AuthProviders {
+  const methods = authMethods();
   return {
+    password: methods.includes("password"),
+    magicLink: methods.includes("magic-link"),
+    mail: mailConfigured(),
     google: oauthCredentials("google") !== null,
     github: oauthCredentials("github") !== null,
   };
@@ -86,6 +103,13 @@ const API_KEY_DISABLED_PATHS = [
 ];
 
 /**
+ * Endpoints of the magic-link plugin, answered 404 unless `CTXFLOW_AUTH_METHODS` has `magic-link`.
+ * The plugin stays registered and these paths are closed instead: leaving the plugin out of the
+ * list would drop its session and user types from the instance type the rest of the server uses.
+ */
+const MAGIC_LINK_PATHS = ["/sign-in/magic-link", "/magic-link/verify"];
+
+/**
  * Options both api-key configurations share. The plugin's rate limit is off: its window restarts
  * on every accepted request, so a steady client would be refused while under the limit. Our own
  * counter does it (`consumeKeyRate`, `API_KEY_RATE_LIMIT`).
@@ -105,9 +129,10 @@ export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 
 const MIN_SECRET_LENGTH = 32;
 
-/** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder. */
+/** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder, or when `CTXFLOW_AUTH_METHODS` is invalid. */
 export function assertAuthEnv(): void {
   parseSignupMode(process.env.CTXFLOW_SIGNUP);
+  authMethods();
   const secret = process.env.BETTER_AUTH_SECRET ?? "";
   if (secret.length < MIN_SECRET_LENGTH || secret === "change-me") {
     throw new Error(
@@ -173,6 +198,7 @@ const credentialsPlugin: (
 function createAuth(db: AuthDb) {
   const oauth = parseOAuthEnv(process.env);
   const signupMode = parseSignupMode(process.env.CTXFLOW_SIGNUP);
+  const methods = authMethods();
   const identity = oauthIdentity(publicBaseUrl());
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
@@ -201,7 +227,11 @@ function createAuth(db: AuthDb) {
         "/organization/invite-member": { window: 60, max: 10 },
       },
     },
-    disabledPaths: [...API_KEY_DISABLED_PATHS, ...oauthDisabledPaths(oauth)],
+    disabledPaths: [
+      ...API_KEY_DISABLED_PATHS,
+      ...(methods.includes("magic-link") ? [] : MAGIC_LINK_PATHS),
+      ...oauthDisabledPaths(oauth),
+    ],
     // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
     onAPIError: { throw: true },
     database: authDatabase(db),
@@ -309,7 +339,17 @@ function createAuth(db: AuthDb) {
         },
       ]),
       magicLink({
-        sendMagicLink: (message) => asApiError(() => sendMagicLink(message)),
+        // `disabledPaths` closes the HTTP router only; `auth.api.*` calls would still get here.
+        sendMagicLink: (message) =>
+          asApiError(() =>
+            methods.includes("magic-link")
+              ? sendMagicLink(message)
+              : Promise.reject(
+                  new APIError("NOT_FOUND", {
+                    message: "Sign-in by email link is not enabled.",
+                  }),
+                ),
+          ),
         storeToken: "hashed",
       }),
       organization({

@@ -8,8 +8,12 @@ export const legalLinksSchema = z.object({
   termsVersion: z.string(),
 });
 
-/** Which optional sign-in methods are configured. */
+/** Which sign-in methods are enabled, and whether the instance can send email. */
 export const authProvidersSchema = z.object({
+  password: z.boolean(),
+  magicLink: z.boolean(),
+  /** A mail transport is configured. */
+  mail: z.boolean(),
   google: z.boolean(),
   github: z.boolean(),
 });

@@ -74,6 +74,31 @@ export function parseSignupMode(value: string | undefined): SignupMode {
   throw new Error(`CTXFLOW_SIGNUP must be "open" or "closed", got "${value}"`);
 }
 
+/** A way to sign in that the instance enables with `CTXFLOW_AUTH_METHODS` (Google and GitHub are enabled by their credentials). */
+const AUTH_METHODS = ["password", "magic-link"] as const;
+export type AuthMethod = (typeof AUTH_METHODS)[number];
+
+/** `CTXFLOW_AUTH_METHODS`: comma-separated list of `password` and `magic-link`; unset or empty means `password`. Throws on any other value. */
+export function parseAuthMethods(value: string | undefined): AuthMethod[] {
+  const allowed = AUTH_METHODS.map((method) => `"${method}"`).join(", ");
+  const names = (value ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name !== "");
+  if (names.length === 0) return ["password"];
+  const methods: AuthMethod[] = [];
+  for (const name of names) {
+    const method = AUTH_METHODS.find((known) => known === name);
+    if (method === undefined) {
+      throw new Error(
+        `CTXFLOW_AUTH_METHODS must be a comma-separated list of ${allowed}, got "${value}"`,
+      );
+    }
+    if (!methods.includes(method)) methods.push(method);
+  }
+  return methods;
+}
+
 /** Whether a new account may be created: always when open; else for an instance admin, an invited email, or the first user of an empty instance. */
 export function signupAllowed(input: {
   mode: SignupMode;

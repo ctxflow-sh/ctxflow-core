@@ -18,7 +18,11 @@ import {
   assertUserAccountDeletable,
   type OrganizationRefs,
 } from "../auth/auth.service";
-import { MailDeliveryError } from "../auth/mail-delivery-error";
+import {
+  MailDeliveryError,
+  MailNotConfiguredError,
+} from "../auth/mail-delivery-error";
+import { deleteAccountMailError } from "../auth/send-delete-account";
 import {
   limitDynamicRegistration,
   type OAuthConfig,
@@ -29,6 +33,7 @@ import {
   revokeOrganizationGrants,
 } from "../oauth/oauth.service";
 import { DomainError } from "../errors";
+import { mailConfigured } from "../mail";
 import { log } from "../log";
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
@@ -51,6 +56,9 @@ export async function asApiError<T>(run: () => Promise<T>): Promise<T> {
         default:
           throw error;
       }
+    }
+    if (error instanceof MailNotConfiguredError) {
+      throw new APIError("NOT_IMPLEMENTED", { message: error.message });
     }
     if (error instanceof MailDeliveryError) {
       throw new APIError("INTERNAL_SERVER_ERROR", { message: error.message });
@@ -128,6 +136,9 @@ export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
       }
       // the sole-owner rule at the request, so the user learns it before an email is sent.
       if (ctx.path === "/delete-user") {
+        // Refused before Better Auth stores the token: it sends the mail in the background and
+        // would answer success whatever the sender throws.
+        if (!mailConfigured()) throw deleteAccountMailError();
         const current = await getSessionFromCtx(ctx);
         if (current) await assertUserAccountDeletable(current.user.id);
         return;
