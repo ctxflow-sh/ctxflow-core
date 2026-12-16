@@ -80,18 +80,6 @@ function chunkTexts(r: CallRow) {
     settings: textSettings.value,
   };
 }
-const answerTexts = computed(() => {
-  if (props.text === undefined) return undefined;
-  const t = props.text.value;
-  return {
-    values:
-      t === undefined || t === null
-        ? t
-        : { prompt: t.prompt, answer: t.answer },
-    settings: textSettings.value,
-  };
-});
-
 /** Chunk the reader picked in the lineage graph; opens its row in the list and takes the focus. */
 const picked = ref<string | null>(null);
 async function pickChunk(ref: string): Promise<void> {
@@ -310,6 +298,6 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       </ul>
     </details>
 
-    <AnswerLine :turn="turn" :texts="answerTexts" />
+    <AnswerLine :turn="turn" />
   </div>
 </template>
