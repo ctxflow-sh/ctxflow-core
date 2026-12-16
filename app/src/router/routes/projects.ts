@@ -5,16 +5,16 @@ export const projectRoutes: RouteRecordRaw[] = [
   {
     path: "/projects",
     component: () => import("@/pages/ProjectsPage.vue"),
-    meta: { layout: "default", fullBleed: true },
+    meta: { layout: "default" },
   },
   {
     path: "/projects/:id",
     component: () => import("@/pages/ProjectPage.vue"),
-    meta: { layout: "default", fullBleed: true },
+    meta: { layout: "default" },
   },
   {
     path: "/projects/:id/end-users",
     component: () => import("@/pages/ProjectEndUsersPage.vue"),
-    meta: { layout: "default", fullBleed: true },
+    meta: { layout: "default" },
   },
 ];

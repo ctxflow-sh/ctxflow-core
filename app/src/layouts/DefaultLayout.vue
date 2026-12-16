@@ -124,10 +124,7 @@ const barEnvironmentId = computed(() =>
     <SidebarInset
       id="main-content"
       tabindex="-1"
-      :class="[
-        'min-w-0 outline-none',
-        route.meta.fullBleed ? 'lg:h-svh lg:overflow-hidden' : '',
-      ]"
+      class="min-w-0 outline-none lg:h-svh lg:overflow-hidden"
     >
       <ContextBar
         :organization="shell.organization.value?.name ?? null"
@@ -154,13 +151,11 @@ const barEnvironmentId = computed(() =>
       <VolumeBanner v-if="volume !== null" :usage="volume" />
       <!--
         Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
-        and this region scrolls. Pages not yet restyled get a padded block here; a page that
-        manages its own height and scroll (workspace) marks its root with data-page-edge and gets
-        a bare flex column to fill. Drop the padding once every page is a workspace.
+        and the page root (EdgePage) fills this region and scrolls inside it.
       -->
       <div
         data-testid="app-shell"
-        class="min-h-0 min-w-0 flex-1 px-4 py-4 sm:px-6 lg:overflow-auto has-[[data-page-edge]]:flex has-[[data-page-edge]]:flex-col has-[[data-page-edge]]:p-0!"
+        class="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-auto"
       >
         <slot />
       </div>
