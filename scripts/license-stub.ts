@@ -129,7 +129,7 @@ function signed(payload: Record<string, unknown>): string {
   });
 }
 
-/** The license of one organization (Cloud): its cert is signed on each request, `exp` is the end of the paid period. */
+/** The license of one organization (org-scoped certificate): its cert is signed on each request, `exp` is the end of the paid period. */
 interface OrgLicense {
   id: string;
   instanceId: string;
