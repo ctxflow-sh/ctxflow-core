@@ -567,6 +567,46 @@ it("isolates tenants, reads write no span rows, rejects invalid reads without wa
   );
 }, 120_000);
 
+it("drops the projection tag when an append finds another tag, so the rebuild projects the chain again", async () => {
+  const { tenant } = await setup("tag-guard");
+  const chain = {
+    tenant: tenant.tenantId,
+    project: tenant.projectId,
+    environment: tenant.environmentId,
+  };
+  const tagOf = async () =>
+    (
+      await admin<
+        { tag: string | null }[]
+      >`select projection_tag as tag from span_rebuild_cursor where tenant_id = ${chain.tenant} and project_id = ${chain.project} and environment_id = ${chain.environment}`
+    )[0]!.tag;
+  const listed = async (tag: string) =>
+    (
+      await admin<
+        { environment_id: string }[]
+      >`select environment_id from ctxflow_span_rebuild_chains(${tag}, false, ${chain.project}, ${chain.environment}, 10)`
+    ).length;
+  await upload(tenant, [makeSpan(60, 1)]);
+  // A chain that starts here carries the tag of the running server.
+  const current = (await tagOf())!;
+  expect(current).toMatch(/^span-projection@/);
+  // Same tag: the append writes no tag and the chain stays unlisted.
+  await upload(tenant, [makeSpan(60, 2)]);
+  expect(await tagOf()).toBe(current);
+  expect(await listed(current)).toBe(0);
+  // Another tag (a server of another version marked the chain): the append drops it.
+  await admin`update span_rebuild_cursor set projection_tag = 'span-projection@other' where tenant_id = ${chain.tenant} and project_id = ${chain.project} and environment_id = ${chain.environment}`;
+  await upload(tenant, [makeSpan(60, 3)]);
+  expect(await tagOf()).toBeNull();
+  expect(await listed(current)).toBe(1);
+  await run("pnpm", ["span:rebuild", "--environment", chain.environment], {
+    cwd: new URL("../..", import.meta.url),
+    env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
+  });
+  expect(await tagOf()).toBe(current);
+  expect(await listed(current)).toBe(0);
+}, 120_000);
+
 it("globally sorts every supported span and trace column before keyset pagination", async () => {
   const { tenant, cookie } = await setup("sorting");
   const fixtures = [
