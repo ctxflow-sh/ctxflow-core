@@ -6,7 +6,7 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AuthCard from "@/components/auth/AuthCard.vue";
 import InvitationJoinForm from "@/components/auth/InvitationJoinForm.vue";
@@ -44,14 +44,8 @@ const {
 const { data: providers, isPending: providersPending } = useQuery(
   orpc.instance.authProviders.get.queryOptions(),
 );
-const {
-  legalPending,
-  legalFailed,
-  termsUrl,
-  privacyUrl,
-  accepted,
-  rememberTerms,
-} = useTermsAcceptance();
+/** Reactive, so the template reads its refs plainly. */
+const terms = reactive(useTermsAcceptance());
 
 const { busy, answer } = useAnswerInvitation();
 
@@ -60,7 +54,7 @@ const missing = computed(
   () => previewError.value !== null && isNotFound(previewError.value),
 );
 const loading = computed(
-  () => previewPending.value || providersPending.value || legalPending.value,
+  () => previewPending.value || providersPending.value || terms.legalPending,
 );
 const signedInEmail = computed(() => session.value?.user.email ?? null);
 const forThisUser = computed(
@@ -79,7 +73,7 @@ const acceptFailed = ref(false);
 async function create(name: string, password: string): Promise<void> {
   const current = invitation.value;
   if (current === undefined || joining.value) return;
-  rememberTerms();
+  terms.rememberTerms();
   joining.value = true;
   joinError.value = undefined;
   try {
@@ -126,7 +120,7 @@ async function signOut(): Promise<void> {
     <span class="sr-only">Loading…</span>
   </AuthCard>
   <AuthCard
-    v-else-if="(previewError !== null && !missing) || legalFailed"
+    v-else-if="(previewError !== null && !missing) || terms.legalFailed"
     data-testid="invitation-card"
   >
     <p role="alert" class="text-center text-sm text-muted-foreground">
@@ -153,15 +147,15 @@ async function signOut(): Promise<void> {
       joining ||
       (session === null && !invitation.accountExists && providers?.password)
     "
-    v-model:accepted="accepted"
+    v-model:accepted="terms.accepted"
     :organization-name="invitation.organizationName"
     :inviter-email="invitation.inviterEmail"
     :role="invitation.role"
     :email="invitation.email"
     :pending="joining"
     :error="joinError"
-    :terms-url="termsUrl"
-    :privacy-url="privacyUrl"
+    :terms-url="terms.termsUrl"
+    :privacy-url="terms.privacyUrl"
     @submit="create"
     @decline="router.push('/')"
   />
