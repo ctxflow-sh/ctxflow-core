@@ -126,7 +126,9 @@ Limits to know in `cloudflare` mode:
 
 ## Upgrade
 
-1. Read the release notes (`CHANGELOG.md`). Take a backup: `docker compose run --rm --no-deps backup now`. Note the current version (to roll back).
+What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `core` applies the migrations itself, as the owner role, before the server starts.
+
+1. Read the release notes (`CHANGELOG.md`). **Take a backup**: `docker compose run --rm --no-deps backup now` (on a managed database also note the time, for point-in-time recovery). Migrations do not go backwards: a bad upgrade is undone by restoring (see Roll back). Note the current version.
 2. Move the kit to the new release, so the kit and the image are the same version: `git fetch --tags && git checkout v<new version>`. Compare `.env.example` with your `.env` for new variables.
 3. Set the new `CTXFLOW_VERSION` in `.env`, then:
 
@@ -136,7 +138,14 @@ Limits to know in `cloudflare` mode:
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` again and replaces `core`; in the default `auto` mode the new `core` applies the migrations before the server starts (if a migration fails, `core` exits and no server starts). Migrations only move forward: to go back, use Roll back. In `auto` and `schema-manual` the new `core` also re-projects stored data in the background when a release changes how it is read; an instance admin sees the banner "Data rebuild pending" until it ends, and `docker compose run --rm --no-deps core rebuild` runs it by hand. Check `/api/v1/health`. Downtime is the time of the core restart (seconds) plus any slow migration. A big database can take longer: `core` shows `starting` (up to 10 minutes) while its log has `migrate: applied ...` lines; that is not a failure. For an upgrade you expect to be slow, apply the schema first with `docker compose run --rm --no-deps core migrate`, then run `up`. If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
+`up` runs `bootstrap-roles` again and replaces `core`. In `auto` the new `core` applies the pending migrations before the server starts; if one fails, `core` exits and no server starts (earlier migrations stay applied; fix the cause and run `up` again). Then check `/api/v1/health`. What to expect:
+
+- **Downtime** is the restart of `core` (seconds) plus the migrations. A big database can take longer: `core` shows `starting` (up to 10 minutes) while its log has `migrate: applied ...` lines; that is not a failure. For an upgrade you expect to be slow, apply the schema first, in a window you choose: `docker compose run --rm --no-deps core migrate`, then `up`. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, upgrade from an older release in a maintenance window (see `CHANGELOG.md`).
+- **Data rebuild.** When a release changes how stored data is read, `core` re-projects it in the background after it starts. An instance admin sees the banner "Data rebuild pending" until it ends. By hand: `docker compose run --rm --no-deps core rebuild` (`--dry-run` lists the work; exit `0` done, `1` a chain failed, `2` still pending, `130` stopped).
+- **`schema-manual` and `manual`.** `core` does not migrate: run `docker compose run --rm --no-deps core migrate` before `up` (in `manual` also `rebuild` after it). Without it the server refuses to start and names the missing migration.
+- **Several instances** (rolling upgrade): two versions run at once, which the migrations allow. Rows that an old instance writes in the overlap are rebuilt again once it is gone. The release before this one has no guard for that: after a rolling upgrade from it, run `docker compose run --rm --no-deps core rebuild --all` once. Details: core README, "Upgrades".
+- **Going back one image version** without a restore: set the old `CTXFLOW_VERSION` and `up`. A schema newer than the code only logs a warning. It works while the migration of the newer release kept the old code working (the rule for every migration); data written meanwhile stays. If it does not start, restore (Roll back).
+- If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it.
 
 ## Undo a deletion without the app
 
@@ -195,7 +204,7 @@ docker compose run --rm --no-deps --entrypoint psql restore -d template1 -c 'dro
 
 ### Roll back
 
-Use it when an upgrade went wrong (a migration cannot be undone). You lose the data written since the backup you restore.
+Use it when an upgrade went wrong and going back one image version is not enough (a migration cannot be undone). You lose the data written since the backup you restore. With a managed database that has point-in-time recovery (Neon: restore a branch), restore to a time before the upgrade instead, and start the old version on it.
 
 ```sh
 cd ctxflow-core/deploy
@@ -208,7 +217,7 @@ CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore <backup 
 docker compose up -d --wait
 ```
 
-The backup of upgrade step 1 is the newest one before the upgrade (`backup list` shows the times).
+The backup of Upgrade step 1 is the newest one before the upgrade (`backup list` shows the times).
 
 ### Disaster recovery on a new server
 

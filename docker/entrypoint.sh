@@ -4,7 +4,7 @@
 #                    migrations first (needs CTXFLOW_DATABASE_MIGRATION_URL)
 #   migrate          apply the migrations as the owner role (CTXFLOW_DATABASE_MIGRATION_URL)
 #   rebuild          project the ledger into span again (CTXFLOW_DATABASE_URL, app role); options: see `rebuild --help`
-#   bootstrap-roles  create the four roles (CTXFLOW_ADMIN_URL, CTXFLOW_OWNER_PASSWORD, CTXFLOW_APP_PASSWORD)
+#   bootstrap-roles  create the five roles (CTXFLOW_ADMIN_URL, CTXFLOW_OWNER_PASSWORD, CTXFLOW_APP_PASSWORD)
 #
 # CTXFLOW_UPGRADE_MODE: auto | schema-manual | manual. Only `serve` reads it.
 set -eu
