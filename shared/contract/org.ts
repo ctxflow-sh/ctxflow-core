@@ -18,8 +18,16 @@ import { transferOwnershipSchema } from "../tenancy";
 import { errors, sessionErrors, tenantErrors } from "./errors";
 import { idSchema, noInput, route } from "./conventions";
 
-/** What the sign-in page shows of an invitation: the organization name and nothing else. */
-const invitationPreviewSchema = z.object({ organizationName: z.string() });
+/** What the invitation page shows of a pending invitation to whoever holds its id. */
+const invitationPreviewSchema = z.object({
+  organizationName: z.string(),
+  inviterEmail: z.string(),
+  role: z.string(),
+  /** The email the invitation was sent to. */
+  email: z.string(),
+  /** An account with that email exists: the person signs in instead of creating one. */
+  accountExists: z.boolean(),
+});
 
 export const orgContract = {
   invitationPreview: {
@@ -28,9 +36,9 @@ export const orgContract = {
       path: "/invitation-preview/{id}",
       operationId: "getInvitationPreview",
       tags: ["Organization"],
-      summary: "Organization name of a pending invitation",
+      summary: "What a pending invitation says to the holder of its id",
       description:
-        "Public (no session): for the sign-in page of a user who opened an invitation link. It returns the organization name and nothing else. The id is the secret; every miss (bad shape, unknown, expired, answered, organization deleted) is the same 404.",
+        "Public (no session): for the page of a person who opened an invitation link. It returns the organization name, the inviter email, the role, the invited email and whether that email already has an account. The id is the proof; every miss (bad shape, unknown, expired, answered, cancelled, organization deleted) is the same 404.",
     })
       .meta({ status: "done", audience: "internal" })
       .input(z.object({ id: z.string() }))

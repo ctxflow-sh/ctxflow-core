@@ -1,5 +1,5 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
 import { member, session } from "../db/schema";
@@ -122,20 +122,42 @@ export async function findUserIdByEmail(
   return user?.id;
 }
 
-/** Whether a pending, unexpired invitation was sent to `email` (case-insensitive). */
-export async function hasPendingInvitation(email: string): Promise<boolean> {
+/** Who sent an invitation: the email and whether it is verified (what the instance-admin check reads). */
+export interface Inviter {
+  email: string;
+  emailVerified: boolean;
+}
+
+/**
+ * The inviter of a pending, unexpired invitation sent to `email` (case-insensitive); with `id`, of
+ * that very invitation (the id is the proof). Undefined when there is none.
+ */
+export async function findPendingInvitationInviter(
+  email: string,
+  id?: string,
+): Promise<Inviter | undefined> {
   const [row] = await useDb()
-    .select({ id: schema.invitation.id })
+    .select({
+      email: schema.user.email,
+      emailVerified: schema.user.emailVerified,
+    })
     .from(schema.invitation)
+    .innerJoin(schema.user, eq(schema.user.id, schema.invitation.inviterId))
     .where(
       and(
         eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
         eq(schema.invitation.status, "pending"),
         gt(schema.invitation.expiresAt, new Date()),
+        id === undefined ? undefined : eq(schema.invitation.id, id),
       ),
     )
     .limit(1);
-  return row !== undefined;
+  return row;
+}
+
+/** Whether a pending, unexpired invitation was sent to `email` (case-insensitive). */
+export async function hasPendingInvitation(email: string): Promise<boolean> {
+  return (await findPendingInvitationInviter(email)) !== undefined;
 }
 
 /** Whether no user exists yet (a fresh instance). */
@@ -171,4 +193,20 @@ export async function countPendingInvitations(
       ),
     );
   return row?.n ?? 0;
+}
+
+/** Whether the user has a password (a credential account with one set). */
+export async function hasPassword(userId: string): Promise<boolean> {
+  const [row] = await useDb()
+    .select({ id: schema.account.id })
+    .from(schema.account)
+    .where(
+      and(
+        eq(schema.account.userId, userId),
+        eq(schema.account.providerId, "credential"),
+        isNotNull(schema.account.password),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }

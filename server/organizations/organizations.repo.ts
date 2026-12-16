@@ -5,20 +5,41 @@ import {
   member,
   organization,
   session as sessionTable,
+  user as userTable,
 } from "../db/schema";
 import * as purgeRepo from "../purge/purge.repo";
 import { useDb } from "../utils/db";
 import { dbOf, type Tx } from "../utils/tenant";
 import type { TransferMember } from "./organizations.rules";
 
-/** The organization an invitation is for, when the invitation is pending, unexpired and the organization is not deleted. */
-export async function findPendingInvitationOrganization(
+/** What a pending invitation says to the holder of its id (see `getInvitationPreview`). */
+export interface InvitationPreviewRow {
+  organizationName: string;
+  inviterEmail: string;
+  role: string;
+  email: string;
+  accountExists: boolean;
+}
+
+/**
+ * The invitation with `invitationId` when it is pending, unexpired and its organization is not
+ * deleted: one lookup by id. `accountExists` compares the invited email as the user table keeps it
+ * (lower case).
+ */
+export async function findPendingInvitationPreview(
   invitationId: string,
-): Promise<{ organizationName: string } | undefined> {
+): Promise<InvitationPreviewRow | undefined> {
   const [row] = await useDb()
-    .select({ organizationName: organization.name })
+    .select({
+      organizationName: organization.name,
+      inviterEmail: userTable.email,
+      role: sql<string>`coalesce(${invitation.role}, 'member')`,
+      email: invitation.email,
+      accountExists: sql<boolean>`exists (select 1 from ${userTable} u where u.email = lower(${invitation.email}))`,
+    })
     .from(invitation)
     .innerJoin(organization, eq(organization.id, invitation.organizationId))
+    .innerJoin(userTable, eq(userTable.id, invitation.inviterId))
     .where(
       and(
         eq(invitation.id, invitationId),

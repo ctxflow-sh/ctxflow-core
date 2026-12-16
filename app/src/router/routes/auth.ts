@@ -8,6 +8,11 @@ export const authRoutes: RouteRecordRaw[] = [
     meta: { layout: "auth" },
   },
   {
+    path: "/setup",
+    component: () => import("@/pages/SetupPage.vue"),
+    meta: { layout: "auth" },
+  },
+  {
     path: "/onboarding",
     component: () => import("@/pages/OnboardingPage.vue"),
     meta: { layout: "auth" },

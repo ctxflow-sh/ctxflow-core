@@ -51,6 +51,7 @@ export function builtServerEnv(
     BETTER_AUTH_SECRET: authSecret,
     BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
     CTXFLOW_MAIL_TRANSPORT: "log",
+    CTXFLOW_AUTH_METHODS: "magic-link",
     ...extraEnv,
   };
 }

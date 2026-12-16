@@ -1,5 +1,6 @@
 import { getRequestURL } from "h3";
-import { enabledSocialProviders } from "../../http/auth";
+import { instanceHasNoUsers } from "../../auth/auth.service";
+import { enabledAuthProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";
@@ -18,6 +19,7 @@ import {
   utcMonthStart,
 } from "#shared/limits";
 import { os } from "../base";
+import { hasInstanceAdmins } from "../../http/require-instance-admin";
 import { instanceAdmin, permission } from "../middleware";
 
 export const instanceRouter = {
@@ -56,7 +58,14 @@ export const instanceRouter = {
     get: os.instance.legal.get.handler(() => legalLinks()),
   },
   authProviders: {
-    get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
+    get: os.instance.authProviders.get.handler(async () => {
+      const providers = enabledAuthProviders();
+      return {
+        ...providers,
+        setupOpen: providers.password && (await instanceHasNoUsers()),
+        setupAdminConfigured: hasInstanceAdmins(),
+      };
+    }),
   },
   rebuild: {
     get: os.instance.rebuild.get.use(instanceAdmin()).handler(async () => {

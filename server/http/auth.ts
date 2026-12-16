@@ -2,7 +2,12 @@ import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { magicLink, organization } from "better-auth/plugins";
-import type { AuthProviders } from "#shared/instance";
+import { z } from "zod";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  type AuthProviders,
+} from "#shared/instance";
 import { ac, roles } from "#shared/access";
 import {
   CREDENTIAL_PREFIXES,
@@ -18,13 +23,24 @@ import {
   findOldestLiveOrganizationId,
   type AuthDb,
 } from "../auth/auth.repo";
-import { SIGNUP_CLOSED_CODE, parseSignupMode } from "../auth/auth.rules";
-import { assertMemberRoom, isSignupAllowed } from "../auth/auth.service";
+import {
+  SIGNUP_CLOSED_CODE,
+  parseAuthMethods,
+  parseSignupMode,
+  type AuthMethod,
+} from "../auth/auth.rules";
+import {
+  assertMemberRoom,
+  assertSetupAllowed,
+  isPasswordSignupAllowed,
+  isSignupAllowed,
+} from "../auth/auth.service";
 import { CLIENT_IP_HEADER } from "../auth/client-ip";
 import { sendDeleteAccount } from "../auth/send-delete-account";
 import { sendInvitation } from "../auth/send-invitation";
 import { sendMagicLink } from "../auth/send-magic-link";
 import { logLine } from "../log";
+import { mailConfigured } from "../mail";
 import { prepareAccountDelete } from "../purge/purge.service";
 import { perRequest } from "../utils/request-scope";
 import {
@@ -62,9 +78,26 @@ function oauthCredentials(provider: SocialProvider): OAuthCredentials | null {
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
-/** Which optional sign-in providers are configured in the environment. */
-export function enabledSocialProviders(): AuthProviders {
+/** The sign-in methods `CTXFLOW_AUTH_METHODS` enables. */
+export function authMethods(
+  env: NodeJS.ProcessEnv = process.env,
+): AuthMethod[] {
+  const value = env.CTXFLOW_AUTH_METHODS;
+  // Mail only matters for the default, so an explicit list never reads the mail configuration.
+  const defaulted = (value ?? "").trim() === "";
+  return parseAuthMethods(value, defaulted && mailConfigured(env));
+}
+
+/** Which sign-in methods and providers are enabled in the environment, and whether mail is configured (`setupOpen` needs the database: the procedure adds it). */
+export function enabledAuthProviders(): Omit<
+  AuthProviders,
+  "setupOpen" | "setupAdminConfigured"
+> {
+  const methods = authMethods();
   return {
+    password: methods.includes("password"),
+    magicLink: methods.includes("magic-link"),
+    mail: mailConfigured(),
     google: oauthCredentials("google") !== null,
     github: oauthCredentials("github") !== null,
   };
@@ -86,6 +119,64 @@ const API_KEY_DISABLED_PATHS = [
 ];
 
 /**
+ * Endpoints of the magic-link plugin, answered 404 unless `CTXFLOW_AUTH_METHODS` has `magic-link`.
+ * The plugin stays registered and these paths are closed instead: leaving the plugin out of the
+ * list would drop its session and user types from the instance type the rest of the server uses.
+ */
+const MAGIC_LINK_PATHS = ["/sign-in/magic-link", "/magic-link/verify"];
+
+/**
+ * Endpoints that the password method adds and that stay answered 404 whatever `CTXFLOW_AUTH_METHODS`
+ * says: the account is created only by our own entry points (`server/orpc/procedures/auth.ts`),
+ * and the reset and email-verification mails are not offered. `auth.api.signUpEmail` still works
+ * from the server; the user-create hook decides every call (see `isPasswordSignupAllowed`).
+ * `/reset-password/:token` has a parameter, so it is closed in the before hook (`beforeHook`).
+ */
+const PASSWORD_ALWAYS_CLOSED_PATHS = [
+  "/sign-up/email",
+  "/request-password-reset",
+  "/reset-password",
+  "/send-verification-email",
+  "/verify-password",
+];
+
+/** Endpoints answered 404 unless `CTXFLOW_AUTH_METHODS` has `password`. `/set-password` has no HTTP route (server only). */
+const PASSWORD_PATHS = ["/sign-in/email", "/change-password"];
+
+/** Path of the Better Auth endpoint that creates an account with a password. */
+const PASSWORD_SIGNUP_PATH = "/sign-up/email";
+
+/** The invitation id that a password sign-up carries in its body (only our own `join` procedure sets it). */
+const invitationBodySchema = z.object({ invitationId: z.string().min(1) });
+
+/**
+ * Whether a password sign-up of `email` is allowed: the first admin of an empty instance, or the
+ * holder of a pending invitation id. Only the `join` entry point asks it first (to refuse before any
+ * hashing and before the email is looked up); `setup` uses the setup refusal rule
+ * (`assertFirstAdminSetup`). The user-create hook asks this decision again for both.
+ */
+export function passwordSignupAllowedFor(
+  email: string,
+  invitationId: string | undefined,
+): Promise<boolean> {
+  return isPasswordSignupAllowed({
+    email,
+    invitationId,
+    passwordEnabled: authMethods().includes("password"),
+    isInstanceAdmin,
+  });
+}
+
+/** The first-admin setup of `email` goes on, or a `DomainError` says why not (see `assertSetupAllowed`). */
+export function assertFirstAdminSetup(email: string): Promise<void> {
+  return assertSetupAllowed({
+    email,
+    passwordEnabled: authMethods().includes("password"),
+    isInstanceAdmin,
+  });
+}
+
+/**
  * Options both api-key configurations share. The plugin's rate limit is off: its window restarts
  * on every accepted request, so a steady client would be refused while under the limit. Our own
  * counter does it (`consumeKeyRate`, `API_KEY_RATE_LIMIT`).
@@ -105,9 +196,10 @@ export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 
 const MIN_SECRET_LENGTH = 32;
 
-/** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder. */
+/** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder, or when `CTXFLOW_AUTH_METHODS` is invalid. */
 export function assertAuthEnv(): void {
   parseSignupMode(process.env.CTXFLOW_SIGNUP);
+  authMethods();
   const secret = process.env.BETTER_AUTH_SECRET ?? "";
   if (secret.length < MIN_SECRET_LENGTH || secret === "change-me") {
     throw new Error(
@@ -173,6 +265,7 @@ const credentialsPlugin: (
 function createAuth(db: AuthDb) {
   const oauth = parseOAuthEnv(process.env);
   const signupMode = parseSignupMode(process.env.CTXFLOW_SIGNUP);
+  const methods = authMethods();
   const identity = oauthIdentity(publicBaseUrl());
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
@@ -201,10 +294,21 @@ function createAuth(db: AuthDb) {
         "/organization/invite-member": { window: 60, max: 10 },
       },
     },
-    disabledPaths: [...API_KEY_DISABLED_PATHS, ...oauthDisabledPaths(oauth)],
+    disabledPaths: [
+      ...API_KEY_DISABLED_PATHS,
+      ...PASSWORD_ALWAYS_CLOSED_PATHS,
+      ...(methods.includes("password") ? [] : PASSWORD_PATHS),
+      ...(methods.includes("magic-link") ? [] : MAGIC_LINK_PATHS),
+      ...oauthDisabledPaths(oauth),
+    ],
     // Non-API errors (a database error) are rethrown to the route, which maps the ones it knows.
     onAPIError: { throw: true },
     database: authDatabase(db),
+    emailAndPassword: {
+      enabled: methods.includes("password"),
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
+    },
     socialProviders: {
       ...(google === null ? {} : { google }),
       ...(github === null ? {} : { github }),
@@ -235,7 +339,26 @@ function createAuth(db: AuthDb) {
           // email, or to be an instance admin. This runs for every path that creates a user, so
           // the magic link and the social callbacks are covered the same way; the browser lands
           // on `/login?error=signup_closed`.
-          before: async (user) => {
+          //
+          // A password sign-up proves nothing about the email, so it has its own rule: only the
+          // first admin of an empty instance and an invitation holder, whatever `CTXFLOW_SIGNUP`
+          // says, and then the account is created verified (the admin list is configuration, the
+          // invitation link is what the invited person received).
+          before: async (user, context) => {
+            if (context?.path === PASSWORD_SIGNUP_PATH) {
+              const invitation = invitationBodySchema.safeParse(context.body);
+              const allowed = await passwordSignupAllowedFor(
+                user.email,
+                invitation.success ? invitation.data.invitationId : undefined,
+              );
+              if (!allowed) {
+                throw new APIError("FORBIDDEN", {
+                  message: "Sign-up is closed on this instance.",
+                  code: SIGNUP_CLOSED_CODE,
+                });
+              }
+              return { data: { emailVerified: true } };
+            }
             if (!user.emailVerified) return false;
             const allowed = await isSignupAllowed(
               signupMode,
@@ -309,7 +432,17 @@ function createAuth(db: AuthDb) {
         },
       ]),
       magicLink({
-        sendMagicLink: (message) => asApiError(() => sendMagicLink(message)),
+        // `disabledPaths` closes the HTTP router only; `auth.api.*` calls would still get here.
+        sendMagicLink: (message) =>
+          asApiError(() =>
+            methods.includes("magic-link")
+              ? sendMagicLink(message)
+              : Promise.reject(
+                  new APIError("NOT_FOUND", {
+                    message: "Sign-in by email link is not enabled.",
+                  }),
+                ),
+          ),
         storeToken: "hashed",
       }),
       organization({

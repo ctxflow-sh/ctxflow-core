@@ -1,4 +1,4 @@
-import { sendMail } from "../mail";
+import { mailConfigured, sendMail } from "../mail";
 import { log } from "../log";
 import { MailDeliveryError } from "./mail-delivery-error";
 
@@ -12,10 +12,17 @@ export interface InvitationMessage {
   url: string;
 }
 
-/** Sends an invitation link; a delivery failure is logged and answered with a generic error. */
+/**
+ * Sends an invitation link; a delivery failure is logged and answered with a generic error. With no
+ * mail transport the invitation stays created and nothing is sent: the link is never logged.
+ */
 export async function sendInvitation(
   message: InvitationMessage,
 ): Promise<void> {
+  if (!mailConfigured()) {
+    log.info("auth: invitation created, no mail transport to send it");
+    return;
+  }
   try {
     const org = `"${message.organizationName.replace(/\s+/g, " ").trim()}"`;
     await sendMail({

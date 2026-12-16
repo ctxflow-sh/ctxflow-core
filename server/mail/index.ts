@@ -15,9 +15,9 @@ export interface MailMessage {
   html?: string;
 }
 
-type MailMode = "smtp" | "cloudflare" | "log" | "dev-log";
+type MailMode = "smtp" | "cloudflare" | "log" | "dev-log" | "none";
 
-/** Reads the mail configuration; throws when production has neither SMTP nor the log transport. */
+/** Reads the mail configuration; `none` when no transport is configured (outside dev). Throws on an invalid one. */
 function resolveMode(env: NodeJS.ProcessEnv): MailMode {
   const transport = env.CTXFLOW_MAIL_TRANSPORT;
   if (
@@ -57,9 +57,12 @@ function resolveMode(env: NodeJS.ProcessEnv): MailMode {
     return "smtp";
   }
   if (import.meta.dev) return "dev-log";
-  throw new Error(
-    "no mail configured: set CTXFLOW_SMTP_URL and CTXFLOW_MAIL_FROM, CTXFLOW_MAIL_TRANSPORT=cloudflare (Workers) or CTXFLOW_MAIL_TRANSPORT=log for a local trial (links are written to the server log)",
-  );
+  return "none";
+}
+
+/** Whether a mail transport is configured: false means `sendMail` cannot send. */
+export function mailConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return resolveMode(env) !== "none";
 }
 
 /** Query parameters of the SMTP URL that switch TLS off, unless plaintext is explicitly allowed. */
@@ -94,9 +97,20 @@ function smtpOptions(env: NodeJS.ProcessEnv): SMTPTransport.Options {
     : {};
 }
 
-/** Fails fast at startup on a missing or invalid mail configuration; warns for the log transport. */
-export function assertMailEnv(env: NodeJS.ProcessEnv = process.env): void {
+/**
+ * Fails fast at startup on an invalid mail configuration, and on a missing one when `required`
+ * (the sign-in links go by email); warns for the log transport.
+ */
+export function assertMailEnv(
+  required: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
   const mode = resolveMode(env);
+  if (mode === "none" && required) {
+    throw new Error(
+      "no mail configured, and sign-in by email link (CTXFLOW_AUTH_METHODS=magic-link) needs it to send the links: set CTXFLOW_SMTP_URL and CTXFLOW_MAIL_FROM, CTXFLOW_MAIL_TRANSPORT=cloudflare (Workers) or CTXFLOW_MAIL_TRANSPORT=log for a local trial (links are written to the server log)",
+    );
+  }
   if (mode === "smtp" && allowPlaintext(env)) {
     log.warn(
       "mail: CTXFLOW_SMTP_ALLOW_PLAINTEXT=1. SMTP may run without TLS; use it only for a local relay.",
@@ -161,10 +175,12 @@ async function sendByCloudflare(
 /**
  * Sends one email by SMTP or Cloudflare Email Service, or writes it to the server log when the
  * log transport is on. Only the log transport ever writes the message (and its link) to the log.
+ * Throws when no transport is configured: callers that can go on without mail check `mailConfigured`.
  */
 export async function sendMail(message: MailMessage): Promise<void> {
   const env = process.env;
   const mode = resolveMode(env);
+  if (mode === "none") throw new Error("no mail transport is configured");
   if (mode === "cloudflare") {
     await sendByCloudflare(message, env.CTXFLOW_MAIL_FROM ?? "");
     return;

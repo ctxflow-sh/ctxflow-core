@@ -18,7 +18,11 @@ import {
   assertUserAccountDeletable,
   type OrganizationRefs,
 } from "../auth/auth.service";
-import { MailDeliveryError } from "../auth/mail-delivery-error";
+import {
+  MailDeliveryError,
+  MailNotConfiguredError,
+} from "../auth/mail-delivery-error";
+import { deleteAccountMailError } from "../auth/send-delete-account";
 import {
   limitDynamicRegistration,
   type OAuthConfig,
@@ -29,6 +33,7 @@ import {
   revokeOrganizationGrants,
 } from "../oauth/oauth.service";
 import { DomainError } from "../errors";
+import { mailConfigured } from "../mail";
 import { log } from "../log";
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
@@ -52,10 +57,35 @@ export async function asApiError<T>(run: () => Promise<T>): Promise<T> {
           throw error;
       }
     }
+    if (error instanceof MailNotConfiguredError) {
+      throw new APIError("NOT_IMPLEMENTED", { message: error.message });
+    }
     if (error instanceof MailDeliveryError) {
       throw new APIError("INTERNAL_SERVER_ERROR", { message: error.message });
     }
     throw error;
+  }
+}
+
+/** Code of the 400 for a password change to the same password. */
+const PASSWORD_UNCHANGED_CODE = "PASSWORD_UNCHANGED";
+
+const passwordChangeSchema = z.object({
+  currentPassword: z.string(),
+  newPassword: z.string(),
+});
+
+/** 400 when a password change keeps the same password; Better Auth does not compare them. */
+function assertPasswordChanged(body: unknown): void {
+  const parsed = passwordChangeSchema.safeParse(body);
+  if (
+    parsed.success &&
+    parsed.data.newPassword === parsed.data.currentPassword
+  ) {
+    throw new APIError("BAD_REQUEST", {
+      message: "The new password is the same as the current one.",
+      code: PASSWORD_UNCHANGED_CODE,
+    });
   }
 }
 
@@ -122,12 +152,24 @@ function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
 export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
   return createAuthMiddleware((ctx) =>
     asApiError(async () => {
+      // The reset link of an email we do not send: its path has a parameter, so `disabledPaths` cannot close it.
+      if (ctx.path === "/reset-password/:token") {
+        throw new APIError("NOT_FOUND", { message: "Not found" });
+      }
+      if (ctx.path === "/change-password") {
+        assertPasswordChanged(ctx.body);
+        // Every other session of the user ends with the change, whatever the client asked for.
+        return { context: { body: { revokeOtherSessions: true } } };
+      }
       if (ctx.path === "/oauth2/register") return limitRegistration(ctx, oauth);
       if (ctx.path === "/oauth2/authorize") {
         return defaultResources(ctx, identity);
       }
       // the sole-owner rule at the request, so the user learns it before an email is sent.
       if (ctx.path === "/delete-user") {
+        // Refused before Better Auth stores the token: it sends the mail in the background and
+        // would answer success whatever the sender throws.
+        if (!mailConfigured()) throw deleteAccountMailError();
         const current = await getSessionFromCtx(ctx);
         if (current) await assertUserAccountDeletable(current.user.id);
         return;

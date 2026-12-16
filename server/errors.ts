@@ -80,3 +80,17 @@ export function limitExceeded(
     ...data,
   });
 }
+
+/** A password sign-up that the instance does not allow. */
+export const signupClosed = (): DomainError<"SIGNUP_CLOSED"> =>
+  new DomainError("SIGNUP_CLOSED", undefined, { code: "signup_closed" });
+
+/** The first-admin setup was asked with an email that the instance admin list does not have. */
+export const notInstanceAdmin = (): DomainError<"NOT_INSTANCE_ADMIN"> =>
+  new DomainError("NOT_INSTANCE_ADMIN", undefined, {
+    code: "not_instance_admin",
+  });
+
+/** The first-admin setup was asked on an instance that already has a user. */
+export const alreadySetUp = (): DomainError<"ALREADY_SET_UP"> =>
+  new DomainError("ALREADY_SET_UP", undefined, { code: "already_set_up" });

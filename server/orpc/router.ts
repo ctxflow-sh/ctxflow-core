@@ -1,5 +1,6 @@
 import { os } from "./base";
 import { withoutLargeReadOutput, validateAllOutputs } from "./infra/output";
+import { authRouter } from "./procedures/auth";
 import { credentialsRouter } from "./procedures/credentials";
 import { envActivityRouter } from "./procedures/env-activity";
 import { envReadsRouter } from "./procedures/env-reads";
@@ -11,6 +12,7 @@ import { projectEnvironmentsRouter } from "./procedures/project-environments";
 import { projectsRouter } from "./procedures/projects";
 
 const implemented = os.router({
+  auth: authRouter,
   instance: instanceRouter,
   org: orgRouter,
   license: licenseRouter,

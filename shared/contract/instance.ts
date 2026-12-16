@@ -82,7 +82,8 @@ export const instanceContract = {
       path: "/auth-providers",
       operationId: "getAuthProviders",
       tags: ["Instance"],
-      summary: "Optional sign-in methods that are configured",
+      summary:
+        "Sign-in methods that are enabled and whether mail is configured",
     })
       .meta({ status: "done", audience: "internal" })
       .input(noInput)
