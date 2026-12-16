@@ -4,7 +4,12 @@
  * the ones Better Auth must answer itself into its own errors.
  */
 import { checkLimit, entitlementsFor } from "../entitlements/resolve";
-import { forbidden } from "../errors";
+import {
+  alreadySetUp,
+  forbidden,
+  notInstanceAdmin,
+  signupClosed,
+} from "../errors";
 import { assertAccountDeletable } from "../purge/purge.rules";
 import { accountOrganizations } from "../purge/purge.service";
 import * as repo from "./auth.repo";
@@ -14,6 +19,7 @@ import {
   grantsOwner,
   isOwner,
   lastOwner,
+  passwordSetupRefusal,
   passwordSignupAllowed,
   signupAllowed,
   type MemberRow,
@@ -190,6 +196,29 @@ export async function isPasswordSignupAllowed(input: {
     inviterIsInstanceAdmin:
       inviter !== undefined && input.isInstanceAdmin(inviter),
   });
+}
+
+/**
+ * Throws why the first-admin setup of `email` is refused, or returns when it may go on. Only the
+ * setup says why: it is reachable while the instance has no user (nothing to enumerate), and whether
+ * the instance is set up is public. The user-create hook still asks `isPasswordSignupAllowed`.
+ */
+export async function assertSetupAllowed(input: {
+  email: string;
+  passwordEnabled: boolean;
+  isInstanceAdmin: (user: { email: string; emailVerified: boolean }) => boolean;
+}): Promise<void> {
+  const refusal = passwordSetupRefusal({
+    passwordEnabled: input.passwordEnabled,
+    noUsersYet: input.passwordEnabled ? await repo.noUsersYet() : false,
+    listedAdmin: input.isInstanceAdmin({
+      email: input.email,
+      emailVerified: true,
+    }),
+  });
+  if (refusal === "password_disabled") throw signupClosed();
+  if (refusal === "already_set_up") throw alreadySetUp();
+  if (refusal === "not_instance_admin") throw notInstanceAdmin();
 }
 
 /** Whether the instance has no user yet (it waits for its first admin). */

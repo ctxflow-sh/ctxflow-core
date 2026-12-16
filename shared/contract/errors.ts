@@ -94,6 +94,18 @@ export const errors = {
     message: "Sign-up is closed on this instance.",
     data: z.object({ code: z.literal("signup_closed") }),
   },
+  /** The first-admin setup was asked for an email that `CTXFLOW_INSTANCE_ADMINS` does not list. Only `setup` raises it: it is reachable while the instance has no user, so it reveals no account. */
+  NOT_INSTANCE_ADMIN: {
+    status: 403,
+    message: "This email is not listed as an instance administrator.",
+    data: z.object({ code: z.literal("not_instance_admin") }),
+  },
+  /** The first-admin setup was asked when a user already exists. Only `setup` raises it: whether the instance is set up is public (`setupOpen`). */
+  ALREADY_SET_UP: {
+    status: 409,
+    message: "This instance is already set up.",
+    data: z.object({ code: z.literal("already_set_up") }),
+  },
   /** The caller asked for more than its rate allows. */
   RATE_LIMITED: { status: 429, message: "Too many requests" },
   /** The body is bigger than the endpoint accepts. */

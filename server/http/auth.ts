@@ -31,6 +31,7 @@ import {
 } from "../auth/auth.rules";
 import {
   assertMemberRoom,
+  assertSetupAllowed,
   isPasswordSignupAllowed,
   isSignupAllowed,
 } from "../auth/auth.service";
@@ -88,7 +89,10 @@ export function authMethods(
 }
 
 /** Which sign-in methods and providers are enabled in the environment, and whether mail is configured (`setupOpen` needs the database: the procedure adds it). */
-export function enabledAuthProviders(): Omit<AuthProviders, "setupOpen"> {
+export function enabledAuthProviders(): Omit<
+  AuthProviders,
+  "setupOpen" | "setupAdminConfigured"
+> {
   const methods = authMethods();
   return {
     password: methods.includes("password"),
@@ -157,6 +161,15 @@ export function passwordSignupAllowedFor(
   return isPasswordSignupAllowed({
     email,
     invitationId,
+    passwordEnabled: authMethods().includes("password"),
+    isInstanceAdmin,
+  });
+}
+
+/** The first-admin setup of `email` goes on, or a `DomainError` says why not (see `assertSetupAllowed`). */
+export function assertFirstAdminSetup(email: string): Promise<void> {
+  return assertSetupAllowed({
+    email,
     passwordEnabled: authMethods().includes("password"),
     isInstanceAdmin,
   });

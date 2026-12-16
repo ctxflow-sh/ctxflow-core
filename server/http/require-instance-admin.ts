@@ -22,3 +22,8 @@ export function isInstanceAdmin(user: {
     user.emailVerified && instanceAdminEmails().has(user.email.toLowerCase())
   );
 }
+
+/** True when `CTXFLOW_INSTANCE_ADMINS` lists at least one email (the setup page needs someone who may complete it). */
+export function hasInstanceAdmins(): boolean {
+  return instanceAdminEmails().size > 0;
+}

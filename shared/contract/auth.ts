@@ -25,13 +25,15 @@ export const authContract = {
       tags: ["Auth"],
       summary: "Create the first admin account with a password",
       description:
-        "Public (no session). Allowed only while no user exists and the email is in `CTXFLOW_INSTANCE_ADMINS`, with password sign-in enabled. Signs the new user in (session cookie). Any other request is the same 403 `signup_closed`.",
+        "Public (no session). Allowed only while no user exists and the email is in `CTXFLOW_INSTANCE_ADMINS`, with password sign-in enabled. Signs the new user in (session cookie). Refusals: 403 `signup_closed` when password sign-in is off, 403 `not_instance_admin` for an email that the list does not have, 409 `already_set_up` when a user exists.",
     })
       .meta({ status: "done", audience: "internal" })
       .input(newAccountSchema)
       .output(createdAccountSchema)
       .errors({
         SIGNUP_CLOSED: errors.SIGNUP_CLOSED,
+        NOT_INSTANCE_ADMIN: errors.NOT_INSTANCE_ADMIN,
+        ALREADY_SET_UP: errors.ALREADY_SET_UP,
         VALIDATION: errors.VALIDATION,
       }),
   },

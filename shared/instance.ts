@@ -21,6 +21,8 @@ export const authProvidersSchema = z.object({
   password: z.boolean(),
   /** Password is enabled and no user exists yet: the instance waits for its first admin to sign up. */
   setupOpen: z.boolean(),
+  /** At least one email is listed in `CTXFLOW_INSTANCE_ADMINS`: the setup page has someone who may complete it. Never the emails. */
+  setupAdminConfigured: z.boolean(),
   magicLink: z.boolean(),
   /** A mail transport is configured. */
   mail: z.boolean(),

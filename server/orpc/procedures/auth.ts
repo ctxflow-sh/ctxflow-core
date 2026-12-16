@@ -3,8 +3,9 @@ import type { H3Event } from "h3";
 import { APIError } from "better-auth/api";
 import { CLIENT_IP_HEADER } from "../../auth/client-ip";
 import { userHasPassword } from "../../auth/auth.service";
-import { signupClosed } from "../../errors";
+import { alreadySetUp, signupClosed, type DomainError } from "../../errors";
 import {
+  assertFirstAdminSetup,
   authMethods,
   passwordSignupAllowedFor,
   useAuth,
@@ -20,15 +21,20 @@ interface NewAccount {
   invitationId?: string;
 }
 
+/** What a refusal of Better Auth (after the rule said yes) becomes: the refusal of the entry point. */
+type Refusal = () => DomainError;
+
 /**
  * Creates the account through Better Auth and signs the user in (its session cookie goes to the
  * response). The rule is asked first so a refusal costs no hashing and never reveals whether the
  * email has an account; Better Auth's user-create hook asks it again. After that, any refusal of
  * Better Auth (an existing account) is the same `signup_closed`.
  */
-async function signUp(event: H3Event, input: NewAccount) {
+async function signUp(event: H3Event, input: NewAccount, refusal: Refusal) {
   const email = input.email.toLowerCase();
-  if (!(await passwordSignupAllowedFor(email, input.invitationId))) {
+  if (input.invitationId === undefined) {
+    await assertFirstAdminSetup(email);
+  } else if (!(await passwordSignupAllowedFor(email, input.invitationId))) {
     throw signupClosed();
   }
   const headers = new Headers(event.headers);
@@ -55,7 +61,7 @@ async function signUp(event: H3Event, input: NewAccount) {
     }
     return { userId: response.user.id };
   } catch (error) {
-    if (error instanceof APIError) throw signupClosed();
+    if (error instanceof APIError) throw refusal();
     throw error;
   }
 }
@@ -63,12 +69,12 @@ async function signUp(event: H3Event, input: NewAccount) {
 export const authRouter = {
   setup: {
     create: os.auth.setup.create.handler(({ input, context }) =>
-      signUp(context.event, input),
+      signUp(context.event, input, alreadySetUp),
     ),
   },
   join: {
     create: os.auth.join.create.handler(({ input, context }) =>
-      signUp(context.event, input),
+      signUp(context.event, input, signupClosed),
     ),
   },
   password: {

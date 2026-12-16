@@ -19,6 +19,7 @@ import {
   utcMonthStart,
 } from "#shared/limits";
 import { os } from "../base";
+import { hasInstanceAdmins } from "../../http/require-instance-admin";
 import { instanceAdmin, permission } from "../middleware";
 
 export const instanceRouter = {
@@ -62,6 +63,7 @@ export const instanceRouter = {
       return {
         ...providers,
         setupOpen: providers.password && (await instanceHasNoUsers()),
+        setupAdminConfigured: hasInstanceAdmins(),
       };
     }),
   },

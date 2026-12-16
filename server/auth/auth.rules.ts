@@ -144,3 +144,21 @@ export function passwordSignupAllowed(input: {
         (!input.listedAdmin || input.inviterIsInstanceAdmin)))
   );
 }
+
+/** Why the first-admin setup is refused: password sign-in is off, a user exists, or the email is not an instance admin's. */
+export type SetupRefusal =
+  "password_disabled" | "already_set_up" | "not_instance_admin";
+
+/**
+ * What stops the first-admin setup, or `null` when it may go on. The order matters: with password
+ * sign-in off the answer is the closed one; then an instance that has a user; then the email.
+ */
+export function passwordSetupRefusal(input: {
+  passwordEnabled: boolean;
+  noUsersYet: boolean;
+  listedAdmin: boolean;
+}): SetupRefusal | null {
+  if (!input.passwordEnabled) return "password_disabled";
+  if (!input.noUsersYet) return "already_set_up";
+  return input.listedAdmin ? null : "not_instance_admin";
+}
