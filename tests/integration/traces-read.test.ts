@@ -607,6 +607,50 @@ it("drops the projection tag when an append finds another tag, so the rebuild pr
   expect(await listed(current)).toBe(0);
 }, 120_000);
 
+it("rebuilds the chains of another projection tag at server start, without the command, and reports them to the instance admin", async () => {
+  const { tenant } = await setup("auto-rebuild");
+  const email = `it-${tenant.tenantId}@example.test`;
+  const cookie = await seedSession(admin, tenant, undefined, "owner", email);
+  const tagOf = async () =>
+    (
+      await admin<
+        { tag: string | null }[]
+      >`select projection_tag as tag from span_rebuild_cursor where tenant_id = ${tenant.tenantId} and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}`
+    )[0]!.tag;
+  await upload(tenant, [makeSpan(70, 1)]);
+  const current = (await tagOf())!;
+  await admin`update span_rebuild_cursor set projection_tag = 'span-projection@other' where tenant_id = ${tenant.tenantId} and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}`;
+  const pending = async (srv: RunningServer) =>
+    (await (await getRaw(srv, cookie, "/api/v1/rebuild")).json()) as {
+      pending: number;
+      capped: boolean;
+    };
+  // `manual` mode (the default): nothing runs, and the field counts the chain.
+  const manual = await startServer({ CTXFLOW_INSTANCE_ADMINS: email });
+  let auto: RunningServer | undefined;
+  try {
+    expect((await pending(manual)).pending).toBeGreaterThan(0);
+    expect(await tagOf()).toBe("span-projection@other");
+    // `schema-manual`: the server brings the chain to the current tag by itself.
+    auto = await startServer({
+      CTXFLOW_INSTANCE_ADMINS: email,
+      CTXFLOW_UPGRADE_MODE: "schema-manual",
+    });
+    const deadline = Date.now() + 60_000;
+    while ((await pending(manual)).pending > 0 && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 250));
+    const last = await pending(manual);
+    expect(
+      last,
+      `pending chains after 60 s: ${last.pending}; own chain tag is ${(await tagOf()) === current ? "current" : "not current"}`,
+    ).toEqual({ pending: 0, capped: false });
+    expect(await tagOf()).toBe(current);
+  } finally {
+    manual.process.kill("SIGTERM");
+    auto?.process.kill("SIGTERM");
+  }
+}, 180_000);
+
 it("globally sorts every supported span and trace column before keyset pagination", async () => {
   const { tenant, cookie } = await setup("sorting");
   const fixtures = [

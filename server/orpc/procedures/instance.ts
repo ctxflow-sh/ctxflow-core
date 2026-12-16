@@ -4,9 +4,11 @@ import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";
 import { pingDb } from "../../instance/instance.repo";
+import { pendingRebuildChains } from "../../trace/trace.repo";
 import { licenseSourceConfigured } from "../../license/cache";
 import { dailyUsed, hardCapOf, monthSpans } from "../../limits";
 import { log } from "../../log";
+import { isWorkers } from "../../utils/request-scope";
 import { checkIngest, ingestStaleHours } from "../../utils/ingest-health";
 import { SEMCONV_VERSION } from "../../semconv";
 import { legalLinks } from "../../utils/legal";
@@ -16,7 +18,7 @@ import {
   utcMonthStart,
 } from "#shared/limits";
 import { os } from "../base";
-import { permission } from "../middleware";
+import { instanceAdmin, permission } from "../middleware";
 
 export const instanceRouter = {
   health: {
@@ -55,6 +57,20 @@ export const instanceRouter = {
   },
   authProviders: {
     get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
+  },
+  rebuild: {
+    get: os.instance.rebuild.get.use(instanceAdmin()).handler(async () => {
+      const status = await pendingRebuildChains();
+      // Pending work with no loop alive (it ended before an older instance appended): start it
+      // again. Not awaited, never fails the request; a no-op on Workers and in `manual` mode.
+      if (status.pending > 0 && !isWorkers()) {
+        void import("../../trace/rebuild-background").then(
+          ({ kickRebuild }) => kickRebuild(),
+          () => undefined,
+        );
+      }
+      return status;
+    }),
   },
   usage: {
     get: os.instance.usage.get

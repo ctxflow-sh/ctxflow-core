@@ -7,8 +7,12 @@ import { z } from "zod";
 import { entitlementsResponseSchema } from "../entitlements";
 import { usageSchema } from "../limits";
 import { ingestHealthSchema } from "../instance-health";
-import { authProvidersSchema, legalLinksSchema } from "../instance";
-import { errors, keyErrors, tenantErrors } from "./errors";
+import {
+  authProvidersSchema,
+  legalLinksSchema,
+  rebuildStatusSchema,
+} from "../instance";
+import { errors, instanceAdminErrors, keyErrors, tenantErrors } from "./errors";
 import { noInput, route } from "./conventions";
 
 export const instanceContract = {
@@ -83,6 +87,21 @@ export const instanceContract = {
       .meta({ status: "done", audience: "internal" })
       .input(noInput)
       .output(authProvidersSchema),
+  },
+  rebuild: {
+    get: route({
+      method: "GET",
+      path: "/rebuild",
+      operationId: "getRebuildStatus",
+      tags: ["Instance"],
+      summary: "Chains still waiting to be rebuilt after an upgrade",
+      description:
+        "Instance admins only. `pending` counts the chains whose projection is older than the running version, up to a cap; `capped` is true when more wait. Zero when nothing is being rebuilt.",
+    })
+      .meta({ status: "done", audience: "internal" })
+      .input(noInput)
+      .output(rebuildStatusSchema)
+      .errors(instanceAdminErrors),
   },
   usage: {
     get: route({
