@@ -36,6 +36,7 @@ import { formatDate } from "@/lib/format";
 import { orpc } from "@/lib/orpc";
 import { requiredError } from "@/lib/validation";
 import type { PendingDeletion as PendingItem } from "#shared/purge";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 useTitle("Projects · ctxflow");
 
@@ -129,7 +130,7 @@ async function create(): Promise<void> {
   <section class="mx-auto flex max-w-3xl flex-col gap-6">
     <div class="flex items-start justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold tracking-[-0.02em]">Projects</h1>
+        <ViewHeader title="Projects" />
         <p class="text-sm text-muted-foreground">
           A project is the isolation boundary: its data and keys never mix with
           another project.

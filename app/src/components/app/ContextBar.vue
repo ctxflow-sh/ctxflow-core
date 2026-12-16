@@ -33,7 +33,7 @@ defineEmits<{ "refresh-environments": [] }>();
 
 <template>
   <header
-    class="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur sm:px-4"
+    class="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/90 px-2 backdrop-blur sm:px-3"
     data-testid="context-bar"
   >
     <SidebarTrigger data-testid="sidebar-trigger" />

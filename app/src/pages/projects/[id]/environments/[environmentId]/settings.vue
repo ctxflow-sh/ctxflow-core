@@ -16,6 +16,7 @@ import RenameForm from "@/components/app/RenameForm.vue";
 import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const env = useEnvironmentView();
 useTitle(() => `Settings · ${env.environmentName.value} · ctxflow`);
@@ -93,12 +94,7 @@ const { deleting, remove } = useConfirmedDelete({
 <template>
   <EnvironmentBoundary :env="env">
     <div class="mx-auto flex max-w-3xl flex-col gap-4">
-      <h1
-        class="text-2xl font-semibold tracking-[-0.02em]"
-        data-testid="view-title"
-      >
-        Settings
-      </h1>
+      <ViewHeader title="Settings" />
       <p
         v-if="settingsError"
         class="rounded-xl border border-destructive/40 bg-card p-4 text-sm text-destructive"

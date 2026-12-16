@@ -27,6 +27,7 @@ import { TONE_TEXT } from "@/lib/state-tone";
 import TurnThread from "@/components/views/TurnThread.vue";
 import TurnTimeline from "@/components/views/TurnTimeline.vue";
 import ViewError from "@/components/views/ViewError.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const view = useEnvironmentView();
 const route = useRoute();
@@ -178,6 +179,7 @@ function queryString(v: unknown): string | null {
       >
         <ViewError v-if="failed" what="the turn" @retry="refresh()" />
         <template v-else-if="turn">
+          <ViewHeader :title="title" />
           <ConversationHeader
             :user="turn.principalRef"
             :agent="turn.agent"
@@ -251,12 +253,6 @@ function queryString(v: unknown): string | null {
                     />{{ step.stepStatus === "ok" ? "ok" : "failed" }}</span
                   >
                 </p>
-                <h1
-                  class="text-2xl font-semibold tracking-[-0.02em]"
-                  data-testid="view-title"
-                >
-                  {{ title }}
-                </h1>
                 <p
                   v-if="summary.length > 0"
                   class="mt-1 tabular-nums"

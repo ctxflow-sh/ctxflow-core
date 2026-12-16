@@ -16,6 +16,7 @@ import { PURGE_GRACE_DAYS } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import type { EndUserSearchResult } from "#shared/end-user-erasure";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const id = String(useRoute().params.id);
 useTitle("End-user data · ctxflow");
@@ -118,12 +119,7 @@ async function cancelErase(userId: string): Promise<void> {
         class="text-sm text-muted-foreground hover:underline"
         >Project</RouterLink
       >
-      <h1
-        class="text-2xl font-semibold tracking-[-0.02em]"
-        data-testid="end-users-title"
-      >
-        End-user data
-      </h1>
+      <ViewHeader title="End-user data" testid="end-users-title" />
     </div>
     <div
       v-if="noAccess"

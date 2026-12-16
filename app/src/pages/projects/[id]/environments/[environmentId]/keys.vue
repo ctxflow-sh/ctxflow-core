@@ -36,6 +36,7 @@ import type { ApiKeySummary, CreatedApiKey } from "#shared/tenancy";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const env = useEnvironmentView();
 useTitle(() => `Keys · ${env.environmentName.value} · ctxflow`);
@@ -179,22 +180,15 @@ async function revokeConfirmed(): Promise<void> {
 <template>
   <EnvironmentBoundary :env="env">
     <div class="mx-auto flex max-w-4xl flex-col gap-4">
-      <div class="flex items-center gap-2">
-        <h1
-          class="text-2xl font-semibold tracking-[-0.02em]"
-          data-testid="view-title"
-        >
-          Keys
-        </h1>
+      <ViewHeader title="Keys">
         <Button
           v-if="can({ apiKey: ['create'] })"
           size="sm"
-          class="ml-auto"
           data-testid="key-create"
           @click="createOpen = true"
           ><Plus />Create key</Button
         >
-      </div>
+      </ViewHeader>
       <p
         class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
         data-testid="keys-endpoint"

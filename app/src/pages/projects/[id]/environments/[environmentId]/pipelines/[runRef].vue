@@ -44,6 +44,7 @@ import { motionVars } from "@/lib/canvas-motion";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
 import { EXPAND_MAX, itemsLabel, projectRun } from "@/lib/run-graph";
 import { spanTo } from "@/lib/trace-links";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -323,13 +324,17 @@ function setTab(tab: string | number): void {
       <div
         class="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4"
         data-testid="run-loading"
+        data-page-edge
       >
         <Skeleton class="h-7 w-2/5" />
         <Skeleton class="h-[60svh] w-full lg:h-auto lg:min-h-0 lg:flex-1" />
         <Skeleton class="h-44 w-full" />
       </div>
     </template>
-    <div class="flex min-h-0 flex-1 flex-col overflow-auto lg:overflow-hidden">
+    <div
+      class="flex min-h-0 flex-1 flex-col overflow-auto lg:overflow-hidden"
+      data-page-edge
+    >
       <EnvironmentGate
         :state="view.state.value"
         :caps="view.caps.value"
@@ -349,6 +354,7 @@ function setTab(tab: string | number): void {
           :style="vars"
           data-testid="pipeline-run"
         >
+          <ViewHeader :title="name" />
           <header class="flex shrink-0 flex-col gap-1 px-3 pt-2.5 pb-2 sm:px-4">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <RouterLink
@@ -358,12 +364,6 @@ function setTab(tab: string | number): void {
               >
                 <ChevronLeft class="size-4" /> Pipelines
               </RouterLink>
-              <h1
-                class="text-lg font-semibold tracking-[-0.02em]"
-                data-testid="view-title"
-              >
-                {{ name }}
-              </h1>
               <span
                 v-if="status"
                 :class="['inline-flex items-center gap-1 text-sm', status.tone]"

@@ -39,6 +39,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { parseOrgRole, ROLE_DESCRIPTIONS, type OrgRole } from "#shared/access";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 useTitle("Members · ctxflow");
 
@@ -204,7 +205,7 @@ async function cancel(invitationId: string): Promise<void> {
 <template>
   <section class="mx-auto flex max-w-3xl flex-col gap-6">
     <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Members</h1>
+      <ViewHeader title="Members" />
       <p class="text-sm text-muted-foreground">
         Roles apply to the whole organization.
       </p>

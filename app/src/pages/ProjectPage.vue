@@ -38,6 +38,7 @@ import {
   MAX_TEXT_RETENTION_DAYS,
   type ProjectSettings,
 } from "#shared/tenancy";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -278,12 +279,7 @@ async function create(envName: string): Promise<void> {
           class="text-sm text-muted-foreground hover:underline"
           >Projects</RouterLink
         >
-        <h1
-          class="text-2xl font-semibold tracking-[-0.02em]"
-          data-testid="project-title"
-        >
-          {{ project?.name }}
-        </h1>
+        <ViewHeader :title="project?.name ?? ''" testid="project-title" />
         <p class="font-mono text-[13px] text-muted-foreground">
           {{ project?.slug }}
         </p>
