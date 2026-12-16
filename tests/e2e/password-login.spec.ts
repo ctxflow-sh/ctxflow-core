@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { startBuiltServer, type RunningServer } from "../support/server.ts";
 import { expect, test } from "./fixtures.ts";
-import { E2E_ENV } from "./global-setup.ts";
+import { E2E_ENV, E2E_LEGAL_ENV } from "./global-setup.ts";
 
 const PASSWORD = "an entirely sensible passphrase";
 
@@ -17,8 +17,7 @@ test.beforeAll(async ({ admin }) => {
   }
   server = await startBuiltServer(appUrl, authSecret, {
     CTXFLOW_AUTH_METHODS: "password,magic-link",
-    CTXFLOW_LEGAL_TERMS_URL: "https://ctxflow.sh/terms",
-    CTXFLOW_LEGAL_TERMS_VERSION: "2026-12-05",
+    ...E2E_LEGAL_ENV,
   });
   // An invitation, as an owner sends one, and the account it creates through the real join entry point.
   const id = randomUUID();
