@@ -305,9 +305,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
             v-if="!usersPage.unavailable && summary"
             :summary="summary"
           />
-          <div
-            class="grid min-h-0 flex-1 lg:grid-cols-2"
-          >
+          <div class="grid min-h-0 flex-1 lg:grid-cols-2">
             <div
               class="flex min-w-0 flex-col border-border lg:min-h-0 lg:overflow-auto lg:border-r"
             >
