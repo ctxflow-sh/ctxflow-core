@@ -14,7 +14,7 @@ const FIRST_PAUSE_MS = 30_000;
 const MAX_PAUSE_MS = 5 * 60_000;
 
 /** Ledger events per transaction (the default of the `span:rebuild` command). */
-const BATCH_SIZE = 500;
+const BATCH_SIZE = 1000;
 
 const OPTIONS: RebuildOptions = {
   environment: null,
