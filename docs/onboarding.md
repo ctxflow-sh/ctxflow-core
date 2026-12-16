@@ -13,7 +13,7 @@ The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (a
 
 ## 2. Create your organization
 
-On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). On an instance without mail, the page shows the link after you invite (and each pending invitation has a "Copy link" action): send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email.
+On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email.
 
 ## 3. Create a project and an environment
 

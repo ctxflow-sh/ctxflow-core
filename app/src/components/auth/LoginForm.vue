@@ -48,6 +48,8 @@ const props = withDefaults(
     joinOrganization?: string;
     /** The email the form is for (an invitation's): shown read-only, never typed. */
     fixedEmail?: string;
+    /** The line under the logo ("Sign in to continue"). */
+    showLead?: boolean;
   }>(),
   {
     googleEnabled: false,
@@ -61,6 +63,7 @@ const props = withDefaults(
     privacyUrl: "",
     joinOrganization: undefined,
     fixedEmail: undefined,
+    showLead: true,
   },
 );
 
@@ -200,7 +203,11 @@ function social(provider: "google" | "github"): void {
 <template>
   <AuthCard data-testid="login-form">
     <template #lead>
-      <p class="text-sm text-muted-foreground" data-testid="login-lead">
+      <p
+        v-if="showLead"
+        class="text-sm text-muted-foreground"
+        data-testid="login-lead"
+      >
         {{
           joinOrganization
             ? `Sign in to join ${joinOrganization}`

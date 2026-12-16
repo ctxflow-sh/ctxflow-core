@@ -17,9 +17,11 @@ const props = defineProps<{
   fixedEmail?: string;
   /** Where to go after signing in, instead of `?next`. */
   nextPath?: string;
+  /** Inside another page (the invitation): it brings its own heading, title and invitation data. */
+  embedded?: boolean;
 }>();
 
-useTitle("Sign in · ctxflow");
+if (!props.embedded) useTitle("Sign in · ctxflow");
 
 const route = useRoute();
 const { data: providers, isPending: providersPending } = useQuery(
@@ -54,7 +56,7 @@ const { data: invitationPreview } = useQuery(
     ...orpc.org.invitationPreview.get.queryOptions({
       input: { id: invitationId.value ?? "" },
     }),
-    enabled: invitationId.value !== undefined,
+    enabled: invitationId.value !== undefined && !props.embedded,
   })),
 );
 const pending = ref(false);
@@ -163,6 +165,7 @@ async function onSocial(provider: "google" | "github"): Promise<void> {
       :magic-link-enabled="providers?.magicLink ?? false"
       :join-organization="invitationPreview?.organizationName"
       :fixed-email="fixedEmail"
+      :show-lead="!embedded"
       @magic-link="onMagicLink"
       @password="onPassword"
       @google="onSocial('google')"

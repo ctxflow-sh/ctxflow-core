@@ -53,8 +53,13 @@ const { busy, answer } = useAnswerInvitation();
 const missing = computed(
   () => previewError.value !== null && isNotFound(previewError.value),
 );
+/** The terms settings matter only to a visitor who has to create an account or sign in. */
+const needsTerms = computed(() => session.value === null);
 const loading = computed(
-  () => previewPending.value || providersPending.value || terms.legalPending,
+  () =>
+    previewPending.value ||
+    providersPending.value ||
+    (needsTerms.value && terms.legalPending),
 );
 const signedInEmail = computed(() => session.value?.user.email ?? null);
 const forThisUser = computed(
@@ -89,7 +94,9 @@ async function create(name: string, password: string): Promise<void> {
     joining.value = false;
     return;
   }
-  const result = await answer(invitationId, true, current.organizationName);
+  const result = await answer(invitationId, true, current.organizationName, {
+    quiet: true,
+  });
   if (result !== "accepted") {
     acceptFailed.value = true;
     await loadSession();
@@ -120,7 +127,9 @@ async function signOut(): Promise<void> {
     <span class="sr-only">Loading…</span>
   </AuthCard>
   <AuthCard
-    v-else-if="(previewError !== null && !missing) || terms.legalFailed"
+    v-else-if="
+      (previewError !== null && !missing) || (needsTerms && terms.legalFailed)
+    "
     data-testid="invitation-card"
   >
     <p role="alert" class="text-center text-sm text-muted-foreground">
@@ -228,6 +237,7 @@ async function signOut(): Promise<void> {
       </p>
     </div>
     <LoginPage
+      embedded
       :fixed-email="invitation.email"
       :next-path="`/accept-invitation/${invitationId}`"
     />
