@@ -75,21 +75,13 @@ services:
         condition: service_healthy
         required: false
 
-  # One-shot: applies the migrations as the owner role. Runs on every `up`, so an upgrade migrates first.
-  migrate:
-    <<: *core
-    command: ["migrate"]
-    restart: "no"
-    environment:
-      CTXFLOW_DATABASE_MIGRATION_URL: postgres://ctxflow:${CTXFLOW_OWNER_PASSWORD}@${CTXFLOW_DB_HOST:-postgres}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
-    depends_on:
-      bootstrap-roles:
-        condition: service_completed_successfully
-
   core:
     <<: *core
     restart: unless-stopped
     environment:
+      # Owner role, used only by the start-up migration (CTXFLOW_UPGRADE_MODE=auto, the image default).
+      CTXFLOW_DATABASE_MIGRATION_URL: postgres://ctxflow:${CTXFLOW_OWNER_PASSWORD}@${CTXFLOW_DB_HOST:-postgres}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
+      CTXFLOW_UPGRADE_MODE: ${CTXFLOW_UPGRADE_MODE:-auto}
       CTXFLOW_DATABASE_URL: postgres://ctxflow_app:${CTXFLOW_APP_PASSWORD}@${CTXFLOW_DB_APP_HOST:-${CTXFLOW_DB_HOST:-postgres}}:${CTXFLOW_DB_PORT:-5432}/${CTXFLOW_DB_NAME:-ctxflow}?sslmode=${CTXFLOW_DB_SSLMODE:-disable}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       BETTER_AUTH_URL: https://${CTXFLOW_DOMAIN:-app.ctxflow.sh}
@@ -123,7 +115,7 @@ services:
       # Caddy sets this header from the socket address and replaces any client value.
       CTXFLOW_TRUSTED_IP_HEADER: x-real-ip
     depends_on:
-      migrate:
+      bootstrap-roles:
         condition: service_completed_successfully
     healthcheck:
       test:
@@ -138,7 +130,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 20s
+      start_period: 60s
 
   caddy:
     image: caddy:2.11
@@ -174,8 +166,8 @@ services:
     environment:
       <<: [*pg-admin, *backup-env]
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      core:
+        condition: service_healthy
     logging: *logging
 
   # Manual tools, same image: `docker compose run --rm --no-deps -T restore latest < backup.key`.

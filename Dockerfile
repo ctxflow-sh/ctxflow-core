@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ctxflow-core image. Commands: (default) server, `migrate`, `rebuild`, `bootstrap-roles` (see docker/entrypoint.sh).
+# ctxflow-core image. Commands: (default) server (migrates first in the default `auto` upgrade mode), `migrate`, `rebuild`, `bootstrap-roles` (see docker/entrypoint.sh).
 ARG NODE_VERSION=24
 
 # The output is plain JS (no native addons), so it is built on the host architecture even for arm64.
@@ -37,7 +37,8 @@ FROM node:${NODE_VERSION}-alpine
 # psql runs the roles script.
 RUN apk add --no-cache postgresql-client \
  && mkdir /licenses && apk list --installed > /licenses/apk-packages.txt
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+# `auto`: the server start applies the migrations first (docker/entrypoint.sh).
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 CTXFLOW_UPGRADE_MODE=auto
 WORKDIR /app
 COPY --from=build /src/.output .output
 COPY --from=build /tools tools
