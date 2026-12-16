@@ -7,7 +7,7 @@ This is the ctxflow side only. Your users install nothing else in their network 
 ```
 internet -> caddy :80/:443 -> core :3000 -> postgres :5432   (internal network only)
                                  backup (cron loop) -> S3
-one-shot, before core: bootstrap-roles -> migrate
+one-shot, before core: bootstrap-roles (core migrates at its start)
 ```
 
 ## Requirements
@@ -15,7 +15,7 @@ one-shot, before core: bootstrap-roles -> migrate
 - **Server**: Linux with Docker Engine 24+ and the compose plugin 2.20+ (`docker compose version`). amd64 or arm64 (the image is multi-arch). Start with 2 vCPU, 4 GB RAM and 40 GB of disk; the database grows with the traces.
 - **Ports**: 80 and 443 (TCP, and 443 UDP for HTTP/3) open to the internet. Port 80 is needed for the certificate challenge and the redirect to HTTPS. Nothing else is published.
 - **DNS**: an `A` (and `AAAA` if you have IPv6) record of `CTXFLOW_DOMAIN` (default `app.ctxflow.sh`) pointing to the server, before the first start. In `direct` mode (the default) Caddy needs it to get a certificate (without it Caddy retries and logs the error). The zone is on Cloudflare: see "DNS and TLS on Cloudflare".
-- **SMTP**: sign-in links and invitations go by email. The server refuses to start without `CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM` (or `CTXFLOW_MAIL_TRANSPORT=log`, for a trial only: anyone with log access can sign in).
+- **SMTP**: sign-in links and invitations go by email. With mail configured, people can also sign in with an email link (the default of `CTXFLOW_AUTH_METHODS`); with `CTXFLOW_AUTH_METHODS` listing `magic-link` the server refuses to start without `CTXFLOW_SMTP_URL` + `CTXFLOW_MAIL_FROM` (or `CTXFLOW_MAIL_TRANSPORT=log`, for a trial only: anyone with log access can sign in). Without mail, password sign-in is the only email method, and invitations are created but not sent: the members page shows each invitation link, to copy and send by hand (a new person creates their account from the link).
 - **Backup storage**: an S3-compatible bucket and an access key that can read, write and delete in it. Prefer a different provider or region than the server.
 - **External Postgres only**: PostgreSQL 16+ (17 recommended) and an admin user that is a superuser, or (non-superuser, as on Neon's `neondb_owner`, which has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`) has `CREATEROLE` and `BYPASSRLS`, plus `CREATEDB` to hand the database over to `ctxflow` (see below).
 
@@ -45,9 +45,9 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    If the image package on GHCR is private, run `docker login ghcr.io` first (a token with `read:packages`).
 
-   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), `migrate` (as the owner role), then `core` (healthy when `/api/v1/health` answers), then Caddy. Both one-shot services must exit with code 0.
+   The order is enforced: Postgres healthy, `bootstrap-roles` (creates the five roles, once and safe to repeat), then `core` (applies the pending migrations as the owner role, then starts the server; healthy when `/api/v1/health` answers), then Caddy. `bootstrap-roles` must exit with code 0. This is the default `CTXFLOW_UPGRADE_MODE=auto` (see `.env.example`); with `schema-manual` or `manual` `core` does not migrate: run `docker compose run --rm --no-deps core migrate` first.
 
-3. Check: `curl https://app.ctxflow.sh/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site, sign in with your email, create the organization, a project and an API key (see the core `docs/onboarding.md`).
+3. Check: `curl https://app.ctxflow.sh/api/v1/health` gives `{"status":"ok","db":"ok",...}`. Open the site. With password sign-in on a new instance it opens the setup page: create the first administrator with an email from `CTXFLOW_INSTANCE_ADMINS`. Otherwise sign in with your email. Then create the organization, a project and an API key (see the core `docs/onboarding.md`).
 4. Test one backup now (see Backups): `docker compose run --rm --no-deps backup now`.
 
 To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
@@ -71,8 +71,9 @@ services:
   bootstrap-roles: { environment: *ca }
   backup: { environment: *ca }
   restore: { environment: *ca }
-  migrate: { environment: *ca } # private CA only: also NODE_EXTRA_CA_CERTS: /certs/db-ca.pem and
-  core: { environment: *ca } #   volumes: ["./db-ca.pem:/certs/db-ca.pem:ro"] on migrate, core, bootstrap-roles, backup and restore
+  core:
+    { environment: *ca } # private CA only: also NODE_EXTRA_CA_CERTS: /certs/db-ca.pem and
+    #   volumes: ["./db-ca.pem:/certs/db-ca.pem:ro"] on core, bootstrap-roles, backup and restore
 ```
 
 If you do not need `verify-full`, use `require`.
@@ -82,7 +83,7 @@ If you do not need `verify-full`, use `require`.
 Settings that differ from the generic case:
 
 - Create the database `ctxflow` in the Neon project (owner `neondb_owner`). In `.env`: `CTXFLOW_DB_NAME=ctxflow`, `CTXFLOW_DB_ADMIN_USER=neondb_owner`, `CTXFLOW_DB_ADMIN_PASSWORD=<its password>`, `CTXFLOW_DB_HOST=<the endpoint host>`, `CTXFLOW_DB_SSLMODE=require`, remove `internal-db` from `COMPOSE_PROFILES`.
-- **Use the direct endpoint** (the host **without** `-pooler`) for `bootstrap-roles`, `migrate` and the backup: they run DDL and `pg_dump`, which need a session connection. That is `CTXFLOW_DB_HOST`. The core uses the same host by default, and that is the recommended setup.
+- **Use the direct endpoint** (the host **without** `-pooler`) for `bootstrap-roles`, the migrations (`CTXFLOW_DATABASE_MIGRATION_URL`) and the backup: they run DDL and `pg_dump`, which need a session connection. That is `CTXFLOW_DB_HOST`. The core uses the same host by default, and that is the recommended setup.
 - The core may use the pooled endpoint (`CTXFLOW_DB_APP_HOST=<host with -pooler>`) if you need many connections. Checked in the code: the core only uses transaction-scoped state (`set_config(..., true)`, `pg_advisory_xact_lock`), which is fine behind a transaction pooler, but its driver (postgres.js) sends named prepared statements and the URL cannot turn that off. Whether that works depends on the pooler version; this was **not** tested against Neon, so leave `CTXFLOW_DB_APP_HOST` empty unless you test it.
 - The admin `neondb_owner` is not a superuser but has `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, which is enough (see above). `sslmode=require` works with libpq and with postgres.js. postgres.js also accepts `channel_binding=require` in a URL (it enforces it and fails when the server does not offer it), but the kit does not need it.
 - Neon is PostgreSQL 18, and `pg_dump` must be at least the server's major: set `CTXFLOW_PG_VERSION=18` in `.env` and run `docker compose build backup`. (The setting is also a build argument of `backup/Dockerfile`.)
@@ -125,7 +126,9 @@ Limits to know in `cloudflare` mode:
 
 ## Upgrade
 
-1. Read the release notes (`CHANGELOG.md`). Take a backup: `docker compose run --rm --no-deps backup now`. Note the current version (to roll back).
+What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `core` applies the migrations itself, as the owner role, before the server starts.
+
+1. Read the release notes (`CHANGELOG.md`). **Take a backup**: `docker compose run --rm --no-deps backup now` (on a managed database also note the time, for point-in-time recovery). Migrations do not go backwards: a bad upgrade is undone by restoring (see Roll back). Note the current version.
 2. Move the kit to the new release, so the kit and the image are the same version: `git fetch --tags && git checkout v<new version>`. Compare `.env.example` with your `.env` for new variables.
 3. Set the new `CTXFLOW_VERSION` in `.env`, then:
 
@@ -135,7 +138,15 @@ Limits to know in `cloudflare` mode:
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` and `migrate` again before it replaces `core`, so migrations apply first and the server restarts after. Migrations only move forward: to go back, use Roll back. Check `/api/v1/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
+`up` runs `bootstrap-roles` again and replaces `core`. In `auto` the new `core` applies the pending migrations before the server starts. Then check `/api/v1/health`. What to expect:
+
+- **A failed migration.** `core` exits; the kit's restart policy (`unless-stopped`) starts it again and it retries `migrate`. That is safe: each migration is one transaction, earlier ones stay applied, and a lock timeout can clear on a retry. See it with `docker compose logs core`. If the same migration keeps failing, fix the cause (the log names it) before you go on.
+- **Downtime** is the restart of `core` (seconds) plus the migrations. For a big database the healthcheck gives `core` 10 minutes (`start_period`) and it shows `starting` while its log has `migrate: applied ...` lines. After 10 minutes the container turns `unhealthy`, `up --wait` returns an error and the services that wait for `core` (Caddy) do not start, while the migration goes on. Wait until the `migrate: applied` lines stop (`docker compose logs -f core`) and run `docker compose up -d --wait` again. For an upgrade you expect to be slow, apply the schema first, in a window you choose: `docker compose run --rm --no-deps core migrate`, then `up`. Migrations of releases up to 0.6.0 can lock tables while they run (they are named in `CHANGELOG.md`): upgrade from such a release in a maintenance window. Later migrations build indexes on the big tables without blocking writes.
+- **Data rebuild.** When a release changes how stored data is read, `core` re-projects it in the background after it starts. An instance admin sees the banner "Data rebuild pending" until it ends: views can show incomplete or older-format data meanwhile. By hand: `docker compose run --rm --no-deps core rebuild` (`--dry-run` lists the work; exit codes: core README, Evidence ledger, Span rebuild).
+- **`schema-manual` and `manual`.** `core` does not migrate: run `docker compose run --rm --no-deps core migrate` before `up` (in `manual` also `rebuild` after it). Without it the server refuses to start and names the missing migration.
+- **Several instances** (rolling upgrade): supported from the previous release only; the release notes say when a migration does not allow it. What happens in the overlap, and when to run `rebuild --all` (only after a rolling upgrade from 0.6.0 to a release that changes how stored data is projected): core README, "Upgrades".
+- **Going back one image version** without a restore: check out the kit of the old release (`git checkout v<old version>`, as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning (0.6.0 has no check and prints nothing). Data written meanwhile stays. If it does not start, restore (Roll back).
+- If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it.
 
 ## Undo a deletion without the app
 
@@ -171,12 +182,12 @@ docker compose logs -f backup
 
 ### Restore
 
-`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), and loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing). It refuses a database that already has tables, so always pass `--no-deps`: without it compose runs `migrate` first and the database is no longer empty.
+`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), and loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
 
 The `restore` service (profile `tools`, never started by `up`) holds the role passwords. The age private key goes in on stdin from **your machine**; it is never stored on the server:
 
 ```sh
-# from your machine, over ssh:
+# from your machine, over ssh; this loads into the scratch database ctxflow_restore (CTXFLOW_RESTORE_DB picks another):
 ssh server 'cd ctxflow-core/deploy && docker compose run --rm --no-deps -T restore latest' < backup.key
 # or an object name from `backup list` instead of `latest`; unencrypted backups need no stdin (omit -T and the redirect)
 ```
@@ -194,7 +205,7 @@ docker compose run --rm --no-deps --entrypoint psql restore -d template1 -c 'dro
 
 ### Roll back
 
-Use it when an upgrade went wrong (a migration cannot be undone). You lose the data written since the backup you restore.
+Use it when an upgrade went wrong and going back one image version is not enough (a migration cannot be undone). You lose the data written since the backup you restore. With a managed database that has point-in-time recovery (Neon: restore a branch), restore to a time before the upgrade instead, and start the old version on it.
 
 ```sh
 cd ctxflow-core/deploy
@@ -207,7 +218,7 @@ CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore <backup 
 docker compose up -d --wait
 ```
 
-The backup of upgrade step 1 is the newest one before the upgrade (`backup list` shows the times).
+The backup of Upgrade step 1 is the newest one before the upgrade (`backup list` shows the times).
 
 ### Disaster recovery on a new server
 
@@ -215,14 +226,14 @@ Do First deploy up to the `.env` (same passwords and secrets, same kit version a
 
 ## Rotate secrets
 
-| Secret                                           | Effect of changing it                                                                                                                                                                                                                                        | How                                                                                                      |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_SECRET`                             | Every session and pending magic link is invalid: all users sign in again. Nothing else breaks.                                                                                                                                                               | Edit `.env`, `docker compose up -d core`.                                                                |
-| `CTXFLOW_APP_PASSWORD`, `CTXFLOW_OWNER_PASSWORD` | `bootstrap-roles` sets the new passwords in the database; `core` restarts with the new URL. Short outage.                                                                                                                                                    | Edit `.env`, `docker compose up -d --wait` (it runs `bootstrap-roles`, `migrate`, then restarts `core`). |
-| `CTXFLOW_DB_ADMIN_PASSWORD`                      | Internal Postgres: the container only reads it on the first start, so change it in the database first (`ALTER ROLE postgres PASSWORD '...'`), then in `.env`. External: change it at the provider, then in `.env`. Used by `bootstrap-roles` and the backup. | `docker compose up -d --wait`.                                                                           |
-| S3 keys                                          | Backups fail until `.env` has the new key.                                                                                                                                                                                                                   | Edit `.env`, `docker compose up -d backup`, run `docker compose run --rm --no-deps backup now`.          |
-| API keys (ingestion)                             | Revoke in the UI (project page) and create a new one; the collectors need the new key.                                                                                                                                                                       | UI.                                                                                                      |
-| `age` key pair                                   | Old backups need the old private key. Keep it until they expire.                                                                                                                                                                                             | New recipient in `.env`, `docker compose up -d backup`.                                                  |
+| Secret                                           | Effect of changing it                                                                                                                                                                                                                                        | How                                                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`                             | Every session and pending magic link is invalid: all users sign in again. Nothing else breaks.                                                                                                                                                               | Edit `.env`, `docker compose up -d core`.                                                       |
+| `CTXFLOW_APP_PASSWORD`, `CTXFLOW_OWNER_PASSWORD` | `bootstrap-roles` sets the new passwords in the database; `core` restarts with the new URL. Short outage.                                                                                                                                                    | Edit `.env`, `docker compose up -d --wait` (it runs `bootstrap-roles`, then restarts `core`).   |
+| `CTXFLOW_DB_ADMIN_PASSWORD`                      | Internal Postgres: the container only reads it on the first start, so change it in the database first (`ALTER ROLE postgres PASSWORD '...'`), then in `.env`. External: change it at the provider, then in `.env`. Used by `bootstrap-roles` and the backup. | `docker compose up -d --wait`.                                                                  |
+| S3 keys                                          | Backups fail until `.env` has the new key.                                                                                                                                                                                                                   | Edit `.env`, `docker compose up -d backup`, run `docker compose run --rm --no-deps backup now`. |
+| API keys (ingestion)                             | Revoke in the UI (project page) and create a new one; the collectors need the new key.                                                                                                                                                                       | UI.                                                                                             |
+| `age` key pair                                   | Old backups need the old private key. Keep it until they expire.                                                                                                                                                                                             | New recipient in `.env`, `docker compose up -d backup`.                                         |
 
 ## Logs and monitoring
 

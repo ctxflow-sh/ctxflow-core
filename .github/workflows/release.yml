@@ -20,7 +20,23 @@ jobs:
     permissions:
       contents: read
       packages: write
+      actions: read
     steps:
+      # The tag is pushed on a commit of main: its CI run is the one of the push to main. No image is built without it.
+      - name: Require CI success
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --commit "$GITHUB_SHA" --event push --status success --json conclusion --jq length)
+          if [ "$passed" -lt 1 ]; then
+            running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --commit "$GITHUB_SHA" --event push --json status --jq '[.[] | select(.status != "completed")] | length')
+            if [ "$running" -ge 1 ]; then
+              echo "CI is still running for $GITHUB_SHA: wait for it and re-run this job." >&2
+            else
+              echo "no successful CI push run for $GITHUB_SHA" >&2
+            fi
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - id: check
         env:

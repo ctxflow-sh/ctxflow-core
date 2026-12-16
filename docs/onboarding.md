@@ -4,8 +4,10 @@ From zero to your first traces in ctxflow. `<core>` is the base URL of your ctxf
 
 ## 1. Sign in
 
-Open `<core>/login`. Three ways:
+Open `<core>/login`. Ways to sign in:
 
+- **First visit to a new instance with password sign-in**: `<core>/login` opens `<core>/setup`. Enter your name, an email and a password (12 to 128 characters) to create the first administrator, who is signed in at once. The email must be one of the addresses in `CTXFLOW_INSTANCE_ADMINS` (any listed address may do it). With none configured, the page says so: set at least one, restart the service and press "Try again". Once the first user exists, `<core>/setup` goes to `<core>/login`.
+- **Email and password**: shown when `CTXFLOW_AUTH_METHODS` includes `password`.
 - **Email link**: enter your email. You receive a link that works once and expires in 5 minutes.
 - **Google** and **GitHub**: each shown only when the operator configured it (see Operator notes).
 
@@ -13,7 +15,7 @@ The operator can require terms acceptance: with `CTXFLOW_LEGAL_TERMS_URL` set (a
 
 ## 2. Create your organization
 
-On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours).
+On first sign-in ctxflow asks for an organization name. All projects, keys and members belong to it. You can invite teammates from `<core>/members`; they receive an email with a link (valid 48 hours). Each pending invitation has a "Copy link" action, and on an instance without mail the page also shows the link right after you invite: send it to them yourself. A new person opens the link, creates an account for the invited email (when password sign-in is on) and joins; someone with an account signs in as that email.
 
 ## 3. Create a project and an environment
 
@@ -376,30 +378,31 @@ curl -G -H "Authorization: Bearer <key>" \
 
 Run the built server (`node .output/server/index.mjs`) with `NODE_ENV=production` and these variables. It listens on `PORT` (default 3000) and `HOST` (default all interfaces):
 
-| Variable                                                   | Required   | Purpose                                                                                                      |
-| ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `CTXFLOW_DATABASE_URL`                                     | yes        | Postgres connection as the `ctxflow_app` role                                                                |
-| `BETTER_AUTH_SECRET`                                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                   |
-| `BETTER_AUTH_URL`                                          | yes        | Public base URL of the server                                                                                |
-| `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = 90. See Authentication                                |
-| `CTXFLOW_SMTP_URL`                                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                        |
-| `CTXFLOW_MAIL_FROM`                                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                            |
-| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`                             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required         |
-| `CTXFLOW_MAIL_TRANSPORT`                                   | no         | `log`: write emails (links) to the server log instead of sending. Trials only                                |
-| `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET` | no         | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                       |
-| `CTXFLOW_GITHUB_CLIENT_ID`, `CTXFLOW_GITHUB_CLIENT_SECRET` | no         | Enable GitHub sign-in. Authorization callback URL of the GitHub OAuth app: `<core>/api/auth/callback/github` |
-| `CTXFLOW_TRUSTED_IP_HEADER`                                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                        |
-| `CTXFLOW_DATABASE_MIGRATION_URL`                           | migrations | Postgres connection as the owner role `ctxflow`, only for `pnpm db:migrate` (see Database)                   |
+| Variable                                                   | Required   | Purpose                                                                                                                                                                            |
+| ---------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CTXFLOW_DATABASE_URL`                                     | yes        | Postgres connection as the `ctxflow_app` role                                                                                                                                      |
+| `BETTER_AUTH_SECRET`                                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                                                                                         |
+| `BETTER_AUTH_URL`                                          | yes        | Public base URL of the server                                                                                                                                                      |
+| `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = 90. See Authentication                                                                                                      |
+| `CTXFLOW_AUTH_METHODS`                                     | no         | Comma-separated `password` and `magic-link`; unset = `password`, plus `magic-link` when mail is configured. `magic-link` needs mail                                                |
+| `CTXFLOW_SMTP_URL`                                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                                                                                              |
+| `CTXFLOW_MAIL_FROM`                                        | with SMTP  | Sender address, for example `ctxflow@example.com`                                                                                                                                  |
+| `CTXFLOW_SMTP_ALLOW_PLAINTEXT`                             | no         | `1` allows SMTP without TLS (local relays such as Mailpit). Default: `smtps://` or STARTTLS required                                                                               |
+| `CTXFLOW_MAIL_TRANSPORT`                                   | no         | `log`: write emails (links) to the server log instead of sending. Trials only                                                                                                      |
+| `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET` | no         | Enable Google sign-in. Redirect URI: `<core>/api/auth/callback/google`                                                                                                             |
+| `CTXFLOW_GITHUB_CLIENT_ID`, `CTXFLOW_GITHUB_CLIENT_SECRET` | no         | Enable GitHub sign-in. Authorization callback URL of the GitHub OAuth app: `<core>/api/auth/callback/github`                                                                       |
+| `CTXFLOW_TRUSTED_IP_HEADER`                                | no         | Behind a reverse proxy: header your proxy sets with the client IP (see Reverse proxy)                                                                                              |
+| `CTXFLOW_DATABASE_MIGRATION_URL`                           | migrations | Postgres connection as the owner role `ctxflow`, for `pnpm db:migrate`, and for the image in its default `auto` mode, where the container does not start without it (see Database) |
 
-**Mail.** Sign-in links and invitations are sent by SMTP. A built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
+**Mail.** Sign-in links and invitations are sent by SMTP. With `magic-link` in `CTXFLOW_AUTH_METHODS`, a built server (`node .output/server/index.mjs`, whatever `NODE_ENV` is) refuses to start unless `CTXFLOW_SMTP_URL` (with `CTXFLOW_MAIL_FROM`) or `CTXFLOW_MAIL_TRANSPORT=log` is set; without it, mail is optional and invitations are created but not sent: the members page shows the link to copy and send by hand. When `CTXFLOW_AUTH_METHODS` is unset, the email link is on exactly when mail is configured. The `log` transport prints a startup warning: anyone who can read the server log can sign in with the links, so use it only for a local or self-hosted trial. If sending fails, the user sees "We could not send the sign-in email" and the cause is in the server log.
 
-**Database and migrations.** The server does not migrate by itself. Before the first start, and after every upgrade, run the migrations from a checkout of the repository (it needs `pnpm install`), as the owner role, not as `ctxflow_app`:
+**Database and migrations.** From a checkout (`pnpm`), the server does not migrate by itself (`CTXFLOW_UPGRADE_MODE` defaults to `manual` outside the image, and only the image entrypoint migrates, even with `auto`). Before the first start, and after every upgrade, run the migrations as the owner role, not as `ctxflow_app` (after an upgrade that changes the projection, also `pnpm span:rebuild`):
 
 ```sh
 CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:<owner password>@<host>:5432/ctxflow pnpm db:migrate
 ```
 
-The roles must exist first. They need a Postgres superuser once (or, on PostgreSQL 16+, an admin with `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, as Neon's `neondb_owner`): `ctxflow` (owner, `NOSUPERUSER NOBYPASSRLS`), `ctxflow_app` (`LOGIN`, the role of `CTXFLOW_DATABASE_URL`) and the three `NOLOGIN BYPASSRLS` roles `ctxflow_key_resolver`, `ctxflow_chain_scanner` and `ctxflow_purger`, all granted to the owner. With `docker compose` this happens on the first start of an empty volume (`docker/initdb/01-roles.sh`); on any other Postgres run that script as the admin (`POSTGRES_USER`, `POSTGRES_DB`, `PGHOST`, `PGPASSWORD` set, and `CTXFLOW_OWNER_PASSWORD`, `CTXFLOW_APP_PASSWORD`). A migration that needs a missing role stops with a message that names it. Details: README, "Database roles".
+The roles must exist first. They need a Postgres superuser once (or, on PostgreSQL 16+, an admin with `CREATEROLE`, `CREATEDB` and `BYPASSRLS`, as Neon's `neondb_owner`): `ctxflow` (owner, `NOSUPERUSER NOBYPASSRLS`), `ctxflow_app` (`LOGIN`, the role of `CTXFLOW_DATABASE_URL`) and the three `NOLOGIN BYPASSRLS` roles `ctxflow_key_resolver`, `ctxflow_chain_scanner` and `ctxflow_purger`, all granted to the owner. With `docker compose` this happens on the first start of an empty volume (`docker/initdb/01-roles.sh`); on any other Postgres run that script as the admin (`POSTGRES_USER`, `POSTGRES_DB`, `PGHOST`, `PGPASSWORD` set, and `CTXFLOW_OWNER_PASSWORD`, `CTXFLOW_APP_PASSWORD`). A migration that needs a missing role stops with a message that names it. Details: README, "Database roles". The Docker image can migrate and rebuild by itself: README, "Upgrades".
 
 **A warning in migration 0004 is harmless.** On a fresh database `pnpm db:migrate` prints PostgreSQL notices from migration `0004_api_key_rls` such as `no privileges could be revoked` or `no privileges were granted`. They come from a grant order that migration `0011_resolver_acl` corrects right after, and it checks the result (it fails if the function is still open to everyone). If `pnpm db:migrate` ends without an error, the database is correct. The 0004 file is not edited, because databases that already applied it must keep the same history.
 

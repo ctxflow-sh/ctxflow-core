@@ -3,6 +3,8 @@ import { gunzipSync } from "node:zlib";
 import type postgres from "postgres";
 import { inject } from "vitest";
 import { startBuiltServer, type RunningServer } from "../support/server.ts";
+import type { ConversationSummary, Page } from "../../shared/agent-read";
+import type { OmissionKind, OmissionPage } from "../../shared/omissions";
 import { AUTH_SECRET, seedTenant, type Tenant } from "./seed.ts";
 
 export type { RunningServer };
@@ -76,6 +78,46 @@ export async function getJson<T>(
   });
   if (!res.ok) throw new Error(`GET ${path} -> ${res.status}`);
   return (await res.json()) as T;
+}
+
+/**
+ * Omission counts of an environment (`base` is `/api/v1/environments/<id>`) per conversation key and
+ * kind, from the omissions list of the read API (first 100 conversations).
+ */
+export async function omissionsByConversation(
+  server: Pick<RunningServer, "baseUrl">,
+  cookie: string,
+  base: string,
+): Promise<Record<string, Partial<Record<OmissionKind, number>>>> {
+  const keyOf = new Map(
+    (
+      await getJson<Page<ConversationSummary>>(
+        server,
+        cookie,
+        `${base}/conversations?${WINDOW}&limit=100`,
+      )
+    ).items.map((c) => [c.ref, c.key]),
+  );
+  const perConversation: Record<
+    string,
+    Partial<Record<OmissionKind, number>>
+  > = {};
+  let cursor: string | null = null;
+  do {
+    const page: OmissionPage = await getJson<OmissionPage>(
+      server,
+      cookie,
+      `${base}/omissions?${WINDOW}&limit=100${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
+    );
+    for (const o of page.items) {
+      const key = keyOf.get(o.conversationRef ?? "");
+      if (key === undefined) throw new Error("omission without conversation");
+      const kinds = (perConversation[key] ??= {});
+      kinds[o.kind] = (kinds[o.kind] ?? 0) + 1;
+    }
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  return perConversation;
 }
 
 /**

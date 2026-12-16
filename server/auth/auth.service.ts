@@ -4,7 +4,12 @@
  * the ones Better Auth must answer itself into its own errors.
  */
 import { checkLimit, entitlementsFor } from "../entitlements/resolve";
-import { forbidden } from "../errors";
+import {
+  alreadySetUp,
+  forbidden,
+  notInstanceAdmin,
+  signupClosed,
+} from "../errors";
 import { assertAccountDeletable } from "../purge/purge.rules";
 import { accountOrganizations } from "../purge/purge.service";
 import * as repo from "./auth.repo";
@@ -14,6 +19,8 @@ import {
   grantsOwner,
   isOwner,
   lastOwner,
+  passwordSetupRefusal,
+  passwordSignupAllowed,
   signupAllowed,
   type MemberRow,
   type SignupMode,
@@ -155,4 +162,71 @@ export async function isSignupAllowed(
     invited: await repo.hasPendingInvitation(email),
     firstUser: await repo.noUsersYet(),
   });
+}
+
+/**
+ * Whether an account may be created with a password (see `passwordSignupAllowed`): the first admin
+ * of an empty instance, or the holder of the id of a pending invitation to `email` (to an instance
+ * admin's email only when an instance admin sent it). The caller states whether password sign-in is
+ * enabled and decides who is an instance admin (`CTXFLOW_INSTANCE_ADMINS`).
+ */
+export async function isPasswordSignupAllowed(input: {
+  email: string;
+  invitationId: string | undefined;
+  passwordEnabled: boolean;
+  isInstanceAdmin: (user: { email: string; emailVerified: boolean }) => boolean;
+}): Promise<boolean> {
+  if (!input.passwordEnabled) return false;
+  const listedAdmin = input.isInstanceAdmin({
+    email: input.email,
+    emailVerified: true,
+  });
+  const inviter =
+    input.invitationId === undefined
+      ? undefined
+      : await repo.findPendingInvitationInviter(
+          input.email,
+          input.invitationId,
+        );
+  return passwordSignupAllowed({
+    passwordEnabled: true,
+    listedAdmin,
+    noUsersYet: listedAdmin ? await repo.noUsersYet() : false,
+    invitationMatches: inviter !== undefined,
+    inviterIsInstanceAdmin:
+      inviter !== undefined && input.isInstanceAdmin(inviter),
+  });
+}
+
+/**
+ * Throws why the first-admin setup of `email` is refused, or returns when it may go on. Only the
+ * setup says why: it is reachable while the instance has no user (nothing to enumerate), and whether
+ * the instance is set up is public. The user-create hook still asks `isPasswordSignupAllowed`.
+ */
+export async function assertSetupAllowed(input: {
+  email: string;
+  passwordEnabled: boolean;
+  isInstanceAdmin: (user: { email: string; emailVerified: boolean }) => boolean;
+}): Promise<void> {
+  const refusal = passwordSetupRefusal({
+    passwordEnabled: input.passwordEnabled,
+    noUsersYet: input.passwordEnabled ? await repo.noUsersYet() : false,
+    listedAdmin: input.isInstanceAdmin({
+      email: input.email,
+      emailVerified: true,
+    }),
+  });
+  if (refusal === "password_disabled") throw signupClosed();
+  if (refusal === "already_set_up") throw alreadySetUp();
+  if (refusal === "not_instance_admin") throw notInstanceAdmin();
+}
+
+/** Whether the instance has no user yet (it waits for its first admin). */
+export function instanceHasNoUsers(): Promise<boolean> {
+  return repo.noUsersYet();
+}
+
+/** Whether the user has a password. */
+export function userHasPassword(userId: string): Promise<boolean> {
+  return repo.hasPassword(userId);
 }

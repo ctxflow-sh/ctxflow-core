@@ -1,6 +1,9 @@
-import { sendMail } from "../mail";
+import { mailConfigured, sendMail } from "../mail";
 import { log } from "../log";
-import { MailDeliveryError } from "./mail-delivery-error";
+import {
+  MailDeliveryError,
+  MailNotConfiguredError,
+} from "./mail-delivery-error";
 
 /** Payload handed to the delete-account sender by Better Auth. */
 export interface DeleteAccountMessage {
@@ -9,11 +12,21 @@ export interface DeleteAccountMessage {
   url: string;
 }
 
-/** Sends the confirmation link of an account delete; a delivery failure is logged and answered with a generic error. */
+/** The refusal of an account delete on an instance with no mail transport: the confirmation goes by email. */
+export function deleteAccountMailError(): MailNotConfiguredError {
+  return new MailNotConfiguredError(
+    "Deleting an account needs email to confirm it, and this instance has no mail configured.",
+  );
+}
+
+/** Sends the confirmation link of an account delete; a delivery failure is logged and answered with a generic error. Fails with `MailNotConfiguredError` when the instance has no mail transport. */
 export async function sendDeleteAccount({
   email,
   url,
 }: DeleteAccountMessage): Promise<void> {
+  if (!mailConfigured()) {
+    throw deleteAccountMailError();
+  }
   try {
     await sendMail({
       to: email,

@@ -50,6 +50,7 @@ import {
   type AppendInfo,
   type LedgerContext,
 } from "../ledger";
+import { useDb } from "../utils/db";
 import { dbOf, type TenantTx, type Tx } from "../utils/tenant";
 import {
   Attributes,
@@ -886,15 +887,19 @@ export function projectionHook(chain: LedgerContext): AppendHook {
         projectionTag: info.previousHeadSeq === 0 ? PROJECTION_TAG : null,
       })
       .onConflictDoNothing();
+    // One statement that always matches the cursor row, so it holds the row lock and reads the
+    // values under it (an update that matches nothing takes no lock). It moves `last_seq` only
+    // from the old head (compare-and-set). A chain marked with another tag (a server of another
+    // version wrote it) gets its tag dropped: rows this code projects may differ from that tag, so
+    // the rebuild lists the chain again. A chain with the own tag, or none, keeps its tag.
     await tx
       .update(spanRebuildCursor)
-      .set({ lastSeq: info.headSeq, updatedAt: new Date() })
-      .where(
-        and(
-          chainCursor(chain),
-          eq(spanRebuildCursor.lastSeq, info.previousHeadSeq),
-        ),
-      );
+      .set({
+        lastSeq: sql`case when ${spanRebuildCursor.lastSeq} = ${info.previousHeadSeq} then ${info.headSeq}::bigint else ${spanRebuildCursor.lastSeq} end`,
+        projectionTag: sql`case when ${spanRebuildCursor.projectionTag} is not null and ${spanRebuildCursor.projectionTag} <> ${PROJECTION_TAG} then null else ${spanRebuildCursor.projectionTag} end`,
+        updatedAt: new Date(),
+      })
+      .where(chainCursor(chain));
     if (seqs.length) {
       const events: Event[] = [];
       for (let i = 0; i < seqs.length; i += 1000)
@@ -956,6 +961,9 @@ export interface RebuildState {
   rebuildSeq: number | null;
 }
 
+/** The part of the cursor that `startRebuild` compares with: what the plan of a chain saw. */
+export type RebuildSeen = Pick<RebuildState, "projectionTag" | "rebuildSeq">;
+
 /** The cursor and the ledger head of a chain, in one statement. Read only. */
 async function rebuildState(
   tx: TenantTx,
@@ -986,6 +994,14 @@ async function rebuildState(
   };
 }
 
+/**
+ * How a walk ends for this process: `done` (it moved the cursor to the end), `lost` (another run
+ * with the same tag moved or cleared the cursor; that run owns the chain) or `reset` (the tag of
+ * the cursor is not ours any more: the projection of the chain was invalidated, for example by an
+ * append of another version, and the chain needs a new start).
+ */
+type RebuildEnd = "done" | "lost" | "reset";
+
 /** What one batch of a rebuild did. */
 interface RebuildBatch {
   /** Ledger events read (every kind). */
@@ -1009,22 +1025,39 @@ async function ensureCursor(tx: TenantTx, chain: LedgerContext): Promise<void> {
  * `projection_tag` to `tag`. A walk that is already running for the same `tag` is left as it is
  * (it resumes); one for another tag starts again. `last_seq` is never touched, and the `span` rows
  * stay (and are served) until a batch writes them again.
+ *
+ * With `seen` (the state the caller planned from) the decision is made on the locked cursor row:
+ * a row whose tag is not `tag` (or is null) was invalidated, so the chain starts; a row with `tag`
+ * that is not as `seen` says another run has started or finished it, so it is left alone and the
+ * result is `false` (a run that read the state before another run finished the chain cannot start
+ * it from zero again). Without `seen` (an explicit `--all`) it forces the start and returns `true`.
  */
 async function startRebuild(
   tx: TenantTx,
   chain: LedgerContext,
   tag: string,
-): Promise<void> {
+  seen: RebuildSeen | null,
+): Promise<boolean> {
   await ensureCursor(tx, chain);
+  const [row] = await tx
+    .select({
+      tag: spanRebuildCursor.projectionTag,
+      rebuildSeq: spanRebuildCursor.rebuildSeq,
+    })
+    .from(spanRebuildCursor)
+    .where(chainCursor(chain))
+    .for("update");
+  const running = row?.tag === tag && row.rebuildSeq !== null;
+  // A walk of this code is running: resume it, writing nothing (a planned start only if that is
+  // the walk the plan saw).
+  if (seen === null && running) return true;
+  if (seen !== null && row?.tag === tag)
+    return running && seen.projectionTag === tag && seen.rebuildSeq !== null;
   await tx
     .update(spanRebuildCursor)
     .set({ rebuildSeq: 0, projectionTag: tag, updatedAt: new Date() })
-    .where(
-      and(
-        chainCursor(chain),
-        sql`(${spanRebuildCursor.rebuildSeq} is null or ${spanRebuildCursor.projectionTag} is distinct from ${tag})`,
-      ),
-    );
+    .where(chainCursor(chain));
+  return true;
 }
 
 /**
@@ -1048,9 +1081,10 @@ async function markProjected(
  * Projects the next `size` ledger events after the cursor `which` in one transaction: reads the
  * ledger by `(chain, seq)`, moves the cursor with a compare-and-set, then writes only the rows of
  * those events. The last batch of a `last_seq` walk locks the chain head first, so `last_seq` ends
- * at the head even when an append commits meanwhile; the compare-and-set of a `rebuild_seq` walk
- * includes `projection_tag = tag`, so a walk of other code cannot move it. Returns `null` when the
- * walk is over for this process (no event left, cleared by another process, or taken over).
+ * at the head even when an append commits meanwhile. A `rebuild_seq` batch reads the cursor row
+ * with a row lock, so its decision comes from the row it then moves: another tag is `reset`, a
+ * cleared cursor with our tag is `lost`, and a walk of other code cannot move it. Returns the
+ * end of the walk for this process (`done`, `lost` or `reset`) instead of a batch.
  */
 async function rebuildBatch(
   tx: TenantTx,
@@ -1058,17 +1092,20 @@ async function rebuildBatch(
   size: number,
   which: RebuildCursor,
   tag: string,
-): Promise<RebuildBatch | null> {
+): Promise<RebuildBatch | RebuildEnd> {
   const column =
     which === "last_seq"
       ? spanRebuildCursor.lastSeq
       : spanRebuildCursor.rebuildSeq;
-  const [cursor] = await tx
+  const cursorRow = tx
     .select({ seq: column, tag: spanRebuildCursor.projectionTag })
     .from(spanRebuildCursor)
     .where(chainCursor(chain));
-  if (!cursor || cursor.seq === null) return null;
-  if (which === "rebuild_seq" && cursor.tag !== tag) return null;
+  const [cursor] =
+    which === "rebuild_seq" ? await cursorRow.for("update") : await cursorRow;
+  if (!cursor) return "lost";
+  if (which === "rebuild_seq" && cursor.tag !== tag) return "reset";
+  if (cursor.seq === null) return "lost";
   const from = cursor.seq;
   const readEvents = () =>
     tx
@@ -1090,7 +1127,7 @@ async function rebuildBatch(
     events = await readEvents();
   }
   const last = events.at(-1);
-  if (!last && which === "last_seq") return null;
+  if (!last && which === "last_seq") return "done";
   const moved = await tx
     .update(spanRebuildCursor)
     .set(
@@ -1108,9 +1145,8 @@ async function rebuildBatch(
           ),
     )
     .returning({ environmentId: spanRebuildCursor.environmentId });
-  if (moved.length === 0)
-    return which === "last_seq" ? { events: 0, spans: 0, lastSeq: from } : null;
-  if (!last) return null;
+  if (moved.length === 0) return "lost";
+  if (!last) return "done";
   const spans = await projectEvents(tx, chain, events);
   return { events: events.length, spans, lastSeq: last.seq };
 }
@@ -1132,6 +1168,28 @@ export function projectionState(
 
 // ---- The rebuild command ----
 
+/** Most chains `pendingRebuildChains` counts; one more is listed to know that there are more. */
+const PENDING_REBUILD_CAP = 1000;
+
+/**
+ * Chains whose projection tag is not the code's (`ctxflow_span_rebuild_chains`), up to
+ * `PENDING_REBUILD_CAP`. One call to the function with a limit, through the request database
+ * access (Node and Workers), no per-chain work.
+ */
+export async function pendingRebuildChains(): Promise<{
+  pending: number;
+  capped: boolean;
+}> {
+  const [row] = await useDb().execute<{ n: number }>(
+    sql`select count(*)::int as n from ctxflow_span_rebuild_chains(${PROJECTION_TAG}, false, null, null, ${PENDING_REBUILD_CAP + 1})`,
+  );
+  const n = row?.n ?? 0;
+  return {
+    pending: Math.min(n, PENDING_REBUILD_CAP),
+    capped: n > PENDING_REBUILD_CAP,
+  };
+}
+
 /**
  * What the `span:rebuild` command does against the database, one transaction per call, each with
  * row-level security set to the chain and a statement timeout of `batchTimeout`.
@@ -1148,13 +1206,17 @@ export interface RebuildSession {
   state(chain: LedgerContext): Promise<RebuildState>;
   ensureCursor(chain: LedgerContext): Promise<void>;
   markProjected(chain: LedgerContext, tag: string): Promise<void>;
-  startRebuild(chain: LedgerContext, tag: string): Promise<void>;
+  startRebuild(
+    chain: LedgerContext,
+    tag: string,
+    seen: RebuildSeen | null,
+  ): Promise<boolean>;
   batch(
     chain: LedgerContext,
     size: number,
     which: RebuildCursor,
     tag: string,
-  ): Promise<RebuildBatch | null>;
+  ): Promise<RebuildBatch | RebuildEnd>;
   close(): Promise<void>;
 }
 
@@ -1198,8 +1260,8 @@ export function openRebuildSession(
     ensureCursor: (chain) => inChain(chain, (tx) => ensureCursor(tx, chain)),
     markProjected: (chain, tag) =>
       inChain(chain, (tx) => markProjected(tx, chain, tag)),
-    startRebuild: (chain, tag) =>
-      inChain(chain, (tx) => startRebuild(tx, chain, tag)),
+    startRebuild: (chain, tag, seen) =>
+      inChain(chain, (tx) => startRebuild(tx, chain, tag, seen)),
     batch: (chain, size, which, tag) =>
       inChain(chain, (tx) => rebuildBatch(tx, chain, size, which, tag)),
     close: () => client.end(),

@@ -1,13 +1,16 @@
 import { getRequestURL } from "h3";
+import { instanceHasNoUsers } from "../../auth/auth.service";
 import { getDemoAgentStatus } from "../../demo-agent/demo-agent.service";
-import { enabledSocialProviders } from "../../http/auth";
+import { enabledAuthProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
 import { getEntitlements } from "../../http/get-entitlements";
 import { pingDb } from "../../instance/instance.repo";
+import { pendingRebuildChains } from "../../trace/trace.repo";
 import { licenseSourceConfigured } from "../../license/cache";
 import { dailyUsed, hardCapOf, monthSpans } from "../../limits";
 import { log } from "../../log";
+import { isWorkers } from "../../utils/request-scope";
 import { checkIngest, ingestStaleHours } from "../../utils/ingest-health";
 import { SEMCONV_VERSION } from "../../semconv";
 import { legalLinks } from "../../utils/legal";
@@ -17,7 +20,8 @@ import {
   utcMonthStart,
 } from "#shared/limits";
 import { os } from "../base";
-import { permission } from "../middleware";
+import { hasInstanceAdmins } from "../../http/require-instance-admin";
+import { instanceAdmin, permission } from "../middleware";
 
 export const instanceRouter = {
   health: {
@@ -55,7 +59,28 @@ export const instanceRouter = {
     get: os.instance.legal.get.handler(() => legalLinks()),
   },
   authProviders: {
-    get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
+    get: os.instance.authProviders.get.handler(async () => {
+      const providers = enabledAuthProviders();
+      return {
+        ...providers,
+        setupOpen: providers.password && (await instanceHasNoUsers()),
+        setupAdminConfigured: hasInstanceAdmins(),
+      };
+    }),
+  },
+  rebuild: {
+    get: os.instance.rebuild.get.use(instanceAdmin()).handler(async () => {
+      const status = await pendingRebuildChains();
+      // Pending work with no loop alive (it ended before an older instance appended): start it
+      // again. Not awaited, never fails the request; a no-op on Workers and in `manual` mode.
+      if (status.pending > 0 && !isWorkers()) {
+        void import("../../trace/rebuild-background").then(
+          ({ kickRebuild }) => kickRebuild(),
+          () => undefined,
+        );
+      }
+      return status;
+    }),
   },
   demoAgent: {
     get: os.instance.demoAgent.get.handler(() => getDemoAgentStatus()),

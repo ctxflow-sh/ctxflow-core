@@ -722,6 +722,13 @@
       "when": 1798989800000,
       "tag": "0102_project_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798989900000,
+      "tag": "0103_schema_version_grant",
+      "breakpoints": true
     }
   ]
 }

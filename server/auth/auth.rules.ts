@@ -74,6 +74,40 @@ export function parseSignupMode(value: string | undefined): SignupMode {
   throw new Error(`CTXFLOW_SIGNUP must be "open" or "closed", got "${value}"`);
 }
 
+/** A way to sign in that the instance enables with `CTXFLOW_AUTH_METHODS` (Google and GitHub are enabled by their credentials). */
+const AUTH_METHODS = ["password", "magic-link"] as const;
+export type AuthMethod = (typeof AUTH_METHODS)[number];
+
+/**
+ * `CTXFLOW_AUTH_METHODS`: comma-separated list of `password` and `magic-link`, taken as written.
+ * Unset or empty means `password`, plus `magic-link` when `mailConfigured` (an instance that has
+ * mail keeps its email links). Throws on any other value.
+ */
+export function parseAuthMethods(
+  value: string | undefined,
+  mailConfigured: boolean,
+): AuthMethod[] {
+  const allowed = AUTH_METHODS.map((method) => `"${method}"`).join(", ");
+  const names = (value ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name !== "");
+  if (names.length === 0) {
+    return mailConfigured ? ["password", "magic-link"] : ["password"];
+  }
+  const methods: AuthMethod[] = [];
+  for (const name of names) {
+    const method = AUTH_METHODS.find((known) => known === name);
+    if (method === undefined) {
+      throw new Error(
+        `CTXFLOW_AUTH_METHODS must be a comma-separated list of ${allowed}, got "${value}"`,
+      );
+    }
+    if (!methods.includes(method)) methods.push(method);
+  }
+  return methods;
+}
+
 /** Whether a new account may be created: always when open; else for an instance admin, an invited email, or the first user of an empty instance. */
 export function signupAllowed(input: {
   mode: SignupMode;
@@ -87,4 +121,44 @@ export function signupAllowed(input: {
     input.invited ||
     input.firstUser
   );
+}
+
+/**
+ * Whether an account may be created with a password, which proves nothing about the email. Only
+ * the first admin of an empty instance (an email that `CTXFLOW_INSTANCE_ADMINS` lists) and a person
+ * who holds the id of a pending invitation to that email may, whatever `CTXFLOW_SIGNUP` says. An
+ * invitation to an email of that list counts only when an instance admin sent it: otherwise anyone
+ * who can create an organization could invite a listed address and take it.
+ */
+export function passwordSignupAllowed(input: {
+  passwordEnabled: boolean;
+  noUsersYet: boolean;
+  listedAdmin: boolean;
+  invitationMatches: boolean;
+  inviterIsInstanceAdmin: boolean;
+}): boolean {
+  if (!input.passwordEnabled) return false;
+  if (passwordSetupRefusal(input) === null) return true;
+  return (
+    input.invitationMatches &&
+    (!input.listedAdmin || input.inviterIsInstanceAdmin)
+  );
+}
+
+/** Why the first-admin setup is refused: password sign-in is off, a user exists, or the email is not an instance admin's. */
+export type SetupRefusal =
+  "password_disabled" | "already_set_up" | "not_instance_admin";
+
+/**
+ * What stops the first-admin setup, or `null` when it may go on. The order matters: with password
+ * sign-in off the answer is the closed one; then an instance that has a user; then the email.
+ */
+export function passwordSetupRefusal(input: {
+  passwordEnabled: boolean;
+  noUsersYet: boolean;
+  listedAdmin: boolean;
+}): SetupRefusal | null {
+  if (!input.passwordEnabled) return "password_disabled";
+  if (!input.noUsersYet) return "already_set_up";
+  return input.listedAdmin ? null : "not_instance_admin";
 }

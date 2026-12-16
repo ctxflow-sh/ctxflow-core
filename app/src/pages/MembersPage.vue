@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Members and pending invitations of the active organization. */
-import { useQueryClient } from "@tanstack/vue-query";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -23,8 +23,11 @@ import { useFullOrganization } from "@/composables/useFullOrganization";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
+import { copyText } from "@/lib/clipboard";
 import { errorMessage, errorStatus } from "@/lib/errors";
+import { invitationLink } from "@/lib/invitation-link";
 import { orpc } from "@/lib/orpc";
+import { authProvidersQueryOptions } from "@/lib/query-client";
 import { emailError } from "@/lib/validation";
 import type { MemberRow } from "@/lib/account-data";
 import {
@@ -50,6 +53,10 @@ const query = useFullOrganization();
 const organization = computed(() => query.data.value ?? null);
 const refresh = () =>
   queryClient.invalidateQueries({ queryKey: ["full-organization"] });
+
+const { data: providers } = useQuery(authProvidersQueryOptions());
+/** The invitation just created, when the instance cannot mail it: its link is shown to be sent by hand. */
+const createdLink = ref<{ email: string; url: string } | null>(null);
 
 const email = ref("");
 const role = ref<OrgRole>("viewer");
@@ -160,14 +167,22 @@ async function invite(): Promise<void> {
     return;
   }
   pending.value = true;
-  const { error } = await useAuthClient().organization.inviteMember({
-    email: email.value.trim(),
+  const invitedEmail = email.value.trim();
+  createdLink.value = null;
+  const { data, error } = await useAuthClient().organization.inviteMember({
+    email: invitedEmail,
     role: role.value,
   });
   pending.value = false;
   if (error) {
     toast.error(errorMessage(error, "Could not send the invitation."));
     return;
+  }
+  if (providers.value?.mail === false) {
+    createdLink.value = {
+      email: invitedEmail,
+      url: invitationLink(data.id),
+    };
   }
   email.value = "";
   toast.success("Invitation created.");
@@ -253,6 +268,33 @@ async function cancel(invitationId: string): Promise<void> {
     </form>
 
     <div
+      v-if="createdLink"
+      role="status"
+      class="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+    >
+      <p class="text-sm" data-testid="invitation-link">
+        Mail is not configured on this server. Send this link to
+        {{ createdLink.email }}.
+      </p>
+      <div class="flex items-center gap-2">
+        <Input
+          readonly
+          aria-label="Invitation link"
+          class="font-mono text-xs"
+          data-testid="invitation-link-url"
+          :model-value="createdLink.url"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="invitation-link-copy"
+          @click="copyText(createdLink.url)"
+          >Copy</Button
+        >
+      </div>
+    </div>
+
+    <div
       v-if="!organization && query.isPending.value"
       class="flex flex-col gap-2"
       data-testid="members-loading"
@@ -300,6 +342,14 @@ async function cancel(invitationId: string): Promise<void> {
               ><Badge variant="outline">{{ i.role }}</Badge></TableCell
             >
             <TableCell class="text-right">
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="invitation-copy-link"
+                :aria-label="`Copy the invitation link for ${i.email}`"
+                @click="copyText(invitationLink(i.id))"
+                >Copy link</Button
+              >
               <Button
                 v-if="can({ invitation: ['cancel'] })"
                 variant="ghost"

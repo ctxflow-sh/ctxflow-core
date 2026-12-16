@@ -7,5 +7,4 @@ x-build: &build
 
 services:
   bootstrap-roles: *build
-  migrate: *build
   core: *build

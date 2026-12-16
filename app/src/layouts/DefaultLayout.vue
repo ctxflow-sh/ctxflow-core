@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import AppSidebar from "@/components/app/AppSidebar.vue";
 import ContextBar from "@/components/app/ContextBar.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
+import RebuildBanner from "@/components/app/RebuildBanner.vue";
 import VolumeBanner from "@/components/app/VolumeBanner.vue";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import {
@@ -84,6 +85,21 @@ const volume = computed<QuotaUsage | null>(() => {
   const u = usage.value;
   return u?.quota == null ? null : { ...u, quota: u.quota };
 });
+// Chains being rebuilt after an upgrade: read for instance admins only (the call is refused to
+// anyone else), and polled only while some are pending, so the banner goes away by itself.
+const REBUILD_REFRESH_MS = 30_000;
+const { data: rebuild } = useQuery({
+  ...orpc.instance.rebuild.get.queryOptions(),
+  enabled: canManageLicense,
+  refetchInterval: (query) =>
+    (query.state.data?.pending ?? 0) > 0 ? REBUILD_REFRESH_MS : false,
+});
+/** The rebuild the banner shows: only while chains are pending. */
+const pendingRebuild = computed(() =>
+  canManageLicense.value && (rebuild.value?.pending ?? 0) > 0
+    ? (rebuild.value ?? null)
+    : null,
+);
 /** The Keys view of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
   shell.projectId.value === null || shell.environmentId.value === null
@@ -129,6 +145,11 @@ const barEnvironmentId = computed(() =>
         :kind="licenseNotice.kind"
         :date="licenseNotice.date"
         @action="router.push('/license')"
+      />
+      <RebuildBanner
+        v-if="pendingRebuild"
+        :pending="pendingRebuild.pending"
+        :capped="pendingRebuild.capped"
       />
       <div
         data-testid="app-shell"
