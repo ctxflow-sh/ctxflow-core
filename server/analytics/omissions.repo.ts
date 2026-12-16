@@ -35,6 +35,7 @@ import { dbOf, type Tx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import {
   c6Aggregate,
+  C6_CAPPED_REASON,
   c6Availability,
   evaluateItems,
   withoutJit,
@@ -595,6 +596,10 @@ export async function omissionSummary(
         count: why === null ? (counts.get(kind) ?? 0) : null,
         reason: why?.reason ?? null,
         unlockedBy: why?.unlockedBy ?? null,
+        partialReason:
+          why === null && kind === "stale_context" && stale?.coverage.truncated
+            ? C6_CAPPED_REASON
+            : null,
       };
     }),
   };

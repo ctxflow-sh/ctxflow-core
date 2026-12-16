@@ -12,7 +12,7 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import type { OmissionCounts } from "#shared/agent-read";
-import type { OmissionKindSummary } from "#shared/omissions";
+import type { OmissionKind, OmissionKindSummary } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import { TONE_BAR, TONE_TEXT } from "@/lib/state-tone";
 
@@ -23,6 +23,8 @@ const props = defineProps<{
   /** Conversations with each issue, drawn as the bar over `conversations`; null while unknown. */
   affected: OmissionCounts | null;
   conversations: number;
+  /** Kinds whose share of conversations is an undercount, with why. */
+  affectedPartial?: readonly { kind: OmissionKind; reason: string }[];
   /** The counts behind the bars could not be loaded. */
   countsFailed: boolean;
   /** An issue kind is n/a (or folded into a missing-signal line): the total does not cover it. */
@@ -56,7 +58,7 @@ const measured = computed(() =>
         <span
           v-if="measured && partial"
           class="cursor-help text-[11px] font-normal text-warning"
-          title="Partial: some issue kinds cannot be measured in this environment"
+          title="Partial: some issue kinds are not measured here or are counted on part of the range"
           data-testid="issue-total-partial"
           >partial</span
         >
@@ -114,8 +116,9 @@ const measured = computed(() =>
                 ? TONE_TEXT[r.spec.tone]
                 : 'text-muted-foreground'
             "
+            :title="r.kind.partialReason ?? undefined"
             data-testid="issue-count"
-            >{{ r.kind.count
+            >{{ r.kind.count }}{{ r.kind.partialReason === null ? "" : "+"
             }}<span
               class="ml-1 text-[11px] font-normal text-muted-foreground"
               >{{
@@ -124,7 +127,13 @@ const measured = computed(() =>
             ></span
           >
           <span v-if="affected === null" aria-hidden="true" />
-          <span v-else class="h-1 overflow-hidden rounded-full bg-muted">
+          <span
+            v-else
+            class="h-1 overflow-hidden rounded-full bg-muted"
+            :title="
+              affectedPartial?.find((p) => p.kind === r.spec.kind)?.reason
+            "
+          >
             <span
               class="block h-full rounded-full"
               :class="TONE_BAR[r.spec.tone]"

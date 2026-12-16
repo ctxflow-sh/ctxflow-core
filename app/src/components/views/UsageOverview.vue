@@ -165,11 +165,13 @@ const quality = computed(() =>
 const kinds = computed(() =>
   props.omissions.kinds.filter((k) => !hiddenKinds.value.has(k.kind)),
 );
-/** An issue kind is not available, shown or folded into a line: the issue total is partial. */
+/** An issue kind is not available, folded into a line, or counted on part of the range: the list is partial. */
 const partialIssues = computed(() =>
   ISSUE_LIST.some((i) =>
     props.omissions.kinds.some(
-      (k) => k.kind === i.kind && k.status === "unavailable",
+      (k) =>
+        k.kind === i.kind &&
+        (k.status === "unavailable" || k.partialReason !== null),
     ),
   ),
 );
@@ -392,6 +394,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           v-if="kinds.length > 0"
           :kinds="kinds"
           :affected="issueCounts?.byKind ?? null"
+          :affected-partial="issueCounts?.partial ?? []"
           :conversations="issueCounts?.conversations ?? 0"
           :partial="partialIssues"
           :counts-failed="countsFailed === true"

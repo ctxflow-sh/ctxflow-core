@@ -26,7 +26,7 @@ import {
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import { dbOf, type Tx } from "../utils/tenant";
-import { c6Aggregate, MAX_C6_ITEMS, withoutJit } from "./lineage.repo";
+import { c6Aggregate, C6_CAPPED_REASON, withoutJit } from "./lineage.repo";
 import { conversationRefOf } from "./refs.repo";
 import {
   conversationOmissionKinds,
@@ -618,7 +618,7 @@ export async function conversationIssueCounts(
     if (stale.truncated)
       partial.push({
         kind: "stale_context",
-        reason: `Counted on the newest ${MAX_C6_ITEMS.toLocaleString("en-US")} retrieved items of the range`,
+        reason: C6_CAPPED_REASON,
       });
   }
   return {

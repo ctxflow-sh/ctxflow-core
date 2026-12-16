@@ -1304,7 +1304,10 @@ interface SliceItem extends LineageItem {
 }
 
 /** The most items of a slice a C6 aggregate evaluates; the coverage says when the slice has more. */
-export const MAX_C6_ITEMS = 20_000;
+const MAX_C6_ITEMS = 20_000;
+
+/** Why a stale count is an undercount when C6 hit its item cap (one text for every reader). */
+export const C6_CAPPED_REASON = `Counted on the newest ${MAX_C6_ITEMS.toLocaleString("en-US")} retrieved items of the range`;
 
 /** A document item of a tool span, as the slice and probe queries return it. */
 type ItemRow = {
