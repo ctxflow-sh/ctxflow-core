@@ -324,7 +324,7 @@ export function dataGroups(data: HealthData, links: KpiLinks): KpiGroup[] {
           },
           (v) => ({
             value: formatRatio(v.turns.ratio) ?? NO_VALUE,
-            sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")}`,
+            sub: `${v.turns.numerator} of ${plural(v.turns.denominator, "turn")} with a known source state`,
             spark: v.byDay.map((d) => d.stale),
             tone: v.turns.numerator === 0 ? "ok" : "attention",
           }),

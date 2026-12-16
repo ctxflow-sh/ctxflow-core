@@ -67,8 +67,8 @@ export type ConversationsQuery = z.infer<typeof conversationsQuerySchema>;
 /**
  * Response of `GET .../conversations/issue-counts`: of the `conversations` the filters match,
  * how many have at least one omission of each kind. A count is null for a kind that is not
- * available (it is then in `unavailable`) and for `stale_context`, which has no per-conversation
- * count: its list (`?issue=stale`) is the exact answer.
+ * available (it is then in `unavailable`). `stale_context` counts the conversations with a stale
+ * item in a turn of the window.
  */
 export const issueCountsSchema = z.object({
   conversations: z.number(),

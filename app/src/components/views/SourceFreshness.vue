@@ -78,8 +78,8 @@ const TOTALS: { key: keyof SourcesTotals; label: string; hint: string }[] = [
   },
   {
     key: "indexBehind",
-    label: "Index behind",
-    hint: "The source changed and the index has the old version.",
+    label: "Sources not reindexed",
+    hint: "Sources that changed and whose index still holds the old version. Counts sources, not chunks.",
   },
 ];
 

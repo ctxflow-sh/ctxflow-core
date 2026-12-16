@@ -1293,6 +1293,8 @@ export interface C6Aggregate {
     stale: number;
     byDay: { day: string; known: number; stale: number }[];
   } | null;
+  /** With `staleTurns`: the trace ids (turns) with a stale item. Null when not asked for. */
+  staleTurns: string[] | null;
 }
 
 /** A retrieved item of the slice with its turn. */
@@ -1394,7 +1396,11 @@ export async function c6Aggregate(
   tx: Tx,
   chain: LedgerContext,
   query: C6Scope,
-  options: { staleSources?: number; turnCounts?: boolean } = {},
+  options: {
+    staleSources?: number;
+    turnCounts?: boolean;
+    staleTurns?: boolean;
+  } = {},
 ): Promise<C6Aggregate> {
   const { items, truncated } = await sliceItems(tx, chain, query, MAX_C6_ITEMS);
   const evaluated = await evaluateItems(tx, chain, items);
@@ -1481,6 +1487,7 @@ export async function c6Aggregate(
             })),
         }
       : null,
+    staleTurns: options.staleTurns ? [...turnsStale] : null,
   };
 }
 

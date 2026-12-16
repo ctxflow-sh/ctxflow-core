@@ -75,7 +75,8 @@ const measured = computed(() =>
             {{ r.spec.info }}
           </p>
           <p class="text-muted-foreground">
-            Count: items. Bar: share of conversations with the issue.
+            Each count has its own unit: items, turns or calls. Bar: share of
+            conversations with the issue.
           </p>
         </InfoPopover>
       </PanelHeader>
@@ -106,7 +107,7 @@ const measured = computed(() =>
         <RouterLink
           v-if="r.kind.status === 'available'"
           :to="linkTo(r.spec.slug)"
-          class="group grid grid-cols-[1.25rem_minmax(0,1fr)_2rem_2.5rem_1rem] items-center gap-3 px-3.5 py-1.5 transition-colors hover:bg-accent/30 sm:grid-cols-[1.25rem_minmax(0,1fr)_3rem_minmax(0,5rem)_1rem]"
+          class="group grid grid-cols-[1.25rem_minmax(0,1fr)_4.5rem_2.5rem_1rem] items-center gap-3 px-3.5 py-1.5 transition-colors hover:bg-accent/30 sm:grid-cols-[1.25rem_minmax(0,1fr)_5.5rem_minmax(0,5rem)_1rem]"
           data-testid="issue-row-link"
         >
           <component
@@ -123,7 +124,13 @@ const measured = computed(() =>
                 : 'text-muted-foreground'
             "
             data-testid="issue-count"
-            >{{ r.kind.count }}</span
+            >{{ r.kind.count
+            }}<span
+              class="ml-1 text-[11px] font-normal text-muted-foreground"
+              >{{
+                (r.kind.count ?? 0) === 1 ? r.spec.unit[0] : r.spec.unit[1]
+              }}</span
+            ></span
           >
           <span v-if="affected === null" aria-hidden="true" />
           <span v-else class="h-1 overflow-hidden rounded-full bg-muted">

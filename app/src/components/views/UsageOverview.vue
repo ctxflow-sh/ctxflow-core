@@ -148,7 +148,12 @@ const QUALITY = [
     title: METRIC_NAME.M3,
     unit: "retrieval calls and record reads",
   },
-  { id: "M4", title: METRIC_NAME.M4, unit: "tool calls" },
+  {
+    id: "M4",
+    // The Tools page counts every call; this one only those the server saw.
+    title: `Server ${METRIC_NAME.M4.toLowerCase()}`,
+    unit: "server tool calls",
+  },
   { id: "M5", title: METRIC_NAME.M5, unit: "turns" },
 ] as const;
 const quality = computed(() =>

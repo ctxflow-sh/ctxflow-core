@@ -242,6 +242,8 @@ const runGraphNodeSchema = z.object({
   executions: z.number(),
   /** Executions that failed and no later attempt took over. */
   failed: z.number(),
+  /** Executions that failed and a later attempt took over. */
+  retried: z.number(),
   status: z.enum(["ok", "failed"]),
   /** Start of the first execution. */
   startedAt: isoOrEmpty,
