@@ -6,6 +6,7 @@
  */
 import type { DataStatus } from "#shared/data-views";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
 
 const FRAME: Record<DataStatus, string> = {
@@ -23,16 +24,36 @@ defineProps<{
   /** What the figure measures; shown in the popover. */
   definition?: string;
   testid: string;
+  /** Flat section with a panel header, for a workspace grid, instead of a bordered card. */
+  panel?: boolean;
 }>();
 </script>
 
 <template>
   <article
-    :class="['flex flex-col rounded-lg border bg-card p-4', FRAME[status]]"
+    :class="
+      panel
+        ? 'flex min-w-0 flex-col bg-background'
+        : ['flex flex-col rounded-lg border bg-card p-4', FRAME[status]]
+    "
     :data-testid="testid"
     :data-status="status"
   >
-    <h3 class="flex items-center gap-1.5 text-sm leading-snug font-medium">
+    <PanelHeader v-if="panel" :title="label">
+      <InfoPopover
+        :label="label"
+        :text="reason"
+        :unlocked-by="unlockedBy"
+        :docs-path="docsPath"
+      >
+        <p v-if="definition" class="text-muted-foreground">{{ definition }}</p>
+        <slot name="info" />
+      </InfoPopover>
+    </PanelHeader>
+    <h3
+      v-else
+      class="flex items-center gap-1.5 text-sm leading-snug font-medium"
+    >
       <span class="truncate">{{ label }}</span>
       <InfoPopover
         :label="label"
@@ -46,7 +67,10 @@ defineProps<{
       </InfoPopover>
     </h3>
 
-    <div v-if="status !== 'unavailable'" class="mt-2 flex flex-col gap-1">
+    <div
+      v-if="status !== 'unavailable'"
+      :class="['flex flex-col gap-1', panel ? 'flex-1 px-3.5 py-3' : 'mt-2']"
+    >
       <slot />
       <StatusChip
         v-if="status === 'partial'"
@@ -54,7 +78,7 @@ defineProps<{
         data-testid="figure-partial-reason"
       />
     </div>
-    <p v-else class="mt-2" data-testid="figure-na">
+    <p v-else :class="panel ? 'px-3.5 py-3' : 'mt-2'" data-testid="figure-na">
       <span class="font-mono text-2xl font-semibold text-muted-foreground"
         >n/a</span
       >

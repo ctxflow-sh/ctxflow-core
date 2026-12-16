@@ -91,7 +91,7 @@ const rangeLabel = computed(() => {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <div class="flex min-h-0 flex-1 flex-col" data-page-edge>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -106,6 +106,7 @@ const rangeLabel = computed(() => {
         <Badge variant="outline">All agents</Badge>
       </ViewHeader>
       <EnvironmentGate
+        edge
         :state="env.state.value"
         :loading="loading"
         :caps="env.caps.value"
@@ -115,6 +116,7 @@ const rangeLabel = computed(() => {
       >
         <ViewError
           v-if="metricsError || omissionsError || deliveredError"
+          class="m-4"
           what="the usage figures"
           @retry="retry"
         />
@@ -126,6 +128,7 @@ const rangeLabel = computed(() => {
         <BusyRegion
           v-else-if="metrics && omissions && delivered"
           v-bind="loading.region.value"
+          class="flex min-h-0 flex-1 flex-col"
         >
           <UsageOverview
             :metrics="metrics"

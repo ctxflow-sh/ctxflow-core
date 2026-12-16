@@ -20,6 +20,8 @@ const props = defineProps<{
   keys?: ApiKeySummary[];
   /** The loading state of the view: a slow read shows its progress card above the view (with Cancel). */
   loading?: ReturnType<typeof useViewLoading>;
+  /** The page is an edge-to-edge workspace: the gate fills its height and pads its own empty and waiting states. */
+  edge?: boolean;
 }>();
 defineEmits<{ check: [] }>();
 
@@ -33,7 +35,16 @@ const rejection = computed(() =>
 </script>
 
 <template>
-  <div class="contents">
+  <div
+    :class="
+      edge
+        ? [
+            'flex min-h-0 flex-1 flex-col',
+            (state === 'empty' || state === 'waiting') && 'p-4',
+          ]
+        : 'contents'
+    "
+  >
     <div
       v-if="rejection"
       class="mb-4 rounded-lg border border-border bg-card px-4 py-3 text-sm"

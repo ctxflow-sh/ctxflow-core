@@ -9,6 +9,8 @@ import { computed } from "vue";
 import { ChevronRight } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import type { OmissionCounts } from "#shared/agent-read";
 import type { OmissionKindSummary } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
@@ -51,40 +53,36 @@ const measured = computed(() =>
 </script>
 
 <template>
-  <section
-    class="rounded-lg border border-border bg-card"
-    data-testid="issue-rows"
-  >
-    <h3
-      class="flex items-center gap-1.5 px-4 pt-4 pb-2 text-sm font-medium sm:px-5"
-    >
-      Issues
-      <span
-        v-if="measured"
-        class="text-muted-foreground tabular-nums"
-        data-testid="issue-total"
-        >{{ total }}</span
-      >
-      <span
-        v-if="measured && partial"
-        class="cursor-help text-[11px] font-normal text-warning"
-        title="Partial: some issue kinds cannot be measured in this environment"
-        data-testid="issue-total-partial"
-        >partial</span
-      >
-      <InfoPopover label="Issues" class="ml-auto" testid="issue-rows-info">
-        <p v-for="r in rows" :key="r.spec.slug">
-          <strong class="font-medium">{{ r.spec.label }}.</strong>
-          {{ r.spec.info }}
-        </p>
-        <p class="text-muted-foreground">
-          Count: items. Bar: share of conversations with the issue.
-        </p>
-      </InfoPopover>
-    </h3>
+  <Panel data-testid="issue-rows">
+    <template #header>
+      <PanelHeader title="Issues">
+        <span
+          v-if="measured"
+          class="font-mono text-foreground tabular-nums"
+          data-testid="issue-total"
+          >{{ total }}</span
+        >
+        <span
+          v-if="measured && partial"
+          class="cursor-help text-[11px] font-normal text-warning"
+          title="Partial: some issue kinds cannot be measured in this environment"
+          data-testid="issue-total-partial"
+          >partial</span
+        >
+        <InfoPopover label="Issues" testid="issue-rows-info">
+          <p v-for="r in rows" :key="r.spec.slug">
+            <strong class="font-medium">{{ r.spec.label }}.</strong>
+            {{ r.spec.info }}
+          </p>
+          <p class="text-muted-foreground">
+            Count: items. Bar: share of conversations with the issue.
+          </p>
+        </InfoPopover>
+      </PanelHeader>
+    </template>
     <p
       v-if="countsFailed"
-      class="flex items-center gap-2 px-4 pb-2 text-xs text-destructive sm:px-5"
+      class="flex items-center gap-2 px-3.5 py-1.5 text-xs text-destructive"
       role="alert"
       data-testid="issue-counts-error"
     >
@@ -97,17 +95,18 @@ const measured = computed(() =>
         Retry
       </button>
     </p>
-    <ul>
+    <ul class="grid sm:grid-cols-2">
       <li
         v-for="r in rows"
         :key="r.spec.slug"
+        class="border-b border-border/60 sm:odd:border-r"
         :data-testid="`issue-row-${r.spec.slug}`"
         :data-status="r.kind.status"
       >
         <RouterLink
           v-if="r.kind.status === 'available'"
           :to="linkTo(r.spec.slug)"
-          class="group grid grid-cols-[1.25rem_minmax(0,1fr)_2rem_2.5rem_1rem] items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/30 sm:grid-cols-[1.25rem_minmax(0,1fr)_3rem_minmax(0,6rem)_1rem] sm:px-5"
+          class="group grid grid-cols-[1.25rem_minmax(0,1fr)_2rem_2.5rem_1rem] items-center gap-3 px-3.5 py-1.5 transition-colors hover:bg-accent/30 sm:grid-cols-[1.25rem_minmax(0,1fr)_3rem_minmax(0,5rem)_1rem]"
           data-testid="issue-row-link"
         >
           <component
@@ -115,9 +114,9 @@ const measured = computed(() =>
             :class="['size-4', TONE_TEXT[r.spec.tone]]"
             aria-hidden="true"
           />
-          <span class="truncate text-sm">{{ r.spec.label }}</span>
+          <span class="truncate text-[13px]">{{ r.spec.label }}</span>
           <span
-            class="text-right text-sm font-semibold tabular-nums"
+            class="text-right font-mono text-[13px] font-medium tabular-nums"
             :class="
               (r.kind.count ?? 0) > 0
                 ? TONE_TEXT[r.spec.tone]
@@ -135,11 +134,11 @@ const measured = computed(() =>
             />
           </span>
           <ChevronRight
-            class="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+            class="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
             aria-hidden="true"
           />
         </RouterLink>
-        <div v-else class="flex flex-col gap-0.5 px-4 py-2.5 sm:px-5">
+        <div v-else class="flex flex-col gap-0.5 px-3.5 py-1.5">
           <div class="flex items-center gap-3">
             <component
               :is="r.spec.icon"
@@ -147,10 +146,10 @@ const measured = computed(() =>
               aria-hidden="true"
             />
             <span
-              class="min-w-0 flex-1 truncate text-sm text-muted-foreground"
+              class="min-w-0 flex-1 truncate text-[13px] text-muted-foreground"
               >{{ r.spec.label }}</span
             >
-            <span class="text-sm text-muted-foreground">n/a</span>
+            <span class="text-[13px] text-muted-foreground">n/a</span>
           </div>
           <p
             class="flex items-center gap-1 pl-7 text-xs text-muted-foreground"
@@ -167,5 +166,5 @@ const measured = computed(() =>
         </div>
       </li>
     </ul>
-  </section>
+  </Panel>
 </template>
