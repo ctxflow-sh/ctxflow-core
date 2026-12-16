@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import SettingsRow from "@/components/views/SettingsRow.vue";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
+import { plural } from "@/lib/format";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
 import { MAX_LEDGER_RETENTION_DAYS } from "#shared/tenancy";
 
@@ -79,8 +80,8 @@ const shortens = computed(
             >Evidence of this environment is never deleted by age.</template
           >
           <template v-else
-            >Evidence older than {{ lastValid }} days is deleted. The chain
-            still verifies from the oldest row kept.</template
+            >Evidence older than {{ plural(lastValid, "day") }} is deleted. The
+            chain still verifies from the oldest row kept.</template
           >
         </p>
       </div>

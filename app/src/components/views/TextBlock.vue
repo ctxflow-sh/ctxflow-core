@@ -7,7 +7,7 @@
 
 import { computed } from "vue";
 import type { TextValue } from "#shared/turn-text";
-import { formatBytes, utf8Bytes } from "@/lib/format";
+import { formatBytes, plural, utf8Bytes } from "@/lib/format";
 
 const props = defineProps<{
   label: string;
@@ -28,7 +28,7 @@ const reason = computed((): string | null => {
     case "truncated":
       return null;
     case "expired":
-      return `Text expired: the project keeps text ${props.retentionDays} days.`;
+      return `Text expired: the project keeps text ${plural(props.retentionDays, "day")}.`;
     case "over_cap":
       return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
     case "not_shown":
