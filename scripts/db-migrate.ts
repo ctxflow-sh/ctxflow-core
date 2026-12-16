@@ -25,7 +25,7 @@ const LOCK_TIMEOUT_MS = 10_000;
 const IDENT = String.raw`(?:"(?:[^"]|"")+"|\w+)`;
 const QNAME = String.raw`${IDENT}(?:\s*\.\s*${IDENT})?`;
 const CREATE_INDEX = new RegExp(
-  String.raw`^create\s+(?:unique\s+)?index\s+concurrently\s+(?:if\s+not\s+exists\s+)?(${QNAME})?(?:\s+on\s+(?:only\s+)?(${QNAME}))?`,
+  String.raw`^create\s+(?:unique\s+)?index\s+concurrently\s+(?:if\s+not\s+exists\s+)?((?!on\b)${QNAME})?(?:\s+on\s+(?:only\s+)?(${QNAME}))?`,
   "i",
 );
 const DROP_INDEX = new RegExp(
@@ -35,7 +35,7 @@ const DROP_INDEX = new RegExp(
 const REINDEX =
   /^reindex\s+(?:\([^)]*\)\s+)?(?:index|table|schema|database|system)\s+concurrently\b/i;
 const ADD_CONSTRAINT = new RegExp(
-  String.raw`^alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(${QNAME})\s+add\s+constraint\s+(${IDENT})\s+(?:unique|primary\s+key)\s+using\s+index\b`,
+  String.raw`^alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(${QNAME})\s+add\s+constraint\s+(${IDENT})\s+(?:unique|primary\s+key)\s+using\s+index\s+(${QNAME})`,
   "i",
 );
 
@@ -44,7 +44,12 @@ type Step =
   | { kind: "create-index"; name?: string; table?: string }
   | { kind: "drop-index"; name?: string; ifExists: boolean }
   | { kind: "reindex" }
-  | { kind: "add-constraint"; table: string; constraint: string };
+  | {
+      kind: "add-constraint";
+      table: string;
+      constraint: string;
+      index: string;
+    };
 
 interface Migration {
   tag: string;
@@ -123,11 +128,12 @@ function classify(
   if (REINDEX.test(sql))
     return { step: { kind: "reindex" }, nonTransactional: true };
   const add = ADD_CONSTRAINT.exec(sql);
-  if (add?.[1] !== undefined && add[2] !== undefined) {
+  if (add?.[1] !== undefined && add[2] !== undefined && add[3] !== undefined) {
     const step: Step = {
       kind: "add-constraint",
       table: add[1],
       constraint: add[2],
+      index: add[3],
     };
     return { step, nonTransactional: false };
   }
@@ -158,6 +164,12 @@ function readMigrations(folder: string): Migration[] {
         throw new Error(
           `${tag}: "${excerpt(statements[index] ?? "")}" cannot share a migration with CONCURRENTLY statements ` +
             "(they run outside a transaction, so a failure could not be rolled back); move it to its own migration",
+        );
+      }
+      if (found.step.kind === "create-index" && found.step.name === undefined) {
+        throw new Error(
+          `${tag}: "${excerpt(statements[index] ?? "")}" has no index name; ` +
+            "name the index, so that a rerun after a failure can find it",
         );
       }
       steps.push(found.step);
@@ -191,30 +203,71 @@ async function findIndex(
   return row;
 }
 
-/** Runs one statement of a CONCURRENTLY migration, skipping it when a previous run already did its work. */
+/** True when the table has a constraint of that name. */
+async function hasConstraint(
+  sql: postgres.Sql,
+  table: string,
+  constraint: string,
+): Promise<boolean> {
+  const [found] = await sql`
+    select 1 from pg_constraint
+    where conrelid = to_regclass(${table}::text)
+      and conname = (parse_ident(${constraint}::text))[1]`;
+  return found !== undefined;
+}
+
+/**
+ * Runs step `at` of a CONCURRENTLY migration, skipping it when a previous run already did its work. A unique index
+ * turned into a constraint by a later step of the same migration lives under the constraint name: not recreated.
+ */
 async function runStep(
   sql: postgres.Sql,
-  step: Step,
+  steps: Step[],
+  at: number,
   statement: string,
 ): Promise<void> {
-  if (step.kind === "create-index" && step.name !== undefined) {
+  const step = steps[at];
+  if (step?.kind === "create-index" && step.name !== undefined) {
     const index = await findIndex(sql, step.name, step.table);
     if (index?.valid) return;
     if (index) await sql.unsafe(`drop index concurrently ${index.ref}`);
+    else if (await isTurnedIntoConstraint(sql, steps.slice(at + 1), step.name))
+      return;
   } else if (
-    step.kind === "drop-index" &&
+    step?.kind === "drop-index" &&
     step.name !== undefined &&
     !step.ifExists
   ) {
     if (!(await findIndex(sql, step.name, undefined))) return;
-  } else if (step.kind === "add-constraint") {
-    const [found] = await sql`
-      select 1 from pg_constraint
-      where conrelid = to_regclass(${step.table}::text)
-        and conname = (parse_ident(${step.constraint}::text))[1]`;
-    if (found) return;
+  } else if (step?.kind === "add-constraint") {
+    if (await hasConstraint(sql, step.table, step.constraint)) return;
+    // ADD CONSTRAINT takes an ACCESS EXCLUSIVE lock: it must not wait forever like the CONCURRENTLY statements.
+    await sql.unsafe(`set lock_timeout = ${LOCK_TIMEOUT_MS}`);
+    try {
+      await sql.unsafe(statement);
+    } finally {
+      await sql.unsafe("reset lock_timeout");
+    }
+    return;
   }
   await sql.unsafe(statement);
+}
+
+/** True when a later step adds a constraint on the index `name` and that constraint already exists. */
+async function isTurnedIntoConstraint(
+  sql: postgres.Sql,
+  later: Step[],
+  name: string,
+): Promise<boolean> {
+  for (const step of later) {
+    if (
+      step.kind === "add-constraint" &&
+      step.index === name &&
+      (await hasConstraint(sql, step.table, step.constraint))
+    )
+      return true;
+  }
+  return false;
 }
 
 /** Wraps a failure with the migration tag, the Postgres detail and the start of the failing statement. */
@@ -240,9 +293,9 @@ async function apply(sql: postgres.Sql, migration: Migration): Promise<void> {
   let current = "";
   try {
     if (steps) {
-      for (const [index, step] of steps.entries()) {
+      for (const index of steps.keys()) {
         current = statements[index] ?? "";
-        await runStep(sql, step, current);
+        await runStep(sql, steps, index, current);
       }
       await record(sql);
       return;
