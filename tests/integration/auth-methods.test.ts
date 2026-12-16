@@ -50,6 +50,7 @@ describe("sign-in methods by configuration", () => {
     expect(authProvidersSchema.parse(await res.json())).toEqual({
       password: true,
       setupOpen: expect.any(Boolean),
+      setupAdminConfigured: expect.any(Boolean),
       magicLink: false,
       mail: false,
       google: false,
