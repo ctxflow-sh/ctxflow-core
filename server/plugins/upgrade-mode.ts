@@ -1,4 +1,5 @@
 import { defineNitroPlugin } from "nitropack/runtime";
+import { exitOnStartupError } from "../utils/exit-on-startup-error";
 import { isWorkers } from "../utils/request-scope";
 import { upgradeMode } from "../utils/upgrade-mode";
 
@@ -12,9 +13,6 @@ export default defineNitroPlugin(() => {
   try {
     upgradeMode();
   } catch (error) {
-    console.error(
-      `[ctxflow] ${error instanceof Error ? error.message : "invalid CTXFLOW_UPGRADE_MODE"}`,
-    );
-    process.exit(1);
+    exitOnStartupError(error, "invalid CTXFLOW_UPGRADE_MODE");
   }
 });

@@ -1,5 +1,6 @@
 import { defineNitroPlugin } from "nitropack/runtime";
 import { assertSchemaVersion } from "../utils/schema-version";
+import { exitOnStartupError } from "../utils/exit-on-startup-error";
 import { isWorkers } from "../utils/request-scope";
 
 /**
@@ -13,9 +14,6 @@ export default defineNitroPlugin(async () => {
   try {
     await assertSchemaVersion();
   } catch (error) {
-    console.error(
-      `[ctxflow] ${error instanceof Error ? error.message : "database schema check failed"}`,
-    );
-    process.exit(1);
+    exitOnStartupError(error, "database schema check failed");
   }
 });

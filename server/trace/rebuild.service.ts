@@ -18,14 +18,17 @@ import {
 
 /** Upper bound of the chains listed in one pass (the lister takes a limit). */
 const CHAIN_LIMIT = 1_000_000;
+/** Ledger events per transaction when the caller does not choose. */
+export const DEFAULT_BATCH_SIZE = 1000;
 /** Statement timeout of one batch transaction. */
 const BATCH_TIMEOUT = "60s";
 /** Batches between two progress lines of one chain. */
 const PROGRESS_EVERY = 20;
 /**
  * Walks of one chain this run makes before it leaves it alone: the first one and, when the tag
- * changed during it, one restart. A chain that is pending again after that is being reset by something else (a server or a run of another projection
- * version, each dropping the tag of the other), and rebuilding it again would never end.
+ * changed during it, one restart. A chain that is pending again after that is being reset by
+ * something else (a server or a run of another projection version, each dropping the tag of the
+ * other), and rebuilding it again would never end.
  */
 const MAX_REBUILDS_PER_CHAIN = 2;
 
@@ -58,14 +61,10 @@ export interface RebuildSummary {
   spans: number;
   /** Chains whose last attempt failed. */
   failed: number;
-  /** Chains another run took (at the start or during the walk): not a failure, not progress. */
-  lost: number;
   /** Chains left alone after `MAX_REBUILDS_PER_CHAIN` rebuilds, because they were pending again. */
   unsettled: number;
   /** Chains still pending in the last listing (failed, lost, unsettled, or pending again). */
   pending: number;
-  /** Listing passes made. */
-  passes: number;
   /** The run was stopped by the signal. */
   stopped: boolean;
 }
@@ -450,10 +449,8 @@ export async function rebuildSpans(
     return {
       ...run.total,
       failed: run.failures.size,
-      lost: run.lost.size,
       unsettled: left.filter((c) => settled(run, c)).length,
       pending: left.length,
-      passes,
       stopped: stopping(run),
     };
   } finally {
