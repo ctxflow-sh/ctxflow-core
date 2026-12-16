@@ -567,3 +567,11 @@ export function targetText(t: {
   const text = parts.filter((p) => p !== "").join(" · ");
   return text === "" ? TARGET_FALLBACK[t.protocol] : text;
 }
+
+/** The span ref of the call that holds the items of a row: the span that returned them, else the first. */
+export function callSpanRef(row: CallRow): string | null {
+  return (
+    (row.spans.find((s) => s.contextItems.length > 0) ?? row.spans[0])
+      ?.spanRef ?? null
+  );
+}

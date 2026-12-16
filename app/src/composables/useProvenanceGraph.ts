@@ -9,6 +9,21 @@ export type ProvenanceStart =
   | { start: "item"; turn: string; call: string; rank: number }
   | { start: "artifact"; kind: string; ref: string; version?: string };
 
+/** What names the item whose chain a panel or a sheet shows (the props of `ProvenanceChain` and `ProvenanceSheet`). */
+export interface ProvenanceItemProps {
+  environmentId: string;
+  /** The item a turn received: its turn, the `span_ref` of the tool call that delivered it and its rank in it. */
+  turnRef?: string;
+  call?: string;
+  rank?: number;
+  /** Start of the walk when it is not an item of a turn (a record or an artifact version a step or a record page names). Wins over the item. */
+  start?: ProvenanceStart;
+  /** Visible name of the item, until the graph arrives. */
+  name: string;
+  turnTo: (turnRef: string) => string;
+  runTo: (runRef: string) => string;
+}
+
 type Direction = "backward" | "forward";
 
 /** Steps `Show more` adds to the depth, and the most the API allows. */

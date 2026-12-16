@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
 /**
  * Consulted catalog: documents (C1 `source_id`) with their retrieved counts. A row
- * expands to its chunks. Retrievals with no declared source form one "Unattributed" group, which
+ * is selectable: the page opens its chunks and versions in a panel. Retrievals with no declared source form one "Unattributed" group, which
  * the server lists after the attributed documents (last row of the last page); on the other pages
  * a one-line summary from `coverage` tells how many there are. "Retrieved" opens the conversations that
  * retrieved the document. A table from `md`; below it a card per document.
@@ -11,7 +10,8 @@ import { ref, computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
 import { ChevronRight } from "@lucide/vue";
-import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
+import { computed } from "vue";
+import type { DocumentsPage } from "#shared/catalog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -27,6 +27,7 @@ import {
   formatDateTime,
   versionLabel,
 } from "@/lib/format";
+import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
 import UnattributedNote from "@/components/views/UnattributedNote.vue";
 import {
   CARD_BODY,
@@ -37,31 +38,18 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 
-type Doc = DocumentsPage["items"][number];
-
 const props = defineProps<{
   page: DocumentsPage;
-  /** Chunks of the document that is open, once loaded; `sourceId` null is the unknown bucket. */
-  chunks: {
-    sourceId: string | null;
-    items: CatalogChunk[];
-    hasMore?: boolean;
-  } | null;
-  /** A page of chunks is loading: "More chunks" is disabled meanwhile. */
-  loadingMore?: boolean;
+  /** `doc` query value (see `docKey`) of the selected document; null when none is. */
+  selected: string | null;
   /** Conversations list of the environment: the counts open it as `?document=`. */
   conversationsPath: string;
 }>();
 
-const emit = defineEmits<{
-  /** A row was opened (the document) or closed (null): the parent loads the chunks. */
-  expand: [doc: Doc | null];
-  moreChunks: [];
+defineEmits<{
+  /** A row was chosen: the page opens the document in its panel. */
+  select: [doc: CatalogDoc];
 }>();
-
-const open = ref<string | null>(
-  props.chunks === null ? null : (props.chunks.sourceId ?? "__unknown__"),
-);
 
 /** The unattributed bucket is on this page (the server lists it last, on the last page). */
 const hasBucket = computed(() =>
@@ -69,22 +57,10 @@ const hasBucket = computed(() =>
 );
 
 /** The visible name of a document row. */
-const nameOf = (d: Doc) => documentName(d.sourceTitle, d.sourceId);
-
-/** Row key of a document; the unknown bucket has no source id. */
-function keyOf(d: Doc): string {
-  return d.sourceId ?? "__unknown__";
-}
-
-/** Toggles the chunks of a document. */
-function toggle(d: Doc): void {
-  const closing = open.value === keyOf(d);
-  open.value = closing ? null : keyOf(d);
-  emit("expand", closing ? null : d);
-}
+const nameOf = (d: CatalogDoc) => documentName(d.sourceTitle, d.sourceId);
 
 /** Conversations that retrieved the document; null for the unknown bucket (it names no document). */
-function conversationsOf(d: Doc): RouteLocationRaw | null {
+function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
   return d.sourceId === null
     ? null
     : { path: props.conversationsPath, query: { document: d.sourceId } };
@@ -118,7 +94,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
           </TableRow>
         </TableHeader>
         <TableBody :class="CARD_BODY">
-          <template v-for="d in page.items" :key="keyOf(d)">
+          <template v-for="d in page.items" :key="docKey(d)">
             <TableRow
               v-if="d.sourceId === null"
               class="bg-warning/5 hover:bg-warning/5 max-md:block"
@@ -137,6 +113,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
             </TableRow>
             <TableRow
               class="cursor-pointer"
+              :data-state="selected === docKey(d) ? 'selected' : undefined"
               :class="[
                 CARD_ROW,
                 'max-md:grid-cols-[auto_minmax(0,1fr)]',
@@ -144,23 +121,18 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
               ]"
               data-testid="catalog-doc-row"
               :data-source-id="d.sourceId ?? 'unknown'"
-              @click="toggle(d)"
+              @click="$emit('select', d)"
             >
               <TableCell :class="CARD_CELL">
                 <button
                   type="button"
                   class="grid size-6 place-items-center rounded hover:bg-accent"
-                  :aria-expanded="open === keyOf(d)"
-                  :aria-label="`Toggle chunks of ${d.sourceId ?? 'unattributed retrievals'}`"
+                  :aria-pressed="selected === docKey(d)"
+                  :aria-label="`Open ${d.sourceId ?? 'unattributed retrievals'}`"
                   data-testid="catalog-toggle"
-                  @click.stop="toggle(d)"
+                  @click.stop="$emit('select', d)"
                 >
-                  <ChevronRight
-                    :class="[
-                      'size-4 transition-transform',
-                      open === keyOf(d) ? 'rotate-90' : '',
-                    ]"
-                  />
+                  <ChevronRight class="size-4" />
                 </button>
               </TableCell>
               <TableCell :class="CARD_CELL" class="max-md:truncate">
@@ -245,72 +217,6 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                 data-label="Last retrieved"
                 >{{ formatDateTime(d.lastRetrievedAt) }}</TableCell
               >
-            </TableRow>
-            <TableRow
-              v-if="open === keyOf(d)"
-              class="bg-muted/30 hover:bg-muted/30 max-md:block"
-              data-testid="catalog-chunks"
-            >
-              <TableCell class="max-md:hidden" />
-              <TableCell :colspan="5" class="py-3 max-md:block max-md:px-4">
-                <template v-if="chunks && chunks.sourceId === d.sourceId">
-                  <p
-                    v-if="chunks.items.length === 0"
-                    class="text-sm text-muted-foreground"
-                  >
-                    No chunks in the range.
-                  </p>
-                  <p
-                    v-if="chunks.items.length > 0"
-                    class="mb-2 text-xs text-muted-foreground"
-                    data-testid="catalog-chunks-caption"
-                  >
-                    {{ chunks.items.length }}
-                    {{ chunks.items.length === 1 ? "chunk" : "chunks" }} of
-                    <code class="font-mono">{{
-                      d.sourceId ?? "unattributed retrievals"
-                    }}</code>: chunk id, times retrieved, version.
-                  </p>
-                  <ul
-                    v-if="chunks.items.length > 0"
-                    class="flex flex-col divide-y divide-border rounded-md border border-border bg-background"
-                  >
-                    <li
-                      v-for="c in chunks.items"
-                      :key="c.itemRef"
-                      class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-6 px-3 py-2 text-sm"
-                      data-testid="catalog-chunk-row"
-                    >
-                      <code class="truncate font-mono text-[13px]">{{
-                        c.itemRef
-                      }}</code>
-                      <span class="tabular-nums"
-                        >{{ c.retrieved }} retrieved</span
-                      >
-                      <span class="font-mono text-xs text-muted-foreground">{{
-                        c.versions[0]
-                      }}</span>
-                    </li>
-                  </ul>
-                  <button
-                    v-if="chunks.hasMore"
-                    type="button"
-                    class="mt-2 text-sm text-primary hover:underline disabled:opacity-50"
-                    :disabled="loadingMore"
-                    data-testid="catalog-chunks-more"
-                    @click="$emit('moreChunks')"
-                  >
-                    More chunks
-                  </button>
-                </template>
-                <p
-                  v-else
-                  class="text-sm text-muted-foreground"
-                  data-testid="catalog-chunks-loading"
-                >
-                  Loading chunks...
-                </p>
-              </TableCell>
             </TableRow>
           </template>
         </TableBody>

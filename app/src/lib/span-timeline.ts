@@ -98,3 +98,26 @@ export function formatElapsed(ms: number): string {
   if (ms > 0 && ms < 1) return `${ms.toFixed(3)} ms`;
   return `${ms.toFixed(2)} ms`;
 }
+
+/** A tick of the elapsed axis: where it sits (percent), its label and how the label hangs from it. */
+export interface AxisTick {
+  pct: number;
+  label: string;
+  /** Tailwind class that keeps the label inside the axis at both ends. */
+  shift: string;
+}
+
+const TICK_SHIFT: Record<number, string> = {
+  0: "",
+  100: "-translate-x-full",
+};
+
+/** Ticks at the start, middle and end of the elapsed extent; a single 0 when nothing elapsed. */
+export function axisTicks(extentMs: number): AxisTick[] {
+  const marks = extentMs > 0 ? [0, 50, 100] : [0];
+  return marks.map((pct) => ({
+    pct,
+    label: formatElapsed((extentMs * pct) / 100),
+    shift: TICK_SHIFT[pct] ?? "-translate-x-1/2",
+  }));
+}
