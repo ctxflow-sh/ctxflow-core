@@ -2,14 +2,17 @@
  * Re-projects the ledger into `span` and its child tables, batch by batch (the use case behind the
  * `span:rebuild` command). It runs until no chain is pending: a chain can become pending again
  * during the run (a server of another projection version that appends to it drops its tag), so the
- * chains are listed again after each pass. No process state is touched here: the caller passes the
- * options, a log and an `AbortSignal`.
+ * chains are listed again after each pass. Several runs can work on the same database at once: a
+ * chain is taken with a compare-and-set, and a run that loses it leaves it to the winner. No process
+ * state is touched here: the caller passes the options, a log and an `AbortSignal`.
  */
+import { ZodError } from "zod";
 import type { LedgerContext } from "../ledger";
 import { PROJECTION_TAG } from "./projection-tag";
 import {
   openRebuildSession,
   type RebuildCursor,
+  type RebuildSeen,
   type RebuildSession,
 } from "./trace.repo";
 
@@ -19,6 +22,12 @@ const CHAIN_LIMIT = 1_000_000;
 const BATCH_TIMEOUT = "60s";
 /** Batches between two progress lines of one chain. */
 const PROGRESS_EVERY = 20;
+/**
+ * Times this run rebuilds one chain to the end before it leaves it alone. A chain that is pending
+ * again after that is being reset by something else (a server or a run of another projection
+ * version, each dropping the tag of the other), and rebuilding it again would never end.
+ */
+const MAX_REBUILDS_PER_CHAIN = 2;
 
 export interface RebuildOptions {
   /** Only this environment (null: all). */
@@ -43,12 +52,18 @@ export interface RebuildHooks {
 }
 
 export interface RebuildSummary {
-  /** Chains rebuilt (dry run: chains that would be). */
+  /** Chains this run rebuilt to the end (dry run: chains that would be). */
   chains: number;
   events: number;
   spans: number;
   /** Chains whose last attempt failed. */
   failed: number;
+  /** Chains another run took (at the start or during the walk): not a failure, not progress. */
+  lost: number;
+  /** Chains left alone after `MAX_REBUILDS_PER_CHAIN` rebuilds, because they were pending again. */
+  unsettled: number;
+  /** Chains still pending in the last listing (failed, lost, unsettled, or pending again). */
+  pending: number;
   /** Listing passes made. */
   passes: number;
   /** The run was stopped by the signal. */
@@ -63,6 +78,10 @@ interface Plan {
   coversAll: boolean;
   /** A separate re-projection follows the catch-up. */
   again: boolean;
+  /** `--all`: start the re-projection whatever the cursor says. */
+  force: boolean;
+  /** The cursor values the plan was made from (`startRebuild` compares with them). */
+  seen: RebuildSeen;
 }
 
 /** What the steps below share. */
@@ -73,6 +92,10 @@ interface Run {
   total: { chains: number; events: number; spans: number };
   /** Chains whose last attempt failed, by key. */
   failures: Map<string, string>;
+  /** Chains another run took, by key (until this run rebuilds them). */
+  lost: Set<string>;
+  /** Times this run rebuilt each chain to the end, by key. */
+  rebuilds: Map<string, number>;
 }
 
 const label = (c: LedgerContext) =>
@@ -80,10 +103,32 @@ const label = (c: LedgerContext) =>
 
 /** One line for an error: the driver's message and code, no query, no stack trace. */
 export function describeError(error: unknown): string {
+  if (error instanceof ZodError) {
+    const [first] = error.issues;
+    if (!first) return "invalid value";
+    const more =
+      error.issues.length > 1 ? ` (+${error.issues.length - 1} more)` : "";
+    const path = first.path.length > 0 ? `${first.path.join(".")}: ` : "";
+    return `${path}${first.message}${more}`;
+  }
   if (!(error instanceof Error)) return String(error);
   const cause = error.cause instanceof Error ? error.cause : error;
   const code = "code" in cause ? ` (${String(cause.code)})` : "";
-  return `${cause.message.split("\n")[0]}${code}`;
+  return `${cause.message.split("\n")[0] || cause.name}${code}`;
+}
+
+/** A PostgreSQL error code (SQLSTATE) has five characters; a driver or network code has more. */
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
+/** Whether the error is about the connection (refused, closed, ended, timed out), not about one chain. */
+function isConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const cause = error.cause instanceof Error ? error.cause : error;
+  return (
+    "code" in cause &&
+    typeof cause.code === "string" &&
+    !SQLSTATE.test(cause.code)
+  );
 }
 
 const stopping = (run: Run) => run.hooks.signal?.aborted === true;
@@ -109,15 +154,26 @@ async function planChain(
     `  ${run.options.dry ? "would rebuild " : ""}${label(chain)}: ~${toCatchUp} events to catch up, ~${toProject} to project again`,
   );
   if (run.options.dry) run.total.events += toCatchUp + toProject;
-  return { chain, behind, coversAll, again };
+  const { projectionTag, rebuildSeq } = state;
+  return {
+    chain,
+    behind,
+    coversAll,
+    again,
+    force: all,
+    seen: { projectionTag, rebuildSeq },
+  };
 }
 
-/** Runs batches of one cursor until its walk is over (or a stop was asked: then `false`). */
+/** How a walk of one chain ended. */
+type Walked = "done" | "lost" | "stopped";
+
+/** Runs batches of one cursor until its walk is over. */
 async function walk(
   run: Run,
   chain: LedgerContext,
   which: RebuildCursor,
-): Promise<boolean> {
+): Promise<Walked> {
   let batches = 0;
   let events = 0;
   while (!stopping(run)) {
@@ -127,7 +183,7 @@ async function walk(
       which,
       PROJECTION_TAG,
     );
-    if (batch === null) return true;
+    if (typeof batch === "string") return batch;
     batches += 1;
     events += batch.events;
     run.total.events += batch.events;
@@ -137,14 +193,26 @@ async function walk(
         `    ${label(chain)} (${which}): seq ${batch.lastSeq}, ${events} events`,
       );
   }
-  return false;
+  return "stopped";
 }
 
-/** Records the failure of a chain and goes on with the others. */
+/**
+ * Records the failure of a chain and goes on with the others. An error of the connection is not
+ * about the chain (every other chain would fail the same way): it is thrown and ends the run.
+ */
 function fail(run: Run, chain: LedgerContext, error: unknown): void {
+  if (isConnectionError(error)) throw error;
   const message = describeError(error);
   run.failures.set(label(chain), message);
   run.hooks.error(`${label(chain)}: ${message}`);
+}
+
+/** Records that another run has the chain. */
+function lose(run: Run, chain: LedgerContext): void {
+  run.lost.add(label(chain));
+  run.hooks.info(
+    `  ${label(chain)}: handled by another run, left to it (not a failure).`,
+  );
 }
 
 /** Reads the state of each chain; the chains with nothing to do, or that fail, are left out. */
@@ -155,6 +223,7 @@ async function planAll(
 ): Promise<Plan[]> {
   const plans: Plan[] = [];
   for (const chain of chains) {
+    if (stopping(run)) break;
     try {
       const plan = await planChain(run, chain, all);
       if (plan) plans.push(plan);
@@ -167,15 +236,27 @@ async function planAll(
 
 /**
  * Marks every chain before the first one is walked, so an interrupted run (or a default run after
- * it) continues the work of the chains it did not reach instead of starting again.
+ * it) continues the work of the chains it did not reach instead of starting again. A chain whose
+ * cursor changed since the plan is left to the run that changed it.
  */
 async function markAll(run: Run, plans: Plan[]): Promise<Plan[]> {
   const marked: Plan[] = [];
   for (const p of plans) {
+    if (stopping(run)) break;
     try {
       await run.session.ensureCursor(p.chain);
       if (p.coversAll) await run.session.markProjected(p.chain, PROJECTION_TAG);
-      else if (p.again) await run.session.startRebuild(p.chain, PROJECTION_TAG);
+      else if (
+        p.again &&
+        !(await run.session.startRebuild(
+          p.chain,
+          PROJECTION_TAG,
+          p.force ? null : p.seen,
+        ))
+      ) {
+        lose(run, p.chain);
+        continue;
+      }
       marked.push(p);
     } catch (error) {
       fail(run, p.chain, error);
@@ -184,14 +265,31 @@ async function markAll(run: Run, plans: Plan[]): Promise<Plan[]> {
   return marked;
 }
 
-/** Walks the marked chains; returns how many it finished (a stop ends it early). */
+/** Walks the cursors of one chain: how it ended (the first walk that does not end `done` ends it). */
+async function walkChain(run: Run, p: Plan): Promise<Walked> {
+  if (p.behind) {
+    const ended = await walk(run, p.chain, "last_seq");
+    if (ended !== "done") return ended;
+  }
+  return p.again ? walk(run, p.chain, "rebuild_seq") : "done";
+}
+
+/** Walks the marked chains; returns how many this run rebuilt to the end (a stop ends it early). */
 async function walkAll(run: Run, plans: Plan[]): Promise<number> {
   let rebuilt = 0;
   for (const p of plans) {
+    if (stopping(run)) break;
     try {
-      if (p.behind && !(await walk(run, p.chain, "last_seq"))) break;
-      if (p.again && !(await walk(run, p.chain, "rebuild_seq"))) break;
-      run.failures.delete(label(p.chain));
+      const ended = await walkChain(run, p);
+      if (ended === "stopped") break;
+      if (ended === "lost") {
+        lose(run, p.chain);
+        continue;
+      }
+      const key = label(p.chain);
+      run.failures.delete(key);
+      run.lost.delete(key);
+      run.rebuilds.set(key, (run.rebuilds.get(key) ?? 0) + 1);
       rebuilt += 1;
     } catch (error) {
       fail(run, p.chain, error);
@@ -226,12 +324,42 @@ function announce(run: Run, passes: number, count: number): void {
   run.hooks.info(`span:rebuild: ${count} chain(s) in scope${dry}.`);
 }
 
+const settled = (run: Run, c: LedgerContext) =>
+  (run.rebuilds.get(label(c)) ?? 0) >= MAX_REBUILDS_PER_CHAIN;
+
+/**
+ * The listed chains this run works on in the next pass: all but the ones it rebuilt
+ * `MAX_REBUILDS_PER_CHAIN` times already (those are said once and left alone). A chain another run
+ * took is listed again too: `startRebuild` resumes a walk that is running (it never starts it from
+ * zero again), and a chain whose tag was dropped meanwhile is started.
+ */
+function workable(
+  run: Run,
+  chains: LedgerContext[],
+  said: Set<string>,
+): LedgerContext[] {
+  const work: LedgerContext[] = [];
+  for (const c of chains) {
+    if (!settled(run, c)) work.push(c);
+    else if (!said.has(label(c))) {
+      said.add(label(c));
+      run.hooks.info(
+        `  ${label(c)}: rebuilt ${MAX_REBUILDS_PER_CHAIN} times and pending again; something else resets it (a server or a run of another version). Left alone.`,
+      );
+    }
+  }
+  return work;
+}
+
 /**
  * Re-projects the pending chains (all chains in the first pass with `all`), listing again after
- * each pass until none is pending. It ends when no chain is pending, when a pass rebuilds nothing
- * (every listed chain failed, or the same ones remain), or when `signal` aborts. A chain that fails
- * does not stop the others; it is counted in `failed`. Throws only when the database cannot be
- * listed or reached. Connects with `url` (the app role: row-level security applies).
+ * each pass while this run made progress (rebuilt at least one chain). It ends when nothing is
+ * pending, when a pass rebuilds nothing (every chain failed, or another run has them), or when
+ * `signal` aborts. A chain that fails does not stop the others (`failed`); a chain another run
+ * took is left to it (`lost`); a chain that keeps coming back is left alone (`unsettled`). `pending`
+ * is the count of chains still pending in a last listing, so a caller can come back later. Throws
+ * when the database cannot be listed or reached. Connects with `url` (the app role: row-level
+ * security applies). Safe to run in several processes at once.
  */
 export async function rebuildSpans(
   url: string,
@@ -245,41 +373,50 @@ export async function rebuildSpans(
     hooks,
     total: { chains: 0, events: 0, spans: 0 },
     failures: new Map(),
+    lost: new Set(),
+    rebuilds: new Map(),
   };
   let passes = 0;
-  let lastKeys = "";
+  const said = new Set<string>();
   try {
     let all = options.all;
     for (;;) {
-      const chains = await session.chains(
+      const listed = await session.chains(
         PROJECTION_TAG,
         all,
         options.project,
         options.environment,
         CHAIN_LIMIT,
       );
+      const chains = workable(run, listed, said);
       if (chains.length === 0) {
         if (passes === 0) hooks.info("span:rebuild: 0 chain(s) in scope.");
         break;
       }
       passes += 1;
       announce(run, passes, chains.length);
-      const eventsBefore = run.total.events;
       const rebuilt = await pass(run, chains, all);
       all = false;
       if (options.dry || stopping(run) || rebuilt === 0) break;
-      // The same chains listed again and no event written: they would stay pending forever.
-      const keys = chains.map(label).join("\n");
-      if (keys === lastKeys && run.total.events === eventsBefore) break;
-      lastKeys = keys;
     }
+    // A last listing: what is still pending (a dry run lists what it listed, so it says the same).
+    const left = await session.chains(
+      PROJECTION_TAG,
+      options.dry && options.all,
+      options.project,
+      options.environment,
+      CHAIN_LIMIT,
+    );
+    return {
+      ...run.total,
+      failed: run.failures.size,
+      lost: run.lost.size,
+      unsettled: left.filter((c) => settled(run, c)).length,
+      pending: left.length,
+      passes,
+      stopped: stopping(run),
+    };
   } finally {
     await session.close();
   }
-  return {
-    ...run.total,
-    failed: run.failures.size,
-    passes,
-    stopped: stopping(run),
-  };
 }

@@ -960,6 +960,9 @@ export interface RebuildState {
   rebuildSeq: number | null;
 }
 
+/** The part of the cursor that `startRebuild` compares with: what the plan of a chain saw. */
+export type RebuildSeen = Pick<RebuildState, "projectionTag" | "rebuildSeq">;
+
 /** The cursor and the ledger head of a chain, in one statement. Read only. */
 async function rebuildState(
   tx: TenantTx,
@@ -990,6 +993,12 @@ async function rebuildState(
   };
 }
 
+/**
+ * How a walk ends for this process: `done` (it moved the cursor to the end) or `lost` (another
+ * run moved, cleared or took over the cursor; that run owns the chain).
+ */
+type RebuildEnd = "done" | "lost";
+
 /** What one batch of a rebuild did. */
 interface RebuildBatch {
   /** Ledger events read (every kind). */
@@ -1013,22 +1022,51 @@ async function ensureCursor(tx: TenantTx, chain: LedgerContext): Promise<void> {
  * `projection_tag` to `tag`. A walk that is already running for the same `tag` is left as it is
  * (it resumes); one for another tag starts again. `last_seq` is never touched, and the `span` rows
  * stay (and are served) until a batch writes them again.
+ *
+ * With `seen` (the state the caller planned from) it is a compare-and-set: it starts the chain
+ * only while the cursor still has that `projection_tag` and `rebuild_seq`, so a run that read the
+ * state before another run finished the chain cannot start it from zero again. It returns `false`
+ * when the state changed (another run took the chain). Without `seen` (an explicit `--all`) it
+ * forces the start and returns `true`.
  */
 async function startRebuild(
   tx: TenantTx,
   chain: LedgerContext,
   tag: string,
-): Promise<void> {
+  seen: RebuildSeen | null,
+): Promise<boolean> {
   await ensureCursor(tx, chain);
-  await tx
+  if (seen === null) {
+    await tx
+      .update(spanRebuildCursor)
+      .set({ rebuildSeq: 0, projectionTag: tag, updatedAt: new Date() })
+      .where(
+        and(
+          chainCursor(chain),
+          sql`(${spanRebuildCursor.rebuildSeq} is null or ${spanRebuildCursor.projectionTag} is distinct from ${tag})`,
+        ),
+      );
+    return true;
+  }
+  const unchanged = and(
+    chainCursor(chain),
+    sql`${spanRebuildCursor.projectionTag} is not distinct from ${seen.projectionTag}`,
+    sql`${spanRebuildCursor.rebuildSeq} is not distinct from ${seen.rebuildSeq}`,
+  );
+  if (seen.rebuildSeq !== null && seen.projectionTag === tag) {
+    // A walk of this code is running: resume it, writing nothing.
+    const rows = await tx
+      .select({ environmentId: spanRebuildCursor.environmentId })
+      .from(spanRebuildCursor)
+      .where(unchanged);
+    return rows.length > 0;
+  }
+  const started = await tx
     .update(spanRebuildCursor)
     .set({ rebuildSeq: 0, projectionTag: tag, updatedAt: new Date() })
-    .where(
-      and(
-        chainCursor(chain),
-        sql`(${spanRebuildCursor.rebuildSeq} is null or ${spanRebuildCursor.projectionTag} is distinct from ${tag})`,
-      ),
-    );
+    .where(unchanged)
+    .returning({ environmentId: spanRebuildCursor.environmentId });
+  return started.length > 0;
 }
 
 /**
@@ -1054,7 +1092,8 @@ async function markProjected(
  * those events. The last batch of a `last_seq` walk locks the chain head first, so `last_seq` ends
  * at the head even when an append commits meanwhile; the compare-and-set of a `rebuild_seq` walk
  * includes `projection_tag = tag`, so a walk of other code cannot move it. Returns `null` when the
- * walk is over for this process (no event left, cleared by another process, or taken over).
+ * walk is over for this process: `done` (no event left, the cursor reached the end) or `lost`
+ * (cleared by another process, or taken over).
  */
 async function rebuildBatch(
   tx: TenantTx,
@@ -1062,7 +1101,7 @@ async function rebuildBatch(
   size: number,
   which: RebuildCursor,
   tag: string,
-): Promise<RebuildBatch | null> {
+): Promise<RebuildBatch | RebuildEnd> {
   const column =
     which === "last_seq"
       ? spanRebuildCursor.lastSeq
@@ -1071,8 +1110,8 @@ async function rebuildBatch(
     .select({ seq: column, tag: spanRebuildCursor.projectionTag })
     .from(spanRebuildCursor)
     .where(chainCursor(chain));
-  if (!cursor || cursor.seq === null) return null;
-  if (which === "rebuild_seq" && cursor.tag !== tag) return null;
+  if (!cursor || cursor.seq === null) return "lost";
+  if (which === "rebuild_seq" && cursor.tag !== tag) return "lost";
   const from = cursor.seq;
   const readEvents = () =>
     tx
@@ -1094,7 +1133,7 @@ async function rebuildBatch(
     events = await readEvents();
   }
   const last = events.at(-1);
-  if (!last && which === "last_seq") return null;
+  if (!last && which === "last_seq") return "done";
   const moved = await tx
     .update(spanRebuildCursor)
     .set(
@@ -1112,9 +1151,8 @@ async function rebuildBatch(
           ),
     )
     .returning({ environmentId: spanRebuildCursor.environmentId });
-  if (moved.length === 0)
-    return which === "last_seq" ? { events: 0, spans: 0, lastSeq: from } : null;
-  if (!last) return null;
+  if (moved.length === 0) return "lost";
+  if (!last) return "done";
   const spans = await projectEvents(tx, chain, events);
   return { events: events.length, spans, lastSeq: last.seq };
 }
@@ -1152,13 +1190,17 @@ export interface RebuildSession {
   state(chain: LedgerContext): Promise<RebuildState>;
   ensureCursor(chain: LedgerContext): Promise<void>;
   markProjected(chain: LedgerContext, tag: string): Promise<void>;
-  startRebuild(chain: LedgerContext, tag: string): Promise<void>;
+  startRebuild(
+    chain: LedgerContext,
+    tag: string,
+    seen: RebuildSeen | null,
+  ): Promise<boolean>;
   batch(
     chain: LedgerContext,
     size: number,
     which: RebuildCursor,
     tag: string,
-  ): Promise<RebuildBatch | null>;
+  ): Promise<RebuildBatch | RebuildEnd>;
   close(): Promise<void>;
 }
 
@@ -1202,8 +1244,8 @@ export function openRebuildSession(
     ensureCursor: (chain) => inChain(chain, (tx) => ensureCursor(tx, chain)),
     markProjected: (chain, tag) =>
       inChain(chain, (tx) => markProjected(tx, chain, tag)),
-    startRebuild: (chain, tag) =>
-      inChain(chain, (tx) => startRebuild(tx, chain, tag)),
+    startRebuild: (chain, tag, seen) =>
+      inChain(chain, (tx) => startRebuild(tx, chain, tag, seen)),
     batch: (chain, size, which, tag) =>
       inChain(chain, (tx) => rebuildBatch(tx, chain, size, which, tag)),
     close: () => client.end(),

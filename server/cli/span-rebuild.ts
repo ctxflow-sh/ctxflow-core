@@ -7,9 +7,10 @@ import {
   describeError,
   rebuildSpans,
   type RebuildOptions,
+  type RebuildSummary,
 } from "../trace/rebuild.service";
 
-const USAGE = `usage: pnpm span:rebuild [options]   (in the image: rebuild [options])
+const USAGE = `usage: span:rebuild [options]   (from the repository: pnpm span:rebuild; in the image: rebuild)
   projects the ledger into span and its child tables.
 
   --environment <id>  only this environment
@@ -54,6 +55,30 @@ function parse(): { help: boolean; options: RebuildOptions } | string {
   };
 }
 
+/** Prints the totals of a run and the chains it left pending. */
+function report(summary: RebuildSummary, dry: boolean, seconds: number): void {
+  const rate =
+    seconds > 0 && !dry
+      ? ` (${Math.round(summary.events / seconds)} events/s)`
+      : "";
+  const written = dry ? "" : `, ${summary.spans} span rows written`;
+  console.log(
+    `span:rebuild: ${dry ? "would rebuild" : "rebuilt"} ${summary.chains} chain(s), ${summary.events} events${written}` +
+      ` in ${seconds.toFixed(1)} s${rate}.${summary.stopped ? " Stopped early." : ""}`,
+  );
+  if (summary.failed > 0)
+    console.error(`span:rebuild: ${summary.failed} chain(s) failed.`);
+  if (summary.unsettled > 0)
+    console.log(
+      `span:rebuild: ${summary.unsettled} chain(s) pending again after being rebuilt, left alone (something else resets them).`,
+    );
+  const other = summary.pending - summary.failed - summary.unsettled;
+  if (summary.lost > 0 && other > 0)
+    console.log(
+      `span:rebuild: ${other} chain(s) still pending, handled by another run.`,
+    );
+}
+
 async function main(): Promise<number> {
   const parsed = parse();
   if (typeof parsed === "string") {
@@ -93,19 +118,7 @@ async function main(): Promise<number> {
     console.error(`span:rebuild: ${describeError(error)}`);
     return 1;
   }
-  const dry = options.dry;
-  const seconds = (Date.now() - started) / 1000;
-  const rate =
-    seconds > 0 && !dry
-      ? ` (${Math.round(summary.events / seconds)} events/s)`
-      : "";
-  const written = dry ? "" : `, ${summary.spans} span rows written`;
-  console.log(
-    `span:rebuild: ${dry ? "would rebuild" : "rebuilt"} ${summary.chains} chain(s), ${summary.events} events${written}` +
-      ` in ${seconds.toFixed(1)} s${rate}.${summary.stopped ? " Stopped early." : ""}`,
-  );
-  if (summary.failed > 0)
-    console.error(`span:rebuild: ${summary.failed} chain(s) failed.`);
+  report(summary, options.dry, (Date.now() - started) / 1000);
   if (summary.stopped) return EXIT_SIGNAL;
   return summary.failed > 0 ? 1 : 0;
 }
