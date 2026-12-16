@@ -279,7 +279,11 @@ async function create(envName: string): Promise<void> {
           class="text-sm text-muted-foreground hover:underline"
           >Projects</RouterLink
         >
-        <ViewHeader :title="project?.name ?? ''" testid="project-title" />
+        <ViewHeader
+          v-if="project"
+          :title="project.name"
+          testid="project-title"
+        />
         <p class="font-mono text-[13px] text-muted-foreground">
           {{ project?.slug }}
         </p>

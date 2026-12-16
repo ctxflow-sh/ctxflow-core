@@ -18,6 +18,7 @@ import { useColorMode } from "@/composables/useColorMode";
 import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage, errorStatus } from "@/lib/errors";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { LiveTarget } from "@/lib/live-trace";
 import { orpc } from "@/lib/orpc";
 import {
@@ -200,9 +201,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
     data-testid="demo-page"
     data-page-edge
   >
-    <Teleport defer to="#context-title">
-      <span class="text-muted-foreground/60" aria-hidden="true">/</span>
-      <h1 class="text-sm font-medium whitespace-nowrap">Chat demo</h1>
+    <ViewHeader title="Chat demo">
       <span
         class="hidden truncate text-sm text-muted-foreground xl:inline"
         data-testid="demo-subtitle"
@@ -229,7 +228,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           aria-hidden="true"
         />{{ projectData ? "MCP read access" : "project link pending" }}
       </span>
-    </Teleport>
+    </ViewHeader>
     <Teleport v-if="project" defer to="#context-range">
       <Button variant="ghost" size="sm" as-child>
         <RouterLink

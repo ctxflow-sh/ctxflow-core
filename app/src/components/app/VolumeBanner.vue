@@ -23,6 +23,14 @@ const scale = computed(() => props.usage.hardCap ?? props.usage.quota);
 const percent = computed(() =>
   Math.min(100, (props.usage.spans / scale.value) * 100),
 );
+/** Full figures of the bar, for screen readers and the tooltip. */
+const detail = computed(
+  () =>
+    `${nf.format(props.usage.spans)} spans this month · quota ${nf.format(props.usage.quota)}` +
+    (props.usage.hardCap !== null
+      ? ` · hard cap ${nf.format(props.usage.hardCap)}`
+      : ""),
+);
 const quotaTick = computed(() => (props.usage.quota / scale.value) * 100);
 </script>
 
@@ -60,10 +68,10 @@ const quotaTick = computed(() => (props.usage.quota / scale.value) * 100);
       </AlertDescription>
     </div>
     <div class="flex shrink-0 items-center gap-2">
-      <div class="relative w-24">
+      <div class="relative w-24" :title="detail">
         <Progress
           :model-value="percent"
-          :aria-label="`${nf.format(usage.spans)} of ${nf.format(scale)} spans this month`"
+          :aria-label="detail"
           :class="[
             'h-1.5',
             state === 'over-cap'

@@ -21,7 +21,7 @@ const { isMobile } = useSidebar();
     <div
       :class="
         isMobile
-          ? 'mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border py-3'
+          ? 'mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 in-[[data-page-edge]]:px-4 [.flex>&]:mb-0'
           : 'contents'
       "
     >
@@ -31,11 +31,13 @@ const { isMobile } = useSidebar();
       <h1
         :class="[
           'flex min-w-0 items-center gap-2 font-semibold',
-          isMobile ? 'text-lg tracking-[-0.02em]' : 'text-sm whitespace-nowrap',
+          isMobile
+            ? 'text-lg tracking-[-0.02em]'
+            : 'max-w-[14rem] shrink-0 text-sm whitespace-nowrap',
         ]"
         :data-testid="testid"
       >
-        <span class="truncate">{{ title }}</span>
+        <span class="truncate" :title="title">{{ title }}</span>
         <InfoPopover
           v-if="info"
           :label="title"
@@ -43,7 +45,12 @@ const { isMobile } = useSidebar();
           testid="view-title-info"
         />
       </h1>
-      <div :class="['flex items-center gap-2', isMobile ? '' : 'ml-2']">
+      <div
+        :class="[
+          'flex items-center gap-2',
+          isMobile ? '' : 'ml-2 min-w-0 overflow-hidden',
+        ]"
+      >
         <slot />
       </div>
     </div>

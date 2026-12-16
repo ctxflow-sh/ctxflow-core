@@ -39,7 +39,7 @@ defineEmits<{ "refresh-environments": [] }>();
     <SidebarTrigger data-testid="sidebar-trigger" />
     <nav
       aria-label="Context"
-      class="flex min-w-0 items-center gap-1 text-sm"
+      class="flex min-w-0 shrink items-center gap-1 overflow-hidden text-sm"
       data-testid="context-path"
     >
       <span
@@ -64,11 +64,11 @@ defineEmits<{ "refresh-environments": [] }>();
       <template v-else-if="environmentId !== null && project">
         <span class="hidden text-muted-foreground/60 lg:inline">/</span>
         <span
-          class="hidden truncate text-muted-foreground sm:inline"
+          class="hidden min-w-0 truncate text-muted-foreground md:inline"
           data-testid="context-project"
           >{{ project.name }}</span
         >
-        <span class="hidden text-muted-foreground/60 sm:inline">/</span>
+        <span class="hidden text-muted-foreground/60 md:inline">/</span>
         <EnvSwitcher
           :project="project"
           :projects="projects"
@@ -81,10 +81,10 @@ defineEmits<{ "refresh-environments": [] }>();
         />
         <template v-if="status">
           <span class="text-muted-foreground/60" aria-hidden="true">·</span>
-          <span class="hidden sm:contents">
+          <span class="hidden shrink-0 whitespace-nowrap lg:contents">
             <IngestStatus :status="status" :now="now" :keys-to="keysTo" live />
           </span>
-          <span class="contents sm:hidden">
+          <span class="contents lg:hidden">
             <IngestStatus
               :status="status"
               :now="now"
