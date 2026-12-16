@@ -5,20 +5,14 @@
  * The spans come from the turn's trace and are read only for the tabs that need them.
  */
 import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
-import ChainWalkBody, {
-  chainTitle,
-} from "@/components/views/ChainWalkBody.vue";
+import ProvenanceChain from "@/components/views/ProvenanceChain.vue";
 import TurnGantt from "@/components/views/TurnGantt.vue";
 import TurnSpanDetail from "@/components/views/TurnSpanDetail.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
-import {
-  useProvenanceGraph,
-  type ProvenanceStart,
-} from "@/composables/useProvenanceGraph";
 import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
 import { orpc } from "@/lib/orpc";
 import { turnSpans } from "@/lib/turn-gantt";
@@ -58,19 +52,8 @@ const selected = computed(
   () => spans.value.find((s) => s.spanRef === props.span) ?? spans.value[0],
 );
 
-const base = computed<ProvenanceStart | null>(() =>
-  props.panel !== "lineage" || props.item === null
-    ? null
-    : {
-        start: "item",
-        turn: props.turn.ref,
-        call: props.item.call,
-        rank: props.item.rank,
-      },
-);
-const chain = useProvenanceGraph(props.environmentId, base, "backward");
-/** Heading of the lineage tab: the item as the graph names it. */
-const title = computed(() => chainTitle(chain, props.itemName));
+/** Heading of the lineage tab: the item as the graph names it, reported by the chain. */
+const title = ref<string | null>(null);
 const turnTo = (ref: string): string => pathOf(`turns/${ref}`);
 const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
 </script>
@@ -87,9 +70,19 @@ const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
       </p>
       <div v-else class="flex flex-col gap-2 px-3.5 py-2.5">
         <p class="text-sm" data-testid="panel-lineage-title">
-          Chain of <span class="font-medium">{{ title }}</span>
+          Chain of <span class="font-medium">{{ title ?? itemName }}</span>
         </p>
-        <ChainWalkBody :chain="chain" :turn-to="turnTo" :run-to="runTo" />
+        <ProvenanceChain
+          :key="`${item.call}:${item.rank}`"
+          :environment-id="environmentId"
+          :turn-ref="turn.ref"
+          :call="item.call"
+          :rank="item.rank"
+          :name="itemName"
+          :turn-to="turnTo"
+          :run-to="runTo"
+          @title="(t) => (title = t)"
+        />
       </div>
     </div>
     <template v-else>
