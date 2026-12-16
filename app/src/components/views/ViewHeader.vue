@@ -21,7 +21,7 @@ const { isMobile } = useSidebar();
     <div
       :class="
         isMobile
-          ? 'mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3'
+          ? 'mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border py-3'
           : 'contents'
       "
     >
