@@ -22,9 +22,9 @@ const durationLabel = (s: TurnSpan): string =>
 </script>
 
 <template>
-  <div class="min-w-[32rem] text-[13px]" role="list" data-testid="turn-gantt">
+  <div class="min-w-80 text-[13px]" role="list" data-testid="turn-gantt">
     <div
-      class="sticky top-0 z-10 grid grid-cols-[minmax(10rem,18rem)_minmax(12rem,1fr)_5.5rem] border-b border-border bg-background text-xs text-muted-foreground"
+      class="sticky top-0 z-10 grid grid-cols-[minmax(8rem,14rem)_minmax(8rem,1fr)] lg:grid-cols-[minmax(10rem,18rem)_minmax(12rem,1fr)_5.5rem] border-b border-border bg-background text-xs text-muted-foreground"
       aria-hidden="true"
     >
       <span class="px-3.5 py-1">Span</span>
@@ -37,12 +37,12 @@ const durationLabel = (s: TurnSpan): string =>
           >{{ tick.label }}</span
         >
       </span>
-      <span class="px-3.5 py-1 text-right">Duration</span>
+      <span class="hidden px-3.5 py-1 text-right lg:block">Duration</span>
     </div>
     <div v-for="row in timeline.rows" :key="row.span.spanRef" role="listitem">
       <button
         type="button"
-        class="grid h-7 w-full grid-cols-[minmax(10rem,18rem)_minmax(12rem,1fr)_5.5rem] items-center border-b border-l-2 border-border/60 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
+        class="grid h-7 w-full grid-cols-[minmax(8rem,14rem)_minmax(8rem,1fr)] lg:grid-cols-[minmax(10rem,18rem)_minmax(12rem,1fr)_5.5rem] items-center border-b border-l-2 border-border/60 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
         :class="
           selected === row.span.spanRef
             ? 'border-l-primary bg-accent/60'
@@ -104,7 +104,7 @@ const durationLabel = (s: TurnSpan): string =>
           >
         </span>
         <span
-          class="px-3.5 text-right text-xs whitespace-nowrap tabular-nums"
+          class="hidden px-3.5 text-right text-xs whitespace-nowrap tabular-nums lg:block"
           >{{ durationLabel(row.span) }}</span
         >
       </button>

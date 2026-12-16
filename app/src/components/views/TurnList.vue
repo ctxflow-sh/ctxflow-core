@@ -80,12 +80,19 @@ function tokensOf(t: TurnSummary): string | null {
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
+/** `+2 min`: from the end of the previous turn to this start; null when either time is missing. */
+function gapOf(prevEnd: string | null, start: string | null): string | null {
+  const span = formatSpan(prevEnd, start);
+  return span === null ? null : `+${span}`;
+}
+
 const rows = computed<TurnRow[]>(() =>
-  props.turns.map((t) => ({
+  props.turns.map((t, i) => ({
     turn: t,
     tone: tabTone(t.omissionsByKind),
     issues: issuesOf(t),
     hints: ISSUE_LIST.filter((i) => (t.omissionsByKind[i.kind] ?? 0) > 0),
+    gap: gapOf(props.turns[i - 1]?.endedAt ?? null, t.startedAt),
     duration: formatSpan(t.startedAt, t.endedAt),
     tokens: tokensOf(t),
     current: t.ref === props.currentRef,

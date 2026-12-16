@@ -6,10 +6,10 @@
  * Timeline, Lineage and Detail. The selection (`panel`, `item`, `span`) lives in the URL.
  */
 
-import { computed, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
-import { useTitle } from "@vueuse/core";
+import { useMediaQuery, useTitle } from "@vueuse/core";
 import { ChevronLeft, CircleCheck, CircleX, Workflow } from "@lucide/vue";
 import { useNavOverride } from "@/composables/useShell";
 import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
@@ -22,7 +22,7 @@ import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import QueryState from "@/components/app/QueryState.vue";
-import ConversationHeader from "@/components/views/ConversationHeader.vue";
+import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
 import TurnPanel from "@/components/views/TurnPanel.vue";
@@ -60,6 +60,25 @@ const view = useEnvironmentView();
 const route = useRoute();
 const listQuery = useConversationsListQuery(view.environmentId);
 const selection = useTurnSelection();
+const dock = ref<{ expand: () => void; root: HTMLElement | null } | null>(null);
+const wide = useMediaQuery("(min-width: 1024px)");
+/** Opens the panel if it was collapsed; below `lg` it sits under the whole turn, so it scrolls into view. */
+async function reveal(scroll: boolean): Promise<void> {
+  dock.value?.expand();
+  if (scroll && !wide.value) {
+    await nextTick();
+    dock.value?.root?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+}
+// Every change of the selection (a chip, "Show chain", a tab, back/forward) shows the panel.
+watch(
+  () => [selection.panel.value, selection.item.value, selection.span.value],
+  () => void reveal(true),
+);
+// A deep link with a panel opens it.
+onMounted(() => {
+  if (route.query.panel !== undefined) void reveal(false);
+});
 const {
   data: detail,
   error,
@@ -206,26 +225,8 @@ const itemName = computed(() => {
           <ChevronLeft class="size-4" /> Conversations
         </RouterLink>
       </div>
-      <ConversationHeader
-        :user="turn.principalRef"
-        :agent="turn.agent"
-        :conversation-key="turn.conversationKey"
-        :name="
-          turn.conversation && {
-            title: turn.conversation.title,
-            topics: turn.conversation.topics,
-            firstSeen: turn.conversation.firstSeen,
-          }
-        "
-        :trace-id="turn.traceId"
-        :trace-link="turn.span"
-        :turn-count="turn.conversation?.turnCount ?? 1"
-        :started-at="turn.conversation?.startedAt ?? turn.startedAt"
-        :ended-at="turn.conversation?.endedAt ?? turn.endedAt"
-        :omissions-by-kind="
-          turn.conversation?.omissionsByKind ?? turn.omissionsByKind
-        "
-      />
+      <TurnConversationHeader :turn="turn" />
+      <slot name="after-header" />
       <div
         :key="turn.id"
         class="flex min-h-0 flex-col lg:flex-1 lg:overflow-auto"
@@ -309,6 +310,7 @@ const itemName = computed(() => {
         @update:model-value="selection.setPanel"
       >
         <ResizableDock
+          ref="dock"
           storage-key="ctxflow.conversation-panel"
           label="Turn details"
         >

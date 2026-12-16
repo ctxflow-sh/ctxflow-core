@@ -238,6 +238,17 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await expect(page.getByTestId("panel-lineage-empty")).toBeVisible();
     await page.goBack();
     await expect(page.getByTestId("panel-detail")).toBeVisible();
+    // A collapsed panel opens again when the selection changes.
+    await page.getByTestId("run-panel-toggle").click();
+    await expect(page.getByTestId("run-panel")).toHaveAttribute(
+      "data-collapsed",
+      "true",
+    );
+    await page.getByTestId("panel-tab-timeline").click();
+    await expect(page.getByTestId("run-panel")).toHaveAttribute(
+      "data-collapsed",
+      "false",
+    );
 
     // A deep link opens a turn on its Lineage tab; "Show chain" of a chunk picks the item.
     await page.goto(`${conversationUrl}?turn=${first?.ref}&panel=lineage`);
@@ -920,6 +931,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       select distinct trace_id || '-' || span_id as ref from span
       where environment_id = ${calls.environmentId} and turn_kind = 'agent'`;
     expect(callTurn?.ref).toBeTruthy();
+    const [callConversation] = await admin<{ ref: string | null }[]>`
+      select conversation_ref as ref from span
+      where environment_id = ${calls.environmentId} and turn_kind = 'agent'
+        and trace_id || '-' || span_id = ${callTurn?.ref ?? ""}
+      limit 1`;
 
     await seed.signIn(context, calls);
     await page.goto(
@@ -979,9 +995,14 @@ test("a user walks from the app entry to the timeline of a turn", async ({
         .getByTestId("secondary-label"),
     ).toHaveText("Items per turn");
 
-    // The trace id of the turn opens the turn: the URL becomes the canonical ref URL.
+    // The trace id of the turn opens the turn: the URL becomes the canonical one, the conversation
+    // with the turn selected, or the turn URL itself for a turn with no conversation.
     await page.goto(`${envPath}/turns/${trace}`);
-    await expect(page).toHaveURL(`${envPath}/turns/${callTurn?.ref}`);
+    await expect(page).toHaveURL(
+      callConversation?.ref
+        ? `${envPath}/conversations/${callConversation.ref}?turn=${callTurn?.ref}`
+        : `${envPath}/turns/${callTurn?.ref}`,
+    );
     await expect(
       page
         .getByTestId("operation")

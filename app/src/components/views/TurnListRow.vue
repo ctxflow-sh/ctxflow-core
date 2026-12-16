@@ -15,6 +15,8 @@ export interface TurnRow {
   issues: string;
   /** The issues of the turn that are present, for the hint chips. */
   hints: { slug: string; label: string; tone: StateTone; icon: Component }[];
+  /** Time since the previous turn ended, `+2 min`; null for the first turn or without times. */
+  gap: string | null;
   duration: string | null;
   tokens: string | null;
   current: boolean;
@@ -63,6 +65,7 @@ defineProps<{ row: TurnRow; strip?: boolean }>();
       <span v-if="row.turn.startedAt !== null">{{
         formatClock(row.turn.startedAt)
       }}</span>
+      <span v-if="row.gap !== null">{{ row.gap }}</span>
       <span v-if="row.duration !== null">{{ row.duration }}</span>
       <span
         v-if="row.turn.status === 'error'"

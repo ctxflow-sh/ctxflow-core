@@ -11,6 +11,7 @@ import { computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import QueryState from "@/components/app/QueryState.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import TurnBlocks from "@/components/views/TurnBlocks.vue";
 import TurnList from "@/components/views/TurnList.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -61,7 +62,7 @@ const first = computed(() => turns.value[0]);
 
 const phone = useMediaQuery("(max-width: 767px)");
 const wide = useMediaQuery("(min-width: 1024px)");
-const layout = computed(() => {
+const layout = computed<"list" | "side" | "strip">(() => {
   if (phone.value) return "list";
   return wide.value ? "side" : "strip";
 });
@@ -79,8 +80,29 @@ watch(
   },
   { immediate: true },
 );
-const detail = useTurnDetail(current);
-const position = computed(() => detail.data.value?.conversation ?? null);
+// The open turn, or the first one on a phone's list: it names the conversation and its totals.
+const head = useTurnDetail(() => current.value ?? first.value?.ref ?? null);
+const position = computed(() => head.data.value?.conversation ?? null);
+// A turn beyond the loaded pages (a deep link to turn 120): keep loading until the list holds it.
+watch(
+  [current, turns, hasNextPage, isFetchingNextPage],
+  ([ref, loaded, more, busy]) => {
+    if (ref === null || !more || busy) return;
+    if (!loaded.some((t) => t.ref === ref)) void fetchNextPage();
+  },
+);
+/** What the list shows; the same on every layout. */
+const listProps = computed(() => ({
+  turns: turns.value,
+  currentRef: current.value,
+  prevRef: position.value?.prevTurnRef ?? null,
+  nextRef: position.value?.nextTurnRef ?? null,
+  turnCount: position.value?.turnCount ?? turns.value.length,
+  layout: layout.value,
+  hasMore: hasNextPage.value,
+  loadingMore: isFetchingNextPage.value,
+  turnTo,
+}));
 
 /** A conversation that does not exist is a 404 of the whole page, like an unknown environment. */
 const failure = pageFailure(view, error);
@@ -141,19 +163,15 @@ const turnTo = (ref: string) => selection.turnLocation(ref);
         >
           <template v-if="phone && current === null">
             <ViewHeader title="Conversation" />
+            <TurnConversationHeader
+              v-if="head.data.value"
+              :turn="head.data.value"
+            />
           </template>
           <TurnList
-            v-if="!phone || current === null"
+            v-if="layout !== 'strip' && (!phone || current === null)"
+            v-bind="listProps"
             class="lg:order-last"
-            :turns="turns"
-            :current-ref="current"
-            :prev-ref="position?.prevTurnRef ?? null"
-            :next-ref="position?.nextTurnRef ?? null"
-            :turn-count="position?.turnCount ?? turns.length"
-            :layout="layout"
-            :has-more="hasNextPage"
-            :loading-more="isFetchingNextPage"
-            :turn-to="turnTo"
             @more="void fetchNextPage()"
           />
           <TurnBlocks
@@ -161,7 +179,11 @@ const turnTo = (ref: string) => selection.turnLocation(ref);
             :turn-ref="current"
             :back-to-list="phone"
             @back="selection.closeTurn()"
-          />
+          >
+            <template v-if="layout === 'strip'" #after-header>
+              <TurnList v-bind="listProps" @more="void fetchNextPage()" />
+            </template>
+          </TurnBlocks>
         </div>
       </EnvironmentGate>
     </QueryState>

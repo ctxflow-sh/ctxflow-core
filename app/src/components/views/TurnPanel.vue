@@ -49,12 +49,11 @@ const trace = useQuery(
   })),
 );
 /** The turn's own spans: its trace may hold other turns. */
-const spans = computed(() =>
-  turnSpans(
-    trace.data.value?.spans ?? [],
-    props.turn.ref.slice(props.turn.traceId.length + 1),
-  ),
-);
+const spans = computed(() => {
+  const all = trace.data.value?.spans ?? [];
+  const root = all.find((s) => s.spanRef === props.turn.span.spanRef);
+  return turnSpans(all, root?.spanId ?? "");
+});
 const selected = computed(
   () => spans.value.find((s) => s.spanRef === props.span) ?? spans.value[0],
 );

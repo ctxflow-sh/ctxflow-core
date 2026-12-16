@@ -112,9 +112,9 @@ const TICK_SHIFT: Record<number, string> = {
   100: "-translate-x-full",
 };
 
-/** Ticks at quarters of the elapsed extent; a single 0 when nothing elapsed. */
+/** Ticks at the start, middle and end of the elapsed extent; a single 0 when nothing elapsed. */
 export function axisTicks(extentMs: number): AxisTick[] {
-  const marks = extentMs > 0 ? [0, 25, 50, 75, 100] : [0];
+  const marks = extentMs > 0 ? [0, 50, 100] : [0];
   return marks.map((pct) => ({
     pct,
     label: formatElapsed((extentMs * pct) / 100),
