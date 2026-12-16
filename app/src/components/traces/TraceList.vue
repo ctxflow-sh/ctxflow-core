@@ -6,7 +6,7 @@
  */
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import TimingCell from "@/components/traces/TimingCell.vue";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMs, MS_ELAPSED } from "@/lib/format";
 import SortedHead from "@/components/traces/SortedHead.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import { TRACE_SORT_OPTIONS, type TraceSummary } from "#shared/trace-read";
@@ -106,7 +106,7 @@ const COLUMNS = [
         <TimingCell label="Received" muted>{{
           formatDateTime(r.lastReceivedAt)
         }}</TimingCell><TimingCell label="Duration">{{
-          r.durationMs === null ? "—" : `${r.durationMs.toFixed(2)} ms`
+          r.durationMs === null ? "—" : formatMs(r.durationMs, MS_ELAPSED)
         }}</TimingCell>
         <TableCell
           :class="[CARDS_LG.cell, CARDS_LG.labelled]"

@@ -752,7 +752,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   const timeline = page.getByTestId("trace-timeline");
   await expect(timeline).toBeVisible();
   await expect(page.getByTestId("trace-timeline-extent")).toContainText(
-    "100.00 ms",
+    "100 ms",
   );
   const timelineRows = timeline.getByTestId("trace-timeline-row");
   await expect(timelineRows).toHaveCount(7);
@@ -785,10 +785,10 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   }
   await expect(
     rowOf("gantt.tool").getByTestId("trace-timeline-duration"),
-  ).toHaveText("0.250 ms");
+  ).toHaveText("0.25 ms");
   await expect(
     rowOf("gantt.instant").getByTestId("trace-timeline-duration"),
-  ).toHaveText("0.00 ms");
+  ).toHaveText("0 ms");
   await expect(rowOf("gantt.generate")).toContainText("Error");
   await expect(rowOf("gantt.generate")).toContainText("gantt-service");
   // Bars sit on the axis in proportion to real offsets and durations (100 ms extent).

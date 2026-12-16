@@ -170,7 +170,7 @@ async function create(): Promise<void> {
           type="submit"
           size="sm"
           data-testid="project-create"
-          :disabled="pending"
+          :disabled="pending || name.trim() === ''"
         >
           Create project
         </Button>

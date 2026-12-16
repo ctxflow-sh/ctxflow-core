@@ -5,7 +5,7 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
 import type { SpanSummary, TraceLinks } from "#shared/trace-read";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMs, MS_ELAPSED } from "@/lib/format";
 const props = defineProps<{
   span: SpanSummary;
   spans: SpanSummary[];
@@ -52,7 +52,7 @@ const facts = computed(() => [
     "Duration",
     props.span.durationMs === null
       ? "—"
-      : `${props.span.durationMs.toFixed(2)} ms`,
+      : formatMs(props.span.durationMs, MS_ELAPSED),
   ],
   ["Parent span ID", props.span.parentSpanId ?? "—"],
 ]);

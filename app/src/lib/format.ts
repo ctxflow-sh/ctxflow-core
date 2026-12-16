@@ -61,23 +61,23 @@ export interface MsOptions {
   minutes?: boolean;
 }
 
-/** Elapsed time of a timeline: `0.250 ms`, `12.50 ms`, `1.24 s`. */
+/** Elapsed time of a timeline: `0.25 ms`, `12.5 ms`, `775 ms`, `1.24 s` (trailing zeros are dropped). */
 export const MS_ELAPSED: MsOptions = { seconds: 2, millis: 2, subMillis: 3 };
 
 /** Time of a live trace: `340 ms`, `1.2 s`, `2 min 5 s`. */
 export const MS_LIVE: MsOptions = { millis: "round", minutes: true };
 
-/** A duration in milliseconds for people: `340 ms` or `1.2 s`; `options` change the digits and the minutes. */
+/** A duration in milliseconds for people: `340 ms` or `1.2 s`; `options` change the digits (at most) and the minutes. */
 export function formatMs(ms: number, options: MsOptions = {}): string {
   const { seconds = 1, millis, subMillis = millis, minutes = false } = options;
   if (minutes && ms >= 60_000) {
     const s = Math.round(ms / 1000);
     return `${Math.floor(s / 60)} min ${s % 60} s`;
   }
-  if (ms >= 1000) return `${(ms / 1000).toFixed(seconds)} s`;
+  if (ms >= 1000) return `${Number((ms / 1000).toFixed(seconds))} s`;
   const digits = ms > 0 && ms < 1 ? subMillis : millis;
   if (digits === undefined) return `${ms} ms`;
-  return `${digits === "round" ? Math.round(ms) : ms.toFixed(digits)} ms`;
+  return `${digits === "round" ? Math.round(ms) : Number(ms.toFixed(digits))} ms`;
 }
 
 /**

@@ -87,7 +87,7 @@ defineEmits<{ select: [group: AppCallGroup] }>();
             </TableCell>
             <TableCell :class="CARD_CELL" class="max-md:row-start-2">
               <span
-                class="text-xs text-muted-foreground"
+                class="mr-1.5 text-xs text-muted-foreground"
                 data-testid="app-call-protocol"
                 >{{ groupKind(g) }}</span
               >

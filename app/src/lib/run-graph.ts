@@ -10,6 +10,7 @@ import type {
   RunGraphEdge,
   RunGraphNode,
 } from "#shared/pipelines";
+import { plural } from "@/lib/format";
 import type { CanvasEdge, CanvasNode } from "@/lib/graph-canvas";
 
 /** Chips an expanded edge shows before its "more" chip. */
@@ -46,7 +47,7 @@ export const kindName = (kind: string): string =>
 export function itemsLabel(items: readonly ArtifactCount[]): string {
   return items
     .filter((c) => c.count > 0)
-    .map((c) => `${c.count} ${kindName(c.kind)}`)
+    .map((c) => plural(c.count, kindName(c.kind)))
     .join(" · ");
 }
 

@@ -77,7 +77,7 @@ defineProps<{ page: RecordVersionsPage }>();
             data-label="Last read"
             data-testid="record-last-read"
             >{{
-              r.lastReadAt === null ? "" : formatDateTime(r.lastReadAt)
+              r.lastReadAt === null ? "—" : formatDateTime(r.lastReadAt)
             }}</TableCell
           >
           <TableCell

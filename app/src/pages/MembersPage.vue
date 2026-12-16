@@ -262,7 +262,7 @@ async function cancel(invitationId: string): Promise<void> {
         type="submit"
         size="sm"
         data-testid="invite-submit"
-        :disabled="pending"
+        :disabled="pending || email.trim() === ''"
       >
         Invite
       </Button>

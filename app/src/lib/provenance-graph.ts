@@ -290,7 +290,7 @@ function turnNode(n: TurnNode): ProvNode {
 function groupWhat(n: GroupNode): string {
   if (n.of === "turn") return plural(n.count, "turn");
   if (n.kind === null || n.kind === "") return `${n.count} values`;
-  return `${n.count} ${n.kind}${n.kind.endsWith("s") ? "" : "s"}`;
+  return plural(n.count, n.kind, n.kind.endsWith("s") ? n.kind : undefined);
 }
 
 function groupNode(n: GroupNode): ProvNode {

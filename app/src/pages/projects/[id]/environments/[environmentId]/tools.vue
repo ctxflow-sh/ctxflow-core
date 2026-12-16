@@ -425,7 +425,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                     <form class="w-40 max-sm:w-28" @submit.prevent="applyInput">
                       <Input
                         v-model="userInput"
-                        placeholder="Filter by end user"
+                        placeholder="End user"
                         aria-label="Filter by end user"
                         class="h-6 px-2 font-mono text-xs"
                         :disabled="!userEnabled"
