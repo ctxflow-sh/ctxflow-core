@@ -60,6 +60,11 @@ import {
   type RunOfSpan,
 } from "./run-traces.repo";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
+import {
+  artifactKeyOf,
+  itemKeyOf as keyOf,
+  sameVersion,
+} from "./item-identity.rules";
 
 /** Edges the walk may return (the extra one only tells the cut). */
 const MAX_HOPS = 2000;
@@ -78,17 +83,6 @@ interface Start {
   ref: string;
   versionKey: string;
 }
-
-/** The identity of a version node. */
-const keyOf = (v: Start): string => `${v.kind}\0${v.ref}\0${v.versionKey}`;
-const artifactKeyOf = (v: Pick<Start, "kind" | "ref">): string =>
-  `${v.kind}\0${v.ref}`;
-
-/** True when the two versions can be the same: the same artifact and a version both name, or one that is unknown. */
-const sameVersion = (a: Start, b: Start): boolean =>
-  a.kind === b.kind &&
-  a.ref === b.ref &&
-  (a.versionKey === "" || b.versionKey === "" || a.versionKey === b.versionKey);
 
 /** One step of the walk: a latest span version with the artifacts it names. */
 interface WalkStep {

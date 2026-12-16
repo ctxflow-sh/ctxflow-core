@@ -28,6 +28,11 @@ export const organizationRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    path: "/demo",
+    component: () => import("@/pages/DemoPage.vue"),
+    meta: { layout: "default", fullBleed: true },
+  },
+  {
     path: "/license",
     component: () => import("@/pages/license/LicensePage.vue"),
     meta: { layout: "default" },

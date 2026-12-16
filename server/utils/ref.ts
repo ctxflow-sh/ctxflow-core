@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 
+// Keep identical to `traceRefOf` in `app/src/lib/trace-ref.ts` (the SPA computes the same ref).
 /** Bytes of the digest kept: 128 bits, 22 base64url characters, no practical collision. */
 const REF_BYTES = 16;
 

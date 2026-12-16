@@ -1,5 +1,6 @@
 import { getRequestURL } from "h3";
 import { instanceHasNoUsers } from "../../auth/auth.service";
+import { getDemoAgentStatus } from "../../demo-agent/demo-agent.service";
 import { enabledAuthProviders } from "../../http/auth";
 import { activeFeatures } from "../../entitlements/catalog";
 import { entitlementsFor } from "../../entitlements/resolve";
@@ -80,6 +81,9 @@ export const instanceRouter = {
       }
       return status;
     }),
+  },
+  demoAgent: {
+    get: os.instance.demoAgent.get.handler(() => getDemoAgentStatus()),
   },
   usage: {
     get: os.instance.usage.get

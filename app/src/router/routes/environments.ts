@@ -86,7 +86,7 @@ export const environmentRoutes: RouteRecordRaw[] = [
     path: `${BASE}/pipelines/:runRef`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/pipelines/[runRef].vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/records`,

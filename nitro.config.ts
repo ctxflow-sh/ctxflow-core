@@ -25,8 +25,15 @@ export default defineNitroConfig({
     { dir: at("./dist/app/assets"), baseURL: "/assets", maxAge: 31536000 },
     { dir: at("./public"), baseURL: "/", maxAge: 3600 },
   ],
+  // `spa` is the SPA shell; `demo-sample` is the gzipped OTLP fixture of the demo agent
+  // (server/demo-agent/sample.ts), bundled so Workers need no file system.
   serverAssets: [
     { baseName: "spa", dir: at("./dist/app"), pattern: "index.html" },
+    {
+      baseName: "demo-sample",
+      dir: at("./server/demo-agent/sample"),
+      pattern: "*.json.gz",
+    },
   ],
   renderer: at("./server/spa-renderer.ts"),
   // One error shape for /api (server/error-handler.ts); everything else keeps Nitro's handler.

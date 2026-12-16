@@ -1,4 +1,4 @@
-import { and, asc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { OrgRole } from "#shared/access";
 import type { EnvironmentStatus } from "#shared/environment-status";
 import type { SignalSeen } from "#shared/signal-capabilities";
@@ -98,6 +98,26 @@ export async function findId(
     .select({ id: environment.id })
     .from(environment)
     .where(scopeOf(scope));
+  return found?.id;
+}
+
+/** The id of the live environment of the project with this slug (`dev`), or undefined. */
+export async function findLiveIdBySlug(
+  uow: Tx,
+  scope: { tenantId: string; projectId: string },
+  slug: string,
+): Promise<string | undefined> {
+  const [found] = await dbOf(uow)
+    .select({ id: environment.id })
+    .from(environment)
+    .where(
+      and(
+        eq(environment.tenantId, scope.tenantId),
+        eq(environment.projectId, scope.projectId),
+        eq(environment.slug, slug),
+        isNull(environment.deletedAt),
+      ),
+    );
   return found?.id;
 }
 

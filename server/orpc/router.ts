@@ -2,6 +2,7 @@ import { os } from "./base";
 import { withoutLargeReadOutput, validateAllOutputs } from "./infra/output";
 import { authRouter } from "./procedures/auth";
 import { credentialsRouter } from "./procedures/credentials";
+import { demoAgentRouter } from "./procedures/demo-agent";
 import { envActivityRouter } from "./procedures/env-activity";
 import { envReadsRouter } from "./procedures/env-reads";
 import { instanceRouter } from "./procedures/instance";
@@ -22,6 +23,7 @@ const implemented = os.router({
   envActivity: envActivityRouter,
   credentials: credentialsRouter,
   oauth: oauthRouter,
+  demoAgent: demoAgentRouter,
 });
 
 /** The router that serves requests: see `withoutLargeReadOutput` for what production skips. */
