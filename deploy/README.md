@@ -138,13 +138,14 @@ What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build sto
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` again and replaces `core`. In `auto` the new `core` applies the pending migrations before the server starts; if one fails, `core` exits and no server starts (earlier migrations stay applied; fix the cause and run `up` again). Then check `/api/v1/health`. What to expect:
+`up` runs `bootstrap-roles` again and replaces `core`. In `auto` the new `core` applies the pending migrations before the server starts. Then check `/api/v1/health`. What to expect:
 
-- **Downtime** is the restart of `core` (seconds) plus the migrations. A big database can take longer: `core` shows `starting` (up to 10 minutes) while its log has `migrate: applied ...` lines; that is not a failure. For an upgrade you expect to be slow, apply the schema first, in a window you choose: `docker compose run --rm --no-deps core migrate`, then `up`. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, upgrade from an older release in a maintenance window (see `CHANGELOG.md`).
-- **Data rebuild.** When a release changes how stored data is read, `core` re-projects it in the background after it starts. An instance admin sees the banner "Data rebuild pending" until it ends. By hand: `docker compose run --rm --no-deps core rebuild` (`--dry-run` lists the work; exit `0` done, `1` a chain failed, `2` still pending, `130` stopped).
+- **A failed migration.** `core` exits; the kit's restart policy (`unless-stopped`) starts it again and it retries `migrate`. That is safe: each migration is one transaction, earlier ones stay applied, and a lock timeout can clear on a retry. See it with `docker compose logs core`. If the same migration keeps failing, fix the cause (the log names it) before you go on.
+- **Downtime** is the restart of `core` (seconds) plus the migrations. For a big database the healthcheck gives `core` 10 minutes (`start_period`) and it shows `starting` while its log has `migrate: applied ...` lines. After 10 minutes the container turns `unhealthy`, `up --wait` returns an error and the services that wait for `core` (Caddy) do not start, while the migration goes on. Wait until the `migrate: applied` lines stop (`docker compose logs -f core`) and run `docker compose up -d --wait` again. For an upgrade you expect to be slow, apply the schema first, in a window you choose: `docker compose run --rm --no-deps core migrate`, then `up`. Migrations of releases up to 0.6.0 can lock tables while they run (they are named in `CHANGELOG.md`): upgrade from such a release in a maintenance window. Later migrations build indexes on the big tables without blocking writes.
+- **Data rebuild.** When a release changes how stored data is read, `core` re-projects it in the background after it starts. An instance admin sees the banner "Data rebuild pending" until it ends: views can show incomplete or older-format data meanwhile. By hand: `docker compose run --rm --no-deps core rebuild` (`--dry-run` lists the work; exit codes: core README, Evidence ledger, Span rebuild).
 - **`schema-manual` and `manual`.** `core` does not migrate: run `docker compose run --rm --no-deps core migrate` before `up` (in `manual` also `rebuild` after it). Without it the server refuses to start and names the missing migration.
-- **Several instances** (rolling upgrade): two versions run at once, which the migrations allow. Rows that an old instance writes in the overlap are rebuilt again once it is gone. The release before this one has no guard for that: after a rolling upgrade from it, run `docker compose run --rm --no-deps core rebuild --all` once. Details: core README, "Upgrades".
-- **Going back one image version** without a restore: set the old `CTXFLOW_VERSION` and `up`. A schema newer than the code only logs a warning. It works while the migration of the newer release kept the old code working (the rule for every migration); data written meanwhile stays. If it does not start, restore (Roll back).
+- **Several instances** (rolling upgrade): supported from the previous release only; the release notes say when a migration does not allow it. What happens in the overlap, and when to run `rebuild --all` (only after a rolling upgrade from 0.6.0 to a release that changes how stored data is projected): core README, "Upgrades".
+- **Going back one image version** without a restore: check out the kit of the old release (`git checkout v<old version>`, as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning (0.6.0 has no check and prints nothing). Data written meanwhile stays. If it does not start, restore (Roll back).
 - If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it.
 
 ## Undo a deletion without the app
@@ -181,12 +182,12 @@ docker compose logs -f backup
 
 ### Restore
 
-`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), and loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing). It refuses a database that already has tables, so always pass `--no-deps`: without it compose starts `core` first, which migrates, and the database is no longer empty.
+`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), and loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
 
 The `restore` service (profile `tools`, never started by `up`) holds the role passwords. The age private key goes in on stdin from **your machine**; it is never stored on the server:
 
 ```sh
-# from your machine, over ssh:
+# from your machine, over ssh; this loads into the scratch database ctxflow_restore (CTXFLOW_RESTORE_DB picks another):
 ssh server 'cd ctxflow-core/deploy && docker compose run --rm --no-deps -T restore latest' < backup.key
 # or an object name from `backup list` instead of `latest`; unencrypted backups need no stdin (omit -T and the redirect)
 ```

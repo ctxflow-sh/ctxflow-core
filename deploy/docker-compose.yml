@@ -60,7 +60,7 @@ services:
       retries: 20
     logging: *logging
 
-  # One-shot: creates the four database roles (idempotent). Needs an admin that can create BYPASSRLS roles.
+  # One-shot: creates the five database roles (idempotent). Needs an admin that can create BYPASSRLS roles.
   bootstrap-roles:
     <<: *core
     command: ["bootstrap-roles"]
