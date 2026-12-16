@@ -6,6 +6,9 @@
  * work over. It ends when nothing is pending or when the signal aborts. It never throws.
  */
 import { log, logLine } from "../log";
+import { databaseUrl } from "../utils/db";
+import { isWorkers } from "../utils/request-scope";
+import { upgradeMode } from "../utils/upgrade-mode";
 import { pendingRebuildChains } from "./trace.repo";
 import { rebuildSpans, type RebuildOptions } from "./rebuild.service";
 
@@ -66,7 +69,7 @@ async function attempt(url: string, signal: AbortSignal): Promise<boolean> {
 }
 
 /** Runs until nothing is pending or `signal` aborts. Resolves when the loop has ended. */
-export async function runBackgroundRebuild(
+async function runBackgroundRebuild(
   url: string,
   signal: AbortSignal,
 ): Promise<void> {
@@ -75,4 +78,37 @@ export async function runBackgroundRebuild(
     await pause(wait, signal);
     wait = Math.min(wait * 2, MAX_PAUSE_MS);
   }
+}
+
+const abort = new AbortController();
+/** The loop that is alive, if any: a kick while it runs does nothing. */
+let running: Promise<void> | undefined;
+
+/**
+ * Starts the loop unless one is alive, the server is shutting down, the runtime is Workers or the
+ * upgrade mode is `manual`. Fire and forget: it never throws and nothing waits for it. Called at
+ * start (after the schema check) and by the instance status request when it finds pending chains,
+ * so the work restarts after a loop ended while an older instance kept appending.
+ */
+export function kickRebuild(): void {
+  if (running !== undefined || abort.signal.aborted || isWorkers()) return;
+  try {
+    if (upgradeMode() === "manual") return;
+    const url = databaseUrl();
+    running = runBackgroundRebuild(url, abort.signal)
+      .catch((error: unknown) =>
+        logLine("warn", "span.rebuild_failed", {}, error),
+      )
+      .finally(() => {
+        running = undefined;
+      });
+  } catch (error) {
+    logLine("warn", "span.rebuild_not_started", {}, error);
+  }
+}
+
+/** Shutdown: no loop starts after this; resolves when the one that was alive has ended. */
+export async function stopBackgroundRebuild(): Promise<void> {
+  abort.abort();
+  await running;
 }

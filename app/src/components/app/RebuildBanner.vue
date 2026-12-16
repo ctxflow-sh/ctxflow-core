@@ -9,10 +9,14 @@ const nf = new Intl.NumberFormat("en-US");
 const count = computed(
   () => `${nf.format(props.pending)}${props.capped ? "+" : ""}`,
 );
+/** A chain is one environment of one project. */
+const noun = computed(() =>
+  props.pending === 1 && !props.capped ? "environment" : "environments",
+);
 
 const COPY = {
-  title: "Data is being rebuilt",
-  body: "The data of {count} chains is being rebuilt after an upgrade. Views can show incomplete or older-format data until it finishes.",
+  title: "Data rebuild pending",
+  body: "The data of {count} {noun} must be rebuilt after an upgrade. Views can show incomplete or older-format data until the rebuild finishes.",
 };
 </script>
 
@@ -25,7 +29,7 @@ const COPY = {
     <div class="min-w-0 flex-1">
       <AlertTitle>{{ COPY.title }}</AlertTitle>
       <AlertDescription>{{
-        COPY.body.replace("{count}", count)
+        COPY.body.replace("{count}", count).replace("{noun}", noun)
       }}</AlertDescription>
     </div>
   </Alert>

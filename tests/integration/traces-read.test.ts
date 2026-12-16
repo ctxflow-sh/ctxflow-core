@@ -639,7 +639,11 @@ it("rebuilds the chains of another projection tag at server start, without the c
     const deadline = Date.now() + 60_000;
     while ((await pending(manual)).pending > 0 && Date.now() < deadline)
       await new Promise((r) => setTimeout(r, 250));
-    expect(await pending(manual)).toEqual({ pending: 0, capped: false });
+    const last = await pending(manual);
+    expect(
+      last,
+      `pending chains after 60 s: ${last.pending}; own chain tag is ${(await tagOf()) === current ? "current" : "not current"}`,
+    ).toEqual({ pending: 0, capped: false });
     expect(await tagOf()).toBe(current);
   } finally {
     manual.process.kill("SIGTERM");

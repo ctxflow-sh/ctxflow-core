@@ -1,7 +1,6 @@
 import { defineNitroPlugin } from "nitropack/runtime";
 import { logLine } from "../log";
 import { assertSchemaVersion } from "../utils/schema-version";
-import { databaseUrl } from "../utils/db";
 import { isWorkers } from "../utils/request-scope";
 import { upgradeMode } from "../utils/upgrade-mode";
 
@@ -21,20 +20,19 @@ export default defineNitroPlugin((nitroApp) => {
     return; // `upgrade-mode.ts` reports it and ends the process.
   }
   if (mode === "manual") return;
-  const abort = new AbortController();
-  const running = assertSchemaVersion()
+  const started = assertSchemaVersion()
     .then(async () => {
-      const { runBackgroundRebuild } =
-        await import("../trace/rebuild-background");
-      await runBackgroundRebuild(databaseUrl(), abort.signal);
+      const { kickRebuild } = await import("../trace/rebuild-background");
+      kickRebuild();
     })
     .catch((error: unknown) => {
       // A failed schema check is reported (and ends the process) by `schema-version.ts`.
-      if (!abort.signal.aborted)
-        logLine("warn", "span.rebuild_not_started", {}, error);
+      logLine("warn", "span.rebuild_not_started", {}, error);
     });
   nitroApp.hooks.hook("close", async () => {
-    abort.abort();
-    await running;
+    await started;
+    const { stopBackgroundRebuild } =
+      await import("../trace/rebuild-background");
+    await stopBackgroundRebuild();
   });
 });

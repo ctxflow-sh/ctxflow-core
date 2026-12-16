@@ -136,7 +136,7 @@ Limits to know in `cloudflare` mode:
 
    (`--ignore-buildable` skips the backup image, which is built here, not pulled.)
 
-`up` runs `bootstrap-roles` again and replaces `core`; in the default `auto` mode the new `core` applies the migrations before the server starts (if a migration fails, `core` exits and no server starts). Migrations only move forward: to go back, use Roll back. Check `/api/v1/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
+`up` runs `bootstrap-roles` again and replaces `core`; in the default `auto` mode the new `core` applies the migrations before the server starts (if a migration fails, `core` exits and no server starts). Migrations only move forward: to go back, use Roll back. In `auto` and `schema-manual` the new `core` also re-projects stored data in the background when a release changes how it is read; an instance admin sees the banner "Data rebuild pending" until it ends, and `docker compose run --rm --no-deps core rebuild` runs it by hand. Check `/api/v1/health`. Downtime is the time of the core restart (seconds) plus any slow migration. Migrations `0076` and `0079` (0.4.0) lock tables of the ledger while they run: on a big ledger, run the upgrade in a maintenance window (see `CHANGELOG.md`).
 
 ## Undo a deletion without the app
 

@@ -8,6 +8,7 @@ import { pendingRebuildChains } from "../../trace/trace.repo";
 import { licenseSourceConfigured } from "../../license/cache";
 import { dailyUsed, hardCapOf, monthSpans } from "../../limits";
 import { log } from "../../log";
+import { isWorkers } from "../../utils/request-scope";
 import { checkIngest, ingestStaleHours } from "../../utils/ingest-health";
 import { SEMCONV_VERSION } from "../../semconv";
 import { legalLinks } from "../../utils/legal";
@@ -58,9 +59,18 @@ export const instanceRouter = {
     get: os.instance.authProviders.get.handler(() => enabledSocialProviders()),
   },
   rebuild: {
-    get: os.instance.rebuild.get
-      .use(instanceAdmin())
-      .handler(() => pendingRebuildChains()),
+    get: os.instance.rebuild.get.use(instanceAdmin()).handler(async () => {
+      const status = await pendingRebuildChains();
+      // Pending work with no loop alive (it ended before an older instance appended): start it
+      // again. Not awaited, never fails the request; a no-op on Workers and in `manual` mode.
+      if (status.pending > 0 && !isWorkers()) {
+        void import("../../trace/rebuild-background").then(
+          ({ kickRebuild }) => kickRebuild(),
+          () => undefined,
+        );
+      }
+      return status;
+    }),
   },
   usage: {
     get: os.instance.usage.get
