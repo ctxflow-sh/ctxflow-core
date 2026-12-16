@@ -122,36 +122,23 @@ export async function findUserIdByEmail(
   return user?.id;
 }
 
-/** Whether a pending, unexpired invitation was sent to `email` (case-insensitive). */
-export async function hasPendingInvitation(email: string): Promise<boolean> {
-  const [row] = await useDb()
-    .select({ id: schema.invitation.id })
-    .from(schema.invitation)
-    .where(
-      and(
-        eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
-        eq(schema.invitation.status, "pending"),
-        gt(schema.invitation.expiresAt, new Date()),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
-/** Whether the invitation `id` is pending and unexpired and was sent to `email` (case-insensitive): the id is the proof. */
-export async function invitationMatches(
-  id: string,
+/**
+ * Whether a pending, unexpired invitation was sent to `email` (case-insensitive); with `id`, whether
+ * that very invitation was (the id is the proof).
+ */
+export async function hasPendingInvitation(
   email: string,
+  id?: string,
 ): Promise<boolean> {
   const [row] = await useDb()
     .select({ id: schema.invitation.id })
     .from(schema.invitation)
     .where(
       and(
-        eq(schema.invitation.id, id),
         eq(sql`lower(${schema.invitation.email})`, email.toLowerCase()),
         eq(schema.invitation.status, "pending"),
         gt(schema.invitation.expiresAt, new Date()),
+        id === undefined ? undefined : eq(schema.invitation.id, id),
       ),
     )
     .limit(1);

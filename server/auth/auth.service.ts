@@ -176,7 +176,7 @@ export async function isPasswordSignupAllowed(input: {
     noUsersYet: input.listedAdmin ? await repo.noUsersYet() : false,
     invitationMatches:
       input.invitationId !== undefined &&
-      (await repo.invitationMatches(input.invitationId, input.email)),
+      (await repo.hasPendingInvitation(input.email, input.invitationId)),
   });
 }
 
