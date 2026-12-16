@@ -5,6 +5,7 @@
  * has no list of turns to show, so it keeps this URL and renders the same turn and panel blocks
  * without the list.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { computed, watch } from "vue";
 import { useRoute, useRouter, type LocationQueryRaw } from "vue-router";
 import QueryState from "@/components/app/QueryState.vue";
@@ -48,7 +49,7 @@ watch(
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+  <EdgePage workspace>
     <QueryState
       :pending="
         view.pending.value ||
@@ -68,7 +69,6 @@ watch(
         </div>
       </template>
       <EnvironmentGate
-        edge
         :state="view.state.value"
         :caps="view.caps.value"
         :keys-href="view.keysHref"
@@ -78,5 +78,5 @@ watch(
         <TurnBlocks :turn-ref="turnRef" />
       </EnvironmentGate>
     </QueryState>
-  </div>
+  </EdgePage>
 </template>

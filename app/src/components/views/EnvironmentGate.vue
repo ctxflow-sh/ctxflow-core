@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** Shows the empty-project or waiting state instead of the view while the environment has no data. */
+/**
+ * Shows the empty-project or waiting state instead of the view while the environment has no data. It fills
+ * the height of its edge-to-edge page and pads its own empty and waiting states.
+ */
 import { useClientNow } from "@/composables/useClientNow";
 import type { useViewLoading } from "@/composables/useViewLoading";
 import { computed } from "vue";
@@ -20,8 +23,6 @@ const props = defineProps<{
   keys?: ApiKeySummary[];
   /** The loading state of the view: a slow read shows its progress card above the view (with Cancel). */
   loading?: ReturnType<typeof useViewLoading>;
-  /** The page is an edge-to-edge workspace: the gate fills its height and pads its own empty and waiting states. */
-  edge?: boolean;
 }>();
 defineEmits<{ check: [] }>();
 
@@ -36,14 +37,8 @@ const rejection = computed(() =>
 
 <template>
   <div
-    :class="
-      edge
-        ? [
-            'flex min-h-0 flex-1 flex-col',
-            (state === 'empty' || state === 'waiting') && 'p-4',
-          ]
-        : 'contents'
-    "
+    class="flex min-h-0 flex-1 flex-col"
+    :class="(state === 'empty' || state === 'waiting') && 'p-4'"
   >
     <div
       v-if="rejection"
@@ -61,7 +56,7 @@ const rejection = computed(() =>
     <template v-else>
       <ViewProgress
         v-if="loading"
-        :class="edge && 'm-4'"
+        class="m-4"
         :card="loading.progressCard.value"
         @cancel="loading.cancel()"
       />

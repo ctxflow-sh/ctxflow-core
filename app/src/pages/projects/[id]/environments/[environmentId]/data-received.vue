@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** What the environment sends: which signals arrive, which stopped and what each one unlocks. */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -38,7 +39,7 @@ const rejection = computed(() => status.value?.rejection ?? null);
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col" data-page-edge>
+    <EdgePage>
       <ViewHeader
         title="Data received"
         :info="`What the environment sends, what stopped and what each signal unlocks. An environment with no data for over ${SILENT_AFTER_MS / 3_600_000} hours is silent.`"
@@ -78,6 +79,6 @@ const rejection = computed(() => status.value?.rejection ?? null);
         </AlertLine>
       </div>
       <DataReceived :caps="env.caps.value" :now="now" :kind="status?.kind" />
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

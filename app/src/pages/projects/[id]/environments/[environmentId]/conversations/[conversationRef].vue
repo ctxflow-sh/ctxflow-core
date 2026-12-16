@@ -5,6 +5,7 @@
  * the screen itself on a phone until a turn is picked). The selected turn is `?turn=<ref>`; with none,
  * the first turn opens. `turns/:turnRef` redirects here.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useInfiniteQuery } from "@tanstack/vue-query";
 import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, watch } from "vue";
@@ -115,7 +116,7 @@ const turnTo = (ref: string) => selection.turnLocation(ref);
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+  <EdgePage workspace>
     <QueryState
       :pending="view.pending.value || (view.ready.value && isPending)"
       :error="failure"
@@ -131,7 +132,6 @@ const turnTo = (ref: string) => selection.turnLocation(ref);
         </div>
       </template>
       <EnvironmentGate
-        edge
         :state="view.state.value"
         :caps="view.caps.value"
         :keys-href="view.keysHref"
@@ -191,5 +191,5 @@ const turnTo = (ref: string) => selection.turnLocation(ref);
         </div>
       </EnvironmentGate>
     </QueryState>
-  </div>
+  </EdgePage>
 </template>

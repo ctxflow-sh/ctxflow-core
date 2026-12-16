@@ -4,6 +4,7 @@
  * generated, its executions and its spans. What the reader picks in the panel changes what the graph
  * shows (the path of an item, the items of an edge, a step filter), and the picks live in the URL.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
@@ -321,20 +322,13 @@ function setTab(tab: string | number): void {
     @retry="view.reload()"
   >
     <template #loading>
-      <div
-        class="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4"
-        data-testid="run-loading"
-        data-page-edge
-      >
+      <EdgePage class="gap-3 p-3 sm:p-4" data-testid="run-loading">
         <Skeleton class="h-7 w-2/5" />
         <Skeleton class="h-[60svh] w-full lg:h-auto lg:min-h-0 lg:flex-1" />
         <Skeleton class="h-44 w-full" />
-      </div>
+      </EdgePage>
     </template>
-    <div
-      class="flex min-h-0 flex-1 flex-col overflow-auto lg:overflow-hidden"
-      data-page-edge
-    >
+    <EdgePage workspace class="overflow-auto">
       <EnvironmentGate
         :state="view.state.value"
         :caps="view.caps.value"
@@ -622,7 +616,7 @@ function setTab(tab: string | number): void {
           </Tabs>
         </div>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </QueryState>
 </template>
 

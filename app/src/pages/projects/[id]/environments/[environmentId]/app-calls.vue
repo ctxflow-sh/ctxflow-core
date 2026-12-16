@@ -4,6 +4,7 @@
  * (`group` in the query) in a panel with its figures and its calls.
  */
 
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -120,7 +121,7 @@ async function loadMore(): Promise<void> {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+    <EdgePage workspace>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -253,6 +254,6 @@ async function loadMore(): Promise<void> {
           </SplitView>
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

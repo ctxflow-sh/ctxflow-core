@@ -4,6 +4,7 @@
  * talks to this page with `postMessage` (`shared/demo-agent/protocol.ts`): only messages from the
  * origin of the session are read, and only that origin receives the replies.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { tryOnScopeDispose, useEventListener, useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
@@ -196,11 +197,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
 </script>
 
 <template>
-  <section
-    class="flex min-h-0 min-w-0 flex-1 flex-col"
-    data-testid="demo-page"
-    data-page-edge
-  >
+  <EdgePage class="min-w-0" data-testid="demo-page">
     <ViewHeader title="Chat demo">
       <span
         class="hidden truncate text-sm text-muted-foreground xl:inline"
@@ -320,5 +317,5 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
         class="min-h-[520px] flex-1 animate-pulse bg-card motion-reduce:animate-none"
       />
     </QueryState>
-  </section>
+  </EdgePage>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Records read by the tools of an environment, by data source. */
 
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { watch } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
@@ -73,7 +74,7 @@ function olderVersions(): void {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+    <EdgePage workspace>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -171,6 +172,6 @@ function olderVersions(): void {
           </div>
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

@@ -4,6 +4,7 @@
  * filter and keyset paging, or the same runs grouped by pipeline, worker, status or day with each group
  * opening to its runs. The state is in the URL.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import {
@@ -234,7 +235,7 @@ const hasResults = computed(() =>
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+    <EdgePage workspace>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -365,6 +366,6 @@ const hasResults = computed(() =>
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

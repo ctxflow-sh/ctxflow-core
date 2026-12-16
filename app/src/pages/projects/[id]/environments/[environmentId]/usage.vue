@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Usage overview of an environment: stale and delivered context, issues by kind and trace quality. */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
@@ -91,7 +92,7 @@ const rangeLabel = computed(() => {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col" data-page-edge>
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -106,7 +107,6 @@ const rangeLabel = computed(() => {
         <Badge variant="outline" class="max-xl:hidden">All agents</Badge>
       </ViewHeader>
       <EnvironmentGate
-        edge
         :state="env.state.value"
         :loading="loading"
         :caps="env.caps.value"
@@ -144,6 +144,6 @@ const rangeLabel = computed(() => {
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

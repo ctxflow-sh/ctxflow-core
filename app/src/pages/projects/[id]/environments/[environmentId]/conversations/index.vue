@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Conversations of an environment: the range of the page and filters (issue, user, agent, document), keyset pagination and per-row issues. */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -232,7 +233,7 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
 
 <template>
   <EnvironmentBoundary :env="view">
-    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+    <EdgePage workspace>
       <RangePicker
         :preset="view.rangePreset.value"
         :range="view.range.value"
@@ -361,6 +362,6 @@ const activeFilters = computed(() => activeFilterKeys(filters.value).length);
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

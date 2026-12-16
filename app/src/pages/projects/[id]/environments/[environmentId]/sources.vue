@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useViewReads } from "@/composables/useWindowRead";
 /** Source freshness of an environment: each source against the index. */
@@ -35,7 +36,7 @@ const loading = useViewLoading(reads);
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+    <EdgePage workspace>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -76,6 +77,6 @@ const loading = useViewLoading(reads);
           />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

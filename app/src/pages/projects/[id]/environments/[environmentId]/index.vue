@@ -5,6 +5,7 @@
  * measured" line. At most one alert: a rejected key, else a silent agent outside Development.
  * Before the first data the gate shows the empty or waiting state instead.
  */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
@@ -297,7 +298,7 @@ const alert = computed(() => {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col" data-page-edge>
+    <EdgePage>
       <ViewHeader title="Health" />
       <RangePicker
         :preset="env.rangePreset.value"
@@ -330,7 +331,6 @@ const alert = computed(() => {
         </AlertLine>
       </div>
       <EnvironmentGate
-        edge
         :state="env.state.value"
         :loading="loading"
         :caps="env.caps.value"
@@ -533,6 +533,6 @@ const alert = computed(() => {
           </details>
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

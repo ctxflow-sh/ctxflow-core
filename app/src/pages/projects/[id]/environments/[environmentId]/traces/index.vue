@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
@@ -474,11 +475,7 @@ const filterCount = computed(
 
 <template>
   <EnvironmentBoundary :env="view">
-    <div
-      class="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden"
-      data-page-edge
-      data-testid="trace-explorer"
-    >
+    <EdgePage workspace class="min-w-0" data-testid="trace-explorer">
       <RangePicker
         :preset="view.rangePreset.value"
         :range="view.range.value"
@@ -488,7 +485,6 @@ const filterCount = computed(
       />
       <ViewHeader title="Traces" />
       <EnvironmentGate
-        edge
         :state="view.state.value"
         :loading="loading"
         :caps="view.caps.value"
@@ -730,6 +726,6 @@ const filterCount = computed(
           </template>
         </SplitView>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

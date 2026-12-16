@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Index health of an environment: source coverage, ID stability, changes per day and lag. */
 
+import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
@@ -36,7 +37,7 @@ env.refreshWhenReady(refresh);
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col" data-page-edge>
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -46,7 +47,6 @@ env.refreshWhenReady(refresh);
       />
       <ViewHeader title="Index" />
       <EnvironmentGate
-        edge
         :state="env.state.value"
         :loading="loading"
         :caps="env.caps.value"
@@ -69,6 +69,6 @@ env.refreshWhenReady(refresh);
           <IndexHealth :data="health" />
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

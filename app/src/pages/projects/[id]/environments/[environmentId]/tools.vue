@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Tool calls per end user of an environment: per-user summary and the calls list. */
+import EdgePage from "@/components/app/EdgePage.vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
@@ -257,7 +258,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
+    <EdgePage workspace>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -496,6 +497,6 @@ const conversationTo = (row: { conversationRef: string | null }) =>
           </div>
         </BusyRegion>
       </EnvironmentGate>
-    </div>
+    </EdgePage>
   </EnvironmentBoundary>
 </template>

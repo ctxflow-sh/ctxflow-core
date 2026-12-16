@@ -156,7 +156,6 @@ const at = (iso: string | null): string =>
   >
     <EdgePage>
       <EnvironmentGate
-        edge
         :state="view.state.value"
         :caps="view.caps.value"
         :keys-href="view.keysHref"
