@@ -25,7 +25,7 @@
     "semconv:sync": "sh -c 'node scripts/semconv-sync.ts \"$@\" && pnpm schemas:compile' semconv:sync",
     "schemas:compile": "node scripts/compile-validators.ts && pnpm proto:compile",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node --env-file-if-exists=.env scripts/db-migrate.ts",
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",

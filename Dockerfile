@@ -18,9 +18,9 @@ RUN node scripts/third-party-notices.ts /notices/THIRD_PARTY_NOTICES.txt
 # The notices step read the source maps; nothing at runtime does. Drop them and the build-time OpenAPI
 # documents (the server generates the public spec at runtime), so the image ships no extra build artifacts.
 RUN find .output -name '*.map' -type f -delete && rm -rf .output/openapi
-# The migrate command: one file with drizzle-orm and postgres inside, so the image needs no node_modules.
+# The migrate command: one file with the postgres driver inside, so the image needs no node_modules.
 # The shipped migrations drop their whole-line SQL comments (design notes stay in the source repo); the
-# statement-breakpoint markers are kept because the migrator splits statements on them.
+# statement-breakpoint markers are kept because the applier splits statements on them.
 RUN pnpm exec esbuild scripts/db-migrate.ts --bundle --platform=node --format=esm --target=node24 \
       --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
       --outfile=/tools/db-migrate.mjs \
