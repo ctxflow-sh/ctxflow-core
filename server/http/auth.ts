@@ -194,6 +194,9 @@ export function publicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   );
 }
 
+/** Origin of the Vite dev server (`vite.config.ts`): the SPA is opened there in `pnpm dev`, not at `BETTER_AUTH_URL`. */
+const DEV_SPA_ORIGIN = "http://localhost:5173";
+
 const MIN_SECRET_LENGTH = 32;
 
 /** Fails fast when BETTER_AUTH_SECRET is missing, short or a placeholder, or when `CTXFLOW_AUTH_METHODS` is invalid. */
@@ -270,6 +273,8 @@ function createAuth(db: AuthDb) {
   const google = oauthCredentials("google");
   const github = oauthCredentials("github");
   return betterAuth({
+    // Dev only: the Vite origin. A built server (Node, Workers) trusts just the base URL.
+    trustedOrigins: import.meta.dev ? [DEV_SPA_ORIGIN] : [],
     // Same JSON lines as the rest of the server in production; the dev console keeps the default.
     logger: import.meta.dev
       ? undefined

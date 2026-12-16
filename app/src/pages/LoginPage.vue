@@ -115,10 +115,13 @@ async function onMagicLink(email: string): Promise<void> {
     () =>
       authClient.signIn.magicLink({
         email,
-        callbackURL: next.value,
-        errorCallbackURL: "/login",
+        // Absolute, on the origin the SPA is open at: the emailed link points at the server
+        // (`BETTER_AUTH_URL`), and in `pnpm dev` that is not the Vite origin the user is on.
+        callbackURL: new URL(next.value, location.origin).href,
+        errorCallbackURL: new URL("/login", location.origin).href,
       }),
     "email_failed",
+    { 403: "forbidden" },
   );
 }
 
