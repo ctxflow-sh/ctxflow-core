@@ -2,7 +2,7 @@
 /**
  * Received spans as dense rows: the name is the row link (it opens the span's trace in the split of
  * the explorer with the span selected); service, received time, duration and status follow. A table
- * from `md`, a card per span below.
+ * from `lg`, a card per span below.
  */
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import TimingCell from "@/components/traces/TimingCell.vue";
@@ -18,7 +18,7 @@ import {
   TableHead,
   TableRow,
 } from "@/components/ui/table";
-import { CARD_BODY, CARD_CELL, CARD_ROW, CARD_TABLE } from "@/lib/table-cards";
+import { CARD_BODY, CARD_CELL, CARD_ROW, CARD_TABLE } from "./card-lg";
 
 defineProps<{
   sort: string;
@@ -70,11 +70,11 @@ const COLUMNS = [
       >
         <TableCell
           :class="CARD_CELL"
-          class="max-w-0 max-md:col-span-2 max-md:max-w-none"
+          class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <RouterLink
             :to="rowTo(r)"
-            class="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline max-md:whitespace-normal"
+            class="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline max-lg:whitespace-normal"
             :title="r.name"
             data-testid="span-link"
             >{{ r.name || "—" }}</RouterLink
@@ -87,7 +87,7 @@ const COLUMNS = [
         </TableCell>
         <TableCell
           :class="CARD_CELL"
-          class="max-w-0 max-md:col-span-2 max-md:max-w-none"
+          class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <span class="block truncate" :title="r.serviceName ?? ''">{{
             r.serviceName ?? "—"
@@ -103,7 +103,7 @@ const COLUMNS = [
             r.status
           }}</Badge></TableCell
         >
-        <TableCell :class="CARD_CELL" class="max-md:col-span-2">
+        <TableCell :class="CARD_CELL" class="max-lg:col-span-2">
           <span class="flex gap-3"
             ><CopyIdButton kind="trace" :value="r.traceId" /><CopyIdButton
               kind="span"

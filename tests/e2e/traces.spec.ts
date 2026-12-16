@@ -537,6 +537,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await page.getByTestId("trace-filters-open").click();
   await page.getByTestId("trace-filters-reset").click();
   await expect(page.getByTestId("trace-filters-sheet")).not.toBeVisible();
+  // Between `md` and `lg` the rows are cards with every field, as below `md`.
+  await page.setViewportSize({ width: 768, height: 900 });
   await choose(page.getByTestId("trace-limit"), page, "10", "10");
   await expect(page.getByTestId("sort-header-trace-name")).not.toBeVisible();
   await expect(page.getByTestId("trace-sort")).toBeVisible();

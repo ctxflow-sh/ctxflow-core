@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Received traces as dense rows: the name is the row link (it opens the trace in the split of the
- * explorer); service, received time, duration and counts follow. A table from `md`, a card per
+ * explorer); service, received time, duration and counts follow. A table from `lg`, a card per
  * trace below. The open trace is the row marked `aria-current`.
  */
 import { RouterLink, type RouteLocationRaw } from "vue-router";
@@ -18,7 +18,7 @@ import {
   CARD_LABELLED,
   CARD_ROW,
   CARD_TABLE,
-} from "@/lib/table-cards";
+} from "./card-lg";
 
 defineProps<{
   sort: string;
@@ -35,7 +35,7 @@ const otherName = (row: TraceSummary) =>
   row.spanNames.find((n) => n !== row.name);
 defineEmits<{ sort: [value: string] }>();
 const COLUMNS = [
-  { field: "name", class: "w-[40%]" },
+  { field: "name", class: "w-[38%]" },
   { field: "service", class: "" },
   { field: "received", class: "" },
   { field: "duration", class: "" },
@@ -72,11 +72,11 @@ const COLUMNS = [
       >
         <TableCell
           :class="CARD_CELL"
-          class="max-w-0 min-w-36 max-md:col-span-2 max-md:max-w-none"
+          class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <RouterLink
             :to="rowTo(r)"
-            class="block min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline max-md:whitespace-normal"
+            class="block min-w-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline max-lg:whitespace-normal"
             :title="r.name"
             data-testid="trace-link"
             >{{ r.name }}</RouterLink
@@ -96,7 +96,7 @@ const COLUMNS = [
         </TableCell>
         <TableCell
           :class="CARD_CELL"
-          class="max-w-0 max-md:col-span-2 max-md:max-w-none"
+          class="max-w-0 max-lg:col-span-2 max-lg:max-w-none"
         >
           <span
             class="block truncate"

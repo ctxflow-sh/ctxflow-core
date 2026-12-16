@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Head row of a list of received telemetry: one sortable column per field (with `aria-sort`) and
- * optional plain columns after them (default slot). Hidden below `md`, where the rows are cards.
+ * optional plain columns after them (default slot). Hidden below `lg`, where the rows are cards.
  */
 import SortableHeader from "@/components/views/SortableHeader.vue";
 import type { SortOption } from "#shared/trace-read";
@@ -28,7 +28,7 @@ const ariaSort = (field: string): "ascending" | "descending" | "none" => {
 </script>
 
 <template>
-  <TableHeader class="max-md:hidden">
+  <TableHeader class="max-lg:hidden">
     <TableRow>
       <TableHead
         v-for="c in columns"

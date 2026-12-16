@@ -24,6 +24,7 @@ import {
 } from "@/lib/live-trace";
 import { plural } from "@/lib/format";
 import { environmentPath } from "@/lib/nav";
+import { traceTo } from "@/lib/trace-links";
 import { orpc } from "@/lib/orpc";
 import { traceRefOf } from "@/lib/trace-ref";
 
@@ -343,11 +344,11 @@ const openLink = computed(() => {
     ? null
     : {
         label: "Open trace →",
-        to: `${environmentPath(
-          props.projectId,
-          props.environmentId,
-          "traces",
-        )}?trace=${encodeURIComponent(traceRef.value)}`,
+        to: traceTo(
+          (segment) =>
+            environmentPath(props.projectId, props.environmentId, segment),
+          traceRef.value,
+        ),
       };
 });
 

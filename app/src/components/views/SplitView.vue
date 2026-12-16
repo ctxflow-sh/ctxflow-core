@@ -23,6 +23,8 @@ const props = withDefaults(
     label: string;
     /** `data-testid` of the close button of the header. */
     closeTestid?: string;
+    /** First size of a vertical detail as a share of the window height (else 320 px). */
+    initialShare?: number;
   }>(),
   { orientation: "horizontal", closeTestid: "split-close" },
 );
@@ -33,7 +35,9 @@ const vertical = computed(() => props.orientation === "vertical");
 const MIN = 200;
 const size = useStorage<number>(
   `${props.storageKey}.size`,
-  props.orientation === "vertical" ? 320 : 420,
+  props.orientation === "vertical"
+    ? Math.round(Math.max(320, (props.initialShare ?? 0) * window.innerHeight))
+    : 420,
 );
 const root = ref<HTMLElement | null>(null);
 const { shown, ceiling, dragging, handlers } = usePanelResize({

@@ -207,6 +207,12 @@ function syncDraft() {
   };
 }
 syncDraft();
+/** The filters of the URL as one string: the draft follows it. */
+function filterKey(): string {
+  const q = validQuery.value;
+  return JSON.stringify([q.q, q.service, q.status]);
+}
+let syncedFilters = filterKey();
 const sheetOpen = ref(false);
 function replaceQuery(next: Record<string, string>) {
   void router.push({ query: next });
@@ -355,6 +361,10 @@ watch(
   async () => {
     if (route.path !== base) return;
     if (await normalizeUrl()) return;
+    // Only a change of the filters of the URL resets the fields: a row or span click keeps what is typed.
+    const key = filterKey();
+    if (key === syncedFilters) return;
+    syncedFilters = key;
     syncDraft();
   },
 );
@@ -523,6 +533,7 @@ const filterCount = computed(
               >Sort<select
                 :value="query.sort ?? 'newest'"
                 class="h-8 max-w-44 rounded-md border border-input bg-background px-2 text-[13px] text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                :title="longForSort ? LONG_WINDOW_SORT_HINT : undefined"
                 data-testid="trace-sort"
                 @change="
                   change('sort', ($event.target as HTMLSelectElement).value)
@@ -539,11 +550,6 @@ const filterCount = computed(
                   {{ option.label }}
                 </option>
               </select></label
-            ><span
-              v-if="longForSort"
-              class="hidden text-xs whitespace-nowrap text-muted-foreground xl:inline"
-              data-testid="trace-sort-hint"
-              >{{ LONG_WINDOW_SORT_HINT }}</span
             ><label
               class="flex items-center gap-1.5 text-xs text-muted-foreground"
               >Rows<select
@@ -577,6 +583,7 @@ const filterCount = computed(
           storage-key="ctxflow.traces-split"
           label="Trace"
           close-testid="back-to-traces"
+          :initial-share="0.45"
           @close="closeTrace"
         >
           <template #detail-header>
@@ -612,6 +619,13 @@ const filterCount = computed(
               >
                 The received range in the link {{ dateNotice }} and was reset to
                 the default range.
+              </p>
+              <p
+                v-if="longForSort"
+                class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+                data-testid="trace-sort-hint"
+              >
+                {{ LONG_WINDOW_SORT_HINT }}
               </p>
               <p
                 v-if="page && !error && !windowTooLong"

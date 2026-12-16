@@ -1,7 +1,7 @@
 <script setup lang="ts">
-/** A short labelled value of a trace or span row (received time, duration); the label shows in the card below `md`. */
+/** A short labelled value of a trace or span row (received time, duration); the label shows in the card below `lg`. */
 import { TableCell } from "@/components/ui/table";
-import { CARD_CELL, CARD_LABELLED } from "@/lib/table-cards";
+import { CARD_CELL, CARD_LABELLED } from "./card-lg";
 
 defineProps<{
   label: string;

@@ -5,15 +5,13 @@
  */
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { Copy } from "@lucide/vue";
-import { useClipboard } from "@vueuse/core";
 import type { TraceDetail } from "#shared/trace-read";
 import { turnLabel } from "#shared/display-name";
+import CopyIdButton from "@/components/traces/CopyIdButton.vue";
 import { Badge } from "@/components/ui/badge";
 import type { PathOf } from "@/lib/trace-links";
 
 const props = defineProps<{ data: TraceDetail; pathOf: PathOf }>();
-const { copy } = useClipboard();
 /** The pipeline runs of the steps of the trace, once each. */
 const runs = computed(() => {
   const seen = new Map<string, string | null>();
@@ -34,7 +32,7 @@ const duration = computed(() =>
     data-testid="trace-summary"
   >
     <h2
-      class="min-w-0 truncate text-sm font-semibold"
+      class="max-w-[40%] min-w-32 shrink-0 truncate text-sm font-semibold"
       :title="data.summary.name"
     >
       {{ data.summary.name }}
@@ -74,15 +72,6 @@ const duration = computed(() =>
         >{{ r.runName ?? "Pipeline run" }}</RouterLink
       >
     </span>
-    <button
-      type="button"
-      class="shrink-0 rounded text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      :aria-label="`Copy trace ID ${data.summary.traceId}`"
-      :title="data.summary.traceId"
-      data-testid="copy-trace-id"
-      @click="copy(data.summary.traceId)"
-    >
-      <Copy class="size-3.5" aria-hidden="true" />
-    </button>
+    <CopyIdButton kind="trace" :value="data.summary.traceId" />
   </div>
 </template>
