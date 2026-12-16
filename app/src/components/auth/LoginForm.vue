@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
- * Login screen (presentational). Social providers + magic link, with the
- * in-flight, error and "link sent" states. The parent wires the events to the
- * auth backend.
+ * Login screen (presentational). Social providers, password and magic link, with the
+ * in-flight, error and "link sent" states. The form follows the enabled methods: password
+ * (email + password), magic link (one email field), or both (password, with the link as a
+ * secondary action). The parent wires the events to the auth backend.
  */
+import { EyeIcon, EyeOffIcon } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import { Button } from "@/components/ui/button";
@@ -21,13 +23,16 @@ type LoginErrorCode =
   | "expired"
   | "unverified_email"
   | "signup_closed"
+  | "invalid_credentials"
   | "load_failed";
 
 const props = withDefaults(
   defineProps<{
     googleEnabled?: boolean;
     githubEnabled?: boolean;
-    /** The email-link form is shown only when the instance enables magic link. */
+    /** Email and password fields, with "Sign in". */
+    passwordEnabled?: boolean;
+    /** The email link is offered only when the instance enables magic link. */
     magicLinkEnabled?: boolean;
     /** An auth request is in flight: every CTA is disabled. */
     pending?: boolean;
@@ -45,6 +50,7 @@ const props = withDefaults(
   {
     googleEnabled: false,
     githubEnabled: false,
+    passwordEnabled: false,
     magicLinkEnabled: false,
     pending: false,
     error: undefined,
@@ -62,6 +68,7 @@ const emit = defineEmits<{
   google: [];
   github: [];
   magicLink: [email: string];
+  password: [email: string, password: string];
 }>();
 
 const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
@@ -77,12 +84,19 @@ const ERROR_MESSAGES: Record<LoginErrorCode, string> = {
     "Your email at that provider is not verified. Verify it there, or sign in with an email link.",
   signup_closed:
     "Sign-up is closed on this instance. Ask an administrator to invite you.",
+  invalid_credentials: "Email or password is not correct.",
 };
 
 const email = ref("");
 const hasSocial = computed(() => props.googleEnabled || props.githubEnabled);
 /** Whether the page has anything to sign in with; the terms checkbox serves every method. */
-const hasMethod = computed(() => hasSocial.value || props.magicLinkEnabled);
+const hasMethod = computed(
+  () => hasSocial.value || props.magicLinkEnabled || props.passwordEnabled,
+);
+/** The email field is there for the password form and for the email link. */
+const hasEmailForm = computed(
+  () => props.passwordEnabled || props.magicLinkEnabled,
+);
 const errorMessage = computed(() => {
   if (props.error === undefined) return undefined;
   return props.error in ERROR_MESSAGES
@@ -90,6 +104,8 @@ const errorMessage = computed(() => {
     : "Something went wrong during sign-in. Please try again.";
 });
 const EMAIL_ID = "magic-link-email";
+const PASSWORD_ID = "login-password";
+const PASSWORD_ERROR_ID = "login-password-error";
 const TERMS_ID = "login-terms";
 const TERMS_ERROR_ID = "login-terms-error";
 const termsRequired = computed(() => props.termsUrl !== "");
@@ -99,6 +115,20 @@ const canSend = computed(() => email.value.trim() !== "" && !props.pending);
 const emailInvalid = ref(false);
 const EMAIL_ERROR_ID = "login-email-error";
 watch(email, () => (emailInvalid.value = false));
+
+const password = ref("");
+const showPassword = ref(false);
+/** Shown after a submit without a password; cleared when the user types again. */
+const passwordMissing = ref(false);
+watch(password, () => (passwordMissing.value = false));
+/** The password form was submitted and its request is in flight ("Signing in…"). */
+const signingIn = ref(false);
+watch(
+  () => props.pending,
+  (value) => {
+    if (!value) signingIn.value = false;
+  },
+);
 
 /** The user went back from the "link sent" message to the form (email kept). */
 const backToForm = ref(false);
@@ -129,14 +159,34 @@ function ensureTerms(): boolean {
   return false;
 }
 
-function submit(): void {
+/** True when the email is valid; otherwise shows the inline error and focuses the field. */
+function ensureEmail(): boolean {
+  if (emailError(email.value.trim()) === null) return true;
+  emailInvalid.value = true;
+  document.getElementById(EMAIL_ID)?.focus();
+  return false;
+}
+
+/** Sends the sign-in link to the email typed (the password is ignored). */
+function sendLink(): void {
   if (!canSend.value) return;
-  if (emailError(email.value.trim()) !== null) {
-    emailInvalid.value = true;
-    document.getElementById(EMAIL_ID)?.focus();
+  if (ensureEmail() && ensureTerms()) emit("magicLink", email.value.trim());
+}
+
+function submit(): void {
+  if (!props.passwordEnabled) {
+    sendLink();
     return;
   }
-  if (ensureTerms()) emit("magicLink", email.value.trim());
+  if (!canSend.value || !ensureEmail()) return;
+  if (password.value === "") {
+    passwordMissing.value = true;
+    document.getElementById(PASSWORD_ID)?.focus();
+    return;
+  }
+  if (!ensureTerms()) return;
+  signingIn.value = true;
+  emit("password", email.value.trim(), password.value);
 }
 
 function social(provider: "google" | "github"): void {
@@ -223,7 +273,7 @@ function social(provider: "google" | "github"): void {
           Continue with GitHub
         </Button>
       </div>
-      <div v-if="magicLinkEnabled" class="mb-6 flex items-center gap-3">
+      <div v-if="hasEmailForm" class="mb-6 flex items-center gap-3">
         <Separator class="flex-1" />
         <span class="text-xs text-muted-foreground">or</span>
         <Separator class="flex-1" />
@@ -264,24 +314,22 @@ function social(provider: "google" | "github"): void {
         :inert="showSent"
         @submit.prevent="submit"
       >
-        <Label v-if="magicLinkEnabled" :for="EMAIL_ID" class="sr-only"
-          >Email</Label
-        >
+        <Label v-if="hasEmailForm" :for="EMAIL_ID" class="sr-only">Email</Label>
         <Input
-          v-if="magicLinkEnabled"
+          v-if="hasEmailForm"
           :id="EMAIL_ID"
           v-model="email"
           type="email"
           name="email"
           placeholder="you@example.com"
-          autocomplete="email"
+          :autocomplete="passwordEnabled ? 'username' : 'email'"
           data-testid="login-email"
           :aria-invalid="emailInvalid"
           :aria-describedby="emailInvalid ? EMAIL_ERROR_ID : undefined"
           :disabled="pending"
         />
         <p
-          v-if="magicLinkEnabled && emailInvalid"
+          v-if="hasEmailForm && emailInvalid"
           :id="EMAIL_ERROR_ID"
           role="alert"
           class="text-sm text-destructive"
@@ -289,6 +337,49 @@ function social(provider: "google" | "github"): void {
         >
           {{ emailError(email.trim()) }}
         </p>
+        <template v-if="passwordEnabled">
+          <Label :for="PASSWORD_ID" class="sr-only">Password</Label>
+          <div class="relative">
+            <Input
+              :id="PASSWORD_ID"
+              v-model="password"
+              :type="showPassword ? 'text' : 'password'"
+              name="password"
+              placeholder="Password"
+              autocomplete="current-password"
+              class="pr-10"
+              data-testid="login-password"
+              :aria-invalid="passwordMissing"
+              :aria-describedby="
+                passwordMissing ? PASSWORD_ERROR_ID : undefined
+              "
+              :disabled="pending"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="absolute right-0 top-0 size-9 text-muted-foreground"
+              data-testid="login-password-toggle"
+              :aria-label="showPassword ? 'Hide password' : 'Show password'"
+              :aria-pressed="showPassword"
+              :disabled="pending"
+              @click="showPassword = !showPassword"
+            >
+              <EyeOffIcon v-if="showPassword" class="size-4" />
+              <EyeIcon v-else class="size-4" />
+            </Button>
+          </div>
+          <p
+            v-if="passwordMissing"
+            :id="PASSWORD_ERROR_ID"
+            role="alert"
+            class="text-sm text-destructive"
+            data-testid="login-password-error"
+          >
+            Enter your password.
+          </p>
+        </template>
         <div v-if="termsRequired" class="pt-1">
           <Label
             :for="TERMS_ID"
@@ -338,7 +429,27 @@ function social(provider: "google" | "github"): void {
           </p>
         </div>
         <Button
-          v-if="magicLinkEnabled"
+          v-if="passwordEnabled"
+          type="submit"
+          class="w-full"
+          data-testid="login-password-submit"
+          :disabled="!canSend"
+        >
+          {{ signingIn ? "Signing in…" : "Sign in" }}
+        </Button>
+        <Button
+          v-if="passwordEnabled && magicLinkEnabled"
+          type="button"
+          variant="link"
+          class="h-auto w-full p-0 text-xs"
+          data-testid="login-magic-link-instead"
+          :disabled="!canSend"
+          @click="sendLink"
+        >
+          Email me a sign-in link instead
+        </Button>
+        <Button
+          v-else-if="magicLinkEnabled"
           type="submit"
           class="w-full"
           data-testid="login-magic-link-submit"
@@ -350,7 +461,7 @@ function social(provider: "google" | "github"): void {
     </div>
 
     <p
-      v-if="magicLinkEnabled"
+      v-if="magicLinkEnabled && !passwordEnabled"
       class="mt-6 text-center text-xs text-muted-foreground"
     >
       Secure, encrypted sign-in. No password required.
