@@ -264,12 +264,13 @@ jobs:
       - run: pnpm test:e2e
 
   # After every job above is green on main, sends one deploy signal: a POST to the URL held in the secret
-  # DEPLOY_HOOK_URL. The URL is the credential: it is never printed, and the response is discarded.
-  # Building, migrating and deploying happen outside this repository.
+  # DEPLOY_HOOK_URL, with the commit sha as JSON. The URL is the credential: it is never printed, and the
+  # response is discarded. Building, migrating and deploying happen outside this repository.
+  # The job fails when the secret is empty or the POST fails. It runs only in the upstream repository.
   deploy-signal:
     name: Deploy signal
     needs: [integration, gates, image, upgrade, e2e]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ctxflow-sh/ctxflow-core'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     # Environment restricted to the main branch: only code on main can read the secret.
@@ -278,17 +279,35 @@ jobs:
     concurrency:
       group: deploy-signal
       cancel-in-progress: false
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@v7
+      # A re-run or a queued older run must not signal for a commit that is no longer the head of main:
+      # the CI run of the newer commit sends its own signal.
+      - name: Check this commit is still main
+        id: fresh
+        run: |
+          git fetch --depth=1 origin main
+          head=$(git rev-parse FETCH_HEAD)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::$GITHUB_SHA is not the head of main ($head); no deploy signal sent."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Send the deploy signal
+        if: steps.fresh.outputs.current == 'true'
         env:
           DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
         run: |
           if [ -z "$DEPLOY_HOOK_URL" ]; then
-            echo "::warning::Secret DEPLOY_HOOK_URL is not set: no deploy signal was sent."
-            exit 0
+            echo "::error::deploy hook is not configured"
+            exit 1
           fi
-          curl --silent --fail --output /dev/null --retry 3 --retry-delay 5 --max-time 30 -X POST "$DEPLOY_HOOK_URL" > /dev/null 2>&1 || {
-            echo "::error::The deploy signal failed."
+          body=$(printf '{"sha":"%s"}' "$GITHUB_SHA")
+          curl --silent --fail --output /dev/null --retry 3 --retry-delay 5 --max-time 30 \
+            -X POST -H 'Content-Type: application/json' --data-binary "$body" "$DEPLOY_HOOK_URL" > /dev/null 2>&1 || {
+            echo "::error::deploy signal failed"
             exit 1
           }
