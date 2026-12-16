@@ -1,6 +1,7 @@
-// Cloudflare Workers target of ctxflow-core. Build with `pnpm build:workers`: Nitro merges this
-// file into `.output/server/wrangler.json` and points `.wrangler/deploy/config.json` at it, so
-// `pnpm exec wrangler deploy` (or `wrangler dev`) from the repo root uses the build.
+// Cloudflare Workers target of ctxflow-core: a template. Copy it, fill in the placeholders (`<...>`)
+// and uncomment the optional examples. Build with `pnpm build:workers`: Nitro merges this file into
+// `.output/server/wrangler.json` and points `.wrangler/deploy/config.json` at it, so
+// `pnpm exec wrangler deploy` (or `wrangler dev`) from the repo root uses the build. See README, "Run on Cloudflare Workers".
 // `main` and `assets` are filled in by the build. Secrets are NOT here: `wrangler secret put`
 // (BETTER_AUTH_SECRET; optional sign-in providers CTXFLOW_GOOGLE_CLIENT_ID/CTXFLOW_GOOGLE_CLIENT_SECRET and
 // CTXFLOW_GITHUB_CLIENT_ID/CTXFLOW_GITHUB_CLIENT_SECRET, each shown on the login screen only when both are set).
@@ -11,42 +12,47 @@
   "name": "ctxflow-core",
   "compatibility_date": "2026-11-21",
   "compatibility_flags": ["nodejs_compat"],
-  "routes": [{ "pattern": "app.ctxflow.sh", "custom_domain": true }],
+  // Optional: serve the Worker on a domain of a zone in your account.
+  // "routes": [{ "pattern": "<your-domain>", "custom_domain": true }],
   "observability": { "enabled": true },
-  // Run the Worker next to the database (Neon, AWS eu-central-1), not next to the user: a request makes
-  // many sequential database round trips and one user round trip. See README "Run on Cloudflare Workers".
-  "placement": { "region": "aws:eu-central-1" },
+  // Optional: run the Worker next to the database instead of next to the user (a request makes many
+  // sequential database round trips). Example for a database on AWS: "aws:<database-region>".
+  // "placement": { "region": "aws:<database-region>" },
   // The sweeps (`scheduledTasks` in nitro.config.ts: text retention, purge and ledger retention). Keep both in sync.
   "triggers": { "crons": ["* * * * *"] },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      // Hyperdrive config `ctxflow-core` (Neon direct endpoint, user ctxflow_app, caching DISABLED: tenant data must never be served from cache).
-      "id": "82647127a5bb43e6b5a94f4aafedd47d",
+      // Id of your Hyperdrive config (`wrangler hyperdrive create`). Point it at the direct endpoint of the
+      // database as the `ctxflow_app` role, with caching DISABLED: tenant data must never be served from cache.
+      "id": "<hyperdrive-config-id>",
     },
   ],
   "send_email": [{ "name": "EMAIL" }],
   // The named limits (README "Limits": CTXFLOW_LIMITS_SPANS_PER_MONTH, CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR,
   // CTXFLOW_LIMITS_EXPORT_PER_DAY, CTXFLOW_LIMITS_MEMBERS_MAX, CTXFLOW_LIMITS_PROJECTS_MAX,
-  // CTXFLOW_LIMITS_RETENTION_MAX_DAYS) are set by the Cloud deployment as vars or secrets. No figures in the repo.
+  // CTXFLOW_LIMITS_RETENTION_MAX_DAYS) are set by the operator as vars or secrets. No figures in the repo.
   "vars": {
     "NODE_ENV": "production",
-    "BETTER_AUTH_URL": "https://app.ctxflow.sh",
+    // The public base URL, the origin users open.
+    "BETTER_AUTH_URL": "https://<your-domain>",
     "CTXFLOW_TRUSTED_IP_HEADER": "cf-connecting-ip",
-    "CTXFLOW_MAIL_TRANSPORT": "cloudflare",
-    "CTXFLOW_MAIL_FROM": "ctxflow <no-reply@ctxflow.sh>",
+    // Mail through the `EMAIL` binding. The sender must be an address of a domain verified in Cloudflare Email Service.
+    // "CTXFLOW_MAIL_TRANSPORT": "cloudflare",
+    // "CTXFLOW_MAIL_FROM": "ctxflow <no-reply@example.com>",
     "CTXFLOW_INGEST_STALE_HOURS": "24",
     // A Worker isolate has 128 MB: smaller OTLP requests keep the decode peak under ~64 MB.
     // Larger batches get 413; collectors split them by size.
     "CTXFLOW_INGEST_MAX_BODY_BYTES": "1048576",
     "CTXFLOW_INGEST_MAX_EVENTS": "50000",
     "CTXFLOW_INGEST_MAX_LINKS": "50000",
-    // Anyone may sign up on the hosted service. Without this var the default is closed (self-hosted).
-    "CTXFLOW_SIGNUP": "open",
-    "CTXFLOW_AUTH_METHODS": "magic-link",
+    // Who may create an account: "closed" (default) or "open". See README, "Auth".
+    // "CTXFLOW_SIGNUP": "closed",
+    // Sign-in methods: "password", "magic-link" or both. See README, "Auth".
+    // "CTXFLOW_AUTH_METHODS": "magic-link",
     // Sign-in terms shown on /login (read at runtime). Bump the version with each new terms text.
-    "CTXFLOW_LEGAL_TERMS_URL": "https://ctxflow.sh/terms",
-    "CTXFLOW_LEGAL_PRIVACY_URL": "https://ctxflow.sh/privacy",
-    "CTXFLOW_LEGAL_TERMS_VERSION": "2026-12-05",
+    // "CTXFLOW_LEGAL_TERMS_URL": "https://example.com/terms",
+    // "CTXFLOW_LEGAL_PRIVACY_URL": "https://example.com/privacy",
+    // "CTXFLOW_LEGAL_TERMS_VERSION": "<version>",
   },
 }
