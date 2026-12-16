@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { authProvidersSchema } from "../../shared/instance";
+import { createEmptyInstance } from "../support/empty-instance.ts";
 import { startBuiltServer, type RunningServer } from "../support/server.ts";
 import { sendJson, startServer } from "./harness.ts";
 import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
@@ -10,69 +11,12 @@ const PASSWORD = "correct horse battery staple";
 const ADMIN = "first-admin@example.test";
 const OTHER_ADMIN = "second-admin@example.test";
 
-/** The same server URL on another database. */
-function onDatabase(url: string, name: string): string {
-  const parsed = new URL(url);
-  parsed.pathname = `/${name}`;
-  return parsed.toString();
-}
-
-/** Waits `ms` milliseconds. */
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * A copy of the test database with no user in it, as a fresh instance is. Files run one
- * after the other, so no other file is connected while this one starts; the servers of the file
- * before may still be closing their connections, which a copy cannot be made under, so it waits
- * for them (no connection is ever terminated).
- */
-async function emptyInstance(): Promise<{
-  appUrl: string;
-  adminUrl: string;
-  drop: () => Promise<void>;
-}> {
-  const template = new URL(inject("adminUrl")).pathname.slice(1);
-  const name = `it_pw_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-  const maintenance = postgres(onDatabase(inject("adminUrl"), "postgres"));
-  try {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await maintenance.unsafe(
-          `create database ${name} template ${template}`,
-        );
-        break;
-      } catch (error) {
-        const busy =
-          error instanceof postgres.PostgresError && error.code === "55006";
-        if (!busy || attempt >= 40) throw error;
-        await sleep(500);
-      }
-    }
-  } finally {
-    await maintenance.end();
-  }
-  // The template holds what the files before this one seeded: the copy starts without users.
-  const copy = postgres(onDatabase(inject("adminUrl"), name));
-  try {
-    // Only in the copy: the owner rule would refuse to remove the members of organizations that earlier files seeded.
-    await copy`alter table member disable trigger member_keep_owner`;
-    await copy`delete from "user"`;
-  } finally {
-    await copy.end();
-  }
-  return {
-    appUrl: onDatabase(inject("appUrl"), name),
-    adminUrl: onDatabase(inject("adminUrl"), name),
-    drop: async () => {
-      const again = postgres(onDatabase(inject("adminUrl"), "postgres"));
-      try {
-        await again.unsafe(`drop database if exists ${name} with (force)`);
-      } finally {
-        await again.end();
-      }
-    },
-  };
-}
+/** A copy of the test database with no user in it (see `createEmptyInstance`). */
+const emptyInstance = () =>
+  createEmptyInstance({
+    adminUrl: inject("adminUrl"),
+    appUrl: inject("appUrl"),
+  });
 
 interface Account {
   name: string;
@@ -167,7 +111,10 @@ describe("password sign-up gate", () => {
   });
 
   it("serves the first admin of an empty instance and refuses everyone else", async () => {
-    expect((await providers(server)).setupOpen).toBe(true);
+    expect(await providers(server)).toMatchObject({
+      setupOpen: true,
+      setupAdminConfigured: true,
+    });
 
     // Not listed: refused, and nothing is written.
     const stranger = await setup(server, {
@@ -177,7 +124,10 @@ describe("password sign-up gate", () => {
     });
     expect(stranger.status).toBe(403);
     const refusal: unknown = await stranger.json();
-    expect(refusal).toMatchObject({ code: "SIGNUP_CLOSED" });
+    expect(refusal).toMatchObject({
+      code: "NOT_INSTANCE_ADMIN",
+      data: { code: "not_instance_admin" },
+    });
     expect(await admin`select id from "user"`).toHaveLength(0);
 
     // Too short a password never reaches the rule.
@@ -214,7 +164,18 @@ describe("password sign-up gate", () => {
       email: OTHER_ADMIN,
       password: PASSWORD,
     });
-    expect(second.status).toBe(403);
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({
+      code: "ALREADY_SET_UP",
+      data: { code: "already_set_up" },
+    });
+    // A stranger on a set-up instance gets the same answer: nothing says whether the email is listed.
+    const late = await setup(server, {
+      name: "Late",
+      email: "late@example.test",
+      password: PASSWORD,
+    });
+    expect(late.status).toBe(409);
   });
 
   it("serves an invitation holder only with the right id", async () => {
@@ -259,7 +220,7 @@ describe("password sign-up gate", () => {
       await join(server, account("cancelled@example.test", cancelled)),
     );
     // The email has a pending invitation, but without its id the sign-up is not served.
-    await closed(await setup(server, account(email)));
+    expect((await setup(server, account(email))).status).toBe(409);
     expect(await join(server, account(email)).then((r) => r.status)).toBe(400);
     expect(
       await admin`select id from "user" where email = ${email}`,
@@ -419,6 +380,7 @@ describe("password sign-up with CTXFLOW_SIGNUP=open", () => {
       password: PASSWORD,
     });
     expect(stranger.status).toBe(403);
+    expect(await stranger.json()).toMatchObject({ code: "NOT_INSTANCE_ADMIN" });
   });
 });
 
@@ -450,6 +412,40 @@ describe("password routes with password off", () => {
       password: PASSWORD,
     });
     expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "SIGNUP_CLOSED" });
+  });
+});
+
+describe("setup with no instance admin configured", () => {
+  let instance: Awaited<ReturnType<typeof emptyInstance>>;
+  let server: RunningServer;
+
+  beforeAll(async () => {
+    instance = await emptyInstance();
+    server = await startBuiltServer(instance.appUrl, AUTH_SECRET, {
+      CTXFLOW_AUTH_METHODS: "password",
+      CTXFLOW_MAIL_TRANSPORT: "",
+      CTXFLOW_INSTANCE_ADMINS: "",
+    });
+  });
+
+  afterAll(async () => {
+    server?.process.kill("SIGTERM");
+    await instance?.drop();
+  });
+
+  it("tells the page without naming anyone, and serves nobody", async () => {
+    expect(await providers(server)).toMatchObject({
+      setupOpen: true,
+      setupAdminConfigured: false,
+    });
+    const res = await setup(server, {
+      name: "Admin",
+      email: ADMIN,
+      password: PASSWORD,
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "NOT_INSTANCE_ADMIN" });
   });
 });
 
