@@ -2,7 +2,8 @@ name: Deploy
 
 # Deploys production (Cloudflare Workers + Neon) after CI succeeds on a push to main (CI also runs on staging; the `branches: [main]` filter below keeps those runs from deploying); also by hand from main (CI must have passed on that commit).
 # Environment `production` (deployment branches: main only) must hold the secrets CTXFLOW_DATABASE_MIGRATION_URL (owner role, Neon direct endpoint),
-# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Worker secrets (BETTER_AUTH_SECRET, OAuth) stay in `wrangler secret put`.
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and should hold CTXFLOW_DATABASE_URL (app role, Neon direct endpoint) for the span rebuild
+# after the deploy (without it that step is skipped with a warning). Worker secrets (BETTER_AUTH_SECRET, OAuth) stay in `wrangler secret put`.
 on:
   workflow_run:
     workflows: [CI]
@@ -86,11 +87,34 @@ jobs:
       - id: done
         if: steps.fresh.outputs.current == 'true'
         run: echo "deployed=true" >> "$GITHUB_OUTPUT"
+      # Projects the ledger into `span` again for the chains a release left behind (same code as the image command `rebuild`).
+      # App role, direct endpoint. No secret: skipped with a warning. Exit 2 (chains still pending): a warning, run it again later.
+      # Exit 1 fails the job, but the Worker is already deployed.
+      - name: Rebuild spans
+        if: steps.fresh.outputs.current == 'true'
+        env:
+          CTXFLOW_DATABASE_URL: ${{ secrets.CTXFLOW_DATABASE_URL }}
+        run: |
+          if [ -z "$CTXFLOW_DATABASE_URL" ]; then
+            echo "::warning::Secret CTXFLOW_DATABASE_URL is not set in the production environment: the span rebuild was skipped."
+            exit 0
+          fi
+          status=0
+          pnpm span:rebuild || status=$?
+          case "$status" in
+            0) ;;
+            2) echo "::warning::Span rebuild left chains pending; run it again later." ;;
+            *)
+              echo "::error::Span rebuild failed (exit $status). The Worker is already deployed; fix the chain and run the rebuild again."
+              exit "$status"
+              ;;
+          esac
 
   smoke:
     name: Smoke test
     needs: deploy
-    if: needs.deploy.outputs.deployed == 'true'
+    # always(): a failed rebuild step must not skip the check of a Worker that is already deployed.
+    if: always() && needs.deploy.outputs.deployed == 'true'
     timeout-minutes: 5
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
