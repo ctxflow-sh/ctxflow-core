@@ -32,8 +32,8 @@ defineProps<{
 }>();
 defineEmits<{ sort: [value: string] }>();
 const COLUMNS = [
-  { field: "name", class: "w-[38%]" },
-  { field: "service", class: "" },
+  { field: "name", class: "w-[40%]" },
+  { field: "service", class: "w-[16%]" },
   { field: "received", class: "" },
   { field: "duration", class: "" },
   { field: "status", class: "" },
