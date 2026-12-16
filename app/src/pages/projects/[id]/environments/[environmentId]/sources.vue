@@ -35,7 +35,7 @@ const loading = useViewLoading(reads);
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -52,9 +52,21 @@ const loading = useViewLoading(reads);
         :keys="env.keys.value"
         @check="env.recheck"
       >
-        <ViewError v-if="error" what="the sources" @retry="refresh()" />
-        <ListSkeleton v-else-if="loading.skeleton.value && !sources" />
-        <BusyRegion v-else-if="sources" v-bind="loading.region.value">
+        <ViewError
+          v-if="error"
+          class="m-3"
+          what="the sources"
+          @retry="refresh()"
+        />
+        <ListSkeleton
+          v-else-if="loading.skeleton.value && !sources"
+          class="p-3"
+        />
+        <BusyRegion
+          v-else-if="sources"
+          class="flex min-h-0 flex-1 flex-col"
+          v-bind="loading.region.value"
+        >
           <SourceFreshness
             :data="sources"
             :has-newer="pager.hasNewer.value"

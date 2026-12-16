@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * Pipeline runs as rows people can read: the name is the row link; the parent, the
- * traces are secondary text; then start, duration, steps and status (icon and
- * word). A table on desktop, a card per run on mobile, as the conversations list.
+ * Pipeline runs as dense rows people can read: the name is the row link; the parent and the
+ * traces are secondary text; then start, duration, steps and status (icon and word). A table from
+ * `md`, a card per run below, as the conversations list.
  */
 import { RouterLink } from "vue-router";
 import { CircleCheck, CircleX, Hourglass } from "@lucide/vue";
@@ -10,6 +10,22 @@ import type { RouteLocationRaw } from "vue-router";
 import type { PipelineRunSummary } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
 import { formatDateTime, formatSpan } from "@/lib/format";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  CARD_BODY,
+  CARD_CELL,
+  CARD_HEAD,
+  CARD_LABELLED,
+  CARD_ROW,
+  CARD_TABLE,
+} from "@/lib/table-cards";
 
 defineProps<{
   rows: PipelineRunSummary[];
@@ -59,36 +75,38 @@ function secondary(r: PipelineRunSummary): string {
 </script>
 
 <template>
-  <div
-    class="overflow-hidden rounded-lg border border-border bg-card"
-    role="table"
+  <Table
+    size="dense"
+    :class="CARD_TABLE"
     aria-label="Pipeline runs"
     data-testid="pipeline-list"
   >
-    <div
-      role="row"
-      class="hidden grid-cols-[minmax(0,1fr)_9rem_6rem_4rem_8rem] gap-4 border-b border-border px-4 py-2.5 text-xs font-medium text-muted-foreground lg:grid"
-    >
-      <span role="columnheader">Run</span
-      ><span role="columnheader">Started</span
-      ><span role="columnheader">Duration</span
-      ><span role="columnheader" class="text-right">Steps</span
-      ><span role="columnheader">Status</span>
-    </div>
-    <div role="rowgroup" class="divide-y divide-border">
-      <div
+    <TableHeader :class="CARD_HEAD">
+      <TableRow>
+        <TableHead class="w-[46%]">Run</TableHead>
+        <TableHead>Started</TableHead>
+        <TableHead>Duration</TableHead>
+        <TableHead class="text-right">Steps</TableHead>
+        <TableHead>Status</TableHead>
+      </TableRow>
+    </TableHeader>
+    <TableBody :class="CARD_BODY">
+      <TableRow
         v-for="r in rows"
         :key="r.ref"
-        role="row"
-        class="group relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-4 py-3 transition-colors hover:bg-accent/30 lg:grid-cols-[minmax(0,1fr)_9rem_6rem_4rem_8rem] lg:items-center lg:gap-4 lg:py-2"
+        :class="CARD_ROW"
+        class="relative"
         data-testid="pipeline-row"
         :data-run-ref="r.ref"
         :data-status="statusOf(r).key"
       >
-        <div role="cell" class="flex min-w-0 flex-col">
+        <TableCell
+          :class="CARD_CELL"
+          class="max-w-0 max-md:col-span-2 max-md:max-w-none"
+        >
           <RouterLink
             :to="rowTo(r)"
-            class="line-clamp-2 font-medium break-words outline-none after:absolute after:inset-0 focus-visible:underline"
+            class="block truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline max-md:line-clamp-2 max-md:whitespace-normal"
             :class="
               nameOf(r).origin === 'derived' ? 'text-muted-foreground' : ''
             "
@@ -100,53 +118,49 @@ function secondary(r: PipelineRunSummary): string {
           </RouterLink>
           <span
             v-if="secondary(r) !== ''"
-            class="truncate text-sm text-muted-foreground"
+            class="block truncate text-xs text-muted-foreground"
             data-testid="pipeline-secondary"
             >{{ secondary(r) }}</span
           >
-        </div>
-        <span
-          role="cell"
-          class="text-right text-sm text-muted-foreground tabular-nums lg:text-left"
-          >{{ formatDateTime(r.startedAt) }}</span
+        </TableCell>
+        <TableCell
+          :class="[CARD_CELL, CARD_LABELLED]"
+          class="text-muted-foreground tabular-nums"
+          data-label="Started"
+          >{{ formatDateTime(r.startedAt) }}</TableCell
         >
-        <span
-          role="cell"
-          class="hidden text-sm text-muted-foreground tabular-nums lg:block"
-          >{{ duration(r) }}</span
+        <TableCell
+          :class="[CARD_CELL, CARD_LABELLED]"
+          class="text-muted-foreground tabular-nums"
+          data-label="Duration"
+          >{{ duration(r) }}</TableCell
         >
-        <span
-          role="cell"
-          class="hidden text-right text-sm tabular-nums lg:block"
-          >{{ r.stepCount }}</span
+        <TableCell
+          :class="[CARD_CELL, CARD_LABELLED]"
+          class="text-right tabular-nums"
+          data-label="Steps"
+          >{{ r.stepCount }}</TableCell
         >
-        <span
-          role="cell"
-          :class="[
-            'inline-flex flex-wrap items-center gap-x-1 text-sm',
-            statusOf(r).tone,
-          ]"
-          data-testid="pipeline-status"
-        >
-          <component
-            :is="statusOf(r).icon"
-            class="size-3.5 shrink-0"
-            aria-hidden="true"
-          />
-          {{ statusOf(r).word }}
+        <TableCell :class="CARD_CELL" class="max-md:col-span-2">
           <span
-            v-if="r.notThrough > 0"
-            class="whitespace-nowrap text-muted-foreground lg:basis-full lg:text-xs"
-            data-testid="pipeline-not-through"
-            ><span class="lg:hidden" aria-hidden="true">·&nbsp;</span
-            >{{ r.notThrough }} not through</span
+            :class="['inline-flex items-center gap-1', statusOf(r).tone]"
+            data-testid="pipeline-status"
           >
-          <span class="text-muted-foreground lg:hidden"
-            >· {{ r.stepCount }} {{ r.stepCount === 1 ? "step" : "steps" }} ·
-            {{ duration(r) }}</span
-          >
-        </span>
-      </div>
-    </div>
-  </div>
+            <component
+              :is="statusOf(r).icon"
+              class="size-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            {{ statusOf(r).word }}
+            <span
+              v-if="r.notThrough > 0"
+              class="whitespace-nowrap text-muted-foreground"
+              data-testid="pipeline-not-through"
+              >· {{ r.notThrough }} not through</span
+            >
+          </span>
+        </TableCell>
+      </TableRow>
+    </TableBody>
+  </Table>
 </template>

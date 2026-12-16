@@ -56,8 +56,8 @@ const names = computed(
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-card">
-    <Table :class="CARD_TABLE" data-testid="actions-table">
+  <div>
+    <Table size="dense" :class="CARD_TABLE" data-testid="actions-table">
       <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>End user</TableHead>
@@ -155,7 +155,7 @@ const names = computed(
           >
           <TableCell
             :class="CARD_CELL"
-            class="max-w-72 text-sm text-muted-foreground max-md:col-start-1 max-md:row-start-3 max-md:max-w-none"
+            class="max-w-40 text-sm text-muted-foreground max-md:col-start-1 max-md:row-start-3 max-md:max-w-none"
           >
             <RouterLink
               v-if="

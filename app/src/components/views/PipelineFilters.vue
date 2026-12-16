@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * Search and filters of the pipeline run list: a text search on the pipeline name and the run
+ * Search and filters of the pipeline run list, for the `filters` slot of a {@link Toolbar} (stacked in
+ * its sheet with `inSheet`): a text search on the pipeline name and the run
  * id, pickers for pipeline, worker and step whose values come from the environment's data, an artifact
  * picker (kind and id), and one removable chip per active filter. It holds no state of its own beyond the
  * text being typed: every change goes out as the whole filter state.
@@ -20,6 +21,8 @@ import {
 const props = defineProps<{
   /** The values the pickers offer; null while they are not read (the pickers are then empty). */
   facets: PipelineFacets | null;
+  /** Stack the fields, as in the toolbar's sheet, instead of one row. */
+  inSheet?: boolean;
 }>();
 const filters = defineModel<PipelineFilterState>({ required: true });
 
@@ -89,124 +92,127 @@ function remove(key: string): void {
 const PILL =
   "rounded-full border px-3 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const BUTTON =
-  "inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 </script>
 
 <template>
-  <div class="flex flex-col gap-2" data-testid="pipeline-filters">
-    <div class="flex flex-wrap items-center gap-2">
-      <form
-        role="search"
-        class="relative min-w-0 flex-1 basis-56"
-        @submit.prevent="applySearch"
-      >
-        <Search
-          class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          v-model="draft"
-          type="search"
-          aria-label="Search runs by pipeline name or run id"
-          placeholder="Search runs"
-          class="h-8 pl-8 text-sm"
-          data-testid="pipeline-search"
-          @blur="applySearch"
-        />
-      </form>
-      <PipelineFacetPicker
-        label="Pipeline"
-        any-label="Any pipeline"
-        :values="facets?.names ?? []"
-        :current="filters.name"
-        testid="pipeline-filter-name"
-        @pick="(v) => set({ name: v })"
+  <div
+    :class="
+      inSheet
+        ? 'flex flex-col items-start gap-3 [&>form]:w-full'
+        : 'flex shrink-0 items-center gap-2'
+    "
+    data-testid="pipeline-filters"
+  >
+    <form
+      role="search"
+      :class="['relative', inSheet ? '' : 'w-52 shrink-0']"
+      @submit.prevent="applySearch"
+    >
+      <Search
+        class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
       />
-      <PipelineFacetPicker
-        label="Worker"
-        any-label="Any worker"
-        :values="facets?.workers ?? []"
-        :current="filters.worker"
-        testid="pipeline-filter-worker"
-        @pick="(v) => set({ worker: v })"
+      <Input
+        v-model="draft"
+        type="search"
+        aria-label="Search runs by pipeline name or run id"
+        placeholder="Search runs"
+        class="h-7 pl-8 text-xs"
+        data-testid="pipeline-search"
+        @blur="applySearch"
       />
-      <PipelineFacetPicker
-        label="Step"
-        any-label="Any step"
-        :values="facets?.steps ?? []"
-        :current="filters.step"
-        testid="pipeline-filter-step"
-        @pick="(v) => set({ step: v })"
-      />
-      <Popover v-model:open="artifactOpen">
-        <PopoverTrigger as-child>
-          <button
-            type="button"
-            :class="BUTTON"
-            data-testid="pipeline-filter-artifact"
-          >
-            Artifact
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" class="flex w-72 flex-col gap-3">
-          <div class="flex flex-col gap-1.5">
-            <span class="text-xs text-muted-foreground">Kind</span>
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="k in kinds"
-                :key="k"
-                type="button"
-                :class="[
-                  PILL,
-                  artifactKind === k
-                    ? 'border-primary bg-accent'
-                    : 'border-border text-muted-foreground',
-                ]"
-                :aria-pressed="artifactKind === k"
-                data-testid="pipeline-filter-artifact-kind"
-                :data-value="k"
-                @click="artifactKind = k"
-              >
-                {{ k }}
-              </button>
-            </div>
+    </form>
+    <PipelineFacetPicker
+      label="Pipeline"
+      any-label="Any pipeline"
+      :values="facets?.names ?? []"
+      :current="filters.name"
+      testid="pipeline-filter-name"
+      @pick="(v) => set({ name: v })"
+    />
+    <PipelineFacetPicker
+      label="Worker"
+      any-label="Any worker"
+      :values="facets?.workers ?? []"
+      :current="filters.worker"
+      testid="pipeline-filter-worker"
+      @pick="(v) => set({ worker: v })"
+    />
+    <PipelineFacetPicker
+      label="Step"
+      any-label="Any step"
+      :values="facets?.steps ?? []"
+      :current="filters.step"
+      testid="pipeline-filter-step"
+      @pick="(v) => set({ step: v })"
+    />
+    <Popover v-model:open="artifactOpen">
+      <PopoverTrigger as-child>
+        <button
+          type="button"
+          :class="BUTTON"
+          data-testid="pipeline-filter-artifact"
+        >
+          Artifact
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" class="flex w-72 flex-col gap-3">
+        <div class="flex flex-col gap-1.5">
+          <span class="text-xs text-muted-foreground">Kind</span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="k in kinds"
+              :key="k"
+              type="button"
+              :class="[
+                PILL,
+                artifactKind === k
+                  ? 'border-primary bg-accent'
+                  : 'border-border text-muted-foreground',
+              ]"
+              :aria-pressed="artifactKind === k"
+              data-testid="pipeline-filter-artifact-kind"
+              :data-value="k"
+              @click="artifactKind = k"
+            >
+              {{ k }}
+            </button>
           </div>
-          <label class="flex flex-col gap-1.5 text-xs text-muted-foreground">
-            Id
-            <Input
-              v-model="artifactRef"
-              class="h-9 font-mono text-[13px] text-foreground"
-              data-testid="pipeline-filter-artifact-ref"
-              @keydown.enter.prevent="applyArtifact"
-            />
-          </label>
-          <button
-            type="button"
-            class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-            :disabled="!artifactReady"
-            data-testid="pipeline-filter-artifact-apply"
-            @click="applyArtifact"
-          >
-            Apply
-          </button>
-        </PopoverContent>
-      </Popover>
-    </div>
-    <div v-if="chips.length > 0" class="flex flex-wrap gap-2">
-      <button
-        v-for="c in chips"
-        :key="c.key"
-        type="button"
-        class="inline-flex max-w-full items-center gap-1 rounded-md bg-secondary px-2.5 py-1 text-sm"
-        :aria-label="`Remove filter ${c.label}`"
-        :data-testid="`pipeline-filter-chip-${c.key}`"
-        @click="remove(c.key)"
-      >
-        <span class="truncate">{{ c.label }}</span><X
-          class="size-3.5 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-      </button>
-    </div>
+        </div>
+        <label class="flex flex-col gap-1.5 text-xs text-muted-foreground">
+          Id
+          <Input
+            v-model="artifactRef"
+            class="h-9 font-mono text-[13px] text-foreground"
+            data-testid="pipeline-filter-artifact-ref"
+            @keydown.enter.prevent="applyArtifact"
+          />
+        </label>
+        <button
+          type="button"
+          class="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+          :disabled="!artifactReady"
+          data-testid="pipeline-filter-artifact-apply"
+          @click="applyArtifact"
+        >
+          Apply
+        </button>
+      </PopoverContent>
+    </Popover>
+    <button
+      v-for="c in chips"
+      :key="c.key"
+      type="button"
+      class="inline-flex h-7 max-w-48 shrink-0 items-center gap-1 rounded-md bg-secondary px-2 text-xs"
+      :aria-label="`Remove filter ${c.label}`"
+      :data-testid="`pipeline-filter-chip-${c.key}`"
+      @click="remove(c.key)"
+    >
+      <span class="truncate">{{ c.label }}</span><X
+        class="size-3.5 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+    </button>
   </div>
 </template>

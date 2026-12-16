@@ -517,8 +517,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     }
     await page.goto(`${env}/conversations`);
     await expect(page.getByTestId("filters-open")).toBeVisible();
-    await expect(page.getByTestId("issue-filter")).toHaveCount(1);
-    await expect(page.getByTestId("issue-filter")).toBeHidden();
+    // The toolbar keeps the filters out of the page until the sheet opens: one copy at a time.
+    await expect(page.getByTestId("issue-filter")).toHaveCount(0);
     await page.getByTestId("filters-open").click();
     await expect(page.getByTestId("filters-sheet")).toBeVisible();
     await expect(page.getByTestId("issue-filter")).toHaveCount(1);

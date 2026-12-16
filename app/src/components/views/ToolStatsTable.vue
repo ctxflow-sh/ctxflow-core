@@ -95,8 +95,8 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-card">
-    <Table :class="CARD_TABLE" data-testid="tool-stats-table">
+  <div>
+    <Table size="dense" :class="CARD_TABLE" data-testid="tool-stats-table">
       <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>Tool</TableHead>

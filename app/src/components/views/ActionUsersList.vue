@@ -34,8 +34,8 @@ function lastCall(t: ActionTotals): string {
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-card">
-    <Table data-testid="action-users-table">
+  <div>
+    <Table size="dense" data-testid="action-users-table">
       <TableHeader>
         <TableRow>
           <TableHead>End user</TableHead>

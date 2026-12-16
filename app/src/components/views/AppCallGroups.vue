@@ -85,8 +85,8 @@ const detailId = (i: number): string => `app-call-detail-${uid}-${i}`;
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-card">
-    <Table :class="CARD_TABLE" data-testid="app-calls-table">
+  <div>
+    <Table size="dense" :class="CARD_TABLE" data-testid="app-calls-table">
       <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>Service</TableHead>
