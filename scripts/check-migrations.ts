@@ -119,26 +119,30 @@ function blankableEnd(sql: string, i: number): number | undefined {
  * real top-level SQL only and offsets still map to the source. Quoted identifiers are kept. Throws ParseError when a
  * construct is not closed (fail closed: a file that cannot be read is a problem, never a pass).
  */
-function mask(sql: string): string {
+function mask(sql: string, commentLines: Set<number>): string {
   let out = "";
   let i = 0;
+  let line = 1;
   while (i < sql.length) {
     if (sql[i] === '"') {
       const to = quotedEnd(sql, i);
       out += sql.slice(i, to);
+      line += sql.slice(i, to).split("\n").length - 1;
       i = to;
       continue;
     }
     const end = blankableEnd(sql, i);
     const to = end ?? i + 1;
     const chunk = sql.slice(i, to);
+    if (chunk.startsWith("--")) commentLines.add(line);
+    line += chunk.split("\n").length - 1;
     out += end === undefined ? chunk : chunk.replace(/[^\n]/g, " ");
     i = to;
   }
   return out;
 }
 
-const IDENT = String.raw`(?:"[^"]+"|[A-Za-z_]\w*)`;
+const IDENT = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_]\w*)`;
 const QNAME = String.raw`${IDENT}(?:\s*\.\s*${IDENT})?`;
 
 /** `"public"."span"` to `span`; `drizzle.__drizzle_migrations` to `drizzle.__drizzle_migrations`. */
@@ -146,7 +150,9 @@ function normalizeName(raw: string): string {
   const parts = raw
     .split(".")
     .map((p) => p.trim())
-    .map((p) => (p.startsWith('"') ? p.slice(1, -1) : p.toLowerCase()));
+    .map((p) =>
+      p.startsWith('"') ? p.slice(1, -1).replace(/""/g, '"') : p.toLowerCase(),
+    );
   const name = parts[parts.length - 1] ?? "";
   const schema = parts[0] ?? "";
   if (parts.length < 2 || schema === "public") return name;
@@ -206,12 +212,19 @@ interface Violation {
 function parseAnnotations(
   name: string,
   lines: string[],
-): { byLine: Map<number, Rule>; problems: string[] } {
+  commentLines: Set<number>,
+): {
+  byLine: Map<number, Rule>;
+  annotationLines: Set<number>;
+  problems: string[];
+} {
   const byLine = new Map<number, Rule>();
+  const annotationLines = new Set<number>();
   const problems: string[] = [];
   lines.forEach((l, i) => {
-    const m = ANNOTATION_RE.exec(l);
+    const m = commentLines.has(i + 1) ? ANNOTATION_RE.exec(l) : null;
     if (!m) return;
+    annotationLines.add(i + 1);
     const body = (m[1] ?? "").trim();
     const parsed = /^allow\s+(\S+)/.exec(body);
     if (!parsed) {
@@ -231,21 +244,17 @@ function parseAnnotations(
       problems.push(`${name}:${i + 1}: annotation "${rule}" needs a reason.`);
     else byLine.set(i + 1, rule);
   });
-  return { byLine, problems };
+  return { byLine, annotationLines, problems };
 }
 
 /** The annotations in the unbroken run of annotation lines right above `line`. */
 function annotationsAbove(
   line: number,
-  lines: string[],
+  annotationLines: Set<number>,
   byLine: Map<number, Rule>,
 ): Map<Rule, number> {
   const allowed = new Map<Rule, number>();
-  for (
-    let l = line - 1;
-    l >= 1 && ANNOTATION_RE.test(lines[l - 1] ?? "");
-    l--
-  ) {
+  for (let l = line - 1; annotationLines.has(l); l--) {
     const rule = byLine.get(l);
     if (rule) allowed.set(rule, l);
   }
@@ -257,11 +266,10 @@ function annotationsAbove(
  * statement that starts on the line below it.
  */
 function splitStatements(
-  sql: string,
   masked: string,
+  annotationLines: Set<number>,
   byLine: Map<number, Rule>,
 ): Statement[] {
-  const lines = sql.split("\n");
   const out: Statement[] = [];
   let start = 0;
   let prevLine = 0;
@@ -274,7 +282,7 @@ function splitStatements(
       const allowed =
         line === prevLine
           ? new Map<Rule, number>()
-          : annotationsAbove(line, lines, byLine);
+          : annotationsAbove(line, annotationLines, byLine);
       out.push({ text, line, allowed });
       prevLine = line;
     }
@@ -283,6 +291,15 @@ function splitStatements(
   for (let i = 0; i < masked.length; i++) if (masked[i] === ";") flush(i);
   flush(masked.length);
   return out;
+}
+
+/** True for one ALTER TABLE action that adds a UNIQUE / PRIMARY KEY constraint (or column) without `USING INDEX`. */
+function buildsBlockingIndex(action: string): boolean {
+  if (/\busing\s+index\b/i.test(action)) return false;
+  if (ADD_KEY_RE.test(action)) return true;
+  const newColumn =
+    /^\s*add\s+(?!constraint\b|unique\b|primary\b|foreign\b|check\b|exclude\b)/i;
+  return newColumn.test(action) && /\b(?:unique|primary\s+key)\b/i.test(action);
 }
 
 /** Rule 1: a non-concurrent index (or a UNIQUE / PRIMARY KEY constraint that builds one) on a big table. */
@@ -300,11 +317,11 @@ function indexViolations(st: Statement, created: Set<string>): Violation[] {
       },
     ];
   const body = alter ? st.text.slice(alter[0].length) : "";
-  if (ADD_KEY_RE.test(body) && !/\busing\s+index\b/i.test(body))
+  if (body.split(",").some(buildsBlockingIndex))
     return [
       {
         rule,
-        message: `ADD UNIQUE / PRIMARY KEY on "${table}" builds a blocking index: create the index CONCURRENTLY first and add the constraint USING INDEX (or annotate "${rule}" with a reason).`,
+        message: `ADD UNIQUE / PRIMARY KEY (also on a new column) on "${table}" builds a blocking index: create the index CONCURRENTLY first and add the constraint USING INDEX (or annotate "${rule}" with a reason).`,
       },
     ];
   return [];
@@ -323,7 +340,7 @@ function destructiveViolations(st: Statement): Violation[] {
       rule,
       message: 'DROP COLUMN needs a "destructive" annotation.',
     });
-  if (/\brename\b/i.test(body))
+  if (/\brename\b(?!\s+constraint\b)/i.test(body))
     out.push({ rule, message: 'RENAME needs a "destructive" annotation.' });
   return out;
 }
@@ -360,22 +377,56 @@ function writeViolations(st: Statement): Violation[] {
     }));
 }
 
+const CONCURRENT_FILE_STATEMENT_RES = [
+  /^create\s+(?:unique\s+)?index\s+concurrently\b/i,
+  /^drop\s+index\s+concurrently\b/i,
+  /^reindex\b.*\bconcurrently\b/i,
+  /^alter\s+table\b.*\badd\s+constraint\b.*\busing\s+index\b/i,
+];
+
+/**
+ * A migration that contains CONCURRENTLY runs without a transaction, so it may hold only the index statements.
+ * No annotation waives this.
+ */
+function concurrentFileProblems(
+  name: string,
+  masked: string,
+  statements: Statement[],
+): string[] {
+  if (!/\bconcurrently\b/i.test(masked)) return [];
+  return statements
+    .filter(
+      (st) => !CONCURRENT_FILE_STATEMENT_RES.some((re) => re.test(st.text)),
+    )
+    .map(
+      (st) =>
+        `${name}:${st.line}: a migration with CONCURRENTLY runs outside a transaction and may hold only CREATE INDEX CONCURRENTLY, DROP INDEX CONCURRENTLY, REINDEX CONCURRENTLY and ADD CONSTRAINT ... USING INDEX; move this statement to its own migration.`,
+    );
+}
+
 /** Problems of one migration against rules 1 to 3 and the annotation syntax (CRLF is read as LF). */
 export function findRuleProblems(name: string, source: string): string[] {
   const sql = source.replace(/\r\n/g, "\n");
-  const { byLine, problems } = parseAnnotations(name, sql.split("\n"));
+  const commentLines = new Set<number>();
   let masked: string;
   try {
-    masked = mask(sql);
+    masked = mask(sql, commentLines);
   } catch (err) {
     const why = err instanceof ParseError ? err.message : String(err);
-    return [...problems, `${name}: cannot parse the file (${why}).`];
+    return [`${name}: cannot parse the file (${why}).`];
   }
+  const { byLine, annotationLines, problems } = parseAnnotations(
+    name,
+    sql.split("\n"),
+    commentLines,
+  );
   const created = new Set<string>();
   for (const m of masked.matchAll(CREATE_TABLE_RE))
     created.add(normalizeName(m[1] ?? ""));
   const used = new Set<number>();
-  for (const st of splitStatements(sql, masked, byLine)) {
+  const statements = splitStatements(masked, annotationLines, byLine);
+  problems.push(...concurrentFileProblems(name, masked, statements));
+  for (const st of statements) {
     const found = [
       ...indexViolations(st, created),
       ...destructiveViolations(st),

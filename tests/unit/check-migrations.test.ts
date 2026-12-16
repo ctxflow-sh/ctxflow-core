@@ -289,3 +289,63 @@ describe("migration set and lock", () => {
     expect(next["0005_old"]).toBe("keep");
   });
 });
+
+describe("migrations that contain CONCURRENTLY", () => {
+  it("fails when another statement shares the file, even with an annotation", () => {
+    const sql =
+      "CREATE INDEX CONCURRENTLY a ON span (x);--> statement-breakpoint\nALTER TABLE foo ADD COLUMN b int;";
+    expect(rules(sql)).toHaveLength(1);
+    expect(
+      rules(
+        "CREATE INDEX CONCURRENTLY a ON span (x);\n-- migration-check: allow destructive -- r\nDROP TABLE foo;",
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+  it("passes with only index statements", () => {
+    const sql = [
+      "CREATE UNIQUE INDEX CONCURRENTLY a ON span (x);",
+      "DROP INDEX CONCURRENTLY b;",
+      "REINDEX INDEX CONCURRENTLY c;",
+      "ALTER TABLE span ADD CONSTRAINT u UNIQUE USING INDEX a;",
+    ].join("\n--> statement-breakpoint\n");
+    expect(rules(sql)).toEqual([]);
+  });
+});
+
+describe("doubled quotes in identifiers", () => {
+  it("still sees the table of an index with a doubled-quote name", () => {
+    expect(rules('CREATE INDEX "a""b" ON "span" (x);')).toHaveLength(1);
+    expect(rules('CREATE INDEX "a""b" ON "organization" (x);')).toEqual([]);
+  });
+});
+
+describe("inline column constraints on big tables", () => {
+  it("fails on ADD COLUMN ... UNIQUE / PRIMARY KEY", () => {
+    expect(rules("ALTER TABLE span ADD COLUMN x int UNIQUE;")).toHaveLength(1);
+    expect(rules("ALTER TABLE span ADD x int PRIMARY KEY;")).toHaveLength(1);
+  });
+  it("passes on a plain column or a small table", () => {
+    expect(rules("ALTER TABLE span ADD COLUMN x int;")).toEqual([]);
+    expect(rules("ALTER TABLE organization ADD COLUMN x int UNIQUE;")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("RENAME CONSTRAINT", () => {
+  it("is not destructive, a column or table rename is", () => {
+    expect(rules("ALTER TABLE foo RENAME CONSTRAINT a TO b;")).toEqual([]);
+    expect(rules("ALTER TABLE foo RENAME COLUMN a TO b;")).toHaveLength(1);
+  });
+});
+
+describe("annotations inside strings", () => {
+  it("are ignored", () => {
+    const sql =
+      "SELECT '\n-- migration-check: allow destructive -- r\n';\nDROP TABLE foo;";
+    expect(rules(sql)).toHaveLength(1);
+    const dollar =
+      "DO $$\n-- migration-check: allow destructive -- r\n$$;\nDROP TABLE foo;";
+    expect(rules(dollar)).toHaveLength(1);
+  });
+});
