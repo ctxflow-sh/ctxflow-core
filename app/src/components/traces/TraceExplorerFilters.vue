@@ -58,7 +58,7 @@ defineEmits<{ apply: []; reset: [] }>();
         data-testid="trace-filter-status"
       >
         <option value="">Any</option>
-        <option value="unset">Unset</option>
+        <option value="unset">Not set</option>
         <option value="ok">OK</option>
         <option value="error">Error</option>
       </select>

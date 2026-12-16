@@ -46,7 +46,7 @@ export const SIGNAL_CATALOG: Record<
   },
   S4: {
     collected: true,
-    name: "Retrieval with ids",
+    name: "Retrieval with IDs",
     unlockedBy: "Retriever spans with document.id and score",
   },
   S5: {

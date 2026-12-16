@@ -102,7 +102,10 @@ const nameOf = (r: ConversationSummary) =>
         >
           <RouterLink
             v-if="r.principalRef !== null"
-            :to="{ path: pathOf('tools'), query: { user: r.principalRef } }"
+            :to="{
+              path: pathOf('conversations'),
+              query: { user: r.principalRef },
+            }"
             class="relative z-10 hover:text-foreground hover:underline"
             data-testid="conversation-user-link"
             >{{ r.principalRef }}</RouterLink><span v-else class="italic"

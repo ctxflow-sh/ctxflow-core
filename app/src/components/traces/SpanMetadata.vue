@@ -5,7 +5,12 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
 import type { SpanSummary, TraceLinks } from "#shared/trace-read";
-import { formatDateTime, formatMs, MS_ELAPSED } from "@/lib/format";
+import {
+  formatDateTime,
+  formatMs,
+  MS_ELAPSED,
+  spanStatusText,
+} from "@/lib/format";
 const props = defineProps<{
   span: SpanSummary;
   spans: SpanSummary[];
@@ -34,7 +39,7 @@ const children = computed(() =>
 const { copy } = useClipboard();
 const facts = computed(() => [
   ["Service", props.span.serviceName ?? "—"],
-  ["Status", props.span.status],
+  ["Status", spanStatusText(props.span.status)],
   ["Kind", props.span.kind],
   [
     "Scope",

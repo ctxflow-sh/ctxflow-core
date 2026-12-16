@@ -109,7 +109,7 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
           <TableHead class="text-right">Failed</TableHead>
           <TableHead class="text-right">Reads</TableHead>
           <TableHead class="text-right">Writes</TableHead>
-          <TableHead class="text-right">Unkn.</TableHead>
+          <TableHead class="text-right">Unknown</TableHead>
           <TableHead class="text-right">Median</TableHead>
           <TableHead class="text-right">p95</TableHead>
         </TableRow>

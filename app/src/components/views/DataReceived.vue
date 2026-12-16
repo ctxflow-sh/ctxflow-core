@@ -88,7 +88,7 @@ function stateOf(
   if (age <= SILENT_AFTER_MS || s.lastSeen === null)
     return { text: "receiving", tone: "ok" };
   return {
-    text: `silent ${Math.floor(age / DAY_MS)} d`,
+    text: `no data ${Math.floor(age / DAY_MS)} d`,
     tone: sideTone("silent", props.kind ?? "other", side),
   };
 }

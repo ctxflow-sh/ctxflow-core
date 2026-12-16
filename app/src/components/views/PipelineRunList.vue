@@ -9,7 +9,9 @@ import { CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
 import type { PipelineRunSummary } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
-import { formatDateTime, formatSpan } from "@/lib/format";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import { formatDateTime, formatSpan, plural } from "@/lib/format";
+import { NOT_THROUGH_HINT } from "@/lib/pipeline-list";
 import {
   Table,
   TableBody,
@@ -154,10 +156,17 @@ function secondary(r: PipelineRunSummary): string {
             {{ statusOf(r).word }}
             <span
               v-if="r.notThrough > 0"
-              class="whitespace-nowrap text-muted-foreground"
-              data-testid="pipeline-not-through"
-              >· {{ r.notThrough }} not through</span
+              class="inline-flex items-center gap-0.5 text-muted-foreground"
             >
+              <span class="whitespace-nowrap" data-testid="pipeline-not-through"
+                >· {{ plural(r.notThrough, "input") }} did not get through</span
+              ><InfoPopover
+                label="inputs that did not get through"
+                :text="NOT_THROUGH_HINT"
+                class="relative z-10"
+                testid="pipeline-not-through-info"
+              />
+            </span>
           </span>
         </TableCell>
       </TableRow>

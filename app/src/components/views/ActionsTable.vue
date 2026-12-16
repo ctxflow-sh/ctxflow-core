@@ -25,7 +25,7 @@ import {
   statusLabel,
 } from "@/lib/format";
 import { turnLabel } from "#shared/display-name";
-import { toolLabel } from "@/lib/turn-view";
+import { LOCAL_HINT, REMOTE_HINT, toolLabel } from "@/lib/turn-view";
 import { spanTo } from "@/lib/trace-links";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -107,11 +107,7 @@ const names = computed(
               >{{ toolLabel(a.toolName)
               }}<InfoPopover
                 label="where the call ran"
-                :text="
-                  a.remote
-                    ? 'Remote: the call crossed a process boundary (client and server spans).'
-                    : 'Local: the tool ran inside the agent process; there is no server span.'
-                "
+                :text="a.remote ? REMOTE_HINT : LOCAL_HINT"
                 :data-where="a.remote ? 'remote' : 'local'"
                 testid="action-where"
             /></span>

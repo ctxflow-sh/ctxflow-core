@@ -640,7 +640,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const none = await neverRetrieved(bare, cookieBare);
     expect(none.result.status).toBe("unavailable");
     expect(none.result.value).toBeNull();
-    expect(none.result.unlockedBy).toContain("Retrieval with ids");
+    expect(none.result.unlockedBy).toContain("Retrieval with IDs");
     expect(none.result.unlockedBy).toContain("Index writes");
     // The guide section of the first missing signal (S4).
     expect(none.result.docsPath).toBe(
@@ -655,7 +655,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(s9.result.status).toBe("unavailable");
     expect(s9.result.value).toBeNull();
     expect(s9.result.unlockedBy).toContain("Index writes");
-    expect(s9.result.unlockedBy).not.toContain("Retrieval with ids");
+    expect(s9.result.unlockedBy).not.toContain("Retrieval with IDs");
     expect(s9.result.docsPath).toBe(
       "https://docs.ctxflow.sh/instrument/ingestion/",
     );
@@ -667,7 +667,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const s4 = await neverRetrieved(noRetrieval, cookieNoRetrieval);
     expect(s4.result.status).toBe("unavailable");
     expect(s4.result.value).toBeNull();
-    expect(s4.result.unlockedBy).toContain("Retrieval with ids");
+    expect(s4.result.unlockedBy).toContain("Retrieval with IDs");
     expect(s4.result.unlockedBy).not.toContain("Index writes");
   });
 });

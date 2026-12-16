@@ -10,7 +10,8 @@ import { turnLabel } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatMs, MS_ELAPSED, plural } from "@/lib/format";
-import type { PathOf } from "@/lib/trace-links";
+import InfoPopover from "@/components/views/InfoPopover.vue";
+import { OBSERVED_HINT, type PathOf } from "@/lib/trace-links";
 
 const props = defineProps<{ data: TraceDetail; pathOf: PathOf }>();
 /** The pipeline runs of the steps of the trace, once each. */
@@ -38,7 +39,12 @@ const duration = computed(() =>
     >
       {{ data.summary.name }}
     </h2>
-    <Badge variant="soft" class="shrink-0">Observed trace</Badge>
+    <Badge variant="soft" class="shrink-0">Observed trace</Badge
+    ><InfoPopover
+      label="observed traces"
+      :text="OBSERVED_HINT"
+      testid="trace-observed-info"
+    />
     <span class="shrink-0 text-muted-foreground tabular-nums"
       >{{ plural(data.summary.spanCount, "span") }} ·
       {{ plural(data.summary.errorCount, "error") }}
