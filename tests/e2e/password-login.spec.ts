@@ -17,6 +17,8 @@ test.beforeAll(async ({ admin }) => {
   }
   server = await startBuiltServer(appUrl, authSecret, {
     CTXFLOW_AUTH_METHODS: "password,magic-link",
+    CTXFLOW_LEGAL_TERMS_URL: "https://ctxflow.sh/terms",
+    CTXFLOW_LEGAL_TERMS_VERSION: "2026-12-05",
   });
   // An invitation, as an owner sends one, and the account it creates through the real join entry point.
   const id = randomUUID();
