@@ -7,8 +7,8 @@
 import { cn } from "@/lib/utils";
 
 defineProps<{
-  /** Sides that draw a border, e.g. `"b"` or `"r b"`. */
-  border?: string;
+  /** Sides that draw a border. */
+  border?: ReadonlyArray<"t" | "r" | "b" | "l">;
   /** The body scrolls inside the panel instead of the page. */
   scroll?: boolean;
 }>();

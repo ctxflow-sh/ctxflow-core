@@ -4,7 +4,7 @@
  * separator (pointer, or arrows, PageUp/PageDown, Home and End) and the size is kept in `localStorage`:
  * `vertical` puts the detail above the list, `horizontal` puts it to the right. From `md` to `lg` they
  * stack and the page scrolls. Below `md` an open detail takes the whole area behind a "Back" button
- * and the list is hidden. `close` is emitted by that button and by the close button of the header.
+ * and the list is hidden. `orientation` is fixed at mount (it sets the axis of the separator). `close` is emitted by that button and by the close button of the header.
  */
 import { ChevronLeft, X } from "@lucide/vue";
 import { useStorage } from "@vueuse/core";

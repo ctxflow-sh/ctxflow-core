@@ -15,8 +15,8 @@ const size = inject(TABLE_SIZE_KEY, ref("default"));
     data-slot="table-row"
     :class="
       cn(
-        size === 'dense' && 'hover:bg-accent/40',
         'hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors',
+        size === 'dense' && 'hover:bg-accent/40',
         props.class,
       )
     "

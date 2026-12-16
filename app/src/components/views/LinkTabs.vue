@@ -2,6 +2,7 @@
 /** A row of pill links where one is current; each link's route is given by the caller. */
 import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
+import type { TabsVariant } from "@/components/ui/tabs/context";
 
 withDefaults(
   defineProps<{
@@ -14,10 +15,10 @@ withDefaults(
     testid: string;
     /** Prefix of each link's `data-testid`; the tab id follows. */
     itemTestid: string;
-    /** `pill` (default) or `underline`, the look of the dock tabs. */
-    variant?: "pill" | "underline";
+    /** `default` (pill) or `underline`, the look of the dock tabs. */
+    variant?: TabsVariant;
   }>(),
-  { variant: "pill" },
+  { variant: "default" },
 );
 </script>
 

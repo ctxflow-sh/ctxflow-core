@@ -42,7 +42,8 @@ const isMd = useMediaQuery("(min-width: 768px)");
 <template>
   <div
     class="flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-3"
-    role="toolbar"
+    role="region"
+    aria-label="Filters and actions"
     data-testid="toolbar"
   >
     <div v-if="$slots.leading" class="flex shrink-0 items-center gap-2">

@@ -251,7 +251,7 @@ const redact = ref(true);
       </SettingsSection>
     </div>
 
-    <Panel border="b" class="border border-border">
+    <Panel :border="['b']" class="border border-border">
       <template #header><PanelHeader title="Panel" count="2" /></template>
       <p class="p-3 text-sm text-muted-foreground">
         Edge-to-edge section: no radius, no shadow.

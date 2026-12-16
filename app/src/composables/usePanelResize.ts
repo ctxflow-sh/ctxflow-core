@@ -1,5 +1,5 @@
 import { useEventListener } from "@vueuse/core";
-import { computed, onMounted, ref, type Ref } from "vue";
+import { computed, onMounted, ref, type ComputedRef, type Ref } from "vue";
 
 /** Options of {@link usePanelResize}. */
 export interface PanelResizeOptions {
@@ -31,12 +31,29 @@ const ARROWS = {
   "x-start": { grow: "ArrowRight", shrink: "ArrowLeft" },
 } as const;
 
+/** What {@link usePanelResize} returns. */
+export interface PanelResize {
+  /** Current size, clamped to the limits. */
+  shown: ComputedRef<number>;
+  /** Biggest size the bounding box allows. */
+  ceiling: Ref<number>;
+  dragging: Ref<boolean>;
+  /** Listeners for the separator element. */
+  handlers: {
+    pointerdown: (e: PointerEvent) => void;
+    pointermove: (e: PointerEvent) => void;
+    pointerup: () => void;
+    pointercancel: () => void;
+    keydown: (e: KeyboardEvent) => void;
+  };
+}
+
 /**
  * Drag and keyboard logic of a resize handle: pointer capture, a size clamped between `min` and what the
  * bounding box allows, arrows, PageUp/PageDown, Home and End. The caller binds `handlers` to the
  * `role="separator"` element and reads `shown` and `ceiling` for its aria values.
  */
-export function usePanelResize(o: PanelResizeOptions) {
+export function usePanelResize(o: PanelResizeOptions): PanelResize {
   const dragging = ref(false);
   /** Biggest the panel can be: what the bounding box has, less the room kept for the rest. */
   const ceiling = ref(900);
@@ -100,8 +117,6 @@ export function usePanelResize(o: PanelResizeOptions) {
     shown,
     ceiling,
     dragging,
-    measure,
-    /** Listeners for the separator element. */
     handlers: {
       pointerdown: start,
       pointermove: move,
