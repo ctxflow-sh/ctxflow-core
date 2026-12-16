@@ -58,17 +58,40 @@ export type MigrationLock = Record<string, string>;
 /** Hash of a migration, ignoring whole-line SQL comments (as the Docker image does) but keeping statement breakpoints. */
 export function hashMigration(sql: string): string {
   const kept = sql
+    .replace(/\r\n/g, "\n")
     .split("\n")
     .filter((l) => !/^\s*--/.test(l) || /-->\s*statement-breakpoint/.test(l));
   return createHash("sha256").update(kept.join("\n")).digest("hex");
 }
 
-/** End offset of the string literal that starts at `i` (`''` is an escaped quote). */
+/** Raised when the masker cannot tell where a string, comment or identifier ends: the file is then reported, not skipped. */
+class ParseError extends Error {}
+
+/** End offset of the string literal that starts at `i`; `''` is an escaped quote, and `\` too in an `E'...'` string. */
 function stringEnd(sql: string, i: number): number {
+  const prev = sql[i - 1];
+  const escapes =
+    (prev === "e" || prev === "E") && !/\w/.test(sql[i - 2] ?? "");
   let j = i + 1;
-  while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'"))
-    j += sql[j] === "'" ? 2 : 1;
-  return Math.min(j + 1, sql.length);
+  while (j < sql.length) {
+    const c = sql[j];
+    if (escapes && c === "\\") j += 2;
+    else if (c !== "'") j++;
+    else if (sql[j + 1] === "'") j += 2;
+    else return j + 1;
+  }
+  throw new ParseError("unterminated string literal");
+}
+
+/** End offset of the quoted identifier that starts at `i`; `""` is an escaped quote. */
+function quotedEnd(sql: string, i: number): number {
+  let j = i + 1;
+  while (j < sql.length) {
+    if (sql[j] !== '"') j++;
+    else if (sql[j + 1] === '"') j += 2;
+    else return j + 1;
+  }
+  throw new ParseError("unterminated quoted identifier");
 }
 
 /** End offset of the comment, string literal or dollar-quoted body that starts at `i`; undefined when none starts there. */
@@ -80,26 +103,34 @@ function blankableEnd(sql: string, i: number): number | undefined {
   }
   if (rest.startsWith("/*")) {
     const end = sql.indexOf("*/", i + 2);
-    return end === -1 ? sql.length : end + 2;
+    if (end === -1) throw new ParseError("unterminated block comment");
+    return end + 2;
   }
   if (sql[i] === "'") return stringEnd(sql, i);
-  const tag = /^\$[A-Za-z_]*\$/.exec(rest)?.[0];
+  const tag = /^\$(?:[A-Za-z_]\w*)?\$/.exec(rest)?.[0];
   if (tag === undefined) return undefined;
   const end = sql.indexOf(tag, i + tag.length);
-  return end === -1 ? undefined : end + tag.length;
+  if (end === -1) throw new ParseError(`unterminated dollar quote ${tag}`);
+  return end + tag.length;
 }
 
 /**
  * Replaces comments, string literals and dollar-quoted bodies with spaces (newlines kept), so keywords are matched on
- * real top-level SQL only and offsets still map to the source. Quoted identifiers are kept.
+ * real top-level SQL only and offsets still map to the source. Quoted identifiers are kept. Throws ParseError when a
+ * construct is not closed (fail closed: a file that cannot be read is a problem, never a pass).
  */
 function mask(sql: string): string {
   let out = "";
   let i = 0;
   while (i < sql.length) {
-    const quoted = sql[i] === '"' ? sql.indexOf('"', i + 1) : -1;
-    const end = quoted === -1 ? blankableEnd(sql, i) : undefined;
-    const to = end ?? (quoted === -1 ? i + 1 : quoted + 1);
+    if (sql[i] === '"') {
+      const to = quotedEnd(sql, i);
+      out += sql.slice(i, to);
+      i = to;
+      continue;
+    }
+    const end = blankableEnd(sql, i);
+    const to = end ?? i + 1;
     const chunk = sql.slice(i, to);
     out += end === undefined ? chunk : chunk.replace(/[^\n]/g, " ");
     i = to;
@@ -126,8 +157,9 @@ function isBigTable(table: string): boolean {
   return BIG_TABLES.has(table) || table.startsWith("span_");
 }
 
+// A plain CREATE TABLE only: with IF NOT EXISTS the table may already exist (and be big).
 const CREATE_TABLE_RE = new RegExp(
-  String.raw`\bcreate\s+(?:(?:global\s+|local\s+)?(?:temp|temporary)\s+|unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?(${QNAME})`,
+  String.raw`\bcreate\s+(?:(?:global\s+|local\s+)?(?:temp|temporary)\s+|unlogged\s+)?table\s+(?!if\s+not\s+exists\b)(${QNAME})`,
   "gi",
 );
 const CREATE_INDEX_RE = new RegExp(
@@ -135,14 +167,24 @@ const CREATE_INDEX_RE = new RegExp(
   "i",
 );
 const ALTER_TABLE_RE = new RegExp(
-  String.raw`^alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${QNAME}`,
+  String.raw`^alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(${QNAME})`,
   "i",
 );
-const UPDATE_RE = new RegExp(String.raw`^update\s+(?:only\s+)?(${QNAME})`, "i");
+const ADD_KEY_RE = new RegExp(
+  String.raw`\badd\s+(?:constraint\s+${IDENT}\s+)?(?:unique|primary\s+key)\b`,
+  "i",
+);
+const DROP_COLUMN_RE =
+  /\bdrop\s+(?!(?:constraint|default|not|expression|identity)\b)\S/i;
+const UPDATE_RE = new RegExp(
+  String.raw`\bupdate\s+(?:only\s+)?(${QNAME})`,
+  "gi",
+);
 const DELETE_RE = new RegExp(
-  String.raw`^delete\s+from\s+(?:only\s+)?(${QNAME})`,
-  "i",
+  String.raw`\bdelete\s+from\s+(?:only\s+)?(${QNAME})`,
+  "gi",
 );
+const INSERT_RE = new RegExp(String.raw`\binsert\s+into\s+(${QNAME})`, "gi");
 const TRUNCATE_RE = /^truncate\s+(?:table\s+)?/i;
 const ANNOTATION_RE = /^\s*--\s*migration-check:(.*)$/;
 
@@ -150,11 +192,17 @@ interface Statement {
   text: string;
   /** 1-based line of its first token. */
   line: number;
-  /** Rules waived by the annotation lines directly above it. */
-  allowed: Set<Rule>;
+  /** Rules waived by the annotations directly above it, with the line of each annotation. */
+  allowed: Map<Rule, number>;
 }
 
-/** Parses the annotations of a file; returns the allowed rules per annotation line (1-based) and the format problems. */
+/** A broken rule in one statement; `rule` is the annotation that would waive it. */
+interface Violation {
+  rule: Rule;
+  message: string;
+}
+
+/** Parses the annotations of a file; returns the rule per annotation line (1-based) and the format problems. */
 function parseAnnotations(
   name: string,
   lines: string[],
@@ -186,25 +234,49 @@ function parseAnnotations(
   return { byLine, problems };
 }
 
-/** Splits one file into its top-level statements (on `;` in the masked text), with the annotations above each. */
-function splitStatements(sql: string, byLine: Map<number, Rule>): Statement[] {
-  const masked = mask(sql);
+/** The annotations in the unbroken run of annotation lines right above `line`. */
+function annotationsAbove(
+  line: number,
+  lines: string[],
+  byLine: Map<number, Rule>,
+): Map<Rule, number> {
+  const allowed = new Map<Rule, number>();
+  for (
+    let l = line - 1;
+    l >= 1 && ANNOTATION_RE.test(lines[l - 1] ?? "");
+    l--
+  ) {
+    const rule = byLine.get(l);
+    if (rule) allowed.set(rule, l);
+  }
+  return allowed;
+}
+
+/**
+ * Splits one file into its top-level statements (on `;` in the masked text). An annotation covers only the first
+ * statement that starts on the line below it.
+ */
+function splitStatements(
+  sql: string,
+  masked: string,
+  byLine: Map<number, Rule>,
+): Statement[] {
   const lines = sql.split("\n");
   const out: Statement[] = [];
   let start = 0;
+  let prevLine = 0;
   const flush = (end: number): void => {
     const raw = masked.slice(start, end);
     const lead = raw.length - raw.trimStart().length;
     const text = raw.trim().replace(/\s+/g, " ");
     if (text !== "") {
       const line = masked.slice(0, start + lead).split("\n").length;
-      const allowed = new Set<Rule>();
-      for (let l = line - 1; l >= 1; l--) {
-        if (!/^\s*--/.test(lines[l - 1] ?? "")) break;
-        const rule = byLine.get(l);
-        if (rule) allowed.add(rule);
-      }
+      const allowed =
+        line === prevLine
+          ? new Map<Rule, number>()
+          : annotationsAbove(line, lines, byLine);
       out.push({ text, line, allowed });
+      prevLine = line;
     }
     start = end + 1;
   };
@@ -213,75 +285,113 @@ function splitStatements(sql: string, byLine: Map<number, Rule>): Statement[] {
   return out;
 }
 
-/** Rule 1: a non-concurrent index on a big table that this file did not create. */
-function indexProblems(st: Statement, created: Set<string>): string[] {
+/** Rule 1: a non-concurrent index (or a UNIQUE / PRIMARY KEY constraint that builds one) on a big table. */
+function indexViolations(st: Statement, created: Set<string>): Violation[] {
+  const rule = "non-concurrent-index";
   const index = CREATE_INDEX_RE.exec(st.text);
-  if (!index || index[1] !== undefined) return [];
-  const table = normalizeName(index[2] ?? "");
-  if (
-    !isBigTable(table) ||
-    created.has(table) ||
-    st.allowed.has("non-concurrent-index")
-  )
-    return [];
-  return [
-    `CREATE INDEX on "${table}" must use CONCURRENTLY (or annotate "non-concurrent-index" with a reason).`,
-  ];
+  const alter = ALTER_TABLE_RE.exec(st.text);
+  const table = normalizeName((index?.[2] ?? alter?.[1]) || "");
+  if (table === "" || !isBigTable(table) || created.has(table)) return [];
+  if (index && index[1] === undefined)
+    return [
+      {
+        rule,
+        message: `CREATE INDEX on "${table}" must use CONCURRENTLY (or annotate "${rule}" with a reason).`,
+      },
+    ];
+  const body = alter ? st.text.slice(alter[0].length) : "";
+  if (ADD_KEY_RE.test(body) && !/\busing\s+index\b/i.test(body))
+    return [
+      {
+        rule,
+        message: `ADD UNIQUE / PRIMARY KEY on "${table}" builds a blocking index: create the index CONCURRENTLY first and add the constraint USING INDEX (or annotate "${rule}" with a reason).`,
+      },
+    ];
+  return [];
 }
 
-/** Rule 2: DROP TABLE, DROP COLUMN and RENAME without an annotation. */
-function destructiveProblems(st: Statement): string[] {
-  if (st.allowed.has("destructive")) return [];
-  const problems: string[] = [];
+/** Rule 2: DROP TABLE, DROP COLUMN (with or without the word COLUMN) and RENAME. */
+function destructiveViolations(st: Statement): Violation[] {
+  const rule = "destructive";
+  const out: Violation[] = [];
   if (/^drop\s+table\b/i.test(st.text))
-    problems.push('DROP TABLE needs a "destructive" annotation.');
+    out.push({ rule, message: 'DROP TABLE needs a "destructive" annotation.' });
   const alter = ALTER_TABLE_RE.exec(st.text);
   const body = alter ? st.text.slice(alter[0].length) : "";
-  if (/\bdrop\s+column\b/i.test(body))
-    problems.push('DROP COLUMN needs a "destructive" annotation.');
+  if (DROP_COLUMN_RE.test(body))
+    out.push({
+      rule,
+      message: 'DROP COLUMN needs a "destructive" annotation.',
+    });
   if (/\brename\b/i.test(body))
-    problems.push('RENAME needs a "destructive" annotation.');
-  return problems;
+    out.push({ rule, message: 'RENAME needs a "destructive" annotation.' });
+  return out;
 }
 
-/** Tables a top-level UPDATE, DELETE or TRUNCATE statement writes to. */
+/** Tables a top-level statement writes to; a statement that starts with WITH is scanned whole (writing CTEs). */
 function writtenTables(text: string): string[] {
-  const single = UPDATE_RE.exec(text) ?? DELETE_RE.exec(text);
-  if (single) return [normalizeName(single[1] ?? "")];
-  const trunc = TRUNCATE_RE.exec(text);
-  if (!trunc) return [];
-  const list = text
-    .slice(trunc[0].length)
-    .split(/\b(?:restart|continue|cascade|restrict)\b/i)[0];
-  return (list ?? "")
-    .split(",")
-    .map((t) => t.trim().replace(/^only\s+/i, ""))
-    .filter((t) => t !== "")
-    .map(normalizeName);
+  const tables: string[] = [];
+  const truncate = TRUNCATE_RE.exec(text);
+  if (truncate) {
+    const list = text
+      .slice(truncate[0].length)
+      .split(/\b(?:restart|continue|cascade|restrict)\b/i)[0];
+    for (const t of (list ?? "").split(","))
+      tables.push(t.trim().replace(/^only\s+/i, ""));
+  }
+  const upsert = /\bdo\s+update\b/i.test(text);
+  const scanAll = /^with\b/i.test(text);
+  for (const re of [UPDATE_RE, DELETE_RE, INSERT_RE])
+    for (const m of text.matchAll(re)) {
+      const isInsert = re === INSERT_RE;
+      if ((scanAll || m.index === 0) && (!isInsert || upsert))
+        tables.push(m[1] ?? "");
+    }
+  return tables.filter((t) => t !== "").map(normalizeName);
 }
 
-/** Rule 3: a write to a guarded table without an annotation. */
-function writeProblems(st: Statement): string[] {
-  if (st.allowed.has("ledger-write")) return [];
+/** Rule 3: a write to a guarded table. */
+function writeViolations(st: Statement): Violation[] {
   return writtenTables(st.text)
     .filter((t) => WRITE_GUARDED_TABLES.has(t))
-    .map((t) => `write to "${t}" needs a "ledger-write" annotation.`);
+    .map((t) => ({
+      rule: "ledger-write",
+      message: `write to "${t}" needs a "ledger-write" annotation.`,
+    }));
 }
 
-/** Problems of one migration against rules 1 to 3 and the annotation syntax. */
-export function findRuleProblems(name: string, sql: string): string[] {
+/** Problems of one migration against rules 1 to 3 and the annotation syntax (CRLF is read as LF). */
+export function findRuleProblems(name: string, source: string): string[] {
+  const sql = source.replace(/\r\n/g, "\n");
   const { byLine, problems } = parseAnnotations(name, sql.split("\n"));
-  const created = new Set<string>();
-  for (const m of mask(sql).matchAll(CREATE_TABLE_RE))
-    created.add(normalizeName(m[1] ?? ""));
-  for (const st of splitStatements(sql, byLine)) {
-    const found = [
-      ...indexProblems(st, created),
-      ...destructiveProblems(st),
-      ...writeProblems(st),
-    ];
-    for (const p of found) problems.push(`${name}:${st.line}: ${p}`);
+  let masked: string;
+  try {
+    masked = mask(sql);
+  } catch (err) {
+    const why = err instanceof ParseError ? err.message : String(err);
+    return [...problems, `${name}: cannot parse the file (${why}).`];
   }
+  const created = new Set<string>();
+  for (const m of masked.matchAll(CREATE_TABLE_RE))
+    created.add(normalizeName(m[1] ?? ""));
+  const used = new Set<number>();
+  for (const st of splitStatements(sql, masked, byLine)) {
+    const found = [
+      ...indexViolations(st, created),
+      ...destructiveViolations(st),
+      ...writeViolations(st),
+    ];
+    for (const v of found) {
+      const at = st.allowed.get(v.rule);
+      if (at === undefined) problems.push(`${name}:${st.line}: ${v.message}`);
+      else used.add(at);
+    }
+  }
+  for (const [line, rule] of byLine)
+    if (!used.has(line))
+      problems.push(
+        `${name}:${line}: unused annotation "${rule}": it must be the line directly above the statement that needs it.`,
+      );
   return problems;
 }
 

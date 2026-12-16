@@ -106,7 +106,141 @@ describe("annotations", () => {
   it("only waives the statement directly below", () => {
     const sql =
       "-- migration-check: allow destructive -- reason\nSELECT 1;\nDROP TABLE foo;";
-    expect(rules(sql)).toHaveLength(1);
+    expect(rules(sql)).toHaveLength(2); // the DROP and the unused annotation
+  });
+  const ann = "-- migration-check: allow destructive -- reason\n";
+  it("5a: other comments between the annotation and the statement break it", () => {
+    expect(rules(`${ann}-- note\nDROP TABLE foo;`)).toHaveLength(2);
+    expect(
+      rules(
+        `${ann}-- migration-check: allow ledger-write -- r\nDROP TABLE foo;`,
+      ),
+    ).toHaveLength(1); // only the ledger-write one is unused
+  });
+  it("5b: one annotation covers one statement", () => {
+    expect(rules(`${ann}DROP TABLE a; DROP TABLE b;`)).toHaveLength(1);
+    expect(rules(`${ann}DROP TABLE a;\n${ann}DROP TABLE b;`)).toEqual([]);
+  });
+  it("5c: an unused annotation is a problem", () => {
+    expect(rules(`${ann}SELECT 1;`)).toHaveLength(1);
+    expect(rules(`${ann}`)).toHaveLength(1);
+    expect(rules(`${ann}DROP TABLE a;`)).toEqual([]);
+  });
+});
+
+describe("rule 2 without the word COLUMN", () => {
+  it("fails on DROP of a bare column name", () => {
+    expect(rules('ALTER TABLE foo DROP "bar";')).toHaveLength(1);
+    expect(rules("ALTER TABLE foo DROP IF EXISTS bar;")).toHaveLength(1);
+  });
+  it("passes on DROP CONSTRAINT, DEFAULT, NOT NULL, EXPRESSION and IDENTITY", () => {
+    for (const a of [
+      "DROP CONSTRAINT c",
+      "ALTER COLUMN a DROP DEFAULT",
+      "ALTER COLUMN a DROP NOT NULL",
+      "ALTER COLUMN a DROP EXPRESSION",
+      "ALTER COLUMN a DROP IDENTITY",
+    ])
+      expect(rules(`ALTER TABLE foo ${a};`)).toEqual([]);
+  });
+});
+
+describe("rule 1 for constraints that build an index", () => {
+  it("fails on ADD UNIQUE / PRIMARY KEY on a big table", () => {
+    expect(rules("ALTER TABLE span ADD CONSTRAINT u UNIQUE (a);")).toHaveLength(
+      1,
+    );
+    expect(
+      rules('ALTER TABLE ONLY "span_link" ADD PRIMARY KEY (a);'),
+    ).toHaveLength(1);
+  });
+  it("passes with USING INDEX, an annotation, a small table or a same-file CREATE TABLE", () => {
+    expect(
+      rules("ALTER TABLE span ADD CONSTRAINT u UNIQUE USING INDEX u_idx;"),
+    ).toEqual([]);
+    expect(
+      rules(
+        "-- migration-check: allow non-concurrent-index -- empty\nALTER TABLE span ADD UNIQUE (a);",
+      ),
+    ).toEqual([]);
+    expect(rules("ALTER TABLE organization ADD UNIQUE (a);")).toEqual([]);
+    expect(
+      rules(
+        "CREATE TABLE span_x (a int);\nALTER TABLE span_x ADD PRIMARY KEY (a);",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("rule 3 in CTEs and upserts", () => {
+  it("fails on a writing CTE and on INSERT ... ON CONFLICT DO UPDATE", () => {
+    expect(
+      rules(
+        "WITH d AS (DELETE FROM evidence_event RETURNING 1) SELECT * FROM d;",
+      ),
+    ).toHaveLength(1);
+    expect(
+      rules(
+        "WITH u AS (UPDATE span_rebuild_cursor SET last_seq = 0 RETURNING 1) SELECT 1;",
+      ),
+    ).toHaveLength(1);
+    expect(
+      rules(
+        "INSERT INTO evidence_chain_head (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2;",
+      ),
+    ).toHaveLength(1);
+  });
+  it("passes on a plain INSERT, a read-only CTE and a string that mentions the write", () => {
+    expect(rules("INSERT INTO evidence_chain_head (a) VALUES (1);")).toEqual(
+      [],
+    );
+    expect(rules("WITH r AS (SELECT 1) SELECT * FROM r;")).toEqual([]);
+    expect(
+      rules("WITH r AS (SELECT 'DELETE FROM evidence_event') SELECT 1;"),
+    ).toEqual([]);
+  });
+});
+
+describe("rule 7: CREATE TABLE IF NOT EXISTS", () => {
+  it("does not exempt the table", () => {
+    expect(
+      rules(
+        "CREATE TABLE IF NOT EXISTS span_x (a int);\nCREATE INDEX i ON span_x (a);",
+      ),
+    ).toHaveLength(1);
+  });
+  it("a plain CREATE TABLE does", () => {
+    expect(
+      rules("CREATE TABLE span_x (a int);\nCREATE INDEX i ON span_x (a);"),
+    ).toEqual([]);
+  });
+});
+
+describe("masking", () => {
+  it("handles E-string escapes, tags with digits and doubled quotes", () => {
+    expect(rules("SELECT E'it\\'s'; DROP TABLE foo;")).toHaveLength(1);
+    expect(rules("DO $a1$ DROP TABLE foo; $a1$; DROP TABLE bar;")).toHaveLength(
+      1,
+    );
+    expect(rules('ALTER TABLE "a""b" DROP COLUMN c;')).toHaveLength(1);
+  });
+  it("fails closed when a construct is not closed", () => {
+    expect(rules("SELECT 'open; DROP TABLE foo;")[0]).toContain("cannot parse");
+    expect(rules("DO $x$ never closed;")[0]).toContain("cannot parse");
+    expect(rules('SELECT "open;')[0]).toContain("cannot parse");
+  });
+});
+
+describe("CRLF", () => {
+  const sql = "-- note\nCREATE TABLE a (id int);\n";
+  it("hashes CRLF and LF text the same and parses CRLF files", () => {
+    expect(hashMigration(sql.replace(/\n/g, "\r\n"))).toBe(hashMigration(sql));
+    expect(
+      rules("-- migration-check: allow destructive -- r\r\nDROP TABLE a;\r\n"),
+    ).toEqual([]);
+  });
+  it("still fails a real change", () => {
+    expect(hashMigration("A;\r\n")).not.toBe(hashMigration("B;\n"));
   });
 });
 
