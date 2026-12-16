@@ -54,6 +54,8 @@ async function emptyInstance(): Promise<{
   // The template holds what the files before this one seeded: the copy starts without users.
   const copy = postgres(onDatabase(inject("adminUrl"), name));
   try {
+    // Only in the copy: the owner rule would refuse to remove the members of organizations that earlier files seeded.
+    await copy`alter table member disable trigger member_keep_owner`;
     await copy`delete from "user"`;
   } finally {
     await copy.end();
