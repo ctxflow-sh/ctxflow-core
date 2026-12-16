@@ -44,9 +44,6 @@ const rows = computed(() =>
     ];
   }),
 );
-const total = computed(() =>
-  rows.value.reduce((n, r) => n + (r.kind.count ?? 0), 0),
-);
 const measured = computed(() =>
   rows.value.some((r) => r.kind.status === "available"),
 );
@@ -56,12 +53,6 @@ const measured = computed(() =>
   <Panel data-testid="issue-rows">
     <template #header>
       <PanelHeader title="Issues">
-        <span
-          v-if="measured"
-          class="font-mono text-foreground tabular-nums"
-          data-testid="issue-total"
-          >{{ total }}</span
-        >
         <span
           v-if="measured && partial"
           class="cursor-help text-[11px] font-normal text-warning"

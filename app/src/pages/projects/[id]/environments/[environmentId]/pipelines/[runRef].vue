@@ -291,12 +291,6 @@ const duration = computed(() =>
     ? null
     : formatSpan(run.value.startedAt, run.value.endedAt),
 );
-/** Failed attempts a later attempt took over. */
-const retries = computed(
-  () =>
-    run.value?.steps.filter((s) => s.status === "failed" && s.superseded)
-      .length ?? 0,
-);
 /** `1 step failed · 1 retry`: the steps that stay failed, apart from the attempts that were retried. */
 function failedWord(failedSteps: number, retried: number): string {
   const parts = [
@@ -312,7 +306,7 @@ const status = computed(() => {
     return {
       icon: CircleX,
       tone: "text-destructive",
-      word: failedWord(r.failedSteps, retries.value),
+      word: failedWord(r.failedSteps, r.retriedSteps),
     };
   if (r.open)
     return { icon: Hourglass, tone: "text-muted-foreground", word: "open" };

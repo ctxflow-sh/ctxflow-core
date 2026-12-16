@@ -145,6 +145,8 @@ const pipelineRunSummarySchema = z.object({
   status: z.enum(["ok", "failed"]),
   stepCount: z.number(),
   failedSteps: z.number(),
+  /** Failed steps (and lineage spans) a later attempt took over: counted apart from `failedSteps`. */
+  retriedSteps: z.number(),
   traceCount: z.number(),
   /** Distinct step names by start, at most `RUN_STEP_NAMES_SHOWN`, and how many there are. */
   stepNames: z.array(z.string()),

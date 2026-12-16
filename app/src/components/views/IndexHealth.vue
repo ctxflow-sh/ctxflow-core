@@ -268,6 +268,14 @@ const baselineDays = computed(
           testid="figure-lag"
         >
           <template v-if="data.lag.value">
+            <p
+              v-if="data.lag.value.medianS === null"
+              class="text-xs text-muted-foreground"
+              data-testid="lag-none"
+            >
+              No source change reached the index in this range: the lag is
+              measured from a source change to its index write.
+            </p>
             <dl
               class="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5 lg:grid-cols-2"
               data-testid="lag-table"

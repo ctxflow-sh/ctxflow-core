@@ -222,6 +222,7 @@ interface RunRow extends RunFacts {
   parentName: string | null;
   status: "ok" | "failed";
   failedSteps: number;
+  retriedSteps: number;
   /** Errors raised in the run outside a step: they fail the run and no later attempt takes them over. */
   runErrors: PipelineRunError[];
   notThrough: number;
@@ -297,6 +298,9 @@ async function readRunRows(
         f.parentRef === null ? null : (parentNames.get(f.parentRef) ?? null),
       status: failed.length > 0 || errors.length > 0 ? "failed" : "ok",
       failedSteps: failed.length,
+      retriedSteps: f.units
+        .map(lineageStepOf)
+        .filter((s) => s.status === "failed" && superseded.has(s.rowId)).length,
       runErrors: errors,
       notThrough: new Set(
         lineage.flatMap((s) =>
@@ -350,6 +354,7 @@ function summaryOf(r: RunRow): PipelineRunSummary {
     status: r.status,
     stepCount: r.steps.length,
     failedSteps: r.failedSteps,
+    retriedSteps: r.retriedSteps,
     traceCount: r.traceCount,
     stepNames: r.stepNames,
     stepNameCount: r.stepNameCount,

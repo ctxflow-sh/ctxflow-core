@@ -1304,7 +1304,7 @@ interface SliceItem extends LineageItem {
 }
 
 /** The most items of a slice a C6 aggregate evaluates; the coverage says when the slice has more. */
-const MAX_C6_ITEMS = 20_000;
+export const MAX_C6_ITEMS = 20_000;
 
 /** A document item of a tool span, as the slice and probe queries return it. */
 type ItemRow = {

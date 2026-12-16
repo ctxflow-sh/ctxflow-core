@@ -26,7 +26,7 @@ import {
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import { dbOf, type Tx } from "../utils/tenant";
-import { c6Aggregate, withoutJit } from "./lineage.repo";
+import { c6Aggregate, MAX_C6_ITEMS, withoutJit } from "./lineage.repo";
 import { conversationRefOf } from "./refs.repo";
 import {
   conversationOmissionKinds,
@@ -546,20 +546,20 @@ async function staleConversations(
   tx: Tx,
   chain: LedgerContext,
   query: ConversationListFilters,
-): Promise<number> {
+): Promise<{ conversations: number; truncated: boolean }> {
   await withoutJit(tx);
   const agg = await c6Aggregate(tx, chain, query, { staleTurns: true });
+  const truncated = agg.coverage.truncated;
   const traces = agg.staleTurns ?? [];
-  if (traces.length === 0) return 0;
+  if (traces.length === 0) return { conversations: 0, truncated };
   const [row] = await withoutNestedLoops(tx, () =>
     dbOf(tx).execute(sql`
-      with ${windowTurnCtes(chain, query)},
+      with ${windowTurnCtes(chain, query, traces)},
       conv as (select conversation_key from (${candidatesSql(chain, query, true)}) c)
       select count(distinct t.conv)::int as n from tstat t
-      where t.trace_id = any(array(select jsonb_array_elements_text(${JSON.stringify(traces)}::jsonb)))
-        and t.conv in (select conversation_key from conv)${agentFilter("t", query)}`),
+      where t.conv in (select conversation_key from conv)${agentFilter("t", query)}`),
   );
-  return totalRow.parse(row ?? { n: 0 }).n;
+  return { conversations: totalRow.parse(row ?? { n: 0 }).n, truncated };
 }
 
 /**
@@ -610,13 +610,21 @@ export async function conversationIssueCounts(
     }
   }
   const have = new Set(countable);
+  const partial: IssueCounts["partial"] = [];
   if (kinds.includes("stale_context")) {
-    counts.set("stale_context", await staleConversations(tx, chain, query));
+    const stale = await staleConversations(tx, chain, query);
+    counts.set("stale_context", stale.conversations);
     have.add("stale_context");
+    if (stale.truncated)
+      partial.push({
+        kind: "stale_context",
+        reason: `Counted on the newest ${MAX_C6_ITEMS.toLocaleString("en-US")} retrieved items of the range`,
+      });
   }
   return {
     conversations,
     byKind: omissionCountsOf(have, counts),
     unavailable,
+    partial,
   };
 }
