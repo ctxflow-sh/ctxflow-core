@@ -994,10 +994,12 @@ async function rebuildState(
 }
 
 /**
- * How a walk ends for this process: `done` (it moved the cursor to the end) or `lost` (another
- * run moved, cleared or took over the cursor; that run owns the chain).
+ * How a walk ends for this process: `done` (it moved the cursor to the end), `lost` (another run
+ * with the same tag moved or cleared the cursor; that run owns the chain) or `reset` (the tag of
+ * the cursor is not ours any more: the projection of the chain was invalidated, for example by an
+ * append of another version, and the chain needs a new start).
  */
-type RebuildEnd = "done" | "lost";
+type RebuildEnd = "done" | "lost" | "reset";
 
 /** What one batch of a rebuild did. */
 interface RebuildBatch {
@@ -1023,11 +1025,11 @@ async function ensureCursor(tx: TenantTx, chain: LedgerContext): Promise<void> {
  * (it resumes); one for another tag starts again. `last_seq` is never touched, and the `span` rows
  * stay (and are served) until a batch writes them again.
  *
- * With `seen` (the state the caller planned from) it is a compare-and-set: it starts the chain
- * only while the cursor still has that `projection_tag` and `rebuild_seq`, so a run that read the
- * state before another run finished the chain cannot start it from zero again. It returns `false`
- * when the state changed (another run took the chain). Without `seen` (an explicit `--all`) it
- * forces the start and returns `true`.
+ * With `seen` (the state the caller planned from) the decision is made on the locked cursor row:
+ * a row whose tag is not `tag` (or is null) was invalidated, so the chain starts; a row with `tag`
+ * that is not as `seen` says another run has started or finished it, so it is left alone and the
+ * result is `false` (a run that read the state before another run finished the chain cannot start
+ * it from zero again). Without `seen` (an explicit `--all`) it forces the start and returns `true`.
  */
 async function startRebuild(
   tx: TenantTx,
@@ -1036,37 +1038,25 @@ async function startRebuild(
   seen: RebuildSeen | null,
 ): Promise<boolean> {
   await ensureCursor(tx, chain);
-  if (seen === null) {
-    await tx
-      .update(spanRebuildCursor)
-      .set({ rebuildSeq: 0, projectionTag: tag, updatedAt: new Date() })
-      .where(
-        and(
-          chainCursor(chain),
-          sql`(${spanRebuildCursor.rebuildSeq} is null or ${spanRebuildCursor.projectionTag} is distinct from ${tag})`,
-        ),
-      );
-    return true;
-  }
-  const unchanged = and(
-    chainCursor(chain),
-    sql`${spanRebuildCursor.projectionTag} is not distinct from ${seen.projectionTag}`,
-    sql`${spanRebuildCursor.rebuildSeq} is not distinct from ${seen.rebuildSeq}`,
-  );
-  if (seen.rebuildSeq !== null && seen.projectionTag === tag) {
-    // A walk of this code is running: resume it, writing nothing.
-    const rows = await tx
-      .select({ environmentId: spanRebuildCursor.environmentId })
-      .from(spanRebuildCursor)
-      .where(unchanged);
-    return rows.length > 0;
-  }
-  const started = await tx
+  const [row] = await tx
+    .select({
+      tag: spanRebuildCursor.projectionTag,
+      rebuildSeq: spanRebuildCursor.rebuildSeq,
+    })
+    .from(spanRebuildCursor)
+    .where(chainCursor(chain))
+    .for("update");
+  const running = row?.tag === tag && row.rebuildSeq !== null;
+  // A walk of this code is running: resume it, writing nothing (a planned start only if that is
+  // the walk the plan saw).
+  if (seen === null && running) return true;
+  if (seen !== null && row?.tag === tag)
+    return running && seen.projectionTag === tag && seen.rebuildSeq !== null;
+  await tx
     .update(spanRebuildCursor)
     .set({ rebuildSeq: 0, projectionTag: tag, updatedAt: new Date() })
-    .where(unchanged)
-    .returning({ environmentId: spanRebuildCursor.environmentId });
-  return started.length > 0;
+    .where(chainCursor(chain));
+  return true;
 }
 
 /**
@@ -1090,10 +1080,10 @@ async function markProjected(
  * Projects the next `size` ledger events after the cursor `which` in one transaction: reads the
  * ledger by `(chain, seq)`, moves the cursor with a compare-and-set, then writes only the rows of
  * those events. The last batch of a `last_seq` walk locks the chain head first, so `last_seq` ends
- * at the head even when an append commits meanwhile; the compare-and-set of a `rebuild_seq` walk
- * includes `projection_tag = tag`, so a walk of other code cannot move it. Returns `null` when the
- * walk is over for this process: `done` (no event left, the cursor reached the end) or `lost`
- * (cleared by another process, or taken over).
+ * at the head even when an append commits meanwhile. A `rebuild_seq` batch reads the cursor row
+ * with a row lock, so its decision comes from the row it then moves: another tag is `reset`, a
+ * cleared cursor with our tag is `lost`, and a walk of other code cannot move it. Returns the
+ * end of the walk for this process (`done`, `lost` or `reset`) instead of a batch.
  */
 async function rebuildBatch(
   tx: TenantTx,
@@ -1106,12 +1096,15 @@ async function rebuildBatch(
     which === "last_seq"
       ? spanRebuildCursor.lastSeq
       : spanRebuildCursor.rebuildSeq;
-  const [cursor] = await tx
+  const cursorRow = tx
     .select({ seq: column, tag: spanRebuildCursor.projectionTag })
     .from(spanRebuildCursor)
     .where(chainCursor(chain));
-  if (!cursor || cursor.seq === null) return "lost";
-  if (which === "rebuild_seq" && cursor.tag !== tag) return "lost";
+  const [cursor] =
+    which === "rebuild_seq" ? await cursorRow.for("update") : await cursorRow;
+  if (!cursor) return "lost";
+  if (which === "rebuild_seq" && cursor.tag !== tag) return "reset";
+  if (cursor.seq === null) return "lost";
   const from = cursor.seq;
   const readEvents = () =>
     tx

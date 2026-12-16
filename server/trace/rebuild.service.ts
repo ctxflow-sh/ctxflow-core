@@ -120,8 +120,12 @@ export function describeError(error: unknown): string {
 /** A PostgreSQL error code (SQLSTATE) has five characters; a driver or network code has more. */
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 
-/** Whether the error is about the connection (refused, closed, ended, timed out), not about one chain. */
-function isConnectionError(error: unknown): boolean {
+/**
+ * Whether the error comes from the driver or the network (connection refused, closed, ended, timed
+ * out) and not from the database: any error with a `code` that is not a SQLSTATE. It says nothing
+ * about one chain (every other chain would fail the same way), so it aborts the run.
+ */
+function isDriverError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const cause = error.cause instanceof Error ? error.cause : error;
   return (
@@ -166,7 +170,7 @@ async function planChain(
 }
 
 /** How a walk of one chain ended. */
-type Walked = "done" | "lost" | "stopped";
+type Walked = "done" | "lost" | "reset" | "stopped";
 
 /** Runs batches of one cursor until its walk is over. */
 async function walk(
@@ -197,11 +201,11 @@ async function walk(
 }
 
 /**
- * Records the failure of a chain and goes on with the others. An error of the connection is not
- * about the chain (every other chain would fail the same way): it is thrown and ends the run.
+ * Records the failure of a chain and goes on with the others. An error of the driver or the
+ * network (`isDriverError`) is thrown and ends the run.
  */
 function fail(run: Run, chain: LedgerContext, error: unknown): void {
-  if (isConnectionError(error)) throw error;
+  if (isDriverError(error)) throw error;
   const message = describeError(error);
   run.failures.set(label(chain), message);
   run.hooks.error(`${label(chain)}: ${message}`);
@@ -209,6 +213,7 @@ function fail(run: Run, chain: LedgerContext, error: unknown): void {
 
 /** Records that another run has the chain. */
 function lose(run: Run, chain: LedgerContext): void {
+  if (run.lost.has(label(chain))) return;
   run.lost.add(label(chain));
   run.hooks.info(
     `  ${label(chain)}: handled by another run, left to it (not a failure).`,
@@ -274,22 +279,54 @@ async function walkChain(run: Run, p: Plan): Promise<Walked> {
   return p.again ? walk(run, p.chain, "rebuild_seq") : "done";
 }
 
+/** Counts one more rebuild of a chain (a finished walk, or a reset that starts it again). */
+function countRebuild(run: Run, chain: LedgerContext): number {
+  const times = (run.rebuilds.get(label(chain)) ?? 0) + 1;
+  run.rebuilds.set(label(chain), times);
+  return times;
+}
+
+/** How this run left one chain. */
+type Left = "rebuilt" | "lost" | "unsettled" | "stopped";
+
+/**
+ * Walks one chain. When the projection of the chain was invalidated during the walk (its tag is
+ * not ours: an append of another version), it plans and starts the chain again, as many times as
+ * `MAX_REBUILDS_PER_CHAIN` allows; then it leaves the chain `unsettled`.
+ */
+async function rebuildChain(run: Run, first: Plan): Promise<Left> {
+  let plan = first;
+  for (;;) {
+    const ended = await walkChain(run, plan);
+    if (ended === "stopped" || ended === "lost") return ended;
+    if (ended === "done") {
+      countRebuild(run, plan.chain);
+      return "rebuilt";
+    }
+    run.hooks.info(
+      `  ${label(plan.chain)}: the projection tag changed during the rebuild; starting the chain again.`,
+    );
+    if (countRebuild(run, plan.chain) >= MAX_REBUILDS_PER_CHAIN)
+      return "unsettled";
+    const next = await planChain(run, plan.chain, false);
+    const [started] = next ? await markAll(run, [next]) : [];
+    if (!started) return "lost";
+    plan = started;
+  }
+}
+
 /** Walks the marked chains; returns how many this run rebuilt to the end (a stop ends it early). */
 async function walkAll(run: Run, plans: Plan[]): Promise<number> {
   let rebuilt = 0;
   for (const p of plans) {
     if (stopping(run)) break;
     try {
-      const ended = await walkChain(run, p);
-      if (ended === "stopped") break;
-      if (ended === "lost") {
-        lose(run, p.chain);
-        continue;
-      }
-      const key = label(p.chain);
-      run.failures.delete(key);
-      run.lost.delete(key);
-      run.rebuilds.set(key, (run.rebuilds.get(key) ?? 0) + 1);
+      const left = await rebuildChain(run, p);
+      if (left === "stopped") break;
+      if (left === "lost") lose(run, p.chain);
+      if (left !== "rebuilt") continue;
+      run.failures.delete(label(p.chain));
+      run.lost.delete(label(p.chain));
       rebuilt += 1;
     } catch (error) {
       fail(run, p.chain, error);

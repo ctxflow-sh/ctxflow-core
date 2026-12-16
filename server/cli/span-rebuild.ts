@@ -18,10 +18,16 @@ const USAGE = `usage: span:rebuild [options]   (from the repository: pnpm span:r
   --all               project every chain again from its first event (default: chains behind their ledger head,
                       or written by another projection version, or with an unfinished run)
   --dry-run           list what would be rebuilt and write nothing
-  --batch-size <n>    ledger events per transaction (default 1000)`;
+  --batch-size <n>    ledger events per transaction (default 1000)
+
+  exit code: 0 nothing is pending; 1 a chain failed; 2 no failure, but chains are still pending (another
+             run handles them, or they keep being reset): run it again later; 130 stopped by a signal.
+             A dry run exits 0.`;
 
 /** Exit code of a run stopped by a signal (128 + SIGINT). */
 const EXIT_SIGNAL = 130;
+/** Exit code of a run with no failure that ends with chains still pending: run it again later. */
+const EXIT_PENDING = 2;
 
 /** Parses the command line; `string` is the message of a bad one. */
 function parse(): { help: boolean; options: RebuildOptions } | string {
@@ -72,10 +78,9 @@ function report(summary: RebuildSummary, dry: boolean, seconds: number): void {
     console.log(
       `span:rebuild: ${summary.unsettled} chain(s) pending again after being rebuilt, left alone (something else resets them).`,
     );
-  const other = summary.pending - summary.failed - summary.unsettled;
-  if (summary.lost > 0 && other > 0)
+  if (summary.pending > 0 && !dry)
     console.log(
-      `span:rebuild: ${other} chain(s) still pending, handled by another run.`,
+      `span:rebuild: ${summary.pending} chain(s) still pending (${summary.failed} failed, ${summary.unsettled} left alone, the rest handled by another run).`,
     );
 }
 
@@ -120,7 +125,8 @@ async function main(): Promise<number> {
   }
   report(summary, options.dry, (Date.now() - started) / 1000);
   if (summary.stopped) return EXIT_SIGNAL;
-  return summary.failed > 0 ? 1 : 0;
+  if (summary.failed > 0) return 1;
+  return summary.pending > 0 && !options.dry ? EXIT_PENDING : 0;
 }
 
 process.exitCode = await main();
