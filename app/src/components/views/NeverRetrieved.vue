@@ -39,6 +39,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 
 const props = defineProps<{
   data: NeverRetrieved;
@@ -158,14 +159,14 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
         </div>
       </DataFigure>
 
-      <div
+      <PanelEmpty
         v-if="page && page.items.length === 0"
-        class="m-3 rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center"
+        variant="centered"
         data-testid="never-empty"
       >
         <PartyPopper class="mx-auto mb-3 size-6 text-muted-foreground" />
         <p class="text-sm font-medium">All retrieved</p>
-      </div>
+      </PanelEmpty>
 
       <div v-else-if="page">
         <Table

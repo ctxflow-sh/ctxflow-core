@@ -44,6 +44,7 @@ import type {
   SourceRow,
   SourcesTotals,
 } from "#shared/data-views";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 
 const pathOf = useEnvPathOf();
 const props = defineProps<{
@@ -148,14 +149,14 @@ function fig(k: keyof SourcesTotals): Figure<number> {
           />
         </PanelHeader>
       </template>
-      <div
+      <PanelEmpty
         v-if="!hasRows && !sourceMissing"
-        class="m-3 rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center"
+        variant="centered"
         data-testid="sources-empty"
       >
         <FolderSync class="mx-auto mb-3 size-6 text-muted-foreground" />
         <p class="text-sm font-medium">No sources</p>
-      </div>
+      </PanelEmpty>
 
       <div
         v-else-if="sourceMissing"

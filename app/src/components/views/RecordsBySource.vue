@@ -23,6 +23,7 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 import type { RecordsRead } from "#shared/data-views";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 
 defineProps<{
   data: RecordsRead;
@@ -48,14 +49,14 @@ defineEmits<{ newer: []; older: [] }>();
         </PanelHeader>
       </template>
 
-      <div
+      <PanelEmpty
         v-if="data.items.length === 0 && !hasNewer"
-        class="m-3 rounded-lg border border-dashed border-border bg-muted/20 p-8 text-center"
+        variant="centered"
         data-testid="records-empty"
       >
         <Database class="mx-auto mb-3 size-6 text-muted-foreground" />
         <p class="text-sm font-medium">No records</p>
-      </div>
+      </PanelEmpty>
 
       <div v-else>
         <Table size="dense" :class="CARD_TABLE" data-testid="records-table">

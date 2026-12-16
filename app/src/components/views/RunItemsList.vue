@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import ViewError from "@/components/views/ViewError.vue";
 import { isSamePick, type PickedItem } from "@/composables/useRunPageState";
 import { kindName, versionText } from "@/lib/run-graph";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 
 const props = defineProps<{
   kinds: ArtifactCount[];
@@ -127,9 +128,9 @@ const chip =
       <Skeleton v-for="n in 4" :key="n" class="h-8 w-full" />
     </div>
     <ViewError v-else-if="error" what="the items" @retry="$emit('retry')" />
-    <p
+    <PanelEmpty
       v-else-if="items.length === 0"
-      class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+      class="m-0"
       data-testid="run-items-empty"
     >
       <template v-if="noData">
@@ -137,7 +138,7 @@ const chip =
         only the order they ran in.
       </template>
       <template v-else>No items match.</template>
-    </p>
+    </PanelEmpty>
     <template v-else>
       <table
         :class="[

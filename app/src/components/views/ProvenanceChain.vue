@@ -19,6 +19,7 @@ import type {
 import { artifactName } from "@/lib/provenance-graph";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
+import PanelEmpty from "@/components/views/PanelEmpty.vue";
 
 const props = defineProps<ProvenanceItemProps>();
 const emit = defineEmits<{ title: [title: string] }>();
@@ -65,13 +66,13 @@ const noStep = computed(
         v-if="!chain.graph.value.instrumented"
         testid="provenance-not-instrumented"
       />
-      <p
+      <PanelEmpty
         v-if="chain.graph.value.start.match === 'none'"
-        class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+        class="m-0"
         data-testid="provenance-none"
       >
         This item is not in the provenance graph yet.
-      </p>
+      </PanelEmpty>
       <template v-else>
         <ChainFreshnessLine
           v-if="chain.graph.value.chain"
