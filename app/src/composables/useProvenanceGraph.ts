@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/vue-query";
+import { skipToken, useQuery } from "@tanstack/vue-query";
 import { ref, computed, watch, type Ref } from "vue";
 import type { ArtifactNode, ProvenanceGraph } from "#shared/provenance";
 import { errorMessage } from "@/lib/errors";
@@ -7,7 +7,6 @@ import { orpc } from "@/lib/orpc";
 /** Where a walk starts (the query of `GET .../provenance` without direction, depth and expand). */
 export type ProvenanceStart =
   | { start: "item"; turn: string; call: string; rank: number }
-  | { start: "run"; run: string }
   | { start: "artifact"; kind: string; ref: string; version?: string };
 
 type Direction = "backward" | "forward";
@@ -39,21 +38,21 @@ export function useProvenanceGraph(
   const query = useQuery(
     computed(() => {
       const from = start.value;
-      return {
-        ...orpc.envReads.provenance.queryOptions({
-          input: {
-            environmentId,
-            ...(from ?? { start: "run" as const, run: "" }),
-            direction: way.value,
-            depth: depth.value,
-            expand:
-              expanded.value.length === 0
-                ? undefined
-                : expanded.value.join(","),
-          },
-        }),
-        enabled: from !== null,
-      };
+      return orpc.envReads.provenance.queryOptions({
+        input:
+          from === null
+            ? skipToken
+            : {
+                environmentId,
+                ...from,
+                direction: way.value,
+                depth: depth.value,
+                expand:
+                  expanded.value.length === 0
+                    ? undefined
+                    : expanded.value.join(","),
+              },
+      });
     }),
   );
   const graph = computed<ProvenanceGraph | null>(

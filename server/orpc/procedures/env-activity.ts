@@ -19,6 +19,9 @@ import {
 import {
   pipelineFacets,
   readRun,
+  readRunGraph,
+  readRunItemPath,
+  readRunItems,
   readRuns,
 } from "../../analytics/pipelines.repo";
 import { resolveConversationRef } from "../../analytics/refs.repo";
@@ -159,6 +162,41 @@ export const envActivityRouter = {
         );
         if (run === null) throw errors.NOT_FOUND({ message: "Run not found" });
         return run;
+      }),
+    graph: os.envActivity.pipelines.graph
+      .use(permission(readEnvironment))
+      .handler(async ({ input, context, errors }) => {
+        const graph = await inEnvironment(
+          context.tenant,
+          input.environmentId,
+          (tx, chain) => readRunGraph(tx, chain, input.runRef),
+        );
+        if (graph === null) {
+          throw errors.NOT_FOUND({ message: "Run not found" });
+        }
+        return graph;
+      }),
+    items: os.envActivity.pipelines.items
+      .use(permission(readEnvironment))
+      .handler(async ({ input, context, errors }) => {
+        const { environmentId, runRef, ...query } = input;
+        const page = await inEnvironment(
+          context.tenant,
+          environmentId,
+          (tx, chain) => readRunItems(tx, chain, runRef, query),
+        );
+        if (page === null) {
+          throw errors.NOT_FOUND({ message: "Run not found" });
+        }
+        return page;
+      }),
+    itemPath: os.envActivity.pipelines.itemPath
+      .use(permission(readEnvironment))
+      .handler(({ input, context }) => {
+        const { environmentId, runRef, ...query } = input;
+        return inEnvironment(context.tenant, environmentId, (tx, chain) =>
+          readRunItemPath(tx, chain, runRef, query),
+        );
       }),
   },
   traces: {
