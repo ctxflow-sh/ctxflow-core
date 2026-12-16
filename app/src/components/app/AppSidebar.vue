@@ -16,7 +16,7 @@ import { abortWindowReads } from "@/composables/useWindowRead";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { useQueryClient } from "@tanstack/vue-query";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useStorage } from "@vueuse/core";
 import { toast } from "vue-sonner";
 import {
@@ -104,9 +104,29 @@ const groupOpen = useStorage<Record<string, boolean>>(
   "ctxflow-nav-groups-open",
   {},
 );
+/** Label of a group the user closed but that is shown open because the active view is inside it. */
+const forcedOpen = ref<string | null>(null);
+watch(
+  () => props.shell.activeId.value,
+  (id) => {
+    const group = ENVIRONMENT_NAV_GROUPS.find(
+      (g) =>
+        g.collapsible &&
+        groupOpen.value[g.label ?? ""] === false &&
+        g.items.some((i) => i.id === id),
+    );
+    forcedOpen.value = group?.label ?? null;
+  },
+  { immediate: true },
+);
 function isGroupOpen(group: EnvironmentNavGroup): boolean {
   if (!group.collapsible) return true;
+  if (forcedOpen.value === group.label) return true;
   return groupOpen.value[group.label ?? ""] ?? true;
+}
+function setGroupOpen(group: EnvironmentNavGroup, open: boolean): void {
+  forcedOpen.value = null;
+  groupOpen.value[group.label ?? ""] = open;
 }
 /** A closed group that holds the active view: its trigger stands in for the hidden item. */
 function hiddenActive(group: EnvironmentNavGroup): boolean {
@@ -221,7 +241,7 @@ async function signOut(): Promise<void> {
           <CollapsibleRoot
             class="group/collapsible"
             :open="isGroupOpen(group)"
-            @update:open="groupOpen[group.label ?? ''] = $event"
+            @update:open="setGroupOpen(group, $event)"
           >
             <CollapsibleTrigger
               v-if="group.collapsible && group.label"

@@ -85,7 +85,10 @@ const queryOf = (key: string) => ({
           class="text-xs text-muted-foreground tabular-nums"
           data-testid="pipeline-group-not-through"
           :title="NOT_THROUGH_HINT"
-          >{{ g.notThroughRuns }} with inputs that did not get through</span
+          >{{ g.notThroughRuns }} with inputs that did not get through<span
+            class="sr-only"
+            >. {{ NOT_THROUGH_HINT }}</span
+          ></span
         >
         <span
           class="text-xs text-muted-foreground tabular-nums"
