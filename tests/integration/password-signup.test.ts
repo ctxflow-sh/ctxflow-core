@@ -21,7 +21,7 @@ function onDatabase(url: string, name: string): string {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * A migrated copy of the test database with no user in it, as a fresh instance is. Files run one
+ * A copy of the test database with no user in it, as a fresh instance is. Files run one
  * after the other, so no other file is connected while this one starts; the servers of the file
  * before may still be closing their connections, which a copy cannot be made under, so it waits
  * for them (no connection is ever terminated).
@@ -50,6 +50,13 @@ async function emptyInstance(): Promise<{
     }
   } finally {
     await maintenance.end();
+  }
+  // The template holds what the files before this one seeded: the copy starts without users.
+  const copy = postgres(onDatabase(inject("adminUrl"), name));
+  try {
+    await copy`delete from "user"`;
+  } finally {
+    await copy.end();
   }
   return {
     appUrl: onDatabase(inject("appUrl"), name),
