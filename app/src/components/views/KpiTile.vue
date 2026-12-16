@@ -26,6 +26,8 @@ withDefaults(
     ratio?: number;
     /** Text of the (i); the `info` slot adds to it. No (i) when neither is given. */
     info?: string;
+    /** Guide link shown in the (i). */
+    docsPath?: string | null;
     testid?: string;
     titleTestid?: string;
     valueTestid?: string;
@@ -55,6 +57,7 @@ withDefaults(
       v-if="info || $slots.info || unavailable?.reason"
       :label="title"
       :text="info"
+      :docs-path="docsPath"
       class="absolute top-2 right-2.5"
       :testid="`${testid}-info`"
     >

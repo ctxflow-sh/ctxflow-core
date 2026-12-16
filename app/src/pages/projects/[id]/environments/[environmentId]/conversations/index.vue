@@ -9,6 +9,8 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ConversationFilters from "@/components/views/ConversationFilters.vue";
 import ConversationList from "@/components/views/ConversationList.vue";
+import Panel from "@/components/views/Panel.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -16,7 +18,10 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import type { ConversationFilters as Filters } from "@/components/views/types";
+import {
+  activeFilterKeys,
+  type ConversationFilters as Filters,
+} from "@/components/views/types";
 import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useQueryParam } from "@/composables/useQueryParam";
@@ -221,11 +226,13 @@ const showPagination = computed(
         missingIdentity.value.length === 0)),
 );
 const missingIdentity = computed(() => view.missing(["S2"]));
+/** Filters in use, the issue chip included: the number on the Filters button below `md`. */
+const activeFilters = computed(() => activeFilterKeys(filters.value).length);
 </script>
 
 <template>
   <EnvironmentBoundary :env="view">
-    <div class="mx-auto max-w-6xl">
+    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
       <RangePicker
         :preset="view.rangePreset.value"
         :range="view.range.value"
@@ -244,87 +251,106 @@ const missingIdentity = computed(() => view.missing(["S2"]));
       >
         <PlainUnavailable
           v-if="missing.length > 0"
-          class="mb-4"
+          class="mx-3 mt-3"
           :text="`Not measured here: ${missingParts.join(' and ')}.`"
           label="what is not measured"
           testid="unavailable-conversation-columns"
           :missing="missing"
         />
-        <ConversationFilters
-          v-model="filters"
-          :issue-counts="issueCounts ?? null"
-          :agents="agents ?? []"
-          :disabled="{ user: userDisabled }"
-        />
+        <Toolbar :active-count="activeFilters">
+          <template #filters="{ inSheet }">
+            <ConversationFilters
+              v-model="filters"
+              :issue-counts="issueCounts ?? null"
+              :agents="agents ?? []"
+              :disabled="{ user: userDisabled }"
+              :in-sheet="inSheet"
+            />
+          </template>
+        </Toolbar>
         <ViewError
           v-if="countsError"
-          class="mb-3"
+          class="mx-3 mt-3"
           what="the issue counts"
           @retry="refreshCounts()"
         />
-        <ViewError v-if="error" what="the conversations" @retry="refresh()" />
+        <ViewError
+          v-if="error"
+          class="m-3"
+          what="the conversations"
+          @retry="refresh()"
+        />
         <template v-else-if="page === null || page === undefined">
-          <ListSkeleton v-if="loading.skeleton.value" />
+          <ListSkeleton v-if="loading.skeleton.value" class="p-3" />
         </template>
-        <BusyRegion v-else v-bind="loading.region.value">
-          <PlainUnavailable
-            v-if="issueSpec && issueUnavailable"
-            :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
-            :label="issueSpec.label"
-            :reason="issueUnavailable.reason"
-            :unlocked-by="issueUnavailable.unlockedBy"
-            testid="unavailable-issue"
-          />
-          <ConversationList
-            v-else-if="rows.length > 0"
-            :rows="rows"
-            :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
-          />
-          <PlainUnavailable
-            v-else-if="missingIdentity.length > 0"
-            text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
-            label="conversations"
-            testid="unavailable-conversations"
-            :missing="missingIdentity"
-          />
-          <p
-            v-else-if="!filtered"
-            class="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
-            data-testid="conversations-none"
-          >
-            No conversations yet in this environment.
-          </p>
-          <div
-            v-else
-            class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
-            data-testid="conversations-no-match"
-          >
-            <p class="text-sm">
-              No conversation
-              {{
-                issueSpec === null
-                  ? "matches these filters"
-                  : `with ${issueSpec.label.toLowerCase()} for these filters`
-              }}.
+        <BusyRegion
+          v-else
+          class="flex min-h-0 flex-1 flex-col"
+          v-bind="loading.region.value"
+        >
+          <Panel scroll>
+            <PlainUnavailable
+              v-if="issueSpec && issueUnavailable"
+              class="m-3"
+              :text="`${issueSpec.label} is not measured here. It needs ${issueSpec.needs}.`"
+              :label="issueSpec.label"
+              :reason="issueUnavailable.reason"
+              :unlocked-by="issueUnavailable.unlockedBy"
+              testid="unavailable-issue"
+            />
+            <ConversationList
+              v-else-if="rows.length > 0"
+              :rows="rows"
+              :row-to="(r) => view.pathOf(`conversations/${r.ref}`)"
+            />
+            <PlainUnavailable
+              v-else-if="missingIdentity.length > 0"
+              class="m-3"
+              text="Conversations are not measured here. The agent does not say which user and conversation each call belongs to."
+              label="conversations"
+              testid="unavailable-conversations"
+              :missing="missingIdentity"
+            />
+            <p
+              v-else-if="!filtered"
+              class="m-3 rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground"
+              data-testid="conversations-none"
+            >
+              No conversations yet in this environment.
             </p>
-            <div class="flex flex-wrap justify-center gap-4 text-sm">
-              <RouterLink
-                v-if="otherFilters && filters.issue !== null"
-                :to="{ query: { ...rangeParams(), issue: filters.issue } }"
-                class="text-primary underline-offset-2 hover:underline"
-                data-testid="no-match-widen"
-                >Only {{ issueSpec?.label.toLowerCase() }}</RouterLink
-              >
-              <RouterLink
-                :to="{ query: rangeParams() }"
-                class="text-primary underline-offset-2 hover:underline"
-                data-testid="no-match-clear"
-                >Clear filters</RouterLink
-              >
+            <div
+              v-else
+              class="m-3 flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center"
+              data-testid="conversations-no-match"
+            >
+              <p class="text-sm">
+                No conversation
+                {{
+                  issueSpec === null
+                    ? "matches these filters"
+                    : `with ${issueSpec.label.toLowerCase()} for these filters`
+                }}.
+              </p>
+              <div class="flex flex-wrap justify-center gap-4 text-sm">
+                <RouterLink
+                  v-if="otherFilters && filters.issue !== null"
+                  :to="{ query: { ...rangeParams(), issue: filters.issue } }"
+                  class="text-primary underline-offset-2 hover:underline"
+                  data-testid="no-match-widen"
+                  >Only {{ issueSpec?.label.toLowerCase() }}</RouterLink
+                >
+                <RouterLink
+                  :to="{ query: rangeParams() }"
+                  class="text-primary underline-offset-2 hover:underline"
+                  data-testid="no-match-clear"
+                  >Clear filters</RouterLink
+                >
+              </div>
             </div>
-          </div>
+          </Panel>
           <PaginationBar
             v-if="showPagination"
+            docked
             noun="conversations"
             :shown="rows.length"
             :has-newer="pager.hasNewer.value"

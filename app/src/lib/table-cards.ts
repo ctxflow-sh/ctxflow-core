@@ -18,3 +18,5 @@ export const CARD_CELL =
  */
 export const CARD_LABELLED =
   "max-md:before:text-xs max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)_'_']";
+/** Narrower cell padding for a table that has to share a half of a workspace with another one. */
+export const TIGHT = "[&_td]:px-1.5 [&_th]:px-1.5";

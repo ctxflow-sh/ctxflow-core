@@ -12,6 +12,8 @@ import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
 import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import AppCallGroups from "@/components/views/AppCallGroups.vue";
+import Panel from "@/components/views/Panel.vue";
+import PanelHeader from "@/components/views/PanelHeader.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
@@ -87,7 +89,7 @@ async function loadMore(): Promise<void> {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -99,7 +101,7 @@ async function loadMore(): Promise<void> {
         title="App calls"
         info="HTTP, database and MCP calls your app made outside the turns of the agent, grouped by service, host and route."
       />
-      <WindowNote :note="env.callWindowNote.value" />
+      <WindowNote :note="env.callWindowNote.value" class="mx-3 mt-3" />
       <EnvironmentGate
         :state="env.state.value"
         :loading="loading"
@@ -108,37 +110,46 @@ async function loadMore(): Promise<void> {
         :keys="env.keys.value"
         @check="env.recheck"
       >
-        <ViewError v-if="error" what="the app calls" @retry="refresh()" />
-        <ListSkeleton v-else-if="loading.skeleton.value && !page" />
+        <ViewError
+          v-if="error"
+          class="m-3"
+          what="the app calls"
+          @retry="refresh()"
+        />
+        <ListSkeleton v-else-if="loading.skeleton.value && !page" class="p-3" />
         <BusyRegion
           v-else-if="page && shown"
           v-bind="loading.region.value"
-          class="flex flex-col gap-4"
+          class="flex min-h-0 flex-1 flex-col"
           data-testid="app-calls-view"
         >
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge
-              variant="outline"
-              class="text-muted-foreground"
-              data-testid="app-calls-window"
-              >{{ rangeText(page.window.from, page.window.to) }}</Badge
+          <Panel scroll>
+            <template #header>
+              <PanelHeader title="Calls by service and destination">
+                <Badge
+                  variant="outline"
+                  class="text-muted-foreground"
+                  data-testid="app-calls-window"
+                  >{{ rangeText(page.window.from, page.window.to) }}</Badge
+                >
+              </PanelHeader>
+            </template>
+            <AppCallGroups
+              v-if="shown.items.length > 0"
+              :page="shown"
+              :environment-id="env.environmentId"
+            />
+            <p
+              v-else
+              class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+              data-testid="app-calls-empty"
             >
-          </div>
-          <AppCallGroups
-            v-if="shown.items.length > 0"
-            :page="shown"
-            :environment-id="env.environmentId"
-          />
-          <p
-            v-else
-            class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-            data-testid="app-calls-empty"
-          >
-            No app calls in the window.
-          </p>
+              No app calls in the window.
+            </p>
+          </Panel>
           <div
             v-if="page.groupCount > shown.items.length"
-            class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+            class="flex shrink-0 flex-wrap items-center gap-3 border-t border-border bg-sidebar px-3 py-2 text-xs text-muted-foreground"
             data-testid="app-calls-cut"
           >
             <span class="tabular-nums"

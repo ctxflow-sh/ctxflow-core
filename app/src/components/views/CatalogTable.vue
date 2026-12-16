@@ -92,10 +92,10 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col">
     <div
       v-if="!hasBucket && page.coverage.withoutSource > 0"
-      class="rounded-lg border border-border bg-warning/5 px-4 py-3"
+      class="border-b border-border bg-warning/5 px-3 py-2"
       data-testid="catalog-unattributed-summary"
     >
       <UnattributedNote
@@ -105,8 +105,8 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
       />
     </div>
 
-    <div class="rounded-lg border border-border bg-card">
-      <Table :class="CARD_TABLE" data-testid="catalog-table">
+    <div>
+      <Table size="dense" :class="CARD_TABLE" data-testid="catalog-table">
         <TableHeader :class="CARD_HEAD">
           <TableRow>
             <TableHead class="w-8" />
@@ -127,7 +127,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
               <th
                 scope="rowgroup"
                 :colspan="6"
-                class="px-2 py-3 text-left align-middle font-normal max-md:block max-md:px-4"
+                class="px-3 py-2 text-left align-middle font-normal max-md:block max-md:px-4"
               >
                 <UnattributedNote
                   :count="d.retrieved"
@@ -273,7 +273,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
                   </p>
                   <ul
                     v-if="chunks.items.length > 0"
-                    class="flex flex-col divide-y divide-border rounded-md border border-border bg-card"
+                    class="flex flex-col divide-y divide-border rounded-md border border-border bg-background"
                   >
                     <li
                       v-for="c in chunks.items"
@@ -316,7 +316,7 @@ function conversationsOf(d: Doc): RouteLocationRaw | null {
         </TableBody>
       </Table>
     </div>
-    <p class="text-xs text-muted-foreground">
+    <p class="px-3 py-2 text-xs text-muted-foreground">
       Chunks delivered opens the conversations that retrieved the document. A
       chunk counts once per turn.
     </p>

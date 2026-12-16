@@ -67,8 +67,8 @@ export function hourMinuteOf(at: Date): string {
   }).format(at);
 }
 
-/** `22 Nov, 09:41 CET` from an ISO 8601 string; `—` for an empty or invalid one. */
-export function formatDateTime(iso: string): string {
+/** `22 Nov, 09:41 CET` from an ISO 8601 string (`22 Nov, 09:41` without the zone); `—` for an empty or invalid one. */
+export function formatDateTime(iso: string, withZone = true): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return NO_TIME;
   const text = formatter("dateTime", {
@@ -78,7 +78,7 @@ export function formatDateTime(iso: string): string {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(at);
-  return `${text} ${zoneLabel(at)}`;
+  return withZone ? `${text} ${zoneLabel(at)}` : text;
 }
 
 /** Hours, minutes and seconds in the active zone, with the fraction of a second when present: `09:46:41.2 CET`; `—` for an empty or invalid time. */

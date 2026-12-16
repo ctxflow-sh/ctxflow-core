@@ -17,8 +17,10 @@ const props = withDefaults(
     order?: string;
     /** A page is on its way: both buttons wait, the one pressed shows a spinner. */
     busy?: boolean;
+    /** Fixed at the bottom of a panel: top border, sidebar background and compact padding. */
+    docked?: boolean;
   }>(),
-  { order: "newest first", busy: false },
+  { order: "newest first", busy: false, docked: false },
 );
 defineEmits<{ newer: []; older: [] }>();
 /** A wait that starts this soon after a press is the press's. */
@@ -44,7 +46,10 @@ watch(
 <template>
   <div
     :aria-busy="busy"
-    class="flex items-center justify-between pt-3 text-sm text-muted-foreground"
+    :class="[
+      'flex items-center justify-between text-sm text-muted-foreground',
+      docked ? 'shrink-0 border-t border-border bg-sidebar px-3 py-2' : 'pt-3',
+    ]"
     data-testid="pagination"
   >
     <span data-testid="pagination-count"

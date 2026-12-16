@@ -35,7 +35,7 @@ withDefaults(
       :class="
         variant === 'underline'
           ? [
-              'relative inline-flex h-9 items-center rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 after:absolute after:inset-x-2 after:-bottom-1 after:h-0.5 after:rounded-full after:bg-primary',
+              'relative inline-flex h-9 items-center rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 after:absolute after:inset-x-2 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-primary',
               current === t.id
                 ? 'text-foreground after:opacity-100'
                 : 'text-muted-foreground after:opacity-0 hover:text-foreground',

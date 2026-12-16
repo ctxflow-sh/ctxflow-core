@@ -15,6 +15,8 @@ import CatalogTabs from "@/components/views/CatalogTabs.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import NeverRetrievedPanel from "@/components/views/NeverRetrievedPanel.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
+import Panel from "@/components/views/Panel.vue";
+import Toolbar from "@/components/views/Toolbar.vue";
 import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
@@ -144,7 +146,7 @@ function changePage(move: () => void): void {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <div class="mx-auto max-w-6xl">
+    <div class="flex min-h-0 flex-1 flex-col lg:overflow-hidden" data-page-edge>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -178,70 +180,87 @@ function changePage(move: () => void): void {
           /></template>
         </NeverRetrievedPanel>
         <template v-else>
-          <CatalogTabs class="mb-4" :current="tab" :query="route.query" />
+          <Toolbar>
+            <template #leading
+              ><CatalogTabs :current="tab" :query="route.query"
+            /></template>
+          </Toolbar>
           <UnavailableBanner
             v-if="!available"
+            class="m-3"
             what="Documents"
             :missing="env.missing(['S4'])"
             testid="unavailable-catalog"
           />
           <ViewError
             v-else-if="error"
+            class="m-3"
             what="the documents"
             @retry="refresh()"
           />
-          <ListSkeleton v-else-if="loading.skeleton.value && !page" />
-          <BusyRegion v-else-if="page" v-bind="loading.region.value">
-            <p
-              v-if="page.items.length === 0"
-              class="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-              data-testid="catalog-empty"
-            >
-              No retrievals in this environment for the range.
-            </p>
-            <template v-else>
-              <UnavailableBanner
-                v-if="env.missing(['S5']).length > 0"
-                class="mb-4"
-                what="Document names and versions"
-                :missing="env.missing(['S5'])"
-                testid="unavailable-catalog-metadata"
-              />
-              <CatalogTable
-                :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
-                :page="page"
-                :chunks="chunks"
-                :loading-more="loadingChunks"
-                :conversations-path="env.pathOf('conversations')"
-                @expand="expand"
-                @more-chunks="moreChunks"
-              />
-              <div
-                v-if="chunksError"
-                class="flex items-center gap-3 pt-2 text-sm"
-                data-testid="catalog-chunks-error"
+          <ListSkeleton
+            v-else-if="loading.skeleton.value && !page"
+            class="p-3"
+          />
+          <BusyRegion
+            v-else-if="page"
+            class="flex min-h-0 flex-1 flex-col"
+            v-bind="loading.region.value"
+          >
+            <Panel scroll>
+              <p
+                v-if="page.items.length === 0"
+                class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+                data-testid="catalog-empty"
               >
-                <span class="text-destructive">{{ chunksError }}</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  data-testid="catalog-chunks-retry"
-                  @click="retryChunks"
+                No retrievals in this environment for the range.
+              </p>
+              <template v-else>
+                <UnavailableBanner
+                  v-if="env.missing(['S5']).length > 0"
+                  class="m-3"
+                  what="Document names and versions"
+                  :missing="env.missing(['S5'])"
+                  testid="unavailable-catalog-metadata"
+                />
+                <CatalogTable
+                  :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
+                  :page="page"
+                  :chunks="chunks"
+                  :loading-more="loadingChunks"
+                  :conversations-path="env.pathOf('conversations')"
+                  @expand="expand"
+                  @more-chunks="moreChunks"
+                />
+                <div
+                  v-if="chunksError"
+                  class="flex items-center gap-3 px-3 pb-2 text-sm"
+                  data-testid="catalog-chunks-error"
                 >
-                  Try again
-                </Button>
-              </div>
-              <PaginationBar
-                :shown="page.items.length"
-                noun="documents"
-                order="most retrieved first, unattributed last"
-                :has-newer="pager.hasNewer.value"
-                :has-older="page.nextCursor !== null"
-                :busy="loading.busy.value"
-                @newer="changePage(pager.newer)"
-                @older="older"
-              />
-            </template>
+                  <span class="text-destructive">{{ chunksError }}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    data-testid="catalog-chunks-retry"
+                    @click="retryChunks"
+                  >
+                    Try again
+                  </Button>
+                </div>
+              </template>
+            </Panel>
+            <PaginationBar
+              v-if="page.items.length > 0"
+              docked
+              :shown="page.items.length"
+              noun="documents"
+              order="most retrieved first, unattributed last"
+              :has-newer="pager.hasNewer.value"
+              :has-older="page.nextCursor !== null"
+              :busy="loading.busy.value"
+              @newer="changePage(pager.newer)"
+              @older="older"
+            />
           </BusyRegion>
         </template>
       </EnvironmentGate>
