@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   getJson,
   postTraces,
-  sendJson,
+  omissionsByConversation,
   WINDOW,
 } from "../integration/harness.ts";
 import type {
@@ -14,7 +14,7 @@ import type {
   TurnSummary,
 } from "../../shared/agent-read";
 import type { EnvironmentMetrics } from "../../shared/metrics";
-import type { OmissionSummary } from "../../shared/omissions";
+import type { OmissionKind, OmissionSummary } from "../../shared/omissions";
 import {
   APP_PASSWORD,
   OWNER_PASSWORD,
@@ -40,6 +40,8 @@ const TO_IMAGE = process.env["CTXFLOW_UPGRADE_TO_IMAGE"];
 /** A projection tag no release has: marks every chain as written by another projection version. */
 const OTHER_TAG = "span-projection@upgrade-test";
 
+/** The public URL of the app (`BETTER_AUTH_URL`): the containers publish on a port Docker picks, so the test sends it as `Origin`. */
+const APP_URL = "http://localhost:3000";
 const AUTH_SECRET = "upgrade-test-secret-0123456789abcdef0123";
 const CASES = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
 type Case = (typeof CASES)[number];
@@ -60,6 +62,8 @@ interface Usage {
     { numerator: number; denominator: number } | Unavailable
   >;
   omissions: Record<string, number | Unavailable>;
+  /** Omission counts per conversation key and kind. */
+  byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
 }
 
 const fixture = (file: string) =>
@@ -82,8 +86,6 @@ interface Env {
 }
 
 const stack = new UpgradeStack();
-let port = 0;
-let baseUrl = "";
 let cookie = "";
 let projectId = "";
 const envs = new Map<Case, Env>();
@@ -96,7 +98,7 @@ const ownerUrl = () => stack.url("ctxflow", OWNER_PASSWORD);
 const serverEnv = (): Record<string, string> => ({
   CTXFLOW_DATABASE_URL: appUrl(),
   BETTER_AUTH_SECRET: AUTH_SECRET,
-  BETTER_AUTH_URL: baseUrl,
+  BETTER_AUTH_URL: APP_URL,
   CTXFLOW_MAIL_TRANSPORT: "log",
   CTXFLOW_SIGNUP: "open",
 });
@@ -112,8 +114,6 @@ beforeAll(async () => {
   requireImage("CTXFLOW_UPGRADE_FROM_IMAGE", FROM_IMAGE);
   requireImage("CTXFLOW_UPGRADE_TO_IMAGE", TO_IMAGE);
   await stack.up();
-  port = await stack.port();
-  baseUrl = `http://127.0.0.1:${port}`;
 });
 
 afterEach((ctx) => {
@@ -145,6 +145,25 @@ async function loggedMagicLink(container: string, email: string) {
   throw new Error(`no sign-in link was logged for ${email}`);
 }
 
+/** Sends a JSON body to an API route with the `Origin` of the app (the server checks it against `BETTER_AUTH_URL`). */
+function sendJson(
+  server: Pick<CoreContainer, "baseUrl">,
+  cookie: string,
+  method: "POST",
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  return fetch(`${server.baseUrl}${path}`, {
+    method,
+    headers: {
+      ...(cookie === "" ? {} : { cookie }),
+      origin: APP_URL,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 /** Signs a new user up by email link (open sign-up) and returns the session `Cookie` header. */
 async function signUp(container: CoreContainer, email: string) {
   const asked = await sendJson(
@@ -155,9 +174,12 @@ async function signUp(container: CoreContainer, email: string) {
     { email },
   );
   expect(asked.status).toBe(200);
-  const link = await fetch(await loggedMagicLink(container.name, email), {
-    redirect: "manual",
-  });
+  // The link names the public URL of the app; the container is on another port.
+  const url = (await loggedMagicLink(container.name, email)).replace(
+    APP_URL,
+    container.baseUrl,
+  );
+  const link = await fetch(url, { redirect: "manual" });
   const session = link.headers
     .getSetCookie()
     .map((c) => c.split(";")[0] ?? "")
@@ -174,6 +196,35 @@ async function bodyOf<T>(res: Response): Promise<T> {
   return JSON.parse(text) as T;
 }
 
+const journalEntries = (
+  JSON.parse(
+    readFileSync(
+      new URL("../../server/db/migrations/meta/_journal.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { entries: unknown[] }
+).entries.length;
+
+/** Number of migrations the database records as applied. */
+const migrationCount = (): number =>
+  Number(stack.psql("select count(*) from drizzle.__drizzle_migrations"));
+
+/** The ledger holds the spans of the spike fixtures, as the integration spike test checks. */
+function expectLedger(): void {
+  for (const name of CASES) {
+    const env = envs.get(name);
+    if (env === undefined) throw new Error("no environment");
+    expect([
+      name,
+      stack
+        .psql(
+          `select count(*) from evidence_event where environment_id = '${env.id}' and kind = 'span'`,
+        )
+        .trim(),
+    ]).toEqual([name, String(expected[name].spans)]);
+  }
+}
+
 /** Environment API path of the project created on the old server. */
 const envBase = (id: string) => `/api/v1/environments/${id}`;
 
@@ -184,7 +235,7 @@ describe("upgrade from the previous release image to the current one", () => {
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
     });
     expect(migrate.status, migrate.output).toBe(0);
-    current = await stack.serve("old", FROM_IMAGE, port, serverEnv());
+    current = await stack.serve("old", FROM_IMAGE, serverEnv());
   });
 
   it("creates an organization, a project and API keys through the HTTP API", async () => {
@@ -247,6 +298,10 @@ describe("upgrade from the previous release image to the current one", () => {
     }
   });
 
+  it("holds every ledger span of the spike before the upgrade", () => {
+    expectLedger();
+  });
+
   it("marks every chain as projected by another version", () => {
     // As an upgrade that changes the projection: the new code must project every chain again.
     const marked = stack.psql(
@@ -257,23 +312,27 @@ describe("upgrade from the previous release image to the current one", () => {
 
   it("upgrades: the current image migrates and becomes healthy", async () => {
     current?.stop();
-    const before = stack.psql(
-      "select count(*) from drizzle.__drizzle_migrations",
-    );
-    current = await stack.serve("new", TO_IMAGE ?? "", port, {
+    // The documented upgrade (`docker compose up`) runs `bootstrap-roles` of the new image first.
+    const roles = stack.bootstrapRoles(TO_IMAGE ?? "");
+    expect(roles.status, roles.output).toBe(0);
+    const before = migrationCount();
+    current = await stack.serve("new", TO_IMAGE ?? "", {
       ...serverEnv(),
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
     });
-    const after = stack.psql(
-      "select count(*) from drizzle.__drizzle_migrations",
-    );
-    expect(Number(after)).toBeGreaterThan(Number(before));
-    expect(stack.logOf(current.name)).toContain("migrate: applied");
+    // A release with no new migration applies none: the table holds exactly the journal, and never shrinks.
+    const after = migrationCount();
+    expect(after).toBeGreaterThanOrEqual(before);
+    expect(after).toBe(journalEntries);
+  });
+
+  it("keeps every ledger span through the upgrade", () => {
+    expectLedger();
   });
 
   it("rebuilds until no chain is pending", async () => {
     const env = { CTXFLOW_DATABASE_URL: appUrl() };
-    // Exit 2 means the server's own background run holds the chains: wait and run again.
+    // Exit 2: another run (for example the server's own) holds the chains: wait and run again.
     let status = 2;
     const deadline = Date.now() + 180_000;
     while (status === 2 && Date.now() < deadline) {
@@ -286,7 +345,7 @@ describe("upgrade from the previous release image to the current one", () => {
     const dry = stack.run(TO_IMAGE ?? "", ["rebuild", "--dry-run"], env);
     expect(dry.status, dry.output).toBe(0);
     expect(dry.output).toContain("would rebuild 0 chain(s)");
-    // Every chain was projected again: none keeps the other tag (the server may have done it itself).
+    // Every chain was projected again: none keeps the other tag (this run or another one did it).
     expect(
       stack.psql(
         `select count(*) from span_rebuild_cursor where projection_tag is null or projection_tag = '${OTHER_TAG}'`,
@@ -324,16 +383,21 @@ describe("upgrade from the previous release image to the current one", () => {
              (select count(distinct (trace_id, span_id)) from span where environment_id = '${env.id}' and tool_name is not null),
              (select count(distinct (trace_id, span_id)) from span where environment_id = '${env.id}' and tool_name is not null and tool_side = 'client'),
              (select count(distinct (trace_id, span_id)) from span where environment_id = '${env.id}' and tool_name is not null and tool_side = 'server'),
-             (select count(*) from span_document where environment_id = '${env.id}' and kind = 'chunk')`,
+             (select count(*) from span_document where environment_id = '${env.id}' and kind = 'chunk'),
+             (select count(*) from span_document where environment_id = '${env.id}' and kind = 'chunk' and declared is not null)`,
         )
         .trim()
         .split("\n");
-      expect(row.split("|").map(Number)).toEqual([
+      const [calls, client, server, chunks, withC1] = row
+        .split("|")
+        .map(Number);
+      expect([calls, client, server, chunks]).toEqual([
         want.tool_calls,
         want.tool_calls_client,
         want.tool_calls_server,
         want.retrieved_chunks,
       ]);
+      expect((withC1 ?? 0) > 0).toBe(want.retrieved_chunks > 0);
 
       await expectUsage(base, name);
     });
@@ -363,7 +427,7 @@ describe("upgrade from the previous release image to the current one", () => {
     const before = stack.psql(
       "select count(*) from drizzle.__drizzle_migrations",
     );
-    current = await stack.serve("again", TO_IMAGE ?? "", port, {
+    current = await stack.serve("again", TO_IMAGE ?? "", {
       ...serverEnv(),
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
     });
@@ -458,5 +522,21 @@ describe("upgrade from the previous release image to the current one", () => {
         expect(got?.reason).toContain(count.unavailable);
       }
     }
+
+    // Per conversation: the omissions of the list, grouped by the conversation key (`stale_context` is out of scope here).
+    const perConversation = await omissionsByConversation(
+      current,
+      cookie,
+      base,
+    );
+    const wantByConversation = Object.fromEntries(
+      Object.entries(usage.byConversation).flatMap(([key, kinds]) => {
+        const kept = Object.fromEntries(
+          Object.entries(kinds).filter(([kind]) => kind !== "stale_context"),
+        );
+        return Object.keys(kept).length === 0 ? [] : [[key, kept]];
+      }),
+    );
+    expect(perConversation).toEqual(wantByConversation);
   }
 });

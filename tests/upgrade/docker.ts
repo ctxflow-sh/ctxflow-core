@@ -1,5 +1,4 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,18 +32,6 @@ function dockerOk(args: string[]): string {
   return run.output;
 }
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
 /** A container that runs the core image: started detached, with its logs kept when it stops. */
 export interface CoreContainer {
   name: string;
@@ -58,7 +45,8 @@ export interface CoreContainer {
  * Everything it starts is removed by {@link UpgradeStack.down}, also after a failure.
  */
 export class UpgradeStack {
-  readonly id = `ctxflow-upgrade-${process.pid}-${Date.now().toString(36)}`;
+  /** Prefix of every name of this run. CI sets `CTXFLOW_UPGRADE_RUN_ID`, so a step can remove what a killed run left. */
+  readonly id = `ctxflow-upgrade-${process.env["CTXFLOW_UPGRADE_RUN_ID"] ?? `${process.pid}-${Date.now().toString(36)}`}`;
   readonly network = `${this.id}-net`;
   readonly db = `${this.id}-db`;
   /** Logs of every container this stack ran (kept after the container is removed), by name. */
@@ -159,13 +147,12 @@ export class UpgradeStack {
   }
 
   /**
-   * Starts `image` as the server (`serve`) on host port `port`, with the environment `env`. Waits
+   * Starts `image` as the server (`serve`) on a host port Docker picks, with the environment `env`. Waits
    * until `/api/v1/health` is ok; fails at once when the container exits, with its log.
    */
   async serve(
     label: string,
     image: string,
-    port: number,
     env: Readonly<Record<string, string>>,
     timeoutMs = 300_000,
   ): Promise<CoreContainer> {
@@ -179,12 +166,14 @@ export class UpgradeStack {
       "--network",
       this.network,
       "-p",
-      `127.0.0.1:${port}:3000`,
+      "127.0.0.1::3000",
       ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
       image,
       "serve",
     ]);
-    const baseUrl = `http://127.0.0.1:${port}`;
+    // `docker port` prints `127.0.0.1:<port>` (and a second line for IPv6 when published there).
+    const mapped = dockerOk(["port", name, "3000/tcp"]).trim().split("\n")[0];
+    const baseUrl = `http://127.0.0.1:${mapped?.split(":").pop()}`;
     const container: CoreContainer = {
       name,
       baseUrl,
@@ -237,11 +226,6 @@ export class UpgradeStack {
   down(): void {
     for (const name of [...this.names, this.db]) this.stop(name);
     docker(["network", "rm", this.network]);
-  }
-
-  /** A free host port for a published container port. */
-  port(): Promise<number> {
-    return freePort();
   }
 }
 

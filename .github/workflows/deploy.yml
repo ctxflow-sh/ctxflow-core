@@ -99,11 +99,13 @@ jobs:
             echo "::warning::Secret CTXFLOW_DATABASE_URL is not set in the production environment: the span rebuild was skipped."
             exit 0
           fi
+          # Bounded: a big rebuild must not eat the job budget and hold the deploy lock. SIGINT first, so the
+          # CLI stops after the current batch; SIGKILL 60 s later if it is still running.
           status=0
-          pnpm span:rebuild || status=$?
+          timeout --signal=INT --kill-after=60 10m pnpm span:rebuild || status=$?
           case "$status" in
             0) ;;
-            2) echo "::warning::Span rebuild left chains pending; run it again later." ;;
+            2 | 124 | 130) echo "::warning::Span rebuild left chains pending (exit $status); the next deploy, or a manual run of the deploy workflow, continues it." ;;
             *)
               echo "::error::Span rebuild failed (exit $status). The Worker is already deployed; fix the chain and run the rebuild again."
               exit "$status"
@@ -113,8 +115,8 @@ jobs:
   smoke:
     name: Smoke test
     needs: deploy
-    # always(): a failed rebuild step must not skip the check of a Worker that is already deployed.
-    if: always() && needs.deploy.outputs.deployed == 'true'
+    # Not skipped by a failed rebuild step: the Worker is already deployed. A cancelled run is skipped.
+    if: ${{ !cancelled() && needs.deploy.outputs.deployed == 'true' }}
     timeout-minutes: 5
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:

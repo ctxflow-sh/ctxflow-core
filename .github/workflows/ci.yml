@@ -139,6 +139,8 @@ jobs:
     env:
       # The previous release (tag v$PREVIOUS_VERSION, image ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION). Update it when a release is cut.
       PREVIOUS_VERSION: 0.6.0
+      # Prefix of the containers and networks of the test: the cleanup step removes what a cancelled run left.
+      CTXFLOW_UPGRADE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
       # Local tag of the previous image when it is built from its release tag (see "Previous release image").
       BUILT_PREVIOUS_IMAGE: ctxflow-core:previous-${{ github.run_id }}-${{ github.run_attempt }}
       # Local tag of the image of this commit; unique per run, because a self-hosted runner shares its Docker.
@@ -166,7 +168,9 @@ jobs:
           platforms: linux/amd64
           cache-from: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,scope=ctxflow-core' || '' }}
           cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}
+      # A failed login must not block the fallback below.
       - uses: docker/login-action@v3
+        continue-on-error: true
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -194,9 +198,12 @@ jobs:
         env:
           CTXFLOW_UPGRADE_FROM_IMAGE: ${{ steps.previous.outputs.image }}
           CTXFLOW_UPGRADE_TO_IMAGE: ${{ env.CURRENT_IMAGE }}
-      # A self-hosted runner keeps its images and files: remove the ones of this run.
+      # A self-hosted runner keeps what a timed-out or cancelled run left (vitest dies before its teardown): remove the
+      # containers and networks of this run by their name prefix, then its images and files.
       - if: always()
         run: |
+          docker ps -aq --filter "name=^/ctxflow-upgrade-$CTXFLOW_UPGRADE_RUN_ID-" | xargs -r docker rm -f -v
+          docker network ls -q --filter "name=^ctxflow-upgrade-$CTXFLOW_UPGRADE_RUN_ID-" | xargs -r docker network rm
           docker image rm "$CURRENT_IMAGE" "$BUILT_PREVIOUS_IMAGE" || true
           if [ -n "${PREVIOUS_SRC:-}" ]; then rm -rf "$PREVIOUS_SRC"; fi
 
