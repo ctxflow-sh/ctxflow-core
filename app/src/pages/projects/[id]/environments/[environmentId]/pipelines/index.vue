@@ -354,7 +354,7 @@ const hasResults = computed(() =>
             v-if="
               groupPage === null && (rows.length > 0 || pager.hasNewer.value)
             "
-            class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+            docked
             :noun="rows.length === 1 ? 'run' : 'runs'"
             :shown="rows.length"
             :has-newer="pager.hasNewer.value"

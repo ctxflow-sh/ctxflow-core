@@ -156,7 +156,7 @@ function olderVersions(): void {
                   v-if="
                     versions.nextCursor !== null || versionsPager.hasNewer.value
                   "
-                  class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+                  docked
                   :busy="loading.busy.value"
                   :shown="versions.items.length"
                   :has-newer="versionsPager.hasNewer.value"

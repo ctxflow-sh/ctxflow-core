@@ -33,6 +33,7 @@ const peak = computed(() =>
     />
     <KpiTile
       title="End users"
+      class="sm:col-span-2 lg:col-span-1"
       :value="summary.users"
       sub="with at least one call"
       testid="stat-tile"

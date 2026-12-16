@@ -30,6 +30,7 @@ import {
   CARD_LABELLED,
   CARD_ROW,
   CARD_TABLE,
+  TIGHT,
 } from "@/lib/table-cards";
 
 const pathOf = useEnvPathOf();
@@ -57,17 +58,20 @@ const names = computed(
 
 <template>
   <div>
-    <Table size="dense" :class="CARD_TABLE" data-testid="actions-table">
+    <Table
+      size="dense"
+      :class="[CARD_TABLE, TIGHT]"
+      data-testid="actions-table"
+    >
       <TableHeader :class="CARD_HEAD">
         <TableRow>
           <TableHead>End user</TableHead>
           <TableHead>Tool</TableHead>
           <TableHead>Status</TableHead>
-          <TableHead>Access</TableHead>
           <TableHead class="text-right">Duration</TableHead>
           <TableHead>When</TableHead>
           <TableHead>Conversation</TableHead>
-          <TableHead class="text-right">Turn</TableHead>
+          <TableHead>Links</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody :class="CARD_BODY">
@@ -109,35 +113,31 @@ const names = computed(
           </TableCell>
           <TableCell
             :class="CARD_CELL"
-            class="max-md:col-start-2 max-md:row-start-1 max-md:empty:hidden"
+            class="max-md:col-start-2 max-md:row-start-1"
           >
-            <span
-              v-if="statusLabel(a.status) !== null"
-              class="text-sm text-destructive"
-              :title="statusHint(a.status)"
-              data-testid="action-status"
-              >{{ statusLabel(a.status) }}</span
-            >
-          </TableCell>
-          <TableCell
-            :class="[CARD_CELL, CARD_LABELLED]"
-            class="max-md:col-start-1 max-md:row-start-4 max-md:empty:hidden"
-            data-label="Access"
-          >
-            <Badge
-              v-if="a.access === 'write'"
-              variant="outline"
-              data-testid="action-access"
-              data-access="write"
-              >write</Badge
-            >
-            <span
-              v-else-if="a.access !== null"
-              class="text-sm text-muted-foreground"
-              data-testid="action-access"
-              :data-access="a.access"
-              >{{ a.access }}</span
-            >
+            <span class="inline-flex items-center gap-2">
+              <span
+                v-if="statusLabel(a.status) !== null"
+                class="text-sm text-destructive"
+                :title="statusHint(a.status)"
+                data-testid="action-status"
+                >{{ statusLabel(a.status) }}</span
+              >
+              <Badge
+                v-if="a.access === 'write'"
+                variant="outline"
+                data-testid="action-access"
+                data-access="write"
+                >write</Badge
+              >
+              <span
+                v-else-if="a.access !== null"
+                class="text-xs text-muted-foreground"
+                data-testid="action-access"
+                :data-access="a.access"
+                >{{ a.access }}</span
+              >
+            </span>
           </TableCell>
           <TableCell
             :class="[CARD_CELL, CARD_LABELLED]"
@@ -151,11 +151,12 @@ const names = computed(
           <TableCell
             :class="CARD_CELL"
             class="text-muted-foreground max-md:col-start-2 max-md:row-start-2 max-md:text-right max-md:text-sm"
-            >{{ formatDateTime(a.occurredAt) }}</TableCell
+            :title="formatDateTime(a.occurredAt)"
+            >{{ formatDateTime(a.occurredAt, false) }}</TableCell
           >
           <TableCell
             :class="CARD_CELL"
-            class="max-w-40 text-sm text-muted-foreground max-md:col-start-1 max-md:row-start-3 max-md:max-w-none"
+            class="max-w-28 text-sm text-muted-foreground max-md:col-start-1 max-md:row-start-3 max-md:max-w-none"
           >
             <RouterLink
               v-if="
@@ -172,7 +173,7 @@ const names = computed(
           </TableCell>
           <TableCell
             :class="CARD_CELL"
-            class="text-right max-md:col-start-2 max-md:row-start-3"
+            class="max-md:col-start-2 max-md:row-start-3 max-md:text-right"
           >
             <RouterLink
               v-if="a.turnRef !== null"
@@ -184,9 +185,11 @@ const names = computed(
             </RouterLink>
             <RouterLink
               :to="spanTo(pathOf, a.span)"
-              class="ml-3 text-xs text-primary hover:underline"
+              class="text-xs text-primary hover:underline"
+              :class="a.turnRef !== null ? 'ml-2' : ''"
+              aria-label="View span"
               data-testid="action-span-link"
-              >View span</RouterLink
+              >Span</RouterLink
             >
           </TableCell>
         </TableRow>

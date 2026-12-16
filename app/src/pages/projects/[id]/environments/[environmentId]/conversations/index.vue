@@ -18,7 +18,10 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import type { ConversationFilters as Filters } from "@/components/views/types";
+import {
+  activeFilterKeys,
+  type ConversationFilters as Filters,
+} from "@/components/views/types";
 import { useConversationsListQuery } from "@/composables/useConversationsListQuery";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useQueryParam } from "@/composables/useQueryParam";
@@ -224,16 +227,7 @@ const showPagination = computed(
 );
 const missingIdentity = computed(() => view.missing(["S2"]));
 /** Filters in use, the issue chip included: the number on the Filters button below `md`. */
-const activeFilters = computed(
-  () =>
-    [
-      filters.value.principalRef !== "",
-      filters.value.agentId !== null,
-      filters.value.dateMode !== "started",
-      filters.value.document !== "",
-      filters.value.issue !== null,
-    ].filter(Boolean).length,
-);
+const activeFilters = computed(() => activeFilterKeys(filters.value).length);
 </script>
 
 <template>
@@ -356,7 +350,7 @@ const activeFilters = computed(
           </Panel>
           <PaginationBar
             v-if="showPagination"
-            class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+            docked
             noun="conversations"
             :shown="rows.length"
             :has-newer="pager.hasNewer.value"

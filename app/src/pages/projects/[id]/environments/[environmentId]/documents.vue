@@ -251,7 +251,7 @@ function changePage(move: () => void): void {
             </Panel>
             <PaginationBar
               v-if="page.items.length > 0"
-              class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+              docked
               :shown="page.items.length"
               noun="documents"
               order="most retrieved first, unattributed last"

@@ -293,7 +293,7 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
     </Panel>
     <PaginationBar
       v-if="page && (hasNewer || page.nextCursor !== null)"
-      class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+      docked
       :busy="busy"
       :shown="page.items.length"
       :noun="page.level"

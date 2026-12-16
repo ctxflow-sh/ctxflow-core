@@ -17,3 +17,16 @@ export interface ConversationFilters {
   /** Document (C1 `source_id`) the conversations retrieved, from Documents (`?document=`); empty for any. */
   document: string;
 }
+
+/** Keys of the filters in use (issue included): the one source of the Filters button count and of the chips. */
+export function activeFilterKeys(
+  f: ConversationFilters,
+): ("user" | "agent" | "dates" | "document" | "issue")[] {
+  return [
+    f.principalRef !== "" ? ("user" as const) : null,
+    f.agentId !== null ? ("agent" as const) : null,
+    f.dateMode !== "started" ? ("dates" as const) : null,
+    f.document !== "" ? ("document" as const) : null,
+    f.issue !== null ? ("issue" as const) : null,
+  ].filter((k) => k !== null);
+}

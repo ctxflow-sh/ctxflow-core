@@ -7,9 +7,10 @@
  * text being typed: every change goes out as the whole filter state.
  */
 import { ref, computed, watch } from "vue";
-import { Search, X } from "@lucide/vue";
+import { Search } from "@lucide/vue";
 import type { PipelineFacets } from "#shared/pipelines";
 import type { PipelineFilterState } from "@/lib/pipeline-list";
+import FilterChip from "@/components/views/FilterChip.vue";
 import PipelineFacetPicker from "@/components/views/PipelineFacetPicker.vue";
 import { Input } from "@/components/ui/input";
 import {
@@ -200,19 +201,12 @@ const BUTTON =
         </button>
       </PopoverContent>
     </Popover>
-    <button
+    <FilterChip
       v-for="c in chips"
       :key="c.key"
-      type="button"
-      class="inline-flex h-7 max-w-48 shrink-0 items-center gap-1 rounded-md bg-secondary px-2 text-xs"
-      :aria-label="`Remove filter ${c.label}`"
-      :data-testid="`pipeline-filter-chip-${c.key}`"
-      @click="remove(c.key)"
-    >
-      <span class="truncate">{{ c.label }}</span><X
-        class="size-3.5 shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
-    </button>
+      :label="c.label"
+      :testid="`pipeline-filter-chip-${c.key}`"
+      @remove="remove(c.key)"
+    />
   </div>
 </template>

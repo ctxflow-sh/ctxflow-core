@@ -7,10 +7,14 @@
  */
 import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
-import { CalendarDays, ChevronDown, X } from "@lucide/vue";
+import { CalendarDays, ChevronDown } from "@lucide/vue";
 import type { IssueCounts } from "#shared/agent-read";
+import FilterChip from "@/components/views/FilterChip.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
-import type { ConversationFilters } from "@/components/views/types";
+import {
+  activeFilterKeys,
+  type ConversationFilters,
+} from "@/components/views/types";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -54,28 +58,21 @@ const agentName = computed(() => {
 const dateModeLabel = computed(
   () => DATE_MODES.find((m) => m.value === filters.value.dateMode)?.label ?? "",
 );
-const datesActive = computed(() => filters.value.dateMode !== "started");
-/** Removable chips, one per active filter. */
-const chips = computed(() => {
-  const f = filters.value;
-  return [
-    f.principalRef === ""
-      ? null
-      : { key: "user", label: `User: ${f.principalRef}` },
-    agentName.value === null
-      ? null
-      : { key: "agent", label: `Agent: ${agentName.value}` },
-    datesActive.value
-      ? {
-          key: "dates",
-          label: dateModeLabel.value,
-        }
-      : null,
-    f.document === ""
-      ? null
-      : { key: "document", label: `Document: ${f.document}` },
-  ].filter((c) => c !== null);
-});
+/** Removable chips, one per active filter but the issue (its chip row is the Issues filter). */
+const chips = computed(() =>
+  activeFilterKeys(filters.value).flatMap(
+    (key): { key: string; label: string }[] => {
+      const f = filters.value;
+      if (key === "user") return [{ key, label: `User: ${f.principalRef}` }];
+      if (key === "agent" && agentName.value !== null)
+        return [{ key, label: `Agent: ${agentName.value}` }];
+      if (key === "dates") return [{ key, label: dateModeLabel.value }];
+      if (key === "document")
+        return [{ key, label: `Document: ${f.document}` }];
+      return [];
+    },
+  ),
+);
 
 /** Clears the filter behind a chip. */
 function remove(key: string): void {
@@ -101,6 +98,15 @@ const BUTTON =
     class="flex flex-col gap-4"
     data-testid="conversation-filters"
   >
+    <div v-if="chips.length > 0" class="flex flex-wrap gap-2">
+      <FilterChip
+        v-for="c in chips"
+        :key="c.key"
+        :label="c.label"
+        :testid="`filter-chip-${c.key}`"
+        @remove="remove(c.key)"
+      />
+    </div>
     <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Issues</span>
       <IssueFilter
@@ -258,19 +264,12 @@ const BUTTON =
         </div>
       </PopoverContent>
     </Popover>
-    <button
+    <FilterChip
       v-for="c in chips"
       :key="c.key"
-      type="button"
-      class="inline-flex h-7 max-w-48 shrink-0 items-center gap-1 rounded-md bg-secondary px-2 text-xs"
-      :aria-label="`Remove filter ${c.label}`"
-      :data-testid="`filter-chip-${c.key}`"
-      @click="remove(c.key)"
-    >
-      <span class="truncate">{{ c.label }}</span><X
-        class="size-3.5 shrink-0 text-muted-foreground"
-        aria-hidden="true"
-      />
-    </button>
+      :label="c.label"
+      :testid="`filter-chip-${c.key}`"
+      @remove="remove(c.key)"
+    />
   </div>
 </template>

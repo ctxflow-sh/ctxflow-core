@@ -104,7 +104,7 @@ defineEmits<{ newer: []; older: [] }>();
     <PaginationBar
       v-if="data.nextCursor !== null || hasNewer"
       :busy="busy"
-      class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+      docked
       :shown="data.items.length"
       :has-newer="hasNewer"
       :has-older="data.nextCursor !== null"

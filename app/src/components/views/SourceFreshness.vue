@@ -118,6 +118,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
         "
         :sub="fig(t.key).status === 'partial' ? 'partial' : undefined"
         :info="t.hint"
+        :docs-path="fig(t.key).docsPath"
         :unavailable="
           fig(t.key).status === 'unavailable'
             ? { reason: fig(t.key).reason }
@@ -336,7 +337,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
     <PaginationBar
       v-if="data.nextCursor !== null || hasNewer"
       :busy="busy"
-      class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+      docked
       :shown="data.items.length"
       :has-newer="hasNewer"
       :has-older="data.nextCursor !== null"

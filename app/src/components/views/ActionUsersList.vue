@@ -16,6 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/format";
+import { TIGHT } from "@/lib/table-cards";
 
 const pathOf = useEnvPathOf();
 
@@ -29,13 +30,13 @@ defineEmits<{ selectUser: [userRef: string]; selectUnattributed: [] }>();
 
 /** Last call time, or a dash when the bucket has no calls. */
 function lastCall(t: ActionTotals): string {
-  return t.lastCallAt === null ? "-" : formatDateTime(t.lastCallAt);
+  return t.lastCallAt === null ? "-" : formatDateTime(t.lastCallAt, false);
 }
 </script>
 
 <template>
   <div>
-    <Table size="dense" data-testid="action-users-table">
+    <Table size="dense" :class="TIGHT" data-testid="action-users-table">
       <TableHeader>
         <TableRow>
           <TableHead>End user</TableHead>
@@ -91,7 +92,7 @@ function lastCall(t: ActionTotals): string {
           data-testid="action-unattributed-row"
           @click="$emit('selectUnattributed')"
         >
-          <TableCell class="text-sm">
+          <TableCell class="text-sm whitespace-normal">
             Unattributed
             <span class="text-xs text-muted-foreground"
               >(the turn names no user)</span

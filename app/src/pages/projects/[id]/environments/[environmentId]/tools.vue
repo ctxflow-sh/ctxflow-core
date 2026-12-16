@@ -305,7 +305,9 @@ const conversationTo = (row: { conversationRef: string | null }) =>
             v-if="!usersPage.unavailable && summary"
             :summary="summary"
           />
-          <div class="grid min-h-0 flex-1 lg:grid-cols-2">
+          <div
+            class="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+          >
             <div
               class="flex min-w-0 flex-col border-border lg:min-h-0 lg:overflow-auto lg:border-r"
             >
@@ -398,7 +400,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                     @select-unattributed="toggleUnattributed"
                   />
                   <PaginationBar
-                    class="border-t border-border px-3 pt-2! pb-2"
+                    docked
                     :shown="usersPage.items.length"
                     noun="users"
                     order="most calls first"
@@ -479,7 +481,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                 </p>
               </Panel>
               <PaginationBar
-                class="shrink-0 border-t border-border bg-sidebar px-3 pt-2! pb-2"
+                docked
                 :shown="callsPage.items.length"
                 noun="tool calls"
                 :has-newer="calls.hasNewer.value"
