@@ -5,11 +5,11 @@
  * (email + password), magic link (one email field), or both (password, with the link as a
  * secondary action). The parent wires the events to the auth backend.
  */
-import { EyeIcon, EyeOffIcon } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
+import PasswordField from "@/components/auth/PasswordField.vue";
+import TermsCheckbox from "@/components/auth/TermsCheckbox.vue";
 import CtxflowLockup from "@/components/brand/CtxflowLockup.vue";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -107,7 +107,6 @@ const EMAIL_ID = "magic-link-email";
 const PASSWORD_ID = "login-password";
 const PASSWORD_ERROR_ID = "login-password-error";
 const TERMS_ID = "login-terms";
-const TERMS_ERROR_ID = "login-terms-error";
 const termsRequired = computed(() => props.termsUrl !== "");
 const termsOk = computed(() => !termsRequired.value || accepted.value);
 const canSend = computed(() => email.value.trim() !== "" && !props.pending);
@@ -117,7 +116,6 @@ const EMAIL_ERROR_ID = "login-email-error";
 watch(email, () => (emailInvalid.value = false));
 
 const password = ref("");
-const showPassword = ref(false);
 /** Shown after a submit without a password; cleared when the user types again. */
 const passwordMissing = ref(false);
 watch(password, () => (passwordMissing.value = false));
@@ -339,37 +337,16 @@ function social(provider: "google" | "github"): void {
         </p>
         <template v-if="passwordEnabled">
           <Label :for="PASSWORD_ID" class="sr-only">Password</Label>
-          <div class="relative">
-            <Input
-              :id="PASSWORD_ID"
-              v-model="password"
-              :type="showPassword ? 'text' : 'password'"
-              name="password"
-              placeholder="Password"
-              autocomplete="current-password"
-              class="pr-10"
-              data-testid="login-password"
-              :aria-invalid="passwordMissing"
-              :aria-describedby="
-                passwordMissing ? PASSWORD_ERROR_ID : undefined
-              "
-              :disabled="pending"
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="absolute right-0 top-0 size-9 text-muted-foreground"
-              data-testid="login-password-toggle"
-              :aria-label="showPassword ? 'Hide password' : 'Show password'"
-              :aria-pressed="showPassword"
-              :disabled="pending"
-              @click="showPassword = !showPassword"
-            >
-              <EyeOffIcon v-if="showPassword" class="size-4" />
-              <EyeIcon v-else class="size-4" />
-            </Button>
-          </div>
+          <PasswordField
+            :id="PASSWORD_ID"
+            v-model="password"
+            testid="login-password"
+            placeholder="Password"
+            autocomplete="current-password"
+            :invalid="passwordMissing"
+            :describedby="passwordMissing ? PASSWORD_ERROR_ID : undefined"
+            :disabled="pending"
+          />
           <p
             v-if="passwordMissing"
             :id="PASSWORD_ERROR_ID"
@@ -380,54 +357,15 @@ function social(provider: "google" | "github"): void {
             Enter your password.
           </p>
         </template>
-        <div v-if="termsRequired" class="pt-1">
-          <Label
-            :for="TERMS_ID"
-            class="min-h-6 items-start gap-3 py-1 text-xs font-normal leading-relaxed text-muted-foreground"
-          >
-            <Checkbox
-              :id="TERMS_ID"
-              v-model="accepted"
-              class="mt-0.5"
-              data-testid="login-terms-checkbox"
-              :disabled="pending"
-              :aria-invalid="termsWarning"
-              :aria-describedby="termsWarning ? TERMS_ERROR_ID : undefined"
-            />
-            <span>
-              I agree to the
-              <a
-                :href="termsUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-foreground underline"
-                data-testid="login-terms-link"
-                @click.stop
-                >Terms of Service</a
-              >
-              <template v-if="privacyUrl !== ''">
-                and the
-                <a
-                  :href="privacyUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-foreground underline"
-                  data-testid="login-privacy-link"
-                  @click.stop
-                  >Privacy Policy</a
-                ></template
-              ></span
-            >
-          </Label>
-          <p
-            v-if="termsWarning"
-            :id="TERMS_ERROR_ID"
-            data-testid="login-terms-error"
-            class="mt-1 text-xs text-destructive"
-          >
-            Accept the terms to continue.
-          </p>
-        </div>
+        <TermsCheckbox
+          v-if="termsRequired"
+          v-model="accepted"
+          prefix="login"
+          :terms-url="termsUrl"
+          :privacy-url="privacyUrl"
+          :warning="termsWarning"
+          :disabled="pending"
+        />
         <Button
           v-if="passwordEnabled"
           type="submit"

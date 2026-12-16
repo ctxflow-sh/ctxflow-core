@@ -1,14 +1,35 @@
 import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
 import { loadSession } from "@/composables/useSession";
 import { takeOAuthResume } from "@/lib/oauth-consent";
+import { orpc } from "@/lib/orpc";
 import { safeNext } from "@/lib/safe-next";
 
-const PUBLIC_PATHS = new Set(["/login"]);
+const PUBLIC_PATHS = new Set(["/login", "/setup"]);
 const NO_ORG_PATHS = ["/onboarding", "/accept-invitation/", "/oauth/consent"];
 
 /**
+ * Where the public sign-in pair sends a visitor: `/login` to `/setup` while the instance waits for
+ * its first administrator, `/setup` to `/login` otherwise. Without an answer (the request failed)
+ * the page stays, and shows its own load failure.
+ */
+async function setupRedirect(
+  path: string,
+): Promise<RouteLocationRaw | undefined> {
+  if (path !== "/login" && path !== "/setup") return undefined;
+  try {
+    const { setupOpen } = await orpc.instance.authProviders.get.call();
+    if (path === "/login" && setupOpen) return "/setup";
+    if (path === "/setup" && !setupOpen) return "/login";
+  } catch {
+    // No answer: stay on the page.
+  }
+  return undefined;
+}
+
+/**
  * Session guard. Every page needs a session except `/login`, which sends a signed-in user to
- * `?next` (or `/`). A signed-in user without an active organization is sent to `/onboarding` to
+ * `?next` (or `/`). While the instance waits for its first administrator (`setupOpen`) `/login` is
+ * `/setup`, and `/setup` is `/login` once it does not. A signed-in user without an active organization is sent to `/onboarding` to
  * create one. The session is loaded again on every navigation.
  */
 export async function authGuard(
@@ -18,7 +39,7 @@ export async function authGuard(
   const signedIn = session !== null;
 
   if (PUBLIC_PATHS.has(to.path)) {
-    if (!signedIn) return undefined;
+    if (!signedIn) return setupRedirect(to.path);
     // An app sent the user to sign in again (prompt=login, select_account, max_age): resume its request.
     const resume = takeOAuthResume(to.fullPath.split("?")[1] ?? "");
     if (resume !== undefined) {

@@ -2,11 +2,12 @@
 /** Sign-in route: the methods the instance enables (password, magic link, Google, GitHub) through Better Auth. */
 import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import QueryState from "@/components/app/QueryState.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
 import { useAuthClient } from "@/composables/useAuthClient";
+import { useTerms } from "@/composables/useTerms";
 import { orpc } from "@/lib/orpc";
 import { oauthResumePath } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
@@ -19,44 +20,13 @@ const { data: providers, isPending: providersPending } = useQuery(
 );
 
 const {
-  data: legal,
-  error: legalError,
-  isPending: legalPending,
-} = useQuery(orpc.instance.legal.get.queryOptions());
-// Fail closed: without the terms settings the page cannot tell whether acceptance is required.
-const legalFailed = computed(() => legalError.value != null);
-const termsUrl = computed(() => legal.value?.termsUrl ?? "");
-const privacyUrl = computed(() => legal.value?.privacyUrl ?? "");
-const termsVersion = computed(() => legal.value?.termsVersion ?? "");
-
-/** localStorage key holding the terms version the user accepted in this browser. */
-const TERMS_KEY = "ctxflow-terms-accepted";
-const accepted = ref(false);
-
-// Ticked iff the stored version is the configured one; read once the terms settings are there.
-watch(
-  legal,
-  () => {
-    try {
-      accepted.value =
-        termsUrl.value !== "" &&
-        localStorage.getItem(TERMS_KEY) === termsVersion.value;
-    } catch {
-      // Storage unavailable (privacy mode): the box starts unticked.
-    }
-  },
-  { immediate: true },
-);
-
-/** Remembers the accepted version; a storage failure never blocks sign-in. */
-function rememberTerms(): void {
-  if (termsUrl.value === "" || !accepted.value) return;
-  try {
-    localStorage.setItem(TERMS_KEY, termsVersion.value);
-  } catch {
-    // Ignore: the box is just unticked on the next visit.
-  }
-}
+  pending: legalPending,
+  failed: legalFailed,
+  termsUrl,
+  privacyUrl,
+  accepted,
+  remember: rememberTerms,
+} = useTerms();
 
 /** `?next`, or the resumption of the authorization request of an app that sent the user to sign in. */
 const next = computed(
