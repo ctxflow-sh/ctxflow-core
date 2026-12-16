@@ -33,7 +33,7 @@
   "eslint": {
     "config": ["eslint.config.mjs", "eslint.quality.config.mjs"]
   },
-  "ignoreDependencies": ["jscpd"],
+  "ignoreDependencies": ["jscpd", "wrangler"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],

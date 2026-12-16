@@ -7,7 +7,7 @@ on:
     branches: [main, staging]
 
 # A new push to a pull request cancels its older run. Runs of a push (main, staging) are never
-# cancelled: Deploy waits for the CI of each commit on main.
+# cancelled.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -81,7 +81,7 @@ jobs:
       - run: pnpm build
       # A production build must not hold code that exists only in the test build (test keyring, test routes).
       - run: pnpm check:bundle
-      # The Workers build (what deploy.yml ships) must build and stay free of test-build code too.
+      # The Workers build (the Cloudflare Workers target) must build and stay free of test-build code too.
       - run: pnpm build:workers && pnpm check:bundle
       # The committed Ajv validators must match their schemas.
       - run: pnpm schemas:compile && git diff --exit-code server/semconv server/ingest
@@ -89,9 +89,8 @@ jobs:
       - run: pnpm quality:ci
 
   # Builds the image on every run. On a push to staging it also pushes it, amd64 only, to the
-  # private package ctxflow-core-staging (tags `staging` and `sha-<commit>`) for the end-to-end
-  # tests of the SDKs. Its own package: GHCR visibility is per package, and the release package
-  # ctxflow-core becomes public, so a staging tag there would publish unreleased code.
+  # package ctxflow-core-staging (tags `staging` and `sha-<commit>`), separate from the release
+  # package ctxflow-core, so the end-to-end tests of the SDKs can pull the staging build.
   image:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
@@ -263,3 +262,33 @@ jobs:
         if: steps.browsers.outputs.cache-hit == 'true'
       # Builds the app once (global setup), then starts .output/server/index.mjs.
       - run: pnpm test:e2e
+
+  # After every job above is green on main, sends one deploy signal: a POST to the URL held in the secret
+  # DEPLOY_HOOK_URL. The URL is the credential: it is never printed, and the response is discarded.
+  # Building, migrating and deploying happen outside this repository.
+  deploy-signal:
+    name: Deploy signal
+    needs: [integration, gates, image, upgrade, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    # Environment restricted to the main branch: only code on main can read the secret.
+    environment: production
+    # One signal at a time; a started one is never cancelled.
+    concurrency:
+      group: deploy-signal
+      cancel-in-progress: false
+    permissions: {}
+    steps:
+      - name: Send the deploy signal
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$DEPLOY_HOOK_URL" ]; then
+            echo "::warning::Secret DEPLOY_HOOK_URL is not set: no deploy signal was sent."
+            exit 0
+          fi
+          curl --silent --show-error --fail --output /dev/null --retry 3 --retry-delay 5 --retry-all-errors --max-time 30 -X POST "$DEPLOY_HOOK_URL" > /dev/null 2>&1 || {
+            echo "::error::The deploy signal failed."
+            exit 1
+          }
