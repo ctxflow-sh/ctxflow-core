@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ctxflow-core image. Commands: (default) server, `migrate`, `bootstrap-roles` (see docker/entrypoint.sh).
+# ctxflow-core image. Commands: (default) server, `migrate`, `rebuild`, `bootstrap-roles` (see docker/entrypoint.sh).
 ARG NODE_VERSION=24
 
 # The output is plain JS (no native addons), so it is built on the host architecture even for arm64.
@@ -27,6 +27,11 @@ RUN pnpm exec esbuild scripts/db-migrate.ts --bundle --platform=node --format=es
  && cp -r server/db/migrations /tools/migrations \
  && sed -i -E '/^[[:space:]]*--/{/-->[[:space:]]*statement-breakpoint/!d}' /tools/migrations/*.sql \
  && cp docker/initdb/01-roles.sh /tools/01-roles.sh
+# The rebuild command (span:rebuild): the same, one self-contained file.
+RUN pnpm exec esbuild server/cli/span-rebuild.ts --bundle --platform=node --format=esm --target=node24 \
+      --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
+      --alias:#shared=./shared --log-level=warning \
+      --outfile=/tools/span-rebuild.mjs
 
 FROM node:${NODE_VERSION}-alpine
 # psql runs the roles script.

@@ -299,7 +299,7 @@ export const span = pgTable(
  *   null) the chain needs a full re-projection. The append hook guards this: an append by code whose
  *   tag differs from the stored one (for example a server of another version during a rolling
  *   upgrade) sets it to null, so the chain is listed again and re-projected. An append with the
- *   same tag does not write it.
+ *   same tag keeps its tag.
  * - `rebuild_seq`: the cursor of that re-projection (a version bump, or `--all`), separate from
  *   `last_seq`. Null: no re-projection is running. Not null: the events up to it were written again
  *   with the code of `projection_tag`, and the walk goes on after it. The walk never changes
