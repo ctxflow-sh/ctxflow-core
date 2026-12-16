@@ -8,6 +8,7 @@ import ConnectedAppsSection from "@/components/app/ConnectedAppsSection.vue";
 import IngestKeysSection from "@/components/app/IngestKeysSection.vue";
 import PersonalTokensSection from "@/components/app/PersonalTokensSection.vue";
 import ServiceKeysSection from "@/components/app/ServiceKeysSection.vue";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 useTitle("Credentials · ctxflow");
 </script>
@@ -18,7 +19,7 @@ useTitle("Credentials · ctxflow");
     data-testid="credentials-page"
   >
     <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Credentials</h1>
+      <ViewHeader title="Credentials" />
       <p class="text-sm text-muted-foreground">
         Keys and tokens that call the ctxflow API and send data.
       </p>

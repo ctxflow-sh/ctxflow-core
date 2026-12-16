@@ -6,7 +6,7 @@ export const devRoutes: RouteRecordRaw[] = import.meta.env.DEV
       {
         path: "/ui-kit",
         component: () => import("@/pages/UiKitPage.vue"),
-        meta: { layout: "default" },
+        meta: { layout: "default", fullBleed: true },
       },
     ]
   : [];

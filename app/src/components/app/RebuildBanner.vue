@@ -23,12 +23,12 @@ const COPY = {
 <template>
   <Alert
     status="warning"
-    class="flex flex-wrap items-center gap-x-3 rounded-none border-x-0 border-t-0 py-2.5"
+    class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-0 rounded-none border-x-0 border-t-0 px-4 py-1 text-[13px]"
     data-testid="rebuild-banner"
   >
-    <div class="min-w-0 flex-1">
-      <AlertTitle>{{ COPY.title }}</AlertTitle>
-      <AlertDescription>{{
+    <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+      <AlertTitle class="line-clamp-none min-h-0">{{ COPY.title }}</AlertTitle>
+      <AlertDescription class="block text-[13px]">{{
         COPY.body.replace("{count}", count).replace("{noun}", noun)
       }}</AlertDescription>
     </div>

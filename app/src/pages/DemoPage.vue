@@ -18,6 +18,7 @@ import { useColorMode } from "@/composables/useColorMode";
 import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage, errorStatus } from "@/lib/errors";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { LiveTarget } from "@/lib/live-trace";
 import { orpc } from "@/lib/orpc";
 import {
@@ -196,12 +197,11 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
 
 <template>
   <section
-    class="flex min-w-0 flex-1 flex-col min-[1100px]:h-[calc(100dvh-3.5rem)] min-[1100px]:flex-none"
+    class="flex min-h-0 min-w-0 flex-1 flex-col"
     data-testid="demo-page"
+    data-page-edge
   >
-    <Teleport defer to="#context-title">
-      <span class="text-muted-foreground/60" aria-hidden="true">/</span>
-      <h1 class="text-sm font-medium whitespace-nowrap">Chat demo</h1>
+    <ViewHeader title="Chat demo">
       <span
         class="hidden truncate text-sm text-muted-foreground xl:inline"
         data-testid="demo-subtitle"
@@ -228,7 +228,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           aria-hidden="true"
         />{{ projectData ? "MCP read access" : "project link pending" }}
       </span>
-    </Teleport>
+    </ViewHeader>
     <Teleport v-if="project" defer to="#context-range">
       <Button variant="ghost" size="sm" as-child>
         <RouterLink
@@ -289,7 +289,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
       </div>
       <div
         v-else-if="session !== null && sessionSafe"
-        class="grid min-h-0 flex-1 grid-cols-1 min-[1100px]:grid-cols-[minmax(0,11fr)_minmax(360px,9fr)] min-[1100px]:grid-rows-[minmax(0,1fr)]"
+        class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,11fr)_minmax(360px,9fr)] lg:grid-rows-[minmax(0,1fr)]"
       >
         <iframe
           ref="frame"
@@ -297,11 +297,11 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
           title="Demo agent chat"
           allow="clipboard-write"
           sandbox="allow-scripts allow-same-origin allow-forms"
-          class="block h-[70dvh] min-h-[520px] w-full border-0 bg-card min-[1100px]:h-full min-[1100px]:min-h-0"
+          class="block h-[70dvh] min-h-[520px] w-full border-0 bg-card lg:h-full lg:min-h-0"
           data-testid="demo-frame"
         />
         <LiveTracePanel
-          class="min-h-[520px] border-t border-border min-[1100px]:min-h-0 min-[1100px]:border-t-0 min-[1100px]:border-l"
+          class="min-h-[520px] border-t border-border lg:min-h-0 lg:border-t-0 lg:border-l"
           :project-id="session.projectId"
           :environment-id="session.environmentId"
           :target="target"

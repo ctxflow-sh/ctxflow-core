@@ -29,6 +29,7 @@ import { isAbort, isNotFound } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { formatDateTime } from "@/lib/format";
 import { writtenVersion } from "@/lib/turn-view";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const view = useEnvironmentView();
 const route = useRoute();
@@ -133,12 +134,7 @@ const at = (iso: string | null): string =>
           data-testid="record-detail"
         >
           <header class="flex flex-col gap-1">
-            <h1
-              class="font-mono text-2xl font-semibold tracking-[-0.02em] break-all"
-              data-testid="view-title"
-            >
-              {{ name }}
-            </h1>
+            <ViewHeader :title="name" />
             <p
               class="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
             >

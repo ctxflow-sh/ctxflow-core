@@ -151,18 +151,17 @@ const barEnvironmentId = computed(() =>
         :pending="pendingRebuild.pending"
         :capped="pendingRebuild.capped"
       />
+      <VolumeBanner v-if="volume !== null" :usage="volume" />
+      <!--
+        Below lg the page scrolls with the window. From lg the main area is height-locked (h-svh)
+        and this region scrolls. Pages not yet restyled get a padded block here; a page that
+        manages its own height and scroll (workspace) marks its root with data-page-edge and gets
+        a bare flex column to fill. Drop the padding once every page is a workspace.
+      -->
       <div
         data-testid="app-shell"
-        :class="[
-          'min-w-0 flex-1',
-          route.meta.fullBleed ? 'flex flex-col lg:min-h-0' : 'p-4 sm:p-8',
-        ]"
+        class="min-h-0 min-w-0 flex-1 px-4 py-4 sm:px-6 lg:overflow-auto has-[[data-page-edge]]:flex has-[[data-page-edge]]:flex-col has-[[data-page-edge]]:p-0!"
       >
-        <VolumeBanner
-          v-if="volume !== null"
-          :usage="volume"
-          :class="route.meta.fullBleed ? 'm-3' : 'mb-6'"
-        />
         <slot />
       </div>
     </SidebarInset>

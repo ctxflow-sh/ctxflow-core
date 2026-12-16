@@ -45,6 +45,7 @@ import type { StateTone } from "@/lib/state-tone";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 const env = useEnvironmentView();
 useTitle(() => `Health · ${env.environmentName.value} · ctxflow`);
@@ -291,6 +292,7 @@ const alert = computed(() => {
 <template>
   <EnvironmentBoundary :env="env">
     <div class="mx-auto flex max-w-6xl flex-col gap-4 sm:gap-5">
+      <ViewHeader title="Health" />
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -298,12 +300,6 @@ const alert = computed(() => {
         @select="env.setRange"
         @apply="env.setCustomRange"
       />
-      <h1
-        class="text-2xl font-semibold tracking-[-0.02em]"
-        data-testid="view-title"
-      >
-        Health
-      </h1>
 
       <AlertLine
         v-if="alert?.kind === 'rejected'"

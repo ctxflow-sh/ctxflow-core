@@ -16,6 +16,7 @@ import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { environmentPath } from "@/lib/nav";
 import { orpc } from "@/lib/orpc";
 import { DOCS_HREF, QUICKSTART_HREF } from "@/lib/otlp";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 useTitle("ctxflow");
 
@@ -111,12 +112,13 @@ void resolve();
     @retry="resolve()"
   >
     <section class="mx-auto flex max-w-3xl flex-col gap-8 py-8">
+      <ViewHeader title="Home" />
       <div class="flex items-center gap-4">
         <CtxflowLogo :size="48" />
         <div>
-          <h1 class="text-3xl font-semibold tracking-[-0.03em]">
+          <p class="text-3xl font-semibold tracking-[-0.03em]">
             Context, <span class="text-gradient-brand">flowing.</span>
-          </h1>
+          </p>
           <p class="text-muted-foreground">
             What your agents read and what they did, from source to answer.
           </p>

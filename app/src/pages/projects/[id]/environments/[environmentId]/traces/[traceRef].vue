@@ -18,6 +18,7 @@ import SpanMetadata from "@/components/traces/SpanMetadata.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { formatDateTime } from "@/lib/format";
 import { orpc } from "@/lib/orpc";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 const view = useEnvironmentView();
 const route = useRoute();
 const listQuery = ref<Record<string, string>>({});
@@ -135,14 +136,12 @@ function select(ref: string) {
         >← Back to traces</RouterLink
       ><ViewError v-if="error" what="the trace" @retry="refresh()" /><template
         v-else-if="data"
-        ><section
+        ><ViewHeader :title="data.summary.name" />
+        <section
           class="min-w-0 rounded-lg border border-l-2 border-l-primary/30 bg-card p-5"
           data-testid="trace-summary"
         >
           <Badge variant="soft">Observed trace</Badge>
-          <h1 class="mt-3 break-all text-2xl font-semibold">
-            {{ data.summary.name }}
-          </h1>
           <p class="mt-1 text-sm text-muted-foreground">
             This view shows received spans; it does not infer completeness.
           </p>

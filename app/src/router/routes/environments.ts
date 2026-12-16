@@ -8,79 +8,79 @@ export const environmentRoutes: RouteRecordRaw[] = [
     path: BASE,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/index.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/app-calls`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/app-calls.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/data-received`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/data-received.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/documents`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/documents.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/index-health`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/index-health.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/keys`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/keys.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/settings`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/settings.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/sources`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/sources.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/tools`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/tools.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/usage`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/usage.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/conversations`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/conversations/index.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/conversations/:conversationRef`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/conversations/[conversationRef].vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/pipelines`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/pipelines/index.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/pipelines/:runRef`,
@@ -92,30 +92,30 @@ export const environmentRoutes: RouteRecordRaw[] = [
     path: `${BASE}/records`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/records/index.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/records/detail`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/records/detail.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/traces`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/traces/index.vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/traces/:traceRef`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/traces/[traceRef].vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
   {
     path: `${BASE}/turns/:turnRef`,
     component: () =>
       import("@/pages/projects/[id]/environments/[environmentId]/turns/[turnRef].vue"),
-    meta: { layout: "default" },
+    meta: { layout: "default", fullBleed: true },
   },
 ];

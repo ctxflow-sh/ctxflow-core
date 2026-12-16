@@ -6,6 +6,7 @@ import DangerZone from "@/components/app/DangerZone.vue";
 import RenameForm from "@/components/app/RenameForm.vue";
 import type { DeleteImpact } from "@/lib/account-data";
 import { plural } from "@/lib/format";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 defineProps<{
   name: string;
@@ -31,7 +32,7 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
     data-testid="org-settings"
   >
     <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Organization</h1>
+      <ViewHeader title="Organization" />
       <p class="text-sm text-muted-foreground">
         <template v-if="canManage"
           >Name, team and deletion of this organization.</template

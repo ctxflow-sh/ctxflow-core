@@ -150,14 +150,14 @@ function apply(): void {
 <template>
   <Teleport defer to="#context-range">
     <span
-      class="hidden shrink-0 cursor-help text-xs whitespace-nowrap text-muted-foreground sm:inline"
+      class="hidden shrink-0 cursor-help text-xs whitespace-nowrap text-muted-foreground lg:inline"
       data-testid="range-hint"
       :title="RECEIVED_HINT"
       >by time received</span
     >
     <span
       v-if="step"
-      class="hidden shrink-0 text-xs whitespace-nowrap text-muted-foreground md:inline"
+      class="hidden shrink-0 text-xs whitespace-nowrap text-muted-foreground xl:inline"
       role="status"
       data-testid="range-step"
       >{{ step }}</span

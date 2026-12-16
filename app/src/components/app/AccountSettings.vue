@@ -6,6 +6,7 @@
 import DangerZone from "@/components/app/DangerZone.vue";
 import PasswordSection from "@/components/app/PasswordSection.vue";
 import type { BlockedOrganization, DeleteImpact } from "@/lib/account-data";
+import ViewHeader from "@/components/views/ViewHeader.vue";
 
 defineProps<{
   email: string;
@@ -37,7 +38,7 @@ const confirmOpen = defineModel<boolean>("open", { default: false });
     data-testid="account-settings"
   >
     <div>
-      <h1 class="text-2xl font-semibold tracking-[-0.02em]">Account</h1>
+      <ViewHeader title="Account" />
       <p class="text-sm text-muted-foreground">
         Signed in as
         <span class="font-mono text-[13px] text-foreground">{{ email }}</span>.
