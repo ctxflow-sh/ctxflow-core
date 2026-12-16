@@ -466,7 +466,7 @@ const alert = computed(() => {
                 v-for="g in column(['freshness'])"
                 :key="g.id"
                 :group="g"
-                class="border-t border-border"
+                :class="!emptyRange && 'border-t border-border'"
               />
             </div>
             <div

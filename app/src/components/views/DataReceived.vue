@@ -153,7 +153,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           <li
             v-for="s in g.rows"
             :key="s.signal"
-            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
+            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] sm:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem] lg:grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
             :data-testid="`received-row-${s.signal}`"
             :data-state="s.state"
           >
@@ -168,7 +168,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
               >{{ stateOf(s, g.side).text }}</span
             >
             <span
-              class="hidden text-muted-foreground tabular-nums xl:inline"
+              class="hidden text-muted-foreground tabular-nums sm:inline lg:hidden xl:inline"
               :title="s.emitsOnChange ? 'Last event' : 'Last seen'"
               data-testid="received-last-seen"
               >{{ s.lastSeen === null ? "—" : formatDay(s.lastSeen) }}</span
@@ -228,7 +228,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
           <li
             v-for="d in g.derived"
             :key="d.id"
-            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
+            class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] items-center gap-3 border-b border-border/60 px-3.5 py-1.5 text-[13px] sm:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem] lg:grid-cols-[0.75rem_minmax(0,1fr)_auto_1.25rem] xl:grid-cols-[0.75rem_minmax(0,1fr)_7rem_4.5rem_1.25rem]"
             :data-testid="`received-row-${d.id}`"
             :data-state="derivedAs(d).state"
           >
@@ -249,7 +249,7 @@ const KIND_LABEL: Record<SignalUnlock["kind"], string> = {
               >{{ stateOf(derivedAs(d), g.side).text }}</span
             >
             <span
-              class="hidden text-muted-foreground tabular-nums xl:inline"
+              class="hidden text-muted-foreground tabular-nums sm:inline lg:hidden xl:inline"
               title="Last seen"
               data-testid="received-last-seen"
               >{{ d.lastSeen === null ? "—" : formatDay(d.lastSeen) }}</span
