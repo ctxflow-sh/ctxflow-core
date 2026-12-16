@@ -1,8 +1,12 @@
 <script setup lang="ts">
-/** Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped. */
+/**
+ * Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped. A group opens
+ * (`group` in the query) in a panel with its figures and its calls.
+ */
 
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useAfterDelay } from "@/composables/useAfterDelay";
 import { useViewLoading } from "@/composables/useViewLoading";
@@ -11,7 +15,9 @@ import { useTitle } from "@vueuse/core";
 import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
 import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
+import AppCallGroupPanel from "@/components/views/AppCallGroupPanel.vue";
 import AppCallGroups from "@/components/views/AppCallGroups.vue";
+import SplitView from "@/components/views/SplitView.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
@@ -22,10 +28,13 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
+import { groupDestination, groupKey } from "@/lib/app-call-group";
 import { orpc } from "@/lib/orpc";
 import { rangeText } from "@/lib/range";
 
 const env = useEnvironmentView();
+const route = useRoute();
+const router = useRouter();
 useTitle(() => `App calls · ${env.environmentName.value} · ctxflow`);
 
 const reads = useViewReads("App calls", env, { window: "calls" });
@@ -63,6 +72,21 @@ const shown = computed<AppCallsPage | null>(() =>
     ? null
     : { ...page.value, items: [...page.value.items, ...further.value] },
 );
+
+/** The group of the panel: `group` in the query, when it is among the groups read. */
+const selected = computed(() => {
+  const key = route.query.group;
+  return typeof key === "string" && key !== ""
+    ? (shown.value?.items.find((g) => groupKey(g) === key) ?? null)
+    : null;
+});
+/** Chooses the group of the panel (null closes it); the choice is in the URL. */
+function select(group: AppCallGroup | null): void {
+  const query = { ...route.query };
+  if (group === null) delete query.group;
+  else query.group = groupKey(group);
+  void router.replace({ query });
+}
 
 async function loadMore(): Promise<void> {
   const current = page.value;
@@ -123,68 +147,103 @@ async function loadMore(): Promise<void> {
           class="flex min-h-0 flex-1 flex-col"
           data-testid="app-calls-view"
         >
-          <Panel scroll>
-            <template #header>
-              <PanelHeader title="Calls by service and destination">
-                <Badge
-                  variant="outline"
-                  class="text-muted-foreground"
-                  data-testid="app-calls-window"
-                  >{{ rangeText(page.window.from, page.window.to) }}</Badge
-                >
-              </PanelHeader>
-            </template>
-            <AppCallGroups
-              v-if="shown.items.length > 0"
-              :page="shown"
-              :environment-id="env.environmentId"
-            />
-            <p
-              v-else
-              class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-              data-testid="app-calls-empty"
-            >
-              No app calls in the window.
-            </p>
-          </Panel>
-          <div
-            v-if="page.groupCount > shown.items.length"
-            class="flex shrink-0 flex-wrap items-center gap-3 border-t border-border bg-sidebar px-3 py-2 text-xs text-muted-foreground"
-            data-testid="app-calls-cut"
+          <SplitView
+            :open="selected !== null"
+            storage-key="app-call-group"
+            label="App calls"
+            @close="select(null)"
           >
-            <span class="tabular-nums"
-              >{{ shown.items.length }} of {{ page.groupCount }} groups · most
-              calls first</span
-            >
-            <Button
-              v-if="nextOffset !== null"
-              variant="outline"
-              size="sm"
-              :disabled="loadingMore"
-              data-testid="app-calls-more"
-              @click="loadMore"
-            >
-              <Loader2Icon
-                v-if="loadingMoreLate"
-                class="animate-spin motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-              Show more groups
-            </Button>
-            <template v-if="moreFailed">
-              <span class="text-destructive" data-testid="app-calls-more-error"
-                >The groups could not be loaded.</span
-              >
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="app-calls-more-retry"
-                @click="loadMore"
-              >
-                Try again
-              </Button>
+            <template #list>
+              <div class="flex h-full min-h-0 flex-col">
+                <Panel scroll>
+                  <template #header>
+                    <PanelHeader title="Calls by service and destination">
+                      <Badge
+                        variant="outline"
+                        class="text-muted-foreground"
+                        data-testid="app-calls-window"
+                        >{{
+                          rangeText(page.window.from, page.window.to)
+                        }}</Badge
+                      >
+                    </PanelHeader>
+                  </template>
+                  <AppCallGroups
+                    v-if="shown.items.length > 0"
+                    :page="shown"
+                    :selected="selected === null ? null : groupKey(selected)"
+                    @select="select"
+                  />
+                  <p
+                    v-else
+                    class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+                    data-testid="app-calls-empty"
+                  >
+                    No app calls in the window.
+                  </p>
+                </Panel>
+                <div
+                  v-if="page.groupCount > shown.items.length"
+                  class="flex shrink-0 flex-wrap items-center gap-3 border-t border-border bg-sidebar px-3 py-2 text-xs text-muted-foreground"
+                  data-testid="app-calls-cut"
+                >
+                  <span class="tabular-nums"
+                    >{{ shown.items.length }} of {{ page.groupCount }} groups ·
+                    most calls first</span
+                  >
+                  <Button
+                    v-if="nextOffset !== null"
+                    variant="outline"
+                    size="sm"
+                    :disabled="loadingMore"
+                    data-testid="app-calls-more"
+                    @click="loadMore"
+                  >
+                    <Loader2Icon
+                      v-if="loadingMoreLate"
+                      class="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    Show more groups
+                  </Button>
+                  <template v-if="moreFailed">
+                    <span
+                      class="text-destructive"
+                      data-testid="app-calls-more-error"
+                      >The groups could not be loaded.</span
+                    >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="app-calls-more-retry"
+                      @click="loadMore"
+                    >
+                      Try again
+                    </Button>
+                  </template>
+                </div>
+              </div>
             </template>
-          </div>
+            <template #detail-header>
+              <span
+                v-if="selected"
+                class="min-w-0 truncate text-sm font-medium"
+                data-testid="app-call-panel-title"
+                >{{ selected.serviceName ?? "none" }}
+                <span class="font-normal text-muted-foreground">{{
+                  groupDestination(selected)
+                }}</span></span
+              >
+            </template>
+            <template #detail>
+              <AppCallGroupPanel
+                v-if="selected"
+                :group="selected"
+                :window="page.window"
+                :environment-id="env.environmentId"
+              />
+            </template>
+          </SplitView>
         </BusyRegion>
       </EnvironmentGate>
     </div>

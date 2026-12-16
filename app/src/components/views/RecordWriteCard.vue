@@ -1,23 +1,19 @@
 <script setup lang="ts">
 /**
- * One write of a record (version history): its version, time, writer and outcome, the turn and tool
- * when the write ran in a turn, where it came from (the request it served and the call above it,
- * outermost first), the step chain around it (`data.write` between its
- * enclosing steps and the steps under it) and the links to its span and to the lineage of the version.
+ * The detail of one write of a record (the body of the panel of the version history): the turn and
+ * tool when the write ran in a turn, where it came from (the request it served and the call above it,
+ * outermost first) and the step chain around it (`data.write` between its enclosing steps and the
+ * steps under it). Its version, time, writer and outcome are the row of the history.
  */
 
 import { RouterLink } from "vue-router";
 import { computed } from "vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
-import { ChevronRight, CircleCheck, CircleX } from "@lucide/vue";
+import { ChevronRight } from "@lucide/vue";
 import type { RecordWrite } from "#shared/record-detail";
 import { displayName, turnLabel } from "#shared/display-name";
 import OperationLine from "@/components/views/OperationLine.vue";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { formatDateTime } from "@/lib/format";
 import { spanTo } from "@/lib/trace-links";
-import { writtenVersion } from "@/lib/turn-view";
 
 const pathOf = useEnvPathOf();
 const props = defineProps<{ write: RecordWrite }>();
@@ -63,62 +59,15 @@ const fromLines = computed(() => {
   if (origin === null) return lines;
   return origin.outsideCall ? ["origin", ...lines] : [...lines, "origin"];
 });
-defineEmits<{ lineage: [] }>();
 </script>
 
 <template>
-  <li
-    class="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"
+  <div
+    class="flex flex-col gap-3 px-3.5 py-3"
     data-testid="record-write-card"
     :data-version="write.version ?? ''"
     :data-status="write.status ?? 'unknown'"
   >
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Badge
-        variant="outline"
-        class="font-mono tabular-nums"
-        data-testid="write-version"
-        >{{ writtenVersion(write.version) ?? "no version" }}</Badge
-      >
-      <span class="text-sm" data-testid="write-time">{{
-        formatDateTime(write.writtenAt)
-      }}</span>
-      <span class="text-sm text-muted-foreground" data-testid="write-writer"
-        >by {{ write.writer }}</span
-      >
-      <span
-        v-if="write.status !== null"
-        :class="[
-          'inline-flex items-center gap-1 text-sm',
-          write.status === 'ok' ? 'text-success' : 'text-destructive',
-        ]"
-        data-testid="write-status"
-      >
-        <component
-          :is="write.status === 'ok' ? CircleCheck : CircleX"
-          class="size-4"
-          aria-hidden="true"
-        />
-        {{ write.status }}
-      </span>
-      <span class="ml-auto flex items-center gap-2">
-        <RouterLink
-          v-if="write.span !== null"
-          :to="spanTo(pathOf, write.span)"
-          class="text-xs text-primary underline-offset-2 hover:underline"
-          data-testid="write-span-link"
-          >Trace</RouterLink
-        >
-        <Button
-          variant="outline"
-          size="sm"
-          data-testid="write-lineage"
-          @click="$emit('lineage')"
-          >Lineage</Button
-        >
-      </span>
-    </div>
-
     <p
       v-if="write.turn !== null"
       class="text-sm text-muted-foreground"
@@ -212,5 +161,5 @@ defineEmits<{ lineage: [] }>();
         </li>
       </ol>
     </div>
-  </li>
+  </div>
 </template>

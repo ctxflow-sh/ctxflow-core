@@ -355,7 +355,9 @@ function setTab(tab: string | number): void {
           data-testid="pipeline-run"
         >
           <ViewHeader :title="name" />
-          <header class="flex shrink-0 flex-col gap-1 px-3 pt-2.5 pb-2 sm:px-4">
+          <header
+            class="flex shrink-0 flex-col gap-1 border-b border-border px-3 pt-2.5 pb-2 sm:px-4"
+          >
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <RouterLink
                 :to="view.pathOf('pipelines')"
@@ -420,7 +422,7 @@ function setTab(tab: string | number): void {
           </header>
           <div
             v-if="unretried || run.runErrors.length > 0"
-            class="flex shrink-0 flex-col gap-1.5 px-3 pb-2 sm:px-4"
+            class="flex shrink-0 flex-col gap-1.5 border-b border-border px-3 py-2 sm:px-4"
           >
             <AlertLine v-if="unretried" tone="failed">
               Step
@@ -463,7 +465,7 @@ function setTab(tab: string | number): void {
           </div>
 
           <section
-            class="relative flex h-[62svh] min-h-80 flex-col px-2 pb-2 sm:px-3 lg:h-auto lg:min-h-0 lg:flex-1"
+            class="relative flex h-[62svh] min-h-80 flex-col lg:h-auto lg:min-h-0 lg:flex-1 [&_.fc-root]:rounded-none [&_.fc-root]:border-0"
             aria-label="Step graph"
             data-testid="run-graph"
           >

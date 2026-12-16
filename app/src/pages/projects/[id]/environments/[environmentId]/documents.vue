@@ -1,19 +1,24 @@
 <script setup lang="ts">
-/** What the agent consulted: the project catalog filtered by this environment. */
+/**
+ * What the agent consulted: the project catalog filtered by this environment. A row opens its
+ * document (`doc` in the query) in a panel with its chunks and versions.
+ */
 
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
 import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
+import CatalogDocumentPanel from "@/components/views/CatalogDocumentPanel.vue";
 import CatalogTable from "@/components/views/CatalogTable.vue";
 import CatalogTabs from "@/components/views/CatalogTabs.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import NeverRetrievedPanel from "@/components/views/NeverRetrievedPanel.vue";
+import SplitView from "@/components/views/SplitView.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import Panel from "@/components/views/Panel.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
@@ -21,15 +26,17 @@ import UnavailableBanner from "@/components/views/UnavailableBanner.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
-import { Button } from "@/components/ui/button";
 import RangePicker from "@/components/app/RangePicker.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
 import { catalogTabOf } from "@/lib/catalog-tabs";
+import { documentName, documentNameClass } from "@/lib/format";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 
 const env = useEnvironmentView();
 const route = useRoute();
+const router = useRouter();
 const tab = computed(() => catalogTabOf(route.query.tab));
 useTitle(() => `Documents · ${env.environmentName.value} · ctxflow`);
 
@@ -61,8 +68,15 @@ const loading = useViewLoading(reads);
 
 const available = computed(() => env.missing(["S4"]).length === 0);
 
+/** The document of the panel: `doc` in the query, when the page of documents lists it. */
+const selected = computed(() => {
+  const key = route.query.doc;
+  return typeof key === "string" && key !== ""
+    ? (page.value?.items.find((d) => docKey(d) === key) ?? null)
+    : null;
+});
 /** Chunks of the open document, accumulated over their pages. */
-const open = ref<DocumentsPage["items"][number] | null>(null);
+const open = ref<CatalogDoc | null>(null);
 const chunks = ref<{
   sourceId: string | null;
   items: CatalogChunk[];
@@ -75,7 +89,7 @@ const loadingChunks = ref(false);
 
 /** Loads one page of chunks of the open document and appends it. */
 async function loadChunks(
-  doc: NonNullable<typeof open.value>,
+  doc: CatalogDoc,
   cursor: string | null,
 ): Promise<void> {
   if (loadingChunks.value) return;
@@ -107,7 +121,7 @@ async function loadChunks(
   }
 }
 
-function expand(doc: NonNullable<typeof open.value> | null): void {
+function expand(doc: CatalogDoc | null): void {
   loadingChunks.value = false;
   open.value = doc;
   chunks.value = null;
@@ -123,25 +137,28 @@ function moreChunks(): void {
     void loadChunks(open.value, chunksCursor.value);
   }
 }
-/** Closes the open row when the page of documents changes. */
+/** Chooses the document of the panel (null closes it); the choice is in the URL. */
+function select(doc: CatalogDoc | null): void {
+  const query = { ...route.query };
+  if (doc === null) delete query.doc;
+  else query.doc = docKey(doc);
+  void router.replace({ query });
+}
+// The chunks follow the document of the panel and are read again with every new page of documents.
+watch(
+  [() => (selected.value === null ? null : docKey(selected.value)), page],
+  () => expand(selected.value),
+  { immediate: true },
+);
 function older(): void {
   const next = page.value?.nextCursor;
-  if (next) changePage(() => pager.older(next));
+  if (next) pager.older(next);
 }
-/** A new range starts from the newest page with nothing expanded. */
+/** A new range starts from the newest page. */
 watch(env.rangeKey, () => {
-  if (env.restoring.value) return;
-  expand(null);
-  pager.reset();
+  if (!env.restoring.value) pager.reset();
 });
-env.refreshWhenReady(async () => {
-  expand(null);
-  await refresh();
-});
-function changePage(move: () => void): void {
-  expand(null);
-  move();
-}
+env.refreshWhenReady(refresh);
 </script>
 
 <template>
@@ -207,60 +224,86 @@ function changePage(move: () => void): void {
             class="flex min-h-0 flex-1 flex-col"
             v-bind="loading.region.value"
           >
-            <Panel scroll>
-              <p
-                v-if="page.items.length === 0"
-                class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
-                data-testid="catalog-empty"
-              >
-                No retrievals in this environment for the range.
-              </p>
-              <template v-else>
-                <UnavailableBanner
-                  v-if="env.missing(['S5']).length > 0"
-                  class="m-3"
-                  what="Document names and versions"
-                  :missing="env.missing(['S5'])"
-                  testid="unavailable-catalog-metadata"
-                />
-                <CatalogTable
-                  :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
-                  :page="page"
-                  :chunks="chunks"
-                  :loading-more="loadingChunks"
-                  :conversations-path="env.pathOf('conversations')"
-                  @expand="expand"
-                  @more-chunks="moreChunks"
-                />
-                <div
-                  v-if="chunksError"
-                  class="flex items-center gap-3 px-3 pb-2 text-sm"
-                  data-testid="catalog-chunks-error"
-                >
-                  <span class="text-destructive">{{ chunksError }}</span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    data-testid="catalog-chunks-retry"
-                    @click="retryChunks"
-                  >
-                    Try again
-                  </Button>
+            <SplitView
+              :open="selected !== null"
+              storage-key="catalog-document"
+              label="Documents"
+              @close="select(null)"
+            >
+              <template #list>
+                <div class="flex h-full min-h-0 flex-col">
+                  <Panel scroll>
+                    <p
+                      v-if="page.items.length === 0"
+                      class="m-3 rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground"
+                      data-testid="catalog-empty"
+                    >
+                      No retrievals in this environment for the range.
+                    </p>
+                    <template v-else>
+                      <UnavailableBanner
+                        v-if="env.missing(['S5']).length > 0"
+                        class="m-3"
+                        what="Document names and versions"
+                        :missing="env.missing(['S5'])"
+                        testid="unavailable-catalog-metadata"
+                      />
+                      <CatalogTable
+                        :key="`${env.rangeKey.value}|${pager.cursor.value ?? 'first'}`"
+                        :page="page"
+                        :selected="selected === null ? null : docKey(selected)"
+                        :conversations-path="env.pathOf('conversations')"
+                        @select="select"
+                      />
+                    </template>
+                  </Panel>
+                  <PaginationBar
+                    v-if="page.items.length > 0"
+                    docked
+                    :shown="page.items.length"
+                    noun="documents"
+                    order="most retrieved first, unattributed last"
+                    :has-newer="pager.hasNewer.value"
+                    :has-older="page.nextCursor !== null"
+                    :busy="loading.busy.value"
+                    @newer="pager.newer"
+                    @older="older"
+                  />
                 </div>
               </template>
-            </Panel>
-            <PaginationBar
-              v-if="page.items.length > 0"
-              docked
-              :shown="page.items.length"
-              noun="documents"
-              order="most retrieved first, unattributed last"
-              :has-newer="pager.hasNewer.value"
-              :has-older="page.nextCursor !== null"
-              :busy="loading.busy.value"
-              @newer="changePage(pager.newer)"
-              @older="older"
-            />
+              <template #detail-header>
+                <span
+                  v-if="selected"
+                  class="min-w-0 truncate text-sm font-medium"
+                  :class="
+                    selected.sourceId
+                      ? documentNameClass(
+                          documentName(selected.sourceTitle, selected.sourceId),
+                        )
+                      : ''
+                  "
+                  data-testid="catalog-panel-title"
+                  >{{
+                    selected.sourceId
+                      ? documentName(selected.sourceTitle, selected.sourceId)
+                          .label
+                      : "Unattributed"
+                  }}</span
+                >
+              </template>
+              <template #detail>
+                <CatalogDocumentPanel
+                  v-if="selected"
+                  :doc="selected"
+                  :chunks="chunks"
+                  :loading-more="loadingChunks"
+                  :error="chunksError"
+                  :conversations-path="env.pathOf('conversations')"
+                  @more-chunks="moreChunks"
+                  @retry="retryChunks"
+                />
+              </template>
+            </SplitView>
           </BusyRegion>
         </template>
       </EnvironmentGate>
