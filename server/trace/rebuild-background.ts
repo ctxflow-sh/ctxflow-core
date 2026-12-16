@@ -10,8 +10,8 @@ import { pendingRebuildChains } from "./trace.repo";
 import { rebuildSpans, type RebuildOptions } from "./rebuild.service";
 
 /** Pause before the second try; it doubles after each try up to `MAX_PAUSE_MS`. */
-export const FIRST_PAUSE_MS = 30_000;
-export const MAX_PAUSE_MS = 5 * 60_000;
+const FIRST_PAUSE_MS = 30_000;
+const MAX_PAUSE_MS = 5 * 60_000;
 
 /** Ledger events per transaction (the default of the `span:rebuild` command). */
 const BATCH_SIZE = 500;

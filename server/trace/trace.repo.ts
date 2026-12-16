@@ -1169,7 +1169,7 @@ export function projectionState(
 // ---- The rebuild command ----
 
 /** Most chains `pendingRebuildChains` counts; one more is listed to know that there are more. */
-export const PENDING_REBUILD_CAP = 1000;
+const PENDING_REBUILD_CAP = 1000;
 
 /**
  * Chains whose projection tag is not the code's (`ctxflow_span_rebuild_chains`), up to

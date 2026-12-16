@@ -25,4 +25,3 @@ export const rebuildStatusSchema = z.object({
 
 export type LegalLinks = z.infer<typeof legalLinksSchema>;
 export type AuthProviders = z.infer<typeof authProvidersSchema>;
-export type RebuildStatus = z.infer<typeof rebuildStatusSchema>;
