@@ -377,6 +377,7 @@ function writeViolations(st: Statement): Violation[] {
     }));
 }
 
+/** The statements the applier (`scripts/db-migrate.ts`, `classify`) accepts in a CONCURRENTLY migration: change both together. */
 const CONCURRENT_FILE_STATEMENT_RES = [
   /^create\s+(?:unique\s+)?index\s+concurrently\b/i,
   /^drop\s+index\s+concurrently\b/i,

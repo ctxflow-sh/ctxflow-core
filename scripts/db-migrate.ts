@@ -9,7 +9,8 @@
 //   and ALTER TABLE ... ADD CONSTRAINT ... USING INDEX. Anything else is refused before any statement runs (put it in
 //   its own migration), because a failure half way cannot be rolled back. Each allowed statement is safe to rerun:
 //   an INVALID index left by a failed build is dropped and rebuilt, an existing valid index, a missing index to drop
-//   and an existing constraint are skipped. The check that guards migrations at authoring time uses the same list.
+//   and an existing constraint are skipped. The authoring-time check (scripts/check-migrations.ts,
+//   CONCURRENT_FILE_STATEMENT_RES) keeps the same list: change both together.
 // The URL must be a direct connection to Postgres, not a transaction-mode pooler: the lock and CONCURRENTLY need
 // one session for the whole run.
 // Usage: CTXFLOW_DATABASE_MIGRATION_URL=postgres://ctxflow:...@host/ctxflow node scripts/db-migrate.ts [migrations-dir]
