@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /**
  * The lineage of the context of a turn as a graph: Source → Version served → Chunk →
- * Retrieval → Answer. It augments the chunk list, which stays below as the text equivalent. Nodes
+ * Retrieval → Answer. It lives in the Lineage tab of the turn panel; the chunk list of the turn
+ * body is its text equivalent. The picked item (`selected`, an `item_ref`) lights its path and dims
+ * the rest, as the step graph of a run does. Nodes
  * are HTML boxes over an SVG of edges, so they keep native focus, names and truncation. A stale
  * node differs by its icon, its tint and its word, not only by colour; red is for a failed call
  * only. It is on the same canvas as the step graph: dotted background, zoom
@@ -11,9 +13,8 @@
  */
 
 import { useLineagePlayed } from "@/composables/useLineagePlayed";
-import { ref, computed, watch, onMounted, onBeforeUnmount, useId } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import {
-  ChevronRight,
   CircleCheck,
   CircleHelp,
   CircleMinus,
@@ -37,6 +38,7 @@ import {
   buildLineageGraph,
   COLUMN_PITCH,
   layoutGraph,
+  lineagePath,
   type GraphEdge,
   type GraphNode,
   type NodeState,
@@ -56,8 +58,10 @@ const props = defineProps<{
   calls: CallRow[];
   /** Anchor of the chunk list, for "+N more". */
   listHref: string;
+  /** The `item_ref` of the picked item: its path is lit and the rest dimmed. */
+  selected?: string | null;
 }>();
-const emit = defineEmits<{ openChunk: [ref: string] }>();
+const emit = defineEmits<{ pick: [ref: string]; clear: [] }>();
 
 /**
  * Phone width (Tailwind `sm`): the graph turns vertical and groups the chunks by document. It
@@ -76,12 +80,6 @@ const graph = computed(() =>
 
 const orientation = computed(() => (phone.value ? "vertical" : "horizontal"));
 const canvas = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
-/** Open on its own with a stale or unclear chunk, and always on a phone; the reader can toggle. */
-const userOpen = ref<boolean | null>(null);
-const open = computed(
-  () => userOpen.value ?? (phone.value || graph.value?.attention === true),
-);
-const bodyId = useId();
 
 /** Smallest zoom of the first view and the height the canvas takes: its content, between the least and a share of the window. */
 const FIT_MIN_ZOOM = 0.7;
@@ -104,7 +102,7 @@ const {
         );
   },
   (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
-  [graph, orientation, open],
+  [graph, orientation],
 );
 
 async function toggleDocument(key: string): Promise<void> {
@@ -116,11 +114,29 @@ async function toggleDocument(key: string): Promise<void> {
   await canvas.value?.focusNode(`source:${key}`);
 }
 function press(n: GraphNode): void {
-  if (n.ref !== null) emit("openChunk", n.ref);
-  else if (n.toggles !== null) void toggleDocument(n.toggles);
+  if (n.ref !== null) {
+    // Pressing the picked node again lets go of it.
+    if (n.ref === props.selected) emit("clear");
+    else emit("pick", n.ref);
+  } else if (n.toggles !== null) void toggleDocument(n.toggles);
 }
 const pressable = (n: GraphNode): boolean =>
   n.ref !== null || n.toggles !== null;
+
+/** The path of the picked item; null with no pick, or when its document is out of the graph. */
+const highlight = computed(() => {
+  const g = graph.value;
+  return g === null || props.selected == null
+    ? null
+    : lineagePath(g, props.selected);
+});
+const nodeAttrs = (n: GraphNode): Record<string, string | undefined> => ({
+  "data-highlighted": highlight.value?.nodes.has(n.id) ? "true" : undefined,
+  "aria-pressed": n.ref === null ? undefined : String(n.ref === props.selected),
+});
+const edgeAttrs = (e: GraphEdge): Record<string, string | undefined> => ({
+  "data-highlighted": highlight.value?.edges.has(e.id) ? "true" : undefined,
+});
 
 const ICON: Record<NodeState, Component> = {
   current: CircleCheck,
@@ -185,58 +201,29 @@ const signature = computed(() => {
 });
 const animating = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
-let skipEntrance = false;
-/** The reader opened the graph: that always plays, the same data or not. */
-let opened = false;
-function play(force: boolean): void {
+onMounted(() => {
   const seen = played.value.includes(signature.value);
-  if (!seen) played.value = [...played.value, signature.value];
-  if (!force && (seen || skipEntrance)) return;
+  if (seen) return;
+  played.value = [...played.value, signature.value];
   animating.value = true;
   timer = setTimeout(() => (animating.value = false), 1300);
-}
-onMounted(() => {
-  if (open.value) play(false);
 });
-watch(open, (now) => {
-  if (now && mounted.value) play(opened);
-  opened = false;
-});
-function toggle(): void {
-  skipEntrance = false;
-  opened = !open.value;
-  userOpen.value = !open.value;
-}
 onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
 <template>
   <section
     v-if="graph"
-    :class="['mb-3', animating ? 'lg-animating' : '']"
+    :class="['mb-2', animating ? 'lg-animating' : '']"
     data-testid="lineage-graph-section"
   >
     <div class="flex items-center gap-1.5">
-      <button
-        type="button"
-        class="inline-flex min-w-0 items-center gap-1.5 rounded-md py-1 pr-1.5 text-left text-sm outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        :aria-expanded="open"
-        :aria-controls="bodyId"
-        data-testid="lineage-graph-toggle"
-        @click="toggle"
-      >
-        <ChevronRight
-          :class="[
-            'size-4 shrink-0 text-muted-foreground transition-transform',
-            open ? 'rotate-90' : '',
-          ]"
-          aria-hidden="true"
-        />
+      <h3 class="text-sm">
         <span class="font-medium">Lineage</span>
-        <span class="text-muted-foreground" data-testid="graph-summary">{{
-          graph.summary
-        }}</span>
-      </button>
+        <span class="text-muted-foreground" data-testid="graph-summary">
+          {{ graph.summary }}</span
+        >
+      </h3>
       <InfoPopover
         label="the lineage graph"
         text="Each line goes from a document to the version the agent was served, to the chunk it received. Whether the model used a chunk in its answer is not collected in this version."
@@ -244,7 +231,7 @@ onBeforeUnmount(() => clearTimeout(timer));
       />
     </div>
 
-    <div v-if="open" :id="bodyId" class="mt-1">
+    <div class="mt-1">
       <LazyFlowCanvas
         ref="canvas"
         :build="build"
@@ -261,6 +248,9 @@ onBeforeUnmount(() => clearTimeout(timer));
         :moved="moved"
         :pressable="pressable"
         :look="(n: GraphNode) => NODE_LOOK[LOOK[n.state]]"
+        :node-attrs="nodeAttrs"
+        :edge-attrs="edgeAttrs"
+        :highlight="highlight"
         :expanded-of="
           (n: GraphNode) => (n.toggles !== null ? n.expanded : undefined)
         "
@@ -336,4 +326,11 @@ onBeforeUnmount(() => clearTimeout(timer));
       <GraphLegend class="mt-2" :items="LEGEND" testid="graph-legend" />
     </div>
   </section>
+  <p
+    v-else
+    class="px-3.5 py-3 text-sm text-muted-foreground"
+    data-testid="panel-lineage-empty"
+  >
+    This turn delivered no chunks or records, so there is no lineage to show.
+  </p>
 </template>

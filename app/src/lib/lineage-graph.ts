@@ -45,6 +45,8 @@ export interface GraphNode {
   aria: string;
   /** Chunk nodes: the `item_ref`, the key of the row in the list. */
   ref: string | null;
+  /** The `item_ref` of every chunk the node stands for: its own for a chunk, those of its document for a group. */
+  members: string[];
   /** Source and group nodes of a groupable document: the key to expand or collapse. */
   toggles: string | null;
   expanded: boolean;
@@ -265,6 +267,7 @@ function makeNode(
     sub: null,
     aria: n.title,
     ref: null,
+    members: [],
     toggles: null,
     expanded: false,
     dotted: false,
@@ -309,6 +312,7 @@ function chunkNode(e: ChunkEntry): GraphNode {
     title: `${name} · ${r.item.ref}`,
     aria: `${record ? "Record " : ""}${name}, ${e.ranks.length > 1 ? "ranks" : "rank"} ${e.ranks.join(", ")}, ${detail.join(", ")}`,
     ref: r.item.ref,
+    members: [r.item.ref],
     dotted: e.sourceKey === "",
     changedAfter,
     deleted: e.deleted,
@@ -445,6 +449,7 @@ function groupNode(s: SourceEntry, name: string): GraphNode {
     sub: cut(summary),
     title: `${items} of ${name}, ${versions}: ${summary}`,
     aria: `${items} of ${name}, ${versions}, ${summary}`,
+    members: s.chunks.map((c) => c.row.item.ref),
     toggles: s.key,
     dotted: s.key === "",
   });
@@ -666,6 +671,39 @@ export function buildLineageGraph(
       ["stale", "ambiguous"].includes(e.row.item.lineage.sourceState),
     ),
   };
+}
+
+/**
+ * The path of one item through the graph: the node that stands for it (its chunk, or the group that
+ * holds it), everything upstream (version, source) and downstream (retrievals, answer), and the
+ * edges between them. Null when the item has no node (its document was left out of the budget).
+ */
+export function lineagePath(
+  graph: Pick<LineageGraph, "nodes" | "edges">,
+  itemRef: string,
+): { nodes: Set<string>; edges: Set<string> } | null {
+  const own = graph.nodes.filter((n) => n.members.includes(itemRef));
+  const start = own.find((n) => n.ref === itemRef) ?? own[0];
+  if (start === undefined) return null;
+  const nodes = new Set<string>([start.id]);
+  const edges = new Set<string>();
+  const walk = (next: (e: GraphEdge) => [string, string]): void => {
+    const queue = [start.id];
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      for (const e of graph.edges) {
+        const [here, there] = next(e);
+        if (here !== id) continue;
+        edges.add(e.id);
+        if (!nodes.has(there)) {
+          nodes.add(there);
+          queue.push(there);
+        }
+      }
+    }
+  };
+  walk((e) => [e.from, e.to]);
+  walk((e) => [e.to, e.from]);
+  return { nodes, edges };
 }
 
 /** Width of a column with the gap after it, about: the order the edges appear in. */
