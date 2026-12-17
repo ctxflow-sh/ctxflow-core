@@ -2,9 +2,10 @@
 /**
  * A list and the detail of the selected row. From `lg` they share the height with a draggable
  * separator (pointer, or arrows, PageUp/PageDown, Home and End) and the size is kept in `localStorage`:
- * `vertical` puts the detail above the list, `horizontal` puts it to the right. From `md` to `lg` they
- * stack and the page scrolls. Below `md` an open detail takes the whole area behind a "Back" button
- * and the list is hidden. `orientation` is fixed at mount (it sets the axis of the separator). `close` is emitted by that button and by the close button of the header.
+ * `vertical` puts the detail above the list, `horizontal` puts it to the right. The detail opens with a 140 ms
+ * fade and slide (none under reduced motion). From `md` to `lg` they stack and the page scrolls. Below `md` an open detail takes the whole area behind a "Back" button
+ * and the list is hidden. `orientation` is fixed at mount (it sets the axis of the
+ * separator). `close` is emitted by that button and by the close button of the header.
  */
 import { ChevronLeft, X } from "@lucide/vue";
 import { useStorage } from "@vueuse/core";
@@ -68,6 +69,12 @@ const { shown, ceiling, dragging, handlers } = usePanelResize({
       v-if="open"
       :class="[
         'relative flex min-h-0 min-w-0 flex-col bg-background max-md:flex-1',
+        // Opens with a short fade and slide (opacity/transform only). The section mounts when the
+        // detail opens, so switching rows while open does not replay it.
+        'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-140 motion-safe:ease-out',
+        vertical
+          ? 'motion-safe:slide-in-from-top-2'
+          : 'motion-safe:slide-in-from-right-2',
         vertical
           ? 'order-first border-b border-border lg:h-(--split-size) lg:shrink-0'
           : 'order-last border-t border-border lg:w-(--split-size) lg:shrink-0 lg:border-t-0 lg:border-l',

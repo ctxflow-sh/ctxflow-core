@@ -16,6 +16,8 @@ withDefaults(
     /** The figure; absent while `unavailable`. */
     value?: string | number;
     tone?: StateTone;
+    /** `compact`: less padding and a smaller figure, for a wide, short panel. */
+    size?: "default" | "compact";
     /** One line under the figure, e.g. "12 of 61 chunks". */
     sub?: string;
     /** The figure cannot be computed: the reason of the server instead of a value, never a 0. */
@@ -35,6 +37,7 @@ withDefaults(
   }>(),
   {
     tone: "neutral",
+    size: "default",
     testid: "kpi-tile",
     titleTestid: "card-title",
     valueTestid: "card-value",
@@ -46,7 +49,8 @@ withDefaults(
 <template>
   <article
     :class="[
-      'relative flex min-w-0 flex-col border-r border-b border-border bg-background px-4 py-3',
+      'relative flex min-w-0 flex-col border-r border-b border-border bg-background',
+      size === 'compact' ? 'px-3.5 py-1.5' : 'px-4 py-3',
       unavailable && 'border-dashed',
     ]"
     :data-testid="testid"
@@ -79,7 +83,10 @@ withDefaults(
     <template v-else>
       <p
         :class="[
-          'mt-0.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums',
+          'truncate font-semibold tabular-nums',
+          size === 'compact'
+            ? 'text-base tracking-[-0.01em]'
+            : 'mt-0.5 text-2xl tracking-[-0.02em]',
           tone === 'neutral' ? 'text-foreground' : TONE_TEXT[tone],
         ]"
         :data-testid="valueTestid"

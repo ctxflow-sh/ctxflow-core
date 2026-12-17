@@ -1,18 +1,19 @@
 <script setup lang="ts">
 /**
  * Calls of the app outside the turns of the agent (HTTP, database, MCP), grouped. A group opens
- * (`group` in the query) in a panel with its figures and its calls.
+ * (`group` in the query) in a panel above the list with its figures and its calls.
  */
 
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { ref, computed, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useAfterDelay } from "@/composables/useAfterDelay";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useTitle } from "@vueuse/core";
 import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
 import { Loader2Icon } from "@lucide/vue";
@@ -35,6 +36,7 @@ import { orpc } from "@/lib/orpc";
 const env = useEnvironmentView();
 const route = useRoute();
 const router = useRouter();
+const pathOf = useEnvPathOf();
 useTitle(() => `App calls · ${env.environmentName.value} · ctxflow`);
 
 const reads = useViewReads("App calls", env, { window: "calls" });
@@ -156,8 +158,10 @@ async function loadMore(): Promise<void> {
         >
           <SplitView
             :open="selected !== null"
-            storage-key="app-call-group"
+            orientation="vertical"
+            storage-key="ctxflow.app-calls-split"
             label="App calls"
+            :initial-share="0.45"
             @close="select(null)"
           >
             <template #list>
@@ -228,6 +232,16 @@ async function loadMore(): Promise<void> {
                 <span class="font-normal text-muted-foreground">{{
                   groupDestination(selected)
                 }}</span></span
+              >
+              <RouterLink
+                v-if="selected && selected.serviceName !== null"
+                :to="{
+                  path: pathOf('traces'),
+                  query: { service: selected.serviceName },
+                }"
+                class="ml-auto inline-flex h-6 max-w-[50%] min-w-0 items-center truncate rounded-sm text-xs text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                data-testid="app-call-traces-link"
+                >Traces of {{ selected.serviceName }}</RouterLink
               >
             </template>
             <template #detail>
