@@ -3,6 +3,10 @@ import { getRequestURL } from "h3";
 import type { H3Event } from "h3";
 import { ORPCError, ValidationError, isDefinedError } from "@orpc/server";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import type {
+  StandardHandlerOptions,
+  StandardHandlerPlugin,
+} from "@orpc/server/standard";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import { log } from "../../log";
 import type { BaseContext } from "../base";
@@ -49,18 +53,36 @@ export function toApiError(
 }
 
 /**
+ * `SmartCoercionPlugin` for GET requests only. Only a GET reads its input from the query string,
+ * where every value is text. The body of any other method is JSON with real types and stays strict:
+ * a number sent as `"7"` fails validation instead of being converted.
+ */
+class QueryCoercionPlugin implements StandardHandlerPlugin<BaseContext> {
+  private readonly inner = new SmartCoercionPlugin<BaseContext>({
+    schemaConverters: [new ZodToJsonSchemaConverter()],
+  });
+
+  init(options: StandardHandlerOptions<BaseContext>): void {
+    const probe: StandardHandlerOptions<BaseContext> = {};
+    this.inner.init(probe);
+    const [coerce] = probe.clientInterceptors ?? [];
+    if (!coerce) return;
+    options.clientInterceptors ??= [];
+    options.clientInterceptors.unshift((opts) =>
+      opts.context.event.method === "GET" ? coerce(opts) : opts.next(),
+    );
+  }
+}
+
+/**
  * The oRPC handler of `/api/v1`: REST routes as the contract declares them.
- * - `SmartCoercionPlugin` turns query strings into what the schema says (`"true"` into a boolean,
- *   `"25"` into a number), so contracts use `z.boolean()` and `z.number()`.
+ * - `QueryCoercionPlugin` turns query strings into what the schema says (`"true"` into a boolean,
+ *   `"25"` into a number), so contracts use `z.boolean()` and `z.number()`. JSON bodies are strict.
  * - Input that fails its schema becomes the catalogue's VALIDATION error (400, with `data.issues`)
  *   and anything that is not a declared error is logged here and answered as a bare 500.
  */
 export const apiHandler = new OpenAPIHandler<BaseContext>(router, {
-  plugins: [
-    new SmartCoercionPlugin({
-      schemaConverters: [new ZodToJsonSchemaConverter()],
-    }),
-  ],
+  plugins: [new QueryCoercionPlugin()],
   clientInterceptors: [
     async ({ next, context, path }) => {
       try {
