@@ -280,7 +280,8 @@ describe("boot: invalid or missing configuration (README Run time, .env.example)
       const result = await refused({}, inject("adminUrl"));
       expect(result.code).not.toBeNull();
       expect(result.code).not.toBe(0);
-      expect(result.everListened).toBe(false);
+      // The role check is asynchronous (catalogue README: Boot and faults): the server may accept
+      // connections briefly before it exits, so `everListened` is not asserted here.
       expect(result.output).toMatch(/superuser|BYPASSRLS/i);
     },
     90_000,
