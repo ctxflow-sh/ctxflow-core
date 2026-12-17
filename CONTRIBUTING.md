@@ -1,0 +1,58 @@
+# Contributing to ctxflow-core
+
+Thank you for your interest in ctxflow-core. This repository holds the ctxflow service: OTLP ingestion, the evidence ledger, the read model and analytics, the API, the control plane and the web UI.
+
+## Before you start
+
+- **Small fixes** (a bug, a typo, a missing test): open a pull request directly.
+- **New features, API changes or changes to the data model** (tables, columns, indexes, migrations): open an issue first and describe the problem. A short discussion before the code saves work on both sides.
+- **Security issues**: do not open a public issue. Follow [SECURITY.md](SECURITY.md).
+
+Everyone who takes part follows the [Code of Conduct](https://github.com/ctxflow-sh/.github/blob/main/CODE_OF_CONDUCT.md).
+
+## Licenses in this repository
+
+This repository has two licenses. Check which one applies to the files you change:
+
+| Files                                                                          | License                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------- |
+| Everything under an `ee/` directory, and every file whose name contains `.ee.` | [ctxflow Enterprise license](ee/LICENSE)    |
+| Third-party components                                                         | Their own licenses ([licenses/](licenses/)) |
+| Everything else                                                                | [Elastic License 2.0](LICENSE)              |
+
+A contribution to files under the Enterprise license stays under that license.
+
+## Contributor License Agreement (CLA)
+
+Before we can merge your first pull request, you sign the [Individual Contributor License Agreement](cla/individual.md). You sign it once, and it covers all your later contributions. On your first pull request, a bot asks you to sign it with a comment.
+
+You keep the copyright of your contribution. The CLA gives the licensor the right to distribute your contribution under the licenses of this repository, and under other license terms in the future. Without this right, the project could not keep the two licenses above, or change them.
+
+If you contribute as part of your work, your employer may own your contribution. In that case, your employer signs the [Corporate Contributor License Agreement](cla/corporate.md) and lists you as an authorized contributor. Email [oscar@ctxflow.sh](mailto:oscar@ctxflow.sh) to arrange it.
+
+## Set up and check your change
+
+Requirements and the local setup are in [Run locally](README.md#run-locally). The layer rules of `server/` (services, repos, rules, errors) are in [AGENTS.md](AGENTS.md).
+
+```sh
+pnpm check              # lint, format, migration journal, contract and route checks, strict typecheck
+pnpm quality:ci         # duplication, docs, probable bugs, complexity, dead code, vulnerable dependencies
+pnpm test:unit
+pnpm test:integration   # needs the Postgres of docker compose
+pnpm test:e2e           # Playwright
+```
+
+A pull request is ready for review when `pnpm check` and `pnpm quality:ci` pass and the tests you touched pass. CI runs all of them.
+
+- **Tests.** A fix comes with a test that fails without it. A feature comes with tests at the level where a user meets it: an end-to-end test, then an integration test, then a unit test only where the outer levels cannot reach the case.
+- **API.** The HTTP API is declared once, in `shared/contract/`. Change the contract first; the compiler then shows every procedure and client to update. `pnpm check:contract` must pass.
+- **Database.** Generate migrations with `pnpm db:generate` and never edit a migration that is already released. Agree data-model changes in an issue before you write them.
+- **Versions.** Do not change the version in `package.json`. It is set when a release is prepared.
+- **CHANGELOG.** Do not edit `CHANGELOG.md`. It is written when a release is prepared, from the merged pull requests.
+
+## Branches and pull requests
+
+- Fork the repository and create a branch from `staging`.
+- Open the pull request against `staging`. `main` only receives releases.
+- Keep one topic per pull request. Write the title and the commit messages in English, in the imperative ("Add the window picker to the tools page", not "Added …").
+- Describe what changes and why, and how you checked it. For a UI change, add a screenshot.

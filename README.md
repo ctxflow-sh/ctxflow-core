@@ -597,3 +597,11 @@ pnpm format  # fix formatting
 CI runs the same gates on every push to `main` or `staging` and on every pull request to either.
 
 TypeScript is pinned to 6.x (`pnpm-workspace.yaml` override) because typescript-eslint does not support TypeScript 7 yet.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it explains the two licenses of this repository and the Contributor License Agreement. Report vulnerabilities as described in [SECURITY.md](SECURITY.md), never in a public issue. Everyone who takes part follows the [Code of Conduct](https://github.com/ctxflow-sh/.github/blob/main/CODE_OF_CONDUCT.md).
+
+## License
+
+The files under an `ee/` directory, and the files whose name contains `.ee.`, are under the [ctxflow Enterprise license](ee/LICENSE). Everything else is under the [Elastic License 2.0](LICENSE). Third-party components keep their own licenses ([licenses/](licenses/)).
