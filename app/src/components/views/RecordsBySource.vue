@@ -49,7 +49,7 @@ defineEmits<{ newer: []; older: [] }>();
         <p class="text-sm font-medium">No records</p>
       </PanelEmpty>
 
-      <div v-else>
+      <div v-else class="lg:max-h-56 lg:overflow-auto">
         <Table size="dense" :class="CARD_TABLE" data-testid="records-table">
           <TableHeader :class="CARD_HEAD">
             <TableRow>

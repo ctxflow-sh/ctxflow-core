@@ -2,9 +2,11 @@
 /** Index view: renders one `IndexHealth` response (health of the index the agents retrieve from). */
 
 import { computed } from "vue";
-import { Database, RefreshCw } from "@lucide/vue";
+import { Database } from "@lucide/vue";
 import { appliedRangeText } from "@/lib/range";
 import DataFigure from "@/components/views/DataFigure.vue";
+import KpiStrip from "@/components/views/KpiStrip.vue";
+import KpiTile from "@/components/views/KpiTile.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
 import { Badge } from "@/components/ui/badge";
@@ -17,7 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
-import type { IndexHealth } from "#shared/data-views";
+import type { DailyChange, IndexHealth } from "#shared/data-views";
 import { viewStateOf } from "@/lib/data-views";
 
 const props = defineProps<{ data: IndexHealth }>();
@@ -62,14 +64,41 @@ const missing = computed(() => [
         {
           key: "stability",
           label: "ID stability",
+          definition:
+            "Of the chunks of a source version re-ingested unchanged, how many kept their chunk_id.",
           figure: props.data.idStability,
         },
       ]
     : []),
   ...(lagMissing.value
-    ? [{ key: "lag", label: "Lag", figure: props.data.lag }]
+    ? [
+        {
+          key: "lag",
+          label: "Lag",
+          definition:
+            "Time from a source change to the first index event that carries its source_hash. Resync baselines do not count.",
+          figure: props.data.lag,
+        },
+      ]
     : []),
 ]);
+
+/** One day in words, for the tooltip of a bar. */
+const dayText = (d: DailyChange): string => {
+  const base = `${d.day}: ${d.inserts} inserts, ${d.updates} updates, ${d.deletes} deletes`;
+  return d.baselines > 0
+    ? `${base}; ${d.baselines} baselines (not changes)`
+    : base;
+};
+/** Accessible summary of the chart; the per-day values are in the hidden table next to it. */
+const chartLabel = computed(() => {
+  const daily = props.data.daily.value;
+  if (!daily) return "";
+  const totals = typeTotals.value
+    .map((t) => `${t.total} ${t.label.toLowerCase()}`)
+    .join(", ");
+  return `Index changes per UTC day, ${appliedRangeText(daily.range)}: ${totals}; ${baselineTotal.value} baselines, not changes`;
+});
 
 const baselineDays = computed(
   () => props.data.daily.value?.days.filter((d) => d.baselines > 0) ?? [],
@@ -154,9 +183,9 @@ const baselineDays = computed(
                 :data-index="i.indexName"
                 :data-level="i.level"
               >
-                <TableCell>
+                <TableCell class="whitespace-normal">
                   <code
-                    class="break-all font-mono text-[13px]"
+                    class="break-all whitespace-normal font-mono text-[13px]"
                     :title="i.indexName"
                     >{{ i.indexName }}</code
                   >
@@ -243,28 +272,34 @@ const baselineDays = computed(
                 class="flex items-center gap-1.5 text-muted-foreground"
                 data-testid="daily-baseline-total"
               >
-                <RefreshCw class="size-3" aria-hidden="true" />
+                <span
+                  class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+                  aria-hidden="true"
+                />
                 <span>Baselines, not changes</span>
                 <strong class="tabular-nums">{{ baselineTotal }}</strong>
+              </li>
+              <li class="text-muted-foreground">
+                Stacked bottom to top: inserts, updates, deletes
               </li>
             </ul>
           </div>
           <div
             class="mt-3 flex h-40 items-end gap-0.5 border-b border-border lg:h-56"
             role="img"
-            :aria-label="`Index changes per UTC day: ${typeTotals.map((t) => `${t.total} ${t.label.toLowerCase()}`).join(', ')}`"
+            :aria-label="chartLabel"
             data-testid="daily-chart"
           >
             <div
               v-for="d in data.daily.value.days"
               :key="d.day"
-              class="flex h-full min-w-0 flex-1 flex-col justify-end gap-0.5"
-              :title="`${d.day}: ${d.inserts} inserts, ${d.updates} updates, ${d.deletes} deletes${d.baselines > 0 ? `; ${d.baselines} baselines (not changes)` : ''}`"
+              class="flex h-full min-w-0 flex-1 items-end"
+              :title="dayText(d)"
               data-testid="daily-bar"
               :data-day="d.day"
             >
               <div
-                class="flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
+                class="flex w-full flex-col-reverse gap-px overflow-hidden rounded-t-sm"
                 :style="{
                   height: barHeight(d.total, data.daily.value.peak),
                 }"
@@ -277,16 +312,44 @@ const baselineDays = computed(
                   :data-type="t.key"
                 />
               </div>
-              <span
-                :class="[
-                  'mx-auto size-1.5 shrink-0 rounded-full',
-                  d.baselines > 0 ? 'bg-muted-foreground' : 'bg-transparent',
-                ]"
-                aria-hidden="true"
-                :data-baseline="d.baselines > 0 ? 'true' : undefined"
-              />
             </div>
           </div>
+          <div class="flex h-2 items-center gap-0.5" aria-hidden="true">
+            <span
+              v-for="d in data.daily.value.days"
+              :key="d.day"
+              class="flex flex-1 justify-center"
+              :data-baseline="d.baselines > 0 ? 'true' : undefined"
+            >
+              <span
+                v-if="d.baselines > 0"
+                class="size-1.5 rounded-full bg-muted-foreground"
+              />
+            </span>
+          </div>
+          <table class="sr-only" data-testid="daily-table">
+            <caption>
+              Index changes per UTC day
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Day</th>
+                <th scope="col">Inserts</th>
+                <th scope="col">Updates</th>
+                <th scope="col">Deletes</th>
+                <th scope="col">Baselines (not changes)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="d in data.daily.value.days" :key="d.day">
+                <th scope="row">{{ d.day }}</th>
+                <td>{{ d.inserts }}</td>
+                <td>{{ d.updates }}</td>
+                <td>{{ d.deletes }}</td>
+                <td>{{ d.baselines }}</td>
+              </tr>
+            </tbody>
+          </table>
           <p
             class="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground"
           >
@@ -309,35 +372,24 @@ const baselineDays = computed(
         </template>
       </DataFigure>
 
-      <div
+      <KpiStrip
         v-if="missing.length > 0"
-        class="flex flex-col divide-y divide-border border-b border-border text-sm sm:flex-row sm:divide-x sm:divide-y-0"
+        :cols="2"
         data-testid="figures-not-measured"
       >
-        <p
+        <KpiTile
           v-for="m in missing"
           :key="m.key"
-          class="flex min-w-0 flex-1 items-start gap-2 px-3.5 py-2"
-          :data-testid="`figure-${m.key}`"
-          data-status="unavailable"
+          :title="m.label"
+          :unavailable="{ reason: m.figure.reason }"
+          :testid="`figure-${m.key}`"
         >
-          <span class="shrink-0 font-medium">{{ m.label }}</span>
-          <span
-            class="min-w-0 text-muted-foreground"
-            data-testid="figure-not-measured"
-            >not measured<template v-if="m.figure.reason"
-              >: {{ m.figure.reason }}</template
-            ></span
-          >
-          <InfoPopover
-            :label="m.label"
-            :text="m.figure.reason"
-            :unlocked-by="m.figure.unlockedBy"
-            :docs-path="m.figure.docsPath"
-            class="ml-auto shrink-0"
-          />
-        </p>
-      </div>
+          <template #info>
+            <p class="text-muted-foreground">{{ m.definition }}</p>
+            <p v-if="m.figure.unlockedBy">{{ m.figure.unlockedBy }}</p>
+          </template>
+        </KpiTile>
+      </KpiStrip>
       <div
         v-if="!stabilityMissing || !lagMissing"
         class="grid border-b border-border"
@@ -346,7 +398,11 @@ const baselineDays = computed(
         <template v-if="!stabilityMissing">
           <DataFigure
             panel
-            class="border-b border-border last:border-b-0"
+            :class="
+              lagMissing
+                ? ''
+                : 'border-b border-border lg:border-r lg:border-b-0'
+            "
             label="ID stability"
             :status="data.idStability.status"
             :reason="data.idStability.reason"
@@ -434,6 +490,7 @@ const baselineDays = computed(
               </p>
               <dl
                 class="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5"
+                :class="stabilityMissing ? '' : 'lg:grid-cols-3 xl:grid-cols-5'"
                 data-testid="lag-table"
               >
                 <div>
