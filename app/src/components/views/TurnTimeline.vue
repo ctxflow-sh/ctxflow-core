@@ -24,6 +24,7 @@ import { spanTo } from "@/lib/trace-links";
 import {
   callSpanRef,
   hasActivity,
+  RETRIEVAL_NOT_MEASURED,
   lowNoRetrieval,
   type CallRow,
 } from "@/lib/turn-view";
@@ -133,7 +134,7 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       </h2>
       <PlainUnavailable
         v-if="missing.retrieval.length > 0"
-        text="Retrieval is not measured here. It needs the retrieval spans of the agent."
+        :text="RETRIEVAL_NOT_MEASURED"
         label="retrieval"
         testid="unavailable-retrieval"
         :missing="missing.retrieval"

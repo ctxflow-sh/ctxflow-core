@@ -668,6 +668,15 @@ export function buildLineageGraph(
   };
 }
 
+/** The node that stands for an item: its own chunk node, else the group that holds it. */
+export function nodeOf(
+  graph: Pick<LineageGraph, "nodes">,
+  itemRef: string,
+): GraphNode | undefined {
+  const own = graph.nodes.filter((n) => n.members.includes(itemRef));
+  return own.find((n) => n.ref === itemRef) ?? own[0];
+}
+
 /**
  * The path of one item through the graph: the node that stands for it (its chunk, or the group that
  * holds it), everything upstream (version, source) and downstream (retrievals, answer), and the
@@ -678,8 +687,7 @@ export function lineagePath(
   graph: Pick<LineageGraph, "nodes" | "edges">,
   itemRef: string,
 ): { nodes: Set<string>; edges: Set<string> } | null {
-  const own = graph.nodes.filter((n) => n.members.includes(itemRef));
-  const start = own.find((n) => n.ref === itemRef) ?? own[0];
+  const start = nodeOf(graph, itemRef);
   if (start === undefined) return null;
   const nodes = new Set<string>([start.id]);
   const edges = new Set<string>();

@@ -581,3 +581,7 @@ export function callSpanRef(row: CallRow): string | null {
       ?.spanRef ?? null
   );
 }
+
+/** What the turn says where retrieval is not measured. */
+export const RETRIEVAL_NOT_MEASURED =
+  "Retrieval is not measured here. It needs the retrieval spans of the agent.";

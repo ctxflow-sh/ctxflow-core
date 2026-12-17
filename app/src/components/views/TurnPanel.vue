@@ -89,14 +89,15 @@ function pickRef(ref: string): void {
   }
 }
 /** The graph, to give the focus back to the node that was picked. */
-const graphRef = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
+const graphRef = ref<{ focusItem: (ref: string) => Promise<void> } | null>(
+  null,
+);
 /** Lets go of the picked item and puts the focus back on its node, else on the graph. */
 async function clear(): Promise<void> {
-  const ref = selectedRef.value;
+  const picked = selectedRef.value;
   emit("clearItem");
   await nextTick();
-  const id = ref === null ? null : `chunk:${ref}`;
-  if (id !== null) await graphRef.value?.focusNode(id);
+  if (picked !== null) await graphRef.value?.focusItem(picked);
 }
 /** Esc lets go of the picked item while the Lineage tab shows one. */
 usePageEscape(() => {

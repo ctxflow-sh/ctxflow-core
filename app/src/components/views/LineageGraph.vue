@@ -41,6 +41,7 @@ import {
   COLUMN_PITCH,
   layoutGraph,
   lineagePath,
+  nodeOf,
   type GraphEdge,
   type GraphNode,
   type NodeState,
@@ -53,7 +54,7 @@ import {
   type NodeLook,
 } from "@/lib/graph-style";
 import type { StateTone } from "@/lib/state-tone";
-import type { CallRow } from "@/lib/turn-view";
+import { RETRIEVAL_NOT_MEASURED, type CallRow } from "@/lib/turn-view";
 
 const props = defineProps<{
   turn: TurnDetail;
@@ -65,10 +66,6 @@ const props = defineProps<{
   /** Signals the retrieval needs and are not measured: the empty state says so. */
   missingRetrieval?: MissingSignal[];
 }>();
-defineExpose({
-  focusNode: (id: string): Promise<void> =>
-    canvas.value?.focusNode(id) ?? Promise.resolve(),
-});
 const emit = defineEmits<{ pick: [ref: string]; clear: [] }>();
 
 /**
@@ -112,6 +109,20 @@ const {
   (layout, places) => moveNodes(layout, places, COLUMN_PITCH),
   [graph, orientation],
 );
+
+const section = ref<HTMLElement | null>(null);
+defineExpose({
+  /** Focuses the node of an item (its chunk, or its group); the first node of the graph when it has none. */
+  async focusItem(itemRef: string): Promise<void> {
+    const g = graph.value;
+    const node = g === null ? undefined : nodeOf(g, itemRef);
+    if (node !== undefined) await canvas.value?.focusNode(node.id);
+    else
+      section.value
+        ?.querySelector<HTMLElement>('[data-testid="graph-node"]')
+        ?.focus();
+  },
+});
 
 async function toggleDocument(key: string): Promise<void> {
   const next = new Set(expanded.value);
@@ -222,6 +233,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 <template>
   <section
     v-if="graph"
+    ref="section"
     :class="['mb-2', animating ? 'lg-animating' : '']"
     data-testid="lineage-graph-section"
   >
@@ -336,7 +348,7 @@ onBeforeUnmount(() => clearTimeout(timer));
   </section>
   <PlainUnavailable
     v-else-if="(missingRetrieval?.length ?? 0) > 0"
-    text="Retrieval is not measured here. It needs the retrieval spans of the agent."
+    :text="RETRIEVAL_NOT_MEASURED"
     label="retrieval"
     testid="unavailable-retrieval-lineage"
     :missing="missingRetrieval ?? []"
