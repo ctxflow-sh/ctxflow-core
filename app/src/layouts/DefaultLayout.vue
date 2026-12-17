@@ -100,11 +100,11 @@ const pendingRebuild = computed(() =>
     ? (rebuild.value ?? null)
     : null,
 );
-/** The Keys view of the environment on screen (or the last one), else the projects. */
+/** The Keys section of the settings of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
   shell.projectId.value === null || shell.environmentId.value === null
     ? "/projects"
-    : environmentPath(shell.projectId.value, shell.environmentId.value, "keys"),
+    : `${environmentPath(shell.projectId.value, shell.environmentId.value, "settings")}#keys`,
 );
 const barEnvironmentId = computed(() =>
   shell.onEnvironment.value ? shell.environmentId.value : null,

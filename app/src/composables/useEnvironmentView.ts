@@ -421,7 +421,7 @@ export function useEnvironmentView() {
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    /** Where the API keys of the environment are managed: its Keys view. */
-    keysHref: environmentPath(projectId, environmentId, "keys"),
+    /** Where the API keys of the environment are managed: the Keys section of its settings. */
+    keysHref: `${environmentPath(projectId, environmentId, "settings")}#keys`,
   };
 }
