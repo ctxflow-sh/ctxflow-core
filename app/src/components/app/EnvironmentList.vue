@@ -40,7 +40,7 @@ import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Label } from "@/components/ui/label";
 import type { EnvironmentRow } from "#shared/environment-status";
 import type { PendingDeletion as PendingItem } from "#shared/purge";
-import { environmentPath } from "@/lib/nav";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
 import {
   CARD_BODY,
   CARD_CELL,
@@ -165,7 +165,7 @@ async function copyId(id: string): Promise<void> {
             <IngestStatus
               :status="env.status"
               :now="now"
-              :keys-to="environmentPath(projectId, env.id, 'keys')"
+              :keys-to="environmentKeysPath(projectId, env.id)"
               compact
               linkless
             />
@@ -216,7 +216,7 @@ async function copyId(id: string): Promise<void> {
                     >
                   </DropdownMenuItem>
                   <DropdownMenuItem as-child>
-                    <RouterLink :to="environmentPath(projectId, env.id, 'keys')"
+                    <RouterLink :to="environmentKeysPath(projectId, env.id)"
                       ><KeyRound />Keys and rotation</RouterLink
                     >
                   </DropdownMenuItem>

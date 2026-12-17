@@ -23,7 +23,7 @@ import { useEnvironmentStatus } from "@/composables/useEnvironmentStatus";
 import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { readCookie, writeCookie } from "@/lib/cookie";
 import { errorStatus, isNotFound } from "@/lib/errors";
-import { environmentPath } from "@/lib/nav";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
 import { orpc } from "@/lib/orpc";
 import {
   DEFAULT_RANGE_PRESET,
@@ -422,6 +422,6 @@ export function useEnvironmentView() {
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
     /** Where the API keys of the environment are managed: the Keys section of its settings. */
-    keysHref: `${environmentPath(projectId, environmentId, "settings")}#keys`,
+    keysHref: environmentKeysPath(projectId, environmentId),
   };
 }

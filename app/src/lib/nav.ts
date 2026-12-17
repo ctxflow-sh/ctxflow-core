@@ -205,6 +205,14 @@ export function environmentPath(
   return segment === undefined || segment === "" ? base : `${base}/${segment}`;
 }
 
+/** Where the API keys of an environment are managed: the Keys section of its settings. */
+export function environmentKeysPath(
+  projectId: string,
+  environmentId: string,
+): string {
+  return `${environmentPath(projectId, environmentId, "settings")}#keys`;
+}
+
 /**
  * The one active item of the sidebar for `path`: the environment view whose segment it is under,
  * else the project page (End-user data), else the organization, account or demo page, else "projects"

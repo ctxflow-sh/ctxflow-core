@@ -10,7 +10,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import { useClientNow } from "@/composables/useClientNow";
-import { useEnvironmentView } from "@/composables/useEnvironmentView";
+import type { EnvironmentView } from "@/composables/useEnvironmentView";
 import { useOrgRole } from "@/composables/useOrgRole";
 import CopyId from "@/components/app/CopyId.vue";
 import CredentialDialogs from "@/components/app/CredentialDialogs.vue";
@@ -19,7 +19,7 @@ import KeySetup from "@/components/app/KeySetup.vue";
 import SecretOnce from "@/components/app/SecretOnce.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import Panel from "@/components/views/Panel.vue";
-import PanelHeader from "@/components/views/PanelHeader.vue";
+import SettingsSection from "@/components/views/SettingsSection.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,17 +38,16 @@ import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
 
-// Same queries as the page that hosts the section: the cache serves both.
-const env = useEnvironmentView();
+const props = defineProps<{ env: EnvironmentView }>();
 
 const { can } = useOrgRole();
 const route = useRoute();
 const router = useRouter();
 const endpoint = otlpEndpoint(location.origin);
-const slug = computed(() => env.environment.value?.slug ?? "");
+const slug = computed(() => props.env.environment.value?.slug ?? "");
 const keyParams = {
-  projectId: env.projectId,
-  environmentId: env.environmentId,
+  projectId: props.env.projectId,
+  environmentId: props.env.environmentId,
 };
 // A created secret comes back once: it lives only in the refs of this page, cleared when its dialog closes.
 const createKey = useMutation(
@@ -60,7 +59,7 @@ const rotateKey = useMutation(
 const revokeKey = useMutation(
   orpc.projectEnvironments.apiKeys.revoke.mutationOptions(),
 );
-const keys = computed(() => env.keys.value);
+const keys = computed(() => props.env.keys.value);
 const now = useClientNow();
 
 /** The key whose latest 401 is still pending (the one alert of the page). */
@@ -104,7 +103,7 @@ async function create(): Promise<void> {
     createKey.reset();
     createOpen.value = false;
     createName.value = "";
-    await env.recheck();
+    await props.env.recheck();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the API key."));
   } finally {
@@ -140,7 +139,7 @@ async function rotate(): Promise<void> {
     });
     rotated.value = created;
     rotateKey.reset();
-    await env.recheck();
+    await props.env.recheck();
   } catch (e) {
     toast.error(errorMessage(e, "Could not rotate the API key."));
   } finally {
@@ -156,7 +155,7 @@ async function revoke(key: ApiKeySummary): Promise<boolean> {
   pending.value = true;
   try {
     await revokeKey.mutateAsync({ ...keyParams, keyId: key.id });
-    await env.recheck();
+    await props.env.recheck();
     return true;
   } catch (e) {
     toast.error(errorMessage(e, "Could not revoke the API key."));
@@ -178,14 +177,14 @@ async function revokeConfirmed(): Promise<void> {
 </script>
 
 <template>
-  <section
+  <SettingsSection
     id="keys"
+    title="Keys"
+    :count="keys.length"
     tabindex="-1"
-    class="flex flex-col outline-none"
-    aria-label="Keys"
+    class="outline-none"
     data-testid="keys-section"
   >
-    <PanelHeader title="Keys" :count="keys.length" />
     <Toolbar>
       <template #leading>
         <p
@@ -360,5 +359,5 @@ async function revokeConfirmed(): Promise<void> {
         </template>
       </DialogContent>
     </Dialog>
-  </section>
+  </SettingsSection>
 </template>

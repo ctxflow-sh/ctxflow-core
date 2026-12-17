@@ -352,7 +352,11 @@ async function signOut(): Promise<void> {
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton
-                tooltip="Account"
+                :tooltip="
+                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
+                    ? ENVIRONMENT_SETTINGS_NAV.label
+                    : 'Account'
+                "
                 data-testid="user-menu"
                 :is-active="
                   shell.activeId.value === 'account' ||

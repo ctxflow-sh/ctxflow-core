@@ -31,18 +31,6 @@ function goTo(id: string): void {
 
 const env = useEnvironmentView();
 const route = useRoute();
-/** Section the URL hash named (`#keys`): scrolled to once, when the page content is on screen. */
-let scrolledHash = "";
-watch(
-  [() => route.hash, () => env.pending.value],
-  async ([hash, pending]) => {
-    if (pending || hash === "" || hash === scrolledHash) return;
-    scrolledHash = hash;
-    await nextTick();
-    goTo(decodeURIComponent(hash.slice(1)));
-  },
-  { immediate: true },
-);
 useTitle(() => `Settings · ${env.environmentName.value} · ctxflow`);
 
 const { can } = useOrgRole();
@@ -94,6 +82,23 @@ const settingsOptions =
     input: params,
   });
 const { data: settings, error: settingsError } = useQuery(settingsOptions);
+/** Section the URL hash named (`#keys`): scrolled to once, when the page content is on screen. */
+let scrolledHash = "";
+watch(
+  [
+    () => route.hash,
+    () => env.pending.value,
+    () => settings.value !== undefined || settingsError.value !== null,
+  ],
+  async ([hash, pending, ready]) => {
+    if (hash === "") scrolledHash = "";
+    if (pending || !ready || hash === "" || hash === scrolledHash) return;
+    scrolledHash = hash;
+    await nextTick();
+    goTo(decodeURIComponent(hash.slice(1)));
+  },
+  { immediate: true },
+);
 const updateSettings = useMutation(
   orpc.projectEnvironments.environments.settings.update.mutationOptions(),
 );
@@ -206,7 +211,7 @@ const { deleting, remove } = useConfirmedDelete({
             :renaming="renaming"
             @rename="rename"
           />
-          <EnvironmentKeys />
+          <EnvironmentKeys :env="env" />
           <DangerZone
             v-if="now !== null"
             id="settings-danger"
