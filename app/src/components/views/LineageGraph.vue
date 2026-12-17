@@ -238,7 +238,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     data-testid="lineage-graph-section"
   >
     <div class="flex items-center gap-1.5">
-      <h3 class="text-sm">
+      <h3 class="flex items-baseline gap-1.5 text-sm">
         <span class="font-medium">Lineage</span>
         <span class="text-muted-foreground" data-testid="graph-summary">
           {{ graph.summary }}</span
