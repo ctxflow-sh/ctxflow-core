@@ -132,106 +132,6 @@ const baselineDays = computed(
       <DataFigure
         panel
         class="border-b border-border"
-        label="Source coverage"
-        :status="data.coverage.total.status"
-        :reason="data.coverage.total.reason"
-        :unlocked-by="data.coverage.total.unlockedBy"
-        :docs-path="data.coverage.total.docsPath"
-        definition="Live chunks that declare source_id and source_version, over live chunks, at the end of the range."
-        testid="figure-coverage"
-      >
-        <template #info>
-          <p
-            v-for="i in data.coverage.indexes"
-            :key="i.indexName"
-            class="flex justify-between gap-3"
-            :data-level="i.level"
-            data-testid="coverage-level-row"
-          >
-            <span class="font-mono text-xs">{{ i.indexName }}</span>
-            <span class="font-mono text-xs text-muted-foreground">{{
-              i.level
-            }}</span>
-          </p>
-        </template>
-        <template v-if="data.coverage.total.value">
-          <p class="flex items-baseline gap-2">
-            <span
-              class="text-3xl font-semibold tabular-nums"
-              data-testid="coverage-total-ratio"
-              >{{ formatRatio(data.coverage.total.value.ratio) }}</span
-            >
-            <span class="text-sm text-muted-foreground tabular-nums"
-              >{{ data.coverage.total.value.numerator }} /
-              {{ data.coverage.total.value.denominator }}</span
-            >
-          </p>
-          <Table class="mt-2" data-testid="coverage-by-index">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Index</TableHead>
-                <TableHead>Level</TableHead>
-                <TableHead class="text-right">Covered / live</TableHead>
-                <TableHead class="text-right">Coverage</TableHead>
-                <TableHead class="w-1/4 max-sm:hidden">
-                  <span class="sr-only">Bar</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow
-                v-for="i in data.coverage.indexes"
-                :key="i.indexName"
-                data-testid="coverage-index-row"
-                :data-index="i.indexName"
-                :data-level="i.level"
-              >
-                <TableCell class="whitespace-normal">
-                  <code
-                    class="break-all whitespace-normal font-mono text-[13px]"
-                    :title="i.indexName"
-                    >{{ i.indexName }}</code
-                  >
-                </TableCell>
-                <TableCell class="font-mono text-xs text-muted-foreground">{{
-                  i.level
-                }}</TableCell>
-                <TableCell class="text-right tabular-nums">
-                  <template v-if="i.coverage.value"
-                    >{{ i.coverage.value.numerator }} /
-                    {{ i.coverage.value.denominator }}</template
-                  >
-                  <span v-else class="text-muted-foreground"
-                    >{{ i.liveChunks }} live</span
-                  >
-                </TableCell>
-                <TableCell class="text-right">
-                  <strong v-if="i.coverage.value" class="tabular-nums">{{
-                    formatRatio(i.coverage.value.ratio)
-                  }}</strong>
-                  <StatusChip v-else kind="na" />
-                </TableCell>
-                <TableCell class="max-sm:hidden">
-                  <div
-                    v-if="i.coverage.value"
-                    class="h-1.5 overflow-hidden rounded-full bg-muted"
-                    aria-hidden="true"
-                  >
-                    <div
-                      class="h-full rounded-full bg-primary"
-                      :style="{ width: `${i.coverage.value.ratio * 100}%` }"
-                    />
-                  </div>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </template>
-      </DataFigure>
-
-      <DataFigure
-        panel
-        class="border-b border-border"
         label="Changes per UTC day"
         :status="data.daily.status"
         :reason="data.daily.reason"
@@ -372,6 +272,106 @@ const baselineDays = computed(
               baselineDays.map((d) => `${d.baselines} on ${d.day}`).join(", ")
             }}</span>
           </p>
+        </template>
+      </DataFigure>
+
+      <DataFigure
+        panel
+        class="border-b border-border"
+        label="Source coverage"
+        :status="data.coverage.total.status"
+        :reason="data.coverage.total.reason"
+        :unlocked-by="data.coverage.total.unlockedBy"
+        :docs-path="data.coverage.total.docsPath"
+        definition="Live chunks that declare source_id and source_version, over live chunks, at the end of the range."
+        testid="figure-coverage"
+      >
+        <template #info>
+          <p
+            v-for="i in data.coverage.indexes"
+            :key="i.indexName"
+            class="flex justify-between gap-3"
+            :data-level="i.level"
+            data-testid="coverage-level-row"
+          >
+            <span class="font-mono text-xs">{{ i.indexName }}</span>
+            <span class="font-mono text-xs text-muted-foreground">{{
+              i.level
+            }}</span>
+          </p>
+        </template>
+        <template v-if="data.coverage.total.value">
+          <p class="flex items-baseline gap-2">
+            <span
+              class="text-3xl font-semibold tabular-nums"
+              data-testid="coverage-total-ratio"
+              >{{ formatRatio(data.coverage.total.value.ratio) }}</span
+            >
+            <span class="text-sm text-muted-foreground tabular-nums"
+              >{{ data.coverage.total.value.numerator }} /
+              {{ data.coverage.total.value.denominator }}</span
+            >
+          </p>
+          <Table class="mt-2" data-testid="coverage-by-index">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Index</TableHead>
+                <TableHead>Level</TableHead>
+                <TableHead class="text-right">Covered / live</TableHead>
+                <TableHead class="text-right">Coverage</TableHead>
+                <TableHead class="w-1/4 max-sm:hidden">
+                  <span class="sr-only">Bar</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow
+                v-for="i in data.coverage.indexes"
+                :key="i.indexName"
+                data-testid="coverage-index-row"
+                :data-index="i.indexName"
+                :data-level="i.level"
+              >
+                <TableCell class="whitespace-normal">
+                  <code
+                    class="break-all whitespace-normal font-mono text-[13px]"
+                    :title="i.indexName"
+                    >{{ i.indexName }}</code
+                  >
+                </TableCell>
+                <TableCell class="font-mono text-xs text-muted-foreground">{{
+                  i.level
+                }}</TableCell>
+                <TableCell class="text-right tabular-nums">
+                  <template v-if="i.coverage.value"
+                    >{{ i.coverage.value.numerator }} /
+                    {{ i.coverage.value.denominator }}</template
+                  >
+                  <span v-else class="text-muted-foreground"
+                    >{{ i.liveChunks }} live</span
+                  >
+                </TableCell>
+                <TableCell class="text-right">
+                  <strong v-if="i.coverage.value" class="tabular-nums">{{
+                    formatRatio(i.coverage.value.ratio)
+                  }}</strong>
+                  <StatusChip v-else kind="na" />
+                </TableCell>
+                <TableCell class="max-sm:hidden">
+                  <div
+                    v-if="i.coverage.value"
+                    class="h-1.5 overflow-hidden rounded-full bg-muted"
+                    aria-hidden="true"
+                  >
+                    <div
+                      class="h-full rounded-full bg-primary"
+                      :style="{ width: `${i.coverage.value.ratio * 100}%` }"
+                    />
+                  </div>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
         </template>
       </DataFigure>
 
