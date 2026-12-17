@@ -17,6 +17,15 @@ import {
   type Tenant,
 } from "./seed.ts";
 import { pipelineBody } from "./pipeline-spans.ts";
+import * as fx from "./reads-fixtures.ts";
+import {
+  api as callApi,
+  seedWorld,
+  snapshotTenant,
+  type World,
+} from "./world.ts";
+import { turnSummarySchema } from "../../shared/agent-read";
+import { z } from "zod";
 import type {
   ConversationSummary,
   Page,
@@ -93,46 +102,6 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
       firstId("turn", b),
     ]);
   }, 300_000);
-
-  /** Environment reads, as paths for the environment `e` with a conversation and a turn of it. */
-  const envPaths = (e: Tenant, conv: Row, turn: Row) => [
-    `/api/v1/environments/${e.environmentId}/conversations?${WINDOW}`,
-    `/api/v1/environments/${e.environmentId}/conversations/${conv.ref}/turns`,
-    `/api/v1/environments/${e.environmentId}/turns/${turn.ref}`,
-    `/api/v1/environments/${e.environmentId}/capabilities`,
-    `/api/v1/environments/${e.environmentId}/metrics?${WINDOW}`,
-    `/api/v1/environments/${e.environmentId}/omissions?${WINDOW}`,
-    `/api/v1/environments/${e.environmentId}/omissions/summary?${WINDOW}`,
-  ];
-
-  it("answers 404 for every environment read of org B", async () => {
-    for (const path of envPaths(b, convB, turnB)) {
-      const res = await getRaw(server, cookieA, path);
-      expect([path, res.status]).toEqual([path, 404]);
-    }
-  });
-
-  it("requires both bounds of the window on /metrics and /health", async () => {
-    const base = `/api/v1/environments/${a.environmentId}`;
-    const from = "from=1970-01-01T00:00:00Z";
-    const to = "to=2100-01-01T00:00:00Z";
-    for (const endpoint of ["metrics", "health"]) {
-      for (const [label, query, status] of [
-        ["no bounds", "", 400],
-        ["only from", `?${from}`, 400],
-        ["only to", `?${to}`, 400],
-        ["both bounds", `?${from}&${to}`, 200],
-      ] as const) {
-        const path = `${base}/${endpoint}${query}`;
-        const res = await getRaw(server, cookieA, path);
-        expect([endpoint, label, res.status]).toEqual([
-          endpoint,
-          label,
-          status,
-        ]);
-      }
-    }
-  });
 
   it("answers 404 for a conversation and a turn of org B asked through the environment of org A", async () => {
     for (const path of [
@@ -573,5 +542,98 @@ describe("lineage tenant isolation (HTTP): ingest events of another environment 
       sourceState: "stale",
       sourceReasonCode: "source_deleted",
     });
+  });
+});
+
+describe("turns.neighbours (GET .../turns/{turnRef}/neighbours): the turn and up to `radius` turns on each side", () => {
+  let world: World;
+  let env: string;
+  const ref = (n: number) => `${fx.tid(n)}-${fx.sid(n, 1)}`;
+  const T = fx.CHUNK_TURNS;
+  const list = z.array(turnSummarySchema);
+
+  beforeAll(async () => {
+    world = await seedWorld(admin, server);
+    env = world.A.tenant.environmentId;
+    // the LLM call of T1 exists twice: tokens 999/999 first, then 100/20
+    await fx.ingestVersions(
+      server,
+      world.A.tenant.secret,
+      fx.chunkDrafts(),
+      fx.chunkScenario(),
+    );
+    await fx.alignReceived(admin, env);
+  }, 300_000);
+
+  const neighbours = async (n: number, radius?: number) =>
+    (
+      await fx.readOk(
+        server,
+        { cookie: world.A.cookies.viewer },
+        `/api/v1/environments/${env}/turns/${ref(n)}/neighbours${fx.query({ radius })}`,
+        list,
+      )
+    ).map((t) => t.ref);
+
+  it.each([
+    ["T2 with radius 1", T.T2.n, 1, [T.T1.n, T.T2.n, T.T3.n]],
+    ["T1 with radius 20", T.T1.n, 20, [T.T1.n, T.T2.n, T.T3.n]],
+    ["T3 with radius 1", T.T3.n, 1, [T.T2.n, T.T3.n]],
+    ["T1 with radius 1", T.T1.n, 1, [T.T1.n, T.T2.n]],
+    ["T2 with the default radius", T.T2.n, undefined, [T.T1.n, T.T2.n, T.T3.n]],
+    ["T4, alone in its conversation", T.T4.n, 5, [T.T4.n]],
+  ])(
+    "returns the exact turns, in conversation order, for %s",
+    async (_name, n, radius, expected) => {
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      expect(await neighbours(n, radius)).toEqual(expected.map(ref));
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    },
+  );
+
+  it("gives each turn its position, tokens (latest version of the LLM call), model and status", async () => {
+    const out = await fx.readOk(
+      server,
+      { cookie: world.A.cookies.viewer },
+      `/api/v1/environments/${env}/turns/${ref(T.T2.n)}/neighbours?radius=1`,
+      list,
+    );
+    expect(
+      out.map((t) => [
+        t.ref,
+        t.seq,
+        t.traceId,
+        t.tokensIn,
+        t.tokensOut,
+        t.model,
+        t.status,
+      ]),
+    ).toEqual([
+      [ref(T.T1.n), 1, fx.tid(T.T1.n), 100, 20, "gpt-4o", "ok"],
+      [ref(T.T2.n), 2, fx.tid(T.T2.n), 50, 10, "gpt-4o", "ok"],
+      [ref(T.T3.n), 3, fx.tid(T.T3.n), 30, 5, "gpt-4o", "ok"],
+    ]);
+  });
+
+  it("is 404 for a turn that is not in the environment, and 400 for a radius out of 1..20", async () => {
+    const owner = { cookie: world.A.cookies.owner };
+    const missing = await callApi(
+      server,
+      owner,
+      "GET",
+      `/api/v1/environments/${env}/turns/${ref(fx.ACTION_TURNS.A1.n)}/neighbours`,
+    );
+    expect(missing.status).toBe(404);
+    for (const radius of [0, 21]) {
+      const res = await callApi(
+        server,
+        owner,
+        "GET",
+        `/api/v1/environments/${env}/turns/${ref(T.T2.n)}/neighbours?radius=${radius}`,
+      );
+      expect([radius, res.status]).toEqual([radius, 400]);
+    }
   });
 });

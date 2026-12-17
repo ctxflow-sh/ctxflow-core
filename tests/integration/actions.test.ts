@@ -14,6 +14,19 @@ import {
   type Tenant,
 } from "./seed.ts";
 import type { ActionCallPage, ActionUsersPage } from "../../shared/actions";
+import {
+  actionCallPageSchema,
+  actionUsersPageSchema,
+  toolStatsPageSchema,
+  toolTargetsPageSchema,
+} from "../../shared/actions";
+import {
+  conversationPageSchema,
+  turnDetailSchema,
+} from "../../shared/agent-read";
+import * as fx from "./reads-fixtures.ts";
+import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
+import type { z } from "zod";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -517,5 +530,336 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     );
     expect(first.items).toHaveLength(1);
     expect(first.nextCursor).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Read-API block: the tool and action reads over the shared read scenarios (`reads-fixtures.ts`).
+// Errors and access of these routes are in `reads-access.test.ts`.
+// ---------------------------------------------------------------------------------------------
+
+describe("action reads over the read scenarios (HTTP, viewer)", () => {
+  let world: World;
+  let actionEnv: Tenant;
+  let emptyEnv: Tenant;
+
+  beforeAll(async () => {
+    world = await seedWorld(admin, server);
+    actionEnv = await seedEnvironment(admin, world.A.tenant, "actions");
+    emptyEnv = await seedEnvironment(admin, world.A.tenant, "empty");
+    // two tool calls exist twice: a first version named `draft_tool`, then the final one
+    await fx.ingestVersions(
+      server,
+      actionEnv.secret,
+      fx.actionDrafts(),
+      fx.actionScenario(),
+    );
+    await fx.alignReceived(admin, actionEnv.environmentId);
+  }, 300_000);
+
+  const viewer = () => ({ cookie: world.A.cookies.viewer });
+  const env = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
+  const turnRef = (n: number) => `${fx.tid(n)}-${fx.sid(n, 1)}`;
+  const read = <S extends z.ZodType>(path: string, schema: S) =>
+    fx.readOk(server, viewer(), path, schema);
+  const callsUrl = (
+    t: Tenant,
+    extra: Record<string, string | number | undefined>,
+  ) => `${env(t)}/actions/calls${fx.query(extra)}`;
+
+  /** The five calls, newest first: tool, status, user, conversation key, turn, event time, access. */
+  const CALLS = [
+    ["update_order", "ok", null, "cc", 13, "2026-11-21T09:00:01.000Z", "write"],
+    ["get_order", "ok", "bob", "cb", 12, "2026-11-20T10:00:01.000Z", "read"],
+    [
+      "get_order",
+      "error",
+      "alice",
+      "ca",
+      11,
+      "2026-11-20T09:00:02.000Z",
+      "unknown",
+    ],
+    ["get_order", "ok", "alice", "ca", 11, "2026-11-20T09:00:01.000Z", "read"],
+    [
+      "update_order",
+      "ok",
+      "alice",
+      "ca",
+      11,
+      "2026-11-20T09:00:00.100Z",
+      "write",
+    ],
+  ] as const;
+
+  describe("calls (GET .../actions/calls)", () => {
+    it("lists the tool calls newest first, on the latest version of each span", async () => {
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const page = await read(
+        callsUrl(actionEnv, fx.RANGE_ALL),
+        actionCallPageSchema,
+      );
+      expect(page.unavailable).toBeNull();
+      expect(page.nextCursor).toBeNull();
+      expect(
+        page.items.map((c) => [
+          c.toolName,
+          c.status,
+          c.userRef,
+          c.conversationKey,
+          c.turnRef,
+          c.occurredAt,
+          c.access,
+        ]),
+      ).toEqual(
+        CALLS.map(([t, s, u, k, n, at, a]) => [t, s, u, k, turnRef(n), at, a]),
+      );
+      expect(page.items.every((c) => !c.remote && c.agentId === "ops")).toBe(
+        true,
+      );
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    });
+
+    it("gives each call the id the turn page names it with, and the conversation ref of the conversations list", async () => {
+      const page = await read(
+        callsUrl(actionEnv, fx.RANGE_ALL),
+        actionCallPageSchema,
+      );
+      const conversations = await read(
+        `${env(actionEnv)}/conversations${fx.query(fx.RANGE_ALL)}`,
+        conversationPageSchema,
+      );
+      const refOf = new Map(conversations.items.map((c) => [c.key, c.ref]));
+      for (const call of page.items) {
+        const turn = await read(
+          `${env(actionEnv)}/turns/${call.turnRef}`,
+          turnDetailSchema,
+        );
+        const view = turn.toolCalls.find((t) => t.spanRef === call.id);
+        expect([call.id, view?.toolName]).toEqual([call.id, call.toolName]);
+        expect(call.span.spanRef).toBe(call.id);
+        expect(call.conversationRef).toBe(
+          refOf.get(call.conversationKey ?? ""),
+        );
+      }
+    });
+
+    it("filters by user, by unattributed and by window", async () => {
+      const tools = async (
+        extra: Record<string, string | number | undefined>,
+      ) =>
+        (
+          await read(callsUrl(actionEnv, extra), actionCallPageSchema)
+        ).items.map((c) => c.toolName);
+      expect(await tools({ ...fx.RANGE_ALL, user: "alice" })).toEqual([
+        "get_order",
+        "get_order",
+        "update_order",
+      ]);
+      expect(await tools({ ...fx.RANGE_ALL, user: "bob" })).toEqual([
+        "get_order",
+      ]);
+      expect(await tools({ ...fx.RANGE_ALL, unattributed: "true" })).toEqual([
+        "update_order",
+      ]);
+      expect(await tools(fx.RANGE_D1)).toEqual(CALLS.slice(1).map(([t]) => t));
+      expect(await tools(fx.RANGE_D2)).toEqual(["update_order"]);
+      expect(await tools(fx.RANGE_NONE)).toEqual([]);
+      expect(await tools({ ...fx.RANGE_ALL, user: "nobody" })).toEqual([]);
+    });
+
+    it("pages with a cursor: the pages joined are the whole list, in order", async () => {
+      const whole = await read(
+        callsUrl(actionEnv, fx.RANGE_ALL),
+        actionCallPageSchema,
+      );
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const page = await read(
+          callsUrl(actionEnv, { ...fx.RANGE_ALL, limit: 2, cursor }),
+          actionCallPageSchema,
+        );
+        seen.push(...page.items.map((c) => c.id));
+        cursor = page.nextCursor ?? undefined;
+        pages += 1;
+      } while (cursor !== undefined && pages < 10);
+      expect(pages).toBe(3);
+      expect(seen).toEqual(whole.items.map((c) => c.id));
+    });
+
+    it("rejects `user` together with `unattributed` (contract: they are exclusive)", async () => {
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const res = await api(
+        server,
+        viewer(),
+        "GET",
+        callsUrl(actionEnv, {
+          ...fx.RANGE_ALL,
+          user: "alice",
+          unattributed: "true",
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(fx.envelopeOf(res.body).code).toBe("VALIDATION");
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    });
+
+    it("is empty for an environment with no calls", async () => {
+      const empty = await read(
+        callsUrl(emptyEnv, fx.RANGE_ALL),
+        actionCallPageSchema,
+      );
+      expect(empty.items).toEqual([]);
+    });
+  });
+
+  describe("tools (GET .../actions/tools)", () => {
+    const url = (
+      t: Tenant,
+      extra: Record<string, string | number | undefined>,
+    ) => `${env(t)}/actions/tools${fx.query(extra)}`;
+
+    it("counts the calls per tool: reads, writes, unknown, failures, median duration and destinations", async () => {
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const page = await read(
+        url(actionEnv, fx.RANGE_ALL),
+        toolStatsPageSchema,
+      );
+      expect(page.unavailable).toBeNull();
+      expect(page.toolCount).toBe(2);
+      expect(page.nextOffset).toBeNull();
+      expect(page.window).toMatchObject(fx.RANGE_ALL);
+      const [get, upd] = page.items;
+      expect(get).toMatchObject({
+        toolName: "get_order",
+        calls: 3,
+        failures: 1,
+        reads: 2,
+        writes: 0,
+        unknown: 1,
+        targetCount: 1,
+      });
+      expect(get?.duration.medianMs).toBe(300);
+      expect(get?.targets).toMatchObject([
+        {
+          protocol: "http",
+          method: "GET",
+          host: "api.example.com",
+          target: "/orders/{id}",
+          calls: 2,
+          access: "read",
+        },
+      ]);
+      expect(upd).toMatchObject({
+        toolName: "update_order",
+        calls: 2,
+        failures: 0,
+        reads: 0,
+        writes: 2,
+        unknown: 0,
+        targetCount: 2,
+      });
+      expect(upd?.targets.map((t) => [t.protocol, t.target, t.calls])).toEqual([
+        ["http", "/customers/{id}", 2],
+        ["db", "client.orders", 1],
+      ]);
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    });
+
+    it("filters by window and by agent", async () => {
+      const d2 = await read(url(actionEnv, fx.RANGE_D2), toolStatsPageSchema);
+      expect(d2.items.map((i) => [i.toolName, i.calls])).toEqual([
+        ["update_order", 1],
+      ]);
+      const none = await read(
+        url(actionEnv, fx.RANGE_NONE),
+        toolStatsPageSchema,
+      );
+      expect(none.items).toEqual([]);
+      const agent = await read(
+        url(actionEnv, { ...fx.RANGE_ALL, agent: "ops" }),
+        toolStatsPageSchema,
+      );
+      expect(agent.toolCount).toBe(2);
+    });
+
+    it("is empty for an environment with no calls", async () => {
+      const empty = await read(
+        url(emptyEnv, fx.RANGE_ALL),
+        toolStatsPageSchema,
+      );
+      expect(empty.items).toEqual([]);
+    });
+  });
+
+  describe("tool targets (GET .../actions/tools/targets)", () => {
+    const url = (extra: Record<string, string | number | undefined>) =>
+      `${env(actionEnv)}/actions/tools/targets${fx.query({ ...fx.RANGE_ALL, toolName: "update_order", ...extra })}`;
+
+    it("lists the destinations of one tool, most calls first, a page at a time from offset", async () => {
+      const all = await read(url({}), toolTargetsPageSchema);
+      expect(all.targetCount).toBe(2);
+      expect(all.nextOffset).toBeNull();
+      expect(
+        all.items.map((t) => [
+          t.protocol,
+          t.method,
+          t.target,
+          t.calls,
+          t.access,
+        ]),
+      ).toEqual([
+        ["http", "POST", "/customers/{id}", 2, "write"],
+        ["db", "UPDATE", "client.orders", 1, "write"],
+      ]);
+      const first = await read(url({ limit: 1 }), toolTargetsPageSchema);
+      expect(first.items.map((t) => t.target)).toEqual(["/customers/{id}"]);
+      expect(first.nextOffset).toBe(1);
+      const second = await read(
+        url({ limit: 1, offset: 1 }),
+        toolTargetsPageSchema,
+      );
+      expect(second.items.map((t) => t.target)).toEqual(["client.orders"]);
+      expect(second.nextOffset).toBeNull();
+    });
+  });
+
+  describe("users (GET .../actions/users)", () => {
+    it("counts calls, failures and remote or local per user, the unattributed bucket and the whole-slice summary", async () => {
+      const page = await read(
+        `${env(actionEnv)}/actions/users${fx.query(fx.RANGE_ALL)}`,
+        actionUsersPageSchema,
+      );
+      const zero = { remoteCalls: 0 };
+      expect(page.items).toMatchObject([
+        { userRef: "alice", calls: 3, failures: 1, ...zero, localCalls: 3 },
+        { userRef: "bob", calls: 1, failures: 0, ...zero, localCalls: 1 },
+      ]);
+      expect(page.unattributed).toMatchObject({
+        calls: 1,
+        failures: 0,
+        remoteCalls: 0,
+        localCalls: 1,
+      });
+      expect(page.summary).toMatchObject({
+        totals: { calls: 5, failures: 1, remoteCalls: 0, localCalls: 5 },
+        users: 2,
+        byTool: [
+          { toolName: "get_order", calls: 3, failures: 1 },
+          { toolName: "update_order", calls: 2, failures: 0 },
+        ],
+      });
+      expect(page.summary?.totals.lastCallAt).toMatch(/^2026-11-21T09:00:/);
+      expect(page.nextCursor).toBeNull();
+      expect(page.unavailable).toBeNull();
+    });
   });
 });

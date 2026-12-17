@@ -15,6 +15,19 @@ import {
   type Tenant,
 } from "./seed.ts";
 import { stringList } from "./pipeline-spans.ts";
+import * as fx from "./reads-fixtures.ts";
+import { seedWorld, snapshotTenant, type World } from "./world.ts";
+import type { z } from "zod";
+import { signalGuidePath } from "../../shared/docs";
+import {
+  S4_UNLOCK,
+  deliveredSchema,
+  indexHealthSchema,
+  neverRetrievedSchema,
+  recordVersionsPageSchema,
+  recordsReadSchema,
+  sourceFreshnessSchema,
+} from "../../shared/data-views";
 import type {
   IndexHealth,
   SourceFreshness,
@@ -638,5 +651,412 @@ describe("GET /api/v1/environments/:id/data/sources", () => {
     expect(health.lag.status).toBe("unavailable");
     expect(health.lag.value).toBeNull();
     expect(health.lag.reason).toContain("Not measured from the pipeline");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Read-API block: delivered, never retrieved, index health, sources, records and record versions
+// over the shared read scenarios (`reads-fixtures.ts`). Errors and access of these routes are
+// in `reads-access.test.ts`.
+// ---------------------------------------------------------------------------------------------
+
+describe("data views over the read scenarios (HTTP, viewer)", () => {
+  let world: World;
+  let chunkEnv: Tenant;
+  let recordEnv: Tenant;
+  let emptyEnv: Tenant;
+
+  beforeAll(async () => {
+    world = await seedWorld(admin, server);
+    chunkEnv = world.A.tenant;
+    recordEnv = await seedEnvironment(admin, world.A.tenant, "records");
+    emptyEnv = await seedEnvironment(admin, world.A.tenant, "empty");
+    // every span of these scenarios exists twice: a wrong first version, then the final one
+    await fx.ingestVersions(server, chunkEnv.secret, fx.chunkDrafts(), [
+      ...fx.chunkScenario(),
+      ...fx.indexScenario(),
+    ]);
+    await fx.ingestVersions(
+      server,
+      recordEnv.secret,
+      fx.recordDrafts(),
+      fx.recordScenario(),
+    );
+    await fx.alignReceived(admin, chunkEnv.environmentId);
+    await fx.alignReceived(admin, recordEnv.environmentId);
+  }, 300_000);
+
+  const viewer = () => ({ cookie: world.A.cookies.viewer });
+  const data = (t: Tenant) => `/api/v1/environments/${t.environmentId}/data`;
+  const url = (
+    t: Tenant,
+    route: string,
+    extra: Record<string, string | number | undefined>,
+  ) => `${data(t)}/${route}${fx.query(extra)}`;
+  const read = <S extends z.ZodType>(path: string, schema: S) =>
+    fx.readOk(server, viewer(), path, schema);
+
+  describe("delivered (GET .../data/delivered)", () => {
+    it("counts distinct (turn, item) pairs on the latest version of each span, buckets the turns and ranks documents", async () => {
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const out = await read(
+        url(chunkEnv, "delivered", fx.RANGE_ALL),
+        deliveredSchema,
+      );
+      expect(out.environmentId).toBe(chunkEnv.environmentId);
+      expect(out.range).toMatchObject(fx.RANGE_ALL);
+      expect(out.result.status).toBe("available");
+      // T1 a1 a2 b1 (a1 twice, and the first version of the retrieval named zz1..zz3), T2 a1 b1, T3 a1 x1, T4 none.
+      expect(out.result.value).toEqual({
+        chunks: 7,
+        turns: 4,
+        perTurn: 1.75,
+        distribution: [
+          { label: "0", turns: 1 },
+          { label: "1", turns: 0 },
+          { label: "2-3", turns: 3 },
+          { label: "4-6", turns: 0 },
+          { label: "7+", turns: 0 },
+        ],
+        topDocuments: [
+          { sourceId: "doc://a", sourceTitle: null, delivered: 4, turns: 3 },
+          { sourceId: "doc://b", sourceTitle: null, delivered: 2, turns: 2 },
+        ],
+      });
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    });
+
+    it.each([
+      ["day 1", fx.RANGE_D1, 7, 3],
+      ["day 2", fx.RANGE_D2, 0, 1],
+    ])("keeps the turns of %s only", async (_name, range, chunks, turns) => {
+      const out = await read(
+        url(chunkEnv, "delivered", range),
+        deliveredSchema,
+      );
+      expect(out.result.value).toMatchObject({ chunks, turns });
+    });
+
+    it("has no turn and no per-turn figure in a window with no data", async () => {
+      const out = await read(
+        url(chunkEnv, "delivered", fx.RANGE_NONE),
+        deliveredSchema,
+      );
+      expect(out.result.value).toMatchObject({
+        chunks: 0,
+        turns: 0,
+        perTurn: null,
+        topDocuments: [],
+      });
+    });
+
+    it("says unavailable, with the signal that unlocks it and no value, in an environment without retrievals", async () => {
+      const out = await read(
+        url(emptyEnv, "delivered", fx.RANGE_ALL),
+        deliveredSchema,
+      );
+      expect(out.result.status).toBe("unavailable");
+      expect(out.result.value).toBeNull();
+      expect(out.result.unlockedBy).toBe(S4_UNLOCK);
+      expect(out.result.docsPath).toBe(signalGuidePath("S4"));
+    });
+  });
+
+  describe("never retrieved (GET .../data/never-retrieved) over an index with chunks no turn retrieved", () => {
+    it("lists by document the live chunks that no agent retrieved, with the guard that the ids match", async () => {
+      const out = await read(
+        url(chunkEnv, "never-retrieved", fx.RANGE_ALL),
+        neverRetrievedSchema,
+      );
+      expect(out.result.status).toBe("available");
+      const value = out.result.value;
+      if (value === null) throw new Error("no value");
+      // 6 live chunks (a1 a2 a3 b1 d1 x1); the turns retrieved a1 a2 b1 x1.
+      expect(value.guard).toEqual({
+        matchRate: { numerator: 4, denominator: 4, ratio: 1 },
+        s4Coverage: { numerator: 4, denominator: 4, ratio: 1 },
+        complete: true,
+      });
+      expect(value.page.level).toBe("documents");
+      // a document that a retrieved item declares by source_id is retrieved and is not listed:
+      // doc://a (a1 a2 retrieved, a3 not) is out, doc://d is listed whole
+      expect(value.page.items).toEqual([
+        {
+          sourceId: "doc://d",
+          sourceTitle: null,
+          indexCount: 1,
+          liveChunks: 1,
+          neverRetrievedChunks: 1,
+          fullyNeverRetrieved: true,
+          inIndexSince: "2026-11-20T08:30:00.000Z",
+        },
+      ]);
+      expect(value.page.nextCursor).toBeNull();
+    });
+
+    it("lists the chunks and pages them with a cursor", async () => {
+      const first = await read(
+        url(chunkEnv, "never-retrieved", {
+          ...fx.RANGE_ALL,
+          level: "chunks",
+          limit: 1,
+        }),
+        neverRetrievedSchema,
+      );
+      const second = await read(
+        url(chunkEnv, "never-retrieved", {
+          ...fx.RANGE_ALL,
+          level: "chunks",
+          limit: 1,
+          cursor: first.result.value?.page.nextCursor ?? undefined,
+        }),
+        neverRetrievedSchema,
+      );
+      const ids = [first, second].flatMap((o) =>
+        (o.result.value?.page.items ?? []).map((i) =>
+          "chunkId" in i ? i.chunkId : "",
+        ),
+      );
+      expect(ids.sort()).toEqual(["a3", "d1"]);
+      // never retrieved live chunks over live chunks: a3 and d1 of 6
+      expect(first.result.value?.total).toEqual({
+        numerator: 2,
+        denominator: 6,
+        ratio: 1 / 3,
+      });
+      expect(first.result.value?.page.nextCursor).not.toBeNull();
+      expect(second.result.value?.page.nextCursor).toBeNull();
+    });
+
+    it("is unavailable in an environment with no index", async () => {
+      const out = await read(
+        url(emptyEnv, "never-retrieved", fx.RANGE_ALL),
+        neverRetrievedSchema,
+      );
+      expect(out.result.status).toBe("unavailable");
+      expect(out.result.value).toBeNull();
+    });
+  });
+
+  describe("index health and sources over the observer events", () => {
+    it("measures the C1 coverage and the changes per day of the index", async () => {
+      const out = await read(
+        url(chunkEnv, "index-health", fx.RANGE_ALL),
+        indexHealthSchema,
+      );
+      expect(out.coverage.indexes).toMatchObject([
+        { indexName: "kb-main", liveChunks: 6 },
+      ]);
+      // five of the six chunks declare source_id and source_version (x1 declares none)
+      expect(out.coverage.total.value).toEqual({
+        numerator: 5,
+        denominator: 6,
+        ratio: 5 / 6,
+      });
+      const daily = out.daily.value;
+      if (daily === null) throw new Error("no daily series");
+      expect(daily.total).toBe(6);
+      expect(daily.days.find((d) => d.day === fx.D1)).toEqual({
+        day: fx.D1,
+        inserts: 6,
+        updates: 0,
+        deletes: 0,
+        total: 6,
+        baselines: 0,
+      });
+    });
+
+    it("lists the sources, deleted-still-indexed and index-behind first, then the latest change first", async () => {
+      const out = await read(
+        url(chunkEnv, "sources", fx.RANGE_ALL),
+        sourceFreshnessSchema,
+      );
+      expect(
+        out.items.map((i) => [
+          i.sourceName,
+          i.sourceId,
+          i.version,
+          i.op,
+          i.lastChangedAt,
+        ]),
+      ).toEqual([
+        // a source read of an ingestion is always an update (it reads on every run)
+        ["kb-git", "doc://d", "v1", "update", "2026-11-20T08:20:00.000000Z"],
+        ["kb-git", "doc://b", "v1", "update", "2026-11-20T08:10:00.000000Z"],
+        ["kb-git", "doc://a", "v1", "update", "2026-11-20T08:00:00.000000Z"],
+      ]);
+      expect(out.items.map((i) => i.liveChunks.value)).toEqual([1, 1, 3]);
+      expect(out.items.map((i) => i.indexUpToDate.value)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(out.totals.observed.value).toBe(3);
+      expect(out.totals.deletedStillIndexed.value).toBe(0);
+      expect(out.totals.indexBehind.value).toBe(0);
+      expect(out.nextCursor).toBeNull();
+    });
+  });
+
+  describe("records (GET .../data/records)", () => {
+    it("counts distinct records read and written per data source on the latest versions, most records first", async () => {
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const out = await read(
+        url(recordEnv, "records", fx.RANGE_ALL),
+        recordsReadSchema,
+      );
+      expect(out.environmentId).toBe(recordEnv.environmentId);
+      // the first versions named cz (a read) and cX, kX (writes): none of them is a record
+      expect(out.items).toEqual([
+        { dataSource: "crm", records: 3, written: 2 },
+        { dataSource: "kv", records: 1, written: 1 },
+      ]);
+      expect(out.nextCursor).toBeNull();
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    });
+
+    it("keeps the activity of the window only", async () => {
+      const d1 = await read(
+        url(recordEnv, "records", fx.RANGE_D1),
+        recordsReadSchema,
+      );
+      expect(d1.items).toEqual([{ dataSource: "crm", records: 2, written: 1 }]);
+      const d2 = await read(
+        url(recordEnv, "records", fx.RANGE_D2),
+        recordsReadSchema,
+      );
+      expect(d2.items).toEqual([
+        { dataSource: "crm", records: 1, written: 1 },
+        { dataSource: "kv", records: 1, written: 1 },
+      ]);
+    });
+
+    it("pages with a cursor: one source per page, none repeated", async () => {
+      const first = await read(
+        url(recordEnv, "records", { ...fx.RANGE_ALL, limit: 1 }),
+        recordsReadSchema,
+      );
+      expect(first.items.map((i) => i.dataSource)).toEqual(["crm"]);
+      expect(first.nextCursor).not.toBeNull();
+      const second = await read(
+        url(recordEnv, "records", {
+          ...fx.RANGE_ALL,
+          limit: 1,
+          cursor: first.nextCursor ?? undefined,
+        }),
+        recordsReadSchema,
+      );
+      expect(second.items.map((i) => i.dataSource)).toEqual(["kv"]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("is empty for an environment with no records", async () => {
+      const empty = await read(
+        url(emptyEnv, "records", fx.RANGE_ALL),
+        recordsReadSchema,
+      );
+      expect(empty.items).toEqual([]);
+      expect(empty.nextCursor).toBeNull();
+    });
+  });
+
+  describe("record versions (GET .../data/record-versions)", () => {
+    const ORDER = ["crm/c3", "kv/k1", "kv/k7", "crm/c9", "crm/c1", "crm/c2"];
+
+    it("lists the records one by one: latest activity first, then the source id", async () => {
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const out = await read(
+        url(recordEnv, "record-versions", fx.RANGE_ALL),
+        recordVersionsPageSchema,
+      );
+      expect(out.window).toMatchObject(fx.RANGE_ALL);
+      expect(out.items.map((i) => i.sourceId)).toEqual(ORDER);
+      expect(out.nextCursor).toBeNull();
+      expect(
+        out.items.map((i) => [
+          i.sourceId,
+          i.lastReadAt,
+          i.reads,
+          i.lastWrittenVersion,
+          i.lastWrittenAt,
+          i.writer,
+          i.writes,
+        ]),
+      ).toEqual([
+        ["crm/c3", "2026-11-21T10:00:00.100Z", 1, null, null, null, 0],
+        ["kv/k1", "2026-11-21T10:00:00.100Z", 1, null, null, null, 0],
+        ["kv/k7", null, 0, "1", "2026-11-21T08:30:00.000Z", "kv-sync", 1],
+        ["crm/c9", null, 0, "1", "2026-11-21T08:00:00.000Z", "crm-sync", 1],
+        [
+          "crm/c1",
+          "2026-11-20T09:10:00.100Z",
+          2,
+          "2",
+          "2026-11-20T12:00:00.000Z",
+          "crm-sync",
+          1,
+        ],
+        ["crm/c2", "2026-11-20T09:00:00.100Z", 1, null, null, null, 0],
+      ]);
+      expect(out.items.find((i) => i.sourceId === "crm/c1")).toMatchObject({
+        source: "crm",
+        id: "c1",
+      });
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    });
+
+    it("filters by source and by window", async () => {
+      const kv = await read(
+        url(recordEnv, "record-versions", { ...fx.RANGE_ALL, source: "kv" }),
+        recordVersionsPageSchema,
+      );
+      expect(kv.items.map((i) => i.sourceId)).toEqual(["kv/k1", "kv/k7"]);
+      const d2 = await read(
+        url(recordEnv, "record-versions", fx.RANGE_D2),
+        recordVersionsPageSchema,
+      );
+      expect(d2.items.map((i) => i.sourceId)).toEqual(ORDER.slice(0, 4));
+      const none = await read(
+        url(recordEnv, "record-versions", fx.RANGE_NONE),
+        recordVersionsPageSchema,
+      );
+      expect(none.items).toEqual([]);
+    });
+
+    it("pages through every record with a cursor: none skipped, none repeated", async () => {
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const page = await read(
+          url(recordEnv, "record-versions", {
+            ...fx.RANGE_ALL,
+            limit: 2,
+            cursor,
+          }),
+          recordVersionsPageSchema,
+        );
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        seen.push(...page.items.map((i) => i.sourceId));
+        cursor = page.nextCursor ?? undefined;
+        pages += 1;
+      } while (cursor !== undefined && pages < 10);
+      expect(pages).toBe(3);
+      expect(seen).toEqual(ORDER);
+    });
+
+    it("is empty in an environment with no records", async () => {
+      const empty = await read(
+        url(emptyEnv, "record-versions", fx.RANGE_ALL),
+        recordVersionsPageSchema,
+      );
+      expect(empty.items).toEqual([]);
+    });
   });
 });
