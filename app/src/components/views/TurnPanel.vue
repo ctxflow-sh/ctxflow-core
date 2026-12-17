@@ -5,15 +5,16 @@
  * The spans come from the turn's trace and are read only for the tabs that need them.
  */
 import { useQuery } from "@tanstack/vue-query";
-import { useEventListener } from "@vueuse/core";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
+import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import LineageGraph from "@/components/views/LineageGraph.vue";
 import ProvenanceChain from "@/components/views/ProvenanceChain.vue";
 import TurnGantt from "@/components/views/TurnGantt.vue";
 import TurnSpanDetail from "@/components/views/TurnSpanDetail.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePageEscape } from "@/composables/usePageEscape";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
 import { orpc } from "@/lib/orpc";
@@ -25,6 +26,8 @@ const props = defineProps<{
   turn: TurnDetail;
   /** The calls of the turn (see `callRows`): the lineage graph is drawn from them. */
   calls: CallRow[];
+  /** Signals the retrieval of the turn needs and the environment does not measure. */
+  missing: { retrieval: MissingSignal[] };
   panel: TurnPanelName;
   /** The item of the lineage panel and its visible name. */
   item: PickedItem | null;
@@ -85,16 +88,19 @@ function pickRef(ref: string): void {
     }
   }
 }
-/** Esc lets go of the picked item while the Lineage tab shows one, unless something else already used the key. */
-useEventListener(document, "keydown", (e: KeyboardEvent) => {
-  if (
-    e.key === "Escape" &&
-    !e.defaultPrevented &&
-    props.panel === "lineage" &&
-    props.item !== null
-  ) {
-    emit("clearItem");
-  }
+/** The graph, to give the focus back to the node that was picked. */
+const graphRef = ref<{ focusNode: (id: string) => Promise<void> } | null>(null);
+/** Lets go of the picked item and puts the focus back on its node, else on the graph. */
+async function clear(): Promise<void> {
+  const ref = selectedRef.value;
+  emit("clearItem");
+  await nextTick();
+  const id = ref === null ? null : `chunk:${ref}`;
+  if (id !== null) await graphRef.value?.focusNode(id);
+}
+/** Esc lets go of the picked item while the Lineage tab shows one. */
+usePageEscape(() => {
+  if (props.panel === "lineage" && props.item !== null) void clear();
 });
 const turnTo = (ref: string): string => pathOf(`turns/${ref}`);
 const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
@@ -104,12 +110,14 @@ const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
   <div>
     <div v-if="panel === 'lineage'" class="pt-2.5" data-testid="panel-lineage">
       <LineageGraph
+        ref="graphRef"
         :turn="turn"
         :calls="calls"
         list-href="#context-list"
         :selected="selectedRef"
+        :missing-retrieval="missing.retrieval"
         @pick="pickRef"
-        @clear="emit('clearItem')"
+        @clear="clear"
       />
       <div
         v-if="item !== null"
@@ -124,7 +132,7 @@ const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
             type="button"
             class="inline-flex min-h-6 items-center rounded-md px-2 text-sm text-primary outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
             data-testid="panel-lineage-clear"
-            @click="emit('clearItem')"
+            @click="clear"
           >
             Show whole turn
           </button>

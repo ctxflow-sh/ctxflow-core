@@ -4,11 +4,12 @@
  * generated, its executions and its spans. What the reader picks in the panel changes what the graph
  * shows (the path of an item, the items of an edge, a step filter), and the picks live in the URL.
  */
+import { usePageEscape } from "@/composables/usePageEscape";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
-import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
+import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, nextTick, ref } from "vue";
 import { RouterLink, useRoute, type LocationQueryRaw } from "vue-router";
 import type { RunItem } from "#shared/pipelines";
@@ -250,12 +251,7 @@ function showEdge(id: string): void {
   dock.value?.expand();
   state.patch({ tab: "data", edge: id, kind: null, step: null });
 }
-/** Layers that own the Escape key while they are open (the list of flows, a menu): the page leaves it to them. */
-const LAYER =
-  '[role="dialog"], [role="menu"], [role="listbox"], [data-reka-popper-content-wrapper]';
-useEventListener(document, "keydown", (e: KeyboardEvent) => {
-  if (e.key !== "Escape" || e.defaultPrevented) return;
-  if (e.target instanceof Element && e.target.closest(LAYER) !== null) return;
+usePageEscape(() => {
   if (opened.value !== null) void closeEdge();
   else if (picked.value !== null) void clearItem();
 });

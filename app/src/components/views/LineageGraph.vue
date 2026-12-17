@@ -30,6 +30,8 @@ import type { TurnDetail } from "#shared/agent-read";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import GraphLegend from "@/components/views/GraphLegend.vue";
 import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
+import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
+import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { useMovedLayout } from "@/composables/useMovedLayout";
 import { CANVAS_INSETS } from "@/lib/graph-canvas";
@@ -60,7 +62,13 @@ const props = defineProps<{
   listHref: string;
   /** The `item_ref` of the picked item: its path is lit and the rest dimmed. */
   selected?: string | null;
+  /** Signals the retrieval needs and are not measured: the empty state says so. */
+  missingRetrieval?: MissingSignal[];
 }>();
+defineExpose({
+  focusNode: (id: string): Promise<void> =>
+    canvas.value?.focusNode(id) ?? Promise.resolve(),
+});
 const emit = defineEmits<{ pick: [ref: string]; clear: [] }>();
 
 /**
@@ -326,6 +334,13 @@ onBeforeUnmount(() => clearTimeout(timer));
       <GraphLegend class="mt-2" :items="LEGEND" testid="graph-legend" />
     </div>
   </section>
+  <PlainUnavailable
+    v-else-if="(missingRetrieval?.length ?? 0) > 0"
+    text="Retrieval is not measured here. It needs the retrieval spans of the agent."
+    label="retrieval"
+    testid="unavailable-retrieval-lineage"
+    :missing="missingRetrieval ?? []"
+  />
   <p
     v-else
     class="px-3.5 py-3 text-sm text-muted-foreground"

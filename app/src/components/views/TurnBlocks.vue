@@ -338,6 +338,7 @@ const itemName = computed(() => {
             :environment-id="view.environmentId"
             :turn="turn"
             :calls="calls"
+            :missing="missing"
             :panel="selection.panel.value"
             :item="selection.item.value"
             :item-name="itemName"

@@ -79,8 +79,6 @@ interface LineageGraph {
   hiddenRecords: number;
   /** "3 chunks, 1 stale, 1 unknown": the text of the group and of the toggle. */
   summary: string;
-  /** Some chunk is stale or ambiguous: the graph opens by itself on desktop. */
-  attention: boolean;
 }
 
 interface GraphOptions {
@@ -667,16 +665,14 @@ export function buildLineageGraph(
       retrievals.reduce((n, c) => n + c.chunks.length, 0),
       failedCalls,
     ),
-    attention: entries.some((e) =>
-      ["stale", "ambiguous"].includes(e.row.item.lineage.sourceState),
-    ),
   };
 }
 
 /**
  * The path of one item through the graph: the node that stands for it (its chunk, or the group that
  * holds it), everything upstream (version, source) and downstream (retrievals, answer), and the
- * edges between them. Null when the item has no node (its document was left out of the budget).
+ * edges between them. A grouped item lights its whole group and every retrieval of the group, not only
+ * its own. Null when the item has no node (its document was left out of the budget).
  */
 export function lineagePath(
   graph: Pick<LineageGraph, "nodes" | "edges">,
