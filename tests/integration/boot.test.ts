@@ -1,4 +1,5 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { describe, expect, inject, it } from "vitest";
 import { builtServerEnv } from "../support/server.ts";
@@ -45,13 +46,46 @@ function accepts(port: number): Promise<boolean> {
   });
 }
 
-/** Listening sockets of `port` with their owner process (`ss`), or undefined when `ss` is missing. */
-function socketOwners(port: number): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    execFile("ss", ["-ltnpH", `sport = :${port}`], (error, stdout) =>
-      resolve(error === null ? stdout : undefined),
-    );
-  });
+/** Inodes of the sockets in LISTEN state on `port` (Linux `/proc/net/tcp*`), or undefined without procfs. */
+function listenInodes(port: number): Set<string> | undefined {
+  const inodes = new Set<string>();
+  const hexPort = port.toString(16).toUpperCase().padStart(4, "0");
+  try {
+    for (const table of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+      for (const line of readFileSync(table, "utf8").split("\n").slice(1)) {
+        const f = line.trim().split(/\s+/);
+        // f[1] local address, f[3] state (0A = LISTEN), f[9] inode
+        if (
+          f[3] === "0A" &&
+          f[1]?.endsWith(`:${hexPort}`) &&
+          f[9] !== undefined
+        ) {
+          inodes.add(f[9]);
+        }
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return inodes;
+}
+
+/** True when process `pid` holds one of the socket `inodes`; undefined when its fds cannot be read. */
+function holdsSocket(pid: number, inodes: Set<string>): boolean | undefined {
+  try {
+    return readdirSync(`/proc/${pid}/fd`).some((fd) => {
+      try {
+        const m = /^socket:\[(\d+)\]$/.exec(
+          readlinkSync(`/proc/${pid}/fd/${fd}`),
+        );
+        return m?.[1] !== undefined && inodes.has(m[1]);
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 /** True when the child `pid` itself listens on `port` (a server of another case or tester on that port does not count). */
@@ -60,9 +94,9 @@ async function listening(
   pid: number | undefined,
 ): Promise<boolean> {
   if (!(await accepts(port))) return false;
-  const owners = await socketOwners(port);
-  if (owners === undefined || pid === undefined) return true;
-  return owners.includes(`pid=${pid},`);
+  const inodes = listenInodes(port);
+  if (inodes === undefined || pid === undefined) return true;
+  return holdsSocket(pid, inodes) ?? true;
 }
 
 interface Started {
