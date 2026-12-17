@@ -2,7 +2,7 @@
 /**
  * Usage overview on the card pattern: stale context and the context delivered to the model first
  * (items, per turn, turns by items, documents delivered most), the issues as linked rows, and the
- * trace quality figures. Every count with a list behind it opens Conversations (or
+ * trace quality figures on top. Every count with a list behind it opens Conversations (or
  * Documents) filtered; codes and the "how far to trust it" figures live behind the (i).
  */
 import { RouterLink } from "vue-router";
@@ -223,17 +223,39 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
 </script>
 
 <template>
-  <div class="flex flex-col lg:min-h-0 lg:flex-1">
+  <div class="flex flex-col">
     <div v-if="stopped.length > 0" class="border-b border-border px-4 py-2">
       <StoppedSignals :signals="stopped" />
     </div>
-    <div
-      class="grid lg:min-h-0 lg:flex-1 lg:grid-cols-3"
-      data-testid="usage-grid"
+    <Panel
+      v-if="quality.length > 0"
+      class="border-b border-border"
+      data-testid="trace-quality"
     >
-      <div
-        class="flex flex-col border-border lg:col-span-2 lg:min-h-0 lg:overflow-auto lg:border-r"
-      >
+      <template #header><PanelHeader title="Trace quality" /></template>
+      <KpiStrip :cols="3" class="border-b-0">
+        <KpiTile
+          v-for="q in quality"
+          :key="q.id"
+          :title="q.title"
+          :value="pct(q.metric)"
+          :tone="qualityTone(q.metric)"
+          :sub="of(q.metric, q.unit)"
+          :ratio="q.metric.ratio ?? 0"
+          :unavailable="unavailableOf(q.metric)"
+          :testid="`card-${q.id.toLowerCase()}`"
+        >
+          <template #info>
+            <p>{{ q.metric.definition }}</p>
+            <p class="text-xs text-muted-foreground">
+              Green from {{ OK_FROM * 100 }} %.
+            </p>
+          </template>
+        </KpiTile>
+      </KpiStrip>
+    </Panel>
+    <div class="flex flex-col" data-testid="usage-grid">
+      <div class="flex flex-col">
         <KpiStrip v-if="stale || delivered" :cols="2" data-testid="usage-cards">
           <KpiTile
             v-if="stale"
@@ -413,36 +435,6 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
           />
         </div>
       </div>
-
-      <Panel
-        v-if="quality.length > 0"
-        class="border-t border-border bg-sidebar/40 lg:min-h-0 lg:overflow-auto lg:border-t-0"
-        data-testid="trace-quality"
-      >
-        <template #header><PanelHeader title="Trace quality" /></template>
-        <div class="overflow-hidden">
-          <div class="-mr-px">
-            <KpiTile
-              v-for="q in quality"
-              :key="q.id"
-              :title="q.title"
-              :value="pct(q.metric)"
-              :tone="qualityTone(q.metric)"
-              :sub="of(q.metric, q.unit)"
-              :ratio="q.metric.ratio ?? 0"
-              :unavailable="unavailableOf(q.metric)"
-              :testid="`card-${q.id.toLowerCase()}`"
-            >
-              <template #info>
-                <p>{{ q.metric.definition }}</p>
-                <p class="text-xs text-muted-foreground">
-                  Green from {{ OK_FROM * 100 }} %.
-                </p>
-              </template>
-            </KpiTile>
-          </div>
-        </div>
-      </Panel>
     </div>
   </div>
 </template>

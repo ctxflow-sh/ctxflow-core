@@ -34,11 +34,8 @@ defineEmits<{ newer: []; older: [] }>();
 </script>
 
 <template>
-  <div
-    class="flex min-w-0 flex-col lg:min-h-0 lg:flex-1"
-    data-testid="records-view"
-  >
-    <Panel scroll>
+  <div class="flex min-w-0 flex-col" data-testid="records-view">
+    <Panel>
       <template #header>
         <PanelHeader title="Sources" :count="data.items.length" />
       </template>

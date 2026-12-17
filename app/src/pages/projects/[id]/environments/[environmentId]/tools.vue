@@ -251,7 +251,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
 
 <template>
   <EnvironmentBoundary :env="env">
-    <EdgePage workspace>
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -292,28 +292,16 @@ const conversationTo = (row: { conversationRef: string | null }) =>
         />
         <BusyRegion
           v-else-if="usersPage && callsPage"
-          class="flex min-h-0 flex-1 flex-col"
+          class="flex flex-col"
           v-bind="loading.region.value"
         >
           <ActionsSummary
             v-if="!usersPage.unavailable && summary"
             :summary="summary"
           />
-          <div
-            class="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-          >
-            <div
-              class="flex min-w-0 flex-col border-border lg:min-h-0 lg:overflow-auto lg:border-r"
-            >
-              <UnavailableBanner
-                v-if="usersPage.unavailable"
-                class="m-3"
-                what="Totals and the per-user list"
-                :missing="env.missing(['S2', 'S3'])"
-                :reason="usersPage.unavailable"
-                testid="unavailable-actions-users"
-              />
-              <template v-else>
+          <div class="grid lg:grid-cols-2">
+            <div class="flex min-w-0 flex-col border-border lg:border-r">
+              <template v-if="!usersPage.unavailable">
                 <Panel v-if="toolStats && !toolStats.unavailable">
                   <template #header>
                     <PanelHeader title="Per tool" />
@@ -373,7 +361,21 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                     No tool calls in the window.
                   </PanelEmpty>
                 </Panel>
-                <Panel :border="['t']">
+              </template>
+            </div>
+            <div
+              class="flex min-w-0 flex-col border-t border-border lg:border-t-0"
+            >
+              <UnavailableBanner
+                v-if="usersPage.unavailable"
+                class="m-3"
+                what="Totals and the per-user list"
+                :missing="env.missing(['S2', 'S3'])"
+                :reason="usersPage.unavailable"
+                testid="unavailable-actions-users"
+              />
+              <template v-else>
+                <Panel>
                   <template #header>
                     <PanelHeader title="End users" />
                   </template>
@@ -400,10 +402,10 @@ const conversationTo = (row: { conversationRef: string | null }) =>
                 </Panel>
               </template>
             </div>
-            <div
-              class="flex min-w-0 flex-col border-t border-border lg:min-h-0 lg:border-t-0"
-            >
-              <Panel scroll>
+          </div>
+          <div class="flex min-w-0 flex-col border-t border-border">
+            <div class="flex min-w-0 flex-col">
+              <Panel>
                 <template #header>
                   <PanelHeader title="Calls" :count="callsPage.items.length">
                     <form class="w-40 max-sm:w-28" @submit.prevent="applyInput">
