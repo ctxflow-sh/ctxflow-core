@@ -11,6 +11,8 @@ const STALE_AFTER_MS = 30_000;
 let runningSince: number | undefined;
 /** A kick arrived while one was running: one more sweep follows it (never more than one queued). */
 let again = false;
+/** The kicked run in progress, for `whenPurgeIdle`; it covers the queued re-sweeps. */
+let current: Promise<void> | undefined;
 
 /** One sweep; a failure is logged, not thrown. */
 async function sweep(): Promise<void> {
@@ -52,10 +54,18 @@ export function kickPurgeSweep(): void {
   const startedAt = Date.now();
   runningSince = startedAt;
   again = false;
-  background(
-    run().finally(() => {
-      // A stale run that ends late must not clear the mark of the run that replaced it.
-      if (runningSince === startedAt) runningSince = undefined;
-    }),
-  );
+  const promise = run().finally(() => {
+    // A stale run that ends late must not clear the mark of the run that replaced it.
+    if (runningSince === startedAt) runningSince = undefined;
+    if (current === promise) current = undefined;
+  });
+  current = promise;
+  background(promise);
+}
+
+/** Resolves when no kicked run is in progress or queued (test-build route). */
+export async function whenPurgeIdle(): Promise<void> {
+  while (current !== undefined) {
+    await current;
+  }
 }
