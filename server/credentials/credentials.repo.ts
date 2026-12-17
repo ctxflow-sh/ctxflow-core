@@ -129,3 +129,8 @@ export async function consumeRate(
     .returning({ id: apikey.id });
   return rows.length > 0;
 }
+
+/** Runs a trivial query; it throws when the database cannot be reached. */
+export async function probeDatabase(): Promise<void> {
+  await useDb().execute(sql`select 1`);
+}
