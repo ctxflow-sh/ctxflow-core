@@ -222,6 +222,8 @@ async function retry(): Promise<void> {
   await Promise.all([refreshUsers(), refreshCalls(), refreshToolStats()]);
 }
 
+/** The per-tool column shows while its read runs and once it is available; an unavailable read drops it. */
+const toolsShown = computed(() => !toolStats.value?.unavailable);
 const filtered = computed(() => user.value !== null || unattributed.value);
 
 function selectUser(ref_: string | null): void {
@@ -251,7 +253,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
 
 <template>
   <EnvironmentBoundary :env="env">
-    <EdgePage workspace>
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -292,187 +294,187 @@ const conversationTo = (row: { conversationRef: string | null }) =>
         />
         <BusyRegion
           v-else-if="usersPage && callsPage"
-          class="flex min-h-0 flex-1 flex-col"
+          class="flex flex-col"
           v-bind="loading.region.value"
         >
           <ActionsSummary
             v-if="!usersPage.unavailable && summary"
             :summary="summary"
           />
-          <div
-            class="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-          >
+          <UnavailableBanner
+            v-if="usersPage.unavailable"
+            class="m-3"
+            what="Totals and the per-user list"
+            :missing="env.missing(['S2', 'S3'])"
+            :reason="usersPage.unavailable"
+            testid="unavailable-actions-users"
+          />
+          <div v-else class="grid" :class="toolsShown && 'lg:grid-cols-2'">
             <div
-              class="flex min-w-0 flex-col border-border lg:min-h-0 lg:overflow-auto lg:border-r"
+              v-if="toolsShown"
+              class="flex min-w-0 flex-col border-border lg:border-r"
             >
-              <UnavailableBanner
-                v-if="usersPage.unavailable"
-                class="m-3"
-                what="Totals and the per-user list"
-                :missing="env.missing(['S2', 'S3'])"
-                :reason="usersPage.unavailable"
-                testid="unavailable-actions-users"
-              />
-              <template v-else>
-                <Panel v-if="toolStats && !toolStats.unavailable">
-                  <template #header>
-                    <PanelHeader title="Per tool" />
-                  </template>
-                  <ToolStatsTable
-                    v-if="shownToolStats && shownToolStats.items.length > 0"
-                    :page="shownToolStats"
-                    :environment-id="env.environmentId"
-                  />
-                  <div
-                    v-if="
-                      shownToolStats &&
-                      toolStats.toolCount > shownToolStats.items.length
-                    "
-                    class="flex flex-wrap items-center gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground"
-                    data-testid="tool-stats-cut"
+              <Panel v-if="toolStats">
+                <template #header>
+                  <PanelHeader title="Per tool" />
+                </template>
+                <ToolStatsTable
+                  v-if="shownToolStats && shownToolStats.items.length > 0"
+                  :page="shownToolStats"
+                  :environment-id="env.environmentId"
+                />
+                <div
+                  v-if="
+                    shownToolStats &&
+                    toolStats.toolCount > shownToolStats.items.length
+                  "
+                  class="flex flex-wrap items-center gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground"
+                  data-testid="tool-stats-cut"
+                >
+                  <span class="tabular-nums"
+                    >{{ shownToolStats.items.length }} of
+                    {{ toolStats.toolCount }} tools · most calls first</span
                   >
-                    <span class="tabular-nums"
-                      >{{ shownToolStats.items.length }} of
-                      {{ toolStats.toolCount }} tools · most calls first</span
+                  <Button
+                    v-if="toolsNextOffset !== null"
+                    variant="outline"
+                    size="sm"
+                    :disabled="loadingTools"
+                    data-testid="tool-stats-more"
+                    @click="loadMoreTools"
+                  >
+                    <Loader2Icon
+                      v-if="loadingToolsLate"
+                      class="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    Show more tools
+                  </Button>
+                  <template v-if="toolsMoreFailed">
+                    <span
+                      class="text-destructive"
+                      data-testid="tool-stats-more-error"
+                      >The tools could not be loaded.</span
                     >
                     <Button
-                      v-if="toolsNextOffset !== null"
                       variant="outline"
                       size="sm"
-                      :disabled="loadingTools"
-                      data-testid="tool-stats-more"
+                      data-testid="tool-stats-more-retry"
                       @click="loadMoreTools"
                     >
-                      <Loader2Icon
-                        v-if="loadingToolsLate"
-                        class="animate-spin motion-reduce:animate-none"
-                        aria-hidden="true"
-                      />
-                      Show more tools
+                      Try again
                     </Button>
-                    <template v-if="toolsMoreFailed">
-                      <span
-                        class="text-destructive"
-                        data-testid="tool-stats-more-error"
-                        >The tools could not be loaded.</span
-                      >
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        data-testid="tool-stats-more-retry"
-                        @click="loadMoreTools"
-                      >
-                        Try again
-                      </Button>
-                    </template>
-                  </div>
-                  <PanelEmpty
-                    v-if="toolStats.items.length === 0"
-                    data-testid="tool-stats-empty"
-                  >
-                    No tool calls in the window.
-                  </PanelEmpty>
-                </Panel>
-                <Panel :border="['t']">
-                  <template #header>
-                    <PanelHeader title="End users" />
                   </template>
-                  <ActionUsersList
-                    :page="usersPage"
-                    :selected-user="user"
-                    :unattributed-selected="unattributed"
-                    @select-user="selectUser"
-                    @select-unattributed="toggleUnattributed"
-                  />
-                  <PaginationBar
-                    docked
-                    :shown="usersPage.items.length"
-                    noun="users"
-                    order="most calls first"
-                    :has-newer="users.hasNewer.value"
-                    :has-older="usersPage.nextCursor !== null"
-                    :busy="loading.busy.value"
-                    @newer="users.newer"
-                    @older="
-                      usersPage.nextCursor && users.older(usersPage.nextCursor)
-                    "
-                  />
-                </Panel>
-              </template>
-            </div>
-            <div
-              class="flex min-w-0 flex-col border-t border-border lg:min-h-0 lg:border-t-0"
-            >
-              <Panel scroll>
-                <template #header>
-                  <PanelHeader title="Calls" :count="callsPage.items.length">
-                    <form class="w-40 max-sm:w-28" @submit.prevent="applyInput">
-                      <Input
-                        v-model="userInput"
-                        placeholder="End user"
-                        aria-label="Filter by end user"
-                        class="h-6 px-2 font-mono text-xs"
-                        :disabled="!userEnabled"
-                        data-testid="actions-filter-user"
-                        @blur="applyInput"
-                      />
-                    </form>
-                    <Button
-                      :variant="unattributed ? 'default' : 'outline'"
-                      size="sm"
-                      class="h-6 px-2 text-xs"
-                      :disabled="!userEnabled"
-                      data-testid="actions-filter-unattributed"
-                      @click="toggleUnattributed"
-                    >
-                      Unattributed only
-                    </Button>
-                    <Button
-                      v-if="filtered"
-                      variant="ghost"
-                      size="sm"
-                      class="h-6 px-2 text-xs"
-                      data-testid="actions-filter-clear"
-                      @click="clearFilter"
-                    >
-                      Clear filter
-                    </Button>
-                  </PanelHeader>
-                </template>
-                <ActionsTable
-                  v-if="callsPage.items.length > 0"
-                  :rows="callsPage.items"
-                  :turn-to="turnTo"
-                  :conversation-to="conversationTo"
-                />
+                </div>
                 <PanelEmpty
-                  v-else-if="callsPage.nextCursor !== null"
-                  data-testid="actions-empty-more"
+                  v-if="toolStats.items.length === 0"
+                  data-testid="tool-stats-empty"
                 >
-                  No matching calls in this part of the range. Select Older to
-                  search earlier calls.
-                </PanelEmpty>
-                <PanelEmpty v-else data-testid="actions-empty">
-                  {{
-                    filtered
-                      ? "No calls match this filter in the range."
-                      : "No tool calls in the range."
-                  }}
+                  No tool calls in the window.
                 </PanelEmpty>
               </Panel>
-              <PaginationBar
-                docked
-                :shown="callsPage.items.length"
-                noun="tool calls"
-                :has-newer="calls.hasNewer.value"
-                :has-older="callsPage.nextCursor !== null"
-                :busy="loading.busy.value"
-                @newer="calls.newer"
-                @older="
-                  callsPage.nextCursor && calls.older(callsPage.nextCursor)
-                "
-              />
             </div>
+            <div
+              :class="[
+                'flex min-w-0 flex-col',
+                toolsShown && 'border-t border-border lg:border-t-0',
+              ]"
+            >
+              <Panel>
+                <template #header>
+                  <PanelHeader title="End users" />
+                </template>
+                <ActionUsersList
+                  :page="usersPage"
+                  :selected-user="user"
+                  :unattributed-selected="unattributed"
+                  @select-user="selectUser"
+                  @select-unattributed="toggleUnattributed"
+                />
+                <PaginationBar
+                  docked
+                  :shown="usersPage.items.length"
+                  noun="users"
+                  order="most calls first"
+                  :has-newer="users.hasNewer.value"
+                  :has-older="usersPage.nextCursor !== null"
+                  :busy="loading.busy.value"
+                  @newer="users.newer"
+                  @older="
+                    usersPage.nextCursor && users.older(usersPage.nextCursor)
+                  "
+                />
+              </Panel>
+            </div>
+          </div>
+          <div class="flex min-w-0 flex-col border-t border-border">
+            <Panel>
+              <template #header>
+                <PanelHeader title="Calls" :count="callsPage.items.length">
+                  <form class="w-40 max-sm:w-28" @submit.prevent="applyInput">
+                    <Input
+                      v-model="userInput"
+                      placeholder="End user"
+                      aria-label="Filter by end user"
+                      class="h-6 px-2 font-mono text-xs"
+                      :disabled="!userEnabled"
+                      data-testid="actions-filter-user"
+                      @blur="applyInput"
+                    />
+                  </form>
+                  <Button
+                    :variant="unattributed ? 'default' : 'outline'"
+                    size="sm"
+                    class="h-6 px-2 text-xs"
+                    :disabled="!userEnabled"
+                    data-testid="actions-filter-unattributed"
+                    @click="toggleUnattributed"
+                  >
+                    Unattributed only
+                  </Button>
+                  <Button
+                    v-if="filtered"
+                    variant="ghost"
+                    size="sm"
+                    class="h-6 px-2 text-xs"
+                    data-testid="actions-filter-clear"
+                    @click="clearFilter"
+                  >
+                    Clear filter
+                  </Button>
+                </PanelHeader>
+              </template>
+              <ActionsTable
+                v-if="callsPage.items.length > 0"
+                :rows="callsPage.items"
+                :turn-to="turnTo"
+                :conversation-to="conversationTo"
+              />
+              <PanelEmpty
+                v-else-if="callsPage.nextCursor !== null"
+                data-testid="actions-empty-more"
+              >
+                No matching calls in this part of the range. Select Older to
+                search earlier calls.
+              </PanelEmpty>
+              <PanelEmpty v-else data-testid="actions-empty">
+                {{
+                  filtered
+                    ? "No calls match this filter in the range."
+                    : "No tool calls in the range."
+                }}
+              </PanelEmpty>
+            </Panel>
+            <PaginationBar
+              docked
+              :shown="callsPage.items.length"
+              noun="tool calls"
+              :has-newer="calls.hasNewer.value"
+              :has-older="callsPage.nextCursor !== null"
+              :busy="loading.busy.value"
+              @newer="calls.newer"
+              @older="callsPage.nextCursor && calls.older(callsPage.nextCursor)"
+            />
           </div>
         </BusyRegion>
       </EnvironmentGate>

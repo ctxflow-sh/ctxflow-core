@@ -34,11 +34,8 @@ defineEmits<{ newer: []; older: [] }>();
 </script>
 
 <template>
-  <div
-    class="flex min-w-0 flex-col lg:min-h-0 lg:flex-1"
-    data-testid="records-view"
-  >
-    <Panel scroll>
+  <div class="flex min-w-0 flex-col" data-testid="records-view">
+    <Panel>
       <template #header>
         <PanelHeader title="Sources" :count="data.items.length" />
       </template>
@@ -52,7 +49,13 @@ defineEmits<{ newer: []; older: [] }>();
         <p class="text-sm font-medium">No records</p>
       </PanelEmpty>
 
-      <div v-else>
+      <div
+        v-else
+        class="focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset lg:max-h-56 lg:overflow-auto"
+        tabindex="0"
+        role="region"
+        aria-label="Sources"
+      >
         <Table size="dense" :class="CARD_TABLE" data-testid="records-table">
           <TableHeader :class="CARD_HEAD">
             <TableRow>

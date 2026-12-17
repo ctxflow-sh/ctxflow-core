@@ -4,6 +4,7 @@
  * `sm`, `cols` from `lg`. `compact` is one row of six from `sm`.
  */
 const COLS = {
+  1: "sm:grid-cols-1! lg:grid-cols-1!",
   2: "lg:grid-cols-2",
   3: "lg:grid-cols-3",
   4: "lg:grid-cols-4",
