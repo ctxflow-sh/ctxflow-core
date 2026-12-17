@@ -239,7 +239,7 @@ async function loadMore(): Promise<void> {
                   path: pathOf('traces'),
                   query: { service: selected.serviceName },
                 }"
-                class="ml-auto shrink-0 truncate text-xs text-primary underline-offset-2 hover:underline"
+                class="ml-auto inline-flex h-6 max-w-[50%] min-w-0 items-center truncate rounded-sm text-xs text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 data-testid="app-call-traces-link"
                 >Traces of {{ selected.serviceName }}</RouterLink
               >

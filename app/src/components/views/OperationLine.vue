@@ -5,15 +5,11 @@
  * a failed call and "server side, unpaired" for an MCP call seen only from its server. The
  * JSON-RPC transport of an MCP call is folded under it. Never content: the DTO carries none.
  */
-import { useEnvPathOf } from "@/composables/useEnvPathOf";
-import { RouterLink } from "vue-router";
 import type { OperationView } from "#shared/call-operations";
 import { formatDateTime } from "@/lib/format";
-import { Badge } from "@/components/ui/badge";
-import { spanTo } from "@/lib/trace-links";
-import { accessMark, operationText } from "@/lib/turn-view";
+import OperationMark from "@/components/views/OperationMark.vue";
+import { operationText } from "@/lib/turn-view";
 
-const pathOf = useEnvPathOf();
 defineProps<{
   op: OperationView;
   /** Show when the call started (App calls, where no turn dates it). */
@@ -42,44 +38,11 @@ defineProps<{
         data-testid="operation-time"
         >{{ formatDateTime(op.startedAt) }}</span
       >
-      <span
-        v-if="op.status === 'error'"
-        class="text-sm font-medium text-destructive"
-        data-testid="operation-failed"
-        >Failed</span
-      >
-      <Badge
-        v-if="op.access === 'write'"
-        variant="outline"
-        data-testid="operation-access"
-        data-access="write"
-        >{{ accessMark(op) }}</Badge
-      >
-      <span
-        v-else
-        class="text-xs text-muted-foreground"
-        data-testid="operation-access"
-        :data-access="op.access"
-        >{{ accessMark(op) }}</span
-      >
-      <span
-        v-if="op.declaredOperation !== null"
-        class="text-xs text-muted-foreground"
-        data-testid="operation-declared"
-        >declared {{ op.declaredOperation }}</span
-      >
-      <span
-        v-if="op.protocol === 'mcp' && op.sides.join() === 'server'"
-        class="text-xs text-muted-foreground"
-        data-testid="operation-unpaired"
-        >server side, unpaired</span
-      >
-      <RouterLink
-        :to="spanTo(pathOf, op.span)"
-        class="text-xs text-primary underline-offset-2 hover:underline"
-        data-testid="operation-span-link"
-        >span</RouterLink
-      >
+      <OperationMark :op="op" kind="failed" />
+      <OperationMark :op="op" kind="access" />
+      <OperationMark :op="op" kind="declared" />
+      <OperationMark :op="op" kind="unpaired" />
+      <OperationMark :op="op" kind="span" />
     </div>
     <details
       v-if="op.transport.length > 0"

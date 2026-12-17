@@ -7,8 +7,10 @@
 
 import type { AppCallGroup } from "#shared/data-views";
 import AppCallGroupCalls from "@/components/views/AppCallGroupCalls.vue";
+import KpiStrip from "@/components/views/KpiStrip.vue";
+import KpiTile from "@/components/views/KpiTile.vue";
 import { countText } from "@/lib/app-call-group";
-import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+import type { StateTone } from "@/lib/state-tone";
 import { formatStat } from "@/lib/turn-view";
 import { computed } from "vue";
 
@@ -36,35 +38,18 @@ const figures = computed<
 </script>
 
 <template>
-  <div data-testid="app-call-detail">
-    <div
-      class="grid grid-cols-3 border-b border-border sm:grid-cols-6"
-      data-testid="kpi-strip"
-    >
-      <article
+  <div class="flex min-h-0 flex-col lg:h-full" data-testid="app-call-detail">
+    <KpiStrip compact class="shrink-0">
+      <KpiTile
         v-for="f in figures"
         :key="f.title"
-        class="min-w-0 border-r border-b border-border px-3.5 py-1.5 sm:border-b-0 sm:last:border-r-0"
-        data-testid="app-call-kpi"
-        :data-tone="f.tone"
-      >
-        <h3
-          class="truncate text-xs text-muted-foreground"
-          data-testid="card-title"
-        >
-          {{ f.title }}
-        </h3>
-        <p
-          :class="[
-            'truncate text-base font-semibold tracking-[-0.01em] tabular-nums',
-            f.tone === 'neutral' ? 'text-foreground' : TONE_TEXT[f.tone],
-          ]"
-          data-testid="card-value"
-        >
-          {{ f.value }}
-        </p>
-      </article>
-    </div>
+        size="compact"
+        :title="f.title"
+        :value="f.value"
+        :tone="f.tone"
+        testid="app-call-kpi"
+      />
+    </KpiStrip>
     <AppCallGroupCalls
       :group="group"
       :window="window"
