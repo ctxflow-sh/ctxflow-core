@@ -30,7 +30,7 @@ import {
 } from "./world.ts";
 
 /**
- * Instance reads (catalogue `oauth-license-instance.md`, section "License, entitlements and
+ * Instance reads (license, entitlements and
  * instance"): health, ingest health, legal links, sign-in methods, rebuild status, usage,
  * entitlements, the OpenAPI document and the third-party notices.
  */

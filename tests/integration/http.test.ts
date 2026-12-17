@@ -40,7 +40,7 @@ afterAll(async () => {
   rmSync(noticesDir, { recursive: true, force: true });
 });
 
-/** The error envelope of every error under `/api/v1` (contract: `shared/contract/errors.ts`, rule R4). */
+/** The error envelope of every error under `/api/v1` (contract: `shared/contract/errors.ts`). */
 const envelopeSchema = z.object({
   defined: z.boolean(),
   code: z.string(),
@@ -75,7 +75,7 @@ function raw(
   });
 }
 
-describe("unknown routes and wrong methods under /api/v1 answer the error envelope (R4)", () => {
+describe("unknown routes and wrong methods under /api/v1 answer the error envelope", () => {
   it.each([
     [
       "Bearer service key",

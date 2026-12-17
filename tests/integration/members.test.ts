@@ -146,7 +146,7 @@ describe("L1 invite, accept, remove", () => {
 });
 
 describe("L4 roles and the last owner", () => {
-  it("never removes, demotes or lets the last owner leave: 409 CONFLICT, nothing changes (§14, §15, §16)", async () => {
+  it("never removes, demotes or lets the last owner leave: 409 CONFLICT, nothing changes", async () => {
     const t = await seedTenant(admin, "l4-last");
     const owner = await seedSession(admin, t);
     await seedSession(admin, t, undefined, "member");
@@ -370,11 +370,9 @@ describe("closed sign-up (default)", () => {
   });
 });
 
-// Catalogue: organization-members-auth.md §14 (update role), §15 (remove), §16 (leave), §17 (set-active).
-
 /**
  * A refusal raised by ctxflow's own rules (a `DomainError`) on a `/api/auth` route: the body has the
- * status and the catalogue message (`{ message }`) and no `code` field, so the message is the identifier.
+ * status and the message (`{ message }`) and no `code` field, so the message is the identifier.
  */
 function expectDomainRefused(
   res: { status: number; body: unknown },
@@ -426,7 +424,7 @@ async function addMember(
   return { cookie, userId: row.user_id, memberId: row.id, email };
 }
 
-describe("member lifecycle (catalogue §14, §15, §16)", () => {
+describe("member lifecycle", () => {
   it("changes a role, removes a member, and lets another member leave, with side effects", async () => {
     const t = await seedTenant(admin, "m-life");
     const owner = await addMember(t, "owner");
@@ -518,7 +516,7 @@ describe("member lifecycle (catalogue §14, §15, §16)", () => {
       "/api/v1/projects",
     );
     expect(gone.status).toBe(403);
-    // The refused tenant request clears the stale active org (catalogue §15 "Effects on other resources").
+    // The refused tenant request clears the stale active org.
     expect(
       await admin`select active_organization_id from session where user_id = ${target.userId}`,
     ).toEqual([{ active_organization_id: null }]);
@@ -573,7 +571,7 @@ function expectRefused(
   expect(codeOf(res.body), JSON.stringify(res.body)).toBe(code);
 }
 
-describe("member errors (catalogue §14, §15, §16)", () => {
+describe("member errors", () => {
   it.each([
     ["update-member-role", "member"],
     ["update-member-role", "viewer"],
@@ -623,7 +621,7 @@ describe("member errors (catalogue §14, §15, §16)", () => {
     },
   );
 
-  it("update-member-role on a member of another organization gets 403 YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER (§14) and both organizations are unchanged", async () => {
+  it("update-member-role on a member of another organization gets 403 YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER and both organizations are unchanged", async () => {
     const [foreign] = await admin<
       { id: string }[]
     >`select id from member where organization_id = ${world.B.tenant.tenantId} and user_id = ${world.B.userIds.member}`;
@@ -640,7 +638,7 @@ describe("member errors (catalogue §14, §15, §16)", () => {
     expect(await bothSnapshots()).toEqual(before);
   });
 
-  it("remove-member on a member of another organization gets 400 MEMBER_NOT_FOUND (§15) and both organizations are unchanged", async () => {
+  it("remove-member on a member of another organization gets 400 MEMBER_NOT_FOUND and both organizations are unchanged", async () => {
     const [foreign] = await admin<
       { id: string }[]
     >`select id from member where organization_id = ${world.B.tenant.tenantId} and user_id = ${world.B.userIds.member}`;
@@ -709,7 +707,7 @@ async function roleOfUserIn(tenantId: string): Promise<string[]> {
   ).map((r) => r.role);
 }
 
-describe("set-active (catalogue §17)", () => {
+describe("set-active", () => {
   it("switches this session only, clears it with null, and serves the tenant reads of the new org", async () => {
     const tA = await seedTenant(admin, "sa-a");
     const tB = await seedTenant(admin, "sa-b");
@@ -784,7 +782,7 @@ describe("set-active (catalogue §17)", () => {
           : body),
       });
       expectRefused(res, status, code);
-      // BA writes a null active org on a non-member refusal (the write the catalogue names).
+      // BA writes a null active org on a non-member refusal (the write it makes).
       expect(await activeOrgOf(cookie)).toBe(
         after === "cleared" ? null : t.tenantId,
       );

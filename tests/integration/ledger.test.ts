@@ -1,5 +1,5 @@
 /**
- * The evidence ledger (catalogue `ingest-ledger.md`): chain rows written by ingest, chain verify (valid
+ * The evidence ledger: chain rows written by ingest, chain verify (valid
  * chain, each kind of tampering, who may call it, other organization).
  */
 import { createHash } from "node:crypto";
@@ -27,7 +27,7 @@ const TRACE = "0af7651916cd43dd8448eb211c80319c";
 const sha256 = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
 
-/** Canonical JSON of the catalogue: keys sorted by UTF-16 code unit, no whitespace. */
+/** Canonical JSON: keys sorted by UTF-16 code unit, no whitespace. */
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
@@ -90,7 +90,7 @@ async function events(t: Tenant): Promise<EventRow[]> {
     from evidence_event where environment_id = ${t.environmentId} order by seq`;
 }
 
-/** Hash of `row` by the formula of the catalogue, given the previous row's hash. */
+/** Hash of `row` by the ledger hash formula, given the previous row's hash. */
 function hashOf(row: EventRow, previous: string | null, t: Tenant): string {
   return sha256(
     (previous ?? "") +
@@ -107,7 +107,7 @@ function hashOf(row: EventRow, previous: string | null, t: Tenant): string {
   );
 }
 
-/** Asserts gapless seq, prev_hash linkage, content_hash and hash against the formulas of the catalogue. */
+/** Asserts gapless seq, prev_hash linkage, content_hash and hash against the ledger hash formula. */
 function expectChain(rows: EventRow[], t: Tenant): void {
   let previous: string | null = null;
   rows.forEach((row, i) => {

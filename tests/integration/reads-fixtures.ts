@@ -706,7 +706,7 @@ export function indexScenario(): Sp[] {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Scenario of the end-user erasure (R1)
+// Scenario of the end-user erasure
 // ---------------------------------------------------------------------------------------------
 
 /**
@@ -770,7 +770,7 @@ export function contractProcedures(
 // Wire shapes the tests read without a schema of the contract
 // ---------------------------------------------------------------------------------------------
 
-/** The error envelope of every error under `/api/v1` (rule R4). */
+/** The error envelope of every error under `/api/v1`. */
 export const errorEnvelope = z.object({
   defined: z.boolean(),
   code: z.string(),

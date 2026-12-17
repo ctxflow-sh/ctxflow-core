@@ -121,7 +121,7 @@ describe("sign-in methods at boot", () => {
   });
 });
 
-describe("verification rows and sessions with mail on (catalogue §18, §24, §25)", () => {
+describe("verification rows and sessions with mail on", () => {
   let server: RunningServer;
   let admin: postgres.Sql;
 

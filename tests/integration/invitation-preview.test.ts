@@ -77,7 +77,7 @@ describe("invitation preview", () => {
   });
 });
 
-describe("invitation preview, catalogue §1", () => {
+describe("invitation preview", () => {
   it("is read only, answers a null role as member, and 404s a deleted organization and a malformed id", async () => {
     const email = `ro-${randomUUID()}@example.test`;
     const id = await invite(email);

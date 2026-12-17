@@ -1,5 +1,5 @@
 /**
- * Accepted ingest and its side effects (catalogue `ingest-ledger.md`): `POST /v1/traces` with JSON, store
+ * Accepted ingest and its side effects: `POST /v1/traces` with JSON, store
  * text on and off, duplicate spans, left-out attributes, empty exports. Formats and the rejections matrix
  * are in `ingest-wire.test.ts`; chain rows and chain verify are in `ledger.test.ts`.
  */
@@ -90,7 +90,7 @@ function request(r: RequestIn) {
 const sha256 = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
 
-/** Canonical JSON of the catalogue: keys sorted by UTF-16 code unit, no whitespace. */
+/** Canonical JSON: keys sorted by UTF-16 code unit, no whitespace. */
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
@@ -102,7 +102,7 @@ function canonicalJson(value: unknown): string {
     .join(",")}}`;
 }
 
-/** `stableRef(environmentId, ...parts)` of the catalogue: base64url of the first 16 bytes of sha256 over the parts joined by NUL. */
+/** `stableRef(environmentId, ...parts)`: base64url of the first 16 bytes of sha256 over the parts joined by NUL. */
 function stableRef(environmentId: string, ...parts: string[]): string {
   return createHash("sha256")
     .update([environmentId, ...parts].join("\0"))
@@ -131,7 +131,7 @@ async function events(t: Tenant): Promise<EventRow[]> {
     from evidence_event where environment_id = ${t.environmentId} order by seq`;
 }
 
-/** Asserts gapless seq, prev_hash linkage, content_hash and hash against the formulas of the catalogue. */
+/** Asserts gapless seq, prev_hash linkage, content_hash and hash against the ledger hash formula. */
 function expectChain(rows: EventRow[], t: Tenant): void {
   let previous: string | null = null;
   rows.forEach((row, i) => {
@@ -182,7 +182,7 @@ async function readJson(res: Response): Promise<unknown> {
   return (await res.json()) as unknown;
 }
 
-/** Asserts the success response of the catalogue for a JSON request. */
+/** Asserts the success response for a JSON request. */
 async function expectAccepted(res: Response): Promise<void> {
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toContain("application/json");
@@ -830,7 +830,7 @@ describe("POST /v1/traces: store text off", () => {
     expect(await snapshotTenant(admin, on.t.tenantId)).not.toEqual(beforeOn);
   });
 
-  it("answers 400 to a NUL in content when text is on, accepts it when text is off (rule difference of the catalogue)", async () => {
+  it("answers 400 to a NUL in content when text is on, accepts it when text is off", async () => {
     const off = await ownTenant("nul-off");
     const on = await ownTenant("nul-on");
     await setStoreText(off.cookie, off.t, false);

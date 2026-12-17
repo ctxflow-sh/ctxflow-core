@@ -1,8 +1,7 @@
 /**
  * Block: demo agent (`instance.demoAgent.get`, `demoAgent.create`, `demoAgent.session`). Written from
- * `catalogue/keys-credentials-demo.md`, `shared/contract/demo-agent.ts` and `shared/demo-agent/**`.
- * Rules R6 (session answers 503 when the service is unreachable) and R7 (a 5xx leaves no persisted
- * effect) apply.
+ * the contract (`shared/contract/demo-agent.ts`) and `shared/demo-agent/**`.
+ * The session answers 503 when the service is unreachable, and a 5xx leaves no persisted effect.
  */
 import { createHash } from "node:crypto";
 import {
@@ -191,7 +190,7 @@ const errorEnvelope = z.object({
   data: z.unknown().optional(),
 });
 
-/** Asserts the error envelope (rule R4): status and catalogue code. */
+/** Asserts the error envelope: status and error code. */
 function expectError(res: ApiResponse, status: number, code: string): void {
   expect(res.status).toBe(status);
   const body = errorEnvelope.parse(res.body);
@@ -759,7 +758,7 @@ describe("open an embed session (demoAgent.session)", () => {
       {},
     );
     expect(res3.status).toBe(200);
-    // The catalogue does not say whether the registration is sent when nothing was minted:
+    // The contract does not say whether the registration is sent when nothing was minted:
     // when it is, it carries no key.
     const puts = onStub.calls.filter((c) => c.method === "PUT");
     for (const put of puts) {
@@ -828,14 +827,14 @@ describe("open an embed session (demoAgent.session)", () => {
     expect(await snapshots()).toEqual(before);
   });
 
-  /** R6 and R7: the service fails after its health check. The answer is 503 UNAVAILABLE and nothing is persisted. */
+  /** The service fails after its health check. The answer is 503 UNAVAILABLE and nothing is persisted. */
   it.each<[string, StubMode]>([
     ["answers the read of the project with a 500", "get-500"],
     ["drops the connection on the read of the project", "get-drop"],
     ["answers the registration with a 500", "put-500"],
     ["drops the connection on the registration", "put-drop"],
   ])(
-    "answers 503 UNAVAILABLE and persists nothing when the service %s (R6, R7)",
+    "answers 503 UNAVAILABLE and persists nothing when the service %s",
     async (_label, mode) => {
       const { A } = world;
       onStub.state.needsKey = true;

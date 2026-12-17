@@ -1031,7 +1031,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
   it("walks the life of an erasure and checks response, database and read back at every step", async () => {
     const ingestKey = A().ingestKey;
     const tenantId = A().tenant.tenantId;
-    // E5/R1 precondition: the child span arrives BEFORE the span that names the user.
+    // Precondition: the child span arrives BEFORE the span that names the user.
     await wIngest(
       ingestKey,
       request(T, [
@@ -1143,7 +1143,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     ).toBe(lookupBefore);
     expect(await spanRows(wTraceId(T_OTHER))).toBe(otherSpans);
 
-    // Read back (E4, E1, and R1 on the reads): the whole trace is hidden at once.
+    // Read back (E4, E1, and the reads): the whole trace is hidden at once.
     const list = pendingErasureListSchema.parse(
       (await api(server, owner(), "GET", erasuresPath())).body,
     );
@@ -1532,7 +1532,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     expect(await wListedTraces()).toContain(wTraceId(T_OTHER));
   }, 400_000);
 
-  it("R1: hides every span of the trace at once, also those that arrived before the span that names the user, on the lists and on the detail reads", async () => {
+  it("hides every span of the trace at once, also those that arrived before the span that names the user, on the lists and on the detail reads", async () => {
     const user = `r1-user-${wSuffix}`;
     const N = 10;
     const private_ = `private text of ${user}`;

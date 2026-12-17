@@ -1,5 +1,5 @@
 /**
- * `POST /v1/traces` on the wire (catalogue `ingest-ledger.md`): accepted formats (JSON, protobuf; plain,
+ * `POST /v1/traces` on the wire: accepted formats (JSON, protobuf; plain,
  * `identity`, gzip), the rejections matrix (format x encoding x class: 400, 401, 413, 415, 429) with the
  * order of the checks, and the rejection a key records. Protobuf bodies are built with `protobufjs` from
  * the public OTLP schema (`opentelemetry-proto` v1.5.0, trace messages and `google.rpc.Status`).

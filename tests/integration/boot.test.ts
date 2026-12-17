@@ -314,7 +314,7 @@ describe("boot: invalid or missing configuration (README Run time, .env.example)
       const result = await refused({}, inject("adminUrl"));
       expect(result.code).not.toBeNull();
       expect(result.code).not.toBe(0);
-      // The role check is asynchronous (catalogue README: Boot and faults): the server may accept
+      // The role check is asynchronous: the server may accept
       // connections briefly before it exits, so `everListened` is not asserted here.
       expect(result.output).toMatch(/superuser|BYPASSRLS/i);
     },
@@ -387,7 +387,7 @@ describe("boot: valid configuration", () => {
     { name: "missing", secret: undefined },
     { name: "shorter than 32 characters", secret: "short" },
   ])(
-    "demo agent URL with a secret $name: starts, warns naming CTXFLOW_DEMO_AGENT_SECRET, demo agent off (catalogue README: Boot and faults)",
+    "demo agent URL with a secret $name: starts, warns naming CTXFLOW_DEMO_AGENT_SECRET, demo agent off",
     async ({ secret }) => {
       const admin = postgres(inject("adminUrl"));
       try {

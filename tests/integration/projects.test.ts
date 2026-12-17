@@ -1,7 +1,7 @@
 /**
  * Projects: the life of a project through the API (create, read, rename, settings, delete, restore,
  * "Delete now", purge sweep) and the error tables (roles, another organization, invalid input).
- * Written from `catalogue/projects-environments.md` and the contract (`shared/contract/projects.ts`).
+ * Written from the contract (`shared/contract/projects.ts`).
  */
 import postgres from "postgres";
 import { z } from "zod";

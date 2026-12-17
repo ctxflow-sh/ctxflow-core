@@ -464,7 +464,7 @@ async function awaitWindowRoom(): Promise<void> {
   if (left < 2) await new Promise((r) => setTimeout(r, (left + 0.2) * 1000));
 }
 
-describe("read procedures: a key at its rate limit (R5)", () => {
+describe("read procedures: a key at its rate limit", () => {
   let rateKey: { id: string; secret: string };
 
   beforeAll(async () => {
@@ -557,7 +557,7 @@ describe("read procedures: the window is the time a span was received", () => {
   });
 });
 
-describe("read procedures: a pending end-user erasure hides the whole trace of the user (R1)", () => {
+describe("read procedures: a pending end-user erasure hides the whole trace of the user", () => {
   let env: Awaited<ReturnType<typeof seedEnvironment>>;
   const owner = () => ({ cookie: world.A.cookies.owner });
   const base = () => `/api/v1/environments/${env.environmentId}`;

@@ -22,7 +22,7 @@ import {
 } from "./world.ts";
 
 /**
- * OAuth for MCP (catalogue `oauth-license-instance.md`, section "OAuth for MCP"): metadata
+ * OAuth for MCP: metadata
  * documents, client registration, authorize, consent (with the organization choice), token, refresh
  * and its reuse, revoke, the consent screens (`oauth.consentClient`, `oauth.consents.*`), grant
  * wipes, the sweep, and the use of the access token on the MCP endpoint.

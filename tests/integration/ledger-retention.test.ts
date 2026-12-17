@@ -302,7 +302,7 @@ const oneSpan = (traceId: string, spanId: string, user?: string) => ({
   ],
 });
 
-describe("ledger retention (R1, R2): settings, scope of the sweep, errors", () => {
+describe("ledger retention: settings, scope of the sweep, errors", () => {
   let w: World;
   let envB2: Tenant;
   const tag = randomUUID().slice(0, 8);
@@ -324,7 +324,7 @@ describe("ledger retention (R1, R2): settings, scope of the sweep, errors", () =
         select ledger_retention_days as d from environment where id = ${environmentId}`
     )[0]?.d ?? null;
 
-  it("R2 lifecycle: set, read back, clear; the ledger is not touched", async () => {
+  it("lifecycle: set, read back, clear; the ledger is not touched", async () => {
     const t = w.A.tenant;
     const owner: Credential = { cookie: w.A.cookies.owner };
     const path = settingsPath(t.projectId, t.environmentId);
@@ -367,7 +367,7 @@ describe("ledger retention (R1, R2): settings, scope of the sweep, errors", () =
     expect(await seqs(t.environmentId)).toEqual(ledger);
   });
 
-  it("R1 scope: only an environment with a retention is cut; another environment and another organization keep their rows", async () => {
+  it("scope: only an environment with a retention is cut; another environment and another organization keep their rows", async () => {
     const withRetention = w.A.tenant;
     const without = envB2;
     const other = w.B.tenant;

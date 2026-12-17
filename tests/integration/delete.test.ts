@@ -191,7 +191,7 @@ describe("L3 sole owner with other members", () => {
     const snapshotBefore = await snapshotTenant(admin, t.tenantId);
     const requested = await requestAccountDelete(owner.cookie);
     expect(requested.status).toBe(409);
-    // A refused request stores no token and changes nothing (catalogue 18: no trace).
+    // A refused request stores no token and changes nothing (no trace).
     expect(
       await admin`select 1 from verification where identifier like 'delete-account-%' and value = ${owner.userId}`,
     ).toHaveLength(0);

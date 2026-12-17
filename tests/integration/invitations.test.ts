@@ -13,8 +13,6 @@ import {
   type World,
 } from "./world.ts";
 
-// Catalogue: organization-members-auth.md §11 (invite), §12 (accept), §13 (cancel), §1 (preview).
-
 let admin: postgres.Sql;
 let server: RunningServer;
 let world: World;
@@ -165,7 +163,7 @@ async function grantsOf(clientId: string): Promise<string[]> {
   return rows.map((r) => r.id).sort();
 }
 
-describe("invitation lifecycle (catalogue §11, §12, §13, §1)", () => {
+describe("invitation lifecycle", () => {
   it("invites, previews, resends, accepts and refuses a second accept", async () => {
     const { tenant, owner, ownerId } = await freshOrg("inv-life");
     const invitee = await seedUser(admin);
@@ -329,7 +327,7 @@ describe("invitation lifecycle (catalogue §11, §12, §13, §1)", () => {
       await admin`select id, active_organization_id from session where user_id = ${other.userId}`,
     ).toEqual(otherSession);
 
-    // The invitee's OAuth grants for the inviting organization are revoked (§12); the rest stay.
+    // The invitee's OAuth grants for the inviting organization are revoked; the rest stay.
     expect(await grantsOf(grants.clientId)).toEqual(grants.expectedAfterAccept);
 
     // Read back.
@@ -446,7 +444,7 @@ describe("invitation lifecycle (catalogue §11, §12, §13, §1)", () => {
   });
 });
 
-describe("invite-member errors (catalogue §11)", () => {
+describe("invite-member errors", () => {
   const A = () => world.A;
   const B = () => world.B;
   const snapshots = async (): Promise<[TenantSnapshot, TenantSnapshot]> => [
@@ -566,7 +564,7 @@ describe("invite-member errors (catalogue §11)", () => {
   });
 });
 
-describe("session-only routes and rate limit (catalogue §11, §13)", () => {
+describe("session-only routes and rate limit", () => {
   it.each(["invite-member", "cancel-invitation"] as const)(
     "%s with a Bearer credential gets 401 UNAUTHORIZED and A and B are unchanged",
     async (route) => {
@@ -622,7 +620,7 @@ describe("session-only routes and rate limit (catalogue §11, §13)", () => {
   });
 });
 
-describe("accept and cancel errors (catalogue §12, §13)", () => {
+describe("accept and cancel errors", () => {
   /**
    * An invitation of A, sent by A's owner, inserted by SQL: the API gives every invitation a 48 h
    * expiry and the status `pending`, so an expired or an already canceled row can only be built here.

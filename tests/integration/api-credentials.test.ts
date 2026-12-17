@@ -527,7 +527,7 @@ describe("ingest keys stay apart", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Lifecycles and tables of the credential management API (catalogue: keys-credentials-demo.md).
+// Lifecycles and tables of the credential management API.
 // ---------------------------------------------------------------------------------------------
 
 const SERVICE_KEYS = "/api/v1/organization/service-keys";
@@ -584,7 +584,7 @@ const errorEnvelope = z.object({
   data: z.unknown().optional(),
 });
 
-/** Asserts the error envelope (rule R4): status and catalogue code. Returns the `data` of the error. */
+/** Asserts the error envelope: status and error code. Returns the `data` of the error. */
 function expectError(res: ApiResponse, status: number, code: string): unknown {
   expect(res.status).toBe(status);
   const body = errorEnvelope.parse(res.body);
@@ -766,7 +766,7 @@ describe("service key lifecycle", () => {
       .find((k) => k.id === key.id);
     expect(listedRevoked?.revokedAt).toBe(revoked.revokedAt);
 
-    // the first revocation time is kept on a repeat (catalogue: 200 with the same revokedAt)
+    // the first revocation time is kept on a repeat (200 with the same revokedAt)
     const repeat = await api(
       server,
       owner,
@@ -789,7 +789,7 @@ describe("service key lifecycle", () => {
     expect((await snapshots())[1]).toEqual(beforeB);
   });
 
-  it("removes an expired key on its next use and answers 401 (R2)", async () => {
+  it("removes an expired key on its next use and answers 401", async () => {
     const { A } = world;
     const owner = { cookie: A.cookies.owner };
     const minted = await api(server, owner, "POST", SERVICE_KEYS, {
@@ -952,7 +952,7 @@ describe("personal token lifecycle", () => {
     expect(await mustRow(token.id)).toEqual(beforeDead);
   });
 
-  it("removes an expired token on its next use and answers 401 (R2)", async () => {
+  it("removes an expired token on its next use and answers 401", async () => {
     const { A } = world;
     const owner = { cookie: A.cookies.owner };
     const minted = await api(server, owner, "POST", PERSONAL, {
@@ -991,7 +991,7 @@ describe("personal token lifecycle", () => {
   });
 });
 
-describe("rate limit on every route a key can reach (R5)", () => {
+describe("rate limit on every route a key can reach", () => {
   const ROUTES: [string, "GET" | "POST", (o: WorldOrg) => string, unknown][] = [
     ["projects list", "GET", () => "/api/v1/projects", undefined],
     ["usage", "GET", () => "/api/v1/usage", undefined],
@@ -1305,7 +1305,7 @@ describe("invalid input of the credential endpoints", () => {
       { name: "x", role: "viewer", expiresInDays: 1.5 },
       "expiresInDays",
     ],
-    // R8: a JSON body is strict, a number sent as a string is refused
+    // A JSON body is strict, a number sent as a string is refused
     [
       'expiresInDays a string ("7")',
       { name: "x", role: "viewer", expiresInDays: "7" },

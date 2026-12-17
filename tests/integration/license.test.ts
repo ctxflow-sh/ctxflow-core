@@ -341,7 +341,7 @@ async function licensingDigest(): Promise<string> {
     .digest("hex");
 }
 
-describe("pasted cert: persisted effects (catalogue, `license.cert.create`)", () => {
+describe("pasted cert: persisted effects (`license.cert.create`)", () => {
   it("lifecycle: stores the cert, keeps the renewal state for the same license and clears it for another", async () => {
     const iat = now() - 100;
     const first = await postCert(makeCert(payload({ iat })));
@@ -448,7 +448,7 @@ describe("pasted cert: persisted effects (catalogue, `license.cert.create`)", ()
   });
 });
 
-describe("license routes by role (catalogue, `license.*`)", () => {
+describe("license routes by role (`license.*`)", () => {
   let world: World;
   beforeAll(async () => {
     world = await seedWorld(admin, server);

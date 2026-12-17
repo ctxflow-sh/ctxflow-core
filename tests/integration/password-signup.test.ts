@@ -158,7 +158,7 @@ describe("password sign-up gate", () => {
       { provider: string; hashed: boolean }[]
     >`select provider_id as provider, password is not null and password <> ${PASSWORD} as hashed from account`;
     expect(account).toEqual({ provider: "credential", hashed: true });
-    // Catalogue §20: verified user, a session with no active org, and no organization, member,
+    // A verified user, a session with no active org, and no organization, member,
     // invitation or verification row.
     expect(await admin`select email, email_verified from "user"`).toEqual([
       { email: ADMIN, email_verified: true },
@@ -264,7 +264,7 @@ describe("password sign-up gate", () => {
     expect(await session.json()).toMatchObject({
       user: { email, emailVerified: true },
     });
-    // Catalogue §21: the invitation stays pending, no member row, no active org, a credential account.
+    // The invitation stays pending, no member row, no active org, a credential account.
     expect(await admin`select status from invitation where id = ${id}`).toEqual(
       [{ status: "pending" }],
     );
@@ -360,7 +360,7 @@ describe("password sign-up gate", () => {
     expect(answers[2]).toEqual(answers[0]);
   });
 
-  it("sets the active organization of a new session to the oldest live membership (catalogue §23)", async () => {
+  it("sets the active organization of a new session to the oldest live membership", async () => {
     const email = "ordinary-guest@example.test";
     const [user] = await admin<
       { id: string }[]

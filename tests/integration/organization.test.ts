@@ -1,8 +1,7 @@
 /**
  * Organization deletion lifecycle (delete, impact, restore, "Delete now", purge sweep), the effect
- * on the keys of the organization (R3), the transfer of ownership and the account delete.
- * Written from `catalogue/organization-members-auth.md` (entries 2-10, 18, 19, 26), the contract
- * (`shared/contract/org.ts`) and `catalogue/README.md` (precedence, R3, R7).
+ * on the keys of the organization, the transfer of ownership and the account delete.
+ * Written from the contract (`shared/contract/org.ts`).
  */
 import postgres from "postgres";
 import { z } from "zod";
@@ -157,7 +156,7 @@ async function organizationIds(cookie: string): Promise<string[]> {
 }
 
 describe("organization lifecycle", () => {
-  it("delete -> impact, lists, keys (R3) -> restore -> delete -> Delete now -> purge sweep", async () => {
+  it("delete -> impact, lists, keys -> restore -> delete -> Delete now -> purge sweep", async () => {
     const w = await seedWorld(admin, server);
     const A = w.A.tenant;
     const t = A.tenantId;
@@ -344,7 +343,7 @@ describe("organization lifecycle", () => {
     expect(await organizationIds(w.A.cookies.member)).not.toContain(t);
     // A session that still points at the deleted organization (a stale session): the delete moves
     // every session, so the API cannot reach this state and the test sets it by SQL. The request
-    // is refused (403) and, as the catalogue says (entries 4, 5, 7), `requireTenant` clears the
+    // is refused (403) and `requireTenant` clears the
     // session's active organization.
     await admin`update session set active_organization_id = ${t} where user_id = ${w.A.userIds.viewer}`;
     expectError(
@@ -590,7 +589,7 @@ describe("organization lifecycle", () => {
   }, 300_000);
 });
 
-describe("keys of a deleted organization (R3)", () => {
+describe("keys of a deleted organization", () => {
   const keyCredentials = (org: WorldOrg) =>
     apiCredentials(org).filter((c) => !c.name.startsWith("cookie:"));
 
@@ -606,7 +605,7 @@ describe("keys of a deleted organization (R3)", () => {
     expect((await api(server, owner, "DELETE", ORG)).status).toBe(200);
     for (const { name, credential } of keyCredentials(w.A)) {
       const res = await api(server, credential, "GET", PROJECTS);
-      expect(res.status, `R3 ${name} ${JSON.stringify(res.body)}`).toBe(401);
+      expect(res.status, `${name} ${JSON.stringify(res.body)}`).toBe(401);
     }
     expect(
       (
@@ -640,7 +639,7 @@ describe("keys of a deleted organization (R3)", () => {
     });
     for (const { name, credential } of keyCredentials(w.A)) {
       const res = await api(server, credential, "GET", PROJECTS);
-      expect(res.status, `R3 purged ${name} ${JSON.stringify(res.body)}`).toBe(
+      expect(res.status, `purged ${name} ${JSON.stringify(res.body)}`).toBe(
         401,
       );
     }
@@ -1087,7 +1086,7 @@ describe("account delete", () => {
     );
   }, 120_000);
 
-  it("a link opened by another user answers 404 and leaves the token (catalogue 19: a wrong value leaves it)", async () => {
+  it("a link opened by another user answers 404 and leaves the token (a wrong value leaves it)", async () => {
     const t = await seedTenant(admin, "acct-foreign");
     const email = `acct-foreign-${t.tenantId}@example.test`;
     const cookie = await seedSession(admin, t, undefined, "owner", email);

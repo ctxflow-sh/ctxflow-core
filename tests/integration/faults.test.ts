@@ -122,7 +122,7 @@ async function ledgerRows(): Promise<number> {
   return row?.n ?? 0;
 }
 
-describe("the app role cannot connect to the database while the server runs (catalogue README: Boot and faults)", () => {
+describe("the app role cannot connect to the database while the server runs", () => {
   it("health answers 503 DEGRADED in the envelope while down and 200 again after, with no restart (contract: getHealth)", async () => {
     const res = await withDatabaseDown(() =>
       timed(`${server.baseUrl}/api/v1/health`, {}),
@@ -136,7 +136,7 @@ describe("the app role cannot connect to the database while the server runs (cat
     expect(await after.json()).toMatchObject({ status: "ok", db: "ok" });
   }, 120_000);
 
-  it("a Bearer mutation fails with a 5xx envelope, persists nothing, and works again after (R7)", async () => {
+  it("a Bearer mutation fails with a 5xx envelope, persists nothing, and works again after", async () => {
     const key = { bearer: world.A.serviceKeys.admin.secret };
     const before = await snapshotTenant(admin, world.A.tenant.tenantId);
     const name = `faults-${Date.now()}`;

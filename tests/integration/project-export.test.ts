@@ -288,7 +288,7 @@ async function exportAs(
   };
 }
 
-/** R4: an error of the export route has the envelope `{ defined, code, status, message }`; R4 fixes the shape, not `defined`. */
+/** An error of the export route has the envelope `{ defined, code, status, message }`; the envelope fixes the shape, not `defined`. */
 function expectEnvelope(body: unknown, code: string, status: number): void {
   expect(body).toMatchObject({ code, status });
   // The export route is outside the contract: its errors are not declared, so `defined` is false.
@@ -434,7 +434,7 @@ describe("project export: contents (X1)", () => {
   });
 });
 
-describe("project export: roles, other organization and invalid input (R4)", () => {
+describe("project export: roles, other organization and invalid input", () => {
   let w: World;
   beforeAll(async () => {
     w = await seedWorld(admin, server);
@@ -576,7 +576,7 @@ describe("project export: roles, other organization and invalid input (R4)", () 
   );
 });
 
-describe("project export: daily limit (R5)", () => {
+describe("project export: daily limit", () => {
   let limited: RunningServer;
   let w: World;
   beforeAll(async () => {

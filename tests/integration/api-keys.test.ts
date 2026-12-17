@@ -1,6 +1,6 @@
 /**
  * Block: ingest API keys (`projectEnvironments.apiKeys.*`), their use on `POST /v1/traces` and
- * `GET /v1/whoami`. Written from `catalogue/keys-credentials-demo.md` and `shared/contract/**`.
+ * `GET /v1/whoami`. Written from the contract (`shared/contract/**`).
  */
 import { createHash } from "node:crypto";
 import postgres from "postgres";
@@ -94,7 +94,7 @@ const errorEnvelope = z.object({
   data: z.unknown().optional(),
 });
 
-/** Asserts the error envelope (rule R4): status and catalogue code. Returns the `data` of the error. */
+/** Asserts the error envelope: status and error code. Returns the `data` of the error. */
 function expectError(res: ApiResponse, status: number, code: string): unknown {
   expect(res.status).toBe(status);
   const body = errorEnvelope.parse(res.body);
