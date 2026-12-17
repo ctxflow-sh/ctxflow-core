@@ -129,6 +129,14 @@ export async function revokeServiceKey(
   return row;
 }
 
+/** Deletes a service key that was never handed out (its creation is undone); no error when it is gone. */
+export async function deleteServiceKey(
+  ctx: TenantContext,
+  keyId: string,
+): Promise<void> {
+  await repo.deleteOwned("service", ctx.tenantId, keyId);
+}
+
 /** The personal tokens of the user, in every organization, newest first. */
 export function listPersonalTokens(userId: string): Promise<CredentialRow[]> {
   return repo.listOwned("personal", userId);

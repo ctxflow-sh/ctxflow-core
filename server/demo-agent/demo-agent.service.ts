@@ -3,12 +3,14 @@ import {
   EMBED_TOKEN_MAX_SECONDS,
   signEmbedToken,
 } from "#shared/demo-agent/protocol";
-import { createApiKey } from "../api-keys/api-keys.service";
+import { createApiKey, deleteApiKey } from "../api-keys/api-keys.service";
 import { toServiceKeySummary } from "../credentials/credentials.rules";
 import {
   createServiceKey,
+  deleteServiceKey,
   listServiceKeys,
   revokeServiceKey,
+  type CreatedCredential,
   type CredentialRow,
   type KeyIssuer,
 } from "../credentials/credentials.service";
@@ -145,6 +147,24 @@ async function revokeOldReadKeys(
   }
 }
 
+/** Deletes the keys minted by a session whose registration failed; a failed delete is logged and never hides the cause. */
+async function discardKeys(
+  ctx: TenantContext,
+  projectId: string,
+  environmentId: string,
+  ingestKeyId: string | undefined,
+  readKey: CreatedCredential | undefined,
+): Promise<void> {
+  try {
+    if (ingestKeyId !== undefined) {
+      await deleteApiKey(ctx, { projectId, environmentId, keyId: ingestKeyId });
+    }
+    if (readKey !== undefined) await deleteServiceKey(ctx, readKey.row.id);
+  } catch {
+    log.warn("demo-agent.discard_keys_failed", { projectId });
+  }
+}
+
 /**
  * Opens an embed session of the demo project for `userId`: makes sure the service holds an ingest key
  * of the Development environment and a read key of the project (the MCP server of this core, role
@@ -186,36 +206,41 @@ export async function openDemoSession(
 
   const state = await getProjectState(config, projectId);
   if (state.needsKey || state.needsReadKey) {
-    const ingestKey = state.needsKey
-      ? (
-          await createApiKey(ctx, {
-            projectId,
-            environmentId,
-            name: DEMO_PROJECT,
-          })
-        ).secret
+    const ingest = state.needsKey
+      ? await createApiKey(ctx, {
+          projectId,
+          environmentId,
+          name: DEMO_PROJECT,
+        })
       : undefined;
-    const readKey = state.needsReadKey
-      ? await createServiceKey(
-          ctx,
-          { name: READ_KEY_NAME, role: "viewer", projectId },
-          issuer,
-        )
-      : undefined;
-    await registerProject(config, projectId, {
-      tenantId: ctx.tenantId,
-      environmentId,
-      otlpEndpoint: config.otlpEndpoint,
-      ...(ingestKey === undefined ? {} : { ingestKey }),
-      ...(readKey === undefined
-        ? {}
-        : {
-            readAccess: {
-              key: readKey.secret,
-              expiresAt: expiryOf(readKey.row).toISOString(),
-            },
-          }),
-    });
+    let readKey: CreatedCredential | undefined;
+    try {
+      readKey = state.needsReadKey
+        ? await createServiceKey(
+            ctx,
+            { name: READ_KEY_NAME, role: "viewer", projectId },
+            issuer,
+          )
+        : undefined;
+      await registerProject(config, projectId, {
+        tenantId: ctx.tenantId,
+        environmentId,
+        otlpEndpoint: config.otlpEndpoint,
+        ...(ingest === undefined ? {} : { ingestKey: ingest.secret }),
+        ...(readKey === undefined
+          ? {}
+          : {
+              readAccess: {
+                key: readKey.secret,
+                expiresAt: expiryOf(readKey.row).toISOString(),
+              },
+            }),
+      });
+    } catch (error) {
+      // The keys of this call were never handed out: delete them, keep the previous ones.
+      await discardKeys(ctx, projectId, environmentId, ingest?.row.id, readKey);
+      throw error;
+    }
     if (readKey !== undefined) {
       await revokeOldReadKeys(ctx, projectId, readKey.row.createdAt);
     }

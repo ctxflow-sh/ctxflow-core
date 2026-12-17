@@ -86,6 +86,24 @@ export function createApiKey(
   );
 }
 
+/** Deletes a key that was never handed out (its creation is undone); no error when it is gone. */
+export async function deleteApiKey(
+  ctx: TenantContext,
+  input: { projectId: string; environmentId: string; keyId: string },
+): Promise<void> {
+  const { projectId, environmentId, keyId } = input;
+  await withTenant(
+    ctx,
+    (uow) =>
+      repo.remove(
+        uow,
+        { tenantId: ctx.tenantId, projectId, environmentId },
+        keyId,
+      ),
+    { projectId },
+  );
+}
+
 /** Revokes an active key; 404 when there is none. */
 export async function revokeApiKey(
   ctx: TenantContext,

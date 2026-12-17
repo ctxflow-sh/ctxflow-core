@@ -127,6 +127,19 @@ export async function insert(
   return created;
 }
 
+/** Deletes a key that was never handed out (no trace is kept); false when there is none. */
+export async function remove(
+  uow: Tx,
+  scope: KeyScope,
+  keyId: string,
+): Promise<boolean> {
+  const deleted = await dbOf(uow)
+    .delete(apiKey)
+    .where(and(scopeOf(scope), eq(apiKey.id, keyId)))
+    .returning({ id: apiKey.id });
+  return deleted.length > 0;
+}
+
 /**
  * Revokes an active key and un-links the live keys that it replaced. Returns the revoked row, or
  * undefined when there is no active key with that id in the environment.
