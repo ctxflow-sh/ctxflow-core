@@ -2,6 +2,7 @@
  * Reads of the environment itself: its status, the inputs of its capability list and the agents
  * that ran in a window.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { and, eq, sql } from "drizzle-orm";
 import type { AgentRef } from "#shared/agent-read";
 import { environment } from "../db/schema";
@@ -66,7 +67,7 @@ export async function listAgents(
   }>(
     sql`select ${agentIdSql("s")} as id, min(s.service_name) as "serviceName", min(s.agent_name) as name
         from span s
-        where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}
+        where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)}
           and s.received_at >= ${window.from}::timestamptz and s.received_at < ${window.to}::timestamptz
           and ${agentTurnSpan("s")} and ${agentIdSql("s")} is not null
         group by 1

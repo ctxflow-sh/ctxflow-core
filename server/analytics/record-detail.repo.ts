@@ -9,6 +9,7 @@
  * spans: the first needs the operation views of the tool reads, the second the order of a
  * conversation. Both are null.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { validation } from "../errors";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -27,7 +28,7 @@ import { dbOf, type Tx } from "../utils/tenant";
 import { spanLinkOf } from "../trace/refs";
 import { decodeTimeCursor, encodeTimeCursor } from "../utils/page";
 import { keysetAfter } from "../utils/page.repo";
-import { chainFilter, latestSpan } from "../trace/trace.repo";
+import { chainFilter, spanChainFilter, latestSpan } from "../trace/trace.repo";
 import { isoSql, recordWrites } from "./index-events.repo";
 import { MAX_TRACES_PER_LOAD, labelTraces } from "./trace-labels.repo";
 import { turnRefOf } from "./refs.repo";
@@ -104,7 +105,7 @@ async function readAround(
            s.step_attempt, s.tool_name, s.service_name, s.app_protocol, s.app_operation,
            s.app_target, s.app_status_code
     from span s
-    where ${chainFilter("s", chain)} and s.trace_id in ${inList(traceIds)}
+    where ${spanChainFilter("s", chain)} and s.trace_id in ${inList(traceIds)}
     order by s.trace_id, s.span_id, s.seq desc`);
   for (const r of rows.map((x) => aroundRow.parse(x))) {
     const byId = out.get(r.trace_id) ?? new Map<string, Around>();
@@ -228,7 +229,7 @@ async function readSummary(
              ${isoSql("s.started_at")} as started_at,
              nullif(d.declared ->> 'ctxflow.source_version', '') as version
       from span_document d join span s on s.id = d.span_id
-      where ${chainFilter("d", chain)} and d.kind = 'record' and d.item_ref = ${sourceId}
+      where ${chainFilter("d", chain)} and ${atOrAfterFloor("s", chain)} and d.kind = 'record' and d.item_ref = ${sourceId}
         and nullif(d.declared ->> 'ctxflow.data.source', '') is not distinct from ${source}::text
         and ${latestSpan("s", chain)}
       order by s.started_at desc nulls last, s.seq desc

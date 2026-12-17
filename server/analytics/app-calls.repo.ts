@@ -39,8 +39,8 @@ import { dbOf, type Tx } from "../utils/tenant";
 import {
   activityOf,
   activityPredicate,
-  chainFilter,
   latestVersionOf,
+  spanChainFilter,
 } from "../trace/trace.repo";
 import { withoutJit } from "./lineage.repo";
 import { inChain, isoWindow, spanWindowFilters } from "./slice.repo";
@@ -73,13 +73,13 @@ const traceProbe = (
     window === undefined
       ? sql`false`
       : sql`(x.received_at >= ${window.from}::timestamptz and x.received_at < ${window.to}::timestamptz and ${activityOf("x")})`;
-  return sql`select 1 as hit from span x where ${chainFilter("x", chain)} and x.trace_id = ${sql.raw(alias)}.trace_id and (${step} or ${busy})`;
+  return sql`select 1 as hit from span x where ${spanChainFilter("x", chain)} and x.trace_id = ${sql.raw(alias)}.trace_id and (${step} or ${busy})`;
 };
 
 /** The span `x` that carries the HTTP call `alias` (its parent is a model or MCP call): the call is its transport. */
 const carrierProbe = (chain: LedgerContext, alias: string): SQL => {
   const a = sql.raw(alias);
-  return sql`select 1 as hit from span x where ${chainFilter("x", chain)} and x.trace_id = ${a}.trace_id
+  return sql`select 1 as hit from span x where ${spanChainFilter("x", chain)} and x.trace_id = ${a}.trace_id
     and x.span_id = ${a}.parent_span_id and ${isTransportCarrierSql("x")}`;
 };
 
@@ -154,7 +154,7 @@ export async function listAppCalls(
         select a.service_name, a.app_protocol, a.app_host, a.app_server, a.app_target_template,
                a.app_template_derived, a.app_access, a.app_status, a.started_at, a.ended_at
         from ids
-        join ${span} a on a.id = ids.id and ${chainFilter("a", chain)}
+        join ${span} a on a.id = ids.id and ${spanChainFilter("a", chain)}
         left join lateral (${traceProbe(chain, "a")} limit 1) step on true
         left join lateral (
           ${carrierProbe(chain, "a")} and a.app_protocol = 'http' limit 1) carrier on true
@@ -263,7 +263,7 @@ export async function listAppCallRows(
     const service = keyIs(sql`${a}.service_name`, query.serviceName);
     const host = keyIs(hostOf(alias), query.host);
     const template = keyIs(sql`${a}.app_target_template`, query.targetTemplate);
-    return sql`${chainFilter(alias, chain)}
+    return sql`${spanChainFilter(alias, chain)}
       and ${a}.received_at >= ${window.from}::timestamptz and ${a}.received_at < ${window.to}::timestamptz
       and ${a}.app_protocol = ${query.protocol} and ${service} and ${host} and ${template}`;
   };

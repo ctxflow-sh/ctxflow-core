@@ -1,4 +1,5 @@
 import { sql, type SQL } from "drizzle-orm";
+import { atOrAfterOwnEnvironmentFloor } from "../db/ledger-floor";
 import { z } from "zod";
 import type { catalogQuerySchema } from "#shared/catalog";
 import { sourceTitles, sourceVersions } from "../analytics/display-facts.repo";
@@ -137,6 +138,7 @@ function retrievedChunks(
       sql`span.received_at < ${new Date(query.to).toISOString()}::timestamptz`,
     );
   }
+  parts.push(atOrAfterOwnEnvironmentFloor("span"));
   if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
   if (extra !== undefined) parts.push(extra);
   const where = sql.join(parts, sql` and `);

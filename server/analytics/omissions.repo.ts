@@ -10,6 +10,7 @@
  * - `stale_context`: a retrieved item whose source was deleted or changed (C6 stale).
  * Pure function of the database: the caller opens the tenant transaction.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -153,7 +154,7 @@ async function agentRetrieves(
       const rows = await dbOf(tx).execute(sql`
       select 1 from span t
       where t.tenant_id = ${chain.tenantId} and t.project_id = ${chain.projectId}
-        and t.environment_id = ${chain.environmentId} and ${agentTurnSpan("t", agent)}
+        and t.environment_id = ${chain.environmentId} and ${atOrAfterFloor("t", chain)} and ${agentTurnSpan("t", agent)}
         and (select 1 from span r where r.tenant_id = t.tenant_id and r.project_id = t.project_id
                       and r.environment_id = t.environment_id and r.trace_id = t.trace_id
                       and r.tool_kind = 'retrieval' limit 1) is not null

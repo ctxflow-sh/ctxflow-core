@@ -5,6 +5,7 @@
  * missing is `unavailable`, never 0. Pure function of the database: no state, the caller opens
  * the tenant transaction (`withTenant`, with the project).
  */
+import { receivedAtFloor } from "../db/ledger-floor";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -25,7 +26,7 @@ import type { SignalSeen } from "#shared/signal-capabilities";
 import {
   activityOf,
   activityPredicate,
-  chainFilter,
+  spanChainFilter,
 } from "../trace/trace.repo";
 import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
 import { c6Aggregate, type C6Aggregate } from "./lineage.repo";
@@ -73,12 +74,12 @@ function extraTraces(
   query: Pick<MetricsQuery, "from" | "to">,
 ): SQL {
   return sql`select distinct f.trace_id from span f
-    where ${chainFilter("f", chain)} and f.received_at >= ${query.from}::timestamptz
+    where ${spanChainFilter("f", chain)} and f.received_at >= ${query.from}::timestamptz
       and f.received_at < ${query.to}::timestamptz and ${sql.raw(`f.${column}`)} is not null
       and ${activityOf("f")}
       and f.trace_id in (select t.trace_id from trace_flags t)
       and f.trace_id not in (select x.trace_id from ${sql.raw(flagged)} x)
-      and f.seq >= (select max(l.seq) from span l where ${chainFilter("l", chain)}
+      and f.seq >= (select max(l.seq) from span l where ${spanChainFilter("l", chain)}
         and l.trace_id = f.trace_id and l.span_id = f.span_id
         and l.received_at >= ${query.from}::timestamptz and l.received_at < ${query.to}::timestamptz
         and ${activityPredicate})`;
@@ -136,7 +137,7 @@ async function sums(
              s.tool_kind, s.agent_name, s.agent_key, s.ended_at, s.tool_side, s.tool_remote, s.pair_id,
              s.conversation_key, s.end_user_ref
       from span s
-      where ${chainFilter("s", chain)}
+      where ${spanChainFilter("s", chain)}
         and s.received_at >= ${query.from}::timestamptz and s.received_at < ${query.to}::timestamptz${candidate}
         and ${activityOf("s")}
         and (s.turn_kind = 'agent' or s.tool_name is not null or s.tool_kind is not null)
@@ -388,7 +389,7 @@ export function anyRetrievalCall(
   return retrievalMemo.run(queryable(tx), chain.environmentId, async () => {
     const rows = await queryable(tx).execute(sql`
       select 1 from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
-        and environment_id = ${chain.environmentId} and tool_kind = 'retrieval' limit 1`);
+        and environment_id = ${chain.environmentId} and ${receivedAtFloor(chain)} and tool_kind = 'retrieval' limit 1`);
     return rows.length > 0;
   });
 }

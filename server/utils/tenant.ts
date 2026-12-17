@@ -3,6 +3,7 @@ import { useDb } from "./db";
 import { and, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "../db/schema";
+import { ledgerFloorTextSql } from "../db/ledger-floor";
 import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "./tenant-context";
 
@@ -165,6 +166,7 @@ export function withEnvironment<T>(
           .select({
             projectId: schema.environment.projectId,
             set: sql<string>`set_config('app.project_id', ${schema.environment.projectId}, true)`,
+            floor: ledgerFloorTextSql(schema.environment.ledgerRetentionDays),
           })
           .from(schema.environment)
           .where(
@@ -186,6 +188,7 @@ export function withEnvironment<T>(
         tenantId: ctx.tenantId,
         projectId: env.projectId,
         environmentId,
+        ...(env.floor === null ? {} : { floor: env.floor }),
       }),
     );
   });

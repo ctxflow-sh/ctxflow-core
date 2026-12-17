@@ -9,6 +9,7 @@
  * of a call pair by `call-pairing.repo.ts`. Pure assembly (`assembleTurnCalls`) apart from the reads.
  * Never carries content: the columns hold none.
  */
+import { receivedAtFloor } from "../db/ledger-floor";
 import { shownStatus } from "../trace/values";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type {
@@ -224,7 +225,7 @@ async function readLatestSpans(
   traceId: string,
   extra: SQL,
 ): Promise<SpanRow[]> {
-  const narrowed = sql`select * from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId} and trace_id = ${traceId} and ${extra}`;
+  const narrowed = sql`select * from span where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId} and ${receivedAtFloor(chain)} and trace_id = ${traceId} and ${extra}`;
   const latest = latestVersionOf(narrowed, sql`n.id`);
   return dbOf(tx)
     .select()

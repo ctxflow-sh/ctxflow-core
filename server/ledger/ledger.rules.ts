@@ -21,6 +21,11 @@ export interface LedgerContext {
   tenantId: string;
   projectId: string;
   environmentId: string;
+  /**
+   * Read floor: an ISO instant, set by `withEnvironment` when the environment has a ledger retention.
+   * A read shows only rows received on or after it. Absent on write paths and with no retention.
+   */
+  floor?: string;
 }
 
 /** One span; `resource` and `scope` index into the batch lists. `span` holds its ids and times. */

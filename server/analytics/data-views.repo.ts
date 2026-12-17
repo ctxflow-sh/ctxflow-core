@@ -9,6 +9,7 @@
  * An event is inside the range when `from <= observed_at < to`. A chunk is live at T when its
  * last event before T is not a delete.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -52,7 +53,7 @@ import {
   versionFactsOf,
 } from "./display-facts.repo";
 import type { LedgerContext } from "../ledger";
-import { chainFilter } from "../trace/trace.repo";
+import { chainFilter, spanChainFilter } from "../trace/trace.repo";
 import {
   chunkEvents,
   isoSql,
@@ -108,10 +109,10 @@ async function documentSignals(
   const [row] = (
     await dbOf(tx).execute(sql`
       select exists (
-               select 1 from span s where ${chainFilter("s", chain)}
+               select 1 from span s where ${spanChainFilter("s", chain)}
                  and s.step_kind in ('parse', 'delete') and nullif(s.step_source_id, '') is not null) as has_document,
-             exists (select 1 from span_artifact_ref r
-                     where ${chainFilter("r", chain)} and r.artifact_kind = 'record') as has_record`)
+             exists (select 1 from span_artifact_ref r join span sr on sr.id = r.span_id
+                     where ${chainFilter("r", chain)} and ${atOrAfterFloor("sr", chain)} and r.artifact_kind = 'record') as has_record`)
   ).map((r) => eventKindsRow.parse(r));
   if (row === undefined) return present;
   if (row.has_document || (present.has("S10") && !row.has_record)) {

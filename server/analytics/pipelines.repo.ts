@@ -5,6 +5,7 @@
  * (the page of runs of a window, then the carriers of those runs) and computing after. Holds no
  * content. Every query pins the chain key.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { notFound, validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { inList } from "./slice.repo";
@@ -39,7 +40,7 @@ import {
 } from "#shared/pipelines";
 import type { LedgerContext } from "../ledger";
 import { spanLinkOf } from "../trace/refs";
-import { chainFilter } from "../trace/trace.repo";
+import { chainFilter, spanChainFilter } from "../trace/trace.repo";
 import {
   decodeJsonCursor,
   encodeJsonCursor,
@@ -114,7 +115,7 @@ export async function isInstrumented(
     .array(z.object({ found: z.boolean() }))
     .parse(
       await dbOf(tx).execute(
-        sql`select (exists (select 1 from span where ${chainFilter("span", chain)} and pipeline_ref is not null) or exists (select 1 from span_artifact_ref r where ${chainFilter("r", chain)})) as found`,
+        sql`select (exists (select 1 from span where ${spanChainFilter("span", chain)} and pipeline_ref is not null) or exists (select 1 from span_artifact_ref r join span s on s.id = r.span_id where ${chainFilter("r", chain)} and ${atOrAfterFloor("s", chain)})) as found`,
       ),
     );
   return rows[0]?.found === true;
@@ -338,7 +339,7 @@ async function runNames(
     .parse(
       await dbOf(tx).execute(sql`
         select pipeline_ref, min(pipeline_name) as name from span
-        where ${chainFilter("span", chain)} and pipeline_ref in ${inList([...new Set(refs)])}
+        where ${spanChainFilter("span", chain)} and pipeline_ref in ${inList([...new Set(refs)])}
           and pipeline_name is not null
         group by pipeline_ref`),
     );
@@ -487,12 +488,12 @@ async function failedRunsOffCarrier(
         select distinct s.pipeline_ref
         from (
           select distinct f.trace_id from span f
-          where ${chainFilter("f", chain)}
+          where ${spanChainFilter("f", chain)}
             and f.status = 'error' and f.step_kind is not null and f.pipeline_ref is null
             ${andOf(windowWhere(query))}
         ) t
         join span s on s.trace_id = t.trace_id
-        where ${chainFilter("s", chain)} and s.pipeline_ref is not null`),
+        where ${spanChainFilter("s", chain)} and s.pipeline_ref is not null`),
     )
     .map((r) => r.pipeline_ref);
   const refs = [
@@ -540,7 +541,7 @@ function runConditions(
   if (query.artifactKind !== undefined && query.artifactRef !== undefined) {
     where.push(sql`pipeline_ref in (
       select s.pipeline_ref from span_artifact_ref r join span s on s.id = r.span_id
-      where ${chainFilter("r", chain)} and r.artifact_kind = ${query.artifactKind}
+      where ${chainFilter("r", chain)} and ${atOrAfterFloor("s", chain)} and r.artifact_kind = ${query.artifactKind}
         and r.artifact_ref = ${query.artifactRef} and s.pipeline_ref is not null)`);
   }
   if (query.groupBy !== undefined && query.group !== undefined) {
@@ -606,7 +607,7 @@ async function pageOfRuns(
     await dbOf(tx).execute(sql`
       select pipeline_ref, (${ORDER_AT})::text as order_at
       from span
-      where ${chainFilter("span", chain)} and pipeline_ref is not null
+      where ${spanChainFilter("span", chain)} and pipeline_ref is not null
         ${andOf([...windowWhere(query), ...conditions.where])}
       group by pipeline_ref
       ${havingSql}
@@ -900,7 +901,7 @@ export async function pipelineFacets(
   chain: LedgerContext,
 ): Promise<PipelineFacets> {
   const cap = sql`limit ${MAX_FACET_VALUES + 1}`;
-  const carriers = sql`${chainFilter("span", chain)} and pipeline_ref is not null`;
+  const carriers = sql`${spanChainFilter("span", chain)} and pipeline_ref is not null`;
   const [names, workers, steps, kinds] = await Promise.all([
     distinctTexts(
       tx,
@@ -919,8 +920,8 @@ export async function pipelineFacets(
     ),
     distinctTexts(
       tx,
-      sql`select distinct artifact_kind as value from span_artifact_ref r
-          where ${chainFilter("r", chain)} and r.artifact_kind <> '' order by 1 ${cap}`,
+      sql`select distinct artifact_kind as value from span_artifact_ref r join span s on s.id = r.span_id
+          where ${chainFilter("r", chain)} and ${atOrAfterFloor("s", chain)} and r.artifact_kind <> '' order by 1 ${cap}`,
     ),
   ]);
   const cut = (v: string[]): string[] => v.slice(0, MAX_FACET_VALUES);
@@ -1132,7 +1133,7 @@ export async function readRun(
     .parse(
       await dbOf(tx).execute(sql`
         select pipeline_ref from span
-        where ${chainFilter("span", chain)} and pipeline_parent_ref = ${runRef}
+        where ${spanChainFilter("span", chain)} and pipeline_parent_ref = ${runRef}
           and pipeline_ref is not null and pipeline_ref <> ${runRef}
         group by pipeline_ref
         order by min(started_at) nulls last, pipeline_ref

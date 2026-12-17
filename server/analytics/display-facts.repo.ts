@@ -11,6 +11,7 @@
  * has no title, no version series and no chunk numbers here: there is no index that finds it by the
  * `source_id` a retrieved item declares (a jsonb key cannot use an index under row security).
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { VersionFacts } from "#shared/lineage";
@@ -68,7 +69,7 @@ export async function chunkOrdinals(
             and r.artifact_ref in ${inList(sources)}) k
         join span_document d on d.item_ref = k.chunk_id and ${chainFilter("d", chain)}
           and d.identified and d.kind = 'chunk'
-        join span sp on sp.id = d.span_id and ${latestSpan("sp", chain)}
+        join span sp on sp.id = d.span_id and ${atOrAfterFloor("sp", chain)} and ${latestSpan("sp", chain)}
         group by 1, 2) g) w
     where item_ref in ${inList(itemRefs)}`);
   for (const row of rows.map((r) => ordinalRow.parse(r))) {
@@ -141,7 +142,7 @@ export async function sourceTitles(
     cross join lateral (
       select d.declared ->> 'ctxflow.source_title' as title, sp.started_at
       from span_document d join span sp on sp.id = d.span_id
-      where ${chainFilter("d", chain)} and d.item_ref = k.chunk_id
+      where ${chainFilter("d", chain)} and ${atOrAfterFloor("sp", chain)} and d.item_ref = k.chunk_id
         and nullif(d.declared ->> 'ctxflow.source_title', '') is not null
         and nullif(d.declared ->> 'ctxflow.source_id', '') = k.source_id
       order by sp.started_at desc nulls last, d.item_ref desc limit 1) t
@@ -187,7 +188,7 @@ export async function sourceVersions(
         nullif(coalesce(nullif(r.version_hash, ''), sp.step_version_hash), '') as hash,
         coalesce(sp.ended_at, sp.started_at, sp.received_at) as at
       from span_artifact_ref r join span sp on sp.id = r.span_id
-      where ${chainFilter("r", chain)} and r.artifact_kind = ${kind}
+      where ${chainFilter("r", chain)} and ${atOrAfterFloor("sp", chain)} and r.artifact_kind = ${kind}
         and r.artifact_ref in ${inList(ids)} and sp.status <> 'error'
         and ${latestSpan("sp", chain)}),
     -- A hash-only event takes the version its hash belongs to in the same source; a hash under two

@@ -7,6 +7,7 @@ import {
   project,
   spanText,
 } from "../db/schema";
+import { receivedAtOrAfterEnvironmentFloor } from "../db/ledger-floor";
 import { dbOf, type Tx } from "../utils/tenant";
 
 /** The tenant and project an export reads. */
@@ -129,6 +130,10 @@ export function eventsAfter(
         eq(evidenceEvent.environmentId, environmentId),
         gt(evidenceEvent.seq, after),
         lte(evidenceEvent.seq, cutSeq),
+        receivedAtOrAfterEnvironmentFloor(evidenceEvent.receivedAt, {
+          tenantId: scope.tenantId,
+          environmentId,
+        }),
       ),
     )
     .orderBy(asc(evidenceEvent.seq))
@@ -154,6 +159,10 @@ export function textAfter(
         eq(spanText.environmentId, environmentId),
         gt(spanText.id, after),
         lte(spanText.seq, cutSeq),
+        receivedAtOrAfterEnvironmentFloor(spanText.receivedAt, {
+          tenantId: scope.tenantId,
+          environmentId,
+        }),
       ),
     )
     .orderBy(asc(spanText.id))

@@ -1,6 +1,7 @@
 import type { Permissions } from "#shared/access";
 import type { MetricsQuery } from "#shared/metrics";
 import { requireAgent } from "../analytics/slice.repo";
+import { raisedToFloor } from "../db/ledger-floor";
 import type { LedgerContext } from "../ledger";
 import type { TenantContext } from "../utils/tenant-context";
 import { withEnvironment } from "../utils/tenant";
@@ -41,12 +42,14 @@ export function inSlice<Q extends MetricsQuery, T>(
     tenant,
     environmentId,
     async (tx, chain) => {
+      // The window starts no earlier than the ledger retention floor of the environment.
+      const windowed = raisedToFloor(query, chain);
       // Both are queued on the transaction's connection together: one round trip, not two.
       const [, result] = await Promise.all([
-        query.agent === undefined
+        windowed.agent === undefined
           ? undefined
-          : requireAgent(tx, chain, query.agent, query),
-        read(tx, chain, query, tenant),
+          : requireAgent(tx, chain, windowed.agent, windowed),
+        read(tx, chain, windowed, tenant),
       ]);
       return result;
     },
