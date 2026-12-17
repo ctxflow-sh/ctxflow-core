@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createServer, connect } from "node:net";
 import { describe, expect, inject, it } from "vitest";
 import { builtServerEnv } from "../support/server.ts";
@@ -11,20 +11,30 @@ type Overrides = Readonly<Record<string, string | undefined>>;
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Ports handed out by this file: no two concurrent cases ever share one. */
+const reservedPorts = new Set<number>();
+
 async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      probe.close(() => resolve(port));
+  for (;;) {
+    const port = await new Promise<number>((resolve, reject) => {
+      const probe = createServer();
+      probe.once("error", reject);
+      probe.listen(0, () => {
+        const address = probe.address();
+        const picked =
+          typeof address === "object" && address ? address.port : 0;
+        probe.close(() => resolve(picked));
+      });
     });
-  });
+    if (!reservedPorts.has(port)) {
+      reservedPorts.add(port);
+      return port;
+    }
+  }
 }
 
 /** True when something accepts a TCP connection on `port`. */
-function listening(port: number): Promise<boolean> {
+function accepts(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ port, host: "127.0.0.1" });
     socket.once("connect", () => {
@@ -33,6 +43,26 @@ function listening(port: number): Promise<boolean> {
     });
     socket.once("error", () => resolve(false));
   });
+}
+
+/** Listening sockets of `port` with their owner process (`ss`), or undefined when `ss` is missing. */
+function socketOwners(port: number): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile("ss", ["-ltnpH", `sport = :${port}`], (error, stdout) =>
+      resolve(error === null ? stdout : undefined),
+    );
+  });
+}
+
+/** True when the child `pid` itself listens on `port` (a server of another case or tester on that port does not count). */
+async function listening(
+  port: number,
+  pid: number | undefined,
+): Promise<boolean> {
+  if (!(await accepts(port))) return false;
+  const owners = await socketOwners(port);
+  if (owners === undefined || pid === undefined) return true;
+  return owners.includes(`pid=${pid},`);
 }
 
 interface Started {
@@ -112,7 +142,7 @@ async function refused(
     const deadline = Date.now() + 30_000;
     try {
       while (!s.hasExited() && Date.now() < deadline) {
-        if (await listening(s.port)) everListened = true;
+        if (await listening(s.port, s.child.pid)) everListened = true;
         await sleep(100);
       }
       if (!s.hasExited()) throw new Error("the server did not exit in 30 s");
