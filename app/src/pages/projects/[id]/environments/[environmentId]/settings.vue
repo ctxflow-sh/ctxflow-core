@@ -1,9 +1,9 @@
 <script setup lang="ts">
-/** Settings of an environment: ledger retention, rename and delete (owner and admin). */
+/** Settings of an environment: ledger retention, rename, API keys and delete (owner and admin). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
-import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import { useClientNow } from "@/composables/useClientNow";
 import { useConfirmedDelete } from "@/composables/useConfirmedDelete";
@@ -14,6 +14,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import DangerZone from "@/components/app/DangerZone.vue";
 import RenameForm from "@/components/app/RenameForm.vue";
 import LedgerRetention from "@/components/app/LedgerRetention.vue";
+import EnvironmentKeys from "@/components/views/EnvironmentKeys.vue";
 import { errorMessage } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
 import EdgePage from "@/components/app/EdgePage.vue";
@@ -29,6 +30,7 @@ function goTo(id: string): void {
 }
 
 const env = useEnvironmentView();
+const route = useRoute();
 useTitle(() => `Settings · ${env.environmentName.value} · ctxflow`);
 
 const { can } = useOrgRole();
@@ -53,6 +55,12 @@ const navLinks = computed(() =>
       shown: canManage.value,
     },
     {
+      id: "keys",
+      label: "Keys",
+      destructive: false,
+      shown: true,
+    },
+    {
       id: "settings-danger",
       label: "Danger zone",
       destructive: true,
@@ -74,6 +82,23 @@ const settingsOptions =
     input: params,
   });
 const { data: settings, error: settingsError } = useQuery(settingsOptions);
+/** Section the URL hash named (`#keys`): scrolled to once, when the page content is on screen. */
+let scrolledHash = "";
+watch(
+  [
+    () => route.hash,
+    () => env.pending.value,
+    () => settings.value !== undefined || settingsError.value !== null,
+  ],
+  async ([hash, pending, ready]) => {
+    if (hash === "") scrolledHash = "";
+    if (pending || !ready || hash === "" || hash === scrolledHash) return;
+    scrolledHash = hash;
+    await nextTick();
+    goTo(decodeURIComponent(hash.slice(1)));
+  },
+  { immediate: true },
+);
 const updateSettings = useMutation(
   orpc.projectEnvironments.environments.settings.update.mutationOptions(),
 );
@@ -186,6 +211,7 @@ const { deleting, remove } = useConfirmedDelete({
             :renaming="renaming"
             @rename="rename"
           />
+          <EnvironmentKeys :env="env" />
           <DangerZone
             v-if="now !== null"
             id="settings-danger"

@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from "vue-router";
+import { environmentPath } from "@/lib/nav";
 
 const BASE = "/projects/:id/environments/:environmentId";
 
@@ -35,10 +36,17 @@ export const environmentRoutes: RouteRecordRaw[] = [
     meta: { layout: "default" },
   },
   {
+    // Old Keys view: the keys are a section of the environment settings.
     path: `${BASE}/keys`,
-    component: () =>
-      import("@/pages/projects/[id]/environments/[environmentId]/keys.vue"),
-    meta: { layout: "default" },
+    redirect: (to) => ({
+      path: environmentPath(
+        String(to.params.id),
+        String(to.params.environmentId),
+        "settings",
+      ),
+      query: to.query,
+      hash: "#keys",
+    }),
   },
   {
     path: `${BASE}/settings`,

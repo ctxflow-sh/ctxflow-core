@@ -54,6 +54,12 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
     items: [
       { id: "health", segment: "", label: "Health", icon: HeartPulse },
       {
+        id: "data-received",
+        segment: "data-received",
+        label: "Data received",
+        icon: Radio,
+      },
+      {
         id: "conversations",
         segment: "conversations",
         label: "Conversations",
@@ -97,29 +103,21 @@ export const ENVIRONMENT_NAV_GROUPS: readonly EnvironmentNavGroup[] = [
       { id: "index", segment: "index-health", label: "Index", icon: Activity },
     ],
   },
-  {
-    label: "Setup",
-    items: [
-      {
-        id: "data-received",
-        segment: "data-received",
-        label: "Data received",
-        icon: Radio,
-      },
-      { id: "keys", segment: "keys", label: "Keys", icon: KeyRound },
-      {
-        id: "settings",
-        segment: "settings",
-        label: "Settings",
-        icon: SlidersHorizontal,
-      },
-    ],
-  },
 ];
 
+/** Settings of the environment (keys included): listed in the user menu, not in the sidebar. */
+export const ENVIRONMENT_SETTINGS_NAV: EnvironmentNavItem = {
+  id: "settings",
+  segment: "settings",
+  label: "Environment settings",
+  icon: SlidersHorizontal,
+};
+
 /** Every view of an environment, flat (project page links, active-item lookup). */
-const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] =
-  ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items);
+const ENVIRONMENT_NAV: readonly EnvironmentNavItem[] = [
+  ...ENVIRONMENT_NAV_GROUPS.flatMap((g) => g.items),
+  ENVIRONMENT_SETTINGS_NAV,
+];
 
 interface ProjectNavItem {
   id: string;
@@ -205,6 +203,14 @@ export function environmentPath(
 ): string {
   const base = `/projects/${encodeURIComponent(projectId)}/environments/${encodeURIComponent(environmentId)}`;
   return segment === undefined || segment === "" ? base : `${base}/${segment}`;
+}
+
+/** Where the API keys of an environment are managed: the Keys section of its settings. */
+export function environmentKeysPath(
+  projectId: string,
+  environmentId: string,
+): string {
+  return `${environmentPath(projectId, environmentId, "settings")}#keys`;
 }
 
 /**

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * API keys of one environment on the project page: the same states as the Keys view (in use, never
+ * API keys of one environment on the project page: the same states as the Keys section of the settings (in use, never
  * used, rejected, replaced and still in use, revoked), create (secret shown once), revoke of a
- * replaced key, and a link to the Keys view, where keys are rotated.
+ * replaced key, and a link to that section, where keys are rotated.
  */
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -16,7 +16,7 @@ import KeySetup from "@/components/app/KeySetup.vue";
 import { useCredentialFlow } from "@/composables/useCredentialFlow";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { orpc } from "@/lib/orpc";
-import { environmentPath } from "@/lib/nav";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
 import type { ApiKeySummary } from "#shared/tenancy";
 
 const props = defineProps<{
@@ -95,7 +95,7 @@ function revokeConfirmed(): Promise<void> {
     <div class="flex items-center gap-3 border-b border-border px-3.5 py-2">
       <h3 v-if="!embedded" class="text-sm font-medium">API keys</h3>
       <RouterLink
-        :to="environmentPath(projectId, environmentId, 'keys')"
+        :to="environmentKeysPath(projectId, environmentId)"
         class="ml-auto text-sm text-primary underline-offset-4 hover:underline"
         :data-testid="`keys-manage-${slug}`"
         >Manage keys</RouterLink

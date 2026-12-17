@@ -2,8 +2,8 @@
 /**
  * App navigation: organization switcher (with the organization pages), one project and
  * environment switcher with its status glyph (and the project pages), the views of that
- * environment in three groups, and a one-row user menu in the footer (account, docs, theme, sign
- * out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
+ * environment in two groups, and a one-row user menu in the footer (account, the environment
+ * settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
  * opened from the context bar.
  */
 import type { Shell } from "@/composables/useShell";
@@ -36,6 +36,7 @@ import {
   ACCOUNT_NAV,
   DEMO_NAV,
   ENVIRONMENT_NAV_GROUPS,
+  ENVIRONMENT_SETTINGS_NAV,
   PROJECT_NAV,
   environmentPath,
   projectPath,
@@ -140,6 +141,19 @@ function hrefOf(segment: string): string | null {
   if (projectId.value === null || environmentId.value === null) return null;
   return environmentPath(projectId.value, environmentId.value, segment);
 }
+
+/** Entries of the user menu: the settings of the environment (keys included) go after Account, only inside an environment. */
+const userMenuItems = computed(() => {
+  const [account, ...rest] = ACCOUNT_NAV;
+  const settingsHref = hrefOf(ENVIRONMENT_SETTINGS_NAV.segment);
+  return [
+    ...(account === undefined ? [] : [account]),
+    ...(settingsHref === null
+      ? []
+      : [{ ...ENVIRONMENT_SETTINGS_NAV, href: settingsHref }]),
+    ...rest,
+  ];
+});
 
 async function signOut(): Promise<void> {
   const { error } = await useAuthClient().signOut();
@@ -338,9 +352,16 @@ async function signOut(): Promise<void> {
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton
-                tooltip="Account"
+                :tooltip="
+                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
+                    ? ENVIRONMENT_SETTINGS_NAV.label
+                    : 'Account'
+                "
                 data-testid="user-menu"
-                :is-active="shell.activeId.value === 'account'"
+                :is-active="
+                  shell.activeId.value === 'account' ||
+                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
+                "
               >
                 <Avatar class="size-5 shrink-0">
                   <AvatarFallback class="text-[10px] uppercase">{{
@@ -361,7 +382,7 @@ async function signOut(): Promise<void> {
               class="w-(--reka-dropdown-menu-trigger-width) min-w-56"
             >
               <DropdownMenuItem
-                v-for="item in ACCOUNT_NAV"
+                v-for="item in userMenuItems"
                 :key="item.id"
                 as-child
                 :data-testid="`nav-${item.id}`"

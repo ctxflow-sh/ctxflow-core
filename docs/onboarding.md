@@ -51,7 +51,7 @@ The OTLP endpoint is also shown on the project page and on the empty-project scr
 
 ## 6. See the results in the web app
 
-Open the project page and use the links of the environment, or the sidebar, which lists the views of the environment shown in the top bar (the one you opened last, on pages that belong to the organization). The bar shows the environment and one line with the state of its ingest: receiving, silent (no data for over 24 hours), rejected (a revoked or wrong key is still in use), waiting for data, or no key. Use the environment menu to switch environment or project.
+Open the project page and use the links of the environment, or the sidebar, which lists the views of the environment shown in the top bar (the one you opened last, on pages that belong to the organization). The bar shows the environment and one line with the state of its ingest: receiving, silent (no data for over 24 hours), rejected (a revoked or wrong key is still in use), waiting for data, or no key. Use the environment menu to switch environment or project. The keys and the other settings of the environment (ledger retention, name, deletion) are under **Environment settings** in the user menu at the bottom of the sidebar.
 
 A new environment shows one of two screens instead of the views:
 

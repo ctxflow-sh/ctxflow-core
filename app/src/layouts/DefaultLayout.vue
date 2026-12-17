@@ -17,7 +17,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { useSession } from "@/composables/useSession";
 import { useShell } from "@/composables/useShell";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
-import { environmentPath } from "@/lib/nav";
+import { environmentKeysPath } from "@/lib/nav";
 import { orpc } from "@/lib/orpc";
 import { GRACE_SECONDS } from "#shared/license";
 import type { QuotaUsage } from "#shared/limits";
@@ -100,11 +100,11 @@ const pendingRebuild = computed(() =>
     ? (rebuild.value ?? null)
     : null,
 );
-/** The Keys view of the environment on screen (or the last one), else the projects. */
+/** The Keys section of the settings of the environment on screen (or the last one), else the projects. */
 const keysTo = computed(() =>
   shell.projectId.value === null || shell.environmentId.value === null
     ? "/projects"
-    : environmentPath(shell.projectId.value, shell.environmentId.value, "keys"),
+    : environmentKeysPath(shell.projectId.value, shell.environmentId.value),
 );
 const barEnvironmentId = computed(() =>
   shell.onEnvironment.value ? shell.environmentId.value : null,
