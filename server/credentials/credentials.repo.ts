@@ -66,6 +66,19 @@ export async function disableOwned(
   return row;
 }
 
+/** Deletes a credential owned by `referenceId`, only to compensate a failed creation (no endpoint); false when there is none. */
+export async function deleteOwned(
+  kind: CredentialKind,
+  referenceId: string,
+  id: string,
+): Promise<boolean> {
+  const deleted = await useDb()
+    .delete(apikey)
+    .where(and(ownedBy(kind, referenceId), eq(apikey.id, id)))
+    .returning({ id: apikey.id });
+  return deleted.length > 0;
+}
+
 /**
  * Whether the organization exists and whether it carries the deleted marker (the same rule as
  * `findMembership`); undefined when there is no such organization.
