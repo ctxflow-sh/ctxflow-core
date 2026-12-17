@@ -6,7 +6,7 @@ test("a deleted project can be purged at once with Delete now", async ({
   seed,
   admin,
 }) => {
-  // The purge wait below is 90 s: the kick starts the purge at once, and no scheduled run stands in for it.
+  // The purge wait below is 90 s: the kick starts the purge at once, and nothing else stands in for it.
   test.setTimeout(150_000);
   const tenant = await seed.ingestedTenant("ctxobs");
   const [project] = await admin<{ name: string }[]>`
