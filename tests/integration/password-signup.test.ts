@@ -139,6 +139,8 @@ describe("password sign-up gate", () => {
     expect(short.status).toBe(400);
 
     // Listed (any case): created verified, signed in.
+    const verificationsBefore =
+      await admin`select identifier from verification`;
     const created = await setup(server, {
       name: "Admin",
       email: ADMIN.toUpperCase(),
@@ -156,6 +158,33 @@ describe("password sign-up gate", () => {
       { provider: string; hashed: boolean }[]
     >`select provider_id as provider, password is not null and password <> ${PASSWORD} as hashed from account`;
     expect(account).toEqual({ provider: "credential", hashed: true });
+    // Catalogue §20: verified user, a session with no active org, and no organization, member,
+    // invitation or verification row.
+    expect(await admin`select email, email_verified from "user"`).toEqual([
+      { email: ADMIN, email_verified: true },
+    ]);
+    expect(await admin`select active_organization_id from session`).toEqual([
+      { active_organization_id: null },
+    ]);
+    const [createdUser] = await admin<{ id: string }[]>`select id from "user"`;
+    expect(
+      await admin`select id from member where user_id = ${createdUser?.id ?? ""}`,
+    ).toHaveLength(0);
+    expect(
+      await admin`select id from invitation where inviter_id = ${createdUser?.id ?? ""}`,
+    ).toHaveLength(0);
+    expect(
+      await admin`select identifier from verification`,
+      "verification rows left by the setup",
+    ).toEqual(verificationsBefore);
+    const createdBody: unknown = await created.clone().json();
+    expect(createdBody).toEqual({
+      userId: (await admin<{ id: string }[]>`select id from "user"`)[0]?.id,
+    });
+    const status = await fetch(`${server.baseUrl}/api/v1/auth/password`, {
+      headers: { cookie },
+    });
+    expect(await status.json()).toEqual({ enabled: true, set: true });
 
     // The instance is no longer waiting, and a second listed admin is refused too.
     expect((await providers(server)).setupOpen).toBe(false);
@@ -235,6 +264,24 @@ describe("password sign-up gate", () => {
     expect(await session.json()).toMatchObject({
       user: { email, emailVerified: true },
     });
+    // Catalogue §21: the invitation stays pending, no member row, no active org, a credential account.
+    expect(await admin`select status from invitation where id = ${id}`).toEqual(
+      [{ status: "pending" }],
+    );
+    const joinedRows = await admin<
+      { members: number; active: string | null; provider: string }[]
+    >`select (select count(*)::int from member m where m.user_id = u.id) as members,
+        (select s.active_organization_id from session s where s.user_id = u.id) as active,
+        (select a.provider_id from account a where a.user_id = u.id) as provider
+      from "user" u where u.email = ${email}`;
+    expect(joinedRows).toEqual([
+      { members: 0, active: null, provider: "credential" },
+    ]);
+    // Read back: the preview now says the account exists.
+    const previewed = await fetch(
+      `${server.baseUrl}/api/v1/invitation-preview/${id}`,
+    );
+    expect(await previewed.json()).toMatchObject({ accountExists: true });
 
     // The email has an account now: the same refusal, and the password is not replaced.
     await closed(await join(server, account(email, id)));
@@ -311,6 +358,69 @@ describe("password sign-up gate", () => {
     expect(answers[0]?.status).toBe(401);
     expect(answers[1]).toEqual(answers[0]);
     expect(answers[2]).toEqual(answers[0]);
+  });
+
+  it("sets the active organization of a new session to the oldest live membership (catalogue §23)", async () => {
+    const email = "ordinary-guest@example.test";
+    const [user] = await admin<
+      { id: string }[]
+    >`select id from "user" where email = ${email}`;
+    if (user === undefined) throw new Error("the guest is missing");
+    // SQL: the server stamps `member.created_at` with the accept time, and an organization is marked
+    // deleted only by its owner's delete flow; a past creation date and a marker are states the API
+    // cannot build in one test.
+    const mk = async (label: string, createdAt: string, marked: boolean) => {
+      const org = `org-${label}-${randomUUID()}`;
+      await admin`insert into organization (id, name, slug, created_at) values (${org}, ${label}, ${org}, now())`;
+      await admin`insert into member (id, organization_id, user_id, role, created_at) values (${`mem-${randomUUID()}`}, ${org}, ${user.id}, 'member', ${createdAt}::timestamptz)`;
+      if (marked) {
+        await admin`insert into organization_deletion (tenant_id) values (${org})`;
+      }
+      return org;
+    };
+    const live = await mk("live", "2025-02-01T00:00:00Z", false);
+    await mk("marked-older", "2025-01-01T00:00:00Z", true);
+    await mk("live-newer", "2025-03-01T00:00:00Z", false);
+    const otherSessions =
+      await admin`select id from session where user_id <> ${user.id} order by id`;
+
+    const verificationsBefore =
+      await admin`select identifier from verification`;
+    const res = await signIn(server, email, PASSWORD);
+    expect(res.status).toBe(200);
+    const cookie = sessionCookie(res);
+    const session = await fetch(`${server.baseUrl}/api/auth/get-session`, {
+      headers: { cookie },
+    });
+    expect(await session.json()).toMatchObject({
+      session: { activeOrganizationId: live },
+    });
+    // No verification, account or user change; other users' sessions stay.
+    expect(
+      await admin`select identifier from verification`,
+      "verification rows left by the sign-in",
+    ).toEqual(verificationsBefore);
+    expect(
+      await admin`select id from session where user_id <> ${user.id} order by id`,
+    ).toEqual(otherSessions);
+    // A refused sign-in leaves no session.
+    const sessionsBefore = await admin`select id from session`;
+    expect((await signIn(server, email, "wrong password at all")).status).toBe(
+      401,
+    );
+    expect(await admin`select id from session`).toEqual(sessionsBefore);
+  });
+
+  it("answers GET /auth/password 401 without a session and set:false for a user with no password", async () => {
+    const anon = await fetch(`${server.baseUrl}/api/v1/auth/password`);
+    expect(anon.status).toBe(401);
+    const tenant = await seedTenant(admin, "pw-status");
+    const cookie = await seedSession(admin, tenant);
+    const res = await fetch(`${server.baseUrl}/api/v1/auth/password`, {
+      headers: { cookie },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ enabled: true, set: false });
   });
 
   it("changes a password, revokes the other sessions and refuses a repeat", async () => {

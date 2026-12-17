@@ -21,7 +21,10 @@ afterAll(async () => {
   await admin.end();
 });
 
-/** Inserts an invitation of the tenant, sent by the inviter, and returns its id. */
+/**
+ * Inserts an invitation of the tenant, sent by the inviter, and returns its id. SQL, because the API
+ * gives every invitation a 48 h expiry and the status `pending`: an expired or answered row cannot be made.
+ */
 async function invite(
   email: string,
   status = "pending",
@@ -71,5 +74,36 @@ describe("invitation preview", () => {
       expect(res.status, id).toBe(404);
       expect(await res.text(), id).not.toContain(email);
     }
+  });
+});
+
+describe("invitation preview, catalogue §1", () => {
+  it("is read only, answers a null role as member, and 404s a deleted organization and a malformed id", async () => {
+    const email = `ro-${randomUUID()}@example.test`;
+    const id = await invite(email);
+    await admin`update invitation set role = null where id = ${id}`;
+    const rows = async () =>
+      admin`select * from invitation where organization_id = ${tenant.tenantId} order by id`;
+    const before = await rows();
+    const ok = await preview(id);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ role: "member", email });
+    expect(await rows()).toEqual(before);
+
+    // The id shape is ^[A-Za-z0-9_-]{16,64}$: a short id and a long one are the same 404.
+    for (const bad of ["a".repeat(15), "a".repeat(65), `${"a".repeat(16)}.x`]) {
+      const res = await preview(bad);
+      expect(res.status, bad).toBe(404);
+    }
+
+    // SQL: the marker is what the owner's delete writes (that flow is another block); the row is
+    // removed again to show the preview is served once the marker is gone.
+    await admin`insert into organization_deletion (tenant_id) values (${tenant.tenantId})`;
+    try {
+      expect((await preview(id)).status).toBe(404);
+    } finally {
+      await admin`delete from organization_deletion where tenant_id = ${tenant.tenantId}`;
+    }
+    expect((await preview(id)).status).toBe(200);
   });
 });
