@@ -12,7 +12,7 @@ type Overrides = Readonly<Record<string, string | undefined>>;
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Ports handed out by this file: no two concurrent cases ever share one. */
+/** Ports handed out by this file: no two cases ever share one. */
 const reservedPorts = new Set<number>();
 
 async function freePort(): Promise<number> {
@@ -296,7 +296,7 @@ const REFUSED: { name: string; overrides: Overrides; mentions: string }[] = [
 ];
 
 describe("boot: invalid or missing configuration (README Run time, .env.example)", () => {
-  it.concurrent.each(REFUSED)(
+  it.each(REFUSED)(
     "refuses to start: $name",
     async ({ overrides, mentions }) => {
       const result = await refused(overrides);
@@ -308,18 +308,14 @@ describe("boot: invalid or missing configuration (README Run time, .env.example)
     90_000,
   );
 
-  it.concurrent(
-    "refuses a superuser database role without CTXFLOW_ALLOW_PRIVILEGED_DB_ROLE (.env.example)",
-    async () => {
-      const result = await refused({}, inject("adminUrl"));
-      expect(result.code).not.toBeNull();
-      expect(result.code).not.toBe(0);
-      // The role check is asynchronous: the server may accept
-      // connections briefly before it exits, so `everListened` is not asserted here.
-      expect(result.output).toMatch(/superuser|BYPASSRLS/i);
-    },
-    90_000,
-  );
+  it("refuses a superuser database role without CTXFLOW_ALLOW_PRIVILEGED_DB_ROLE (.env.example)", async () => {
+    const result = await refused({}, inject("adminUrl"));
+    expect(result.code).not.toBeNull();
+    expect(result.code).not.toBe(0);
+    // The role check is asynchronous: the server may accept
+    // connections briefly before it exits, so `everListened` is not asserted here.
+    expect(result.output).toMatch(/superuser|BYPASSRLS/i);
+  }, 90_000);
 });
 
 describe("boot: valid configuration", () => {
@@ -344,7 +340,7 @@ describe("boot: valid configuration", () => {
     );
   }, 90_000);
 
-  it.concurrent.each([
+  it.each([
     {
       name: "a BETTER_AUTH_SECRET of exactly 32 characters",
       overrides: { BETTER_AUTH_SECRET: LONG_SECRET.slice(0, 32) },
@@ -383,7 +379,7 @@ describe("boot: valid configuration", () => {
     90_000,
   );
 
-  it.concurrent.each([
+  it.each([
     { name: "missing", secret: undefined },
     { name: "shorter than 32 characters", secret: "short" },
   ])(

@@ -13,9 +13,11 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 2s
-      retries: 15
+      # TCP, not the socket: during init the image runs a socket-only temporary server, which
+      # would report ready before the real server listens on the port.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 1s
+      retries: 30
 
 volumes:
   pgdata:
