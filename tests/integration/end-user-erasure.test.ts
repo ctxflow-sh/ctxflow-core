@@ -7,7 +7,10 @@ import {
   type ConversationPage,
 } from "../../shared/agent-read";
 import type { EnvironmentCapabilities } from "../../shared/capabilities";
-import { chainVerifyResponseSchema } from "../../shared/chain-verify";
+import {
+  chainVerifyResponseSchema,
+  type ChainVerifyResponse,
+} from "../../shared/chain-verify";
 import {
   endUserErasureResultSchema,
   endUserSearchResultSchema,
@@ -1507,7 +1510,10 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
       `${envBase()}/chain/verify`,
     );
     expect(verify.status).toBe(200);
-    expect(chainVerifyResponseSchema.parse(verify.body).ok).toBe(true);
+    const verified: ChainVerifyResponse = chainVerifyResponseSchema.parse(
+      verify.body,
+    );
+    expect(verified.ok).toBe(true);
     const finalLines = await exportLines(owner());
     const finalTombstones = finalLines.flatMap((l) =>
       l.type === "event" &&
