@@ -35,6 +35,9 @@ const CHANGE_TYPES = [
   { key: "deletes", label: "Deletes", swatch: "bg-destructive" },
 ] as const;
 
+/** The change types a day has at least one change of. */
+const typesOf = (d: DailyChange) => CHANGE_TYPES.filter((c) => d[c.key] > 0);
+
 /** Changes of the whole series by type. */
 const typeTotals = computed(() => {
   const days = props.data.daily.value?.days ?? [];
@@ -305,7 +308,7 @@ const baselineDays = computed(
                 }"
               >
                 <div
-                  v-for="t in CHANGE_TYPES.filter((c) => d[c.key] > 0)"
+                  v-for="t in typesOf(d)"
                   :key="t.key"
                   :class="t.swatch"
                   :style="{ height: segmentHeight(d[t.key], d.total) }"
