@@ -452,6 +452,10 @@ describe("cancel a deletion: restore", () => {
     });
     expect(audit[0]?.requested_by).toMatch(/^usr-/);
     expect(audit[0]?.requested_at).not.toBeNull();
+    // The `requested` row of the delete stays next to the `cancelled` one.
+    const requestedRows = await admin`select 1 from purge_audit
+      where tenant_id = ${t.tenantId} and event = 'requested' and environment_id = ${t.environmentId}`;
+    expect(requestedRows).toHaveLength(1);
     // Restoring twice: it is no longer pending.
     expect(
       (await sendJson(server, owner, "POST", `${envPath}/restore`, {})).status,

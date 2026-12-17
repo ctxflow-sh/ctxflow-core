@@ -9,6 +9,7 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import { snapshotTenant } from "./world.ts";
 import type { OrgRole } from "../../shared/access";
 
 let admin: postgres.Sql;
@@ -187,8 +188,14 @@ describe("L3 sole owner with other members", () => {
       { id: t.tenantId, organization: "l3", members: 3, others: { viewer: 2 } },
     ]);
 
+    const snapshotBefore = await snapshotTenant(admin, t.tenantId);
     const requested = await requestAccountDelete(owner.cookie);
     expect(requested.status).toBe(409);
+    // A refused request stores no token and changes nothing (catalogue 18: no trace).
+    expect(
+      await admin`select 1 from verification where identifier like 'delete-account-%' and value = ${owner.userId}`,
+    ).toHaveLength(0);
+    expect(await snapshotTenant(admin, t.tenantId)).toEqual(snapshotBefore);
     // Even with a valid link the delete stops (the check also runs before the user is removed).
     await admin`insert into verification (id, identifier, value, expires_at)
       values (${`ver-${t.tenantId}`}, 'delete-account-l3token', ${owner.userId}, now() + interval '1 hour')`;
@@ -199,6 +206,10 @@ describe("L3 sole owner with other members", () => {
     );
     expect(link.status).toBe(409);
     expect(await userExists(owner.userId)).toBe(true);
+    expect(await snapshotTenant(admin, t.tenantId)).toEqual(snapshotBefore);
+    expect(
+      await admin`select 1 from organization_deletion where tenant_id = ${t.tenantId}`,
+    ).toHaveLength(0);
 
     // Hand the owner role to a viewer: the account can go and the organization stays.
     const [target] = await admin<{ id: string }[]>`
