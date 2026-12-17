@@ -86,7 +86,7 @@ export function createApiKey(
   );
 }
 
-/** Deletes a key that was never handed out (its creation is undone); no error when it is gone. */
+/** Deletes a key that was never handed out, only to compensate a failed creation (no endpoint); no error when it is gone. */
 export async function deleteApiKey(
   ctx: TenantContext,
   input: { projectId: string; environmentId: string; keyId: string },

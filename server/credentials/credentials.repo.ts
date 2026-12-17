@@ -66,7 +66,7 @@ export async function disableOwned(
   return row;
 }
 
-/** Deletes a credential owned by `referenceId`; false when there is none. */
+/** Deletes a credential owned by `referenceId`, only to compensate a failed creation (no endpoint); false when there is none. */
 export async function deleteOwned(
   kind: CredentialKind,
   referenceId: string,

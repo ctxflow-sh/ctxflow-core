@@ -129,7 +129,7 @@ export async function revokeServiceKey(
   return row;
 }
 
-/** Deletes a service key that was never handed out (its creation is undone); no error when it is gone. */
+/** Deletes a service key that was never handed out, only to compensate a failed creation (no endpoint); no error when it is gone. */
 export async function deleteServiceKey(
   ctx: TenantContext,
   keyId: string,

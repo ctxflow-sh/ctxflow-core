@@ -127,7 +127,7 @@ export async function insert(
   return created;
 }
 
-/** Deletes a key that was never handed out (no trace is kept); false when there is none. */
+/** Deletes a key that was never handed out, only to compensate a failed creation (no endpoint); false when there is none. */
 export async function remove(
   uow: Tx,
   scope: KeyScope,
