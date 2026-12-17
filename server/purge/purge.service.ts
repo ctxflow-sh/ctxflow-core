@@ -21,7 +21,7 @@ import { isLastOwnerViolation } from "../utils/db-errors";
 import { deadlineReached } from "../utils/request-scope";
 import { rotatedNow } from "../utils/rotated";
 import { withTenant, withTenantSwitch, type Tx } from "../utils/tenant";
-import { kickPurgeSweep } from "./kick";
+import { kickTask } from "../jobs/kick";
 import * as purgeRepo from "./purge.repo";
 import {
   assertAccountDeletable,
@@ -74,7 +74,7 @@ export function restoreDeleted<S extends PurgeScope>(
 
 /**
  * "Delete now": marks a pending deletion to be purged without waiting for the grace period and
- * starts the sweep (`kickPurgeSweep`); the minute cron picks it up if the kick fails. Irreversible:
+ * starts the sweep (`kickTask`); the next claimed run picks it up if the kick fails. Irreversible:
  * a restore answers 409 afterwards. Same ids as `markDeleted`. 404 when not pending, 409 when the
  * parent is deleted too. The caller checks the role (the roles that may delete; owner for an
  * organization, checked in the database).
@@ -90,7 +90,7 @@ export async function purgeNow<S extends PurgeScope>(
       await purgeRepo.expediteDeletion(uow, scope, ids, expeditedBy),
     );
   });
-  kickPurgeSweep();
+  kickTask("purge:sweep");
 }
 
 /**
@@ -214,7 +214,7 @@ export async function purgeOrganizationNow(
     ),
   );
   assertExpedited("organization", status);
-  kickPurgeSweep();
+  kickTask("purge:sweep");
 }
 
 /**
@@ -289,7 +289,7 @@ const DUE_LIMIT = 100;
  * functions owned by `ctxflow_purger` (migration 0075). A step locks the chain and deletes at most
  * `PURGE_BATCH` rows, so a big environment takes many short transactions, across runs. The run is
  * bounded by the Workers deadline and by a batch budget, and starts at an item that rotates every
- * minute so a cut run never starves the rest. Run by the scheduled task `purge:sweep`.
+ * minute so a cut run never starves the rest. Run by the task `purge:sweep`.
  */
 export async function purgeDeleted(): Promise<PurgeSweepResult> {
   const result: PurgeSweepResult = {

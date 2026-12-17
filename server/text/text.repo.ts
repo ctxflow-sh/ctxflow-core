@@ -505,6 +505,11 @@ export async function turnText(
     };
   });
 
+  // A text older than the project's retention reads as expired before the sweep has deleted it.
+  const retentionMs = settings.retentionDays * 86_400_000;
+  const pastRetention = (row: TextRow): boolean =>
+    Date.now() - row.receivedAt.getTime() > retentionMs;
+
   // Stage 4: the values shown and still held, in the order of the response, while they fit.
   const candidates = [
     prompt,
@@ -515,7 +520,10 @@ export async function turnText(
       c.error,
       ...c.items.map((i) => i.row),
     ]),
-  ].filter((r): r is TextRow => r !== null && r !== "unread" && r.live);
+  ].filter(
+    (r): r is TextRow =>
+      r !== null && r !== "unread" && r.live && !pastRetention(r),
+  );
   const fetched = withinBudget(candidates);
   const values = new Map<number, string>();
   if (fetched.size > 0) {
@@ -537,6 +545,7 @@ export async function turnText(
       bytes: row.bytes,
       receivedAt: row.receivedAt.toISOString(),
     };
+    if (pastRetention(row)) return { ...base, state: "expired", text: null };
     const text = values.get(row.id) ?? null;
     if (text !== null) {
       return { ...base, state: row.truncated ? "truncated" : "stored", text };

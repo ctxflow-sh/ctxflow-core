@@ -174,7 +174,7 @@ export interface OAuthSweepResult {
 }
 
 const BATCH = 500;
-/** Most batches of one run: the cron runs every minute and takes the rest next time. */
+/** Most batches of one run: a run leaves the rest for the next claimed run. */
 const MAX_BATCHES = 20;
 /** Days an expired refresh token is kept (it still tells a replay from an unknown token). */
 const REFRESH_GRACE_DAYS = 7;

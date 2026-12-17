@@ -3,7 +3,7 @@ import { log } from "../../log";
 import { sweepLedgerRetention } from "../../retention/retention.service";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
-/** Scheduled sweep (see `nitro.scheduledTasks`): applies the ledger retention of each environment. */
+/** Sweep that activity starts, at most once an hour (see `server/jobs`): applies the ledger retention of each environment. */
 export default defineTask({
   meta: {
     description:
@@ -11,7 +11,7 @@ export default defineTask({
   },
   async run() {
     try {
-      // Own DB client on Workers (a cron invocation has no request scope).
+      // Own DB client on Workers (a task run has no request scope of its own on Workers).
       return { result: await runInScope(sweepLedgerRetention) };
     } catch (error) {
       log.error("ledger.sweep_failed", {}, error);
