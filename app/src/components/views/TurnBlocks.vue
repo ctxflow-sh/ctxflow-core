@@ -25,6 +25,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
 import StoppedSignals from "@/components/views/StoppedSignals.vue";
+import TurnQa from "@/components/views/TurnQa.vue";
 import TurnPanel from "@/components/views/TurnPanel.vue";
 import TurnReadChips from "@/components/views/TurnReadChips.vue";
 import TurnTimeline from "@/components/views/TurnTimeline.vue";
@@ -237,8 +238,9 @@ const itemName = computed(() => {
         class="flex min-h-0 flex-col lg:flex-1 lg:overflow-auto"
         data-testid="turn-body"
       >
-        <StoppedSignals class="m-3.5 mb-0" :signals="stopped" />
-        <header class="flex flex-col gap-1 px-3.5 pt-3">
+        <StoppedSignals class="m-3.5 mb-0 shrink-0" :signals="stopped" />
+        <TurnQa class="shrink-0" :text="text.value" />
+        <header class="flex shrink-0 flex-col gap-1 px-3.5 pt-3">
           <p
             v-if="step"
             class="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
@@ -300,6 +302,7 @@ const itemName = computed(() => {
           @span="selection.pickSpan"
         />
         <TurnTimeline
+          class="shrink-0"
           :turn="turn"
           :calls="calls"
           :missing="missing"
@@ -334,11 +337,15 @@ const itemName = computed(() => {
           <TurnPanel
             :environment-id="view.environmentId"
             :turn="turn"
+            :calls="calls"
+            :missing="missing"
             :panel="selection.panel.value"
             :item="selection.item.value"
             :item-name="itemName"
             :span="selection.span.value"
             @pick-span="selection.pickSpan"
+            @pick-item="selection.pickItem"
+            @clear-item="selection.clearItem"
           />
         </ResizableDock>
       </Tabs>

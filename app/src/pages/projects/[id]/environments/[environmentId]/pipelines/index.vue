@@ -17,6 +17,7 @@ import {
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
+import ChipGroup from "@/components/views/ChipGroup.vue";
 import LinkTabs from "@/components/views/LinkTabs.vue";
 import NotInstrumented from "@/components/views/NotInstrumented.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -276,7 +277,6 @@ const hasResults = computed(() =>
           <Toolbar :active-count="activeFilters">
             <template #leading>
               <LinkTabs
-                variant="underline"
                 :tabs="statusTabs"
                 :current="status ?? 'all'"
                 label="Status"
@@ -296,9 +296,8 @@ const hasResults = computed(() =>
               <span class="text-xs whitespace-nowrap text-muted-foreground"
                 >Group by</span
               >
-              <LinkTabs
-                variant="underline"
-                :tabs="groupTabs"
+              <ChipGroup
+                :options="groupTabs"
                 :current="groupBy ?? 'none'"
                 label="Group by"
                 testid="pipeline-group-by"

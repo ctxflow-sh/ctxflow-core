@@ -15,7 +15,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import InfoPopover from "@/components/views/InfoPopover.vue";
 import { formatDateTime } from "@/lib/format";
+import { LOCAL_HINT, REMOTE_HINT } from "@/lib/turn-view";
 import { TIGHT } from "@/lib/table-cards";
 
 const pathOf = useEnvPathOf();
@@ -42,8 +44,20 @@ function lastCall(t: ActionTotals): string {
           <TableHead>End user</TableHead>
           <TableHead class="text-right">Calls</TableHead>
           <TableHead class="text-right">Failed</TableHead>
-          <TableHead class="text-right">Remote</TableHead>
-          <TableHead class="text-right">Local</TableHead>
+          <TableHead class="text-right"
+            ><span class="inline-flex items-center gap-1"
+              >Remote<InfoPopover
+                label="remote calls"
+                :text="REMOTE_HINT"
+                testid="action-users-remote-info" /></span
+          ></TableHead>
+          <TableHead class="text-right"
+            ><span class="inline-flex items-center gap-1"
+              >Local<InfoPopover
+                label="local calls"
+                :text="LOCAL_HINT"
+                testid="action-users-local-info" /></span
+          ></TableHead>
           <TableHead>Last call</TableHead>
         </TableRow>
       </TableHeader>

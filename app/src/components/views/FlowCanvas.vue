@@ -131,6 +131,8 @@ const { width: room, height: roomHeight } = useElementSize(root, {
   height: 0,
 });
 const inner = computed(() => Math.max(room.value, 280));
+/** The box has a size. In a hidden container (`display: none` above) it has none: the library stays unmounted, so it never fits a 0 x 0 view. */
+const shown = computed(() => room.value > 0 && roomHeight.value > 0);
 /** Nothing is built before the box is measured, so the first layout is for the real room. */
 const layout = computed(() =>
   mounted.value ? props.build(inner.value) : null,
@@ -259,6 +261,10 @@ function settle(): void {
   requestAnimationFrame(() => requestAnimationFrame(() => (painted = true)));
 }
 watch(sizeKey, () => void nextTick(() => fit(!painted)));
+// The library is gone with the box: its instance goes too, and `init` brings a new one when the box shows again.
+watch(shown, (now) => {
+  if (!now) flow.value = null;
+});
 
 function onInit(instance: VueFlowInstance): void {
   flow.value = instance;
@@ -875,7 +881,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
     @wheel.passive="onWheel"
   >
     <VueFlow
-      v-if="layout"
+      v-if="layout && shown"
       :nodes="nodes"
       :edges="edges"
       :default-viewport="fitted"

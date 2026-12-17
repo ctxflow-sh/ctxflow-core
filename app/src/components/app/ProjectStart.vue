@@ -8,7 +8,7 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { ArrowRight, Check } from "@lucide/vue";
 import type { EnvironmentRow } from "#shared/environment-status";
-import { environmentPath } from "@/lib/nav";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
 
 const props = defineProps<{
   projectId: string;
@@ -85,7 +85,7 @@ const firstWithKey = computed(() =>
           To the OTLP endpoint above, with the key.
           <RouterLink
             v-if="firstWithKey"
-            :to="environmentPath(projectId, firstWithKey.id, 'keys')"
+            :to="environmentKeysPath(projectId, firstWithKey.id)"
             class="text-primary underline-offset-4 hover:underline"
             >Setup snippets</RouterLink
           >

@@ -26,7 +26,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 import { displayName } from "#shared/display-name";
 
 defineProps<{
@@ -102,14 +102,17 @@ const nameOf = (r: ConversationSummary) =>
         >
           <RouterLink
             v-if="r.principalRef !== null"
-            :to="{ path: pathOf('tools'), query: { user: r.principalRef } }"
+            :to="{
+              path: pathOf('conversations'),
+              query: { user: r.principalRef },
+            }"
             class="relative z-10 hover:text-foreground hover:underline"
             data-testid="conversation-user-link"
             >{{ r.principalRef }}</RouterLink><span v-else class="italic"
             >No user</span
           >
           · {{ agentName(r)
-          }}<span class="md:hidden"> · {{ r.turnCount }} turns</span>
+          }}<span class="md:hidden"> · {{ plural(r.turnCount, "turn") }}</span>
         </TableCell>
         <TableCell
           :class="CARD_CELL"
@@ -119,7 +122,10 @@ const nameOf = (r: ConversationSummary) =>
         <TableCell
           :class="CARD_CELL"
           class="text-right tabular-nums max-md:hidden"
-          >{{ r.turnCount }}<span class="sr-only"> turns</span></TableCell
+          >{{ r.turnCount
+          }}<span class="sr-only">
+            {{ r.turnCount === 1 ? "turn" : "turns" }}</span
+          ></TableCell
         >
         <TableCell :class="CARD_CELL" class="max-md:col-span-2">
           <IssueIcons :counts="r.omissionsByKind" />

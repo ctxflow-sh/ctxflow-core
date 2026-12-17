@@ -1,8 +1,7 @@
 <script setup lang="ts">
-/** Usage overview of an environment: stale and delivered context, issues by kind and trace quality. */
+/** Context quality of an environment (route `/usage`): stale and delivered context, issues by kind and trace quality. */
 import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
-import { computed } from "vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
@@ -17,12 +16,11 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime } from "@/lib/format";
 
 const env = useEnvironmentView();
-useTitle(() => `Usage · ${env.environmentName.value} · ctxflow`);
+useTitle(() => `Context quality · ${env.environmentName.value} · ctxflow`);
 
-const reads = useViewReads("Usage", env);
+const reads = useViewReads("Context quality", env);
 const {
   data: metrics,
   error: metricsError,
@@ -81,13 +79,6 @@ async function retry(): Promise<void> {
     refreshCounts(),
   ]);
 }
-
-/** The applied range, as the server answered it. */
-const rangeLabel = computed(() => {
-  const from = metrics.value?.range.from ?? env.range.value.from;
-  const to = metrics.value?.range.to ?? env.range.value.to;
-  return `${formatDateTime(from)} to ${formatDateTime(to)}`;
-});
 </script>
 
 <template>
@@ -100,10 +91,7 @@ const rangeLabel = computed(() => {
         @select="env.setRange"
         @apply="env.setCustomRange"
       />
-      <ViewHeader title="Usage">
-        <Badge variant="outline" data-testid="usage-range">{{
-          rangeLabel
-        }}</Badge>
+      <ViewHeader title="Context quality">
         <Badge variant="outline" class="max-xl:hidden">All agents</Badge>
       </ViewHeader>
       <EnvironmentGate
@@ -128,7 +116,7 @@ const rangeLabel = computed(() => {
         <BusyRegion
           v-else-if="metrics && omissions && delivered"
           v-bind="loading.region.value"
-          class="flex min-h-0 flex-1 flex-col"
+          class="flex flex-col"
         >
           <UsageOverview
             :metrics="metrics"

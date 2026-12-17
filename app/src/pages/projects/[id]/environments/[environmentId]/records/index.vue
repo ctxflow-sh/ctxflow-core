@@ -24,9 +24,7 @@ import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { Badge } from "@/components/ui/badge";
 import { orpc } from "@/lib/orpc";
-import { rangeText } from "@/lib/range";
 
 const env = useEnvironmentView();
 useTitle(() => `Records · ${env.environmentName.value} · ctxflow`);
@@ -75,7 +73,7 @@ function olderVersions(): void {
 
 <template>
   <EnvironmentBoundary :env="env">
-    <EdgePage workspace>
+    <EdgePage>
       <RangePicker
         :preset="env.rangePreset.value"
         :range="env.range.value"
@@ -103,17 +101,9 @@ function olderVersions(): void {
           v-else-if="loading.skeleton.value && !records"
           class="p-3"
         />
-        <BusyRegion
-          v-else
-          class="flex min-h-0 flex-1 flex-col"
-          v-bind="loading.region.value"
-        >
-          <div
-            class="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]"
-          >
-            <div
-              class="flex min-w-0 flex-col border-border lg:min-h-0 lg:border-r"
-            >
+        <BusyRegion v-else class="flex flex-col" v-bind="loading.region.value">
+          <div class="flex flex-col">
+            <div class="flex min-w-0 flex-col border-b border-border">
               <RecordsBySource
                 v-if="records"
                 :data="records"
@@ -123,22 +113,11 @@ function olderVersions(): void {
                 @older="older"
               />
             </div>
-            <div
-              class="flex min-w-0 flex-col border-t border-border lg:min-h-0 lg:border-t-0"
-            >
+            <div class="flex min-w-0 flex-col">
               <template v-if="versions">
-                <Panel scroll>
+                <Panel>
                   <template #header>
-                    <PanelHeader title="Per record">
-                      <Badge
-                        variant="outline"
-                        class="text-muted-foreground"
-                        data-testid="record-versions-window"
-                        >{{
-                          rangeText(versions.window.from, versions.window.to)
-                        }}</Badge
-                      >
-                    </PanelHeader>
+                    <PanelHeader title="Per record" />
                   </template>
                   <RecordVersionsTable
                     v-if="

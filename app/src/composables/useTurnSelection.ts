@@ -72,6 +72,8 @@ export function useTurnSelection() {
     },
     pickItem: (i: PickedItem) =>
       change({ ...clear, panel: "lineage", item: `${i.call}:${i.rank}` }),
+    /** Lets go of the picked item and stays on the same tab. */
+    clearItem: () => change({ item: null }),
     pickSpan: (ref: string) => change({ panel: "detail", span: ref }),
     /** Drops the turn (below `md` that goes back to the list of turns). */
     closeTurn: () => change({ ...clear, turn: null, panel: null }),

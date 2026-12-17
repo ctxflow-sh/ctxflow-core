@@ -23,7 +23,7 @@ import { useEnvironmentStatus } from "@/composables/useEnvironmentStatus";
 import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { readCookie, writeCookie } from "@/lib/cookie";
 import { errorStatus, isNotFound } from "@/lib/errors";
-import { environmentPath } from "@/lib/nav";
+import { environmentKeysPath, environmentPath } from "@/lib/nav";
 import { orpc } from "@/lib/orpc";
 import {
   DEFAULT_RANGE_PRESET,
@@ -31,6 +31,7 @@ import {
   isoBound,
   presetFrom,
   rangePresetOf,
+  rangeText,
   type RangePreset,
 } from "@/lib/range";
 import { hasSignals, missingSignals } from "@/lib/signals";
@@ -359,9 +360,14 @@ export function useEnvironmentView() {
   /** Says it when `callWindow` cut the range the user asked for (longer than 30 days); null otherwise. */
   const callWindowNote = computed<string | null>(() => {
     const { from, to } = range.value;
-    return Date.parse(to) - Date.parse(from) > MAX_WINDOW_MS
-      ? "This range is longer than 30 days: the call views show the last 30 days of it."
-      : null;
+    if (Date.parse(to) - Date.parse(from) <= MAX_WINDOW_MS) return null;
+    const shown = rangeText(callWindow.value.from, callWindow.value.to);
+    const suffix = shown === null ? "" : " (" + shown + ")";
+    return (
+      "This range is longer than 30 days: the call views show the last 30 days of it" +
+      suffix +
+      "."
+    );
   });
 
   /** The range as a string: watch this, not `range` (a new object on every query change, cursors included). */
@@ -415,7 +421,7 @@ export function useEnvironmentView() {
     /** Path of a view of this environment (links). */
     pathOf: (segment: string) =>
       environmentPath(projectId, environmentId, segment),
-    /** Where the API keys of the environment are managed: its Keys view. */
-    keysHref: environmentPath(projectId, environmentId, "keys"),
+    /** Where the API keys of the environment are managed: the Keys section of its settings. */
+    keysHref: environmentKeysPath(projectId, environmentId),
   };
 }

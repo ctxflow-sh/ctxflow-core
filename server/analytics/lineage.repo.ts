@@ -1293,6 +1293,8 @@ export interface C6Aggregate {
     stale: number;
     byDay: { day: string; known: number; stale: number }[];
   } | null;
+  /** With `staleTurns`: the trace ids (turns) with a stale item. Null when not asked for. */
+  staleTurns: string[] | null;
 }
 
 /** A retrieved item of the slice with its turn. */
@@ -1303,6 +1305,9 @@ interface SliceItem extends LineageItem {
 
 /** The most items of a slice a C6 aggregate evaluates; the coverage says when the slice has more. */
 const MAX_C6_ITEMS = 20_000;
+
+/** Why a stale count is an undercount when C6 hit its item cap (one text for every reader). */
+export const C6_CAPPED_REASON = `Counted on the newest ${MAX_C6_ITEMS.toLocaleString("en-US")} retrieved items of the range`;
 
 /** A document item of a tool span, as the slice and probe queries return it. */
 type ItemRow = {
@@ -1394,7 +1399,11 @@ export async function c6Aggregate(
   tx: Tx,
   chain: LedgerContext,
   query: C6Scope,
-  options: { staleSources?: number; turnCounts?: boolean } = {},
+  options: {
+    staleSources?: number;
+    turnCounts?: boolean;
+    staleTurns?: boolean;
+  } = {},
 ): Promise<C6Aggregate> {
   const { items, truncated } = await sliceItems(tx, chain, query, MAX_C6_ITEMS);
   const evaluated = await evaluateItems(tx, chain, items);
@@ -1481,6 +1490,7 @@ export async function c6Aggregate(
             })),
         }
       : null,
+    staleTurns: options.staleTurns ? [...turnsStale] : null,
   };
 }
 

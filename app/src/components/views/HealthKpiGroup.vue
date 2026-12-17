@@ -54,14 +54,18 @@ defineProps<{ group: KpiGroup }>();
             class="hidden shrink-0 text-muted-foreground max-md:block xl:block"
           />
           <!-- Room for the (i) that sits over this end of the row. -->
-          <span v-if="k.why" class="w-5 shrink-0" aria-hidden="true" />
+          <span
+            v-if="k.why ?? k.hint"
+            class="w-5 shrink-0"
+            aria-hidden="true"
+          />
         </RouterLink>
         <InfoPopover
-          v-if="k.why"
+          v-if="k.why ?? k.hint"
           :label="k.label"
-          :text="k.why.text"
-          :unlocked-by="k.why.unlockedBy"
-          :docs-path="k.why.docsPath"
+          :text="k.why?.text ?? k.hint"
+          :unlocked-by="k.why?.unlockedBy"
+          :docs-path="k.why?.docsPath"
           class="absolute top-1/2 right-3 z-10 -translate-y-1/2"
           :testid="`kpi-${k.id}-info`"
         />

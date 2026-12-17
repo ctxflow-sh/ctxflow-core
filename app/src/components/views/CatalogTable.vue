@@ -25,6 +25,7 @@ import {
   documentName,
   documentNameClass,
   formatDateTime,
+  plural,
   versionLabel,
 } from "@/lib/format";
 import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
@@ -170,7 +171,7 @@ function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
                 <RouterLink
                   v-if="conversationsOf(d)"
                   :to="conversationsOf(d) ?? ''"
-                  class="text-primary underline underline-offset-2"
+                  class="inline-block min-h-6 min-w-6 text-right leading-6 text-primary underline underline-offset-2"
                   title="Conversations that retrieved this document"
                   :aria-label="`${d.retrieved} retrievals: conversations that retrieved ${d.sourceId}`"
                   data-testid="link-retrieved"
@@ -179,7 +180,7 @@ function conversationsOf(d: CatalogDoc): RouteLocationRaw | null {
                 >
                 <template v-else>{{ d.retrieved }}</template>
                 <span class="ml-1 text-xs text-muted-foreground"
-                  >in {{ d.turns }} turns</span
+                  >in {{ plural(d.turns, "turn") }}</span
                 >
               </TableCell>
               <TableCell

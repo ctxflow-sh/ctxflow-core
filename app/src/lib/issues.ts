@@ -23,6 +23,8 @@ interface IssueSpec {
   label: string;
   icon: Component;
   tone: Exclude<StateTone, "ok">;
+  /** What the count of the Usage list counts: `[one, many]`. The conversation chips always count conversations. */
+  unit: readonly [string, string];
   /** One sentence for the (i) popover. */
   info: string;
   /** What the environment must report to measure it, in plain words (no signal codes). */
@@ -36,6 +38,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Stale context",
     icon: FileClock,
     tone: "attention",
+    unit: ["item", "items"],
     info: "The agent got an item (chunk or record) whose source had changed or was deleted when it was retrieved.",
     needs: "source reads from the ingestion",
   },
@@ -45,6 +48,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Missing retrieval",
     icon: SearchX,
     tone: "attention",
+    unit: ["turn", "turns"],
     info: "The agent answered a turn without retrieving any context.",
     needs: "retrieval and tool spans",
   },
@@ -54,6 +58,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Failed tool",
     icon: WrenchOff,
     tone: "failed",
+    unit: ["call", "calls"],
     info: "A tool call of the turn ended with an error.",
     needs: "tool spans",
   },
@@ -63,6 +68,7 @@ export const ISSUES: Record<IssueSlug, IssueSpec> = {
     label: "Failed retrieval",
     icon: SearchSlash,
     tone: "failed",
+    unit: ["call", "calls"],
     info: "A retrieval or rerank call of the turn ended with an error. A search tool the model called is a tool: its failure is a failed tool.",
     needs: "retrieval spans",
   },

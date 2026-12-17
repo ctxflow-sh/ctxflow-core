@@ -16,10 +16,16 @@ withDefaults(
     /** The figure; absent while `unavailable`. */
     value?: string | number;
     tone?: StateTone;
+    /** `compact`: less padding and a smaller figure, for a wide, short panel. */
+    size?: "default" | "compact";
     /** One line under the figure, e.g. "12 of 61 chunks". */
     sub?: string;
     /** The figure cannot be computed: the reason of the server instead of a value, never a 0. */
     unavailable?: { reason: string | null };
+    /** What unlocks the figure; shown in the (i). */
+    unlockedBy?: string | null;
+    /** Opt-in: write the reason of an `unavailable` figure under "Not measured here." (and not in the (i)). */
+    showReason?: boolean;
     /** The list behind the count; makes `sub` a link. */
     to?: RouteLocationRaw;
     /** 0..1, drawn as a bar; no bar when absent. */
@@ -35,6 +41,7 @@ withDefaults(
   }>(),
   {
     tone: "neutral",
+    size: "default",
     testid: "kpi-tile",
     titleTestid: "card-title",
     valueTestid: "card-value",
@@ -46,7 +53,8 @@ withDefaults(
 <template>
   <article
     :class="[
-      'relative flex min-w-0 flex-col border-r border-b border-border bg-background px-4 py-3',
+      'relative flex min-w-0 flex-col border-r border-b border-border bg-background',
+      size === 'compact' ? 'px-3.5 py-1.5' : 'px-4 py-3',
       unavailable && 'border-dashed',
     ]"
     :data-testid="testid"
@@ -54,32 +62,52 @@ withDefaults(
     :data-status="unavailable ? 'unavailable' : 'available'"
   >
     <InfoPopover
-      v-if="info || $slots.info || unavailable?.reason"
+      v-if="
+        info ||
+        $slots.info ||
+        unlockedBy ||
+        (unavailable?.reason && !showReason)
+      "
       :label="title"
       :text="info"
       :docs-path="docsPath"
+      :unlocked-by="unlockedBy"
       class="absolute top-2 right-2.5"
       :testid="`${testid}-info`"
     >
       <slot name="info" />
-      <p v-if="unavailable?.reason" data-testid="unavailable-reason">
+      <p
+        v-if="unavailable?.reason && !showReason"
+        data-testid="unavailable-reason"
+      >
         {{ unavailable.reason }}
       </p>
     </InfoPopover>
     <h3 class="truncate pr-6 text-xs text-muted-foreground">
       <span :data-testid="titleTestid">{{ title }}</span>
     </h3>
-    <p
-      v-if="unavailable"
-      class="mt-1 text-sm text-muted-foreground"
-      :data-testid="`${testid}-unavailable`"
-    >
-      Not measured here.
-    </p>
+    <template v-if="unavailable">
+      <p
+        class="mt-1 text-sm text-muted-foreground"
+        :data-testid="`${testid}-unavailable`"
+      >
+        Not measured here.
+      </p>
+      <p
+        v-if="showReason && unavailable.reason"
+        class="mt-0.5 text-xs text-muted-foreground"
+        data-testid="unavailable-reason"
+      >
+        {{ unavailable.reason }}
+      </p>
+    </template>
     <template v-else>
       <p
         :class="[
-          'mt-0.5 truncate text-2xl font-semibold tracking-[-0.02em] tabular-nums',
+          'truncate font-semibold tabular-nums',
+          size === 'compact'
+            ? 'text-base tracking-[-0.01em]'
+            : 'mt-0.5 text-2xl tracking-[-0.02em]',
           tone === 'neutral' ? 'text-foreground' : TONE_TEXT[tone],
         ]"
         :data-testid="valueTestid"

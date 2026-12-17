@@ -26,7 +26,7 @@ const peak = computed(() =>
       title="Failed"
       :value="summary.totals.failures"
       :tone="summary.totals.failures > 0 ? 'failed' : 'neutral'"
-      :sub="`${summary.totals.calls - summary.totals.failures} not failed`"
+      :sub="`${summary.totals.calls - summary.totals.failures} succeeded`"
       testid="stat-tile"
       title-testid="stat-label"
       value-testid="stat-value"

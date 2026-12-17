@@ -12,7 +12,7 @@ import AlertLine from "@/components/views/AlertLine.vue";
 import DataReceived from "@/components/views/DataReceived.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { SILENT_AFTER_MS, ingestTone } from "#shared/environment-status";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, plural } from "@/lib/format";
 
 const env = useEnvironmentView();
 useTitle(() => `Data received · ${env.environmentName.value} · ctxflow`);
@@ -74,8 +74,8 @@ const rejection = computed(() => status.value?.rejection ?? null);
           No agent data since {{ formatDateTime(silent) }}.
         </AlertLine>
         <AlertLine v-else-if="stopped" tone="attention">
-          {{ stopped.name }} stopped {{ stopped.daysAgo }} days ago; turns keep
-          arriving.
+          {{ stopped.name }} stopped {{ plural(stopped.daysAgo, "day") }} ago;
+          turns keep arriving.
         </AlertLine>
       </div>
       <DataReceived :caps="env.caps.value" :now="now" :kind="status?.kind" />

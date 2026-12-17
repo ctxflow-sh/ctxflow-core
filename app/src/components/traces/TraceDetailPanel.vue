@@ -68,7 +68,12 @@ const selected = computed(() => {
             v-if="data.missingParentCount"
             class="text-warning"
             data-testid="trace-missing-parents"
-            >{{ data.missingParentCount }} spans have missing parents.</span
+            >{{
+              data.missingParentCount === 1
+                ? "1 span has"
+                : `${data.missingParentCount} spans have`
+            }}
+            missing parents.</span
           >
         </div>
         <div

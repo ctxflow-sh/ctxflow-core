@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * First run, before the shell: one screen for the organization, the first project and its first
- * environment (Development preselected), then the key once with its set-up, then Health waiting
- * for the first trace. `?new` keeps the organization-only form (another organization of a user
+ * environment (Development preselected), then the key once with its set-up. Health, waiting for
+ * the first trace, is the continuation and not a step here. `?new` keeps the organization-only form (another organization of a user
  * who already has one); invitees who arrive by the link join through `/accept-invitation`; a user who signs in
  * directly sees their pending invitations first.
  */
@@ -94,7 +94,7 @@ const demoChat = computed(() => demoStatus.data.value?.chat === true);
 /** "Your own agent" is the default: it keeps the flow of an instance without a demo. */
 const start = ref<"own" | "demo">("own");
 const demo = computed(() => demoOffered.value && start.value === "demo");
-const STEPS_OWN = ["Name", "Key", "First trace"] as const;
+const STEPS_OWN = ["Name", "Key"] as const;
 const STEPS_DEMO = ["Name", "Demo"] as const;
 const steps = computed<readonly string[]>(() =>
   demo.value ? STEPS_DEMO : STEPS_OWN,

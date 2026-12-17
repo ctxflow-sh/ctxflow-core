@@ -6,7 +6,12 @@
  */
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import TimingCell from "@/components/traces/TimingCell.vue";
-import { formatDateTime } from "@/lib/format";
+import {
+  formatDateTime,
+  formatMs,
+  MS_ELAPSED,
+  spanStatusText,
+} from "@/lib/format";
 import SortedHead from "@/components/traces/SortedHead.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import { SPAN_SORT_OPTIONS, type SpanSummary } from "#shared/trace-read";
@@ -96,11 +101,11 @@ const COLUMNS = [
         <TimingCell label="Received" muted>{{
           formatDateTime(r.receivedAt)
         }}</TimingCell><TimingCell label="Duration">{{
-          r.durationMs === null ? "—" : `${r.durationMs.toFixed(2)} ms`
+          r.durationMs === null ? "—" : formatMs(r.durationMs, MS_ELAPSED)
         }}</TimingCell>
         <TableCell :class="CARDS_LG.cell"
           ><Badge :variant="r.status === 'error' ? 'destructive' : 'soft'">{{
-            r.status
+            spanStatusText(r.status)
           }}</Badge></TableCell
         >
         <TableCell :class="CARDS_LG.cell" class="max-lg:col-span-2">

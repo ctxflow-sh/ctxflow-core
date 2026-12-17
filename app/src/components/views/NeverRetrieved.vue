@@ -2,14 +2,14 @@
 /**
  * The "Never retrieved" tab of Catalog: live chunks of the index that no agent retrieved in the
  * range, by document or by chunk. Renders one `NeverRetrieved` response; every figure, ratio and
- * status comes from the API. The tab links go in the `tabs` slot, the level switch and the range
- * on the right of the same toolbar. The documents level is a table from `md` and a card per document below it.
+ * status comes from the API. The tab links go in the `tabs` slot, the level switch
+ * on the right of the same toolbar (the range is the header's). The documents level is a table from `md` and a card per document below it.
  */
 
 import { computed } from "vue";
 import { CircleHelp, PartyPopper } from "@lucide/vue";
-import { appliedRangeText } from "@/lib/range";
 import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
+import ChipGroup from "@/components/views/ChipGroup.vue";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -24,7 +24,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import {
   documentName,
   documentNameClass,
@@ -57,6 +56,10 @@ defineEmits<{
 const content = computed(() => props.data.result.value);
 const page = computed(() => content.value?.page ?? null);
 const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
+/** The level a chip id names (the chips are built from `LEVELS`; an unknown id keeps the documents). */
+function levelOf(id: string): NeverRetrievedLevel {
+  return LEVELS.find((l) => l === id) ?? "documents";
+}
 </script>
 
 <template>
@@ -64,27 +67,14 @@ const LEVELS: readonly NeverRetrievedLevel[] = ["documents", "chunks"];
     <Toolbar>
       <template #leading><slot name="tabs" /></template>
       <template #trailing>
-        <div class="flex gap-1.5" data-testid="level-switch">
-          <button
-            v-for="l in LEVELS"
-            :key="l"
-            type="button"
-            :class="[
-              'rounded-md px-2.5 py-1 font-mono text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              level === l
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:text-foreground',
-            ]"
-            :aria-pressed="level === l"
-            :data-testid="`level-${l}`"
-            @click="$emit('update:level', l)"
-          >
-            {{ l }}
-          </button>
-        </div>
-        <Badge variant="outline" data-testid="range-badge">{{
-          appliedRangeText(data.range)
-        }}</Badge>
+        <ChipGroup
+          :options="LEVELS.map((l) => ({ id: l, label: l }))"
+          :current="level"
+          label="Level"
+          testid="level-switch"
+          item-testid="level-"
+          @select="(id) => $emit('update:level', levelOf(id))"
+        />
       </template>
     </Toolbar>
 

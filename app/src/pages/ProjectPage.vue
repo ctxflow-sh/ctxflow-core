@@ -28,6 +28,7 @@ import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { usePurgeNow } from "@/composables/usePurgeNow";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
+import { plural } from "@/lib/format";
 import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
@@ -415,12 +416,12 @@ async function create(envName: string): Promise<void> {
                 >
                   <template v-if="settings.storeText"
                     >Prompts, answers, chunks and tool results are kept for
-                    {{ settings.textRetentionDays }} days, then deleted.
-                    Metrics, hashes and lineage stay.</template
+                    {{ plural(settings.textRetentionDays, "day") }}, then
+                    deleted. Metrics, hashes and lineage stay.</template
                   ><template v-else
                     >Off: ingestion rejects spans that carry text. Text already
                     stored is deleted after
-                    {{ settings.textRetentionDays }} days.</template
+                    {{ plural(settings.textRetentionDays, "day") }}.</template
                   >
                 </p>
               </div>

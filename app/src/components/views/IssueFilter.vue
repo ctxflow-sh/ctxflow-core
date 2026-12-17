@@ -10,6 +10,7 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import type { OmissionCounts } from "#shared/agent-read";
 import type { OmissionKind } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
+import { chipClass } from "@/lib/chip";
 import { TONE_TEXT } from "@/lib/state-tone";
 
 const props = defineProps<{
@@ -18,11 +19,16 @@ const props = defineProps<{
   counts: OmissionCounts | null;
   /** Kinds the environment cannot compute; their chips are disabled. A null count of any other kind shows no number. */
   unavailable?: readonly OmissionKind[];
+  /** Kinds whose count is an undercount: the chip shows "n+" and the reason as its tooltip. */
+  partial?: readonly { kind: OmissionKind; reason: string }[];
   /** Current query; the chips change `issue` only and keep the other filters. */
   query: LocationQuery;
   /** Wrap onto several lines (in the filters sheet) instead of staying on one row of the toolbar. */
   wrap?: boolean;
 }>();
+
+const partialOf = (kind: OmissionKind): string | undefined =>
+  props.partial?.find((p) => p.kind === kind)?.reason;
 
 function withIssue(slug: IssueSlug | null): LocationQuery {
   // A new issue starts at the newest page: the cursor of the old list does not apply.
@@ -50,12 +56,7 @@ const ACTIVE_RING: Record<string, string> = {
     <RouterLink
       :to="{ query: withIssue(null) }"
       :aria-current="active === null ? 'true' : undefined"
-      :class="[
-        'shrink-0 rounded-full border px-2.5 py-0.5 text-xs transition-colors',
-        active === null
-          ? 'border-foreground/40 bg-secondary text-foreground'
-          : 'border-border text-muted-foreground hover:text-foreground',
-      ]"
+      :class="chipClass(active === null)"
       data-testid="issue-chip-all"
       >All</RouterLink
     >
@@ -78,11 +79,12 @@ const ACTIVE_RING: Record<string, string> = {
         :to="{ query: withIssue(active === i.slug ? null : i.slug) }"
         :aria-current="active === i.slug ? 'true' : undefined"
         :class="[
-          'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+          'inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors',
           active === i.slug
             ? `${ACTIVE_RING[i.tone]} text-foreground`
             : 'border-border text-muted-foreground hover:text-foreground',
         ]"
+        :title="partialOf(i.kind)"
         :data-testid="`issue-chip-${i.slug}`"
       >
         <component
@@ -99,7 +101,8 @@ const ACTIVE_RING: Record<string, string> = {
               ? TONE_TEXT[i.tone]
               : 'text-muted-foreground'
           "
-          >{{ counts[i.kind] }}</span
+          >{{ counts[i.kind]
+          }}{{ partialOf(i.kind) === undefined ? "" : "+" }}</span
         >
       </RouterLink>
     </template>

@@ -4,11 +4,12 @@
  * generated, its executions and its spans. What the reader picks in the panel changes what the graph
  * shows (the path of an item, the items of an edge, a step filter), and the picks live in the URL.
  */
+import { usePageEscape } from "@/composables/usePageEscape";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import { ChevronLeft, CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import { useQuery } from "@tanstack/vue-query";
-import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
+import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, nextTick, ref } from "vue";
 import { RouterLink, useRoute, type LocationQueryRaw } from "vue-router";
 import type { RunItem } from "#shared/pipelines";
@@ -17,7 +18,7 @@ import QueryState from "@/components/app/QueryState.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
-import LinkTabs from "@/components/views/LinkTabs.vue";
+import ChipGroup from "@/components/views/ChipGroup.vue";
 import PipelineSteps from "@/components/views/PipelineSteps.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
 import RunGraphLegend from "@/components/views/RunGraphLegend.vue";
@@ -41,7 +42,7 @@ import {
 import { useRunItems } from "@/composables/useRunItems";
 import { isAbort, isNotFound } from "@/lib/errors";
 import { orpc } from "@/lib/orpc";
-import { formatDateTime, formatSpan } from "@/lib/format";
+import { formatDateTime, formatSpan, plural } from "@/lib/format";
 import { motionVars } from "@/lib/canvas-motion";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
 import { EXPAND_MAX, itemsLabel, projectRun } from "@/lib/run-graph";
@@ -250,12 +251,7 @@ function showEdge(id: string): void {
   dock.value?.expand();
   state.patch({ tab: "data", edge: id, kind: null, step: null });
 }
-/** Layers that own the Escape key while they are open (the list of flows, a menu): the page leaves it to them. */
-const LAYER =
-  '[role="dialog"], [role="menu"], [role="listbox"], [data-reka-popper-content-wrapper]';
-useEventListener(document, "keydown", (e: KeyboardEvent) => {
-  if (e.key !== "Escape" || e.defaultPrevented) return;
-  if (e.target instanceof Element && e.target.closest(LAYER) !== null) return;
+usePageEscape(() => {
   if (opened.value !== null) void closeEdge();
   else if (picked.value !== null) void clearItem();
 });
@@ -291,6 +287,14 @@ const duration = computed(() =>
     ? null
     : formatSpan(run.value.startedAt, run.value.endedAt),
 );
+/** `1 step failed · 1 retry`: the steps that stay failed, apart from the attempts that were retried. */
+function failedWord(failedSteps: number, retried: number): string {
+  const parts = [
+    failedSteps > 0 ? `${plural(failedSteps, "step")} failed` : "failed",
+    retried > 0 ? plural(retried, "retry", "retries") : null,
+  ];
+  return parts.filter((p) => p !== null).join(" · ");
+}
 const status = computed(() => {
   const r = run.value;
   if (r === undefined) return null;
@@ -298,7 +302,7 @@ const status = computed(() => {
     return {
       icon: CircleX,
       tone: "text-destructive",
-      word: r.failedSteps > 0 ? `${r.failedSteps} failed` : "failed",
+      word: failedWord(r.failedSteps, r.retriedSteps),
     };
   if (r.open)
     return { icon: Hourglass, tone: "text-muted-foreground", word: "open" };
@@ -589,8 +593,9 @@ function setTab(tab: string | number): void {
               </TabsContent>
               <TabsContent value="executions" class="rv-in">
                 <div class="flex flex-col gap-2 pt-1" data-testid="run-steps">
-                  <LinkTabs
-                    :tabs="stepViewTabs"
+                  <ChipGroup
+                    wrap
+                    :options="stepViewTabs"
                     :current="stepsView"
                     label="Steps view"
                     testid="steps-view"

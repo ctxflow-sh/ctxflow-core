@@ -275,6 +275,7 @@ function buildNodes(allSteps: readonly GraphStep[]): {
       return p === undefined || p === name ? [] : [p];
     });
     const failed = list.filter((s) => s.failed && !s.superseded).length;
+    const retried = list.filter((s) => s.failed && s.superseded).length;
     const ends = list.flatMap((s) => (s.endedIso === null ? [] : [s.endedIso]));
     nodes.push({
       id: name,
@@ -282,6 +283,7 @@ function buildNodes(allSteps: readonly GraphStep[]): {
       parent: mostCommon(parents),
       executions: list.length,
       failed,
+      retried,
       status: failed > 0 ? "failed" : "ok",
       startedAt: list.find((s) => s.startedIso !== null)?.startedIso ?? "",
       endedAt: ends.length === 0 ? null : ends.sort(compare).at(-1)!,

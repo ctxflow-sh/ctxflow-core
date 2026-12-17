@@ -1,6 +1,7 @@
 /** The texts of a turn matched to the rows the turn view shows. */
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
 import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
+import { formatBytes, plural, utf8Bytes } from "@/lib/format";
 import type { CallRow } from "@/lib/turn-view";
 
 /** «Store text» and retention, for the line that says why a text is missing. */
@@ -82,4 +83,39 @@ export function callTexts(
       ];
     }),
   );
+}
+
+/**
+ * Why a text is missing, in one line; null when there is text. `undefined` means the texts are
+ * loading, null that they could not be loaded.
+ */
+export function textReason(
+  v: TextValue | null | undefined,
+  storeText: boolean,
+  retentionDays: number,
+): string | null {
+  if (v === undefined) return "Loading text…";
+  if (v === null) return "Text could not be loaded.";
+  switch (v.state) {
+    case "stored":
+    case "truncated":
+      return null;
+    case "expired":
+      return `Text expired: the project keeps text ${plural(retentionDays, "day")}.`;
+    case "over_cap":
+      return `Not stored: this step sent more text than the size cap (${formatBytes(v.bytes ?? 0)} here).`;
+    case "not_shown":
+      return "Not shown: this turn has more text than one page holds.";
+    case "not_received":
+      return storeText
+        ? "No text received: the instrumentation may not record it."
+        : "Not stored: Store text is off for this project.";
+  }
+  return null;
+}
+
+/** The note for a text cut at the per-attribute cap; null when the text is whole or missing. */
+export function truncatedNote(v: TextValue): string | null {
+  if (v.state !== "truncated") return null;
+  return `First ${formatBytes(utf8Bytes(v.text ?? ""))} of ${formatBytes(v.bytes ?? 0)} kept.`;
 }

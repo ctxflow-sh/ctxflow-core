@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick } from "vue";
+import { computed } from "vue";
 /**
  * The body of a turn: Context (one row per chunk delivered to the model), Tools (one row per call) and the
  * answer in one line. The detail of each row is behind it; what the environment does not
@@ -13,7 +13,6 @@ import AnswerLine from "@/components/views/AnswerLine.vue";
 import CallActivityLines from "@/components/views/CallActivityLines.vue";
 import CallRows from "@/components/views/CallRows.vue";
 import ChunkRows from "@/components/views/ChunkRows.vue";
-import LineageGraph from "@/components/views/LineageGraph.vue";
 import OperationLine from "@/components/views/OperationLine.vue";
 import PlainUnavailable from "@/components/views/PlainUnavailable.vue";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
@@ -25,6 +24,7 @@ import { spanTo } from "@/lib/trace-links";
 import {
   callSpanRef,
   hasActivity,
+  RETRIEVAL_NOT_MEASURED,
   lowNoRetrieval,
   type CallRow,
 } from "@/lib/turn-view";
@@ -80,34 +80,6 @@ function chunkTexts(r: CallRow) {
     settings: textSettings.value,
   };
 }
-const answerTexts = computed(() => {
-  if (props.text === undefined) return undefined;
-  const t = props.text.value;
-  return {
-    values:
-      t === undefined || t === null
-        ? t
-        : { prompt: t.prompt, answer: t.answer },
-    settings: textSettings.value,
-  };
-});
-
-/** Chunk the reader picked in the lineage graph; opens its row in the list and takes the focus. */
-const picked = ref<string | null>(null);
-async function pickChunk(ref: string): Promise<void> {
-  // A second pick of the same chunk still opens it: the list reacts to a change of the prop.
-  picked.value = null;
-  await nextTick();
-  picked.value = ref;
-  await nextTick();
-  await nextTick();
-  document
-    .querySelector<HTMLElement>(
-      `[data-testid="chunk-row"][data-ref="${CSS.escape(ref)}"] [data-testid="chunk-toggle"]`,
-    )
-    ?.focus();
-}
-
 const pathOf = useEnvPathOf();
 const emit = defineEmits<{ pickItem: [item: PickedItem] }>();
 /** "Show chain" of a row: the lineage panel opens on that item. */
@@ -162,24 +134,18 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       </h2>
       <PlainUnavailable
         v-if="missing.retrieval.length > 0"
-        text="Retrieval is not measured here. It needs the retrieval spans of the agent."
+        :text="RETRIEVAL_NOT_MEASURED"
         label="retrieval"
         testid="unavailable-retrieval"
         :missing="missing.retrieval"
       />
       <template v-else-if="retrievals.length > 0">
-        <LineageGraph
-          :turn="turn"
-          :calls="calls"
-          list-href="#context-list"
-          @open-chunk="pickChunk"
-        />
         <ChunkRows
           v-for="(r, i) in retrievals"
           :id="i === 0 ? 'context-list' : undefined"
           :key="r.id"
           :rows="r.chunks"
-          :default-open="picked ?? openChunk ?? null"
+          :default-open="openChunk ?? null"
           :texts="chunkTexts(r)"
           chainable
           @chain="(rank) => showChain(r, rank)"
@@ -310,6 +276,6 @@ const lowRetrieval = computed(() => lowNoRetrieval(props.turn));
       </ul>
     </details>
 
-    <AnswerLine :turn="turn" :texts="answerTexts" />
+    <AnswerLine :turn="turn" />
   </div>
 </template>

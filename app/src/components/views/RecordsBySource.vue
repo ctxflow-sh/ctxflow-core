@@ -1,11 +1,10 @@
 <script setup lang="ts">
 /** Records view: renders one `RecordsRead` response (the records read and written, by data source). */
 import { Database } from "@lucide/vue";
-import { appliedRangeText } from "@/lib/range";
+import { useMediaQuery } from "@vueuse/core";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
-import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -33,20 +32,15 @@ defineProps<{
   busy?: boolean;
 }>();
 defineEmits<{ newer: []; older: [] }>();
+/** The Sources region scrolls (and so needs the keyboard) only from `lg`. */
+const scrolls = useMediaQuery("(min-width: 1024px)");
 </script>
 
 <template>
-  <div
-    class="flex min-w-0 flex-col lg:min-h-0 lg:flex-1"
-    data-testid="records-view"
-  >
-    <Panel scroll>
+  <div class="flex min-w-0 flex-col" data-testid="records-view">
+    <Panel>
       <template #header>
-        <PanelHeader title="Sources" :count="data.items.length">
-          <Badge variant="outline" data-testid="range-badge">{{
-            appliedRangeText(data.range)
-          }}</Badge>
-        </PanelHeader>
+        <PanelHeader title="Sources" :count="data.items.length" />
       </template>
 
       <PanelEmpty
@@ -58,7 +52,13 @@ defineEmits<{ newer: []; older: [] }>();
         <p class="text-sm font-medium">No records</p>
       </PanelEmpty>
 
-      <div v-else>
+      <div
+        v-else
+        class="focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset lg:max-h-56 lg:overflow-auto"
+        :tabindex="scrolls ? 0 : undefined"
+        :role="scrolls ? 'region' : undefined"
+        :aria-label="scrolls ? 'Sources' : undefined"
+      >
         <Table size="dense" :class="CARD_TABLE" data-testid="records-table">
           <TableHeader :class="CARD_HEAD">
             <TableRow>

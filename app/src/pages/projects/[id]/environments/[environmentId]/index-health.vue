@@ -64,7 +64,7 @@ env.refreshWhenReady(refresh);
         <BusyRegion
           v-else-if="health"
           v-bind="loading.region.value"
-          class="flex min-h-0 flex-1 flex-col"
+          class="flex flex-col"
         >
           <IndexHealth :data="health" />
         </BusyRegion>

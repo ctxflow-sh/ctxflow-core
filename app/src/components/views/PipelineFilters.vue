@@ -10,6 +10,7 @@ import { ref, computed, watch } from "vue";
 import { Search } from "@lucide/vue";
 import type { PipelineFacets } from "#shared/pipelines";
 import type { PipelineFilterState } from "@/lib/pipeline-list";
+import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
 import PipelineFacetPicker from "@/components/views/PipelineFacetPicker.vue";
 import { Input } from "@/components/ui/input";
@@ -90,8 +91,6 @@ function remove(key: string): void {
     set({ [key]: "" });
   }
 }
-const PILL =
-  "rounded-full border px-3 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const BUTTON =
   "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 </script>
@@ -161,25 +160,15 @@ const BUTTON =
       <PopoverContent align="start" class="flex w-72 flex-col gap-3">
         <div class="flex flex-col gap-1.5">
           <span class="text-xs text-muted-foreground">Kind</span>
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="k in kinds"
-              :key="k"
-              type="button"
-              :class="[
-                PILL,
-                artifactKind === k
-                  ? 'border-primary bg-accent'
-                  : 'border-border text-muted-foreground',
-              ]"
-              :aria-pressed="artifactKind === k"
-              data-testid="pipeline-filter-artifact-kind"
-              :data-value="k"
-              @click="artifactKind = k"
-            >
-              {{ k }}
-            </button>
-          </div>
+          <ChipGroup
+            wrap
+            :options="kinds.map((k) => ({ id: k, label: k }))"
+            :current="artifactKind === '' ? null : artifactKind"
+            label="Artifact kind"
+            testid="pipeline-filter-artifact-kinds"
+            item-testid="pipeline-filter-artifact-kind"
+            @select="(id) => (artifactKind = id)"
+          />
         </div>
         <label class="flex flex-col gap-1.5 text-xs text-muted-foreground">
           Id

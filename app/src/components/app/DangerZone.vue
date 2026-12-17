@@ -17,6 +17,7 @@ import {
   type DeleteImpact,
   type DeleteScope,
 } from "@/lib/account-data";
+import { plural } from "@/lib/format";
 
 const props = withDefaults(
   defineProps<{
@@ -117,7 +118,8 @@ const blocked = computed(() => props.blockedBy.length > 0);
               You are the only owner of
               <strong>{{ b.organization }}</strong> with
               <span data-testid="danger-blocked-roles">{{
-                (b.others && rolesLabel(b.others)) || `${b.members} members`
+                (b.others && rolesLabel(b.others)) ||
+                plural(b.members, "member")
               }}</span>: transfer the owner role or delete the organization.
               <RouterLink
                 v-if="b.id === activeOrganizationId"

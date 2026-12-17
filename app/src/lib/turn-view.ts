@@ -428,6 +428,12 @@ export function tabTone(
   return null;
 }
 
+/** Where a tool call ran: crossed a process boundary, or inside the agent. */
+export const REMOTE_HINT =
+  "Remote: the call crossed a process boundary (client and server spans).";
+export const LOCAL_HINT =
+  "Local: the tool ran inside the agent process; there is no server span.";
+
 /** The name of a tool for people: the tool without a name is "Unnamed tool". */
 export function toolLabel(toolName: string): string {
   return toolName === UNNAMED_TOOL ? "Unnamed tool" : toolName;
@@ -450,30 +456,35 @@ function methodTarget(method: string | null, target: string | null): string {
 }
 
 /** Parts of the line of an HTTP call; one with nothing at all reads `HTTP`. */
-function httpParts(op: OperationView): string[] {
+function httpParts(op: OperationView, withOutcome: boolean): string[] {
   const head = methodTarget(op.method, op.target);
   const host = hostPort(op.host, op.port);
   if (head === "" && host === null) return ["HTTP"];
-  const status = op.statusCode === null ? "" : String(op.statusCode);
+  const status =
+    op.statusCode === null || !withOutcome ? "" : String(op.statusCode);
   return [head, host ?? "", status];
 }
 
 /**
  * The line of an operation, parts joined by ` · `: `POST /customers/1003 · api.example.com · 201 ·
  * 120 ms`, `UPDATE client.orders · postgresql · 12 ms`, `resources/read · files-mcp · file:///a.pdf`. A
- * part the span did not report is left out.
+ * part the span did not report is left out. `withOutcome: false` leaves out the status code and the duration.
  */
-export function operationText(op: OperationView): string {
+export function operationText(
+  op: OperationView,
+  { withOutcome = true }: { withOutcome?: boolean } = {},
+): string {
   const parts: string[] = [];
   if (op.protocol === "http") {
-    parts.push(...httpParts(op));
+    parts.push(...httpParts(op, withOutcome));
   } else if (op.protocol === "db") {
     const head = methodTarget(op.method, op.target);
     parts.push(head === "" ? "Database" : head, op.system ?? "");
   } else {
     parts.push(op.method ?? "MCP", op.serverName ?? "", op.target ?? "");
   }
-  if (op.durationMs !== null) parts.push(formatMs(op.durationMs));
+  if (withOutcome && op.durationMs !== null)
+    parts.push(formatMs(op.durationMs));
   return parts.filter((p) => p !== "").join(" · ");
 }
 
@@ -570,3 +581,7 @@ export function callSpanRef(row: CallRow): string | null {
       ?.spanRef ?? null
   );
 }
+
+/** What the turn says where retrieval is not measured. */
+export const RETRIEVAL_NOT_MEASURED =
+  "Retrieval is not measured here. It needs the retrieval spans of the agent.";

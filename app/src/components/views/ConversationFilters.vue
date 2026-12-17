@@ -9,6 +9,7 @@ import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
 import { CalendarDays, ChevronDown } from "@lucide/vue";
 import type { IssueCounts } from "#shared/agent-read";
+import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
 import {
@@ -83,10 +84,16 @@ function remove(key: string): void {
   else f.dateMode = "started";
 }
 
-const PILL =
-  "rounded-full border px-3 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
-const PILL_ON = "border-primary bg-accent";
-const PILL_OFF = "border-border text-muted-foreground";
+/** Id of the "All agents" chip (the filter holds null then). */
+const ALL_AGENTS = "all";
+const agentOptions = computed(() => [
+  { id: ALL_AGENTS, label: "All agents" },
+  ...props.agents.map((a) => ({ id: a.id, label: a.name ?? a.serviceName })),
+]);
+function setDateMode(id: string): void {
+  const mode = DATE_MODES.find((m) => m.value === id);
+  if (mode !== undefined) filters.value.dateMode = mode.value;
+}
 
 const BUTTON =
   "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50";
@@ -114,6 +121,7 @@ const BUTTON =
         :active="filters.issue"
         :counts="issueCounts?.byKind ?? null"
         :unavailable="issueCounts?.unavailable.map((u) => u.kind)"
+        :partial="issueCounts?.partial"
         :query="route.query"
       />
     </div>
@@ -133,43 +141,27 @@ const BUTTON =
     </div>
     <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Agent</span>
-      <div class="flex flex-wrap gap-2">
-        <button
-          type="button"
-          :class="[PILL, filters.agentId === null ? PILL_ON : PILL_OFF]"
-          data-testid="filter-agent-all"
-          @click="filters.agentId = null"
-        >
-          All agents
-        </button>
-        <button
-          v-for="a in agents"
-          :key="a.id"
-          type="button"
-          :class="[PILL, filters.agentId === a.id ? PILL_ON : PILL_OFF]"
-          :aria-current="filters.agentId === a.id ? 'true' : undefined"
-          :data-testid="`filter-agent-${a.id}`"
-          @click="filters.agentId = a.id"
-        >
-          {{ a.name ?? a.serviceName }}
-        </button>
-      </div>
+      <ChipGroup
+        wrap
+        :options="agentOptions"
+        :current="filters.agentId ?? ALL_AGENTS"
+        label="Agent"
+        testid="filter-agent-chips"
+        item-testid="filter-agent-"
+        @select="(id) => (filters.agentId = id === ALL_AGENTS ? null : id)"
+      />
     </div>
     <div class="flex flex-col gap-1.5">
       <span class="text-xs text-muted-foreground">Dates</span>
-      <div class="flex flex-wrap gap-2" role="group" aria-label="Dates">
-        <button
-          v-for="m in DATE_MODES"
-          :key="m.value"
-          type="button"
-          :class="[PILL, filters.dateMode === m.value ? PILL_ON : PILL_OFF]"
-          :aria-pressed="filters.dateMode === m.value"
-          :data-testid="`filter-date-mode-${m.value}`"
-          @click="filters.dateMode = m.value"
-        >
-          {{ m.label }}
-        </button>
-      </div>
+      <ChipGroup
+        wrap
+        :options="DATE_MODES.map((m) => ({ id: m.value, label: m.label }))"
+        :current="filters.dateMode"
+        label="Dates"
+        testid="filter-date-modes"
+        item-testid="filter-date-mode-"
+        @select="setDateMode"
+      />
     </div>
   </div>
   <div

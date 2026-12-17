@@ -5,7 +5,6 @@ import { RouterLink } from "vue-router";
 import { computed } from "vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { FolderSync } from "@lucide/vue";
-import { appliedRangeText } from "@/lib/range";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
 import KpiTile from "@/components/views/KpiTile.vue";
@@ -14,7 +13,6 @@ import PanelHeader from "@/components/views/PanelHeader.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
-import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -78,8 +76,8 @@ const TOTALS: { key: keyof SourcesTotals; label: string; hint: string }[] = [
   },
   {
     key: "indexBehind",
-    label: "Index behind",
-    hint: "The source changed and the index has the old version.",
+    label: "Sources not reindexed",
+    hint: "Sources that changed and whose index still holds the old version. Counts sources, not chunks.",
   },
 ];
 
@@ -140,9 +138,6 @@ function fig(k: keyof SourcesTotals): Figure<number> {
     <Panel scroll>
       <template #header>
         <PanelHeader title="Sources" :count="data.items.length">
-          <Badge variant="outline" data-testid="range-badge">{{
-            appliedRangeText(data.range)
-          }}</Badge>
           <InfoPopover
             label="the order"
             text="Order: deleted with live chunks, then index behind, then last change, newest first."

@@ -2,8 +2,8 @@
 /**
  * App navigation: organization switcher (with the organization pages), one project and
  * environment switcher with its status glyph (and the project pages), the views of that
- * environment in three groups, and a one-row user menu in the footer (account, docs, theme, sign
- * out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
+ * environment in two groups, and a one-row user menu in the footer (account, the environment
+ * settings, docs, theme, sign out). Exactly one item is active, by id. Collapses to an icon rail; under 768 px it is a sheet
  * opened from the context bar.
  */
 import type { Shell } from "@/composables/useShell";
@@ -17,6 +17,7 @@ import { useAuthClient } from "@/composables/useAuthClient";
 import { useQueryClient } from "@tanstack/vue-query";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { computed, ref, watch } from "vue";
+import { useStorage } from "@vueuse/core";
 import { toast } from "vue-sonner";
 import {
   Check,
@@ -35,6 +36,7 @@ import {
   ACCOUNT_NAV,
   DEMO_NAV,
   ENVIRONMENT_NAV_GROUPS,
+  ENVIRONMENT_SETTINGS_NAV,
   PROJECT_NAV,
   environmentPath,
   projectPath,
@@ -98,12 +100,34 @@ const showDemoNav = computed(
     projectId.value !== null &&
     projectId.value === demoProject.value?.id,
 );
-/** Groups the user opened or closed by hand, by label; the rest follow the active item. */
-const groupOpen = ref(new Map<string, boolean>());
+/** Groups the user opened or closed, by label, kept in this browser; a group not in the map is open. */
+const groupOpen = useStorage<Record<string, boolean>>(
+  "ctxflow-nav-groups-open",
+  {},
+);
+/** Label of a group the user closed but that is shown open because the active view is inside it. */
+const forcedOpen = ref<string | null>(null);
+watch(
+  () => props.shell.activeId.value,
+  (id) => {
+    const group = ENVIRONMENT_NAV_GROUPS.find(
+      (g) =>
+        g.collapsible &&
+        groupOpen.value[g.label ?? ""] === false &&
+        g.items.some((i) => i.id === id),
+    );
+    forcedOpen.value = group?.label ?? null;
+  },
+  { immediate: true },
+);
 function isGroupOpen(group: EnvironmentNavGroup): boolean {
   if (!group.collapsible) return true;
-  const manual = groupOpen.value.get(group.label ?? "");
-  return manual ?? group.items.some((i) => i.id === props.shell.activeId.value);
+  if (forcedOpen.value === group.label) return true;
+  return groupOpen.value[group.label ?? ""] ?? true;
+}
+function setGroupOpen(group: EnvironmentNavGroup, open: boolean): void {
+  forcedOpen.value = null;
+  groupOpen.value[group.label ?? ""] = open;
 }
 /** A closed group that holds the active view: its trigger stands in for the hidden item. */
 function hiddenActive(group: EnvironmentNavGroup): boolean {
@@ -112,21 +136,24 @@ function hiddenActive(group: EnvironmentNavGroup): boolean {
     group.items.some((i) => i.id === props.shell.activeId.value)
   );
 }
-// Going to a view inside a group (an internal link) drops the manual state: the group follows the active item again.
-watch(
-  () => props.shell.activeId.value,
-  (id) => {
-    for (const group of ENVIRONMENT_NAV_GROUPS) {
-      if (group.items.some((i) => i.id === id))
-        groupOpen.value.delete(group.label ?? "");
-    }
-  },
-);
 /** Link of an environment view; null while no environment is known. */
 function hrefOf(segment: string): string | null {
   if (projectId.value === null || environmentId.value === null) return null;
   return environmentPath(projectId.value, environmentId.value, segment);
 }
+
+/** Entries of the user menu: the settings of the environment (keys included) go after Account, only inside an environment. */
+const userMenuItems = computed(() => {
+  const [account, ...rest] = ACCOUNT_NAV;
+  const settingsHref = hrefOf(ENVIRONMENT_SETTINGS_NAV.segment);
+  return [
+    ...(account === undefined ? [] : [account]),
+    ...(settingsHref === null
+      ? []
+      : [{ ...ENVIRONMENT_SETTINGS_NAV, href: settingsHref }]),
+    ...rest,
+  ];
+});
 
 async function signOut(): Promise<void> {
   const { error } = await useAuthClient().signOut();
@@ -228,7 +255,7 @@ async function signOut(): Promise<void> {
           <CollapsibleRoot
             class="group/collapsible"
             :open="isGroupOpen(group)"
-            @update:open="groupOpen.set(group.label ?? '', $event)"
+            @update:open="setGroupOpen(group, $event)"
           >
             <CollapsibleTrigger
               v-if="group.collapsible && group.label"
@@ -325,9 +352,16 @@ async function signOut(): Promise<void> {
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton
-                tooltip="Account"
+                :tooltip="
+                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
+                    ? ENVIRONMENT_SETTINGS_NAV.label
+                    : 'Account'
+                "
                 data-testid="user-menu"
-                :is-active="shell.activeId.value === 'account'"
+                :is-active="
+                  shell.activeId.value === 'account' ||
+                  shell.activeId.value === ENVIRONMENT_SETTINGS_NAV.id
+                "
               >
                 <Avatar class="size-5 shrink-0">
                   <AvatarFallback class="text-[10px] uppercase">{{
@@ -348,7 +382,7 @@ async function signOut(): Promise<void> {
               class="w-(--reka-dropdown-menu-trigger-width) min-w-56"
             >
               <DropdownMenuItem
-                v-for="item in ACCOUNT_NAV"
+                v-for="item in userMenuItems"
                 :key="item.id"
                 as-child
                 :data-testid="`nav-${item.id}`"
