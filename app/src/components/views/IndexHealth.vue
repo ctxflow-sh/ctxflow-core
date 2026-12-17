@@ -35,6 +35,9 @@ const CHANGE_TYPES = [
   { key: "deletes", label: "Deletes", swatch: "bg-destructive" },
 ] as const;
 
+/** The change types a day has at least one change of. */
+const typesOf = (d: DailyChange) => CHANGE_TYPES.filter((c) => d[c.key] > 0);
+
 /** Changes of the whole series by type. */
 const typeTotals = computed(() => {
   const days = props.data.daily.value?.days ?? [];
@@ -126,6 +129,152 @@ const baselineDays = computed(
     </div>
 
     <template v-else>
+      <DataFigure
+        panel
+        class="border-b border-border"
+        label="Changes per UTC day"
+        :status="data.daily.status"
+        :reason="data.daily.reason"
+        :unlocked-by="data.daily.unlockedBy"
+        :docs-path="data.daily.docsPath"
+        definition="Index events by UTC day (not your local day; the range shown is in your time zone): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
+        testid="figure-daily"
+      >
+        <template v-if="data.daily.value">
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span
+              class="text-3xl font-semibold tabular-nums"
+              data-testid="daily-total"
+              >{{ data.daily.value.total }}</span
+            >
+            <Badge
+              variant="soft"
+              data-testid="daily-range"
+              title="The range is in your time zone; the bars are UTC days."
+              >{{ appliedRangeText(data.daily.value.range) }}</Badge
+            >
+            <ul
+              class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+              data-testid="daily-legend"
+            >
+              <li
+                v-for="t in typeTotals"
+                :key="t.key"
+                class="flex items-center gap-1.5"
+                :data-testid="`daily-total-${t.key}`"
+              >
+                <span
+                  :class="['size-2.5 shrink-0 rounded-sm', t.swatch]"
+                  aria-hidden="true"
+                />
+                <span class="text-muted-foreground">{{ t.label }}</span>
+                <strong class="tabular-nums">{{ t.total }}</strong>
+              </li>
+              <li
+                v-if="baselineTotal > 0"
+                class="flex items-center gap-1.5 text-muted-foreground"
+                data-testid="daily-baseline-total"
+              >
+                <span
+                  class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+                  aria-hidden="true"
+                />
+                <span>Baselines, not changes</span>
+                <strong class="tabular-nums">{{ baselineTotal }}</strong>
+              </li>
+              <li class="text-muted-foreground">
+                Stacked bottom to top: inserts, updates, deletes
+              </li>
+            </ul>
+          </div>
+          <div
+            class="mt-3 flex h-40 items-end gap-0.5 border-b border-border lg:h-56"
+            role="img"
+            :aria-label="chartLabel"
+            data-testid="daily-chart"
+          >
+            <div
+              v-for="d in data.daily.value.days"
+              :key="d.day"
+              class="flex h-full min-w-0 flex-1 items-end"
+              :title="dayText(d)"
+              data-testid="daily-bar"
+              :data-day="d.day"
+            >
+              <div
+                class="flex w-full flex-col-reverse gap-px overflow-hidden rounded-t-sm"
+                :style="{
+                  height: barHeight(d.total, data.daily.value.peak),
+                }"
+              >
+                <div
+                  v-for="t in typesOf(d)"
+                  :key="t.key"
+                  :class="t.swatch"
+                  :style="{ height: segmentHeight(d[t.key], d.total) }"
+                  :data-type="t.key"
+                />
+              </div>
+            </div>
+          </div>
+          <div class="flex h-2 items-center gap-0.5" aria-hidden="true">
+            <span
+              v-for="d in data.daily.value.days"
+              :key="d.day"
+              class="flex min-w-0 flex-1 justify-center"
+              :data-baseline="d.baselines > 0 ? 'true' : undefined"
+            >
+              <span
+                v-if="d.baselines > 0"
+                class="size-1.5 rounded-full bg-muted-foreground"
+              />
+            </span>
+          </div>
+          <table class="sr-only" data-testid="daily-table">
+            <caption>
+              Index changes per UTC day
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Day</th>
+                <th scope="col">Inserts</th>
+                <th scope="col">Updates</th>
+                <th scope="col">Deletes</th>
+                <th scope="col">Baselines (not changes)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="d in data.daily.value.days" :key="d.day">
+                <th scope="row">{{ d.day }}</th>
+                <td>{{ d.inserts }}</td>
+                <td>{{ d.updates }}</td>
+                <td>{{ d.deletes }}</td>
+                <td>{{ d.baselines }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p
+            class="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground"
+          >
+            <span>{{ data.daily.value.days[0]?.day }}</span>
+            <span>{{ data.daily.value.days.at(-1)?.day }}</span>
+          </p>
+          <p
+            v-if="baselineDays.length > 0"
+            class="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
+            data-testid="daily-baselines"
+          >
+            <span
+              class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+              aria-hidden="true"
+            />
+            <span class="font-mono">{{
+              baselineDays.map((d) => `${d.baselines} on ${d.day}`).join(", ")
+            }}</span>
+          </p>
+        </template>
+      </DataFigure>
+
       <DataFigure
         panel
         class="border-b border-border"
@@ -223,152 +372,6 @@ const baselineDays = computed(
               </TableRow>
             </TableBody>
           </Table>
-        </template>
-      </DataFigure>
-
-      <DataFigure
-        panel
-        class="border-b border-border"
-        label="Changes per UTC day"
-        :status="data.daily.status"
-        :reason="data.daily.reason"
-        :unlocked-by="data.daily.unlockedBy"
-        :docs-path="data.daily.docsPath"
-        definition="Index events by UTC day (not your local day; the range shown is in your time zone): adds, updates and deletes together. A resync is a baseline, not a change, and is counted apart."
-        testid="figure-daily"
-      >
-        <template v-if="data.daily.value">
-          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span
-              class="text-3xl font-semibold tabular-nums"
-              data-testid="daily-total"
-              >{{ data.daily.value.total }}</span
-            >
-            <Badge
-              variant="soft"
-              data-testid="daily-range"
-              title="The range is in your time zone; the bars are UTC days."
-              >{{ appliedRangeText(data.daily.value.range) }}</Badge
-            >
-            <ul
-              class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
-              data-testid="daily-legend"
-            >
-              <li
-                v-for="t in typeTotals"
-                :key="t.key"
-                class="flex items-center gap-1.5"
-                :data-testid="`daily-total-${t.key}`"
-              >
-                <span
-                  :class="['size-2.5 shrink-0 rounded-sm', t.swatch]"
-                  aria-hidden="true"
-                />
-                <span class="text-muted-foreground">{{ t.label }}</span>
-                <strong class="tabular-nums">{{ t.total }}</strong>
-              </li>
-              <li
-                v-if="baselineTotal > 0"
-                class="flex items-center gap-1.5 text-muted-foreground"
-                data-testid="daily-baseline-total"
-              >
-                <span
-                  class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span>Baselines, not changes</span>
-                <strong class="tabular-nums">{{ baselineTotal }}</strong>
-              </li>
-              <li class="text-muted-foreground">
-                Stacked bottom to top: inserts, updates, deletes
-              </li>
-            </ul>
-          </div>
-          <div
-            class="mt-3 flex h-40 items-end gap-0.5 border-b border-border lg:h-56"
-            role="img"
-            :aria-label="chartLabel"
-            data-testid="daily-chart"
-          >
-            <div
-              v-for="d in data.daily.value.days"
-              :key="d.day"
-              class="flex h-full min-w-0 flex-1 items-end"
-              :title="dayText(d)"
-              data-testid="daily-bar"
-              :data-day="d.day"
-            >
-              <div
-                class="flex w-full flex-col-reverse gap-px overflow-hidden rounded-t-sm"
-                :style="{
-                  height: barHeight(d.total, data.daily.value.peak),
-                }"
-              >
-                <div
-                  v-for="t in CHANGE_TYPES.filter((c) => d[c.key] > 0)"
-                  :key="t.key"
-                  :class="t.swatch"
-                  :style="{ height: segmentHeight(d[t.key], d.total) }"
-                  :data-type="t.key"
-                />
-              </div>
-            </div>
-          </div>
-          <div class="flex h-2 items-center gap-0.5" aria-hidden="true">
-            <span
-              v-for="d in data.daily.value.days"
-              :key="d.day"
-              class="flex min-w-0 flex-1 justify-center"
-              :data-baseline="d.baselines > 0 ? 'true' : undefined"
-            >
-              <span
-                v-if="d.baselines > 0"
-                class="size-1.5 rounded-full bg-muted-foreground"
-              />
-            </span>
-          </div>
-          <table class="sr-only" data-testid="daily-table">
-            <caption>
-              Index changes per UTC day
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Day</th>
-                <th scope="col">Inserts</th>
-                <th scope="col">Updates</th>
-                <th scope="col">Deletes</th>
-                <th scope="col">Baselines (not changes)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="d in data.daily.value.days" :key="d.day">
-                <th scope="row">{{ d.day }}</th>
-                <td>{{ d.inserts }}</td>
-                <td>{{ d.updates }}</td>
-                <td>{{ d.deletes }}</td>
-                <td>{{ d.baselines }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p
-            class="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground"
-          >
-            <span>{{ data.daily.value.days[0]?.day }}</span>
-            <span>{{ data.daily.value.days.at(-1)?.day }}</span>
-          </p>
-          <p
-            v-if="baselineDays.length > 0"
-            class="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"
-            data-testid="daily-baselines"
-          >
-            <span
-              class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
-              aria-hidden="true"
-            />
-            <span class="font-mono">{{
-              baselineDays.map((d) => `${d.baselines} on ${d.day}`).join(", ")
-            }}</span>
-          </p>
         </template>
       </DataFigure>
 

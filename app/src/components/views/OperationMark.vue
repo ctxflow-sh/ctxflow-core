@@ -21,7 +21,7 @@ defineProps<{
 <template>
   <span
     v-if="kind === 'failed' && op.status === 'error'"
-    class="text-sm font-medium text-destructive"
+    class="font-medium text-destructive"
     data-testid="operation-failed"
     >Failed</span
   >

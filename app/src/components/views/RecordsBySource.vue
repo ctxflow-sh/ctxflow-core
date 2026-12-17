@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Records view: renders one `RecordsRead` response (the records read and written, by data source). */
 import { Database } from "@lucide/vue";
+import { useMediaQuery } from "@vueuse/core";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
@@ -31,6 +32,8 @@ defineProps<{
   busy?: boolean;
 }>();
 defineEmits<{ newer: []; older: [] }>();
+/** The Sources region scrolls (and so needs the keyboard) only from `lg`. */
+const scrolls = useMediaQuery("(min-width: 1024px)");
 </script>
 
 <template>
@@ -52,9 +55,9 @@ defineEmits<{ newer: []; older: [] }>();
       <div
         v-else
         class="focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset lg:max-h-56 lg:overflow-auto"
-        tabindex="0"
-        role="region"
-        aria-label="Sources"
+        :tabindex="scrolls ? 0 : undefined"
+        :role="scrolls ? 'region' : undefined"
+        :aria-label="scrolls ? 'Sources' : undefined"
       >
         <Table size="dense" :class="CARD_TABLE" data-testid="records-table">
           <TableHeader :class="CARD_HEAD">
