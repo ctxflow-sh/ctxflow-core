@@ -124,7 +124,7 @@ const { deleting, remove } = useConfirmedDelete({
   <EnvironmentBoundary :env="env">
     <EdgePage>
       <ViewHeader title="Settings" />
-      <div class="min-w-0 flex-1">
+      <div class="flex-1">
         <p
           v-if="settingsError"
           class="border-b border-destructive/40 px-3.5 py-3 text-sm text-destructive"
@@ -137,10 +137,7 @@ const { deleting, remove } = useConfirmedDelete({
         </p>
         <SettingsSection
           v-else-if="settings"
-          id="settings-ledger"
           title="Ledger"
-          tabindex="-1"
-          class="outline-none"
           data-testid="ledger-settings"
         >
           <LedgerRetention
@@ -153,9 +150,6 @@ const { deleting, remove } = useConfirmedDelete({
         </SettingsSection>
         <RenameForm
           v-if="canManage"
-          id="settings-name"
-          tabindex="-1"
-          class="outline-none"
           scope="environment"
           :name="env.environmentName.value"
           :renaming="renaming"
@@ -164,10 +158,7 @@ const { deleting, remove } = useConfirmedDelete({
         <EnvironmentKeys :env="env" />
         <DangerZone
           v-if="now !== null"
-          id="settings-danger"
           v-model:open="deleteOpen"
-          tabindex="-1"
-          class="outline-none"
           scope="environment"
           :name="env.environmentName.value"
           :impact="impact ?? null"
