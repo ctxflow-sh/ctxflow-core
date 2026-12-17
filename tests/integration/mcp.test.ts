@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
+import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { sendJson, startServer, type RunningServer } from "./harness.ts";
+import {
+  contractProcedures,
+  readCases,
+  requestOf,
+  seedReadWorld,
+  type Ids,
+  type ReadCase,
+} from "./reads-fixtures.ts";
+import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 
 let admin: postgres.Sql;
@@ -17,38 +27,10 @@ afterAll(async () => {
   await admin.end();
 });
 
-/** The operations that `meta.mcp.expose` turns into tools. */
-const EXPOSED = [
-  "getEnvironmentHealth",
-  "getEnvironmentMetrics",
-  "getIndexHealth",
-  "getNeverRetrieved",
-  "getOmissionSummary",
-  "getPipelineRun",
-  "getProvenance",
-  "getRecordDetail",
-  "getRecordsRead",
-  "getSourceFreshness",
-  "getTrace",
-  "getTurn",
-  "getTurnText",
-  "getUsage",
-  "listActionCalls",
-  "listAppCallGroups",
-  "listCatalogChunks",
-  "listCatalogDocuments",
-  "listConversationTurns",
-  "listConversations",
-  "listEnvironmentAgents",
-  "listEnvironments",
-  "listOmissions",
-  "listPipelineRuns",
-  "listProjects",
-  "listSpans",
-  "listToolStats",
-  "listTraces",
-  "searchEndUser",
-];
+/** The operations that `meta.mcp.expose` turns into tools: derived from the contract. */
+const EXPOSED = contractProcedures()
+  .filter((p) => p.expose)
+  .map((p) => p.operationId);
 
 interface McpTool {
   name: string;
@@ -137,6 +119,7 @@ describe("MCP server", () => {
       await rpc(secret, "tools/list", {}),
     );
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPOSED].sort());
+    expect(EXPOSED.length).toBeGreaterThan(0);
     for (const tool of tools) {
       expect(typeof tool.annotations?.readOnlyHint, tool.name).toBe("boolean");
     }
@@ -218,5 +201,132 @@ describe("MCP server", () => {
     );
     const bad = await rpc("ctxs_unknown", "tools/list", {});
     expect(bad.status).toBe(401);
+  });
+});
+
+/** The `code` of the text of a tool error. */
+const toolErrorCode = (text: string): string =>
+  z.object({ code: z.string() }).parse(JSON.parse(text)).code;
+
+/** Placeholder ids: the tables are built before the world exists and only use names and flags. */
+const PLACEHOLDER: Ids = {
+  projectId: "p",
+  env: "e",
+  recordEnv: "e",
+  actionEnv: "e",
+  conversationRef: "c",
+  turnRef: "t",
+  traceRef: "AAAAAAAAAAAAAAAAAAAAAA",
+  runRef: "r",
+};
+
+/** Tools whose scenario answer holds no rows: omissions (none in the scenarios) and the index-only reads of an empty slice. */
+const NO_DATA = new Set<string>(["listOmissions"]);
+
+/** The tools of the table of read cases (the same cases as `reads-access.test.ts`). */
+const toolRows = (keep: (c: ReadCase) => boolean = () => true): [string][] =>
+  readCases(PLACEHOLDER)
+    .filter((c) => c.mcp && keep(c))
+    .map((c) => [c.operationId]);
+
+describe("every MCP tool, called through /api/v1/mcp with a service key", () => {
+  let world: World;
+  let ids: Ids;
+  let foreign: Ids;
+
+  beforeAll(async () => {
+    world = await seedWorld(admin, server);
+    ids = await seedReadWorld(admin, server, world);
+    const b = world.B.tenant;
+    foreign = {
+      ...PLACEHOLDER,
+      projectId: b.projectId,
+      env: b.environmentId,
+      recordEnv: b.environmentId,
+      actionEnv: b.environmentId,
+    };
+  }, 300_000);
+
+  const caseOf = (operationId: string, of: Ids): ReadCase => {
+    const found = readCases(of).find((c) => c.operationId === operationId);
+    if (found === undefined) throw new Error(`no case ${operationId}`);
+    return found;
+  };
+
+  it("has a case for each tool the contract exposes", () => {
+    expect(
+      toolRows()
+        .map(([n]) => n)
+        .sort(),
+    ).toEqual([...EXPOSED].sort());
+  });
+
+  it.each(toolRows())(
+    "%s returns what its REST route returns (real data) and changes nothing",
+    async (op) => {
+      const c = caseOf(op, ids);
+      const before = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const { path, body } = requestOf(c);
+      const key = world.A.serviceKeys.admin;
+      const rest = await api(
+        server,
+        { bearer: key.secret },
+        c.method,
+        path,
+        body,
+      );
+      expect(rest.status).toBe(200);
+      // two empty answers would be equal: the cases with data must not be empty
+      if (!NO_DATA.has(op)) {
+        expect(JSON.stringify(rest.body), op).not.toMatch(
+          /^(\[\]|\{\}|null|\{"items":\[\]|\{"erasures":\[\])/,
+        );
+      }
+      const tool = await callTool(key.secret, op, c.args);
+      expect(tool.isError, JSON.stringify(tool)).toBeFalsy();
+      expect(JSON.parse(tool.content[0]?.text ?? "null")).toEqual(rest.body);
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    },
+  );
+
+  it.each(toolRows((c) => c.scoped))(
+    "%s with another organization's ids is a NOT_FOUND tool error that leaks nothing",
+    async (op) => {
+      const c = caseOf(op, foreign);
+      const beforeB = await snapshotTenant(admin, world.B.tenant.tenantId);
+      const tool = await callTool(world.A.serviceKeys.admin.secret, op, c.args);
+      expect(tool.isError).toBe(true);
+      const text = tool.content[0]?.text ?? "";
+      expect(toolErrorCode(text)).toBe("NOT_FOUND");
+      for (const secret of [
+        foreign.projectId,
+        foreign.env,
+        world.B.tenant.tenantId,
+      ]) {
+        expect(text).not.toContain(secret);
+      }
+      expect(await snapshotTenant(admin, world.B.tenant.tenantId)).toEqual(
+        beforeB,
+      );
+    },
+  );
+
+  it("refuses searchEndUser to a viewer key with FORBIDDEN, as the REST route does", async () => {
+    const c = caseOf("searchEndUser", ids);
+    const viewer = world.A.serviceKeys.viewer;
+    const { path, body } = requestOf(c);
+    const rest = await api(
+      server,
+      { bearer: viewer.secret },
+      "POST",
+      path,
+      body,
+    );
+    expect(rest.status).toBe(403);
+    const tool = await callTool(viewer.secret, c.operationId, c.args);
+    expect(tool.isError).toBe(true);
+    expect(toolErrorCode(tool.content[0]?.text ?? "")).toBe("FORBIDDEN");
   });
 });
