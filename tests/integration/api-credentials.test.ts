@@ -1305,6 +1305,12 @@ describe("invalid input of the credential endpoints", () => {
       { name: "x", role: "viewer", expiresInDays: 1.5 },
       "expiresInDays",
     ],
+    // R8: a JSON body is strict, a number sent as a string is refused
+    [
+      'expiresInDays a string ("7")',
+      { name: "x", role: "viewer", expiresInDays: "7" },
+      "expiresInDays",
+    ],
     [
       "expiresInDays above the bound",
       { name: "x", role: "viewer", expiresInDays: 36_501 },
