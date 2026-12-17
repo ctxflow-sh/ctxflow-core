@@ -20,6 +20,10 @@ withDefaults(
     sub?: string;
     /** The figure cannot be computed: the reason of the server instead of a value, never a 0. */
     unavailable?: { reason: string | null };
+    /** What unlocks the figure; shown in the (i). */
+    unlockedBy?: string | null;
+    /** Opt-in: write the reason of an `unavailable` figure under "Not measured here." (and not in the (i)). */
+    showReason?: boolean;
     /** The list behind the count; makes `sub` a link. */
     to?: RouteLocationRaw;
     /** 0..1, drawn as a bar; no bar when absent. */
@@ -54,28 +58,45 @@ withDefaults(
     :data-status="unavailable ? 'unavailable' : 'available'"
   >
     <InfoPopover
-      v-if="info || $slots.info || unavailable?.reason"
+      v-if="
+        info ||
+        $slots.info ||
+        unlockedBy ||
+        (unavailable?.reason && !showReason)
+      "
       :label="title"
       :text="info"
       :docs-path="docsPath"
+      :unlocked-by="unlockedBy"
       class="absolute top-2 right-2.5"
       :testid="`${testid}-info`"
     >
       <slot name="info" />
-      <p v-if="unavailable?.reason" data-testid="unavailable-reason">
+      <p
+        v-if="unavailable?.reason && !showReason"
+        data-testid="unavailable-reason"
+      >
         {{ unavailable.reason }}
       </p>
     </InfoPopover>
     <h3 class="truncate pr-6 text-xs text-muted-foreground">
       <span :data-testid="titleTestid">{{ title }}</span>
     </h3>
-    <p
-      v-if="unavailable"
-      class="mt-1 text-sm text-muted-foreground"
-      :data-testid="`${testid}-unavailable`"
-    >
-      Not measured here.
-    </p>
+    <template v-if="unavailable">
+      <p
+        class="mt-1 text-sm text-muted-foreground"
+        :data-testid="`${testid}-unavailable`"
+      >
+        Not measured here.
+      </p>
+      <p
+        v-if="showReason && unavailable.reason"
+        class="mt-0.5 text-xs text-muted-foreground"
+        data-testid="unavailable-reason"
+      >
+        {{ unavailable.reason }}
+      </p>
+    </template>
     <template v-else>
       <p
         :class="[

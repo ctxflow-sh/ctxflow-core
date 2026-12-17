@@ -222,6 +222,8 @@ async function retry(): Promise<void> {
   await Promise.all([refreshUsers(), refreshCalls(), refreshToolStats()]);
 }
 
+/** The per-tool column shows while its read runs and once it is available; an unavailable read drops it. */
+const toolsShown = computed(() => !toolStats.value?.unavailable);
 const filtered = computed(() => user.value !== null || unattributed.value);
 
 function selectUser(ref_: string | null): void {
@@ -307,16 +309,12 @@ const conversationTo = (row: { conversationRef: string | null }) =>
             :reason="usersPage.unavailable"
             testid="unavailable-actions-users"
           />
-          <div
-            v-else
-            class="grid"
-            :class="toolStats && !toolStats.unavailable && 'lg:grid-cols-2'"
-          >
+          <div v-else class="grid" :class="toolsShown && 'lg:grid-cols-2'">
             <div
-              v-if="toolStats && !toolStats.unavailable"
+              v-if="toolsShown"
               class="flex min-w-0 flex-col border-border lg:border-r"
             >
-              <Panel>
+              <Panel v-if="toolStats">
                 <template #header>
                   <PanelHeader title="Per tool" />
                 </template>
@@ -377,7 +375,10 @@ const conversationTo = (row: { conversationRef: string | null }) =>
               </Panel>
             </div>
             <div
-              class="flex min-w-0 flex-col border-t border-border lg:border-t-0"
+              :class="[
+                'flex min-w-0 flex-col',
+                toolsShown && 'border-t border-border lg:border-t-0',
+              ]"
             >
               <Panel>
                 <template #header>

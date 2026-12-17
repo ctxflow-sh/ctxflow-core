@@ -49,7 +49,13 @@ defineEmits<{ newer: []; older: [] }>();
         <p class="text-sm font-medium">No records</p>
       </PanelEmpty>
 
-      <div v-else class="lg:max-h-56 lg:overflow-auto">
+      <div
+        v-else
+        class="focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset lg:max-h-56 lg:overflow-auto"
+        tabindex="0"
+        role="region"
+        aria-label="Sources"
+      >
         <Table size="dense" :class="CARD_TABLE" data-testid="records-table">
           <TableHeader :class="CARD_HEAD">
             <TableRow>

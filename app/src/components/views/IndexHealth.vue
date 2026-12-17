@@ -305,7 +305,7 @@ const baselineDays = computed(
                 }"
               >
                 <div
-                  v-for="t in CHANGE_TYPES"
+                  v-for="t in CHANGE_TYPES.filter((c) => d[c.key] > 0)"
                   :key="t.key"
                   :class="t.swatch"
                   :style="{ height: segmentHeight(d[t.key], d.total) }"
@@ -318,7 +318,7 @@ const baselineDays = computed(
             <span
               v-for="d in data.daily.value.days"
               :key="d.day"
-              class="flex flex-1 justify-center"
+              class="flex min-w-0 flex-1 justify-center"
               :data-baseline="d.baselines > 0 ? 'true' : undefined"
             >
               <span
@@ -374,7 +374,7 @@ const baselineDays = computed(
 
       <KpiStrip
         v-if="missing.length > 0"
-        :cols="2"
+        :cols="missing.length === 1 ? 1 : 2"
         data-testid="figures-not-measured"
       >
         <KpiTile
@@ -382,11 +382,13 @@ const baselineDays = computed(
           :key="m.key"
           :title="m.label"
           :unavailable="{ reason: m.figure.reason }"
+          show-reason
+          :unlocked-by="m.figure.unlockedBy"
+          :docs-path="m.figure.docsPath"
           :testid="`figure-${m.key}`"
         >
           <template #info>
             <p class="text-muted-foreground">{{ m.definition }}</p>
-            <p v-if="m.figure.unlockedBy">{{ m.figure.unlockedBy }}</p>
           </template>
         </KpiTile>
       </KpiStrip>
