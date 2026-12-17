@@ -6,7 +6,12 @@
 import postgres from "postgres";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { postTraces, runTaskUntil, startServer } from "./harness.ts";
+import {
+  postTraces,
+  runTaskUntil,
+  startServer,
+  waitPurgeIdle,
+} from "./harness.ts";
 import type { RunningServer } from "./harness.ts";
 import {
   api,
@@ -176,18 +181,9 @@ async function newProject(
   return { id: p.id, envs: await envRowsOf(p.id) };
 }
 
-/**
- * A delete kicks a background `purge:sweep` that writes after the response. Runs the sweep on demand
- * until one run leaves the tenant snapshot unchanged, so a later `before` snapshot is settled.
- */
-async function settlePurge(tenantId: string): Promise<void> {
-  let last = JSON.stringify(await snapshotTenant(admin, tenantId));
-  await runTaskUntil(server, "purge:sweep", async () => {
-    const now = JSON.stringify(await snapshotTenant(admin, tenantId));
-    const same = now === last;
-    last = now;
-    return same;
-  });
+/** A delete kicks a background `purge:sweep` that writes after the response: waits until it is idle. */
+async function settlePurge(): Promise<void> {
+  await waitPurgeIdle(server);
 }
 
 describe("environment lifecycle", () => {
@@ -654,7 +650,7 @@ describe("environment lifecycle", () => {
     expect(
       (await api(server, owner, "DELETE", `${PROJECTS}/${P}`)).status,
     ).toBe(200);
-    await settlePurge(world.A.tenant.tenantId);
+    await settlePurge();
     const before = await snapshotTenant(admin, world.A.tenant.tenantId);
     const audit =
       await admin`select count(*)::int as n from purge_audit where tenant_id = ${world.A.tenant.tenantId}`;
@@ -905,7 +901,7 @@ describe("environments: roles", () => {
       ).toBe(200);
       const target =
         label === "delete" || label === "delete-impact" ? live : pending;
-      await settlePurge(world.A.tenant.tenantId);
+      await settlePurge();
       const before = await snapshotTenant(admin, world.A.tenant.tenantId);
       const body = method === "POST" ? {} : undefined;
       for (const { name, credential } of apiCredentials(world.A).filter(
