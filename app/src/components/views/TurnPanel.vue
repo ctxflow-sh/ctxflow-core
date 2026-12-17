@@ -5,21 +5,29 @@
  * The spans come from the turn's trace and are read only for the tabs that need them.
  */
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { TurnDetail } from "#shared/agent-read";
+import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
+import LineageGraph from "@/components/views/LineageGraph.vue";
 import ProvenanceChain from "@/components/views/ProvenanceChain.vue";
 import TurnGantt from "@/components/views/TurnGantt.vue";
 import TurnSpanDetail from "@/components/views/TurnSpanDetail.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePageEscape } from "@/composables/usePageEscape";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
 import { orpc } from "@/lib/orpc";
 import { turnSpans } from "@/lib/turn-gantt";
+import { callSpanRef, type CallRow } from "@/lib/turn-view";
 
 const props = defineProps<{
   environmentId: string;
   turn: TurnDetail;
+  /** The calls of the turn (see `callRows`): the lineage graph is drawn from them. */
+  calls: CallRow[];
+  /** Signals the retrieval of the turn needs and the environment does not measure. */
+  missing: { retrieval: MissingSignal[] };
   panel: TurnPanelName;
   /** The item of the lineage panel and its visible name. */
   item: PickedItem | null;
@@ -27,7 +35,11 @@ const props = defineProps<{
   /** Ref of the selected span; the turn's root span when null. */
   span: string | null;
 }>();
-defineEmits<{ pickSpan: [spanRef: string] }>();
+const emit = defineEmits<{
+  pickSpan: [spanRef: string];
+  pickItem: [item: PickedItem];
+  clearItem: [];
+}>();
 
 const pathOf = useEnvPathOf();
 const needsSpans = computed(() => props.panel !== "lineage");
@@ -54,24 +66,78 @@ const selected = computed(
 
 /** Heading of the lineage tab: the item as the graph names it, reported by the chain. */
 const title = ref<string | null>(null);
+/** The `item_ref` of the picked item, the key of its node in the graph. */
+const selectedRef = computed(() => {
+  const picked = props.item;
+  if (picked === null) return null;
+  return (
+    props.calls
+      .filter((c) => callSpanRef(c) === picked.call)
+      .flatMap((c) => c.chunks)
+      .find((x) => x.item.rank === picked.rank)?.item.ref ?? null
+  );
+});
+/** A node of the graph is picked: the first call that delivered the chunk names the item. */
+function pickRef(ref: string): void {
+  for (const c of props.calls) {
+    const call = callSpanRef(c);
+    const row = c.chunks.find((x) => x.item.ref === ref);
+    if (call !== null && row !== undefined) {
+      emit("pickItem", { call, rank: row.item.rank });
+      return;
+    }
+  }
+}
+/** The graph, to give the focus back to the node that was picked. */
+const graphRef = ref<{ focusItem: (ref: string) => Promise<void> } | null>(
+  null,
+);
+/** Lets go of the picked item and puts the focus back on its node, else on the graph. */
+async function clear(): Promise<void> {
+  const picked = selectedRef.value;
+  emit("clearItem");
+  await nextTick();
+  if (picked !== null) await graphRef.value?.focusItem(picked);
+}
+/** Esc lets go of the picked item while the Lineage tab shows one. */
+usePageEscape(() => {
+  if (props.panel === "lineage" && props.item !== null) void clear();
+});
 const turnTo = (ref: string): string => pathOf(`turns/${ref}`);
 const runTo = (ref: string): string => pathOf(`pipelines/${ref}`);
 </script>
 
 <template>
   <div>
-    <div v-if="panel === 'lineage'" data-testid="panel-lineage">
-      <p
-        v-if="item === null"
-        class="px-3.5 py-3 text-sm text-muted-foreground"
-        data-testid="panel-lineage-empty"
+    <div v-if="panel === 'lineage'" class="pt-2.5" data-testid="panel-lineage">
+      <LineageGraph
+        ref="graphRef"
+        :turn="turn"
+        :calls="calls"
+        list-href="#context-list"
+        :selected="selectedRef"
+        :missing-retrieval="missing.retrieval"
+        @pick="pickRef"
+        @clear="clear"
+      />
+      <div
+        v-if="item !== null"
+        class="mt-1 flex flex-col gap-2 border-t border-border px-3.5 pt-2.5"
+        data-testid="panel-lineage-item"
       >
-        Select a chunk or a record of the turn to see where it came from.
-      </p>
-      <div v-else class="flex flex-col gap-2 px-3.5 py-2.5">
-        <p class="text-sm" data-testid="panel-lineage-title">
-          Chain of <span class="font-medium">{{ title ?? itemName }}</span>
-        </p>
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-sm" data-testid="panel-lineage-title">
+            Chain of <span class="font-medium">{{ title ?? itemName }}</span>
+          </p>
+          <button
+            type="button"
+            class="inline-flex min-h-6 items-center rounded-md px-2 text-sm text-primary outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+            data-testid="panel-lineage-clear"
+            @click="clear"
+          >
+            Show whole turn
+          </button>
+        </div>
         <ProvenanceChain
           :key="`${item.call}:${item.rank}`"
           :environment-id="environmentId"

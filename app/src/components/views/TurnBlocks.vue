@@ -337,11 +337,15 @@ const itemName = computed(() => {
           <TurnPanel
             :environment-id="view.environmentId"
             :turn="turn"
+            :calls="calls"
+            :missing="missing"
             :panel="selection.panel.value"
             :item="selection.item.value"
             :item-name="itemName"
             :span="selection.span.value"
             @pick-span="selection.pickSpan"
+            @pick-item="selection.pickItem"
+            @clear-item="selection.clearItem"
           />
         </ResizableDock>
       </Tabs>

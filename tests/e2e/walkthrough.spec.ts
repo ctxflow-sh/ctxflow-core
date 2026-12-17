@@ -124,21 +124,11 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       expect(state).toBeTruthy();
       states.set(ref, state ?? "");
     }
-    // Open by itself with a stale or ambiguous chunk; folded behind its toggle otherwise.
-    const attention = [...states.values()].some(
-      (s) => s === "stale" || s === "ambiguous",
-    );
-    const graph = context_.getByTestId("lineage-graph");
-    const toggle = context_.getByTestId("lineage-graph-toggle");
-    await expect(graph).toHaveCount(attention ? 1 : 0);
-    // Opening it always starts the entrance, so this read does not depend on when the page
-    // mounted: fold it if it came open, then open it.
-    if (attention) {
-      await toggle.click();
-      await expect(graph).toHaveCount(0);
-    }
-    await toggle.click();
+    // The graph is the Lineage tab of the panel under the turn, drawn without a pick.
+    await page.getByTestId("panel-tab-lineage").click();
+    const graph = page.getByTestId("lineage-graph");
     await expect(graph).toBeVisible();
+    await expect(page.getByTestId("panel-lineage-item")).toHaveCount(0);
     const chunkNodes = graph.locator(
       '[data-testid="graph-node"][data-kind="chunk"]',
     );
@@ -163,6 +153,9 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       ).toHaveAttribute("data-state", states.get(ref) ?? "");
     }
     await page.emulateMedia({ reducedMotion: null });
+    // The tab is part of the URL: Back returns to the default one for the steps that follow.
+    await page.goBack();
+    await expect(page.getByTestId("panel-timeline")).toBeVisible();
   });
 
   // Two chunks of one document are told apart by their number in the document.
@@ -233,7 +226,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await expect(page).toHaveURL(panelIs("timeline"));
     await page.getByTestId("chip-tool").first().click();
     await expect(page.getByTestId("panel-detail")).toBeVisible();
-    // The Lineage tab has nothing to show until an item is picked; Back restores the previous tab.
+    // This turn delivered no chunks: the Lineage tab says so; Back restores the previous tab.
     await page.getByTestId("panel-tab-lineage").click();
     await expect(page.getByTestId("panel-lineage-empty")).toBeVisible();
     await page.goBack();
@@ -250,9 +243,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       "false",
     );
 
-    // A deep link opens a turn on its Lineage tab; "Show chain" of a chunk picks the item.
+    // A deep link opens a turn on its Lineage tab, the whole turn lit; "Show chain" of a chunk picks the item.
     await page.goto(`${conversationUrl}?turn=${first?.ref}&panel=lineage`);
-    await expect(page.getByTestId("panel-lineage-empty")).toBeVisible();
+    await expect(page.getByTestId("lineage-graph")).toBeVisible();
+    await expect(
+      page.locator('[data-testid="graph-node"][data-highlighted="true"]'),
+    ).toHaveCount(0);
     await expect(page.getByTestId(`turn-tab-${first?.ref}`)).toHaveAttribute(
       "aria-current",
       "step",
@@ -263,6 +259,23 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       (url) => panelIs("lineage")(url) && url.searchParams.has("item"),
     );
     await expect(page.getByTestId("panel-lineage-title")).toBeVisible();
+    // The path of the picked item is lit and the rest dimmed; letting go returns to the whole turn.
+    await expect(
+      page.locator(
+        '[data-testid="graph-node"][data-kind="chunk"][aria-pressed="true"]',
+      ),
+    ).toHaveCount(1);
+    await expect(
+      page.locator('[data-testid="graph-node"][data-highlighted="true"]'),
+    ).not.toHaveCount(0);
+    await expect(
+      page.locator('[data-testid="graph-node"][data-dim="true"]'),
+    ).not.toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("panel-lineage-item")).toHaveCount(0);
+    await expect(
+      page.locator('[data-testid="graph-node"][data-highlighted="true"]'),
+    ).toHaveCount(0);
 
     // The old turn URL redirects to the conversation with that turn selected.
     await page.goto(`${envBase}/turns/${second?.ref}`);
@@ -495,6 +508,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     await page.goto(
       `/projects/${observed.projectId}/environments/${observed.environmentId}/turns/${stale?.ref}`,
     );
+    await page.getByTestId("panel-tab-lineage").click();
     const graph = page.getByTestId("lineage-graph");
     await expect(graph).toBeVisible();
     const staleRows = page.locator(
@@ -511,11 +525,12 @@ test("a user walks from the app entry to the timeline of a turn", async ({
     const ref = await node.getAttribute("data-ref");
     await node.focus();
     await page.keyboard.press("Enter");
+    // Enter on a node picks the item: its path is lit and its chain shows under the graph.
+    await expect(page).toHaveURL(/[?&]item=/);
     await expect(
-      page.locator(
-        `[data-testid="chunk-row"][data-ref="${ref}"] [data-testid="chunk-toggle"]`,
-      ),
-    ).toHaveAttribute("aria-expanded", "true");
+      graph.locator(`[data-testid="graph-node"][data-ref="${ref}"]`),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("panel-lineage-title")).toBeVisible();
   });
 
   // Sources: the level of a source is an (i) of the Index column, never a column or a pill.
@@ -795,10 +810,8 @@ test("a user walks from the app entry to the timeline of a turn", async ({
       /No retrieval/,
     );
 
+    await page.getByTestId("panel-tab-lineage").click();
     const graph = page.getByTestId("lineage-graph");
-    if ((await graph.count()) === 0) {
-      await page.getByTestId("lineage-graph-toggle").click();
-    }
     await expect(graph).toBeVisible();
     await expect(
       graph.locator('[data-testid="graph-node"][data-kind="record"]'),
