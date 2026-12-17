@@ -7,6 +7,7 @@ import {
   APIError,
   createAuthMiddleware,
   getSessionFromCtx,
+  isStateful,
 } from "better-auth/api";
 import { z } from "zod";
 import { memberChangeBodySchema } from "#shared/tenancy";
@@ -148,9 +149,16 @@ function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
   };
 }
 
-/** 404 when a signed-in user opens the delete link of another user; the token stays. */
+/**
+ * 404 when a signed-in user opens the delete link of another user; the token stays. The session is
+ * read as the library reads it for this endpoint (no cookie cache with a server session store), and
+ * the error is the one it throws for an invalid token (`BASE_ERROR_CODES.INVALID_TOKEN`, which
+ * `better-auth` does not re-export).
+ */
 async function assertDeleteTokenOwner(ctx: HookContext): Promise<void> {
-  const current = await getSessionFromCtx(ctx);
+  const current = await getSessionFromCtx(ctx, {
+    disableCookieCache: isStateful(ctx),
+  });
   const token: unknown = ctx.query?.token;
   if (!current || typeof token !== "string") return;
   const found = await ctx.context.internalAdapter.findVerificationValue(

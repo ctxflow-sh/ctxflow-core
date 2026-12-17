@@ -55,7 +55,13 @@ export function toApiError(
 /**
  * `SmartCoercionPlugin` for GET requests only. Only a GET reads its input from the query string,
  * where every value is text. The body of any other method is JSON with real types and stays strict:
- * a number sent as `"7"` fails validation instead of being converted.
+ * a number sent as `"7"` fails validation instead of being converted. The path parameters of a
+ * non-GET route are not coerced either: they stay strings. The GET-only rule relies on
+ * `RouteDefinition` not exposing `inputStructure` (`shared/contract/conventions.ts`): every route
+ * uses the compact structure, where path, query and body form one input object.
+ *
+ * It borrows the stock plugin's coercion interceptor, so `init` throws when the plugin no longer
+ * provides one: a silent fallback would turn coercion off for every route.
  */
 class QueryCoercionPlugin implements StandardHandlerPlugin<BaseContext> {
   private readonly inner = new SmartCoercionPlugin<BaseContext>({
@@ -66,7 +72,11 @@ class QueryCoercionPlugin implements StandardHandlerPlugin<BaseContext> {
     const probe: StandardHandlerOptions<BaseContext> = {};
     this.inner.init(probe);
     const [coerce] = probe.clientInterceptors ?? [];
-    if (!coerce) return;
+    if (!coerce) {
+      throw new Error(
+        "SmartCoercionPlugin registered no client interceptor: GET coercion cannot be set up",
+      );
+    }
     options.clientInterceptors ??= [];
     options.clientInterceptors.unshift((opts) =>
       opts.context.event.method === "GET" ? coerce(opts) : opts.next(),

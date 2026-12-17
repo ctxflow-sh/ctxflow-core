@@ -52,8 +52,9 @@ const documentRow = z.object({
 
 /**
  * The items delivered by the tool and retrieval spans of the window (index I1), one row per span
- * version and item, the latest version of each span only (applied to the rows of the window); `span_id` names the call, which the turn CTEs place in a turn. `title` is the
- * title the delivery declared for the source.
+ * version and item, the latest version of each span only (applied to the rows of the window);
+ * `span_id` names the call, which the turn CTEs place in a turn. `title` is the title the delivery
+ * declared for the source.
  */
 function deliveredBySpan(chain: LedgerContext, query: DataViewQuery): SQL {
   const window = sql.join(spanWindowFilters(chain, query), sql` and `);

@@ -71,9 +71,9 @@ export function bearerChallenge(
 /**
  * The caller that a credential stands for, or a `DomainError`: UNAUTHORIZED (with `WWW-Authenticate`)
  * for a key that is unknown, revoked, expired or whose owner or organization is gone or deleted, or an OAuth token that is
- * invalid or whose consent was revoked; FORBIDDEN when the credential is valid but its
- * organization, project or membership no longer allows access (a key of a deleted organization is 401). For a key the plugin checks it
- * (enabled, not expired) and records its use; for an OAuth token the signature and claims are
+ * invalid or whose consent was revoked; FORBIDDEN when the project or membership no longer
+ * allows access (a key of a deleted organization is 401). For a key the plugin checks it (enabled,
+ * not expired) and records its use; for an OAuth token the signature and claims are
  * checked here; the rest is checked on every request (`resolveCredentialContext`,
  * `resolveOAuthContext`).
  */
