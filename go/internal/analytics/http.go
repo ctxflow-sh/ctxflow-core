@@ -114,6 +114,9 @@ func registerRead[I, O any](a *api.API, id, path, summary, description string, m
 func Register(a *api.API, svc *Service) {
 	registerDataViews(a, svc)
 	registerCapabilities(a, svc)
+	registerMetrics(a, svc)
+	registerOmissions(a, svc)
+	registerHealth(a, svc)
 	registerTurns(a, svc)
 }
 
