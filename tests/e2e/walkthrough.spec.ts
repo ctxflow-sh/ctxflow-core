@@ -1,5 +1,5 @@
 import { NO_VERSION } from "../../shared/version-key.ts";
-import { postTraces, WINDOW } from "../integration/harness.ts";
+import { postTraces, shiftFixtureToNow, WINDOW } from "../integration/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
@@ -16,7 +16,10 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   baseURL,
 }) => {
   test.setTimeout(240_000);
-  const tenant = await seed.ingestedTenant("ctxobs");
+  // Shifted to now: the page opens on its default window (the last 30 days).
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
   await seed.signIn(context, tenant);
 
   // Links use the stable `ref` of the conversation and the turns, not the row ids (a replay
