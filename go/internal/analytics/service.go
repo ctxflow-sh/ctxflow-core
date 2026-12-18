@@ -60,9 +60,9 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
 		}
 		if noIndex := missingWhy([]Signal{S9}, present); noIndex != nil {
-			out.Coverage = CoverageSection{Indexes: []IndexCoverage{}, Total: na(*noIndex)}
-			out.IDStability = na(*noIndex)
-			out.Daily = na(*noIndex)
+			out.Coverage = CoverageSection{Indexes: []IndexCoverage{}, Total: na[Ratio](*noIndex)}
+			out.IDStability = na[[]IDStabilityRow](*noIndex)
+			out.Daily = na[DailyChanges](*noIndex)
 			return nil
 		}
 		coverage, err := loadCoverage(ctx, tx, env, r.To)
@@ -128,8 +128,8 @@ func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	out := SourceFreshness{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, ""), Sort: "deleted_indexed_first", Items: []SourceRow{}}
 	if noSource := missingWhy([]Signal{S10}, present); noSource != nil {
 		out.Totals = SourcesTotals{
-			Observed: na(*noSource), ChangedInRange: na(*noSource),
-			DeletedIndexed: na(*noSource), IndexBehind: na(*noSource),
+			Observed: na[int](*noSource), ChangedInRange: na[int](*noSource),
+			DeletedIndexed: na[int](*noSource), IndexBehind: na[int](*noSource),
 		}
 		return out, nil
 	}
@@ -232,7 +232,7 @@ func (s *Service) Delivered(ctx context.Context, c tenant.Context, environmentID
 			return err
 		}
 		if m := missing([]Signal{S4}, present); len(m) > 0 {
-			out.Result = unavailable(missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+			out.Result = unavailable[DeliveredContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
 			return nil
 		}
 		totals, docs, err := loadDelivered(ctx, tx, env, r.From, r.To)

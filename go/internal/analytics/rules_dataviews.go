@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"time"
 )
 
@@ -33,7 +34,7 @@ func missingWhy(signals []Signal, present map[Signal]bool) *why {
 }
 
 // na is the unavailable figure of a why.
-func na(w why) Figure { return unavailable(w.reason, w.unlockedBy, w.docsPath) }
+func na[T any](w why) Figure[T] { return unavailable[T](w.reason, w.unlockedBy, w.docsPath) }
 
 // documentSignals are the signals as the document views read them: S10 counts only when a document event exists (a
 // source read or a document delete), or when S10 is there and no record write is.
@@ -52,25 +53,25 @@ const (
 )
 
 // lagFigure is the lag figure of the signals present: it needs S9 and S10 and is never measured from spans.
-func lagFigure(present map[Signal]bool, pipeline bool) Figure {
+func lagFigure(present map[Signal]bool, pipeline bool) Figure[LagStats] {
 	if noIndex := missingWhy([]Signal{S9}, present); noIndex != nil {
 		if both := missingWhy([]Signal{S9, S10}, present); both != nil {
-			return na(*both)
+			return na[LagStats](*both)
 		}
-		return na(*noIndex)
+		return na[LagStats](*noIndex)
 	}
 	if noSource := missingWhy([]Signal{S10}, present); noSource != nil {
-		return na(*noSource)
+		return na[LagStats](*noSource)
 	}
 	if pipeline {
-		return unavailable(pipelineLag, nil, nil)
+		return unavailable[LagStats](pipelineLag, nil, nil)
 	}
-	return unavailable(observerNotRead, &n2Unlock, signalGuidePath(S10))
+	return unavailable[LagStats](observerNotRead, &n2Unlock, signalGuidePath(S10))
 }
 
 // idStabilityFigure is M2: it needs the history of each chunk of an observer, which is not read from the spans.
-func idStabilityFigure() Figure {
-	return unavailable(observerNotRead, &n2Unlock, signalGuidePath(S9))
+func idStabilityFigure() Figure[[]IDStabilityRow] {
+	return unavailable[[]IDStabilityRow](observerNotRead, &n2Unlock, signalGuidePath(S9))
 }
 
 // coverageSection is the C1 coverage per index and in total.
@@ -83,7 +84,7 @@ func coverageSection(rows []coverageRow) CoverageSection {
 		covered += r.Covered
 	}
 	if len(rows) == 0 {
-		return CoverageSection{Indexes: indexes, Total: unavailable("No live chunks at the end of this range.", nil, nil)}
+		return CoverageSection{Indexes: indexes, Total: unavailable[Ratio]("No live chunks at the end of this range.", nil, nil)}
 	}
 	return CoverageSection{Indexes: indexes, Total: available(ratioOf(covered, live))}
 }
@@ -98,9 +99,9 @@ func seriesWindow(from, to time.Time) (start, end time.Time, capped bool) {
 }
 
 // dailyFigure is the changes per UTC day over [from, to): a day with no event is a day of zeros.
-func dailyFigure(rows []dailyRow, from, to time.Time, capped bool) Figure {
+func dailyFigure(rows []dailyRow, from, to time.Time, capped bool) Figure[DailyChanges] {
 	if len(rows) == 0 {
-		return unavailable("No index events in this range.", nil, nil)
+		return unavailable[DailyChanges]("No index events in this range.", nil, nil)
 	}
 	byDay := make(map[string]dailyRow, len(rows))
 	for _, r := range rows {
@@ -131,9 +132,9 @@ const (
 )
 
 // upToDateFigure is "index up to date" of a row: n/a without S9, n/a when a hash is missing on either side.
-func upToDateFigure(upToDate *bool, whyUnknown *string, noIndex *why) Figure {
+func upToDateFigure(upToDate *bool, whyUnknown *string, noIndex *why) Figure[bool] {
 	if noIndex != nil {
-		return na(*noIndex)
+		return na[bool](*noIndex)
 	}
 	if upToDate != nil {
 		return available(*upToDate)
@@ -142,12 +143,12 @@ func upToDateFigure(upToDate *bool, whyUnknown *string, noIndex *why) Figure {
 		switch *whyUnknown {
 		case "pipeline_no_hash":
 			h := hashUnlock
-			return unavailable(noHashUpToDate, &h, signalGuidePath(S10))
+			return unavailable[bool](noHashUpToDate, &h, signalGuidePath(S10))
 		case "index_no_hash":
-			return unavailable(indexNoHash, &n2Unlock, signalGuidePath(S9))
+			return unavailable[bool](indexNoHash, &n2Unlock, signalGuidePath(S9))
 		}
 	}
-	return unavailable(needsN2UpToDate, &n2Unlock, signalGuidePath(S10))
+	return unavailable[bool](needsN2UpToDate, &n2Unlock, signalGuidePath(S10))
 }
 
 // versionKey is the key of the version an event names: its declared version, else its hash; nil when neither.
@@ -261,13 +262,13 @@ func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, tit
 		}
 		if key := versionKey(r.Version, r.Hash); key != nil {
 			if f, ok := series[r.SourceID][*key]; ok {
-				row.VersionFacts = f
+				row.VersionFacts = api.Some(f)
 			}
 		}
 		if noIndex == nil {
 			row.LiveChunks, row.DeletedIndexed = available(r.Chunks), available(r.DeletedIndexed)
 		} else {
-			row.LiveChunks, row.DeletedIndexed = na(*noIndex), na(*noIndex)
+			row.LiveChunks, row.DeletedIndexed = na[int](*noIndex), na[bool](*noIndex)
 		}
 		items[i] = row
 	}
@@ -278,7 +279,7 @@ func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, tit
 func sourcesTotalsOf(t sourcesTotals, noIndex *why) SourcesTotals {
 	out := SourcesTotals{Observed: available(t.Observed), ChangedInRange: available(t.Changed)}
 	if noIndex != nil {
-		out.DeletedIndexed, out.IndexBehind = na(*noIndex), na(*noIndex)
+		out.DeletedIndexed, out.IndexBehind = na[int](*noIndex), na[int](*noIndex)
 		return out
 	}
 	out.DeletedIndexed, out.IndexBehind = available(t.DeletedIndexed), available(t.Behind)

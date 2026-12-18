@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -31,7 +32,7 @@ func (s *Service) NeverRetrieved(ctx context.Context, c tenant.Context, environm
 			return err
 		}
 		if m := missing(neverNeeds, present); len(m) > 0 {
-			out.Result = unavailable(missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+			out.Result = unavailable[NeverRetrievedContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
 			return nil
 		}
 		// The history is sorted once per request: keep it in memory (transaction-local).
@@ -76,25 +77,25 @@ func neverAfter(level, cursor string) (*neverCursor, error) {
 }
 
 // neverFigure is the figure of the view for what was read: the guard against a false 0 and the S4 coverage.
-func neverFigure(ctx context.Context, tx db.TenantTx, env db.Environment, read neverRead) (Figure, error) {
+func neverFigure(ctx context.Context, tx db.TenantTx, env db.Environment, read neverRead) (Figure[NeverRetrievedContent], error) {
 	counts := read.counts
 	if counts.Total == 0 {
-		return unavailable(noLiveChunks, nil, nil), nil
+		return unavailable[NeverRetrievedContent](noLiveChunks, nil, nil), nil
 	}
 	if counts.Retrieved > 0 && counts.Matched == 0 {
-		return unavailable(zeroMatch, strp(zeroMatchUnlock), signalGuidePath(S4)), nil
+		return unavailable[NeverRetrievedContent](zeroMatch, strp(zeroMatchUnlock), signalGuidePath(S4)), nil
 	}
 	num, den, err := loadS4Coverage(ctx, tx, env)
 	if err != nil {
-		return Figure{}, err
+		return Figure[NeverRetrievedContent]{}, err
 	}
 	matchRate, s4 := ratioOrNull(counts.Matched, counts.Retrieved), ratioOrNull(num, den)
 	guard := MatchGuard{Complete: fullRatio(matchRate) && fullRatio(s4)}
 	if matchRate != nil {
-		guard.MatchRate = *matchRate
+		guard.MatchRate = api.Some(*matchRate)
 	}
 	if s4 != nil {
-		guard.S4Coverage = *s4
+		guard.S4Coverage = api.Some(*s4)
 	}
 	content := NeverRetrievedContent{Guard: guard, Total: ratioOf(counts.NeverTotal, counts.Total), Page: read.page}
 	if guard.Complete {
@@ -110,7 +111,7 @@ type neverLevel[T any] struct {
 	key      func(T) *string
 	sourceID func(T) *string
 	counts   func(T) neverCounts
-	row      func(T, map[string]string) any
+	items    func([]T, map[string]string) NeverItems
 	position func(T) any
 }
 
@@ -137,11 +138,7 @@ func readNeverLevel[T any](ctx context.Context, tx db.TenantTx, env db.Environme
 	if err != nil {
 		return neverRead{}, err
 	}
-	items := make([]any, len(page))
-	for i, row := range page {
-		items[i] = lv.row(row, titles)
-	}
-	res := neverRead{page: NeverRetrievedPage{Level: lv.name, Items: items}, counts: firstCounts(rows, lv.counts)}
+	res := neverRead{page: NeverRetrievedPage{Level: lv.name, Items: lv.items(page, titles)}, counts: firstCounts(rows, lv.counts)}
 	if len(found) > limit {
 		last := page[len(page)-1]
 		res.page.NextCursor = strp(encodeCursor(lv.position(last), *lv.key(last)))
@@ -155,8 +152,14 @@ var documentsLevel = neverLevel[neverDocument]{
 		return loadNeverDocuments(ctx, tx, env, r.From, r.To, after, n)
 	},
 	key: func(d neverDocument) *string { return d.Key }, sourceID: func(d neverDocument) *string { return d.SourceID },
-	counts:   func(d neverDocument) neverCounts { return d.neverCounts },
-	row:      func(d neverDocument, t map[string]string) any { return neverDocumentRow(d, t) },
+	counts: func(d neverDocument) neverCounts { return d.neverCounts },
+	items: func(page []neverDocument, t map[string]string) NeverItems {
+		rows := make([]NeverDocumentRow, len(page))
+		for i, d := range page {
+			rows[i] = neverDocumentRow(d, t)
+		}
+		return NeverItems{Documents: rows}
+	},
 	position: func(d neverDocument) any { return d.Never },
 }
 
@@ -166,8 +169,14 @@ var chunksLevel = neverLevel[neverChunk]{
 		return loadNeverChunks(ctx, tx, env, r.From, r.To, after, n)
 	},
 	key: func(c neverChunk) *string { return c.Key }, sourceID: func(c neverChunk) *string { return c.SourceID },
-	counts:   func(c neverChunk) neverCounts { return c.neverCounts },
-	row:      func(c neverChunk, t map[string]string) any { return neverChunkRow(c, t) },
+	counts: func(c neverChunk) neverCounts { return c.neverCounts },
+	items: func(page []neverChunk, t map[string]string) NeverItems {
+		rows := make([]NeverChunkRow, len(page))
+		for i, c := range page {
+			rows[i] = neverChunkRow(c, t)
+		}
+		return NeverItems{Chunks: rows, chunks: true}
+	},
 	position: func(c neverChunk) any { return c.SinceText },
 }
 

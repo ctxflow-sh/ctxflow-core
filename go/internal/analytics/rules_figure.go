@@ -3,14 +3,16 @@ package analytics
 import (
 	"fmt"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 )
 
 // Figure is a number of a data view: the value only when it is known, the cause and the unlock when not. A missing
 // signal is `unavailable` with a null value, never 0.
-type Figure struct {
+type Figure[T any] struct {
 	Status string `json:"status" enum:"available,partial,unavailable"`
 	// Value is the figure; null when unavailable.
-	Value any `json:"value"`
+	Value api.Nullable[T] `json:"value"`
 	// Reason is why the value is partial or missing; null for an available figure.
 	Reason *string `json:"reason" nullable:"true"`
 	// UnlockedBy is the integration that unlocks it; null when nothing does.
@@ -39,16 +41,16 @@ type AppliedWindow struct {
 	To   string `json:"to" format:"date-time"`
 }
 
-func available(value any) Figure {
-	return Figure{Status: "available", Value: value}
+func available[T any](value T) Figure[T] {
+	return Figure[T]{Status: "available", Value: api.Some(value)}
 }
 
-func partial(value any, reason string, unlockedBy, docsPath *string) Figure {
-	return Figure{Status: "partial", Value: value, Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
+func partial[T any](value T, reason string, unlockedBy, docsPath *string) Figure[T] {
+	return Figure[T]{Status: "partial", Value: api.Some(value), Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
 }
 
-func unavailable(reason string, unlockedBy, docsPath *string) Figure {
-	return Figure{Status: "unavailable", Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
+func unavailable[T any](reason string, unlockedBy, docsPath *string) Figure[T] {
+	return Figure[T]{Status: "unavailable", Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
 }
 
 func strp(s string) *string { return &s }

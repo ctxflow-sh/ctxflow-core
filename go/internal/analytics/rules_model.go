@@ -1,23 +1,32 @@
 package analytics
 
+import (
+	"encoding/json"
+	"reflect"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+)
+
 // IndexCoverage is the C1 coverage of one index: live chunks with a source id and version, over live chunks.
 type IndexCoverage struct {
-	IndexName  string `json:"indexName"`
-	Level      string `json:"level" enum:"N1,N2"`
-	LiveChunks int    `json:"liveChunks"`
-	Coverage   Figure `json:"coverage"`
+	IndexName  string        `json:"indexName"`
+	Level      string        `json:"level" enum:"N1,N2"`
+	LiveChunks int           `json:"liveChunks"`
+	Coverage   Figure[Ratio] `json:"coverage"`
 }
 
 // CoverageSection is the coverage of the live chunks per index and in total.
 type CoverageSection struct {
 	Indexes []IndexCoverage `json:"indexes"`
-	Total   Figure          `json:"total"`
+	Total   Figure[Ratio]   `json:"total"`
 }
 
 // IDStabilityRow is M2 for one id mode.
 type IDStabilityRow struct {
-	IDMode    string `json:"idMode" enum:"default,deterministic,unknown"`
-	Stability Figure `json:"stability"`
+	IDMode    string        `json:"idMode" enum:"default,deterministic,unknown"`
+	Stability Figure[Ratio] `json:"stability"`
 }
 
 // DailyChange is the changes of one UTC day.
@@ -56,38 +65,38 @@ type LagStats struct {
 
 // IndexHealth is the response of the index health view.
 type IndexHealth struct {
-	EnvironmentID string          `json:"environmentId"`
-	AsOf          string          `json:"asOf"`
-	Range         AppliedRange    `json:"range"`
-	Coverage      CoverageSection `json:"coverage"`
-	IDStability   Figure          `json:"idStability"`
-	Daily         Figure          `json:"daily"`
-	Lag           Figure          `json:"lag"`
+	EnvironmentID string                   `json:"environmentId"`
+	AsOf          string                   `json:"asOf"`
+	Range         AppliedRange             `json:"range"`
+	Coverage      CoverageSection          `json:"coverage"`
+	IDStability   Figure[[]IDStabilityRow] `json:"idStability"`
+	Daily         Figure[DailyChanges]     `json:"daily"`
+	Lag           Figure[LagStats]         `json:"lag"`
 }
 
 // SourceRow is one source with its last version and whether the index has it.
 type SourceRow struct {
-	SourceName     string  `json:"sourceName"`
-	SourceID       string  `json:"sourceId"`
-	SourceTitle    *string `json:"sourceTitle" nullable:"true"`
-	Version        *string `json:"version" nullable:"true"`
-	VersionFacts   any     `json:"versionFacts"`
-	Hash           *string `json:"hash" nullable:"true"`
-	Level          string  `json:"level" enum:"N1,N2"`
-	Op             string  `json:"op" enum:"insert,update,delete"`
-	LastChangedAt  *string `json:"lastChangedAt" nullable:"true"`
-	FirstObserved  string  `json:"firstObservedAt"`
-	LiveChunks     Figure  `json:"liveChunks"`
-	IndexUpToDate  Figure  `json:"indexUpToDate"`
-	DeletedIndexed Figure  `json:"deletedStillIndexed"`
+	SourceName     string                     `json:"sourceName"`
+	SourceID       string                     `json:"sourceId"`
+	SourceTitle    *string                    `json:"sourceTitle" nullable:"true"`
+	Version        *string                    `json:"version" nullable:"true"`
+	VersionFacts   api.Nullable[VersionFacts] `json:"versionFacts"`
+	Hash           *string                    `json:"hash" nullable:"true"`
+	Level          string                     `json:"level" enum:"N1,N2"`
+	Op             string                     `json:"op" enum:"insert,update,delete"`
+	LastChangedAt  *string                    `json:"lastChangedAt" nullable:"true"`
+	FirstObserved  string                     `json:"firstObservedAt"`
+	LiveChunks     Figure[int]                `json:"liveChunks"`
+	IndexUpToDate  Figure[bool]               `json:"indexUpToDate"`
+	DeletedIndexed Figure[bool]               `json:"deletedStillIndexed"`
 }
 
 // SourcesTotals are the totals over every source.
 type SourcesTotals struct {
-	Observed       Figure `json:"observed"`
-	ChangedInRange Figure `json:"changedInRange"`
-	DeletedIndexed Figure `json:"deletedStillIndexed"`
-	IndexBehind    Figure `json:"indexBehind"`
+	Observed       Figure[int] `json:"observed"`
+	ChangedInRange Figure[int] `json:"changedInRange"`
+	DeletedIndexed Figure[int] `json:"deletedStillIndexed"`
+	IndexBehind    Figure[int] `json:"indexBehind"`
 }
 
 // SourceFreshness is the response of the source freshness view.
@@ -160,16 +169,16 @@ type DeliveredContent struct {
 
 // Delivered is the response of the context delivered view.
 type Delivered struct {
-	EnvironmentID string       `json:"environmentId"`
-	Range         AppliedRange `json:"range"`
-	Result        Figure       `json:"result"`
+	EnvironmentID string                   `json:"environmentId"`
+	Range         AppliedRange             `json:"range"`
+	Result        Figure[DeliveredContent] `json:"result"`
 }
 
 // MatchGuard is the guard against a false 0: do the retrieved ids exist in the index?
 type MatchGuard struct {
-	MatchRate  any  `json:"matchRate"`
-	S4Coverage any  `json:"s4Coverage"`
-	Complete   bool `json:"complete"`
+	MatchRate  api.Nullable[Ratio] `json:"matchRate"`
+	S4Coverage api.Nullable[Ratio] `json:"s4Coverage"`
+	Complete   bool                `json:"complete"`
 }
 
 // NeverDocumentRow is a document with live chunks nobody retrieved.
@@ -195,10 +204,9 @@ type NeverChunkRow struct {
 
 // NeverRetrievedPage is a page of documents or of chunks; Level tells which list holds the rows.
 type NeverRetrievedPage struct {
-	Level string `json:"level" enum:"documents,chunks"`
-	// Items is a []NeverDocumentRow at the documents level and a []NeverChunkRow at the chunks level.
-	Items      any     `json:"items"`
-	NextCursor *string `json:"nextCursor" nullable:"true"`
+	Level      string     `json:"level" enum:"documents,chunks"`
+	Items      NeverItems `json:"items"`
+	NextCursor *string    `json:"nextCursor" nullable:"true"`
 }
 
 // NeverRetrievedContent is the figure of the never retrieved view.
@@ -210,9 +218,9 @@ type NeverRetrievedContent struct {
 
 // NeverRetrieved is the response of the never retrieved view.
 type NeverRetrieved struct {
-	EnvironmentID string       `json:"environmentId"`
-	Range         AppliedRange `json:"range"`
-	Result        Figure       `json:"result"`
+	EnvironmentID string                        `json:"environmentId"`
+	Range         AppliedRange                  `json:"range"`
+	Result        Figure[NeverRetrievedContent] `json:"result"`
 }
 
 // VersionFacts are the facts of one version of a source: the declared value (nil when told apart by hash only), its
@@ -221,6 +229,12 @@ type VersionFacts struct {
 	Value          *string `json:"value" nullable:"true"`
 	VersionOrdinal int     `json:"versionOrdinal"`
 	FirstSeenAt    *string `json:"firstSeenAt" nullable:"true" format:"date-time"`
+}
+
+// SignalCoverage is the units that carry a signal over the units that could.
+type SignalCoverage struct {
+	Numerator   int `json:"numerator"`
+	Denominator int `json:"denominator"`
 }
 
 // SignalUnlock is a metric, an omission kind or a view that needs a signal.
@@ -232,19 +246,19 @@ type SignalUnlock struct {
 
 // SignalCapability is one signal S1 to S11 of an environment.
 type SignalCapability struct {
-	Signal         string         `json:"signal"`
-	Name           string         `json:"name"`
-	Present        bool           `json:"present"`
-	FirstSeen      *string        `json:"firstSeen" nullable:"true"`
-	LastSeen       *string        `json:"lastSeen" nullable:"true"`
-	Coverage       any            `json:"coverage" nullable:"true"`
-	UnlockedBy     *string        `json:"unlockedBy" nullable:"true"`
-	Collected      bool           `json:"collected"`
-	State          string         `json:"state" enum:"active,stopped,never_seen,not_collected"`
-	StoppedDaysAgo *int           `json:"stoppedDaysAgo" nullable:"true"`
-	EmitsOnChange  bool           `json:"emitsOnChange"`
-	DocsPath       *string        `json:"docsPath" nullable:"true"`
-	Unlocks        []SignalUnlock `json:"unlocks"`
+	Signal         string                       `json:"signal"`
+	Name           string                       `json:"name"`
+	Present        bool                         `json:"present"`
+	FirstSeen      *string                      `json:"firstSeen" nullable:"true"`
+	LastSeen       *string                      `json:"lastSeen" nullable:"true"`
+	Coverage       api.Nullable[SignalCoverage] `json:"coverage"`
+	UnlockedBy     *string                      `json:"unlockedBy" nullable:"true"`
+	Collected      bool                         `json:"collected"`
+	State          string                       `json:"state" enum:"active,stopped,never_seen,not_collected"`
+	StoppedDaysAgo *int                         `json:"stoppedDaysAgo" nullable:"true"`
+	EmitsOnChange  bool                         `json:"emitsOnChange"`
+	DocsPath       *string                      `json:"docsPath" nullable:"true"`
+	Unlocks        []SignalUnlock               `json:"unlocks"`
 }
 
 // DerivedCapability is a capability derived from rows the core keeps: calls, record reads or record writes.
@@ -284,4 +298,27 @@ type EnvironmentCapabilities struct {
 	Signals           []SignalCapability       `json:"signals"`
 	Derived           []DerivedCapability      `json:"derived"`
 	IgnoredAttributes IgnoredAttributesSummary `json:"ignoredAttributes"`
+}
+
+// NeverItems is the rows of a never retrieved page: documents at the documents level, chunks at the chunks level.
+type NeverItems struct {
+	Documents []NeverDocumentRow
+	Chunks    []NeverChunkRow
+	chunks    bool
+}
+
+// MarshalJSON writes the list of the level.
+func (n NeverItems) MarshalJSON() ([]byte, error) {
+	if n.chunks {
+		return json.Marshal(append([]NeverChunkRow{}, n.Chunks...))
+	}
+	return json.Marshal(append([]NeverDocumentRow{}, n.Documents...))
+}
+
+// Schema is a list of document rows or a list of chunk rows.
+func (NeverItems) Schema(r huma.Registry) *huma.Schema {
+	return &huma.Schema{AnyOf: []*huma.Schema{
+		r.Schema(reflect.TypeFor[[]NeverDocumentRow](), true, ""),
+		r.Schema(reflect.TypeFor[[]NeverChunkRow](), true, ""),
+	}}
 }
