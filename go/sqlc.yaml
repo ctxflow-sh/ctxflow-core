@@ -68,6 +68,13 @@ sql:
         <<: *gogen
         package: envkeys
         out: internal/envkeys
+  - <<: *module
+    queries: internal/credentials/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: credentials
+        out: internal/credentials
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

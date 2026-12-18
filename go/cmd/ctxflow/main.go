@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/entitlements"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
@@ -97,6 +98,11 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		},
 		PurgeIdle: purger.WhenIdle,
 	})
+	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
