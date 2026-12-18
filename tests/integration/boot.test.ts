@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { describe, expect, inject, it } from "vitest";
-import { builtServerEnv } from "../support/server.ts";
+import { builtServerEnv, serverCommand } from "../support/server.ts";
 import postgres from "postgres";
 import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
 
@@ -125,7 +125,7 @@ async function start(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   );
-  const child = spawn("node", [".output/server/index.mjs"], {
+  const child = spawn(...serverCommand(), {
     stdio: ["ignore", "pipe", "pipe"],
     env,
   });

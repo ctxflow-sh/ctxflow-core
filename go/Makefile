@@ -4,6 +4,7 @@
 
 build:
 	go build ./...
+	go build -tags testbuild ./...
 
 # golangci-lint with the `layers` analyzer (tools/layers) built in as a module plugin (.custom-gcl.yml). The build takes
 # about 30 s, so bin/ keeps a stamp with the hash of its inputs and rebuilds only when it changes (CI caches bin/).
@@ -36,6 +37,7 @@ quality:
 
 test:
 	go test ./...
+	go test -tags testbuild ./...
 
 # sqlc: static SQL (internal/<module>/queries.sql -> *_sqlc.go). Needs no database.
 sqlc:

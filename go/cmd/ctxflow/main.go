@@ -20,6 +20,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
 
 // shutdownGrace is how long in-flight requests get to finish after a stop signal.
@@ -80,6 +81,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	// No credential check exists yet: DenyAll refuses every guarded operation until it does.
 	contract := api.New(api.Config{Auth: guard.DenyAll{}, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
+	testbuild.Register(contract)
 	handler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)

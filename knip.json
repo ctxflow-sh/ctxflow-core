@@ -35,6 +35,7 @@
     "config": ["eslint.config.mjs", "eslint.quality.config.mjs"]
   },
   "ignoreDependencies": ["jscpd"],
+  "ignoreBinaries": ["go"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],
     "server/db/schema/*.ts": ["exports"],
