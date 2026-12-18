@@ -13,8 +13,8 @@ import (
 // The reads of the pipeline readers: carriers of the runs, their artifacts, the run marks of the traces. Each read is
 // pinned by the chain key and narrowed by what the caller already has (a page of runs, the traces of those runs).
 
-// maxTracesPerLoad is the most traces one trace-label load reads: the callers narrow to a page first.
-const maxTracesPerLoad = 100
+// maxLabelTraces is the most traces one trace-label load reads: the callers narrow to a page first.
+const maxLabelTraces = 100
 
 // stepRow is a latest span version as the lineage readers need it.
 type stepRow struct {
@@ -177,8 +177,8 @@ type labeledTrace struct {
 // loadLabeledTraces reads the spans of the traces (in batches) and labels each one; a trace with no span is absent.
 func loadLabeledTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]*labeledTrace, error) {
 	out := map[string]*labeledTrace{}
-	for i := 0; i < len(traceIDs); i += maxTracesPerLoad {
-		end := min(i+maxTracesPerLoad, len(traceIDs))
+	for i := 0; i < len(traceIDs); i += maxLabelTraces {
+		end := min(i+maxLabelTraces, len(traceIDs))
 		bodies, err := New(db.Q(tx)).TraceSpansForLabel(ctx, TraceSpansForLabelParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs[i:end],
 		})

@@ -490,7 +490,7 @@ func siblingOf(d *draft, e ProvenanceEdge) *sibling {
 	return nil
 }
 
-func contains(list []string, s string) bool {
+func hasString(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {
 			return true
@@ -531,7 +531,7 @@ func groupArtifacts(d *draft, expand []string) {
 			return collation.Compare(members[i].art.ID, members[j].art.ID) < 0
 		})
 		kind := s.kind
-		hideMembers(d, groupHead{key: key, of: "artifact", kind: &kind}, members, anchor{s.anchor, s.role}, "derivation", contains(expand, key))
+		hideMembers(d, groupHead{key: key, of: "artifact", kind: &kind}, members, anchor{s.anchor, s.role}, "derivation", hasString(expand, key))
 	}
 }
 
@@ -559,7 +559,7 @@ func groupTurns(d *draft, expand []string) {
 			}
 			return collation.Compare(sorted[i].turn.TurnRef, sorted[j].turn.TurnRef) < 0
 		})
-		hideMembers(d, groupHead{key: key, of: "turn"}, sorted, anchor{artifactID, "outputs"}, "consumption", contains(expand, key))
+		hideMembers(d, groupHead{key: key, of: "turn"}, sorted, anchor{artifactID, "outputs"}, "consumption", hasString(expand, key))
 	}
 }
 

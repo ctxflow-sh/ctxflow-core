@@ -115,6 +115,8 @@ sql:
       - internal/analytics/queries.sql
       - internal/analytics/queries_pipelines.sql
       - internal/analytics/queries_provenance.sql
+      - internal/analytics/queries_appcalls.sql
+      - internal/analytics/queries_turns.sql
     gen:
       go:
         <<: *gogen

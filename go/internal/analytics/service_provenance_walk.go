@@ -78,7 +78,7 @@ func inRuns(r stepRow, runs []string, ofRun map[string]runOfSpan) bool {
 		return false
 	}
 	run := f(r.SpanID)
-	return run != nil && contains(runs, *run)
+	return run != nil && hasString(runs, *run)
 }
 
 // withArtifacts pairs each row with what it names; a row that names nothing is not a step of the walk.

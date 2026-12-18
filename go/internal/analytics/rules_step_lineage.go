@@ -337,7 +337,7 @@ func countKinds(kinds []string) []artifactCount {
 	return out
 }
 
-func kindsOf(list []stepArtifact) []string {
+func artifactKindsOf(list []stepArtifact) []string {
 	ks := make([]string, len(list))
 	for i, x := range list {
 		ks[i] = x.Kind
@@ -384,5 +384,5 @@ func edgeFacts(step lineageStep, a *stepArtifacts) (inputs, outputs []artifactCo
 	if step.Failed && writerKinds[step.kind()] {
 		outs = nil
 	}
-	return countKinds(kindsOf(a.Inputs)), countKinds(kindsOf(outs)), discardedInputs(step, a, outs)
+	return countKinds(artifactKindsOf(a.Inputs)), countKinds(artifactKindsOf(outs)), discardedInputs(step, a, outs)
 }

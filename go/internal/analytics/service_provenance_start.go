@@ -53,7 +53,7 @@ type resolvedStart struct {
 
 func notFoundOf(what string) error { return apierr.NewNotFound(what + " not found") }
 
-var turnRefPattern = regexp.MustCompile(`^([0-9a-fA-F]+)-([0-9a-fA-F]+)$`)
+var provTurnRefPattern = regexp.MustCompile(`^([0-9a-fA-F]+)-([0-9a-fA-F]+)$`)
 
 // resolvedTurn is the turn a ref names: its trace and the turn the labeller found.
 type resolvedTurn struct {
@@ -63,7 +63,7 @@ type resolvedTurn struct {
 
 // resolveTurn is the turn a ref names, or nil when the environment has no such turn.
 func resolveTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref string) (*resolvedTurn, error) {
-	m := turnRefPattern.FindStringSubmatch(ref)
+	m := provTurnRefPattern.FindStringSubmatch(ref)
 	if m == nil {
 		return nil, nil
 	}
@@ -177,7 +177,7 @@ func artifactStart(ctx context.Context, tx db.TenantTx, env db.Environment, q Pr
 	if len(keys) == 0 {
 		return versionRef{}, notFoundOf("Artifact")
 	}
-	if q.Version != nil && !contains(keys, *q.Version) {
+	if q.Version != nil && !hasString(keys, *q.Version) {
 		return versionRef{}, notFoundOf("Version")
 	}
 	// With no version: the newest one the steps name (a plain value has none: "").

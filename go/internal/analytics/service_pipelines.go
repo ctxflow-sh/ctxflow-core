@@ -57,7 +57,7 @@ func readRunFacts(ctx context.Context, tx db.TenantTx, env db.Environment, refs 
 			}
 		}
 		for ref, f := range chunkFacts {
-			f.StepLineage, f.UnitLineage = lineageOf(f.Steps), lineageOf(f.Units)
+			f.StepLineage, f.UnitLineage = lineageStepOf(f.Steps), lineageStepOf(f.Units)
 			facts[ref] = f
 		}
 	}
@@ -87,7 +87,7 @@ func unmarkedUnitsOf(ctx context.Context, tx db.TenantTx, env db.Environment, re
 	return out, nil
 }
 
-func lineageOf(rows []stepRow) []lineageStep {
+func lineageStepOf(rows []stepRow) []lineageStep {
 	out := make([]lineageStep, len(rows))
 	for i, r := range rows {
 		out[i] = r.lineage()
@@ -640,9 +640,9 @@ func (s *Service) PipelineRun(ctx context.Context, c tenant.Context, environment
 
 func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []string, children map[string]*runRow, loaded *runSteps) PipelineRunDetail {
 	turns := stepTurns(loaded.traces)
-	lineageOf := map[int64]lineageStep{}
+	lineageStepOf := map[int64]lineageStep{}
 	for _, l := range run.Lineage {
-		lineageOf[l.RowID] = l
+		lineageStepOf[l.RowID] = l
 	}
 	detail := PipelineRunDetail{PipelineRunSummary: run.summary(), RunErrors: []PipelineRunError{}, Children: []PipelineRunSummary{},
 		Steps: make([]StepView, 0, len(loaded.steps)), StepsTruncated: loaded.truncated}
@@ -655,7 +655,7 @@ func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []str
 		detail.RunErrors = append(detail.RunErrors, PipelineRunError{Type: e.Type, Message: e.Message, Time: e.Time, Span: spanLinkOf(env.EnvironmentID, e.TraceID, e.SpanID)})
 	}
 	for _, st := range loaded.steps {
-		lineage := lineageOf[st.ID]
+		lineage := lineageStepOf[st.ID]
 		inputs, outputs, discarded := edgeFacts(lineage, loaded.artifacts[st.ID])
 		missing := run.NotThroughBy[st.ID]
 		shown := missing

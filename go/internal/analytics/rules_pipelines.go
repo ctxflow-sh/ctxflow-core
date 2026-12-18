@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // The pipeline runs (port of the pure half of server/analytics/pipelines.repo.ts): what the carriers of a run say
@@ -39,10 +41,7 @@ func stableRefOf(scope string, parts ...string) string {
 }
 
 // SpanLink is the pair of hashed refs that opens a received span in the trace explorer.
-type SpanLink struct {
-	TraceRef string `json:"traceRef"`
-	SpanRef  string `json:"spanRef"`
-}
+type SpanLink = trace.SpanLink
 
 func spanLinkOf(environmentID, traceID, spanID string) SpanLink {
 	return SpanLink{TraceRef: stableRefOf(environmentID, traceID), SpanRef: stableRefOf(environmentID, traceID, spanID)}
@@ -113,34 +112,6 @@ type StepTurn struct {
 	Ref       string  `json:"ref"`
 	Seq       *int    `json:"seq" nullable:"true"`
 	AgentName *string `json:"agentName" nullable:"true"`
-}
-
-// OperationView is one operation of a turn: an HTTP, database or MCP call.
-type OperationView struct {
-	ID                int             `json:"id"`
-	Span              SpanLink        `json:"span"`
-	Protocol          string          `json:"protocol" enum:"http,db,mcp"`
-	Sides             []string        `json:"sides"`
-	Paired            bool            `json:"paired"`
-	Method            *string         `json:"method" nullable:"true"`
-	Scheme            *string         `json:"scheme" nullable:"true"`
-	Host              *string         `json:"host" nullable:"true"`
-	Port              *int            `json:"port" nullable:"true"`
-	Target            *string         `json:"target" nullable:"true"`
-	TargetTemplate    *string         `json:"targetTemplate" nullable:"true"`
-	TemplateDerived   bool            `json:"templateDerived"`
-	System            *string         `json:"system" nullable:"true"`
-	ServerName        *string         `json:"serverName" nullable:"true"`
-	StatusCode        *int            `json:"statusCode" nullable:"true"`
-	Status            *string         `json:"status" nullable:"true"`
-	DeclaredOperation *string         `json:"declaredOperation" nullable:"true"`
-	Access            string          `json:"access"`
-	AccessBasis       string          `json:"accessBasis"`
-	ProtocolCall      bool            `json:"protocolCall"`
-	StartedAt         string          `json:"startedAt"`
-	EndedAt           *string         `json:"endedAt" nullable:"true"`
-	DurationMs        *float64        `json:"durationMs" nullable:"true"`
-	Transport         []OperationView `json:"transport"`
 }
 
 // StepView is one step of a run with its facts.
