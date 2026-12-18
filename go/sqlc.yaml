@@ -1,0 +1,44 @@
+# sqlc: static SQL. One `sql:` entry per module package (internal/<module>/queries.sql -> internal/<module>/*_sqlc.go).
+# To add a module, copy the entry below and change `queries`, `package` and `out`; the anchors carry the rest.
+version: "2"
+
+rules:
+  # Static SQL may not touch the tenant scope or the planner: those belong to package db (WithTenant, SetLocal).
+  - name: no-scope-functions
+    rule: >-
+      query.sql.matches("(?i)\\b(set_config|current_setting|reset\\s+(all|role|app\\.)|set\\s+(local|session)\\s|set\\s+app\\.|set\\s+role\\s+(to\\s|none|[a-z_\"]+\\s*;)|set\\s+session\\s+authorization)")
+    message: "queries may not read or write the tenant scope (app.*), the role or session settings: use package db"
+
+sql:
+  - &module
+    engine: postgresql
+    rules: [no-scope-functions]
+    # Output of `make schema`: pg_dump --schema-only of a migrated database. The goose baseline
+    # (migrations/00001_baseline.sql) parses too and can replace it, see README.md.
+    schema: internal/platform/db/schema.sql
+    queries: internal/projects/queries.sql
+    gen:
+      go: &gogen
+        package: projects
+        out: internal/projects
+        sql_package: pgx/v5
+        # Every generated file ends in _sqlc.go, so the layer analyzer can tell sqlc output by its name.
+        output_files_suffix: _sqlc
+        output_db_file_name: db_sqlc.go
+        output_models_file_name: models_sqlc.go
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true
+        overrides:
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+  # Next module:
+  # - <<: *module
+  #   queries: internal/<module>/queries.sql
+  #   gen:
+  #     go:
+  #       <<: *gogen
+  #       package: <module>
+  #       out: internal/<module>
