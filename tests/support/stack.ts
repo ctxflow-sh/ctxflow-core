@@ -91,6 +91,11 @@ export function setupStack(kind: "IT" | "E2E"): Stack {
           },
         },
       );
+      // The TS migrator above leaves a drizzle database; `serve` refuses it until it is adopted.
+      execFileSync(goBinaryPath(), ["migrate", "adopt"], {
+        stdio: "inherit",
+        env: { ...process.env, CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl },
+      });
     } else {
       execFileSync("pnpm", ["build"], {
         stdio: "inherit",
