@@ -1037,8 +1037,9 @@ func orderedByStart(spans []*DetailSpan) []*DetailSpan {
 }
 
 func (in turnCallInput) toolCallOf(t *DetailSpan, group, access string, declared *string, activity CallActivity) ToolCall {
+	link := trace.SpanLinkOf(in.envID, in.trace.TraceID, t.SpanID)
 	return ToolCall{
-		ID: t.SpanID, SpanRef: t.SpanID, Span: trace.SpanLinkOf(in.envID, in.trace.TraceID, t.SpanID), ToolName: callNameOf(t),
+		ID: t.SpanID, SpanRef: link.SpanRef, Span: link, ToolName: callNameOf(t),
 		Side: valueOr(t.ToolSide, "client"), Kind: t.ToolKind, Tool: isToolRowSpan(t), Status: shownStatus(t.ToolStatus, t.EndedAt),
 		PairID: t.PairID, CallKey: group, Remote: t.ToolRemote != nil && *t.ToolRemote, StartedAt: isoPtr(t.StartedAt), EndedAt: isoPtr(t.EndedAt),
 		ServerName: t.ToolServer, Access: access, DeclaredOperation: parseDeclaredOperation(t.ToolDeclaredOp),

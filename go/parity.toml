@@ -29,4 +29,6 @@ files = [
   "tests/integration/ledger.test.ts",
   "tests/integration/ingest-wire.test.ts",
   "tests/integration/record-detail.test.ts",
+  "tests/integration/tool-call-merges.test.ts",
+  "tests/integration/end-user-shared-trace.test.ts",
 ]
