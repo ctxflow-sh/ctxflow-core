@@ -1,0 +1,63 @@
+// Package jobclaim starts the background jobs from activity, without a cron. A request that reached the database
+// claims, in table job_run, the jobs whose last start is older than their interval, and runs only the ones it claimed.
+// An idle instance wakes nothing, not even the database. Correctness never depends on a job: what a job does late, or
+// not at all, only delays the removal of data that is already hidden from every read.
+package jobclaim
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
+)
+
+// Trigger claims the jobs of a runner that are due and runs them.
+type Trigger struct {
+	pool    *db.Pool
+	runner  *jobs.Runner
+	bg      *background.Group
+	base    context.Context
+	log     *slog.Logger
+	enabled bool
+}
+
+// NewTrigger returns a Trigger for the jobs registered on runner at the time of each Kick. base is the context of the
+// process: a run started by a request outlives the request, runs under base and is tracked by bg so that shutdown can
+// wait for it. A Trigger that is not enabled does nothing (an external scheduler runs `ctxflow sweep` instead).
+func NewTrigger(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *background.Group, log *slog.Logger, enabled bool) *Trigger {
+	return &Trigger{pool: pool, runner: runner, bg: bg, base: base, log: log, enabled: enabled}
+}
+
+// Kick claims the due jobs and runs each one claimed, off the response path. It returns at once. A failure is logged,
+// not returned: what a job leaves undone is picked up by the next claimed run.
+func (t *Trigger) Kick() {
+	if !t.enabled || t.base.Err() != nil {
+		return
+	}
+	t.bg.Go(func() {
+		for _, name := range t.claim() {
+			t.bg.Go(func() {
+				if _, err := t.runner.Run(t.base, name); err != nil {
+					t.log.Error("claimed job failed", "job", name, "error", err.Error())
+				}
+			})
+		}
+	})
+}
+
+// claim sets the start of every due job to now and returns the names it claimed.
+func (t *Trigger) claim() []string {
+	var claimed []string
+	err := db.WithoutTenant(t.base, t.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
+		claimed, err = claimJobs(ctx, tx, t.runner.Schedule())
+		return err
+	})
+	if err != nil {
+		t.log.Error("job claim failed", "error", err.Error())
+		return nil
+	}
+	return claimed
+}

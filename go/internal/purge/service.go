@@ -28,8 +28,8 @@ type Service struct {
 // SweepJob is the name of the job that runs the sweep.
 const SweepJob = "purge:sweep"
 
-// sweepInterval is how often the sweep runs.
-const sweepInterval = time.Minute
+// sweepInterval is the least time between two runs started by activity.
+const sweepInterval = time.Hour
 
 // NewService returns a Service that works on pool and registers the sweep as a job of runner. base is the context of
 // the process: a purge that "delete now" starts in the background runs under it, not under the request, and is tracked

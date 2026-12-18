@@ -218,3 +218,10 @@ sql:
         <<: *gogen
         package: demoagent
         out: internal/demoagent
+  - <<: *module
+    queries: internal/jobclaim/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: jobclaim
+        out: internal/jobclaim

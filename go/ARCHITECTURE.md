@@ -100,42 +100,49 @@ Requests are checked against the better-auth table layout and stored formats. Po
 
 ## Background work without crons
 
-There is no cron, no queue and no job table. Physical clean-up (the purge sweep of what was soft-deleted) runs as named
-jobs of the process (`internal/platform/jobs`). Correctness never depends on a job: what a job does late, or not at
-all, only delays the removal of data that is already hidden from every read.
+There is no cron, no ticker and no queue. Physical clean-up (the purge sweep of what was soft-deleted, the retention
+sweeps) runs as named jobs of the process (`internal/platform/jobs`), started by activity (`internal/jobclaim`).
+Correctness never depends on a job: what a job does late, or not at all, only delays the removal of data that is
+already hidden from every read.
 
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
-  build route answers with). A module registers its jobs on the runner when it is built. Every job runs every minute:
+  build route answers with). A module registers its jobs on the runner when it is built:
 
-  | Job            | Module       | Does                                                                                                                                              |
-  | -------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `purge:sweep`  | `purge`      | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
-  | `text:sweep`   | `retention`  | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
-  | `ledger:sweep` | `retention`  | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
-  | `span:rebuild` | `projection` | The background rebuild of the span projection (see its package).                                                                                  |
+  | Job            | Module       | Interval | Does                                                                                                                                              |
+  | -------------- | ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `purge:sweep`  | `purge`      | 1 hour   | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`   | `retention`  | 1 hour   | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
+  | `ledger:sweep` | `retention`  | 1 hour   | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
+  | `auth:sweep`   | `oauth`      | 1 hour   | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `span:rebuild` | `projection` | 1 minute | The background rebuild of the span projection (see its package).                                                                                  |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
-  `auth:sweep` (expired auth and OAuth rows) belongs to the OAuth module.
 
-- `ctxflow serve` starts the runner: each job runs once at start-up (so a container that lives less than a minute still
-  sweeps) and then every interval, with a jitter of 10% so replicas do not tick together. On shutdown the context ends
-  and the process waits for the runs in progress.
+- **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
+  so the first activity runs each of them. It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  read and update it. A request whose session or credential resolves (`auth.Authenticator`) and an OTLP ingest request
+  whose key resolves call `jobclaim.Trigger.Kick`. Off the response path, one statement sets `started_at = now()` for
+  each registered job whose `started_at` is older than its interval and returns the names it claimed; only those run,
+  in this process, tracked by the background group so that shutdown waits for them (a claim does not wait for a run in
+  progress: the job's own lock decides). Two requests, or two replicas, that race for a job cannot both claim it. A
+  request that does not reach the database (static files, the web app shell, health) never claims. A failed claim or run
+  is logged, not returned; the job is claimed again after its interval.
 - Every run takes the transaction-level advisory lock `pg_try_advisory_xact_lock(hashtextextended('ctxflow:job:<name>', 0))`
   in a transaction on a dedicated pooled connection. That transaction stays open and idle for the whole run, while the
   job works on other connections, and ends (rollback) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer):
   the lock could stay on a server connection that the pooler hands to another client, and the unlock could hit another
-  backend. A transaction is pinned to one server connection, so this lock is safe there. N replicas, the tickers and
-  `ctxflow sweep` never run one job at once; a run that finds the lock taken skips (it logs `job skipped`). If the process
-  dies, the transaction ends and the lock goes; the sweep steps are idempotent, so the next run goes on. The idle
-  transaction has `SET LOCAL idle_in_transaction_session_timeout = 30min`, so the server does not kill it mid-run
-  but still ends a hung one.
-- Inside one process each job also has a mutex: the ticker, the "Delete now" kick and the test-build route all go
-  through `Runner.Run`, so they never overlap. The ticker skips when a run is in progress; the others wait for it and run
-  again, so the work the caller did just before is seen.
+  backend. A transaction is pinned to one server connection, so this lock is safe there. The claim sets when a job
+  starts; the lock keeps a claimed run, a "Delete now" kick, `ctxflow sweep` and the test-build route from running one
+  job at once; a run that finds the lock taken skips (it logs `job skipped`). If the process dies, the transaction ends
+  and the lock goes; the sweep steps are idempotent, so the next run goes on. The idle transaction has
+  `SET LOCAL idle_in_transaction_session_timeout = 30min`, so the server does not kill it mid-run but still ends a hung one.
+- Inside one process each job also has a mutex: the claimed run, the "Delete now" kick and the test-build route all go
+  through `Runner.Run`, so they never overlap; a caller waits for the run in progress and runs again, so the work it did
+  just before is seen.
 - `ctxflow sweep [job...]` runs the named jobs (all by default) once, with the same lock, and exits non-zero when one
-  fails (2 for an unknown name). A job another process is running is skipped, which is not a failure. Use it from an
-  external scheduler (a Kubernetes CronJob) with `CTXFLOW_JOBS=off` on the servers.
-- `CTXFLOW_JOBS=off` stops `serve` from running jobs; any other value than `on` or `off` is refused.
+  fails (2 for an unknown name). A job another process is running is skipped, which is not a failure. It does not touch
+  `job_run`. Use it from an external scheduler (a Kubernetes CronJob) with `CTXFLOW_JOBS=off` on the servers.
+- `CTXFLOW_JOBS=off` stops `serve` from claiming jobs on activity; any other value than `on` or `off` is refused.
 
 ## Retention and erasure: hidden at read time
 
@@ -158,7 +165,7 @@ physical clean-up later.
 - **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
 project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
   `expired_at` set) even before `text:sweep` runs: take the retention from the same `project` row the reader already
-  reads. The export of text must hide it the same way.
+  reads. The export of text hides it the same way (`TextAfter` marks the row `expiring`; the line shows no value and `expired_at` as of the read).
 - **Erasure.** A request deletes the `span` rows of the traces in its own transaction and the projection skips the
   traces of a pending erasure (`projection.Service.Reproject` does too), so the data is hidden by the data layer; no
   predicate is needed. `end_user_erasure_trace` lists what a pending request hides; a cancel projects those traces

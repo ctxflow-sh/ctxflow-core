@@ -585,9 +585,9 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 	return total, nil
 }
 
-// RegisterJob adds the sweep to runner, to run every minute.
+// RegisterJob adds the sweep to runner, to run at most once an hour.
 func (s *Service) RegisterJob(runner *jobs.Runner) error {
-	return runner.Register(jobs.Job{Name: SweepJob, Interval: time.Minute, Run: func(ctx context.Context) error {
+	return runner.Register(jobs.Job{Name: SweepJob, Interval: time.Hour, Run: func(ctx context.Context) error {
 		_, err := s.Sweep(ctx)
 		return err
 	}})

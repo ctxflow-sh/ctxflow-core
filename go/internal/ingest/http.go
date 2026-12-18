@@ -47,12 +47,17 @@ type Handler struct {
 	keys   *apikeys.Service
 	limits Limits
 	log    *slog.Logger
+	// activity is called when a key resolved: the request has reached the database (it starts the due jobs).
+	activity func()
 }
 
 // NewHandler returns the Handler of the ingest routes.
 func NewHandler(svc *Service, keys *apikeys.Service, limits Limits, log *slog.Logger) *Handler {
 	return &Handler{svc: svc, keys: keys, limits: limits, log: log}
 }
+
+// SetActivity sets what runs when the key of a request resolves; it must return at once.
+func (h *Handler) SetActivity(fn func()) { h.activity = fn }
 
 // Register mounts POST /v1/traces and GET /v1/whoami on a.
 func (h *Handler) Register(a *api.API) {
@@ -149,6 +154,9 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		fail(w, answer, http.StatusUnauthorized, rpcUnauthenticated, "unauthenticated")
 		return nil
+	}
+	if h.activity != nil {
+		h.activity()
 	}
 	// The key is checked before the content type on purpose: a client check sends a text/plain body and reads 401
 	// (bad key) or 415 (good key) without ingesting anything.

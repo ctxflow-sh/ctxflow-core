@@ -28,6 +28,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/export"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/jobclaim"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
@@ -195,7 +196,6 @@ type assembly struct {
 	contract *api.API
 	handler  http.Handler
 	licenses *license.Service
-	runner   *jobs.Runner
 	purger   *purge.Service
 	ingester *ingest.Service
 	// bg tracks the work that outlives a request or a tick (activation, ignored tallies, kicked rebuilds and purges).
@@ -265,12 +265,14 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
+	trigger := jobclaim.NewTrigger(ctx, pool, runner, bg, logger, cfg.JobsEnabled())
+	authenticator.SetActivity(trigger.Kick)
 	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, bg)
 	if err != nil {
 		return nil, err
 	}
 	purger := tenancy.purger
-	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg)
+	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg, trigger.Kick)
 	if err != nil {
 		return nil, err
 	}
@@ -312,12 +314,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, runner: runner, purger: purger, ingester: ingester, bg: bg}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, purger: purger, ingester: ingester, bg: bg}, nil
 }
 
-// listenAndServe serves the handler of a and runs the background jobs. The jobs start only once the listener is open: a
-// port in use stops the process before any sweep runs. On any return, runCtx ends first (deferred last), so drain
-// does not wait on a runner that is still looping.
+// listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open
+// (a port in use stops the process before any sweep runs). On any return, runCtx ends first (deferred last), so drain
+// does not wait on a server that is still open.
 func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, a *assembly, clock *stopClock) error {
 	runCtx, stop := context.WithCancel(ctx)
 	defer func() { drain(logger, a, clock.deadline()) }()
@@ -325,7 +327,9 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 
 	ready := func(addr net.Addr) {
 		logger.Info("server listening", "addr", addr.String())
-		startJobs(runCtx, logger, cfg, a.runner)
+		if !cfg.JobsEnabled() {
+			logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
+		}
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
 		var cut *httpserver.CutError
@@ -341,7 +345,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, bg *background.Group) (*ingest.Service, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, bg *background.Group, activity func()) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
@@ -354,7 +358,9 @@ func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API,
 		return nil, err
 	}
 	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook)
-	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
+	handler := ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger)
+	handler.SetActivity(activity)
+	handler.Register(contract)
 	return service, registerRetention(logger, contract, pool, runner, projections, purger)
 }
 
@@ -383,16 +389,13 @@ func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMes
 	return report, err
 }
 
-// drain waits, until the end of the shutdown budget, for the job runs, then for the tracked background work (a purge that
+// drain waits, until the end of the shutdown budget, for the tracked background work (a job run that activity or a purge
 // "delete now" started, a kicked rebuild, a license call, an ignored tally in flight), and then writes the ignored
 // tallies still pending. The background work is cancelled flushReserve before the end, so the last writes have time. It
 // runs after the server stopped and before the pool closes.
 func drain(logger *slog.Logger, a *assembly, deadline time.Time) {
 	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline.Add(-flushReserve))
 	defer cancelWait()
-	if err := a.runner.Wait(waitCtx); err != nil {
-		logger.Warn("a job run was still running at shutdown", "error", err.Error())
-	}
 	if err := a.bg.Wait(waitCtx); err != nil {
 		logger.Warn("background work was still running at shutdown; cancelling it", "error", err.Error())
 		a.bg.Cancel()
@@ -470,15 +473,6 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// startJobs starts the background jobs unless the instance turned them off.
-func startJobs(ctx context.Context, logger *slog.Logger, cfg config.Serve, runner *jobs.Runner) {
-	if cfg.JobsEnabled() {
-		runner.Start(ctx)
-		return
-	}
-	logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
 }
 
 // registerOAuth builds the OAuth server, mounts its routes and registers its sweep job.

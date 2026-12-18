@@ -1,21 +1,19 @@
-// Package jobs runs the named background jobs of the process, without a cron.
+// Package jobs holds the named background jobs of the process and runs them, without a cron. Activity starts them (see
+// package jobclaim), a kick or `ctxflow sweep` starts one by hand.
 //
 // A job is a function that does physical clean-up (the purge sweep). Correctness never depends on it: what a job does
 // late or not at all only delays the removal of data that is already hidden. Each run takes a database-wide lock named
-// after the job, so any number of replicas, in-process tickers and `ctxflow sweep` commands never run the same job at
+// after the job, so any number of replicas, claimed runs, kicks and `ctxflow sweep` commands never run the same job at
 // once. The lock is a transaction-level advisory lock held by an idle transaction on a dedicated connection for the whole run
 // (safe behind a transaction-mode pooler). When the process dies, the transaction ends and the lock goes.
 package jobs
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/big"
-	"sync"
 	"time"
 )
 
@@ -27,7 +25,7 @@ type Locker interface {
 	TryLock(ctx context.Context, key string) (release func(), ok bool, err error)
 }
 
-// Job is a named job that runs every Interval.
+// Job is a named job. Interval is the least time between two runs that activity starts.
 type Job struct {
 	Name     string
 	Interval time.Duration
@@ -61,7 +59,6 @@ type Runner struct {
 	locker Locker
 	log    *slog.Logger
 	jobs   []*entry
-	wg     sync.WaitGroup
 }
 
 // New returns an empty Runner.
@@ -81,6 +78,15 @@ func (r *Runner) Register(j Job) error {
 	}
 	r.jobs = append(r.jobs, &entry{job: j, sem: make(chan struct{}, 1)})
 	return nil
+}
+
+// Schedule lists the registered jobs with their intervals, in registration order.
+func (r *Runner) Schedule() []Job {
+	out := make([]Job, len(r.jobs))
+	for i, e := range r.jobs {
+		out[i] = e.job
+	}
+	return out
 }
 
 // Names lists the registered jobs in registration order.
@@ -123,18 +129,6 @@ func (r *Runner) RunReport(ctx context.Context, name string) (Outcome, json.RawM
 	return r.runLocked(ctx, e)
 }
 
-// tick is Run for the ticker: a run already in progress here is a skip, not a wait.
-func (r *Runner) tick(ctx context.Context, e *entry) {
-	select {
-	case e.sem <- struct{}{}:
-	default:
-		r.log.Info("job skipped", "job", e.job.Name, "reason", "running in this process")
-		return
-	}
-	defer func() { <-e.sem }()
-	_, _, _ = r.runLocked(ctx, e)
-}
-
 func (r *Runner) runLocked(ctx context.Context, e *entry) (Outcome, json.RawMessage, error) {
 	release, ok, err := r.locker.TryLock(ctx, lockPrefix+e.job.Name)
 	if err != nil {
@@ -159,62 +153,6 @@ func (r *Runner) runLocked(ctx context.Context, e *entry) (Outcome, json.RawMess
 	}
 	r.log.Info("job ran", "job", e.job.Name, "took", time.Since(start).Round(time.Millisecond).String())
 	return Ran, report, nil
-}
-
-// jitterFraction is how far a wait strays from the interval, so replicas started together do not tick together.
-const jitterFraction = 0.1
-
-// jittered is d, plus or minus up to jitterFraction of it. A failing random source means no jitter.
-func jittered(d time.Duration) time.Duration {
-	width := int64(float64(d) * jitterFraction * 2)
-	n, err := rand.Int(rand.Reader, big.NewInt(width+1))
-	if err != nil {
-		return d
-	}
-	return d - time.Duration(width/2) + time.Duration(n.Int64())
-}
-
-// Start runs every job once at once (so a process that lives less than one interval still does its work) and then at
-// its interval, until ctx ends. It returns at once; Wait returns when the runs in progress have finished.
-func (r *Runner) Start(ctx context.Context) {
-	for _, e := range r.jobs {
-		r.wg.Add(1)
-		go func() {
-			defer r.wg.Done()
-			r.loop(ctx, e)
-		}()
-	}
-}
-
-func (r *Runner) loop(ctx context.Context, e *entry) {
-	r.tick(ctx, e)
-	timer := time.NewTimer(jittered(e.job.Interval))
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-			r.tick(ctx, e)
-			timer.Reset(jittered(e.job.Interval))
-		}
-	}
-}
-
-// Wait returns nil when every run that Start began has finished, or ctx's error when ctx ends first. Cancel the context
-// of Start first.
-func (r *Runner) Wait(ctx context.Context) error {
-	done := make(chan struct{})
-	go func() {
-		r.wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 // Report is the JSON of what a run did, for a job's Report function.

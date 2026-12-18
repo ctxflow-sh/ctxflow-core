@@ -41,6 +41,9 @@ type Authenticator struct {
 	oauthOff bool
 	// bearer resolves an OAuth access token on an MCP request; set with SetBearerResolver.
 	bearer func(ctx context.Context, token string) (Principal, error)
+	// activity is called when a session or a credential resolved: the request has reached the database. It starts the
+	// background jobs that are due and must return at once; set with SetActivity.
+	activity func()
 }
 
 var _ guard.Authenticator = (*Authenticator)(nil)
@@ -54,6 +57,17 @@ func NewAuthenticator(svc *Service, cfg Config) *Authenticator {
 // Authenticator calls it only for a request marked with guard.IsMCP: the token is valid on the MCP endpoint alone.
 func (a *Authenticator) SetBearerResolver(resolve func(ctx context.Context, token string) (Principal, error)) {
 	a.bearer = resolve
+}
+
+// SetActivity sets what runs when a request authenticates with a session or a credential that resolves (the jobclaim
+// trigger). It must return at once.
+func (a *Authenticator) SetActivity(fn func()) { a.activity = fn }
+
+// active reports activity to the hook, when there is one.
+func (a *Authenticator) active() {
+	if a.activity != nil {
+		a.activity()
+	}
 }
 
 // Session returns the signed-in user, or UNAUTHORIZED.
@@ -146,6 +160,9 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 	if err != nil {
 		return guard.Caller{}, err
 	}
+	if cred != guard.CredentialSession { // a session reported its activity when it opened
+		a.active()
+	}
 	if !p.Role.Allows(Permissions(want)) {
 		return guard.Caller{}, apierr.NewForbidden("")
 	}
@@ -208,6 +225,7 @@ func (a *Authenticator) session(r *http.Request) (Session, error) {
 	if sess.Renewed {
 		a.setSessionCookie(r.Context(), token)
 	}
+	a.active()
 	return sess, nil
 }
 

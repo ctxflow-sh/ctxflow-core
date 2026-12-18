@@ -18,11 +18,11 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
-// Job names; both sweeps run every minute.
+// Job names; both sweeps run at most once an hour, started by activity.
 const (
 	TextSweepJob   = "text:sweep"
 	LedgerSweepJob = "ledger:sweep"
-	sweepInterval  = time.Minute
+	sweepInterval  = time.Hour
 )
 
 // TextSweepResult is what one text sweep run did.
