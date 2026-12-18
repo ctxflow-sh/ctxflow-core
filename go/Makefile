@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check jet demo-sample demo-sample-check semconv-sync check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -41,7 +41,6 @@ lint: lint-bin
 	go vet -tags testbuild ./...
 	(cd tools/layers && go vet ./... && go test ./...)
 	(cd tools/quality && go vet ./...)
-	(cd tools/semconvsync && go vet ./...)
 	$(LINT) fmt --diff ./...
 	$(LINT) run ./...
 	$(LINT) run --build-tags testbuild ./...
@@ -93,7 +92,7 @@ jet:
 # attributes.schema.json, VERSION) and ../tests/fixtures/conformance. ARGS is `<ref>` (read from GitHub with `gh`) or
 # `-local <path> [-ref <ref>]` (a local checkout, read from git at the ref). Not part of `check`.
 semconv-sync:
-	(cd tools/semconvsync && go run . -root ../../.. $(ARGS))
+	go run ./tools/semconvsync $(ARGS)
 
 demo-sample:
 	go run ./tools/demosample
@@ -101,4 +100,13 @@ demo-sample:
 demo-sample-check:
 	go run ./tools/demosample -check
 
-check: build lint vuln quality human-check sqlc-check test
+# The migration rules (tools/migrationcheck): CREATE INDEX CONCURRENTLY on big tables, annotations on destructive DDL and ledger
+# writes, and the hash lock of released migrations. `migration-lock` adds the hashes of new migrations to the lock (at release);
+# it never rewrites an entry.
+migration-check:
+	go run ./tools/migrationcheck
+
+migration-lock:
+	go run ./tools/migrationcheck -update
+
+check: build lint vuln quality human-check sqlc-check migration-check test

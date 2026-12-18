@@ -198,6 +198,7 @@ Run from `go/` with `make check` (CI runs the same):
 
 - `go build ./...`, `go vet ./...`, `go test ./...`.
 - `sqlc diff` and `sqlc vet`: the generated `*_sqlc.go` is current and no query touches the tenant scope. No database needed.
+- `make migration-check` (`tools/migrationcheck`): the rules for migrations above `00001` (`CREATE INDEX` on the big tables must be `CONCURRENTLY` in a `-- +goose NO TRANSACTION` file, destructive DDL and writes to ledger tables need a `-- migration-check: allow <rule> -- <reason>` annotation) and the hash lock of released migrations (`migrations/migrations.lock.json`; `make migration-lock` adds new files and never rewrites an entry).
 - `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, gocognit (max 15), revive (exported symbols documented), dupl, misspell, depguard, nolintlint and `layers` (the analyzer below), with gofmt and goimports as formatters. `make fmt` formats. `make` runs a golangci-lint build with `layers` inside (`bin/custom-gcl`, built from `.custom-gcl.yml`; `make lint-bin`).
 - `govulncheck ./...`.
 - The ratchet: `make quality` (`tools/quality`, a module of its own so that `dupl` stays out of `go.mod`) counts the suppression directives (nolint, nosec, lint:ignore) and `dupl`, and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. `make quality-update` lowers every metric that fell; it never raises one. Do not edit the baseline by hand.

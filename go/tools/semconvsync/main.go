@@ -1,9 +1,9 @@
 // Command semconvsync copies the generated semantic conventions and the SDK conformance goldens from ctxflow-edge into
 // the core: go/internal/semconv (generated.go, attributes.schema.json, VERSION) and tests/fixtures/conformance.
 //
-// Usage, from go/tools/semconvsync (see `make semconv-sync` in go/):
+// Usage, from go/ (see `make semconv-sync`; a relative -local path is relative to the directory you run it from):
 //
-//	semconvsync <ref>                        ref is a tag, branch or sha, read from GitHub with `gh`
+//	semconvsync <ref>                        ref is a tag, branch or sha, read from GitHub
 //	semconvsync -local <path> [-ref <ref>]   a local ctxflow-edge checkout; the files are read from git at <ref>
 //	                                         (default HEAD), so the result is reproducible and the working tree is ignored
 //
@@ -18,11 +18,15 @@ import (
 	"flag"
 	"fmt"
 	"go/format"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -141,14 +145,85 @@ type source interface {
 type localSource struct{ dir, sha string }
 
 func (l localSource) read(ctx context.Context, path string) ([]byte, error) {
-	return output(exec.CommandContext(ctx, "git", "-C", l.dir, "show", l.sha+":"+path))
+	return gitObject(ctx, l.dir, l.sha+":"+path)
 }
 
-// remoteSource reads from GitHub with the `gh` CLI.
+// gitObject reads one object of the repository in dir. The object name goes in on standard input, so no argument of the
+// command depends on the input (a name that starts with `-` cannot become an option either).
+func gitObject(ctx context.Context, dir, name string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", "cat-file", "--batch")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(name + "\n")
+	out, err := output(cmd)
+	if err != nil {
+		return nil, err
+	}
+	header, body, _ := bytes.Cut(out, []byte("\n"))
+	fields := strings.Fields(string(header))
+	if len(fields) != 3 {
+		return nil, fmt.Errorf("git has no object %q", name)
+	}
+	size, err := strconv.Atoi(fields[2])
+	if err != nil || size < 0 || size > len(body) {
+		return nil, fmt.Errorf("unexpected git output for %q", name)
+	}
+	return body[:size], nil
+}
+
+// gitCommit returns the commit sha that ref names in the repository in dir.
+func gitCommit(ctx context.Context, dir, ref string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "cat-file", "--batch-check")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(ref + "^{commit}\n")
+	out, err := output(cmd)
+	if err != nil {
+		return "", err
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) != 3 || fields[1] != "commit" {
+		return "", fmt.Errorf("%q is not a commit of %s", ref, dir)
+	}
+	return fields[0], nil
+}
+
+// githubAPI and githubRaw are the hosts that serve the public ctxflow-edge repository.
+const (
+	githubAPI = "https://api.github.com"
+	githubRaw = "https://raw.githubusercontent.com"
+)
+
+// remoteSource reads from GitHub over HTTPS.
 type remoteSource struct{ sha string }
 
 func (r remoteSource) read(ctx context.Context, path string) ([]byte, error) {
-	return output(exec.CommandContext(ctx, "gh", "api", "repos/"+repo+"/contents/"+path+"?ref="+r.sha, "-H", "Accept: application/vnd.github.raw+json"))
+	return httpGet(ctx, githubRaw+"/"+repo+"/"+r.sha+"/"+path)
+}
+
+// httpGet returns the body of a GET. A GITHUB_TOKEN or GH_TOKEN in the environment is sent, which lifts the rate limit.
+func httpGet(ctx context.Context, rawURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
+		if token := os.Getenv(name); token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+			break
+		}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: %s", rawURL, resp.Status)
+	}
+	return body, nil
 }
 
 // output runs a command and returns its standard output; the error carries its standard error.
@@ -167,13 +242,20 @@ func output(cmd *exec.Cmd) ([]byte, error) {
 // resolve returns the commit sha of ref, and the source that reads files at it.
 func resolve(ctx context.Context, local, ref string) (string, source, error) {
 	if local != "" {
-		out, err := output(exec.CommandContext(ctx, "git", "-C", local, "rev-parse", "--verify", ref+"^{commit}"))
-		sha := strings.TrimSpace(string(out))
+		sha, err := gitCommit(ctx, local, ref)
 		return sha, localSource{dir: local, sha: sha}, err
 	}
-	out, err := output(exec.CommandContext(ctx, "gh", "api", "repos/"+repo+"/commits/"+ref, "--jq", ".sha"))
-	sha := strings.TrimSpace(string(out))
-	return sha, remoteSource{sha: sha}, err
+	out, err := httpGet(ctx, githubAPI+"/repos/"+repo+"/commits/"+url.PathEscape(ref))
+	if err != nil {
+		return "", nil, err
+	}
+	var commit struct {
+		SHA string `json:"sha"`
+	}
+	if err := json.Unmarshal(out, &commit); err != nil {
+		return "", nil, err
+	}
+	return commit.SHA, remoteSource{sha: commit.SHA}, nil
 }
 
 // registry is what the TypeScript registry file declares: attribute keys and enumerations.
@@ -353,11 +435,14 @@ func write(root string, paths [][2]string, bodies [][]byte) error {
 	return nil
 }
 
+// isControl reports whether r is a C0 control character (0x00-0x1f) or DEL.
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
+
 func run(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("semconvsync", flag.ContinueOnError)
 	local := fs.String("local", "", "path of a local ctxflow-edge checkout")
 	ref := fs.String("ref", "HEAD", "with -local: the ref to read")
-	root := fs.String("root", "../../..", "root of the repository")
+	root := fs.String("root", "..", "root of the repository")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -367,8 +452,15 @@ func run(ctx context.Context, args []string) error {
 		}
 		*ref = fs.Arg(0)
 	}
-	if strings.ContainsAny(*ref, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x7f") {
+	if strings.IndexFunc(*ref, isControl) >= 0 {
 		return errors.New("ref contains control characters")
+	}
+	if *local != "" {
+		abs, err := filepath.Abs(*local)
+		if err != nil {
+			return err
+		}
+		*local = abs
 	}
 	sha, src, err := resolve(ctx, *local, *ref)
 	if err != nil {
