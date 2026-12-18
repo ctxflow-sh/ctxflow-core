@@ -47,6 +47,13 @@ sql:
         <<: *gogen
         package: auth
         out: internal/auth
+  - <<: *module
+    queries: internal/credentials/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: credentials
+        out: internal/credentials
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
