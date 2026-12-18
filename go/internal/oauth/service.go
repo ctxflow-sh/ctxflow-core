@@ -21,9 +21,19 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 )
 
-// Fetcher reads the metadata document of a client from its address: the body (at most CIMDMaxBytes) and how long
-// the response lets it be kept. The transport (HTTP) is the caller's, so the service stays free of it.
-type Fetcher func(ctx context.Context, rawURL string) (body []byte, maxAge time.Duration, err error)
+// FetchKind says what a Fetcher reads: the metadata document of a client, or its key set.
+type FetchKind int
+
+// The things a Fetcher reads.
+const (
+	FetchDocument FetchKind = iota
+	FetchJWKS
+)
+
+// Fetcher reads the metadata document or the key set of a client from its address: the body (at most CIMDMaxBytes for a
+// document, jwksMaxBytes for a key set) and how long the response lets it be kept. The transport (HTTP) is the
+// caller's, so the service stays free of it.
+type Fetcher func(ctx context.Context, rawURL string, kind FetchKind) (body []byte, maxAge time.Duration, err error)
 
 // Session is the signed-in user of an authorization request.
 type Session struct {
@@ -44,6 +54,8 @@ type Service struct {
 	fetch  Fetcher
 	// docs are the metadata documents a test registered (the test build route), by client id.
 	docs sync.Map
+	// keySets are the key sets read from the jwks_uri of private_key_jwt clients.
+	keySets keysCache
 
 	mu       sync.Mutex
 	keys     []signKey

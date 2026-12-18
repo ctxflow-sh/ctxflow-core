@@ -326,7 +326,7 @@ func (q *Queries) FindVerification(ctx context.Context, identifier string) (Find
 
 const getClient = `-- name: GetClient :one
 SELECT id, client_id, client_secret, client_discovery_id, COALESCE(disabled, false) AS disabled, name, redirect_uris,
-       token_endpoint_auth_method, application_type, grant_types, scopes, metadata, created_at, updated_at
+       token_endpoint_auth_method, application_type, grant_types, scopes, metadata, jwks, jwks_uri, created_at, updated_at
 FROM oauth_client
 WHERE client_id = $1
 `
@@ -344,6 +344,8 @@ type GetClientRow struct {
 	GrantTypes              []string
 	Scopes                  []string
 	Metadata                []byte
+	Jwks                    *string
+	JwksUri                 *string
 	CreatedAt               *time.Time
 	UpdatedAt               *time.Time
 }
@@ -365,19 +367,39 @@ func (q *Queries) GetClient(ctx context.Context, clientID string) (GetClientRow,
 		&i.GrantTypes,
 		&i.Scopes,
 		&i.Metadata,
+		&i.Jwks,
+		&i.JwksUri,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
+const insertAssertion = `-- name: InsertAssertion :execrows
+INSERT INTO oauth_client_assertion (id, expires_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
+`
+
+type InsertAssertionParams struct {
+	ID        string
+	ExpiresAt time.Time
+}
+
+// The replay guard of a private_key_jwt assertion: one row per jti; no row is written when the jti was used.
+func (q *Queries) InsertAssertion(ctx context.Context, arg InsertAssertionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertAssertion, arg.ID, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertClient = `-- name: InsertClient :exec
 INSERT INTO oauth_client (
   id, client_id, client_secret, client_discovery_id, disabled, name, uri, icon, contacts, tos, policy, software_id, software_version,
-  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, metadata, created_at, updated_at
+  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, metadata, jwks, jwks_uri, created_at, updated_at
 ) VALUES (
   $1, $2, NULL, $3, false, $4, $5, $6, $7, $8, $9, $10, $11,
-  $12, $13, $14, $15, $16, $17, $18::jsonb, $19, $19
+  $12, $13, $14, $15, $16, $17, $18::jsonb, $19, $20, $21, $21
 )
 ON CONFLICT (client_id) DO NOTHING
 `
@@ -401,6 +423,8 @@ type InsertClientParams struct {
 	ResponseTypes           []string
 	Scopes                  []string
 	Metadata                []byte
+	Jwks                    *string
+	JwksUri                 *string
 	Now                     *time.Time
 }
 
@@ -425,6 +449,8 @@ func (q *Queries) InsertClient(ctx context.Context, arg InsertClientParams) erro
 		arg.ResponseTypes,
 		arg.Scopes,
 		arg.Metadata,
+		arg.Jwks,
+		arg.JwksUri,
 		arg.Now,
 	)
 	return err
@@ -830,8 +856,8 @@ const updateClientFromDocument = `-- name: UpdateClientFromDocument :exec
 UPDATE oauth_client
 SET name = $1, uri = $2, icon = $3, contacts = $4, tos = $5, policy = $6,
     redirect_uris = $7, token_endpoint_auth_method = $8, grant_types = $9,
-    response_types = $10, scopes = $11, metadata = $12::jsonb, updated_at = $13
-WHERE client_id = $14
+    response_types = $10, scopes = $11, metadata = $12::jsonb, jwks = $13, jwks_uri = $14, updated_at = $15
+WHERE client_id = $16
 `
 
 type UpdateClientFromDocumentParams struct {
@@ -847,6 +873,8 @@ type UpdateClientFromDocumentParams struct {
 	ResponseTypes           []string
 	Scopes                  []string
 	Metadata                []byte
+	Jwks                    *string
+	JwksUri                 *string
 	Now                     *time.Time
 	ClientID                string
 }
@@ -866,6 +894,8 @@ func (q *Queries) UpdateClientFromDocument(ctx context.Context, arg UpdateClient
 		arg.ResponseTypes,
 		arg.Scopes,
 		arg.Metadata,
+		arg.Jwks,
+		arg.JwksUri,
 		arg.Now,
 		arg.ClientID,
 	)

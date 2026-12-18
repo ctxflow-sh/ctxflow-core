@@ -251,9 +251,12 @@ func refuse(code, description string) *Refusal {
 // (metadata.ts authServerMetadata) without what this server does not serve (see trimAuthServerMetadata in the
 // TypeScript server).
 func AuthServerMetadata(id Identity, cfg Config) map[string]any {
-	// private_key_jwt is not advertised: this server does not read client assertions (the TypeScript server does, for
-	// CIMD clients that publish keys), and a CIMD document that asks for it is refused.
+	// private_key_jwt stays only when CIMD is on: a CIMD client may publish keys, a dynamic or CLI client never has any
+	// (trimAuthServerMetadata in the TypeScript server).
 	methods := []string{"none", "client_secret_basic", "client_secret_post"}
+	if cfg.CIMD {
+		methods = append(methods, "private_key_jwt")
+	}
 	doc := map[string]any{
 		"scopes_supported":                               supportedScopes,
 		"issuer":                                         id.Issuer,
@@ -275,6 +278,8 @@ func AuthServerMetadata(id Identity, cfg Config) map[string]any {
 	}
 	if cfg.CIMD {
 		doc["client_id_metadata_document_supported"] = true
+		doc["token_endpoint_auth_signing_alg_values_supported"] = assertionAlgorithms
+		doc["revocation_endpoint_auth_signing_alg_values_supported"] = assertionAlgorithms
 	}
 	return doc
 }

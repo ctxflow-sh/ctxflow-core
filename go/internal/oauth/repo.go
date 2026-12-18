@@ -236,3 +236,9 @@ func sweepOnceTx(ctx context.Context, tx db.Unscoped, now, refreshCutoff, idleCu
 	}
 	return out, nil
 }
+
+// insertAssertionTx records a client assertion id; false when it was already recorded (a replay).
+func insertAssertionTx(ctx context.Context, tx db.Unscoped, id string, expires time.Time) (bool, error) {
+	n, err := queries(tx).InsertAssertion(ctx, InsertAssertionParams{ID: id, ExpiresAt: expires})
+	return n == 1, wrap(err, "insert assertion")
+}

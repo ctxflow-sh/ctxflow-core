@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -236,6 +237,8 @@ type NewClient struct {
 	RedirectURIs, GrantTypes, ResponseTypes, Scopes           []string
 	AuthMethod                                                string
 	AppType                                                   *string
+	// Jwks is the key set text and JwksURI its address, for a private_key_jwt client (at most one is set).
+	Jwks, JwksURI *string
 }
 
 // PublicAddr reports whether addr is a public, routable address: none of the loopback, private, link-local,
@@ -505,29 +508,103 @@ func cimdScopes(body map[string]any) []string {
 	return keep
 }
 
-// checkCIMDMethod refuses what validateCimdMetadata refuses for token_endpoint_auth_method, and private_key_jwt too
-// because this server does not read client assertions (the TypeScript server does).
-func checkCIMDMethod(body map[string]any) error {
+// checkCIMDMethod refuses what validateCimdMetadata refuses for token_endpoint_auth_method: a shared secret, or a value
+// other than none and private_key_jwt.
+func checkCIMDMethod(body map[string]any) (string, error) {
 	m, ok := body["token_endpoint_auth_method"].(string)
 	if !ok {
-		return nil
+		return "none", nil
 	}
 	switch m {
-	case "none":
-		return nil
+	case "none", "private_key_jwt":
+		return m, nil
 	case "client_secret_post", "client_secret_basic", "client_secret_jwt":
-		return fmt.Errorf("symmetric auth method %q is prohibited for Client ID Metadata Document clients", m)
-	case "private_key_jwt":
-		return refuse("invalid_client_metadata", "token_endpoint_auth_method private_key_jwt is not supported by this server")
+		return "", fmt.Errorf("symmetric auth method %q is prohibited for Client ID Metadata Document clients", m)
 	}
-	return errors.New(`token_endpoint_auth_method must be "none" or "private_key_jwt" for Client ID Metadata Document clients`)
+	return "", errors.New(`token_endpoint_auth_method must be "none" or "private_key_jwt" for Client ID Metadata Document clients`)
+}
+
+// cimdKeys reads jwks and jwks_uri of a document the way validateCimdMetadata and checkOAuthClient of the plugins do.
+// A key set is stored as text, an address as is. trustedOrigin is the origin of this server; an address must be on it or
+// on the origin of the client id.
+func cimdKeys(clientID string, body map[string]any, method, trustedOrigin string) (jwks, jwksURI *string, err error) {
+	rawSet, hasSet := body["jwks"]
+	rawURI, hasURI := body["jwks_uri"]
+	if method == "private_key_jwt" && !hasSet && !hasURI {
+		return nil, nil, errors.New("private_key_jwt requires either jwks or jwks_uri in the metadata document")
+	}
+	if hasSet {
+		if err := ValidatePublicClientJwks(rawSet); err != nil {
+			return nil, nil, errors.New("jwks must contain only structurally valid public keys")
+		}
+		text, err := json.Marshal(rawSet)
+		if err != nil {
+			return nil, nil, err
+		}
+		set := string(text)
+		jwks = &set
+	}
+	if !hasURI {
+		return jwks, nil, nil
+	}
+	raw, _ := rawURI.(string)
+	if err := checkKeysURI(raw, clientID, trustedOrigin); err != nil {
+		return nil, nil, err
+	}
+	if hasSet {
+		return nil, nil, refuse("invalid_client_metadata", "jwks and jwks_uri are mutually exclusive")
+	}
+	return nil, &raw, nil
+}
+
+// checkKeysURI is the jwks_uri checks of validateCimdMetadata (credentials, fragment) and of checkOAuthClient (https, a
+// public host, this server's origin or the one of the client id).
+func checkKeysURI(raw, clientID, trustedOrigin string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil || u.Scheme == "":
+		return errors.New("jwks_uri must be a valid URL")
+	case u.User != nil:
+		return errors.New("jwks_uri must not contain credentials")
+	case strings.Contains(raw, "#"):
+		return errors.New("jwks_uri must not contain a fragment")
+	case u.Scheme != "https":
+		return refuse("invalid_client_metadata", "jwks_uri must use HTTPS")
+	case !publicHostName(u.Hostname()):
+		return refuse("invalid_client_metadata", "jwks_uri must not point to a private or reserved address")
+	}
+	if id, err := url.Parse(clientID); err == nil && originOf(u) == originOf(id) || originOf(u) == trustedOrigin {
+		return nil
+	}
+	return refuse("invalid_client_metadata", "jwks_uri must belong to a trusted origin or the Client ID Metadata Document origin")
+}
+
+// originText is the origin of an address given as text, or "" when it does not parse.
+func originText(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return originOf(u)
+}
+
+// originOf is scheme://host[:port] of an address, lowercase, without the default port.
+func originOf(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	if port == "" || (port == "443" && u.Scheme == "https") || (port == "80" && u.Scheme == "http") {
+		return u.Scheme + "://" + host
+	}
+	return u.Scheme + "://" + host + ":" + port
 }
 
 // ParseCIMDDocument validates the document published at clientID the way validateCimdMetadata of @better-auth/cimd does
-// with the profile mcp-2026-07-28, in the same order and with the same messages, and then the redirect addresses the way
-// the plugin registers them (a native client). The shared-secret methods are refused as there; private_key_jwt is refused
-// too, because this server does not read client assertions (the TypeScript server does).
-func ParseCIMDDocument(clientID string, body map[string]any) (CIMDDocument, error) {
+// with the profile mcp-2026-07-28, in the same order and with the same messages, and then the redirect addresses and the
+// keys the way the plugin registers a client. private_key_jwt is accepted with a key set or its address.
+func ParseCIMDDocument(clientID, trustedOrigin string, body map[string]any) (CIMDDocument, error) {
 	for field := range body {
 		if slices.Contains(cimdForbidden, field) {
 			return CIMDDocument{}, fmt.Errorf("metadata document MUST NOT contain %q", field)
@@ -540,7 +617,12 @@ func ParseCIMDDocument(clientID string, body map[string]any) (CIMDDocument, erro
 	if strings.TrimSpace(name) == "" {
 		return CIMDDocument{}, errors.New("client_name must be a non-empty string")
 	}
-	if err := checkCIMDMethod(body); err != nil {
+	method, err := checkCIMDMethod(body)
+	if err != nil {
+		return CIMDDocument{}, err
+	}
+	jwks, jwksURI, err := cimdKeys(clientID, body, method, trustedOrigin)
+	if err != nil {
 		return CIMDDocument{}, err
 	}
 	const redirectsMessage = "redirect_uris must be a non-empty array of absolute HTTP(S) or private-use URIs"
@@ -564,6 +646,6 @@ func ParseCIMDDocument(clientID string, body map[string]any) (CIMDDocument, erro
 	contacts, _ := stringList(body["contacts"])
 	return CIMDDocument{NewClient: NewClient{
 		Name: &name, URI: links["client_uri"], Icon: links["logo_uri"], TOS: links["tos_uri"], Policy: links["policy_uri"],
-		Contacts: contacts, RedirectURIs: redirects, GrantTypes: grants, ResponseTypes: []string{"code"}, Scopes: cimdScopes(body), AuthMethod: "none",
+		Contacts: contacts, RedirectURIs: redirects, GrantTypes: grants, ResponseTypes: []string{"code"}, Scopes: cimdScopes(body), AuthMethod: method, Jwks: jwks, JwksURI: jwksURI,
 	}}, nil
 }

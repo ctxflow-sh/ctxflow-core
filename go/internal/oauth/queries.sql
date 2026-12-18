@@ -1,7 +1,7 @@
 -- name: GetClient :one
 -- A client by its public id, disabled or not.
 SELECT id, client_id, client_secret, client_discovery_id, COALESCE(disabled, false) AS disabled, name, redirect_uris,
-       token_endpoint_auth_method, application_type, grant_types, scopes, metadata, created_at, updated_at
+       token_endpoint_auth_method, application_type, grant_types, scopes, metadata, jwks, jwks_uri, created_at, updated_at
 FROM oauth_client
 WHERE client_id = @client_id;
 
@@ -9,10 +9,10 @@ WHERE client_id = @client_id;
 -- Stores a client the way the oauth-provider plugin does (public clients have no secret).
 INSERT INTO oauth_client (
   id, client_id, client_secret, client_discovery_id, disabled, name, uri, icon, contacts, tos, policy, software_id, software_version,
-  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, metadata, created_at, updated_at
+  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, metadata, jwks, jwks_uri, created_at, updated_at
 ) VALUES (
   @id, @client_id, NULL, @client_discovery_id, false, @name, @uri, @icon, @contacts, @tos, @policy, @software_id, @software_version,
-  @redirect_uris, @token_endpoint_auth_method, @application_type, @grant_types, @response_types, @scopes, sqlc.narg('metadata')::jsonb, @now, @now
+  @redirect_uris, @token_endpoint_auth_method, @application_type, @grant_types, @response_types, @scopes, sqlc.narg('metadata')::jsonb, @jwks, @jwks_uri, @now, @now
 )
 ON CONFLICT (client_id) DO NOTHING;
 
@@ -21,7 +21,7 @@ ON CONFLICT (client_id) DO NOTHING;
 UPDATE oauth_client
 SET name = @name, uri = @uri, icon = @icon, contacts = @contacts, tos = @tos, policy = @policy,
     redirect_uris = @redirect_uris, token_endpoint_auth_method = @token_endpoint_auth_method, grant_types = @grant_types,
-    response_types = @response_types, scopes = @scopes, metadata = sqlc.narg('metadata')::jsonb, updated_at = @now
+    response_types = @response_types, scopes = @scopes, metadata = sqlc.narg('metadata')::jsonb, jwks = @jwks, jwks_uri = @jwks_uri, updated_at = @now
 WHERE client_id = @client_id;
 
 -- name: EnsureResource :exec
@@ -164,6 +164,10 @@ DELETE FROM oauth_refresh_token d WHERE d.id IN (SELECT x.id FROM oauth_refresh_
 
 -- name: SweepAccess :execrows
 DELETE FROM oauth_access_token d WHERE d.id IN (SELECT x.id FROM oauth_access_token x WHERE x.expires_at < @now LIMIT @batch);
+
+-- name: InsertAssertion :execrows
+-- The replay guard of a private_key_jwt assertion: one row per jti; no row is written when the jti was used.
+INSERT INTO oauth_client_assertion (id, expires_at) VALUES (@id, @expires_at) ON CONFLICT (id) DO NOTHING;
 
 -- name: SweepAssertions :execrows
 DELETE FROM oauth_client_assertion d WHERE d.id IN (SELECT x.id FROM oauth_client_assertion x WHERE x.expires_at < @now LIMIT @batch);

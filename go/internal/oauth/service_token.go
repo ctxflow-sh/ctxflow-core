@@ -21,10 +21,15 @@ type TokenRequest struct {
 	Form                 url.Values
 	BasicID, BasicSecret string
 	HasBasic             bool
+	// Verified is the client id a client assertion proved (set by Token and Revoke, never by the caller).
+	Verified string
 }
 
 // credentials returns the client id, the secret and the method the client used to present them.
 func (in TokenRequest) credentials() (id, secret, method string) {
+	if in.Verified != "" {
+		return in.Verified, "", "private_key_jwt"
+	}
 	if in.HasBasic {
 		return in.BasicID, in.BasicSecret, "client_secret_basic"
 	}
@@ -70,9 +75,9 @@ func (s *Service) authenticate(ctx context.Context, in TokenRequest, grant strin
 	switch {
 	case method != "" && registered != method:
 		return nil, in.invalidClient("client registered for " + registered + " cannot use " + method)
-	case registered == "private_key_jwt":
+	case registered == "private_key_jwt" && in.Verified == "":
 		return nil, in.invalidClient("client registered for private_key_jwt must use client_assertion")
-	case registered != "none" && secret == "":
+	case registered != "none" && registered != "private_key_jwt" && secret == "":
 		return nil, in.invalidClient("client secret must be provided")
 	case secret != "" && row.ClientSecret == nil:
 		return nil, in.invalidClient("public client, client secret should not be received")
@@ -85,8 +90,30 @@ func (s *Service) authenticate(ctx context.Context, in TokenRequest, grant strin
 	return &row, nil
 }
 
+// withAssertion authenticates a request that carries a client assertion (RFC 7523) and records the client it proved.
+// A request with none is returned as it is.
+func (s *Service) withAssertion(ctx context.Context, in TokenRequest, endpoint string) (TokenRequest, error) {
+	typ, assertion := in.Form.Get("client_assertion_type"), in.Form.Get("client_assertion")
+	if typ == "" && assertion == "" {
+		return in, nil
+	}
+	if typ == "" || assertion == "" {
+		return in, refuse("invalid_client", "client_assertion and client_assertion_type must both be provided")
+	}
+	id, err := s.verifyAssertion(ctx, in, endpoint)
+	if err != nil {
+		return in, err
+	}
+	in.Verified = id
+	return in, nil
+}
+
 // Token serves the token endpoint for the authorization code and refresh token grants.
 func (s *Service) Token(ctx context.Context, in TokenRequest) (map[string]any, error) {
+	in, err := s.withAssertion(ctx, in, s.id.Issuer+"/oauth2/token")
+	if err != nil {
+		return nil, err
+	}
 	switch g := in.Form.Get("grant_type"); g {
 	case "authorization_code":
 		return s.codeGrant(ctx, in)
@@ -240,7 +267,7 @@ func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]an
 		return nil, refuse("invalid_request", "client_id is required")
 	case code == "":
 		return nil, refuse("invalid_request", "code is required")
-	case secret == "" && verifier == "":
+	case secret == "" && verifier == "" && in.Verified == "":
 		return nil, refuse("invalid_request", "Either code_verifier or client_secret is required")
 	}
 	client, err := s.authenticate(ctx, in, "authorization_code")
@@ -550,6 +577,10 @@ func (s *Service) revokeRow(ctx context.Context, tx db.Unscoped, clientID, token
 // checked against the consent on every request instead); an unknown token is invalid_request; a token that was
 // already revoked ends the family of the client and user.
 func (s *Service) Revoke(ctx context.Context, in TokenRequest) error {
+	in, err := s.withAssertion(ctx, in, s.id.Issuer+"/oauth2/revoke")
+	if err != nil {
+		return err
+	}
 	if id, _, _ := in.credentials(); id == "" {
 		return refuse("invalid_request", "Missing required client_id")
 	}

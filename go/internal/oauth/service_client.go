@@ -17,7 +17,7 @@ func clientInsert(id, clientID string, discovery *string, c NewClient, metadata 
 		ID: id, ClientID: clientID, ClientDiscoveryID: discovery, Name: c.Name, Uri: c.URI, Icon: c.Icon, Contacts: c.Contacts,
 		Tos: c.TOS, Policy: c.Policy, SoftwareID: c.SoftwareID, SoftwareVersion: c.SoftwareVersion, RedirectUris: c.RedirectURIs,
 		TokenEndpointAuthMethod: &c.AuthMethod, ApplicationType: c.AppType, GrantTypes: c.GrantTypes, ResponseTypes: c.ResponseTypes,
-		Scopes: c.Scopes, Metadata: metadata, Now: &now,
+		Scopes: c.Scopes, Metadata: metadata, Jwks: c.Jwks, JwksUri: c.JwksURI, Now: &now,
 	}
 }
 
@@ -105,7 +105,7 @@ func (s *Service) document(ctx context.Context, clientID string) ([]byte, time.D
 	if s.fetch == nil {
 		return nil, 0, fetchError(fetchFailure)
 	}
-	return s.fetch(ctx, clientID)
+	return s.fetch(ctx, clientID, FetchDocument)
 }
 
 func (s *Service) cimdAllowed(raw string) bool {
@@ -123,7 +123,7 @@ func (s *Service) fetchDocument(ctx context.Context, clientID string) (CIMDDocum
 	if json.Unmarshal(body, &doc) != nil || doc == nil {
 		return CIMDDocument{}, refuse("invalid_client", "Metadata document is not valid JSON")
 	}
-	out, err := ParseCIMDDocument(clientID, doc)
+	out, err := ParseCIMDDocument(clientID, originText(s.id.Base()), doc)
 	var ref *Refusal
 	switch {
 	case errors.As(err, &ref):
@@ -216,7 +216,7 @@ func (s *Service) refreshClient(ctx context.Context, clientID string) {
 		return updateClientDocumentTx(ctx, tx, UpdateClientFromDocumentParams{
 			ClientID: clientID, Name: c.Name, Uri: c.URI, Icon: c.Icon, Contacts: c.Contacts, Tos: c.TOS, Policy: c.Policy,
 			RedirectUris: c.RedirectURIs, TokenEndpointAuthMethod: &c.AuthMethod, GrantTypes: c.GrantTypes,
-			ResponseTypes: c.ResponseTypes, Scopes: c.Scopes, Metadata: CIMDMetadata(doc.TTL), Now: &now,
+			ResponseTypes: c.ResponseTypes, Scopes: c.Scopes, Metadata: CIMDMetadata(doc.TTL), Jwks: c.Jwks, JwksUri: c.JwksURI, Now: &now,
 		})
 	})
 	if err != nil {
