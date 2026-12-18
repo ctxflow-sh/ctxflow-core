@@ -8,7 +8,7 @@ FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS web
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# postinstall runs `nitropack prepare`, which needs the sources; skip it (vite does not need it).
+# Install scripts are not needed to build the web app.
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
 COPY . .

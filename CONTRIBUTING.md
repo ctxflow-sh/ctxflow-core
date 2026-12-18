@@ -32,7 +32,7 @@ If you contribute as part of your work, your employer may own your contribution.
 
 ## Set up and check your change
 
-Requirements and the local setup are in [Run locally](README.md#run-locally). The layer rules of `server/` (services, repos, rules, errors) are in [AGENTS.md](AGENTS.md).
+Requirements and the local setup are in [Run locally](README.md#run-locally). The layers of the Go server (services, repos, rules, errors) are in [go/ARCHITECTURE.md](go/ARCHITECTURE.md); the rules for contributors are in [AGENTS.md](AGENTS.md).
 
 ```sh
 pnpm check              # lint, format, migration journal, contract and route checks, strict typecheck
@@ -46,7 +46,7 @@ A pull request is ready for review when `pnpm check` and `pnpm quality:ci` pass 
 
 - **Tests.** A fix comes with a test that fails without it. A feature comes with tests at the level where a user meets it: an end-to-end test, then an integration test, then a unit test only where the outer levels cannot reach the case.
 - **API.** The HTTP API is declared once, in `shared/contract/`. Change the contract first; the compiler then shows every procedure and client to update. `pnpm check:contract` must pass.
-- **Database.** Generate migrations with `pnpm db:generate` and never edit a migration that is already released. Agree data-model changes in an issue before you write them.
+- **Database.** Write a new goose migration in `go/migrations` (see [go/README.md](go/README.md), Migrations) and never edit a migration that is already released. Agree data-model changes in an issue before you write them.
 - **Versions.** Do not change the version in `package.json`. It is set when a release is prepared.
 - **CHANGELOG.** Do not edit `CHANGELOG.md`. It is written when a release is prepared, from the merged pull requests.
 

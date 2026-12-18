@@ -5,8 +5,10 @@
 // Usage: pnpm check:api   (fix: pnpm api:generate)
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
-import { REPO_ROOT } from "./lib/load-contract.ts";
+import { dirname, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const DOCUMENT = resolve(REPO_ROOT, "go/openapi.json");
 const CLIENT_DIR = resolve(REPO_ROOT, "app/src/generated/api");

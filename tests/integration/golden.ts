@@ -13,11 +13,11 @@ import { resolve } from "node:path";
 /** Instant `t = 0` of the replay, in ms since the epoch (2027-01-15T10:00:00Z). */
 const T0_MS = Date.parse("2027-01-15T10:00:00Z");
 
-/** Golden of the core's semconv sync (`server/semconv/conformance/<name>.golden.json`). */
+/** Golden of the core's semconv sync (`tests/fixtures/conformance/<name>.golden.json`). */
 export function readGolden(name: string): unknown {
   const path = resolve(
     import.meta.dirname,
-    `../../server/semconv/conformance/${name}.golden.json`,
+    `../fixtures/conformance/${name}.golden.json`,
   );
   return JSON.parse(readFileSync(path, "utf8"));
 }

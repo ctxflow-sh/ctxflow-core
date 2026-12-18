@@ -5,9 +5,9 @@ import { defineConfig } from "vite";
 
 const at = (path: string): string =>
   fileURLToPath(new URL(path, import.meta.url));
-const nitro = process.env.NITRO_DEV_URL ?? "http://localhost:3000";
+const core = process.env.CTXFLOW_DEV_URL ?? "http://localhost:3000";
 
-// The SPA (app/). The build goes to dist/app; Nitro serves it (nitro.config.ts).
+// The SPA (app/). The build goes to dist/app; `make -C go spa` embeds it in the Go binary.
 export default defineConfig({
   root: at("./app"),
   plugins: [vue(), tailwindcss()],
@@ -16,14 +16,14 @@ export default defineConfig({
   build: {
     outDir: at("./dist/app"),
     emptyOutDir: true,
-    // Nitro serves public/ itself (nitro.config.ts); do not copy it into the SPA output.
+    // `make -C go spa` copies public/ into the binary itself; do not copy it into the SPA output.
     copyPublicDir: false,
   },
   server: {
     port: 5173,
-    // The dev server trusts only this origin for sign-in (server/http/auth.ts): never move to 5174.
+    // The port is fixed: sign-in origins are configured for it.
     strictPort: true,
-    // Dev: Vite serves the SPA with HMR; API calls go to the Nitro dev server (scripts/dev.ts).
-    proxy: { "/api": nitro, "/v1": nitro },
+    // Dev: Vite serves the SPA with HMR; API calls go to the Go core (`go run ./cmd/ctxflow serve` in go/).
+    proxy: { "/api": core, "/v1": core },
   },
 });

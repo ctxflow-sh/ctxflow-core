@@ -85,7 +85,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=ctxflow-core
 
   mcp-registry:
-    # Lists the MCP server (server/api/v1/mcp.ts) in the official MCP Registry as sh.ctxflow/mcp, with the
+    # Lists the MCP server (go/internal/mcp) in the official MCP Registry as sh.ctxflow/mcp, with the
     # version of the tag. Text and URL: .github/mcp-registry/server.json (the version is set here, never by
     # hand). Domain auth over HTTP: the registry reads https://ctxflow.sh/.well-known/mcp-registry-auth
     # (another repository) and checks the signature made with the secret MCP_REGISTRY_ED25519_KEY (PEM).

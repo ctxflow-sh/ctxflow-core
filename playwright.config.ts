@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * E2E tests: real Postgres, the built Nitro server and a real browser, nothing mocked.
+ * E2E tests: real Postgres, the Go server and a real browser, nothing mocked.
  * Run with `pnpm test:e2e` (browsers: `pnpm exec playwright install chromium`).
  */
 export default defineConfig({

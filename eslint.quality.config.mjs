@@ -7,18 +7,8 @@ import base from "./eslint.config.mjs";
 export default [
   ...base,
   {
-    files: [
-      "app/**/*.{ts,vue}",
-      "server/**/*.ts",
-      "shared/**/*.ts",
-      "scripts/**/*.ts",
-    ],
-    ignores: [
-      "server/semconv/generated.ts",
-      "server/ingest/otlp.generated.d.ts",
-      "server/db/migrations/meta/**",
-      "app/src/components/ui/**",
-    ],
+    files: ["app/**/*.{ts,vue}", "shared/**/*.ts", "scripts/**/*.ts"],
+    ignores: ["app/src/components/ui/**"],
     // Rules are on here, so a stale or unneeded eslint-disable is an error (counted as eslint/unused-directive).
     linterOptions: { reportUnusedDisableDirectives: "error" },
     plugins: { jsdoc, sonarjs },

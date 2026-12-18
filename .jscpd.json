@@ -1,14 +1,10 @@
 {
-  "path": ["app", "server", "shared", "scripts"],
+  "path": ["app", "shared", "scripts"],
   "pattern": "**/*.{ts,vue}",
   "ignore": [
     "**/node_modules/**",
-    "**/.nitro/**",
     "**/dist/**",
     "**/.output/**",
-    "server/semconv/generated.ts",
-    "server/ingest/otlp.generated.*",
-    "server/db/migrations/**",
     "app/src/components/ui/**",
     "app/src/generated/**"
   ],
