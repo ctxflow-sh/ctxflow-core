@@ -659,6 +659,7 @@ sub_up(id, trace_id, next, state, depth) as (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
     where p.tenant_id = $3 and p.project_id = $4 and p.environment_id = $5
+      and p.received_at >= $8::timestamptz
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
@@ -759,6 +760,7 @@ type TurnsByDayParams struct {
 	EnvironmentID string
 	FromAt        time.Time
 	ToAt          time.Time
+	FloorAt       time.Time
 }
 
 type TurnsByDayRow struct {
@@ -776,6 +778,7 @@ func (q *Queries) TurnsByDay(ctx context.Context, arg TurnsByDayParams) ([]Turns
 		arg.EnvironmentID,
 		arg.FromAt,
 		arg.ToAt,
+		arg.FloorAt,
 	)
 	if err != nil {
 		return nil, err
@@ -818,6 +821,7 @@ sub_up(id, trace_id, next, state, depth) as (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
     where p.tenant_id = $1 and p.project_id = $2 and p.environment_id = $3
+      and p.received_at >= $6::timestamptz
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
@@ -943,6 +947,7 @@ type WindowFiguresParams struct {
 	EnvironmentID string
 	FromAt        time.Time
 	ToAt          time.Time
+	FloorAt       time.Time
 }
 
 type WindowFiguresRow struct {
@@ -967,6 +972,7 @@ func (q *Queries) WindowFigures(ctx context.Context, arg WindowFiguresParams) ([
 		arg.EnvironmentID,
 		arg.FromAt,
 		arg.ToAt,
+		arg.FloorAt,
 	)
 	if err != nil {
 		return nil, err
