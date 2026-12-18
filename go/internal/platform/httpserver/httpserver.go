@@ -69,7 +69,9 @@ func Run(ctx context.Context, addr string, handler http.Handler, grace time.Dura
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		cancelBase()
 		_ = srv.Close() // closes what is left; the error carries nothing more than the one returned below
-		<-serveErr
+		if serr := <-serveErr; !errors.Is(serr, http.ErrServerClosed) {
+			err = errors.Join(err, serr)
+		}
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
