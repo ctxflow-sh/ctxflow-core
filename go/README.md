@@ -30,7 +30,7 @@ Health answers 503 when the database ping does not finish in 5 s (the Node serve
 | `CTXFLOW_SIGNUP` | `closed` | `open`, or `closed` (new accounts only for an invited email or an instance admin) |
 | `CTXFLOW_MAIL_TRANSPORT` | none | `log` writes the emails to the server log (local trial) |
 | `CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM` | none | SMTP transport (`smtps://` or `smtp://` with STARTTLS) and its sender; `CTXFLOW_SMTP_ALLOW_PLAINTEXT=1` allows no TLS |
-| `CTXFLOW_TRUSTED_IP_HEADER` | none | Header with the client address, set by your reverse proxy; else the socket address |
+| `CTXFLOW_TRUSTED_IP_HEADER` | none | Header with the client address, set by your reverse proxy; else the socket address. The rate limit of `/api/auth/*` is in memory and per process: with several replicas it is multiplied |
 | `CTXFLOW_GOOGLE_CLIENT_ID` / `_SECRET`, `CTXFLOW_GITHUB_CLIENT_ID` / `_SECRET` | none | Enable a social sign-in provider, each with both values |
 
 Every configuration problem is reported at once, and the process exits with a non-zero status.

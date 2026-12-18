@@ -110,6 +110,32 @@ func dropUserSessions(ctx context.Context, tx db.Unscoped, userID string) error 
 	return nil
 }
 
+// setupLockKey is the advisory lock key of the first-admin setup ("ctxflow" as digits of the name).
+const setupLockKey int64 = 0x6374786601
+
+func lockSetup(ctx context.Context, tx db.Unscoped) error {
+	if err := New(db.Q(tx)).AcquireSetupLock(ctx, setupLockKey); err != nil {
+		return fmt.Errorf("lock setup: %w", err)
+	}
+	return nil
+}
+
+// promoteUnproven drops what an account that was never verified collected (links of every provider,
+// password included, and sessions) and marks it verified: control of the mailbox is now proven.
+func promoteUnproven(ctx context.Context, tx db.Unscoped, userID string, now time.Time) error {
+	q := New(db.Q(tx))
+	if err := q.DeleteAccountsOfUser(ctx, userID); err != nil {
+		return fmt.Errorf("delete accounts of user: %w", err)
+	}
+	if err := q.DeleteSessionsOfUser(ctx, userID); err != nil {
+		return fmt.Errorf("delete sessions of user: %w", err)
+	}
+	if err := q.MarkUserVerified(ctx, MarkUserVerifiedParams{ID: userID, Now: now}); err != nil {
+		return fmt.Errorf("mark user verified: %w", err)
+	}
+	return nil
+}
+
 func dropUser(ctx context.Context, tx db.Unscoped, id string) error {
 	if err := New(db.Q(tx)).DeleteUser(ctx, id); err != nil {
 		return fmt.Errorf("delete user: %w", err)

@@ -56,6 +56,16 @@ func (q *Queries) AccountOrganizations(ctx context.Context, userID string) ([]Ac
 	return items, nil
 }
 
+const acquireSetupLock = `-- name: AcquireSetupLock :exec
+SELECT pg_advisory_xact_lock($1::bigint)
+`
+
+// Serializes the first-admin setup: the lock is held until the transaction ends.
+func (q *Queries) AcquireSetupLock(ctx context.Context, key int64) error {
+	_, err := q.db.Exec(ctx, acquireSetupLock, key)
+	return err
+}
+
 const clearActiveOrganization = `-- name: ClearActiveOrganization :exec
 UPDATE session
 SET active_organization_id = NULL
@@ -147,6 +157,15 @@ func (q *Queries) ConsumeVerification(ctx context.Context, identifier string) (C
 	var i ConsumeVerificationRow
 	err := row.Scan(&i.Value, &i.Live)
 	return i, err
+}
+
+const deleteAccountsOfUser = `-- name: DeleteAccountsOfUser :exec
+DELETE FROM account WHERE user_id = $1
+`
+
+func (q *Queries) DeleteAccountsOfUser(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteAccountsOfUser, userID)
+	return err
 }
 
 const deleteKey = `-- name: DeleteKey :exec
@@ -570,6 +589,20 @@ func (q *Queries) KeyExists(ctx context.Context, id string) (string, error) {
 	var id_2 string
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const markUserVerified = `-- name: MarkUserVerified :exec
+UPDATE "user" SET email_verified = true, updated_at = $1 WHERE id = $2
+`
+
+type MarkUserVerifiedParams struct {
+	Now time.Time
+	ID  string
+}
+
+func (q *Queries) MarkUserVerified(ctx context.Context, arg MarkUserVerifiedParams) error {
+	_, err := q.db.Exec(ctx, markUserVerified, arg.Now, arg.ID)
+	return err
 }
 
 const noUsersYet = `-- name: NoUsersYet :one

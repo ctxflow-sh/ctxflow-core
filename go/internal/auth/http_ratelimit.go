@@ -38,13 +38,20 @@ type rateEntry struct {
 }
 
 // limiter counts requests per client address and path in memory, like the default store of better-auth.
+//
+// The store is per process: with N replicas the limits are N times higher, and a restart resets them.
 type limiter struct {
-	mu  sync.Mutex
-	m   map[string]rateEntry
-	now func() time.Time
+	mu        sync.Mutex
+	m         map[string]rateEntry
+	now       func() time.Time
+	nextSweep time.Time
 }
 
-const limiterMaxEntries = 100_000
+const (
+	limiterMaxEntries = 100_000
+	limiterSweepEvery = time.Minute
+	limiterEvictBatch = 64
+)
 
 func newLimiter() *limiter { return &limiter{m: map[string]rateEntry{}, now: time.Now} }
 
@@ -53,13 +60,7 @@ func (l *limiter) consume(key string, r rateRule) (bool, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	if len(l.m) > limiterMaxEntries {
-		for k, e := range l.m {
-			if now.After(e.expires) {
-				delete(l.m, k)
-			}
-		}
-	}
+	l.evict(now)
 	e, ok := l.m[key]
 	if !ok || now.After(e.expires) || now.Sub(e.last) >= r.window {
 		l.m[key] = rateEntry{count: 1, last: now, expires: now.Add(r.window)}
@@ -70,6 +71,28 @@ func (l *limiter) consume(key string, r rateRule) (bool, int) {
 	}
 	l.m[key] = rateEntry{count: e.count + 1, last: now, expires: now.Add(r.window)}
 	return true, 0
+}
+
+// evict keeps the table bounded without a scan per request: expired entries are swept once a minute,
+// and when the table is still full a small batch of entries is dropped to make room.
+func (l *limiter) evict(now time.Time) {
+	if now.After(l.nextSweep) {
+		for k, e := range l.m {
+			if now.After(e.expires) {
+				delete(l.m, k)
+			}
+		}
+		l.nextSweep = now.Add(limiterSweepEvery)
+	}
+	for k := range l.m {
+		if len(l.m) < limiterMaxEntries {
+			return
+		}
+		delete(l.m, k)
+		if n := len(l.m); n < limiterMaxEntries-limiterEvictBatch {
+			return
+		}
+	}
 }
 
 // ClientIP is the address of the client: the first value of the trusted header (set by your reverse

@@ -219,12 +219,12 @@ func (s *Accounts) ChangePassword(ctx context.Context, in ChangePasswordInput) (
 	if err != nil {
 		return NewSession{}, err
 	}
+	if !VerifyPassword(*cred.Password, in.Current) {
+		return NewSession{}, errInvalidPassword
+	}
 	hash, err := HashPassword(in.New)
 	if err != nil {
 		return NewSession{}, err
-	}
-	if !VerifyPassword(*cred.Password, in.Current) {
-		return NewSession{}, errInvalidPassword
 	}
 	var out NewSession
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
@@ -364,6 +364,13 @@ func (s *Accounts) signInVerifiedEmail(ctx context.Context, rec magicRecord, cli
 		if err != nil {
 			return err
 		}
+		if !user.EmailVerified {
+			// The link proves the mailbox: nothing that the unverified account collected stays (revokeUnprovenAccountAccess).
+			if err := promoteUnproven(ctx, tx, user.ID, s.now()); err != nil {
+				return err
+			}
+			user.EmailVerified = true
+		}
 		res.Session, err = s.startSession(ctx, tx, user, false, client)
 		return err
 	})
@@ -412,6 +419,11 @@ func (s *Accounts) DeleteRequest(ctx context.Context, user User, callbackURL str
 	if !s.mailer.Configured() {
 		return errDeleteNoMail
 	}
+	// No link is mailed that could not be used. When the deleter is wired, the callback must consume the token,
+	// prepare the organizations and drop the user in one transaction (the token must not outlive a failed delete).
+	if s.deleter == nil {
+		return errDeleteUnavailable
+	}
 	if err := s.assertDeletable(ctx, user.ID); err != nil {
 		return err
 	}
@@ -446,6 +458,8 @@ func (s *Accounts) DeleteRequest(ctx context.Context, user User, callbackURL str
 	}
 	return nil
 }
+
+var errDeleteUnavailable = failure(501, "", "Deleting an account is not available yet on this server.")
 
 var errDeleteNoMail = failure(501, "", "Deleting an account needs email to confirm it, and this instance has no mail configured.")
 
@@ -556,6 +570,9 @@ func (s *Accounts) SignUp(ctx context.Context, in NewAccountInput) (NewSession, 
 	}
 	var out NewSession
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		if err := s.lockedSetupCheck(ctx, tx, in.Entry, email); err != nil {
+			return err
+		}
 		var err error
 		out, err = s.createPasswordAccount(ctx, tx, in, email, hash)
 		return err
@@ -564,6 +581,17 @@ func (s *Accounts) SignUp(ctx context.Context, in NewAccountInput) (NewSession, 
 		return NewSession{}, refused
 	}
 	return out, err
+}
+
+// lockedSetupCheck makes two setups at once safe: the second waits for the first, then sees a used instance and refuses.
+func (s *Accounts) lockedSetupCheck(ctx context.Context, tx db.Unscoped, entry Entry, email string) error {
+	if entry != EntrySetup {
+		return nil
+	}
+	if err := lockSetup(ctx, tx); err != nil {
+		return err
+	}
+	return s.setupRefusal(ctx, tx, email)
 }
 
 var errSignupRefused = errors.New("auth: sign-up refused")
@@ -618,15 +646,16 @@ func (s *Accounts) createPasswordAccount(ctx context.Context, tx db.Unscoped, in
 }
 
 func (s *Accounts) assertSetup(ctx context.Context, email string) error {
+	return s.read(ctx, func(ctx context.Context, tx db.Unscoped) error { return s.setupRefusal(ctx, tx, email) })
+}
+
+// setupRefusal is the error that setup answers for email, or nil when the first admin may be created.
+func (s *Accounts) setupRefusal(ctx context.Context, tx db.Unscoped, email string) error {
 	passwordOn := s.cfg.Methods.Has(MethodPassword)
 	var none bool
 	if passwordOn {
-		err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
-			var err error
-			none, err = noUsers(ctx, tx)
-			return err
-		})
-		if err != nil {
+		var err error
+		if none, err = noUsers(ctx, tx); err != nil {
 			return err
 		}
 	}

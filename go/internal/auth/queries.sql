@@ -142,6 +142,16 @@ RETURNING id, active_organization_id;
 -- name: DeleteSessionsOfUser :exec
 DELETE FROM session WHERE user_id = @user_id;
 
+-- name: DeleteAccountsOfUser :exec
+DELETE FROM account WHERE user_id = @user_id;
+
+-- name: MarkUserVerified :exec
+UPDATE "user" SET email_verified = true, updated_at = @now WHERE id = @id;
+
+-- name: AcquireSetupLock :exec
+-- Serializes the first-admin setup: the lock is held until the transaction ends.
+SELECT pg_advisory_xact_lock(@key::bigint);
+
 -- name: DeleteUser :exec
 -- Accounts, sessions, memberships and the rest go with the user (foreign keys).
 DELETE FROM "user" WHERE id = @id;

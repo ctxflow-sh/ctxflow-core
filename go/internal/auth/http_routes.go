@@ -355,6 +355,12 @@ func (rt *routes) verifyMagicLink(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, missing("token"))
 		return
 	}
+	if f := rt.untrusted(map[string]string{
+		"callbackURL": q.Get("callbackURL"), "newUserCallbackURL": q.Get("newUserCallbackURL"), "errorCallbackURL": q.Get("errorCallbackURL"),
+	}); f != nil {
+		writeFailure(w, f)
+		return
+	}
 	base := rt.cfg.BaseURL + "/api/auth"
 	callback := resolveURL(orDefault(q.Get("callbackURL"), "/"), base)
 	errorURL := resolveURL(orDefault(q.Get("errorCallbackURL"), callback), base)
