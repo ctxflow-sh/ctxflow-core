@@ -261,10 +261,11 @@ func readHealthSources(ctx context.Context, tx db.TenantTx, env db.Environment, 
 
 // readHealth is the health of the environment over the snapshot of tx.
 func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role string, r Range) (HealthSummary, error) {
-	present, err := loadSignals(ctx, tx, env)
+	arms, err := loadSignalArms(ctx, tx, env)
 	if err != nil {
 		return HealthSummary{}, err
 	}
+	present := arms.present()
 	hasRetrieval, err := loadAnyRetrieval(ctx, tx, env)
 	if err != nil {
 		return HealthSummary{}, err
@@ -292,7 +293,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 		return HealthSummary{}, err
 	}
 	indexLag := mapFigure(lagFigure(docPresent, pipelineWins), func(v LagStats) IndexLagSummary { return IndexLagSummary{MedianS: v.MedianS, P95S: v.P95S} })
-	caps, err := readCapabilitySignals(ctx, tx, env)
+	caps, err := readCapabilitySignals(ctx, tx, env, arms)
 	if err != nil {
 		return HealthSummary{}, err
 	}
@@ -430,11 +431,8 @@ func whyOr(w *why, build func() Figure[Ratio]) Figure[Ratio] {
 }
 
 // readCapabilitySignals is S1 to S11 as the capabilities read gives them, with no ignored attributes and no derived rows.
-func readCapabilitySignals(ctx context.Context, tx db.TenantTx, env db.Environment) ([]SignalCapability, error) {
-	arms, err := loadSignalArms(ctx, tx, env)
-	if err != nil {
-		return nil, err
-	}
+// The arms are the ones of the same snapshot, already probed by the caller.
+func readCapabilitySignals(ctx context.Context, tx db.TenantTx, env db.Environment, arms signalArms) ([]SignalCapability, error) {
 	times, err := loadSignalTimes(ctx, tx, env, arms)
 	if err != nil {
 		return nil, err
