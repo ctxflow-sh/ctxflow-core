@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { GO_DIR, goBinaryPath, itServer } from "./server.ts";
 
 /** Fixed passwords of the test stack, set explicitly so a developer `.env` cannot change them. */
 const OWNER_PASSWORD = "ctxflow";
@@ -71,15 +74,34 @@ export function setupStack(kind: "IT" | "E2E"): Stack {
       stdio: "inherit",
       env: { ...process.env, CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl },
     });
-    execFileSync("pnpm", ["build"], {
-      stdio: "inherit",
-      // The test-only paid feature and routes are compiled in for test builds only.
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        CTXFLOW_TEST_BUILD: "1",
-      },
-    });
+    if (kind === "IT" && itServer() === "go") {
+      // The test-only routes are compiled in with the `testbuild` tag. Go scratch and cache dirs
+      // default under ~/.cache because /tmp may be a small tmpfs.
+      const cache = join(homedir(), ".cache");
+      execFileSync(
+        "go",
+        ["build", "-tags", "testbuild", "-o", goBinaryPath(), "./cmd/ctxflow"],
+        {
+          stdio: "inherit",
+          cwd: GO_DIR,
+          env: {
+            GOTMPDIR: join(cache, "go-tmp"),
+            GOCACHE: join(cache, "go-build"),
+            ...process.env,
+          },
+        },
+      );
+    } else {
+      execFileSync("pnpm", ["build"], {
+        stdio: "inherit",
+        // The test-only paid feature and routes are compiled in for test builds only.
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          CTXFLOW_TEST_BUILD: "1",
+        },
+      });
+    }
     return { adminUrl, appUrl, down };
   } catch (error) {
     down();

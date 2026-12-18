@@ -18,7 +18,11 @@ import {
   createEmptyInstance,
   type EmptyInstance,
 } from "../support/empty-instance.ts";
-import { builtServerEnv, startBuiltServer } from "../support/server.ts";
+import {
+  builtServerEnv,
+  serverCommand,
+  startBuiltServer,
+} from "../support/server.ts";
 import { postTraces, startServer, type RunningServer } from "./harness.ts";
 import { AUTH_SECRET, seedSession, seedTenant, type Tenant } from "./seed.ts";
 import {
@@ -241,7 +245,7 @@ describe("ingest health (contract getIngestHealth)", () => {
   });
 
   it("does not boot with an invalid CTXFLOW_INGEST_STALE_HOURS", async () => {
-    const child = spawn("node", [".output/server/index.mjs"], {
+    const child = spawn(...serverCommand(), {
       stdio: ["ignore", "ignore", "pipe"],
       env: builtServerEnv(inject("appUrl"), AUTH_SECRET, 0, {
         CTXFLOW_INGEST_STALE_HOURS: "not-a-number",
