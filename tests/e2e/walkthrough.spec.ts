@@ -5,7 +5,7 @@ import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
 const NOT_A_VERSION_LABEL = /\d{4}-\d{2}-\d{2}|\.\d{6}|[0-9a-f]{8}/;
 
-/** Conversation of the `ctxobs` spike fixture: turn 1 retrieves 3 chunks, turn 2 calls `write_note`. */
+/** Conversation of the `ctxobs` fixture: turn 1 retrieves 3 chunks, turn 2 calls `write_note`. */
 const CONVERSATION_KEY = "fb2f01c6-52f2-422d-9fe3-ec88c544abfa";
 
 test("a user walks from the app entry to the timeline of a turn", async ({
