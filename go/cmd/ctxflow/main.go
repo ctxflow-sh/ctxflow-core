@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,8 +11,6 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
-	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -71,12 +68,12 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	if err := verifySchema(ctx, logger, stdlib.OpenDBFromPool(pool)); err != nil {
+	if err := verifySchema(ctx, logger, cfg.DatabaseURL); err != nil {
 		return err
 	}
 
@@ -98,7 +95,12 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 
 // verifySchema refuses to start on a database behind the build. A database that cannot be reached does not stop the
 // start: health answers 503 until it is back.
-func verifySchema(ctx context.Context, logger *slog.Logger, sqlDB *sql.DB) error {
+func verifySchema(ctx context.Context, logger *slog.Logger, url string) error {
+	sqlDB, err := migrate.Open(url)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = sqlDB.Close() }() // read-only check: nothing to report on close
 	ahead, err := migrate.Verify(ctx, sqlDB)
 	switch {
 	case errors.Is(err, migrate.ErrSchema):

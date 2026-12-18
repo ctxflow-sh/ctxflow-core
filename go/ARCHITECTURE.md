@@ -36,8 +36,8 @@ The layer of a file is its name. A custom `go/analysis` analyzer will enforce th
 | Need                       | Library                                    |
 | -------------------------- | ------------------------------------------ |
 | Postgres driver and pool   | `jackc/pgx` v5                             |
-| Static SQL                 | `sqlc`                                     |
-| Dynamic SQL                | `go-jet`                                   |
+| Static SQL                 | `sqlc` (`sqlc.yaml`, `make sqlc`)          |
+| Dynamic SQL                | `go-jet` (`make jet`)                      |
 | Migrations                 | `goose`                                    |
 | OAuth authorization server | `zitadel/oidc` v3 (`op`) and `go-jose` v4  |
 | MCP server                 | `modelcontextprotocol/go-sdk`              |
@@ -66,7 +66,7 @@ api.Register(a, api.Operation{
 - **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and four constructors: `None`, `Session`, `InstanceAdmin`, `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with (the auth module implements it; `guard.DenyAll` stands in until then). `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
 - **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
 - **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
-- **Errors.** `internal/platform/apierr` is the catalogue of `shared/contract/errors.ts` (code, status, default message, typed data). Services and repos return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
+- **Errors.** `internal/platform/apierr` is the catalogue of `shared/contract/errors.ts` (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
 - **Input.** It answers like the TypeScript core (oRPC and zod). Extra body fields are stripped, not rejected; a repeated JSON key takes the last value. A query parameter with an empty value is a value and is validated (`?limit=` is a 400); a scalar given twice is a 400; a boolean is `true`, `false`, `on` or `off` in any case, never `1`. A required object body that is empty, `null` or not an object is one issue at the root (`expected object, received undefined`); an array is read as an empty object. Issues come in the order the fields are declared, with zod's texts for the common rules (type, missing, min and max length, bounds, enum, date-time). Malformed JSON, 413 and 404 use the texts of the Node server. A project-scoped operation may not take `projectId` in the body (`Register` panics): the key rule reads the path and the query.
 - **Output check.** `go build -tags testbuild` validates what each handler returns against its response schema and answers a logged 500 on a mismatch; `LargeRead` operations are checked too, as in the TypeScript test builds. A normal build checks nothing. A handler returns non-nil slices (`[]`, not `null`).
 - **OpenAPI 3.1.** Built from the same declarations: `API.Spec(view)` returns the `internal` view (every operation) or the `public` one (audience public and status done), and `GET /api/v1/openapi.json` serves the public view. Schema names are the Go type names, prefixed with the package for types of a domain module. Errors are components (`<Code>Error`, `UndefinedError`).
@@ -83,8 +83,11 @@ Known differences from the Node server: the zod texts of rules not listed above 
 Run from `go/` with `make check` (CI runs the same):
 
 - `go build ./...`, `go vet ./...`, `go test ./...`.
+- `sqlc diff` and `sqlc vet`: the generated `*_sqlc.go` is current and no query touches the tenant scope. No database needed.
 - `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, gocognit (max 15), revive (exported symbols documented), dupl, misspell, depguard, nolintlint, with gofmt and goimports as formatters. `make fmt` formats.
 - `govulncheck ./...`.
 - The ratchet: `go run ./tools/quality` counts the suppression directives (nolint, nosec, lint:ignore) and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. Do not edit the baseline by hand.
 
-The linters and govulncheck are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, the ratchet or the baseline to make code pass; fix the code.
+The database access is described in [internal/platform/db/README.md](internal/platform/db/README.md): the tenant transaction, the opaque handle, `db.Q` and `db.Collect`, PgBouncer, sqlc and go-jet.
+
+The linters, govulncheck, sqlc and the go-jet generator are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, the ratchet or the baseline to make code pass; fix the code.
