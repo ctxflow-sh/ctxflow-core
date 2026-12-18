@@ -72,6 +72,11 @@ async function ingestTrace(t: Tenant, n: number): Promise<void> {
 
 /** Today's retention floor in UTC, as the day boundary N days back (same definition as the sweep cut). */
 async function floorOf(days: number): Promise<Date> {
+  // The server computes the floor at read time: do not start a case close to UTC midnight, or the floor moves a day mid-test.
+  const toMidnight = 86_400_000 - (Date.now() % 86_400_000);
+  if (toMidnight < 120_000) {
+    await new Promise((r) => setTimeout(r, toMidnight + 1_000));
+  }
   const [row] = await admin<{ floor: Date }[]>`
     select (date_trunc('day', now() at time zone 'UTC' - make_interval(days => ${days})) at time zone 'UTC') as floor`;
   if (row === undefined) throw new Error("no floor");
