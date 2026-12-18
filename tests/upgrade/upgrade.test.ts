@@ -24,10 +24,12 @@ import {
 } from "./docker.ts";
 
 /**
- * Upgrades a database WITH DATA from the previous release image to the current one, as an operator
- * does: old image (roles, migrate, serve), data through the HTTP API, old container stopped, new
- * image started on the same database (it migrates by itself), the projection rebuilt, then the
- * public read API compared with the spike figures (`tests/fixtures/spike/expected.json`).
+ * Upgrades a database WITH DATA from the previous release image (the TypeScript server, migrated by
+ * drizzle) to the current one (the Go core, migrated by goose), as an operator does: old image (roles,
+ * migrate, serve), data through the HTTP API, old container stopped, `migrate` refused until
+ * `migrate adopt` records the baseline, new image started on the same database, the projection
+ * rebuilt, then the public read API, the ledger chain, the API keys and the session compared with what
+ * the old server held (and the spike figures in `tests/fixtures/spike/expected.json`).
  *
  * `CTXFLOW_UPGRADE_FROM_IMAGE`: the previous release (default below). `CTXFLOW_UPGRADE_TO_IMAGE`: the
  * image under test (required). Both must be in the local Docker image store.
@@ -89,6 +91,8 @@ const stack = new UpgradeStack();
 let cookie = "";
 let projectId = "";
 const envs = new Map<Case, Env>();
+/** What the old server left, taken before the upgrade. */
+let before: { counts: Record<string, number>; heads: Map<Case, string> };
 let current: CoreContainer | undefined;
 
 const appUrl = () => stack.url("ctxflow_app", APP_PASSWORD);
@@ -197,18 +201,35 @@ async function bodyOf<T>(res: Response): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-const journalEntries = (
-  JSON.parse(
-    readFileSync(
-      new URL("../../server/db/migrations/meta/_journal.json", import.meta.url),
-      "utf8",
-    ),
-  ) as { entries: unknown[] }
-).entries.length;
-
 /** Number of migrations the database records as applied. */
 const migrationCount = (): number =>
   Number(stack.psql("select count(*) from drizzle.__drizzle_migrations"));
+
+/** Rows of the tables the old server wrote outside the ledger: they must survive the upgrade untouched. */
+const TABLES = [
+  '"user"',
+  "session",
+  "organization",
+  "member",
+  "project",
+  "environment",
+  "api_key",
+] as const;
+
+/** Row count of each table of {@link TABLES}. */
+function tableCounts(): Record<string, number> {
+  return Object.fromEntries(
+    TABLES.map((t) => [t, Number(stack.psql(`select count(*) from ${t}`))]),
+  );
+}
+
+/** Head of the ledger chain of an environment: its last `seq` and hash. */
+const chainHead = (envId: string): string =>
+  stack
+    .psql(
+      `select seq || ':' || hash from evidence_event where environment_id = '${envId}' order by seq desc limit 1`,
+    )
+    .trim();
 
 /** The ledger holds the spans of the spike fixtures, as the integration spike test checks. */
 function expectLedger(): void {
@@ -303,6 +324,16 @@ describe("upgrade from the previous release image to the current one", () => {
     expectLedger();
   });
 
+  it("records what the old server holds", () => {
+    const heads = new Map<Case, string>();
+    for (const [name, env] of envs) heads.set(name, chainHead(env.id));
+    before = { counts: tableCounts(), heads };
+    expect(before.counts["project"]).toBeGreaterThan(0);
+    expect(before.counts["api_key"]).toBeGreaterThanOrEqual(CASES.length);
+    expect(before.counts["session"]).toBeGreaterThan(0);
+    for (const head of heads.values()) expect(head).not.toBe("");
+  });
+
   it("marks every chain as projected by another version", () => {
     // As an upgrade that changes the projection: the new code must project every chain again.
     const marked = stack.psql(
@@ -311,20 +342,51 @@ describe("upgrade from the previous release image to the current one", () => {
     expect(Number(marked)).toBeGreaterThan(0);
   });
 
-  it("upgrades: the current image migrates and becomes healthy", async () => {
+  it("upgrades: the current image refuses the drizzle database until it is adopted", () => {
     current?.stop();
-    // The documented upgrade (`docker compose up`) runs `bootstrap-roles` of the new image first.
+    // The documented upgrade runs `bootstrap-roles` of the new image first.
     const roles = stack.bootstrapRoles(TO_IMAGE ?? "");
     expect(roles.status, roles.output).toBe(0);
-    const before = migrationCount();
+    const migrate = stack.run(TO_IMAGE ?? "", ["migrate"], {
+      CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
+    });
+    expect(migrate.status).not.toBe(0);
+    expect(migrate.output).toContain("run `ctxflow migrate adopt`");
+    expect(stack.psql("select to_regclass('goose_db_version') is null")).toBe(
+      "t\n",
+    );
+  });
+
+  it("adopts the drizzle database, and a second adopt does nothing", () => {
+    const owner = { CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl() };
+    const drizzleBefore = migrationCount();
+    const adopt = stack.run(TO_IMAGE ?? "", ["migrate", "adopt"], owner);
+    expect(adopt.status, adopt.output).toBe(0);
+    expect(adopt.output).toContain("migrate: adopted:");
+    const again = stack.run(TO_IMAGE ?? "", ["migrate", "adopt"], owner);
+    expect(again.status, again.output).toBe(0);
+    expect(again.output).toContain("already adopted");
+    // `migrate` has nothing left to apply; the drizzle bookkeeping stays as the old server left it.
+    const up = stack.run(TO_IMAGE ?? "", ["migrate"], owner);
+    expect(up.status, up.output).toBe(0);
+    expect(up.output).toContain("migrate: nothing to apply.");
+    expect(migrationCount()).toBe(drizzleBefore);
+    expect(stack.psql("select count(*) from goose_db_version")).toBe("2\n");
+  });
+
+  it("the current image starts healthy on the adopted database", async () => {
     current = await stack.serve("new", TO_IMAGE ?? "", {
       ...serverEnv(),
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
     });
-    // A release with no new migration applies none: the table holds exactly the journal, and never shrinks.
-    const after = migrationCount();
-    expect(after).toBeGreaterThanOrEqual(before);
-    expect(after).toBe(journalEntries);
+    expect(stack.logOf(current.name)).not.toContain("migrate: applied");
+  });
+
+  it("keeps every row of the old server and the head of every ledger chain", () => {
+    expect(tableCounts()).toEqual(before.counts);
+    for (const [name, env] of envs) {
+      expect([name, chainHead(env.id)]).toEqual([name, before.heads.get(name)]);
+    }
   });
 
   it("keeps every ledger span through the upgrade", () => {
@@ -423,11 +485,80 @@ describe("upgrade from the previous release image to the current one", () => {
     expect(projects.map((p) => p.id)).toContain(projectId);
   });
 
+  it("the ledger chain of every environment verifies", async () => {
+    if (current === undefined) throw new Error("the new server is not up");
+    for (const [name, env] of envs) {
+      const verdict = await getJson<{ ok: boolean; checked: number }>(
+        current,
+        cookie,
+        `${envBase(env.id)}/chain/verify`,
+      );
+      expect([name, verdict.ok]).toEqual([name, true]);
+      expect(verdict.checked).toBeGreaterThanOrEqual(expected[name].spans);
+    }
+  });
+
+  it("reads the organization and the user of the old session", async () => {
+    if (current === undefined) throw new Error("the new server is not up");
+    const session = await getJson<{ user: { email: string } }>(
+      current,
+      cookie,
+      "/api/auth/get-session",
+    );
+    expect(session.user.email).toMatch(/^upgrade-.*@example\.test$/);
+  });
+
+  it("ingests a new span after the upgrade and the chain still verifies", async () => {
+    if (current === undefined) throw new Error("the new server is not up");
+    const env = envs.get("ctxobs");
+    if (env === undefined) throw new Error("no environment");
+    const spansBefore = Number(
+      stack.psql(
+        `select count(*) from evidence_event where environment_id = '${env.id}'`,
+      ),
+    );
+    const now = BigInt(Date.now()) * 1_000_000n;
+    const res = await postTraces(current, env.key, {
+      resourceSpans: [
+        {
+          resource: { attributes: [] },
+          scopeSpans: [
+            {
+              scope: { name: "upgrade-test" },
+              spans: [
+                {
+                  traceId: randomUUID().replaceAll("-", ""),
+                  spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+                  name: "after-upgrade",
+                  kind: 1,
+                  startTimeUnixNano: String(now),
+                  endTimeUnixNano: String(now + 1_000_000n),
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status, await res.text()).toBe(200);
+    expect(
+      Number(
+        stack.psql(
+          `select count(*) from evidence_event where environment_id = '${env.id}'`,
+        ),
+      ),
+    ).toBeGreaterThan(spansBefore);
+    const verdict = await getJson<{ ok: boolean }>(
+      current,
+      cookie,
+      `${envBase(env.id)}/chain/verify`,
+    );
+    expect(verdict.ok).toBe(true);
+  });
+
   it("a second start of the current image applies nothing and is healthy", async () => {
     current?.stop();
-    const before = stack.psql(
-      "select count(*) from drizzle.__drizzle_migrations",
-    );
+    const drizzleBefore = migrationCount();
     current = await stack.serve("again", TO_IMAGE ?? "", {
       ...serverEnv(),
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
@@ -435,9 +566,7 @@ describe("upgrade from the previous release image to the current one", () => {
     const log = stack.logOf(current.name);
     expect(log).toContain("migrate: nothing to apply.");
     expect(log).not.toContain("migrate: applied");
-    expect(
-      stack.psql("select count(*) from drizzle.__drizzle_migrations"),
-    ).toBe(before);
+    expect(migrationCount()).toBe(drizzleBefore);
   });
 
   /** Every item of a paged list, following the cursor. */

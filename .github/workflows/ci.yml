@@ -163,8 +163,9 @@ jobs:
           cache-from: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,scope=ctxflow-core' || '' }}
           cache-to: ${{ vars.CI_RUNNER != 'self-hosted' && 'type=gha,mode=max,scope=ctxflow-core' || '' }}
 
-  # Upgrade test: a database with data, created by the image of the previous release, is upgraded by the
-  # image of this commit (migrations, rebuild, reads). Needs Docker, so it builds the image here.
+  # Upgrade test: a database with data, created by the image of the previous release (drizzle), is adopted and
+  # served by the image of this commit (adopt, migrate, rebuild, reads, ledger chain, keys, session, ingest).
+  # Needs Docker, so it builds the image here.
   upgrade:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
@@ -229,7 +230,7 @@ jobs:
             echo "::notice::Previous release image: pull failed, built from tag v$PREVIOUS_VERSION"
           fi
           echo "image=$image" >> "$GITHUB_OUTPUT"
-      # Starts the previous image, ingests the spike fixtures, upgrades to the current image and reads them back.
+      # Starts the previous image, ingests the spike fixtures, adopts the database with the current image and reads them back.
       - run: pnpm test:upgrade
         env:
           CTXFLOW_UPGRADE_FROM_IMAGE: ${{ steps.previous.outputs.image }}
