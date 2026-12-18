@@ -9,7 +9,7 @@ async function claimAndRun(): Promise<void> {
   try {
     const claimed = new Set(await claimDue(SWEEPS));
     for (const { name } of SWEEPS) {
-      if (claimed.has(name)) kickTask(name);
+      if (claimed.has(name)) kickTask(name, false);
     }
   } catch (error) {
     log.error("jobs.claim_failed", {}, error);

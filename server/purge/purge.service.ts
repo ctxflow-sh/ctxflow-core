@@ -90,7 +90,7 @@ export async function purgeNow<S extends PurgeScope>(
       await purgeRepo.expediteDeletion(uow, scope, ids, expeditedBy),
     );
   });
-  kickTask("purge:sweep");
+  kickTask("purge:sweep", true);
 }
 
 /**
@@ -214,7 +214,7 @@ export async function purgeOrganizationNow(
     ),
   );
   assertExpedited("organization", status);
-  kickTask("purge:sweep");
+  kickTask("purge:sweep", true);
 }
 
 /**

@@ -187,6 +187,8 @@ interface TextRow {
   spanId: string;
   key: string;
   live: boolean;
+  /** Stored text past the retention of its project, by the database clock (what the sweep deletes). */
+  expiring: boolean;
   bytes: number;
   truncated: boolean;
   receivedAt: Date;
@@ -211,6 +213,9 @@ const ROW = {
   spanId: spanText.spanId,
   key: spanText.key,
   live: sql<boolean>`${spanText.value} is not null`,
+  expiring: sql<boolean>`${spanText.value} is not null and ${spanText.receivedAt} < now() - make_interval(days => (
+    select ${project.textRetentionDays} from ${project}
+    where ${project.tenantId} = ${spanText.tenantId} and ${project.id} = ${spanText.projectId}))`,
   bytes: spanText.bytes,
   truncated: spanText.truncated,
   receivedAt: spanText.receivedAt,
@@ -505,11 +510,6 @@ export async function turnText(
     };
   });
 
-  // A text older than the project's retention reads as expired before the sweep has deleted it.
-  const retentionMs = settings.retentionDays * 86_400_000;
-  const pastRetention = (row: TextRow): boolean =>
-    Date.now() - row.receivedAt.getTime() > retentionMs;
-
   // Stage 4: the values shown and still held, in the order of the response, while they fit.
   const candidates = [
     prompt,
@@ -521,8 +521,7 @@ export async function turnText(
       ...c.items.map((i) => i.row),
     ]),
   ].filter(
-    (r): r is TextRow =>
-      r !== null && r !== "unread" && r.live && !pastRetention(r),
+    (r): r is TextRow => r !== null && r !== "unread" && r.live && !r.expiring,
   );
   const fetched = withinBudget(candidates);
   const values = new Map<number, string>();
@@ -545,7 +544,8 @@ export async function turnText(
       bytes: row.bytes,
       receivedAt: row.receivedAt.toISOString(),
     };
-    if (pastRetention(row)) return { ...base, state: "expired", text: null };
+    // Stored text past the retention reads as expired before the sweep has deleted it.
+    if (row.expiring) return { ...base, state: "expired", text: null };
     const text = values.get(row.id) ?? null;
     if (text !== null) {
       return { ...base, state: row.truncated ? "truncated" : "stored", text };

@@ -13,7 +13,9 @@ const STALE_AFTER_MS = 30_000;
 interface Kick {
   /** `Date.now()` when the kick that is running started: a second kick does not start another. */
   runningSince: number;
-  /** A kick arrived while one was running: one more sweep follows it (never more than one queued). */
+  /** Run the task once more after the first run. */
+  rerun: boolean;
+  /** A kick that wants a rerun arrived while one was running: one more sweep follows (never more than one queued). */
   again: boolean;
 }
 
@@ -29,12 +31,14 @@ async function sweep(name: SweepName): Promise<void> {
 }
 
 /**
- * Runs the task, then runs it once more. Nitro's `runTask` hands back the run that is in progress
- * when there is one, and that run listed what was due before the mark: the second run starts after
- * it ends, so it sees the mark. A kick that arrives meanwhile queues at most one further run.
+ * Runs the task; with `rerun`, runs it once more. Nitro's `runTask` hands back the run that is in
+ * progress when there is one, and that run listed what was due before the mark: the second run
+ * starts after it ends, so it sees the mark. A kick with `rerun` that arrives meanwhile queues at
+ * most one further run.
  */
 async function run(name: SweepName, kick: Kick): Promise<void> {
   await sweep(name);
+  if (!kick.rerun && !kick.again) return;
   do {
     kick.again = false;
     await sweep(name);
@@ -45,18 +49,19 @@ async function run(name: SweepName, kick: Kick): Promise<void> {
  * Starts a Nitro task now, without waiting for the response or for the next claimed run. On Node
  * the task runs in the same process; on Workers `background` hands it to `waitUntil` and the request
  * scope stays open until it settles. A failure is logged and not thrown: what was marked is due, so
- * the next claimed run of the task picks it up anyway.
+ * the next claimed run of the task picks it up anyway. `rerun` is for a kick that follows a mark
+ * the task must see (Delete now): the task runs a second time after the first.
  */
-export function kickTask(name: SweepName): void {
+export function kickTask(name: SweepName, rerun: boolean): void {
   const running = kicks.get(name);
   if (
     running !== undefined &&
     Date.now() - running.runningSince < STALE_AFTER_MS
   ) {
-    running.again = true;
+    if (rerun) running.again = true;
     return;
   }
-  const kick: Kick = { runningSince: Date.now(), again: false };
+  const kick: Kick = { runningSince: Date.now(), rerun, again: false };
   kicks.set(name, kick);
   background(
     run(name, kick).finally(() => {
