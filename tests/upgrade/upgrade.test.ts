@@ -96,9 +96,10 @@ let current: CoreContainer | undefined;
 const appUrl = () => stack.url("ctxflow_app", APP_PASSWORD);
 const ownerUrl = () => stack.url("ctxflow", OWNER_PASSWORD);
 
-/** The environment an operator of the old kit has (`deploy/docker-compose.yml`), plus open sign-up for the test user. */
+/** The environment an operator of the compose kit has (`deploy/docker-compose.yml`: `auto` mode needs the owner URL), plus open sign-up for the test user. */
 const serverEnv = (): Record<string, string> => ({
   CTXFLOW_DATABASE_URL: appUrl(),
+  CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
   BETTER_AUTH_SECRET: AUTH_SECRET,
   BETTER_AUTH_URL: APP_URL,
   CTXFLOW_MAIL_TRANSPORT: "log",
@@ -369,10 +370,7 @@ describe("upgrade from the previous release image to the current one", () => {
       "select privilege_type from information_schema.role_table_grants where table_name = 'goose_db_version' and grantee = 'ctxflow_app'",
     );
     expect(privileges).toBe("SELECT\n");
-    current = await stack.serve("new", TO_IMAGE ?? "", {
-      ...serverEnv(),
-      CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
-    });
+    current = await stack.serve("new", TO_IMAGE ?? "", serverEnv());
     expect(stack.logOf(current.name)).not.toContain("migrate: applied");
   });
 
@@ -553,10 +551,7 @@ describe("upgrade from the previous release image to the current one", () => {
   it("a second start of the current image applies nothing and is healthy", async () => {
     current?.stop();
     const appliedBefore = migrationCount();
-    current = await stack.serve("again", TO_IMAGE ?? "", {
-      ...serverEnv(),
-      CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
-    });
+    current = await stack.serve("again", TO_IMAGE ?? "", serverEnv());
     const log = stack.logOf(current.name);
     expect(log).toContain("migrate: nothing to apply.");
     expect(log).not.toContain("migrate: applied");
