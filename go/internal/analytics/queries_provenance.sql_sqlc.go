@@ -113,14 +113,15 @@ func (q *Queries) ProvenanceCall(ctx context.Context, arg ProvenanceCallParams) 
 
 const provenanceConsumers = `-- name: ProvenanceConsumers :many
 SELECT to_jsonb(x)::jsonb AS body FROM (
-  SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_id, n.span_id, n.item_ref, n.doc_kind AS kind, n.content_hash, n.text_hash
-  FROM (SELECT s.id, s.tenant_id, s.project_id, s.environment_id, s.trace_id, s.span_id, s.trace_ref, s.span_ref, s.parent_span_id, s.name, s.kind, s.service_name, s.scope_name, s.scope_version, s.started_at, s.ended_at, s.received_at, s.duration_ms, s.status, s.seq, s.conversation_key, s.conversation_title, s.end_user_ref, s.agent_key, s.runtime, s.llm_provider, s.llm_model, s.llm_tokens_in, s.llm_tokens_out, s.llm_tokens_cache_read, s.llm_tokens_cache_write, s.llm_tokens_reasoning, s.tool_name, s.tool_kind, s.tool_side, s.tool_call_id, s.tool_remote, s.tool_server, s.tool_declared_op, s.app_protocol, s.app_operation, s.app_host, s.app_port, s.app_target, s.app_target_template, s.app_system, s.app_status_code, s.app_access, s.step_name, s.step_attempt, s.step_derivation, s.step_status, s.pipeline_ref, s.pipeline_name, s.pipeline_parent_ref, s.step_version_label, s.step_version_hash, s.obs_op, s.obs_level, s.obs_event_id, s.obs_observed_at, s.obs_since, s.obs_poll_interval_s, s.obs_config_version, s.obs_resync, s.obs_version, s.obs_index_name, s.obs_chunk_id, s.obs_text_hash, s.obs_source_name, s.obs_source_id, s.obs_source_version, s.obs_source_hash, s.obs_source_kind, s.obs_etag, s.obs_last_modified, s.obs_size, s.obs_id_mode, s.obs_chunker_version, s.obs_embed_model, s.obs_data_source, s.agent_name, s.turn_kind, s.turn_status, s.turn_confidence, s.turn_adapter, s.llm_operation, s.llm_confidence, s.transport_dialect, s.tool_status, s.tool_confidence, s.tool_adapter, s.tool_side_inferred, s.pair_id, s.app_scheme, s.app_side, s.app_template_derived, s.app_server, s.app_declared_op, s.app_access_basis, s.app_protocol_call, s.app_graphql_type, s.app_status, s.app_adapter, s.step_kind, s.step_source_id, s.step_id_mode, s.step_chunker_version, s.step_embed_model, s.step_truncated, s.step_ignored, s.obs_kind, s.conversation_ref, d.item_ref, d.kind AS doc_kind, d.content_hash, d.text_hash
+  SELECT n.trace_id, n.span_id, n.item_ref, n.doc_kind AS kind, n.content_hash, n.text_hash
+  FROM (SELECT DISTINCT ON (s.trace_id, s.span_id, d.item_ref)
+               s.trace_id, s.span_id, d.item_ref, d.kind AS doc_kind, d.content_hash, d.text_hash
       FROM span_document d JOIN span s ON s.id = d.span_id
       WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
         AND s.received_at >= $4 AND d.item_ref = ANY($5::text[])
-      ORDER BY s.trace_id, s.span_id, d.rank
-      LIMIT $6::bigint) n
-  ORDER BY n.trace_id, n.span_id, n.seq DESC) x
+      ORDER BY s.trace_id, s.span_id, d.item_ref, s.seq DESC, d.rank) n
+  ORDER BY n.trace_id, n.span_id, n.item_ref
+  LIMIT $6::bigint) x
 `
 
 type ProvenanceConsumersParams struct {
@@ -132,8 +133,9 @@ type ProvenanceConsumersParams struct {
 	RowLimit      int64
 }
 
-// The retrieved items that name one of the items (span_document by item id) and their spans' latest versions. One row
-// more than the cap tells the cut.
+// The retrieved items that name one of the items (span_document by item id), one row per (trace, span, item) from the
+// newest version of the span that names it. The dedup comes before the cap, so the cap counts consumed items, not
+// versions; one row more than the cap tells the cut.
 func (q *Queries) ProvenanceConsumers(ctx context.Context, arg ProvenanceConsumersParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, provenanceConsumers,
 		arg.TenantID,
