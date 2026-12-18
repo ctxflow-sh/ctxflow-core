@@ -266,8 +266,8 @@ func (rt *routes) document(doc map[string]any) http.HandlerFunc {
 const oauthTag = "OAuth"
 
 type consentClientInput struct {
-	ClientID    string `query:"clientId" minLength:"1" maxLength:"2048"`
-	RedirectURI string `query:"redirectUri" minLength:"1" maxLength:"2048" required:"false"`
+	ClientID    string `query:"clientId" required:"true" minLength:"1" maxLength:"2048"`
+	RedirectURI string `query:"redirectUri" minLength:"1" maxLength:"2048"`
 }
 
 type organizationDTO struct {

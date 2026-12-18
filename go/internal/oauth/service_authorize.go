@@ -130,25 +130,38 @@ func (s *Service) requestParams(ctx context.Context, q url.Values, client *GetCl
 		resources = []string{s.id.MCPResource}
 	}
 	q["resource"] = resources
-	if bad := slices.IndexFunc(resources, func(r string) bool { return r != s.id.MCPResource }); bad >= 0 {
-		return fail("invalid_target", "requested resource "+resources[bad]+" is not configured")
-	}
-	var linked bool
-	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
-		linked, err = clientLinkedTx(ctx, tx, client.ClientID, s.id.MCPResource)
-		return err
-	}); err != nil {
+	unlinked, err := s.unlinkedResources(ctx, client.ClientID, resources)
+	if err != nil {
 		return authRequest{}, "", err
 	}
 	switch {
-	case !linked:
-		return fail("invalid_target", "client "+client.ClientID+" is not linked to resource(s) "+s.id.MCPResource)
+	case len(unlinked) > 0:
+		return fail("invalid_target", "client "+client.ClientID+" is not linked to resource(s) "+strings.Join(unlinked, ", "))
 	case q.Get("code_challenge") == "" || q.Get("code_challenge_method") == "":
 		return fail("invalid_request", "pkce is required for this client")
 	case q.Get("code_challenge_method") != "S256":
 		return fail("invalid_request", "invalid code_challenge method, only S256 is supported")
 	}
 	return authRequest{q: q, clientID: client.ClientID, scopes: scopes, resources: resources}, "", nil
+}
+
+// unlinkedResources returns the resources the client has no link to: the server only issues tokens for the
+// resources a client is linked to.
+func (s *Service) unlinkedResources(ctx context.Context, clientID string, resources []string) ([]string, error) {
+	var out []string
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		for _, r := range resources {
+			linked, err := clientLinkedTx(ctx, tx, clientID, r)
+			if err != nil {
+				return err
+			}
+			if !linked {
+				out = append(out, r)
+			}
+		}
+		return nil
+	})
+	return out, err
 }
 
 // afterChecks goes on with a valid request: login, the organization step, the consent, and the code.

@@ -338,9 +338,6 @@ func (s *Service) issue(ctx context.Context, p issueParams) (map[string]any, err
 	if len(p.resources) == 0 {
 		return nil, refuse("invalid_target", "a resource is required")
 	}
-	if bad := slices.IndexFunc(p.resources, func(r string) bool { return r != s.id.MCPResource }); bad >= 0 {
-		return nil, refuse("invalid_target", "requested resource "+p.resources[bad]+" is not configured")
-	}
 	now := s.now()
 	iat := now.Unix()
 	exp := iat + int64(AccessTokenTTL.Seconds())
