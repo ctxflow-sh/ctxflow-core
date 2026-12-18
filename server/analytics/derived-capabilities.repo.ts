@@ -4,6 +4,7 @@
  * (the newest span of its kind among the newest {@link RECENT_SPANS} spans, so "absent" means "not
  * seen recently") under the caller's tenant transaction. Pure function of the database.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { sql, type SQL } from "drizzle-orm";
 import {
   DERIVED_CAPABILITIES,
@@ -44,7 +45,7 @@ async function newestSpan(
       select s.id, s.started_at, s.ended_at, s.received_at, s.app_protocol, s.tool_name, s.tool_kind
       from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId}
+        and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)}
         ${activityOnly ? sql`and ${activityPredicate}` : sql``}
       order by s.received_at desc limit ${RECENT_SPANS}) w
     where ${where}
@@ -77,7 +78,7 @@ const recordWritesSeen = async (
     select coalesce(s.started_at, s.ended_at, s.received_at) as at
     from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-      and s.environment_id = ${chain.environmentId}
+      and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)}
       and s.step_kind = 'data-write' and s.status <> 'error' and exists (
         select 1 from span_artifact_ref r where r.span_id = s.id
           and r.artifact_kind = 'record' and r.direction = 'output')

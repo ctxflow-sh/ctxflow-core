@@ -14,6 +14,7 @@
  *   The run list: filters, search, groups and facets of `GET .../pipelines` 30-45 ms warm (100 ms
  *   the first call); the slowest statement of that run was 16.5 ms.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -46,7 +47,7 @@ import { API_KEY_REJECTION_REASONS } from "#shared/tenancy";
 import { apiKey } from "../db/schema";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
-import { chainFilter } from "../trace/trace.repo";
+import { chainFilter, spanChainFilter } from "../trace/trace.repo";
 import { chunkEvents } from "./index-events.repo";
 import {
   isInstrumented,
@@ -122,7 +123,7 @@ async function ingestReceived(
         select e.trace_id collate "C" as trace_id,
                date_trunc('day', e.received_at at time zone 'UTC') as day, count(*) as n
         from span e
-        where ${chainFilter("e", chain)} and ${win("e.received_at")}
+        where ${spanChainFilter("e", chain)} and ${win("e.received_at")}
         group by 1, 2)
       select 'spans' as k, to_char(p.day, 'YYYY-MM-DD') as day, sum(p.n)::bigint as n
       from pt p group by p.day
@@ -131,7 +132,7 @@ async function ingestReceived(
       from (select min(p.day) as first_day from pt p group by p.trace_id) t
       group by t.first_day`),
     dbOf(tx).execute(sql`
-      select exists (select 1 from span e where ${chainFilter("e", chain)}
+      select exists (select 1 from span e where ${spanChainFilter("e", chain)}
                      order by e.received_at limit 1) as found`),
   ]);
   if (z.array(z.object({ found: z.boolean() })).parse(ever)[0]?.found !== true)
@@ -225,12 +226,12 @@ async function runCountsByDay(
     select to_char(m.s at time zone 'UTC', 'YYYY-MM-DD') as day, count(*)::int as runs
     from (
       select distinct pipeline_ref from span
-      where ${chainFilter("span", chain)} and pipeline_ref is not null
+      where ${spanChainFilter("span", chain)} and pipeline_ref is not null
         and ${inRange("received_at", query)}
     ) c
     cross join lateral (
       select min(started_at) as s from span
-      where ${chainFilter("span", chain)} and pipeline_ref = c.pipeline_ref
+      where ${spanChainFilter("span", chain)} and pipeline_ref = c.pipeline_ref
     ) m
     where ${inRange("m.s", query)}
     group by 1`);
@@ -456,7 +457,7 @@ function newArtifacts(
     cross join lateral (
       select min(s2.received_at) as first_at
       from span_artifact_ref r2 join span s2 on s2.id = r2.span_id
-      where ${chainFilter("r2", chain)} and r2.artifact_kind = c.kind and r2.artifact_ref = c.ref
+      where ${chainFilter("r2", chain)} and ${atOrAfterFloor("s2", chain)} and r2.artifact_kind = c.kind and r2.artifact_ref = c.ref
         ${sameVersion}) f
     where ${inRange("f.first_at", query)}`;
 }
@@ -486,10 +487,10 @@ async function artifactFigures(
 }> {
   const [any, artifactRows, versionRows] = await Promise.all([
     dbOf(tx).execute(sql`
-      select exists (select 1 from span_artifact_ref a
-                     where ${chainFilter("a", chain)} and a.artifact_kind <> '') as found,
-             exists (select 1 from span_artifact_ref a
-                     where ${chainFilter("a", chain)} and a.artifact_kind = 'document') as documents`),
+      select exists (select 1 from span_artifact_ref a join span sa on sa.id = a.span_id
+                     where ${chainFilter("a", chain)} and ${atOrAfterFloor("sa", chain)} and a.artifact_kind <> '') as found,
+             exists (select 1 from span_artifact_ref a join span sa on sa.id = a.span_id
+                     where ${chainFilter("a", chain)} and ${atOrAfterFloor("sa", chain)} and a.artifact_kind = 'document') as documents`),
     dbOf(tx).execute(sql`
       select n.kind, ${dayOf("n.first_at")} as day, count(*)::int as n, null::text[] as updated
       from (${newArtifacts(chain, query, false)}) n group by 1, 2`),
@@ -497,7 +498,7 @@ async function artifactFigures(
       select n.kind, ${dayOf("n.first_at")} as day, count(*)::int as n,
              array_agg(distinct n.ref) filter (where n.kind = 'document' and exists (
                select 1 from span_artifact_ref p join span sp on sp.id = p.span_id
-               where ${chainFilter("p", chain)} and p.artifact_kind = 'document' and p.artifact_ref = n.ref
+               where ${chainFilter("p", chain)} and ${atOrAfterFloor("sp", chain)} and p.artifact_kind = 'document' and p.artifact_ref = n.ref
                  and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) is not null
                  and coalesce(nullif(p.version_hash, ''), nullif(p.version_label, '')) <> n.version
                  and sp.received_at < n.first_at)) as updated

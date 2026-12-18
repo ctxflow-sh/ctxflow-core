@@ -17,7 +17,11 @@ import {
   SOURCE_ID,
   SOURCE_VERSION,
 } from "../semconv/generated";
-import { chainFilter, latestVersionOf } from "../trace/trace.repo";
+import {
+  chainFilter,
+  spanChainFilter,
+  latestVersionOf,
+} from "../trace/trace.repo";
 import { compareText, inList } from "./slice.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 
@@ -416,7 +420,7 @@ export const LATEST_ONLY = sql`not exists (select 1 from span n where n.tenant_i
 /** The latest versions of the spans of `where` (a condition on `span`), as step rows. Narrow first: `where` must use an index. */
 export function stepRowsOf(chain: LedgerContext, where: SQL): SQL {
   return latestVersionOf(
-    sql`select * from span where ${chainFilter("span", chain)} and ${where}`,
+    sql`select * from span where ${spanChainFilter("span", chain)} and ${where}`,
     STEP_COLUMNS,
   );
 }

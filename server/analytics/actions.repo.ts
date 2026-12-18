@@ -23,6 +23,7 @@
  * - the call has no `turnSeq` (the turn is named by `turnRef`);
  * - the user of a call is read from the marks of the same window (aggregates) or trace (a page).
  */
+import { atOrAfterFloor, receivedAtFloor } from "../db/ledger-floor";
 import { validation } from "../errors";
 import { z } from "zod";
 import { and, desc, sql, type SQL } from "drizzle-orm";
@@ -117,7 +118,7 @@ const CARRIER = carrierSql();
 
 /** `chain` as a SQL predicate on unqualified `span` columns. */
 const chainSql = (chain: LedgerContext): SQL =>
-  sql`tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId}`;
+  sql`tenant_id = ${chain.tenantId} and project_id = ${chain.projectId} and environment_id = ${chain.environmentId} and ${receivedAtFloor(chain)}`;
 
 /**
  * The span is a tool call: kind `tool`, or kind `retrieval` with a name of its own (a native or MCP
@@ -751,7 +752,7 @@ async function agentHeads(
   ];
   const inChainOf = (alias: string): SQL => {
     const a = sql.raw(alias);
-    return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
+    return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId} and ${atOrAfterFloor(alias, chain)}`;
   };
   // Step 1.
   const top = await headsOf(

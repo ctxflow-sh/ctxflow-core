@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
 import type { OrgRole } from "#shared/access";
 import type { EnvironmentStatus } from "#shared/environment-status";
 import type { SignalSeen } from "#shared/signal-capabilities";
@@ -8,6 +8,7 @@ import { turnRefsOfTrace } from "../analytics/refs.repo";
 import type { LedgerContext } from "../ledger";
 import { toApiKeySummary } from "../api-keys/api-keys.rules";
 import { apiKeySummaryColumns } from "../api-keys/api-keys.repo";
+import { ledgerFloorTextSql } from "../db/ledger-floor";
 import { apiKey, environment } from "../db/schema";
 import { conflict } from "../errors";
 import { mergeStored, type IgnoredTally } from "../ingest/ignored";
@@ -182,16 +183,21 @@ async function readIngestRows(
   tx: TenantTx,
   tenantId: string,
   projectId: string,
-  environmentIds: readonly string[],
+  environments: readonly { id: string; floor: string | null }[],
   environmentId?: string,
 ): Promise<ProjectIngestRows> {
   const [signalSets, keyRows] = await Promise.all([
     Promise.all(
-      environmentIds.map(
-        async (id) =>
+      environments.map(
+        async ({ id, floor }) =>
           [
             id,
-            await signalRows(tx, { tenantId, projectId, environmentId: id }),
+            await signalRows(tx, {
+              tenantId,
+              projectId,
+              environmentId: id,
+              ...(floor === null ? {} : { floor }),
+            }),
           ] as const,
       ),
     ),
@@ -231,7 +237,10 @@ export async function readEnvironmentStatuses(
   only?: string,
 ): Promise<EnvironmentStatusRow[]> {
   const envs = await tx
-    .select()
+    .select({
+      ...getTableColumns(environment),
+      floor: ledgerFloorTextSql(environment.ledgerRetentionDays),
+    })
     .from(environment)
     .where(
       and(
@@ -241,13 +250,7 @@ export async function readEnvironmentStatuses(
       ),
     )
     .orderBy(asc(environment.createdAt));
-  const rows = await readIngestRows(
-    tx,
-    ctx.tenantId,
-    projectId,
-    envs.map((e) => e.id),
-    only,
-  );
+  const rows = await readIngestRows(tx, ctx.tenantId, projectId, envs, only);
   const now = Date.now();
   return envs.map((env) => ({
     id: env.id,
@@ -272,15 +275,6 @@ export function listStatuses(
   projectId: string,
 ): Promise<EnvironmentStatusRow[]> {
   return readEnvironmentStatuses(dbOf(uow), ctx, projectId);
-}
-
-/**
- * Ids of the live environments of a project, as a subquery: `environment_id in ${...}`. Required
- * by reads that span a whole project (RLS hides a deleted `environment` row, not the rows under it).
- */
-export function liveEnvironmentIds(tenantId: string, projectId: string): SQL {
-  return sql`(select le.id from environment le
-    where le.tenant_id = ${tenantId} and le.project_id = ${projectId} and le.deleted_at is null)`;
 }
 
 /**
