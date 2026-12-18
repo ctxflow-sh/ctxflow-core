@@ -135,15 +135,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	ingestLimits, err := ingest.ParseLimits(os.Getenv)
-	if err == nil {
-		err = ingest.ValidateLimits(os.Getenv)
+	if err := registerIngest(logger, contract, pool); err != nil {
+		return err
 	}
-	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
-	}
-	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger)
-	ingest.NewHandler(ingestService, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
@@ -169,21 +163,38 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	} else {
 		logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
 	}
+	defer drainJobs(ctx, logger, runner, purger)
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
-	err = httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready)
-	// The jobs and a purge that "delete now" started share the process context, which ends with the server: wait for
-	// the runs in progress before the pool closes.
-	runner.Wait()
-	idle, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
-	defer cancel()
-	if werr := purger.WhenIdle(idle); werr != nil {
-		logger.Warn("a purge was still running at shutdown", "error", werr.Error())
-	}
-	if err != nil {
+	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
 		return err
 	}
 	logger.Info("server stopped")
 	return nil
+}
+
+// registerIngest declares the ingest operations; the limits come from the environment.
+func registerIngest(logger *slog.Logger, contract *api.API, pool *db.Pool) error {
+	ingestLimits, err := ingest.ParseLimits(os.Getenv)
+	if err == nil {
+		err = ingest.ValidateLimits(os.Getenv)
+	}
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger)
+	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
+	return nil
+}
+
+// drainJobs waits for the runs in progress. The jobs and a purge that "delete now" started share the process context,
+// which ends with the server; this runs before the pool closes.
+func drainJobs(ctx context.Context, logger *slog.Logger, runner *jobs.Runner, purger *purge.Service) {
+	runner.Wait()
+	idle, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	defer cancel()
+	if err := purger.WhenIdle(idle); err != nil {
+		logger.Warn("a purge was still running at shutdown", "error", err.Error())
+	}
 }
 
 // sweep runs the named jobs (all of them when none is named) once, with the same lock as the in-process runner, for an

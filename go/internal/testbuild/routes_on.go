@@ -22,7 +22,11 @@ const tasksPrefix = "/api/_test/tasks/"
 
 // Register adds the test-only routes to a.
 func Register(a *api.API, h Hooks) {
-	ent := h.Entitler
+	registerJobRoutes(a, h)
+	registerEntitlementRoutes(a, h.Entitler)
+}
+
+func registerJobRoutes(a *api.API, h Hooks) {
 	api.Raw(a, http.MethodGet, "/api/_test/ping", guard.None(),
 		func(w http.ResponseWriter, _ *http.Request, _ guard.Anonymous) {
 			writeJSON(w, http.StatusOK, `{"ok":true}`)
@@ -58,7 +62,9 @@ func Register(a *api.API, h Hooks) {
 			}
 			writeJSON(w, http.StatusOK, `{"ok":true}`)
 		})
+}
 
+func registerEntitlementRoutes(a *api.API, ent Entitler) {
 	// A paid route: it answers only while the paid feature of the test build is on.
 	api.Raw(a, http.MethodGet, "/api/_test/paid-feature", guard.OptionalTenant(),
 		func(w http.ResponseWriter, r *http.Request, s guard.SessionTenant) {
