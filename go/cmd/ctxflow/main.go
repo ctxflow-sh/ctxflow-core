@@ -180,7 +180,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
-	trace.Register(contract, trace.NewService(pool))
+	traces := trace.NewService(pool)
+	trace.Register(contract, traces)
+	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledger.Register(contract, ledger.NewService(pool))
 	records.Register(contract, records.NewService(pool))
 	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(oauthCfg.Enabled, oauth.NewIdentity(cfg.BaseURL))})

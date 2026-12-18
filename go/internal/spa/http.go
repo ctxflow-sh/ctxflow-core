@@ -25,9 +25,17 @@ const (
 	publicMaxAge = time.Hour
 )
 
+// Turns resolves a bare trace id URL to the ref of the first turn of the trace.
+type Turns interface {
+	// FirstTurn reads the trace with the session of r. session is false when the request has no usable session (the
+	// page then loads untouched); found is false when the trace has no turn in that environment.
+	FirstTurn(r *http.Request, projectID, environmentID, traceID string) (ref string, found, session bool, err error)
+}
+
 // Handler serves the web app.
 type Handler struct {
 	files fs.FS
+	turns Turns
 	etags sync.Map // file name -> fileTag
 }
 
@@ -40,6 +48,12 @@ type fileTag struct {
 
 // New returns the handler of the web app files (see Files).
 func New(files fs.FS) *Handler { return &Handler{files: files} }
+
+// WithTurns sets the resolver of the trace id URLs; without one they load the app like any other page.
+func (h *Handler) WithTurns(t Turns) *Handler {
+	h.turns = t
+	return h
+}
 
 // Wrap runs the middleware of the page requests before next, in the order of the Node server: the retired routes
 // answer 410 for any method, then GET and HEAD redirect the legacy page routes. Everything else goes to next.
@@ -59,9 +73,45 @@ func (h *Handler) Wrap(next http.Handler) http.Handler {
 				redirect(w, target, http.StatusMovedPermanently)
 				return
 			}
+			if h.turns != nil && h.redirectTrace(w, r, p) {
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// redirectTrace answers a trace id URL with a 302 to the URL with the ref of the earliest turn of the trace, keeping
+// the rest of the path and the query. It reports whether it answered; a request with no usable session is left alone.
+func (h *Handler) redirectTrace(w http.ResponseWriter, r *http.Request, p string) bool {
+	m := traceIDView.FindStringSubmatch(p)
+	if m == nil {
+		return false
+	}
+	project, perr := url.PathUnescape(m[1])
+	environment, eerr := url.PathUnescape(m[2])
+	ref, found, session, err := "", false, false, error(nil)
+	if perr == nil && eerr == nil {
+		ref, found, session, err = h.turns.FirstTurn(r, project, environment, strings.ToLower(m[3]))
+	}
+	switch {
+	case err != nil:
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+	case perr != nil || eerr != nil:
+		// A malformed percent escape names no environment.
+		writeNotFound(w, r)
+	case !session:
+		return false
+	case !found:
+		writeNotFound(w, r)
+	default:
+		target := "/projects/" + m[1] + "/environments/" + m[2] + "/turns/" + url.PathEscape(ref) + m[4]
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		redirect(w, target, http.StatusFound)
+	}
+	return true
 }
 
 // ServeHTTP answers a request that no API route matched: a static file, the app shell for a deep link, or a 404.

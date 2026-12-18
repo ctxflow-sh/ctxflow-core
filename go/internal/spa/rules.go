@@ -35,7 +35,9 @@ var (
 	// serverDocuments are the routes of the OAuth metadata documents and everything below them: when the server
 	// has no such document (OAuth off, an unknown suffix) the answer is a 404, never the app shell.
 	serverDocuments = regexp.MustCompile(`^/\.well-known/oauth-(?:authorization-server|protected-resource)(?:/|$)`)
-	legacyView      = regexp.MustCompile(`^(/projects/[^/]+/environments/[^/]+)/([^/]+)(/.*)?$`)
+	// traceIDView is a bare 32-hex OpenTelemetry trace id where a turn ref goes (what an engineer copies from a trace viewer).
+	traceIDView = regexp.MustCompile(`^/projects/([^/]+)/environments/([^/]+)/turns/([0-9a-fA-F]{32})(/.*)?$`)
+	legacyView  = regexp.MustCompile(`^(/projects/[^/]+/environments/[^/]+)/([^/]+)(/.*)?$`)
 )
 
 // retiredMessage is the body of the 410 of a retired route.
