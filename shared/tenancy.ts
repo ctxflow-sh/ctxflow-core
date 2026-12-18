@@ -55,7 +55,6 @@ export const projectSettingsSchema = z.object({
   storeText: z.boolean(),
   textRetentionDays: z.number().int(),
 });
-export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 
 /** Bounds of `ledgerRetentionDays`. */
 export const MAX_LEDGER_RETENTION_DAYS = 3650;
@@ -121,4 +120,3 @@ export type ApiKeySummary = z.infer<typeof apiKeySummarySchema>;
 export const createdApiKeySchema = apiKeySummarySchema.extend({
   secret: z.string(),
 });
-export type CreatedApiKey = z.infer<typeof createdApiKeySchema>;

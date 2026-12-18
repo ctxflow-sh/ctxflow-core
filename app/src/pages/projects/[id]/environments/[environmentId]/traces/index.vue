@@ -12,12 +12,6 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type {
-  SpanPage,
-  SpanSummary,
-  TracePage,
-  TraceSummary,
-} from "#shared/trace-read";
 import {
   INDEXED_SORTS,
   LONG_WINDOW_SORT_HINT,
@@ -53,6 +47,12 @@ import {
   listSpansOptions,
   listTracesOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  TracePage,
+  TraceSpanPage as SpanPage,
+  TraceSpanSummary as SpanSummary,
+  TraceSummary,
+} from "@/generated/api/types.gen";
 
 const view = useEnvironmentView();
 
@@ -332,7 +332,7 @@ const readQuery = computed(() => ({
 const traceInput = computed(() => tracesQuerySchema.safeParse(readQuery.value));
 const spanInput = computed(() => spansQuerySchema.safeParse(readQuery.value));
 // Only the open tab reads: the other has its own read.
-const traceRead = useWindowRead<TracePage>(reads, {
+const traceRead = useWindowRead(reads, {
   query: () =>
     listTracesOptions({
       path: { environmentId: view.environmentId },
@@ -341,7 +341,7 @@ const traceRead = useWindowRead<TracePage>(reads, {
   enabled: () =>
     tab.value === "traces" && !windowTooLong.value && traceInput.value.success,
 });
-const spanRead = useWindowRead<SpanPage>(reads, {
+const spanRead = useWindowRead(reads, {
   query: () =>
     listSpansOptions({
       path: { environmentId: view.environmentId },

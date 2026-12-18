@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
-import type { EnvironmentStatus } from "#shared/environment-status";
 import { getEnvironmentStatusOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { EnvironmentsStatusBody as EnvironmentStatus } from "@/generated/api/types.gen";
 
 /**
  * Ingest status of an environment. It starts from `seed` (the environment's row of the project

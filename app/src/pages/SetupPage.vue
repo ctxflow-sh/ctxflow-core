@@ -44,12 +44,10 @@ async function onSubmit(
   pending.value = true;
   failure.value = undefined;
   try {
-    (
-      await createFirstAdmin({
-        body: { name, email, password },
-        throwOnError: true,
-      })
-    ).data;
+    await createFirstAdmin({
+      body: { name, email, password },
+      throwOnError: true,
+    });
     location.assign("/");
     return;
   } catch (cause) {

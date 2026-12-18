@@ -5,13 +5,13 @@
  * one of the URL, else the root, else the first. The columns scroll on their own from `lg`.
  */
 import { computed } from "vue";
-import type { TraceDetail } from "#shared/trace-read";
 import QueryState from "@/components/app/QueryState.vue";
 import SpanMetadata from "@/components/traces/SpanMetadata.vue";
 import TraceTimeline from "@/components/traces/TraceTimeline.vue";
 import TraceTree from "@/components/traces/TraceTree.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { formatDateTime } from "@/lib/format";
+import type { TraceDetail } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   /** The trace; `undefined` while it loads or when the read failed. */

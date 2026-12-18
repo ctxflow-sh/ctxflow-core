@@ -7,7 +7,6 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { IndexHealth as IndexHealthData } from "#shared/data-views";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import IndexHealth from "@/components/views/IndexHealth.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
@@ -25,7 +24,7 @@ const {
   data: health,
   error,
   refresh,
-} = useWindowRead<IndexHealthData>(reads, {
+} = useWindowRead(reads, {
   query: () =>
     getIndexHealthOptions({
       path: { environmentId: env.environmentId },

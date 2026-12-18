@@ -9,15 +9,15 @@ import { computed } from "vue";
 import { CircleCheck, CircleHelp, FileClock } from "@lucide/vue";
 import type { Component } from "vue";
 import { displayName } from "#shared/display-name";
-import {
-  CHAIN_REASON_TEXT,
-  type ChainFreshness,
-  type ProvenanceGraph,
-} from "#shared/provenance";
+import { CHAIN_REASON_TEXT } from "#shared/provenance";
 import AlertLine from "@/components/views/AlertLine.vue";
 import { plural } from "@/lib/format";
 import { artifactName } from "@/lib/provenance-graph";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+import type {
+  AnalyticsChainFreshness as ChainFreshness,
+  AnalyticsProvenanceGraph as ProvenanceGraph,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   freshness: ChainFreshness;

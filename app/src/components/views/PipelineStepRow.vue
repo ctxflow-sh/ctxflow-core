@@ -15,12 +15,12 @@ import {
   Undo2,
 } from "@lucide/vue";
 import type { Component } from "vue";
-import type { StepView } from "#shared/pipelines";
 import { displayName, turnLabel } from "#shared/display-name";
 import OperationLine from "@/components/views/OperationLine.vue";
 import { formatClock, formatSpan } from "@/lib/format";
 import { countsText } from "@/lib/pipeline-steps";
 import { spanTo } from "@/lib/trace-links";
+import type { AnalyticsStepView as StepView } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   step: StepView;

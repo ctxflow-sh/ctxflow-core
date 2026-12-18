@@ -1,4 +1,4 @@
-import { ORPCError } from "@orpc/client";
+import { ApiError } from "@/lib/errors";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch, type MaybeRefOrGetter, toValue } from "vue";
 import { traceRefParamsSchema } from "#shared/trace-read";
@@ -53,7 +53,7 @@ export function useTraceDetail(
   );
   const failure = computed<unknown>(() =>
     invalidRef.value
-      ? new ORPCError("NOT_FOUND", { status: 404, message: "Trace not found" })
+      ? new ApiError("NOT_FOUND", { status: 404, message: "Trace not found" })
       : null,
   );
   return { ...query, invalidRef, failure };

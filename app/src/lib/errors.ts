@@ -33,15 +33,15 @@ export function apiErrorOf(body: unknown, status: number): ApiError {
   const { code, message, data, defined } = envelope;
   return new ApiError(typeof code === "string" ? code : "UNKNOWN", {
     status,
-    message:
-      typeof message === "string"
-        ? message
-        : typeof body === "string"
-          ? body
-          : undefined,
+    message: typeof message === "string" ? message : textOf(body),
     data,
     defined: defined === true,
   });
+}
+
+/** The body when it is plain text (a proxy page, not the envelope). */
+function textOf(body: unknown): string | undefined {
+  return typeof body === "string" ? body : undefined;
 }
 
 /** Shown for a bare 403: the server's own text says only "Forbidden". A role change while the page was open is the usual cause. */

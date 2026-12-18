@@ -47,7 +47,7 @@ const params = { projectId: env.projectId, environmentId: env.environmentId };
 const canManage = computed(() => can({ environment: ["delete"] }));
 const { impact, open: deleteOpen } = useDeleteImpact(
   getEnvironmentDeleteImpactOptions({
-    input: params,
+    path: params,
   }),
 );
 const renaming = ref(false);
@@ -55,7 +55,7 @@ const renaming = ref(false);
 /* Ledger retention: days, or null to keep the evidence forever. */
 const canEditRetention = computed(() => can({ environment: ["update"] }));
 const settingsOptions = getEnvironmentSettingsOptions({
-  input: params,
+  path: params,
 });
 const { data: settings, error: settingsError } = useQuery(settingsOptions);
 /** Section the URL hash named (`#keys`): scrolled to once, when the page content is on screen. */
@@ -83,7 +83,10 @@ const savingRetention = ref(false);
 async function saveRetention(days: number | null): Promise<void> {
   savingRetention.value = true;
   try {
-    await updateSettings.mutateAsync({ ...params, ledgerRetentionDays: days });
+    await updateSettings.mutateAsync({
+      path: params,
+      body: { ledgerRetentionDays: days },
+    });
     toast.success("Ledger retention saved.");
     await queryClient.invalidateQueries({ queryKey: settingsOptions.queryKey });
   } catch (e) {
@@ -96,7 +99,7 @@ async function saveRetention(days: number | null): Promise<void> {
 async function rename(name: string): Promise<void> {
   renaming.value = true;
   try {
-    await renameEnvironment.mutateAsync({ ...params, name });
+    await renameEnvironment.mutateAsync({ path: params, body: { name } });
     toast.success("Environment renamed.");
     await env.reloadEnvironments();
   } catch (e) {
@@ -107,7 +110,7 @@ async function rename(name: string): Promise<void> {
 }
 
 const { deleting, remove } = useConfirmedDelete({
-  request: () => deleteEnvironment.mutateAsync(params),
+  request: () => deleteEnvironment.mutateAsync({ path: params }),
   label: "Environment",
   scope: "environment",
   cancelHint: "from the project page",

@@ -35,10 +35,21 @@ function changed(before: Map<string, string>, after: Map<string, string>) {
 const before = snapshot(CLIENT_DIR);
 before.set(relative(REPO_ROOT, DOCUMENT), readFileSync(DOCUMENT, "utf8"));
 
-const run = spawnSync("pnpm", ["api:generate"], {
-  cwd: REPO_ROOT,
-  stdio: ["ignore", "ignore", "inherit"],
-});
+// pnpm sets `npm_execpath` for the scripts it runs (a script or a binary); calling it avoids a lookup of `pnpm` in the PATH.
+const pnpm = process.env.npm_execpath;
+if (pnpm === undefined) {
+  console.error("check:api: run it as `pnpm check:api`");
+  process.exit(1);
+}
+const script = /\.[cm]?js$/.test(pnpm);
+const run = spawnSync(
+  script ? process.execPath : pnpm,
+  script ? [pnpm, "api:generate"] : ["api:generate"],
+  {
+    cwd: REPO_ROOT,
+    stdio: ["ignore", "ignore", "inherit"],
+  },
+);
 if (run.status !== 0) {
   console.error("check:api: `pnpm api:generate` failed");
   process.exit(1);

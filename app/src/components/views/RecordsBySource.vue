@@ -21,8 +21,8 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import type { RecordsRead } from "#shared/data-views";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import type { AnalyticsRecordsRead as RecordsRead } from "@/generated/api/types.gen";
 
 defineProps<{
   data: RecordsRead;

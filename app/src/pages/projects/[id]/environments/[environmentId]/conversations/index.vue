@@ -5,7 +5,6 @@ import EdgePage from "@/components/app/EdgePage.vue";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import type { ConversationSummary } from "#shared/agent-read";
 import { ISSUES, issueSlugOf } from "@/lib/issues";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
@@ -35,6 +34,7 @@ import {
   listConversationsOptions,
   listEnvironmentAgentsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsConversationSummaryBody as ConversationSummary } from "@/generated/api/types.gen";
 
 const PAGE_SIZE = 20;
 

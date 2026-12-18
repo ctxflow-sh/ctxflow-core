@@ -11,10 +11,10 @@ import { RotateCw } from "@lucide/vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { Button } from "@/components/ui/button";
 import { pendingRejection } from "#shared/api-keys";
-import type { ApiKeySummary } from "#shared/tenancy";
 import { REJECTION_HELP, REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+import type { EnvkeysKeyBody as ApiKeySummary } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   keys: ApiKeySummary[];

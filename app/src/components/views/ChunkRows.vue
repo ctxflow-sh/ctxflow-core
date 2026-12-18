@@ -14,7 +14,6 @@ import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
 import { sourceMoved, type ChunkRow } from "@/lib/turn-view";
-import type { TextValue } from "#shared/turn-text";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
 import {
@@ -24,6 +23,7 @@ import {
   versionLabel,
 } from "@/lib/format";
 import { declaredVersion } from "#shared/version-key";
+import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   rows: ChunkRow[];

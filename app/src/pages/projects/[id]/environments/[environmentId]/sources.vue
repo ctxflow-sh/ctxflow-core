@@ -8,7 +8,6 @@ import { usePagedDataView } from "@/composables/usePagedDataView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { SourceFreshness as SourceFreshnessData } from "#shared/data-views";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import SourceFreshness from "@/components/views/SourceFreshness.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
@@ -28,8 +27,11 @@ const {
   refresh,
   pager,
   older,
-} = usePagedDataView<SourceFreshnessData>(reads, env, (input) =>
-  getSourceFreshnessOptions({ input }),
+} = usePagedDataView(reads, env, (input) =>
+  getSourceFreshnessOptions({
+    path: { environmentId: input.environmentId },
+    query: { from: input.from, to: input.to, cursor: input.cursor },
+  }),
 );
 const loading = useViewLoading(reads);
 </script>

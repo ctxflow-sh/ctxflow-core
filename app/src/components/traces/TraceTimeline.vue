@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { SpanSummary } from "#shared/trace-read";
 import { formatMs, MS_ELAPSED } from "@/lib/format";
 import { axisTicks, durationLabel, spanTimeline } from "@/lib/span-timeline";
+import type { TraceSpanSummary as SpanSummary } from "@/generated/api/types.gen";
 const props = defineProps<{ spans: SpanSummary[]; selected: string }>();
 const emit = defineEmits<{ select: [ref: string] }>();
 const timeline = computed(() => spanTimeline(props.spans));

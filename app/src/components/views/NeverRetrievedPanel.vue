@@ -8,7 +8,7 @@
 import { ref, watch } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
-import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
+import type { NeverRetrievedLevel } from "#shared/data-views";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import NeverRetrievedView from "@/components/views/NeverRetrieved.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
@@ -32,7 +32,7 @@ const props = defineProps<{
 
 const level = ref<NeverRetrievedLevel>("documents");
 const pager = useKeysetPager();
-const { data, error, refresh } = useWindowRead<NeverRetrieved>(props.reads, {
+const { data, error, refresh } = useWindowRead(props.reads, {
   query: () =>
     getNeverRetrievedOptions({
       path: { environmentId: props.environmentId },

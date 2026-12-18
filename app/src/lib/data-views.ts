@@ -1,5 +1,5 @@
+import type { AnalyticsIndexHealthBody as IndexHealth } from "@/generated/api/types.gen";
 /** Page state of a data view response: nothing to unlock, nothing to show, or figures to show. */
-import type { IndexHealth } from "#shared/data-views";
 
 type ViewState = "unavailable" | "empty" | "ready";
 

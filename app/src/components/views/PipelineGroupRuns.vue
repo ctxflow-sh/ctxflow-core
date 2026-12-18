@@ -3,11 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { ref, computed, watch } from "vue";
 import type { RouteLocationRaw } from "vue-router";
-import type {
-  PipelineRunPage,
-  PipelineRunSummary,
-  PipelinesQuery,
-} from "#shared/pipelines";
+import type { PipelinesQuery } from "#shared/pipelines";
 import PipelineRunList from "@/components/views/PipelineRunList.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
@@ -15,6 +11,10 @@ import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { useAfterDelay } from "@/composables/useAfterDelay";
 import { listPipelineRunsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  AnalyticsPipelineRunPage as PipelineRunPage,
+  AnalyticsPipelineRunSummary as PipelineRunSummary,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   environmentId: string;

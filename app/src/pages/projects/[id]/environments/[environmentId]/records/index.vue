@@ -11,7 +11,6 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { RecordsRead, RecordVersionsPage } from "#shared/data-views";
 import RecordVersionsTable from "@/components/views/RecordVersionsTable.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -39,8 +38,11 @@ const {
   refresh,
   pager,
   older,
-} = usePagedDataView<RecordsRead>(reads, env, (input) =>
-  getRecordsReadOptions({ input }),
+} = usePagedDataView(reads, env, (input) =>
+  getRecordsReadOptions({
+    path: { environmentId: input.environmentId },
+    query: { from: input.from, to: input.to, cursor: input.cursor },
+  }),
 );
 
 // The records one by one need a window: the range, at most the last 30 days.
@@ -49,7 +51,7 @@ const {
   data: versions,
   error: versionsError,
   refresh: refreshVersions,
-} = useWindowRead<RecordVersionsPage>(reads, {
+} = useWindowRead(reads, {
   query: () =>
     listRecordVersionsOptions({
       path: { environmentId: env.environmentId },

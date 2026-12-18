@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import SettingsRow from "@/components/views/SettingsRow.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import { STATE_DOT, STATE_LABEL, formatEpochDay } from "@/lib/license-view";
-import type { EntitlementsResponse } from "#shared/entitlements";
+import type { InstanceEntitlementsBody as EntitlementsResponse } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   entitlements: EntitlementsResponse;

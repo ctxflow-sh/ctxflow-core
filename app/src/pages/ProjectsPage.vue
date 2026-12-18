@@ -34,7 +34,6 @@ import { usePurgeNow } from "@/composables/usePurgeNow";
 import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { requiredError } from "@/lib/validation";
-import type { PendingDeletion as PendingItem } from "#shared/purge";
 import EdgePage from "@/components/app/EdgePage.vue";
 import PageNote from "@/components/app/PageNote.vue";
 import Panel from "@/components/views/Panel.vue";
@@ -58,6 +57,7 @@ import {
   getProjectPendingImpact,
   listDeletedProjects,
 } from "@/generated/api/sdk.gen";
+import type { PurgePendingDeletionBody as PendingItem } from "@/generated/api/types.gen";
 
 useTitle("Projects · ctxflow");
 
@@ -100,7 +100,7 @@ const { restoring, cancel } = useCancelDeletion({
 });
 function cancelDeletion(project: PendingItem): Promise<boolean> {
   return cancel(project.id, () =>
-    restoreProject.mutateAsync({ projectId: project.id }),
+    restoreProject.mutateAsync({ path: { projectId: project.id } }),
   );
 }
 
@@ -119,7 +119,9 @@ const purgeNow = usePurgeNow({
   onGone: refresh,
 });
 function purge(): Promise<void> {
-  return purgeNow.confirm((id) => purgeProject.mutateAsync({ projectId: id }));
+  return purgeNow.confirm((id) =>
+    purgeProject.mutateAsync({ path: { projectId: id } }),
+  );
 }
 
 const name = ref("");
@@ -138,7 +140,9 @@ async function create(): Promise<void> {
   }
   pending.value = true;
   try {
-    const created = await createProject.mutateAsync({ name: name.value });
+    const created = await createProject.mutateAsync({
+      body: { name: name.value },
+    });
     name.value = "";
     await refresh();
     await router.push(`/projects/${encodeURIComponent(created.id)}`);

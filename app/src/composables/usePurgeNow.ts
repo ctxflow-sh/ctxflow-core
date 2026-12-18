@@ -1,7 +1,10 @@
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { errorMessage, errorStatus } from "@/lib/errors";
-import type { DeleteImpact, PurgeNowResult } from "#shared/purge";
+import type {
+  PurgeDeleteImpactBody as DeleteImpact,
+  PurgeNowResultBody as PurgeNowResult,
+} from "@/generated/api/types.gen";
 
 /** Milliseconds between two reads of the pending list while something is being purged. */
 const POLL_MS = 1500;

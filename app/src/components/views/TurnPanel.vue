@@ -6,7 +6,7 @@
  */
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, ref } from "vue";
-import type { TurnDetail } from "#shared/agent-read";
+import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 import type { MissingSignal } from "@/components/views/UnavailableBanner.vue";
 import LineageGraph from "@/components/views/LineageGraph.vue";
 import ProvenanceChain from "@/components/views/ProvenanceChain.vue";

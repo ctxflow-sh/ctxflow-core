@@ -7,7 +7,6 @@
 
 import { RouterLink } from "vue-router";
 import { CircleCheck, CircleX } from "@lucide/vue";
-import type { RecordWrite } from "#shared/record-detail";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import {
   CARD_BODY,
@@ -28,6 +27,7 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { writtenVersion } from "@/lib/turn-view";
 import { spanTo } from "@/lib/trace-links";
+import type { RecordsWriteBody as RecordWrite } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 defineProps<{

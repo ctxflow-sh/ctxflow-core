@@ -38,8 +38,6 @@ import {
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Label } from "@/components/ui/label";
-import type { EnvironmentRow } from "#shared/environment-status";
-import type { PendingDeletion as PendingItem } from "#shared/purge";
 import { environmentKeysPath, environmentPath } from "@/lib/nav";
 import {
   CARD_BODY,
@@ -48,6 +46,10 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
+import type {
+  EnvironmentsRowBody as EnvironmentRow,
+  PurgePendingDeletionBody as PendingItem,
+} from "@/generated/api/types.gen";
 
 defineProps<{
   projectId: string;

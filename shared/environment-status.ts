@@ -99,7 +99,7 @@ const sideStatusSchema = z.object({
   state: sideStateSchema,
   lastEventAt: z.iso.datetime().nullable(),
 });
-export type SideStatus = z.infer<typeof sideStatusSchema>;
+type SideStatus = z.infer<typeof sideStatusSchema>;
 
 /**
  * Response of `GET /api/environments/:environmentId/status`, and the `status` of every row of
@@ -141,7 +141,6 @@ export const environmentRowSchema = z.object({
   createdAt: z.iso.datetime(),
   status: environmentStatusSchema,
 });
-export type EnvironmentRow = z.infer<typeof environmentRowSchema>;
 
 const INGESTION_SIGNALS: readonly SignalId[] = ["S9", "S10"];
 

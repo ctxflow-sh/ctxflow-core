@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The conversation header of a turn: the conversation's name and totals, or the turn's own when it has none. */
-import type { TurnDetail } from "#shared/agent-read";
+import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 import ConversationHeader from "@/components/views/ConversationHeader.vue";
 
 defineProps<{ turn: TurnDetail }>();

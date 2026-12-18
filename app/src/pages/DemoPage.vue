@@ -63,7 +63,7 @@ const session = ref<Awaited<ReturnType<typeof openSession.mutateAsync>> | null>(
 
 async function start(): Promise<void> {
   try {
-    session.value = await openSession.mutateAsync();
+    session.value = await openSession.mutateAsync({});
   } catch (error) {
     // The project may be gone: read the list again so the create state shows.
     if (errorStatus(error) === 404)
@@ -149,7 +149,7 @@ async function refreshToken(): Promise<void> {
     return;
   lastRefreshAt = now;
   try {
-    const next = await refreshSession.mutateAsync();
+    const next = await refreshSession.mutateAsync({});
     send({
       type: "ctxflow-demo/token",
       token: next.token,

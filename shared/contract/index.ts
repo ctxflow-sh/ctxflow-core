@@ -27,5 +27,3 @@ export const contract = {
   oauth: oauthContract,
   demoAgent: demoAgentContract,
 };
-
-export type Contract = typeof contract;

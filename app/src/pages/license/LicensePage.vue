@@ -75,13 +75,13 @@ async function run(
 
 const activate = (key: string) =>
   run(
-    () => activateMutation.mutateAsync({ key, replace: true }),
+    () => activateMutation.mutateAsync({ body: { key, replace: true } }),
     instanceError,
     "License activated.",
   );
 const applyCert = (cert: string) =>
   run(
-    () => certMutation.mutateAsync({ cert }),
+    () => certMutation.mutateAsync({ body: { cert } }),
     instanceError,
     "Certificate applied.",
   );

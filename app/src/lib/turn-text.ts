@@ -1,8 +1,12 @@
 /** The texts of a turn matched to the rows the turn view shows. */
 import { DEFAULT_TEXT_RETENTION_DAYS } from "#shared/tenancy";
-import type { TextValue, ToolCallText, TurnText } from "#shared/turn-text";
 import { formatBytes, plural, utf8Bytes } from "@/lib/format";
 import type { CallRow } from "@/lib/turn-view";
+import type {
+  AnalyticsTextValue as TextValue,
+  AnalyticsToolCallText as ToolCallText,
+  AnalyticsTurnText as TurnText,
+} from "@/generated/api/types.gen";
 
 /** «Store text» and retention, for the line that says why a text is missing. */
 interface TextSettings {

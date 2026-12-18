@@ -31,11 +31,9 @@ import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
 import { otlpEndpoint } from "@/lib/otlp";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
-import type { PendingDeletion as PendingItem } from "#shared/purge";
 import {
   DEFAULT_TEXT_RETENTION_DAYS,
   MAX_TEXT_RETENTION_DAYS,
-  type ProjectSettings,
 } from "#shared/tenancy";
 import EdgePage from "@/components/app/EdgePage.vue";
 import SettingsRow from "@/components/views/SettingsRow.vue";
@@ -57,6 +55,10 @@ import {
   getEnvironmentPendingImpact,
   listDeletedEnvironments,
 } from "@/generated/api/sdk.gen";
+import type {
+  ProjectsSettingsBody as ProjectSettings,
+  PurgePendingDeletionBody as PendingItem,
+} from "@/generated/api/types.gen";
 
 const route = useRoute();
 const router = useRouter();
@@ -100,8 +102,8 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
   if (saving.value) return;
   try {
     const saved = await saveProjectSettings.mutateAsync({
-      projectId: id,
-      ...patch,
+      path: { projectId: id },
+      body: patch,
     });
     settings.value = saved;
     days.value = saved.textRetentionDays;
@@ -122,7 +124,10 @@ const renaming = computed(() => renameProject.isPending.value);
 
 async function rename(newName: string): Promise<void> {
   try {
-    await renameProject.mutateAsync({ projectId: id, name: newName });
+    await renameProject.mutateAsync({
+      path: { projectId: id },
+      body: { name: newName },
+    });
     toast.success("Project renamed.");
     await queryClient.invalidateQueries();
   } catch (e) {
@@ -150,7 +155,9 @@ const { restoring, cancel } = useCancelDeletion({
 });
 function cancelDeletion(env: PendingItem): Promise<boolean> {
   return cancel(env.id, () =>
-    restoreEnvironment.mutateAsync({ projectId: id, environmentId: env.id }),
+    restoreEnvironment.mutateAsync({
+      path: { projectId: id, environmentId: env.id },
+    }),
   );
 }
 
@@ -170,13 +177,15 @@ const purgeNow = usePurgeNow({
 });
 function confirmPurge(): Promise<void> {
   return purgeNow.confirm((envId) =>
-    purgeEnvironment.mutateAsync({ projectId: id, environmentId: envId }),
+    purgeEnvironment.mutateAsync({
+      path: { projectId: id, environmentId: envId },
+    }),
   );
 }
 
 const deleteProject = useMutation(deleteProjectMutation());
 const { deleting, remove } = useConfirmedDelete({
-  request: () => deleteProject.mutateAsync({ projectId: id }),
+  request: () => deleteProject.mutateAsync({ path: { projectId: id } }),
   label: "Project",
   scope: "project",
   cancelHint: "from the Projects list",
@@ -265,7 +274,10 @@ async function create(envName: string): Promise<void> {
   if (pending.value) return;
   pending.value = true;
   try {
-    await createEnvironment.mutateAsync({ projectId: id, name: envName });
+    await createEnvironment.mutateAsync({
+      path: { projectId: id },
+      body: { name: envName },
+    });
     await reloadEnvironments();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the environment."));

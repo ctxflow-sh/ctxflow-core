@@ -10,10 +10,10 @@ import { RouterLink } from "vue-router";
 import { computed } from "vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { ChevronRight } from "@lucide/vue";
-import type { RecordWrite } from "#shared/record-detail";
 import { displayName, turnLabel } from "#shared/display-name";
 import OperationLine from "@/components/views/OperationLine.vue";
 import { spanTo } from "@/lib/trace-links";
+import type { RecordsWriteBody as RecordWrite } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 const props = defineProps<{ write: RecordWrite }>();

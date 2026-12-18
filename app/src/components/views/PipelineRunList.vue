@@ -7,7 +7,6 @@
 import { RouterLink } from "vue-router";
 import { CircleCheck, CircleX, Hourglass } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
-import type { PipelineRunSummary } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { formatDateTime, formatSpan, plural } from "@/lib/format";
@@ -28,6 +27,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
+import type { AnalyticsPipelineRunSummary as PipelineRunSummary } from "@/generated/api/types.gen";
 
 defineProps<{
   rows: PipelineRunSummary[];

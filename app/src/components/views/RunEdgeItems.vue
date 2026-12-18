@@ -5,7 +5,6 @@
  */
 import { X } from "@lucide/vue";
 import { computed } from "vue";
-import type { RunGraphEdge, RunItem } from "#shared/pipelines";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isSamePick, type PickedItem } from "@/composables/useRunPageState";
 import {
@@ -14,6 +13,10 @@ import {
   itemsLabel,
   middleEllipsis,
 } from "@/lib/run-graph";
+import type {
+  AnalyticsRunGraphEdge as RunGraphEdge,
+  AnalyticsRunItem as RunItem,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   edge: RunGraphEdge;

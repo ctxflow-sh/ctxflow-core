@@ -14,7 +14,6 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
 import CatalogDocumentPanel from "@/components/views/CatalogDocumentPanel.vue";
 import CatalogTable from "@/components/views/CatalogTable.vue";
 import CatalogTabs from "@/components/views/CatalogTabs.vue";
@@ -36,6 +35,7 @@ import { documentName, documentNameClass } from "@/lib/format";
 import { errorMessage } from "@/lib/errors";
 import { listCatalogDocumentsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 import { listCatalogChunks } from "@/generated/api/sdk.gen";
+import type { AnalyticsCatalogChunk as CatalogChunk } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 const route = useRoute();
@@ -54,7 +54,7 @@ const {
   data: page,
   error,
   refresh,
-} = useWindowRead<DocumentsPage>(reads, {
+} = useWindowRead(reads, {
   query: () =>
     listCatalogDocumentsOptions({
       path: { projectId: env.projectId },

@@ -7,7 +7,6 @@
  */
 import { computed } from "vue";
 import { Check, X } from "@lucide/vue";
-import type { ArtifactCount, RunItem } from "#shared/pipelines";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ChipGroup, { type ChipOption } from "@/components/views/ChipGroup.vue";
@@ -15,6 +14,10 @@ import ViewError from "@/components/views/ViewError.vue";
 import { isSamePick, type PickedItem } from "@/composables/useRunPageState";
 import { kindName, versionText } from "@/lib/run-graph";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import type {
+  AnalyticsArtifactCount as ArtifactCount,
+  AnalyticsRunItem as RunItem,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   kinds: ArtifactCount[];

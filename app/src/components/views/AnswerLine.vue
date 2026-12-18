@@ -6,7 +6,7 @@
 
 import { Bot } from "@lucide/vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import type { TurnDetail } from "#shared/agent-read";
+import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 
 defineProps<{ turn: TurnDetail }>();
 

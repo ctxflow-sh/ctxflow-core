@@ -19,6 +19,7 @@ import {
   takeActivationToken,
   type ActivationState,
 } from "@/lib/license-view";
+import { operationKey } from "@/lib/api-client";
 import { errorReason } from "@/lib/errors";
 import {
   activateLicenseMutation,
@@ -81,15 +82,19 @@ async function confirm(): Promise<void> {
   state.value = "loading";
   try {
     const result = await activateMutation.mutateAsync({
-      activation_token: token,
-      replace: current.value !== null && current.value.state !== "unlicensed",
+      body: {
+        activation_token: token,
+        replace: current.value !== null && current.value.state !== "unlicensed",
+      },
     });
     plan.value = result.plan;
     state.value = "success";
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: orpc.license.status.key() }),
       queryClient.invalidateQueries({
-        queryKey: orpc.instance.entitlements.key(),
+        queryKey: operationKey("getLicenseStatus"),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: operationKey("getEntitlements"),
       }),
     ]);
   } catch (e) {

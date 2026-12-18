@@ -12,12 +12,8 @@ import {
   ATTRIBUTE_LIMITS,
   IGNORED_ATTRIBUTES_DAYS,
   type IgnoredAttributeReason,
-  type DerivedCapability,
-  type EnvironmentCapabilities,
-  type SignalCapability,
   type SignalId,
 } from "#shared/capabilities";
-import type { SignalUnlock } from "#shared/data-views";
 import {
   SILENT_AFTER_MS,
   sideTone,
@@ -29,6 +25,12 @@ import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatDay, plural } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+import type {
+  AnalyticsDerivedCapability as DerivedCapability,
+  AnalyticsSignalUnlock as SignalUnlock,
+  AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities,
+  AnalyticsSignalCapabilityBody as SignalCapability,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   caps: EnvironmentCapabilities;

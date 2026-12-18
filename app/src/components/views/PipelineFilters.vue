@@ -8,7 +8,6 @@
  */
 import { ref, computed, watch } from "vue";
 import { Search } from "@lucide/vue";
-import type { PipelineFacets } from "#shared/pipelines";
 import type { PipelineFilterState } from "@/lib/pipeline-list";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
@@ -19,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import type { AnalyticsPipelineFacets as PipelineFacets } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   /** The values the pickers offer; null while they are not read (the pickers are then empty). */

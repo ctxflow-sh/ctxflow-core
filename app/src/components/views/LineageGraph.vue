@@ -26,7 +26,7 @@ import {
 } from "@lucide/vue";
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
-import type { TurnDetail } from "#shared/agent-read";
+import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import GraphLegend from "@/components/views/GraphLegend.vue";
 import GraphNodeCard from "@/components/views/GraphNodeCard.vue";

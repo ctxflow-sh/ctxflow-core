@@ -1,6 +1,6 @@
 /** The spans of one turn for the timeline panel: the subtree of the turn's root span, with its depth. */
-import type { SpanSummary } from "#shared/trace-read";
 import { spanTimeline, type Timeline } from "@/lib/span-timeline";
+import type { TraceSpanSummary as SpanSummary } from "@/generated/api/types.gen";
 
 /** A span of the turn with its depth under the turn's root span (the root is 0). */
 export interface TurnSpan extends SpanSummary {

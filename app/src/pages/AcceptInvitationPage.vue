@@ -90,12 +90,10 @@ async function create(name: string, password: string): Promise<void> {
   joining.value = true;
   joinError.value = undefined;
   try {
-    (
-      await joinWithInvitation({
-        body: { name, email: current.email, password, invitationId },
-        throwOnError: true,
-      })
-    ).data;
+    await joinWithInvitation({
+      body: { name, email: current.email, password, invitationId },
+      throwOnError: true,
+    });
   } catch (error) {
     joinError.value =
       errorStatus(error) === 403 ? "invitation_invalid" : "failed";

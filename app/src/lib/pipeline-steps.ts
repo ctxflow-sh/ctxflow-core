@@ -2,8 +2,11 @@
  * Helpers of the steps of a run: how they group for the view selector and the words for the counts of
  * artifacts a step took and made. Pure; the page owns the data.
  */
-import type { ArtifactCount, StepView } from "#shared/pipelines";
 import { countOf } from "@/lib/format";
+import type {
+  AnalyticsArtifactCount as ArtifactCount,
+  AnalyticsStepView as StepView,
+} from "@/generated/api/types.gen";
 
 /** How the steps of a run are listed: one row per step name, per worker, or all by start time. */
 export const STEP_VIEWS = ["name", "worker", "time"] as const;

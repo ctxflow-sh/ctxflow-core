@@ -246,21 +246,18 @@ export const traceSummarySchema = z.object({
   /** Title of the trace: its root span's name, else its earliest span's. */
   name: z.string(),
 });
-export type TraceSummary = z.infer<typeof traceSummarySchema>;
 export const spanPageSchema = z.object({
   items: z.array(spanSummarySchema),
   nextCursor: z.string().nullable(),
   indexing: traceIndexingSchema,
   window: traceWindowSchema,
 });
-export type SpanPage = z.infer<typeof spanPageSchema>;
 export const tracePageSchema = z.object({
   items: z.array(traceSummarySchema),
   nextCursor: z.string().nullable(),
   indexing: traceIndexingSchema,
   window: traceWindowSchema,
 });
-export type TracePage = z.infer<typeof tracePageSchema>;
 /** Turns and pipeline steps that came from spans of one trace, for the way back. */
 const traceLinksSchema = z.object({
   turns: z.array(

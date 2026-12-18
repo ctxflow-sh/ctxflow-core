@@ -19,8 +19,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
-import type { DailyChange, IndexHealth } from "#shared/data-views";
 import { viewStateOf } from "@/lib/data-views";
+import type {
+  AnalyticsDailyChange as DailyChange,
+  AnalyticsIndexHealthBody as IndexHealth,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{ data: IndexHealth }>();
 /** A lag in words; "not measured" while no change was measured (never a 0). */

@@ -7,7 +7,8 @@
  * into pixels for either orientation. Nodes and edges are identified by id (`source_id`,
  * `item_ref`); the name is only the visible label.
  */
-import { DECLARED_SOURCE_ID, type TurnDetail } from "#shared/agent-read";
+import { DECLARED_SOURCE_ID } from "#shared/agent-read";
+import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 import type { C6State } from "#shared/lineage";
 import type { CanvasLayout, Orientation, PlacedNode } from "@/lib/graph-canvas";
 import { makeBase, measureEpoch, routedLayout } from "@/lib/graph-layout";

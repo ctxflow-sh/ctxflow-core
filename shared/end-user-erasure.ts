@@ -48,7 +48,6 @@ const sharedSchema = z.object({
   /** True when some traces were not checked (too many): every number here is a lower bound. */
   partial: z.boolean(),
 });
-export type SharedData = z.infer<typeof sharedSchema>;
 
 /** An erasure inside its grace period: hidden now, erased for good at `eraseAt` (ISO time). */
 const pendingErasureSchema = z.object({
@@ -94,7 +93,6 @@ const pendingErasureItemSchema = z.object({
   /** ISO time of the physical erase. */
   eraseAt: z.iso.datetime(),
 });
-export type PendingErasureItem = z.infer<typeof pendingErasureItemSchema>;
 
 /** Response of `GET /api/projects/:projectId/end-users/erasures`: the pending erasures, oldest first. */
 export const pendingErasureListSchema = z.object({

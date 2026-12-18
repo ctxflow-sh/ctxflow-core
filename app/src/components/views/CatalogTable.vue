@@ -11,7 +11,6 @@ import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
 import { ChevronRight } from "@lucide/vue";
 import { computed } from "vue";
-import type { DocumentsPage } from "#shared/catalog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -38,6 +37,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
+import type { AnalyticsCatalogDocumentsBody as DocumentsPage } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   page: DocumentsPage;

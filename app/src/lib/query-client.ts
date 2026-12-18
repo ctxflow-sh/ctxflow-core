@@ -24,7 +24,9 @@ export const queryClient = new QueryClient({
  * The sign-in methods and setup state of the instance. The guard and the sign-in and setup pages
  * read it with these options, so one request serves a page visit.
  */
-export function authProvidersQueryOptions() {
+export function authProvidersQueryOptions(): ReturnType<
+  typeof getAuthProvidersOptions
+> & { staleTime: number } {
   return {
     ...getAuthProvidersOptions(),
     staleTime: 30_000,

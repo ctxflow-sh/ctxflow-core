@@ -6,11 +6,11 @@
  */
 import { ref, computed, useId } from "vue";
 import { ChevronRight } from "@lucide/vue";
-import type { StepView } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
 import PipelineStepRow from "@/components/views/PipelineStepRow.vue";
 import { plural } from "@/lib/format";
 import { groupSteps, type StepsView } from "@/lib/pipeline-steps";
+import type { AnalyticsStepView as StepView } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   steps: StepView[];

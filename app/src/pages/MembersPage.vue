@@ -135,12 +135,10 @@ const transferOwnership = (member: MemberRow) =>
     member,
     async () => {
       try {
-        (
-          await transferOrganizationOwnership({
-            body: { memberId: member.id },
-            throwOnError: true,
-          })
-        ).data;
+        await transferOrganizationOwnership({
+          body: { memberId: member.id },
+          throwOnError: true,
+        });
         return { error: null };
       } catch (error) {
         return { error };

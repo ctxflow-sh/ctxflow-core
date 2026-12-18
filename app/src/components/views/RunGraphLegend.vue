@@ -2,7 +2,6 @@
 /** What the lines of the step graph mean, and the list of its data flows as buttons (the keyboard and text way into an edge). */
 import { List } from "@lucide/vue";
 import { ref } from "vue";
-import type { RunGraphEdge } from "#shared/pipelines";
 import GraphLegend from "@/components/views/GraphLegend.vue";
 import { Button } from "@/components/ui/button";
 import type { LegendItem } from "@/lib/graph-style";
@@ -12,6 +11,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { itemsLabel } from "@/lib/run-graph";
+import type { AnalyticsRunGraphEdge as RunGraphEdge } from "@/generated/api/types.gen";
 
 const LINES: LegendItem[] = [
   { label: "data: an item one step outputs, the next takes", line: "solid" },

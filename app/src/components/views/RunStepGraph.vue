@@ -12,7 +12,6 @@ import {
   useMounted,
 } from "@vueuse/core";
 import { computed, onMounted, ref, watch } from "vue";
-import type { PipelineRunGraph, RunItem } from "#shared/pipelines";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import RunEdgeItems from "@/components/views/RunEdgeItems.vue";
 import { EDGE_LABEL, EDGE_STROKE, NODE_LOOK } from "@/lib/graph-style";
@@ -27,6 +26,10 @@ import {
 } from "@/lib/run-graph";
 import { moveNodes, remeasure } from "@/lib/graph-layout";
 import { layoutRun, RUN_COLUMN } from "@/lib/run-layout";
+import type {
+  AnalyticsPipelineRunGraph as PipelineRunGraph,
+  AnalyticsRunItem as RunItem,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   graph: PipelineRunGraph;

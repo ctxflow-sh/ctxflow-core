@@ -13,15 +13,17 @@ import type { RouteLocationRaw } from "vue-router";
 import {
   ingestTone,
   sideTone,
-  type EnvironmentStatus,
   type IngestState,
   type SideState,
-  type SideStatus,
 } from "#shared/environment-status";
 import StatusDot from "@/components/app/StatusDot.vue";
 import { REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
 import { formatDateTime, plural } from "@/lib/format";
 import { TONE_TEXT } from "@/lib/state-tone";
+import type {
+  EnvironmentsSideBody as SideStatus,
+  EnvironmentsStatusBody as EnvironmentStatus,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   status: EnvironmentStatus;

@@ -14,7 +14,6 @@ import TextBlock from "@/components/views/TextBlock.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatMs } from "@/lib/format";
 import { spanTo } from "@/lib/trace-links";
-import type { TextValue } from "#shared/turn-text";
 import { NOT_RECEIVED, type CallTexts, type TextsOf } from "@/lib/turn-text";
 import {
   declaredText,
@@ -22,6 +21,7 @@ import {
   toolLabel,
   type CallRow,
 } from "@/lib/turn-view";
+import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   rows: CallRow[];

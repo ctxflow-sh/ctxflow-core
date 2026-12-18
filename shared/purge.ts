@@ -51,7 +51,6 @@ export const restoreOrganizationBodySchema = z.object({
 
 /** Response of the restore routes. */
 export const restoreResultSchema = z.object({ restored: z.literal(true) });
-export type RestoreResult = z.infer<typeof restoreResultSchema>;
 
 /** What `ctxflow_cancel_deletion` answers: `restored`, or why nothing was restored. */
 export const restoreStatusSchema = z.enum([
@@ -74,7 +73,6 @@ export type PurgeNowStatus = z.infer<typeof purgeNowStatusSchema>;
 
 /** Response of the purge-now routes: the purge is marked and has been started; it finishes in the background. */
 export const purgeNowResultSchema = z.object({ purging: z.literal(true) });
-export type PurgeNowResult = z.infer<typeof purgeNowResultSchema>;
 
 /** An environment or a project in its grace period: a restore brings it back until `purgeAfter`. */
 export const pendingDeletionSchema = z.object({

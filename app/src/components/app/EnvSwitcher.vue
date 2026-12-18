@@ -15,11 +15,7 @@ import {
   Plus,
   Settings,
 } from "@lucide/vue";
-import {
-  glyphOf,
-  type EnvironmentRow,
-  type EnvironmentStatus,
-} from "#shared/environment-status";
+import { glyphOf } from "#shared/environment-status";
 import IngestStatus from "@/components/app/IngestStatus.vue";
 import StatusDot from "@/components/app/StatusDot.vue";
 import {
@@ -32,6 +28,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { environmentPath } from "@/lib/nav";
+import type {
+  EnvironmentsRowBody as EnvironmentRow,
+  EnvironmentsStatusBody as EnvironmentStatus,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   project: { id: string; name: string };

@@ -1,8 +1,11 @@
-import { skipToken, useQuery } from "@tanstack/vue-query";
+import { useQuery } from "@tanstack/vue-query";
 import { ref, computed, watch, type Ref } from "vue";
-import type { ArtifactNode, ProvenanceGraph } from "#shared/provenance";
 import { errorMessage } from "@/lib/errors";
 import { getProvenanceOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  AnalyticsArtifactNodeBody as ArtifactNode,
+  AnalyticsProvenanceGraph as ProvenanceGraph,
+} from "@/generated/api/types.gen";
 
 /** Where a walk starts (the query of `GET .../provenance` without direction, depth and expand). */
 export type ProvenanceStart =
@@ -53,21 +56,21 @@ export function useProvenanceGraph(
   const query = useQuery(
     computed(() => {
       const from = start.value;
-      return getProvenanceOptions({
-        input:
-          from === null
-            ? skipToken
-            : {
-                environmentId,
-                ...from,
-                direction: way.value,
-                depth: depth.value,
-                expand:
-                  expanded.value.length === 0
-                    ? undefined
-                    : expanded.value.join(","),
-              },
-      });
+      return {
+        ...getProvenanceOptions({
+          path: { environmentId },
+          query: {
+            ...(from ?? { start: "item" as const }),
+            direction: way.value,
+            depth: depth.value,
+            expand:
+              expanded.value.length === 0
+                ? undefined
+                : expanded.value.join(","),
+          },
+        }),
+        enabled: from !== null,
+      };
     }),
   );
   const graph = computed<ProvenanceGraph | null>(

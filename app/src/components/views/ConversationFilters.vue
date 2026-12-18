@@ -8,7 +8,6 @@
 import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
 import { CalendarDays, ChevronDown } from "@lucide/vue";
-import type { IssueCounts } from "#shared/agent-read";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
@@ -23,6 +22,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import type { AnalyticsIssueCounts as IssueCounts } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */

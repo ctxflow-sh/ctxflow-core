@@ -22,8 +22,9 @@ import { GRACE_SECONDS } from "#shared/license";
 import type { QuotaUsage } from "#shared/limits";
 import {
   getRebuildStatusOptions,
-  getUsageOptions,
+  getUsageQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import { getUsage } from "@/generated/api/sdk.gen";
 
 /** Moves focus to the main region (an in-page anchor alone would not move it with a client router). */
 function focusMain(): void {
@@ -72,13 +73,13 @@ const licenseNotice = computed<{
 // regains focus and every few minutes. It is not read on every route change. Failing to read it
 // just hides the banner.
 const USAGE_REFRESH_MS = 5 * 60_000;
-const usageOptions = getUsageOptions();
 const { data: usage, refetch: refreshUsage } = useQuery({
-  ...usageOptions,
   queryKey: computed(() => [
-    ...usageOptions.queryKey,
+    ...getUsageQueryKey(),
     session.value?.session.activeOrganizationId ?? null,
   ]),
+  queryFn: async ({ signal }) =>
+    (await getUsage({ signal, throwOnError: true })).data,
   enabled: computed(() => session.value?.session.activeOrganizationId != null),
   refetchInterval: USAGE_REFRESH_MS,
 });

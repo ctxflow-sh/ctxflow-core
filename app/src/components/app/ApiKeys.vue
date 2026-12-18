@@ -16,13 +16,13 @@ import KeySetup from "@/components/app/KeySetup.vue";
 import { useCredentialFlow } from "@/composables/useCredentialFlow";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { environmentKeysPath, environmentPath } from "@/lib/nav";
-import type { ApiKeySummary } from "#shared/tenancy";
 import {
   createApiKeyMutation,
   listApiKeysOptions,
-  listApiKeysQueryKey,
   revokeApiKeyMutation,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import { operationKey } from "@/lib/api-client";
+import type { EnvkeysKeyBody as ApiKeySummary } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   projectId: string;

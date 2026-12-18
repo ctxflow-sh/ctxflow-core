@@ -1,10 +1,6 @@
 /** Helpers over the capabilities of an environment (`GET /capabilities`). */
-import {
-  SIGNALS,
-  SIGNAL_CATALOG,
-  type EnvironmentCapabilities,
-  type SignalId,
-} from "#shared/capabilities";
+import { SIGNALS, SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
+import type { AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities } from "@/generated/api/types.gen";
 
 /** A signal the environment lacks and the integration that unlocks it. */
 export interface MissingSignal {

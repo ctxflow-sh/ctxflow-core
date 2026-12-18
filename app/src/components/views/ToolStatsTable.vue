@@ -6,7 +6,6 @@
  */
 import { useQueryClient } from "@tanstack/vue-query";
 import { ref, watch } from "vue";
-import type { ToolStatsPage, ToolTarget } from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +27,10 @@ import {
 } from "@/lib/table-cards";
 import { formatStat, targetText, toolLabel } from "@/lib/turn-view";
 import { listToolTargetsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  AnalyticsToolStatsPageBody as ToolStatsPage,
+  AnalyticsToolTargetBody as ToolTarget,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
 const queryClient = useQueryClient();

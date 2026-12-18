@@ -4,8 +4,8 @@
  * `limit_reached` (the plan allows no more). Generic: it takes the failed request's error and shows
  * nothing for any other error, so a page can pass every error it gets.
  */
+import { ApiError } from "@/lib/errors";
 import { Gauge, Lock } from "@lucide/vue";
-import { ORPCError } from "@orpc/client";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import { gateErrorSchema } from "#shared/entitlements";
@@ -22,7 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [] }>();
 
 const reason = computed(() => {
-  if (!(props.error instanceof ORPCError)) return null;
+  if (!(props.error instanceof ApiError)) return null;
   const parsed = gateErrorSchema.safeParse(props.error.data);
   return parsed.success ? parsed.data : null;
 });

@@ -20,9 +20,9 @@ import { PERSONAL_TOKEN_MAX_DAYS } from "#shared/credentials";
 import {
   createPersonalTokenMutation,
   listPersonalTokensOptions,
-  listPersonalTokensQueryKey,
   revokePersonalTokenMutation,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import { operationKey } from "@/lib/api-client";
 
 const DEFAULT_DAYS = "30";
 
@@ -59,7 +59,7 @@ function openCreate(): void {
 
 async function reload(): Promise<void> {
   await queryClient.invalidateQueries({
-    queryKey: listPersonalTokensQueryKey(),
+    queryKey: operationKey("listPersonalTokens"),
   });
 }
 
@@ -77,7 +77,9 @@ function createTokenConfirmed(): Promise<boolean> | undefined {
 }
 
 function revokeConfirmed(): Promise<void> {
-  return revoke((target) => revokeToken.mutateAsync({ path: { keyId: target.id } }));
+  return revoke((target) =>
+    revokeToken.mutateAsync({ path: { keyId: target.id } }),
+  );
 }
 
 /** The list holds the tokens of every organization of the user: the ones of another are marked. */

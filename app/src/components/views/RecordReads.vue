@@ -2,13 +2,13 @@
 /** The turns that read a record, latest first: the turn, the tool call, the version it got and when. */
 
 import { RouterLink } from "vue-router";
-import type { RecordRead } from "#shared/record-detail";
 import { turnLabel } from "#shared/display-name";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Badge } from "@/components/ui/badge";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { formatDateTime } from "@/lib/format";
 import { writtenVersion } from "@/lib/turn-view";
+import type { RecordsRecordRead as RecordRead } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 defineProps<{ total: number; items: readonly RecordRead[] }>();

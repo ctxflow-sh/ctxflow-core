@@ -32,9 +32,9 @@ import {
   createServiceKeyMutation,
   listProjectsOptions,
   listServiceKeysOptions,
-  listServiceKeysQueryKey,
   revokeServiceKeyMutation,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import { operationKey } from "@/lib/api-client";
 
 /** Value of the project select that means no project: the key reaches the whole organization. */
 const WHOLE_ORGANIZATION = "all";
@@ -94,7 +94,7 @@ function openCreate(): void {
 
 async function reload(): Promise<void> {
   await queryClient.invalidateQueries({
-    queryKey: listServiceKeysQueryKey(),
+    queryKey: operationKey("listServiceKeys"),
   });
 }
 
@@ -105,17 +105,21 @@ function createKeyConfirmed(): Promise<boolean> | undefined {
   if (name.value.trim() === "" || expiryDays.value === null) return;
   return create(() =>
     createKey.mutateAsync({
-      name: name.value,
-      role: role.value,
-      projectId:
-        project.value === WHOLE_ORGANIZATION ? undefined : project.value,
-      expiresInDays: expiryDays.value ?? undefined,
+      body: {
+        name: name.value,
+        role: role.value,
+        projectId:
+          project.value === WHOLE_ORGANIZATION ? undefined : project.value,
+        expiresInDays: expiryDays.value ?? undefined,
+      },
     }),
   );
 }
 
 function revokeConfirmed(): Promise<void> {
-  return revoke((target) => revokeKey.mutateAsync({ keyId: target.id }));
+  return revoke((target) =>
+    revokeKey.mutateAsync({ path: { keyId: target.id } }),
+  );
 }
 
 function scopeOf(row: { projectId?: string | null }): string | null {

@@ -14,7 +14,7 @@ import {
 } from "@/lib/format";
 import SortedHead from "@/components/traces/SortedHead.vue";
 import CopyId from "@/components/app/CopyId.vue";
-import { SPAN_SORT_OPTIONS, type SpanSummary } from "#shared/trace-read";
+import { SPAN_SORT_OPTIONS } from "#shared/trace-read";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -24,6 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CARDS_LG } from "@/lib/table-cards";
+import type { TraceSpanSummary as SpanSummary } from "@/generated/api/types.gen";
 
 defineProps<{
   sort: string;

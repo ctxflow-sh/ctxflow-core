@@ -16,7 +16,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
-import type { EnvironmentRow } from "#shared/environment-status";
+import type { EnvironmentsRowBody as EnvironmentRow } from "@/generated/api/types.gen";
 
 /** Past this many environments the tabs no longer fit: a select picks the environment. */
 const MAX_TABS = 4;

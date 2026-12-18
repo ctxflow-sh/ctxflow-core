@@ -15,6 +15,24 @@ client.interceptors.error.use((error, response) =>
 export type OperationId = keyof typeof operations;
 
 /** A partial query key: it matches the queries of the operation whatever their parameters. */
+/** Whether a query key is a read of this environment (a generated query with its id in the path). */
+export function isEnvironmentRead(
+  key: QueryKey,
+  environmentId: string,
+): boolean {
+  const head: unknown = key[0];
+  if (typeof head !== "object" || head === null || !("path" in head))
+    return false;
+  const path: unknown = head.path;
+  return (
+    typeof path === "object" &&
+    path !== null &&
+    "environmentId" in path &&
+    path.environmentId === environmentId
+  );
+}
+
+/** The query key prefix of the generated queries of an operation (to invalidate them all). */
 export function operationKey(id: OperationId): QueryKey {
   return [{ _id: id }];
 }

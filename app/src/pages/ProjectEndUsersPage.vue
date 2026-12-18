@@ -15,7 +15,6 @@ import EndUserData from "@/components/app/EndUserData.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { PURGE_GRACE_DAYS } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
-import type { EndUserSearchResult } from "#shared/end-user-erasure";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import {
   cancelEndUserErasureMutation,
@@ -23,6 +22,7 @@ import {
   listEndUserErasuresOptions,
   searchEndUserMutation,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import type { ErasureSearchBody as EndUserSearchResult } from "@/generated/api/types.gen";
 
 const id = String(useRoute().params.id);
 useTitle("End-user data · ctxflow");
@@ -74,7 +74,7 @@ async function attempt<T>(
 
 async function search(userId: string): Promise<void> {
   const found = await attempt(
-    () => searchUser.mutateAsync({ projectId: id, userId }),
+    () => searchUser.mutateAsync({ path: { projectId: id }, body: { userId } }),
     "Could not search for this user.",
   );
   if (found !== null) result.value = found;
@@ -82,7 +82,7 @@ async function search(userId: string): Promise<void> {
 
 async function erase(userId: string): Promise<void> {
   const done = await attempt(
-    () => eraseUser.mutateAsync({ projectId: id, userId }),
+    () => eraseUser.mutateAsync({ path: { projectId: id }, body: { userId } }),
     "Could not erase the data of this user.",
   );
   if (done === null) return;
@@ -95,7 +95,7 @@ async function erase(userId: string): Promise<void> {
 async function cancelErase(userId: string): Promise<void> {
   cancellingId.value = userId;
   const done = await attempt(
-    () => cancelUser.mutateAsync({ projectId: id, userId }),
+    () => cancelUser.mutateAsync({ path: { projectId: id }, body: { userId } }),
     "Could not cancel the erasure.",
   );
   cancellingId.value = null;

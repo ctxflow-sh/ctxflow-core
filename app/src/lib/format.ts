@@ -1,7 +1,7 @@
 /** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
 import { displayName, type DisplayName } from "#shared/display-name";
-import type { VersionFacts } from "#shared/lineage";
+import type { AnalyticsVersionFacts as VersionFacts } from "@/generated/api/types.gen";
 
 export {
   formatClock,

@@ -94,7 +94,6 @@ const actionsSummarySchema = z.object({
   /** The tools with most calls, at most 10, most first. */
   byTool: z.array(toolActionsSchema),
 });
-export type ActionsSummary = z.infer<typeof actionsSummarySchema>;
 
 /** Response of `GET .../actions/users`: users by calls, most first. */
 export const actionUsersPageSchema = pageOutput(userActionsSchema).extend({

@@ -27,9 +27,9 @@ import { formatDay } from "@/lib/format";
 import { TONE_TEXT } from "@/lib/state-tone";
 import {
   listOAuthConsentsOptions,
-  listOAuthConsentsQueryKey,
   revokeOAuthConsentMutation,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import { operationKey } from "@/lib/api-client";
 
 const queryClient = useQueryClient();
 const now = useClientNow();
@@ -55,7 +55,7 @@ async function revoke(): Promise<void> {
     await revokeApp.mutateAsync({ path: { consentId: app.id } });
     target.value = null;
     await queryClient.invalidateQueries({
-      queryKey: listOAuthConsentsQueryKey(),
+      queryKey: operationKey("listOAuthConsents"),
     });
   } catch (e) {
     toast.error(errorMessage(e, "Could not revoke the app."));

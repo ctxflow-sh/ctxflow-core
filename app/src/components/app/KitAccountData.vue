@@ -17,8 +17,8 @@ import type {
   EndUserCounts,
   MemberRow,
 } from "@/lib/account-data";
-import type { SharedData } from "#shared/end-user-erasure";
 import type { QuotaUsage } from "#shared/limits";
+import type { ErasureSharedBody as SharedData } from "@/generated/api/types.gen";
 
 /** Fixed clock so "2 min ago" is the same on every render. */
 const NOW = Date.parse("2026-12-05T12:00:00Z");

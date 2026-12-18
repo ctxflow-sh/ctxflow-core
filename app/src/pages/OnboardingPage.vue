@@ -7,7 +7,6 @@
  * directly sees their pending invitations first.
  */
 import { ArrowRight, Check } from "@lucide/vue";
-import { ORPCError } from "@orpc/client";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
@@ -33,7 +32,7 @@ import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { useSession } from "@/composables/useSession";
 import { slugify } from "#shared/slug";
 import { DEFAULT_ENVIRONMENTS } from "#shared/tenancy";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, ApiError } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
 import { otlpEndpoint } from "@/lib/otlp";
 import { randomHex } from "@/lib/utils";
@@ -193,7 +192,7 @@ async function createDemoProject(): Promise<{
       environmentId: created.environmentId,
     };
   } catch (e) {
-    if (!(e instanceof ORPCError) || e.code !== "CONFLICT") throw e;
+    if (!(e instanceof ApiError) || e.code !== "CONFLICT") throw e;
     const projects = (await listProjects({ throwOnError: true })).data;
     const existing = projects.find((p) => isDemoProject(p));
     if (existing === undefined) throw e;

@@ -12,7 +12,6 @@ import { useQuery } from "@tanstack/vue-query";
 import { useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, nextTick, ref } from "vue";
 import { RouterLink, useRoute, type LocationQueryRaw } from "vue-router";
-import type { RunItem } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
 import QueryState from "@/components/app/QueryState.vue";
 import CopyId from "@/components/app/CopyId.vue";
@@ -53,6 +52,7 @@ import {
   getPipelineRunOptions,
   listPipelineRunItemsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsRunItem as RunItem } from "@/generated/api/types.gen";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",

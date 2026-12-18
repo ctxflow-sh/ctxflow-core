@@ -8,7 +8,6 @@ import { keepPreviousData, useQuery } from "@tanstack/vue-query";
 import { computed, watch } from "vue";
 import { useAfterDelay } from "@/composables/useAfterDelay";
 import { useKeysetPager } from "@/composables/useKeysetPager";
-import type { AppCallGroup } from "#shared/data-views";
 import { Button } from "@/components/ui/button";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import OperationLine from "@/components/views/OperationLine.vue";
@@ -17,6 +16,7 @@ import { formatDateTime, formatMs } from "@/lib/format";
 import { operationText } from "@/lib/turn-view";
 import PaginationBar from "@/components/views/PaginationBar.vue";
 import { listAppCallsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsAppCallGroup as AppCallGroup } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   group: AppCallGroup;

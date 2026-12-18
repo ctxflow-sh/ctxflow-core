@@ -26,12 +26,7 @@ import {
 } from "@lucide/vue";
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
-import {
-  LINK_REASON_TEXT,
-  type ProvenanceGraph,
-  type StepNode,
-  type VersionState,
-} from "#shared/provenance";
+import { LINK_REASON_TEXT, type VersionState } from "#shared/provenance";
 import CopyId from "@/components/app/CopyId.vue";
 import GraphLegend from "@/components/views/GraphLegend.vue";
 import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
@@ -60,6 +55,10 @@ import {
 } from "@/lib/provenance-graph";
 import { displayName } from "#shared/display-name";
 import type { useProvenanceGraph } from "@/composables/useProvenanceGraph";
+import type {
+  AnalyticsStepNode as StepNode,
+  AnalyticsProvenanceGraph as ProvenanceGraph,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   graph: ProvenanceGraph;

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /** The spans of a run: the traces its steps ran in, the errors raised outside a step and the child runs, each a link. */
 import { RouterLink } from "vue-router";
-import type { PipelineRunDetail } from "#shared/pipelines";
 import { displayName } from "#shared/display-name";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { computed } from "vue";
 import { spanTo, traceTo } from "@/lib/trace-links";
+import type { AnalyticsPipelineRunDetail as PipelineRunDetail } from "@/generated/api/types.gen";
 
 const props = defineProps<{ run: PipelineRunDetail }>();
 const pathOf = useEnvPathOf();

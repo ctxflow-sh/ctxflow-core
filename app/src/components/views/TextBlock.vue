@@ -6,8 +6,8 @@
  */
 
 import { computed } from "vue";
-import type { TextValue } from "#shared/turn-text";
 import { textReason, truncatedNote } from "@/lib/turn-text";
+import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   label: string;

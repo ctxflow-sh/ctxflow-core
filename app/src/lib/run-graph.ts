@@ -4,14 +4,14 @@
  * texts and the path helpers of the run page. `run-layout.ts` places the projection on the canvas.
  * Pure; the page owns the data and the state.
  */
-import type {
-  ArtifactCount,
-  PipelineRunGraph,
-  RunGraphEdge,
-  RunGraphNode,
-} from "#shared/pipelines";
 import { countOf } from "@/lib/format";
 import type { CanvasEdge, CanvasNode } from "@/lib/graph-canvas";
+import type {
+  AnalyticsArtifactCount as ArtifactCount,
+  AnalyticsPipelineRunGraph as PipelineRunGraph,
+  AnalyticsRunGraphEdge as RunGraphEdge,
+  AnalyticsRunGraphNode as RunGraphNode,
+} from "@/generated/api/types.gen";
 
 /** Chips an expanded edge shows before its "more" chip. */
 export const EXPAND_MAX = 8;

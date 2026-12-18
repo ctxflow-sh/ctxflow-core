@@ -11,17 +11,20 @@ import {
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   UNNAMED_TOOL,
-  type ContextItemView,
-  type OmissionCounts,
-  type ToolCallView,
-  type TurnDetail,
 } from "#shared/agent-read";
-import type { CallActivity, OperationView } from "#shared/call-operations";
+import type {
+  AnalyticsToolCallBody as ToolCallView,
+  AnalyticsTurnDetailBody as TurnDetail,
+  AnalyticsOmissionBody as Omission,
+  AnalyticsOmissionCounts as OmissionCounts,
+  AnalyticsCallActivityBody as CallActivity,
+  AnalyticsOperationView as OperationView,
+  AnalyticsContextItemBody as ContextItemView,
+} from "@/generated/api/types.gen";
 import type {
   DeclaredOperation,
   OperationAccess,
 } from "#shared/operation-access";
-import type { Omission } from "#shared/omissions";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";

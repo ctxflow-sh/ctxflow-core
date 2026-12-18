@@ -5,7 +5,7 @@ import { RouterLink } from "vue-router";
 import { TONE_BAR, TONE_TEXT, type StateTone } from "@/lib/state-tone";
 import { formatClock } from "@/lib/format";
 import { turnLabel } from "#shared/display-name";
-import type { TurnSummary } from "#shared/agent-read";
+import type { AnalyticsTurnSummary as TurnSummary } from "@/generated/api/types.gen";
 
 /** What a row of the turn list shows, worked out once by the list. */
 export interface TurnRow {

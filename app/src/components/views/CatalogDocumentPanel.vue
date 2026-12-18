@@ -7,11 +7,11 @@
 
 import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
-import type { CatalogChunk } from "#shared/catalog";
 import { Button } from "@/components/ui/button";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import type { CatalogDoc } from "@/lib/catalog-doc";
 import { formatDateTime, plural, versionLabel } from "@/lib/format";
+import type { AnalyticsCatalogChunk as CatalogChunk } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   doc: CatalogDoc;

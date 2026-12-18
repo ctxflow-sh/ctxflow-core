@@ -9,17 +9,8 @@ import { RouterLink } from "vue-router";
 import { computed } from "vue";
 import { ChevronRight } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
-import type { IssueCounts } from "#shared/agent-read";
-import type { EnvironmentCapabilities } from "#shared/capabilities";
-import type { Delivered } from "#shared/data-views";
-import {
-  METRIC_CATALOG,
-  METRIC_NAME,
-  type EnvironmentMetrics,
-  type MetricId,
-  type MetricResult,
-} from "#shared/metrics";
-import { OMISSION_CATALOG, type OmissionSummary } from "#shared/omissions";
+import { METRIC_CATALOG, METRIC_NAME, type MetricId } from "#shared/metrics";
+import { OMISSION_CATALOG } from "#shared/omissions";
 import IssueRows from "@/components/views/IssueRows.vue";
 import MissingSignalGroups from "@/components/views/MissingSignalGroups.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
@@ -36,6 +27,14 @@ import {
 } from "@/lib/format";
 import { groupBySignal, groupedCodes, stoppedSignals } from "@/lib/signals";
 import type { StateTone } from "@/lib/state-tone";
+import type {
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsIssueCounts as IssueCounts,
+  AnalyticsMetricResultBody as MetricResult,
+  AnalyticsOmissionSummaryBody as OmissionSummary,
+  AnalyticsDeliveredBody as Delivered,
+  AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities,
+} from "@/generated/api/types.gen";
 
 const emit = defineEmits<{ retryCounts: [] }>();
 const props = defineProps<{

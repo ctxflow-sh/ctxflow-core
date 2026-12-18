@@ -351,7 +351,6 @@ const sourcesTotalsSchema = z.object({
   deletedStillIndexed: figureSchema(z.number()),
   indexBehind: figureSchema(z.number()),
 });
-export type SourcesTotals = z.infer<typeof sourcesTotalsSchema>;
 
 export const sourceFreshnessSchema = z.object({
   environmentId: z.string(),

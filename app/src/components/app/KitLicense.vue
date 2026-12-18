@@ -1,14 +1,16 @@
 <script setup lang="ts">
 /** Static design of the license screens for the UI kit, with fake data. */
-import { ORPCError } from "@orpc/client";
+import { ApiError } from "@/lib/errors";
 import FeatureGate from "@/components/app/FeatureGate.vue";
 import LicenseActivate from "@/components/app/LicenseActivate.vue";
 import LicenseBanner from "@/components/app/LicenseBanner.vue";
 import LicensePanel from "@/components/app/LicensePanel.vue";
 import OrgPlanPanel from "@/components/app/OrgPlanPanel.vue";
 import type { ActivationState } from "@/lib/license-view";
-import type { EntitlementsResponse } from "#shared/entitlements";
-import type { LicenseStatus } from "#shared/license";
+import type {
+  InstanceEntitlementsBody as EntitlementsResponse,
+  LicenseStatusBody as LicenseStatus,
+} from "@/generated/api/types.gen";
 
 const LABELS: Record<string, string> = {
   example_feature_a: "Example feature A",
@@ -75,7 +77,7 @@ const activations: ActivationState[] = [
 
 /** The error a failed API call gives for a refusal with this `data`. */
 const refused = (status: number, data: Record<string, unknown>) =>
-  new ORPCError("REFUSED", { status, data });
+  new ApiError("REFUSED", { status, data, defined: true });
 
 const gates: { label: string; error: unknown; canManage: boolean }[] = [
   {

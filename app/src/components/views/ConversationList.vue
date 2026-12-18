@@ -10,7 +10,6 @@ import { Check, Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
 import type { RouteLocationRaw } from "vue-router";
 import IssueIcons from "@/components/views/IssueIcons.vue";
-import type { ConversationSummary } from "#shared/agent-read";
 import {
   Table,
   TableBody,
@@ -28,6 +27,7 @@ import {
 } from "@/lib/table-cards";
 import { formatDateTime, plural } from "@/lib/format";
 import { displayName } from "#shared/display-name";
+import type { AnalyticsConversationSummaryBody as ConversationSummary } from "@/generated/api/types.gen";
 
 defineProps<{
   rows: ConversationSummary[];

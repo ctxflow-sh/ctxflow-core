@@ -5,7 +5,6 @@
  * its service is in the header of the panel (the page).
  */
 
-import type { AppCallGroup } from "#shared/data-views";
 import AppCallGroupCalls from "@/components/views/AppCallGroupCalls.vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
 import KpiTile from "@/components/views/KpiTile.vue";
@@ -13,6 +12,7 @@ import { countText } from "@/lib/app-call-group";
 import type { StateTone } from "@/lib/state-tone";
 import { formatStat } from "@/lib/turn-view";
 import { computed } from "vue";
+import type { AnalyticsAppCallGroup as AppCallGroup } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   group: AppCallGroup;

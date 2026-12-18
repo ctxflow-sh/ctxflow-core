@@ -27,7 +27,7 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import HealthSkeleton from "@/components/views/skeletons/HealthSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
-import type { Figure, Ratio } from "#shared/data-views";
+import type { Figure } from "#shared/data-views";
 import { sideTone } from "#shared/environment-status";
 import {
   HEALTH_FIGURE_LABEL,
@@ -49,6 +49,7 @@ import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { getEnvironmentHealthOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsRatio as Ratio } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Health · ${env.environmentName.value} · ctxflow`);

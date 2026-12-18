@@ -6,7 +6,6 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { ActionUsersPage, ToolStatsPage } from "#shared/actions";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import ActionsSummary from "@/components/views/ActionsSummary.vue";
 import ActionsTable from "@/components/views/ActionsTable.vue";
@@ -37,6 +36,10 @@ import {
   listActionUsersOptions,
   listToolStatsOptions,
 } from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  AnalyticsActionUsersPageBody as ActionUsersPage,
+  AnalyticsToolStatsPageBody as ToolStatsPage,
+} from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Tools · ${env.environmentName.value} · ctxflow`);

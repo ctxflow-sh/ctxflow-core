@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useSession } from "@/composables/useSession";
-import { getEntitlementsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { getEntitlementsQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
+import { getEntitlements } from "@/generated/api/sdk.gen";
 
 /**
  * What the active organization may use. It only hides what the server would refuse anyway: the
@@ -11,11 +12,14 @@ import { getEntitlementsOptions } from "@/generated/api/@tanstack/vue-query.gen"
 export function useEntitlements() {
   const session = useSession();
   const orgId = computed(() => session.value?.session.activeOrganizationId);
-  const options = getEntitlementsOptions();
   // The key holds the active organization, so switching it never shows the data of the old one.
   const query = useQuery({
-    ...options,
-    queryKey: computed(() => [...options.queryKey, orgId.value ?? null]),
+    queryKey: computed(() => [
+      ...getEntitlementsQueryKey(),
+      orgId.value ?? null,
+    ]),
+    queryFn: async ({ signal }) =>
+      (await getEntitlements({ signal, throwOnError: true })).data,
   });
   const entitlements = query.data;
 

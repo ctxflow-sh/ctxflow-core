@@ -36,13 +36,13 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import type {
-  Figure,
-  SourceFreshness,
-  SourceRow,
-  SourcesTotals,
-} from "#shared/data-views";
+import type { Figure } from "#shared/data-views";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import type {
+  AnalyticsSourceFreshnessBody as SourceFreshness,
+  AnalyticsSourceRowBody as SourceRow,
+  AnalyticsSourcesTotalsBody as SourcesTotals,
+} from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 const props = defineProps<{

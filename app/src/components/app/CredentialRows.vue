@@ -15,9 +15,9 @@ import { formatAgo } from "@/lib/api-keys";
 import { formatDay } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
 import type {
-  PersonalTokenSummary,
-  ServiceKeySummary,
-} from "#shared/credentials";
+  CredentialsPersonalToken as PersonalTokenSummary,
+  CredentialsServiceKey as ServiceKeySummary,
+} from "@/generated/api/types.gen";
 
 type Credential = ServiceKeySummary | PersonalTokenSummary;
 

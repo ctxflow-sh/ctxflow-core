@@ -7,8 +7,8 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { ArrowRight, Check } from "@lucide/vue";
-import type { EnvironmentRow } from "#shared/environment-status";
 import { environmentKeysPath, environmentPath } from "@/lib/nav";
+import type { EnvironmentsRowBody as EnvironmentRow } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   projectId: string;
