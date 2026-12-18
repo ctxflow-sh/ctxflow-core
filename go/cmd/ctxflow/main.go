@@ -3,20 +3,18 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/stdlib"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
@@ -27,6 +25,9 @@ import (
 
 // shutdownGrace is how long in-flight requests get to finish after a stop signal.
 const shutdownGrace = 25 * time.Second
+
+// version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
+var version = "0.0.0-dev"
 
 const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt]"
 
@@ -68,21 +69,26 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	if err := verifySchema(ctx, logger, stdlib.OpenDBFromPool(pool)); err != nil {
+	if err := verifySchema(ctx, logger, cfg.DatabaseURL); err != nil {
 		return err
 	}
 
-	mux := http.NewServeMux()
-	instance.Routes(mux, instance.NewRepo(pool))
-	testbuild.Routes(mux)
+	// No credential check exists yet: DenyAll refuses every guarded operation until it does.
+	contract := api.New(api.Config{Auth: guard.DenyAll{}, Logger: logger, Version: version})
+	instance.Register(contract, instance.NewRepo(pool))
+	testbuild.Register(contract)
+	handler, err := contract.Handler()
+	if err != nil {
+		return fmt.Errorf("build the API: %w", err)
+	}
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
-	if err := httpserver.Run(ctx, cfg.Addr(), mux, shutdownGrace, ready); err != nil {
+	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
 		return err
 	}
 	logger.Info("server stopped")
@@ -91,7 +97,12 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 
 // verifySchema refuses to start on a database behind the build. A database that cannot be reached does not stop the
 // start: health answers 503 until it is back.
-func verifySchema(ctx context.Context, logger *slog.Logger, sqlDB *sql.DB) error {
+func verifySchema(ctx context.Context, logger *slog.Logger, url string) error {
+	sqlDB, err := migrate.Open(url)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = sqlDB.Close() }() // read-only check: nothing to report on close
 	ahead, err := migrate.Verify(ctx, sqlDB)
 	switch {
 	case errors.Is(err, migrate.ErrSchema):

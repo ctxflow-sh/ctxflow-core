@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { GO_DIR, goBinaryPath, itServer } from "./server.ts";
@@ -75,20 +76,19 @@ export function setupStack(kind: "IT" | "E2E"): Stack {
       env: { ...process.env, CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl },
     });
     if (kind === "IT" && itServer() === "go") {
-      // The test-only routes are compiled in with the `testbuild` tag. Go scratch and cache dirs
-      // default under ~/.cache because /tmp may be a small tmpfs.
+      // The test-only routes are compiled in with the `testbuild` tag. Go does not create its scratch
+      // dir, and /tmp may be a small tmpfs: default both dirs under ~/.cache and create them.
       const cache = join(homedir(), ".cache");
+      const goTmp = process.env.GOTMPDIR ?? join(cache, "go-tmp");
+      const goCache = process.env.GOCACHE ?? join(cache, "go-build");
+      mkdirSync(goTmp, { recursive: true });
       execFileSync(
         "go",
         ["build", "-tags", "testbuild", "-o", goBinaryPath(), "./cmd/ctxflow"],
         {
           stdio: "inherit",
           cwd: GO_DIR,
-          env: {
-            GOTMPDIR: join(cache, "go-tmp"),
-            GOCACHE: join(cache, "go-build"),
-            ...process.env,
-          },
+          env: { ...process.env, GOTMPDIR: goTmp, GOCACHE: goCache },
         },
       );
       // The TS migrator above leaves a drizzle database; `serve` refuses it until it is adopted.

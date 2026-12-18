@@ -1,0 +1,24 @@
+package db
+
+import (
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// ErrNoRows is returned by a single-row query (sqlc :one, CollectOne) that found nothing. It is pgx's error,
+// re-exported so that repos do not import pgx.
+var ErrNoRows = pgx.ErrNoRows
+
+// uniqueViolation is the SQLSTATE of a unique constraint violation.
+const uniqueViolation = "23505"
+
+// UniqueViolation reports whether err is a unique constraint violation and, when it is, the name of the constraint.
+func UniqueViolation(err error) (constraint string, ok bool) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+		return pgErr.ConstraintName, true
+	}
+	return "", false
+}

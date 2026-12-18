@@ -9,6 +9,7 @@ cd go
 go build -o ctxflow ./cmd/ctxflow
 CTXFLOW_DATABASE_URL=postgres://user:pass@localhost:5432/ctxflow ./ctxflow serve
 curl localhost:3000/api/v1/health
+curl localhost:3000/api/v1/openapi.json   # the public OpenAPI 3.1 document
 ```
 
 `SIGINT` or `SIGTERM` stops the server: it stops accepting connections, lets in-flight requests finish (up to 25 s) and exits 0. The grace is 25 s, so the container stop grace must be longer; a second signal kills the process at once.
@@ -80,12 +81,24 @@ pnpm test:parity --file tests/integration/instance.test.ts   # one file
 CTXFLOW_IT_SERVER=go pnpm test:integration    # the whole suite, plain vitest output
 ```
 
-With `CTXFLOW_IT_SERVER=go` the global setup starts the Postgres stack as usual, then builds the binary
-once with `go build -tags testbuild -o <path> ./cmd/ctxflow` (run from `go/`). The schema is still migrated by the TS migrator (`pnpm db:migrate`), then `ctxflow migrate adopt` runs as the owner role, because `serve` refuses a database that is not adopted. Every test that starts a
-server uses it with `serve` and the same environment as the Node server. The binary goes to
-`go/bin/ctxflow` (override with `CTXFLOW_IT_GO_BIN`). Set `GOTMPDIR` and `GOCACHE` if `/tmp` is small.
+With `CTXFLOW_IT_SERVER=go` the global setup starts the Postgres stack as usual and migrates it with the TS
+migrator (`pnpm db:migrate`). It then builds the binary once with
+`go build -tags testbuild -o <path> ./cmd/ctxflow` (run from `go/`; `GOTMPDIR` and `GOCACHE` default to
+`~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs) and runs
+`ctxflow migrate adopt` as the owner role, since `serve` refuses a database that is not adopted. The binary
+goes to `go/bin/ctxflow` (override with `CTXFLOW_IT_GO_BIN`).
 
-A file enters `go/parity.toml` when it passes fully; the manifest is the gate that CI runs.
+Every test that starts a server runs `ctxflow serve` with the same environment as the Node server. The Go
+server must read these variables under the same names: `CTXFLOW_DATABASE_URL`, `BETTER_AUTH_SECRET`,
+`BETTER_AUTH_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other
+`CTXFLOW_*` variable the tests set.
+
+A file enters `go/parity.toml` when it passes fully; the manifest is the gate that CI runs. Today it lists
+only `end-user-keys-sql.test.ts`, which never starts a server: it proves the build, the migration and the
+adopt step, nothing more.
+
+`adopt` needs the baseline in `go/migrations` to match the TS migrations. A new TS migration breaks parity
+until the baseline is regenerated (`go run ./cmd/baseline generate`).
 
 ### Test build
 

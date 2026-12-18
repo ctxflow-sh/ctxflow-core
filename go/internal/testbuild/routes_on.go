@@ -2,15 +2,18 @@
 
 package testbuild
 
-import "net/http"
+import (
+	"net/http"
 
-// Enabled reports whether this binary is a test build.
-const Enabled = true
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+)
 
-// Routes mounts the test-only routes on mux.
-func Routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/_test/ping", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	})
+// Register adds the test-only routes to a.
+func Register(a *api.API) {
+	api.Raw(a, http.MethodGet, "/api/_test/ping", guard.None(),
+		func(w http.ResponseWriter, _ *http.Request, _ guard.Anonymous) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		})
 }
