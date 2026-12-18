@@ -8,10 +8,15 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // childBatch is the rows per insert of a child table.
 const childBatch = 1000
+
+// childEncode prefixes the error of a child table that cannot be encoded.
+const childEncode = "projection: encode child rows"
 
 // eventRecord is a ledger event as the projection reads it.
 type eventRecord struct {
@@ -161,18 +166,12 @@ func assignSpanIDs(batch []projected, written []writtenSpan) {
 
 // setSpanID gives every child row of the span the id of its row.
 func (p *projected) setSpanID(id int64) {
-	setIDs(p.documents, id, func(r *documentRow, id int64) { r.SpanID = id })
-	setIDs(p.artifactRefs, id, func(r *artifactRefRow, id int64) { r.SpanID = id })
-	setIDs(p.artifactPairs, id, func(r *artifactPairRow, id int64) { r.SpanID = id })
-	setIDs(p.chunks, id, func(r *chunkRow, id int64) { r.SpanID = id })
-	setIDs(p.links, id, func(r *linkRow, id int64) { r.SpanID = id })
-	setIDs(p.events, id, func(r *eventRow, id int64) { r.SpanID = id })
-}
-
-func setIDs[T any](rows []T, id int64, set func(*T, int64)) {
-	for i := range rows {
-		set(&rows[i], id)
-	}
+	slicesx.EachRef(p.documents, func(r *documentRow) { r.SpanID = id })
+	slicesx.EachRef(p.artifactRefs, func(r *artifactRefRow) { r.SpanID = id })
+	slicesx.EachRef(p.artifactPairs, func(r *artifactPairRow) { r.SpanID = id })
+	slicesx.EachRef(p.chunks, func(r *chunkRow) { r.SpanID = id })
+	slicesx.EachRef(p.links, func(r *linkRow) { r.SpanID = id })
+	slicesx.EachRef(p.events, func(r *eventRow) { r.SpanID = id })
 }
 
 // collect is the rows of one child table of the batch, in the order of the batch.
@@ -182,20 +181,6 @@ func collect[T any](batch []projected, pick func(*projected) []T) []T {
 		out = append(out, pick(&batch[i])...)
 	}
 	return out
-}
-
-// insertChildren inserts the rows of one child table in slices, with insert taking the JSON array of a slice.
-func insertChildren[T any](rows []T, insert func(text []byte) error) error {
-	for start := 0; start < len(rows); start += childBatch {
-		text, err := json.Marshal(rows[start:min(start+childBatch, len(rows))])
-		if err != nil {
-			return fmt.Errorf("projection: encode child rows: %w", err)
-		}
-		if err := insert(text); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // replaceLists replaces the child rows (documents, artifacts, pairs, chunks, links, events) of the span rows that were
@@ -220,22 +205,22 @@ func replaceLists(ctx context.Context, tx db.TenantTx, c chain, batch []projecte
 	}
 	t, p, e := c.TenantID, c.ProjectID, c.EnvironmentID
 	steps := []error{
-		insertChildren(collect(batch, func(x *projected) []documentRow { return x.documents }), func(rows []byte) error {
+		jsonx.EncodeChunks(collect(batch, func(x *projected) []documentRow { return x.documents }), childBatch, childEncode, func(rows []byte) error {
 			return q.InsertSpanDocuments(ctx, InsertSpanDocumentsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
 		}),
-		insertChildren(collect(batch, func(x *projected) []artifactRefRow { return x.artifactRefs }), func(rows []byte) error {
+		jsonx.EncodeChunks(collect(batch, func(x *projected) []artifactRefRow { return x.artifactRefs }), childBatch, childEncode, func(rows []byte) error {
 			return q.InsertSpanArtifactRefs(ctx, InsertSpanArtifactRefsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
 		}),
-		insertChildren(collect(batch, func(x *projected) []artifactPairRow { return x.artifactPairs }), func(rows []byte) error {
+		jsonx.EncodeChunks(collect(batch, func(x *projected) []artifactPairRow { return x.artifactPairs }), childBatch, childEncode, func(rows []byte) error {
 			return q.InsertSpanArtifactPairs(ctx, InsertSpanArtifactPairsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
 		}),
-		insertChildren(collect(batch, func(x *projected) []chunkRow { return x.chunks }), func(rows []byte) error {
+		jsonx.EncodeChunks(collect(batch, func(x *projected) []chunkRow { return x.chunks }), childBatch, childEncode, func(rows []byte) error {
 			return q.InsertSpanChunks(ctx, InsertSpanChunksParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
 		}),
-		insertChildren(collect(batch, func(x *projected) []linkRow { return x.links }), func(rows []byte) error {
+		jsonx.EncodeChunks(collect(batch, func(x *projected) []linkRow { return x.links }), childBatch, childEncode, func(rows []byte) error {
 			return q.InsertSpanLinks(ctx, InsertSpanLinksParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
 		}),
-		insertChildren(collect(batch, func(x *projected) []eventRow { return x.events }), func(rows []byte) error {
+		jsonx.EncodeChunks(collect(batch, func(x *projected) []eventRow { return x.events }), childBatch, childEncode, func(rows []byte) error {
 			return q.InsertSpanEvents(ctx, InsertSpanEventsParams{TenantID: t, ProjectID: p, EnvironmentID: e, Rows: rows})
 		}),
 	}

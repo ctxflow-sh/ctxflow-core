@@ -7,26 +7,17 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
 
 // errGone says that the row a lookup was after does not exist.
 var errGone = errors.New("oauth: no such row")
 
-func found[T any](v T, err error, what string) (T, error) {
-	if errors.Is(err, db.ErrNoRows) {
-		return v, errGone
-	}
-	if err != nil {
-		return v, fmt.Errorf("%s: %w", what, err)
-	}
-	return v, nil
-}
-
 func queries(tx db.Unscoped) *Queries { return New(db.Q(tx)) }
 
 func clientByIDTx(ctx context.Context, tx db.Unscoped, id string) (GetClientRow, error) {
 	row, err := queries(tx).GetClient(ctx, id)
-	return found(row, err, "find client")
+	return lookup.Or(row, err, "find client", errGone)
 }
 
 func insertClientTx(ctx context.Context, tx db.Unscoped, p InsertClientParams) error {
@@ -57,7 +48,7 @@ func countDynamicClientsTx(ctx context.Context, tx db.Unscoped, since, until tim
 
 func consentOfTx(ctx context.Context, tx db.Unscoped, userID, clientID string, referenceID *string) (FindConsentRow, error) {
 	row, err := queries(tx).FindConsent(ctx, FindConsentParams{UserID: &userID, ClientID: clientID, ReferenceID: referenceID})
-	return found(row, err, "find consent")
+	return lookup.Or(row, err, "find consent", errGone)
 }
 
 func insertConsentTx(ctx context.Context, tx db.Unscoped, p InsertConsentParams) error {
@@ -70,7 +61,7 @@ func updateConsentTx(ctx context.Context, tx db.Unscoped, p UpdateConsentParams)
 
 func liveConsentScopesTx(ctx context.Context, tx db.Unscoped, userID, clientID, organizationID string) ([]string, error) {
 	scopes, err := queries(tx).FindLiveConsentScopes(ctx, FindLiveConsentScopesParams{UserID: &userID, ClientID: clientID, ReferenceID: &organizationID})
-	return found(scopes, err, "find live consent")
+	return lookup.Or(scopes, err, "find live consent", errGone)
 }
 
 // consentListing is a consent with its client and organization, for the connected apps screen.
@@ -111,7 +102,7 @@ func deleteConsentWithTokensTx(ctx context.Context, tx db.Unscoped, userID, cons
 
 func refreshByHashTx(ctx context.Context, tx db.Unscoped, hash string) (FindRefreshRow, error) {
 	row, err := queries(tx).FindRefresh(ctx, hash)
-	return found(row, err, "find refresh token")
+	return lookup.Or(row, err, "find refresh token", errGone)
 }
 
 func insertRefreshTx(ctx context.Context, tx db.Unscoped, p InsertRefreshParams) error {
@@ -156,7 +147,7 @@ func insertVerificationTx(ctx context.Context, tx db.Unscoped, p InsertVerificat
 
 func verificationByIdentifierTx(ctx context.Context, tx db.Unscoped, identifier string) (FindVerificationRow, error) {
 	row, err := queries(tx).FindVerification(ctx, identifier)
-	return found(row, err, "find code")
+	return lookup.Or(row, err, "find code", errGone)
 }
 
 // claimVerificationTx deletes the row; false when it was already gone.
@@ -192,7 +183,7 @@ func insertKeyTx(ctx context.Context, tx db.Unscoped, p InsertKeyParams) error {
 
 func membershipOfTx(ctx context.Context, tx db.Unscoped, userID, organizationID string) (FindMembershipRow, error) {
 	row, err := queries(tx).FindMembership(ctx, FindMembershipParams{UserID: userID, OrganizationID: organizationID})
-	return found(row, err, "find membership")
+	return lookup.Or(row, err, "find membership", errGone)
 }
 
 func countLiveOrganizationsTx(ctx context.Context, tx db.Unscoped, userID string) (int64, error) {

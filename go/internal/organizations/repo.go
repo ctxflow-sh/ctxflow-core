@@ -2,28 +2,15 @@ package organizations
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
 
 // MemberUser is a member with the public fields of its user.
 type MemberUser GetMemberRow
-
-// found turns "no row" into false, so a caller tells a miss from a failure.
-func found[T any](v T, err error, what string) (T, bool, error) {
-	if errors.Is(err, db.ErrNoRows) {
-		var zero T
-		return zero, false, nil
-	}
-	if err != nil {
-		var zero T
-		return zero, false, fmt.Errorf("%s: %w", what, err)
-	}
-	return v, true, nil
-}
 
 // lastOwner turns the refusal of the database to leave an organization without an owner into the 409 of the rule.
 func lastOwner(err error) error {
@@ -33,24 +20,14 @@ func lastOwner(err error) error {
 	return err
 }
 
-// need turns a lookup into its value, or into the refusal miss when it found nothing.
-func need[T any](miss error) func(T, bool, error) (T, error) {
-	return func(v T, ok bool, err error) (T, error) {
-		if err == nil && !ok {
-			err = miss
-		}
-		return v, err
-	}
-}
-
 func orgByID(ctx context.Context, tx db.Handle, id string) (Organization, bool, error) {
 	o, err := New(db.Q(tx)).GetOrganization(ctx, id)
-	return found(o, err, "get organization")
+	return lookup.Found(o, err, "get organization")
 }
 
 func orgBySlug(ctx context.Context, tx db.Handle, slug string) (Organization, bool, error) {
 	o, err := New(db.Q(tx)).GetOrganizationBySlug(ctx, slug)
-	return found(o, err, "get organization by slug")
+	return lookup.Found(o, err, "get organization by slug")
 }
 
 func addOrg(ctx context.Context, tx db.Handle, o InsertOrganizationParams) (Organization, error) {
@@ -86,19 +63,19 @@ func idsBySlug(ctx context.Context, tx db.Handle, slugs []string) ([]string, err
 
 func memberOf(ctx context.Context, tx db.Handle, userID, organizationID string) (MemberUser, bool, error) {
 	m, err := New(db.Q(tx)).GetMember(ctx, GetMemberParams{UserID: userID, OrganizationID: organizationID})
-	v, ok, err := found(m, err, "get member")
+	v, ok, err := lookup.Found(m, err, "get member")
 	return MemberUser(v), ok, err
 }
 
 func memberByID(ctx context.Context, tx db.Handle, id string) (MemberUser, bool, error) {
 	m, err := New(db.Q(tx)).GetMemberByID(ctx, id)
-	v, ok, err := found(m, err, "get member by id")
+	v, ok, err := lookup.Found(m, err, "get member by id")
 	return MemberUser(v), ok, err
 }
 
 func memberByEmail(ctx context.Context, tx db.Handle, organizationID, email string) (MemberUser, bool, error) {
 	m, err := New(db.Q(tx)).GetMemberByEmail(ctx, GetMemberByEmailParams{OrganizationID: organizationID, Email: email})
-	v, ok, err := found(m, err, "get member by email")
+	v, ok, err := lookup.Found(m, err, "get member by email")
 	return MemberUser(v), ok, err
 }
 
@@ -126,7 +103,7 @@ func addMember(ctx context.Context, tx db.Handle, p InsertMemberParams) (Member,
 
 func setMemberRole(ctx context.Context, tx db.Handle, id, role string) (Member, bool, error) {
 	m, err := New(db.Q(tx)).UpdateMemberRole(ctx, UpdateMemberRoleParams{ID: id, Role: role})
-	return found(m, lastOwner(err), "update member role")
+	return lookup.Found(m, lastOwner(err), "update member role")
 }
 
 func deleteMemberRow(ctx context.Context, tx db.Handle, id string) error {
@@ -148,7 +125,7 @@ func lockTransfer(ctx context.Context, tx db.Handle, organizationID, userID, mem
 
 func invitationByID(ctx context.Context, tx db.Handle, id string) (Invitation, bool, error) {
 	i, err := New(db.Q(tx)).GetInvitation(ctx, id)
-	return found(i, err, "get invitation")
+	return lookup.Found(i, err, "get invitation")
 }
 
 // livePending lists the pending invitations of an organization that did not expire; email narrows it when not empty.
@@ -173,7 +150,7 @@ func moveInvitation(ctx context.Context, tx db.Handle, id, status, from string) 
 		f = &from
 	}
 	i, err := New(db.Q(tx)).SetInvitationStatus(ctx, SetInvitationStatusParams{ID: id, Status: status, FromStatus: f})
-	return found(i, err, "set invitation status")
+	return lookup.Found(i, err, "set invitation status")
 }
 
 func prolongInvitation(ctx context.Context, tx db.Handle, id string, expiresAt time.Time) error {
@@ -192,12 +169,12 @@ func invitationsTo(ctx context.Context, tx db.Handle, email string) ([]ListUserI
 
 func invitationPreview(ctx context.Context, tx db.Handle, id string) (GetInvitationPreviewRow, bool, error) {
 	r, err := New(db.Q(tx)).GetInvitationPreview(ctx, id)
-	return found(r, err, "invitation preview")
+	return lookup.Found(r, err, "invitation preview")
 }
 
 func inviterEmail(ctx context.Context, tx db.Handle, userID, organizationID string) (string, bool, error) {
 	e, err := New(db.Q(tx)).GetInviterEmail(ctx, GetInviterEmailParams{UserID: userID, OrganizationID: organizationID})
-	return found(e, err, "inviter email")
+	return lookup.Found(e, err, "inviter email")
 }
 
 // setActive sets the active organization of a session; an empty id clears it.
@@ -211,7 +188,7 @@ func setActive(ctx context.Context, tx db.Handle, sessionID, organizationID stri
 
 func findUserByEmail(ctx context.Context, tx db.Handle, email string) (string, bool, error) {
 	id, err := New(db.Q(tx)).UserIDByEmail(ctx, email)
-	return found(id, err, "user by email")
+	return lookup.Found(id, err, "user by email")
 }
 
 // revokeGrants deletes the OAuth grants of a user bound to an organization: joining again needs a new approval.

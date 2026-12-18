@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
 
 // ownersOf counts the members that hold the creator role.
@@ -55,7 +56,7 @@ func (s *Service) memberOrg(ctx context.Context, tx db.Handle, c Caller, ref Org
 	if id == "" {
 		return "", errNoActive
 	}
-	_, err = need[MemberUser](refuse(statusForbidden, "YOU_ARE_NOT_A_MEMBER_OF_THIS_ORGANIZATION"))(memberOf(ctx, tx, c.UserID, id))
+	_, err = lookup.Need[MemberUser](refuse(statusForbidden, "YOU_ARE_NOT_A_MEMBER_OF_THIS_ORGANIZATION"))(memberOf(ctx, tx, c.UserID, id))
 	return id, err
 }
 
@@ -65,7 +66,7 @@ func (s *Service) ActiveMember(ctx context.Context, c Caller) (MemberUser, error
 		if c.ActiveOrganizationID == "" {
 			return MemberUser{}, errNoActive
 		}
-		return need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, c.ActiveOrganizationID))
+		return lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, c.ActiveOrganizationID))
 	})
 }
 
@@ -80,7 +81,7 @@ func (s *Service) ActiveMemberRole(ctx context.Context, c Caller, ref OrgRef, us
 		if who == "" {
 			who = c.UserID
 		}
-		m, err := need[MemberUser](refuse(statusForbidden, "YOU_ARE_NOT_A_MEMBER_OF_THIS_ORGANIZATION"))(memberOf(ctx, tx, who, id))
+		m, err := lookup.Need[MemberUser](refuse(statusForbidden, "YOU_ARE_NOT_A_MEMBER_OF_THIS_ORGANIZATION"))(memberOf(ctx, tx, who, id))
 		return m.Role, err
 	})
 }
@@ -103,7 +104,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 		if id == "" {
 			return Member{}, errNoActive
 		}
-		self, err := need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
+		self, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
 		if err != nil {
 			return Member{}, err
 		}
@@ -114,7 +115,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 		if err := s.checkRoleChange(ctx, tx, id, self, target, roles); err != nil {
 			return Member{}, err
 		}
-		return need[Member](errMemberNotFound)(setMemberRole(ctx, tx, in.MemberID, strings.Join(roles, ",")))
+		return lookup.Need[Member](errMemberNotFound)(setMemberRole(ctx, tx, in.MemberID, strings.Join(roles, ",")))
 	})
 }
 
@@ -123,7 +124,7 @@ func (s *Service) roleTarget(ctx context.Context, tx db.Handle, self MemberUser,
 	target := self
 	if self.ID != memberID {
 		var err error
-		if target, err = need[MemberUser](errMemberNotFound)(memberByID(ctx, tx, memberID)); err != nil {
+		if target, err = lookup.Need[MemberUser](errMemberNotFound)(memberByID(ctx, tx, memberID)); err != nil {
 			return target, err
 		}
 	}
@@ -158,7 +159,7 @@ func (s *Service) checkRoleChange(ctx context.Context, tx db.Handle, organizatio
 		f.Code = "ROLE_NOT_FOUND"
 		return f
 	}
-	_, err := need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID))
+	_, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID))
 	return err
 }
 
@@ -169,7 +170,7 @@ func (s *Service) RemoveMember(ctx context.Context, c Caller, organizationID, id
 		if id == "" {
 			return Member{}, errNoActive
 		}
-		self, err := need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
+		self, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
 		if err != nil {
 			return Member{}, err
 		}
@@ -202,9 +203,9 @@ func (s *Service) drop(ctx context.Context, tx db.Handle, c Caller, target Membe
 // removeTarget finds the member to remove by email in the organization, or by member id.
 func (s *Service) removeTarget(ctx context.Context, tx db.Handle, organizationID, idOrEmail string) (MemberUser, error) {
 	if strings.Contains(idOrEmail, "@") {
-		return need[MemberUser](errMemberNotFound)(memberByEmail(ctx, tx, organizationID, idOrEmail))
+		return lookup.Need[MemberUser](errMemberNotFound)(memberByEmail(ctx, tx, organizationID, idOrEmail))
 	}
-	return need[MemberUser](errMemberNotFound)(memberByID(ctx, tx, idOrEmail))
+	return lookup.Need[MemberUser](errMemberNotFound)(memberByID(ctx, tx, idOrEmail))
 }
 
 // checkRemoval applies the checks of better-auth to a removal: the last owner, the permission and the organization.
@@ -220,7 +221,7 @@ func (s *Service) checkRemoval(ctx context.Context, tx db.Handle, organizationID
 	if target.OrganizationID != organizationID {
 		return errMemberNotFound
 	}
-	_, err := need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID))
+	_, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID))
 	return err
 }
 
@@ -242,7 +243,7 @@ func (s *Service) assertNotLastOwner(ctx context.Context, tx db.Handle, organiza
 // Leave removes the caller from an organization; their OAuth grants there go with it.
 func (s *Service) Leave(ctx context.Context, c Caller, organizationID string) (MemberUser, error) {
 	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (MemberUser, error) {
-		m, err := need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, organizationID))
+		m, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, organizationID))
 		if err != nil {
 			return m, err
 		}

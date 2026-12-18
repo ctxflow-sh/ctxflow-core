@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // loadAppCallGroups is a page of the groups of app traffic received in [from, to), most calls first.
@@ -17,7 +18,7 @@ func loadAppCallGroups(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if err != nil {
 		return nil, fmt.Errorf("app call groups: %w", err)
 	}
-	return decodeBodies[appCallGroupRow](bodies, "app call groups")
+	return jsonx.DecodeAll[appCallGroupRow](bodies, "app call groups")
 }
 
 // appCallGroupKey names a group of calls: an absent key is a null column.

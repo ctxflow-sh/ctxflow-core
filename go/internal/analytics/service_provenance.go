@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -176,7 +177,7 @@ func draftOf(ctx context.Context, tx db.TenantTx, env db.Environment, graph walk
 		d.nodes.set(id, &provNode{art: artifactNodeOf(id, n, namespaces)})
 		stateNodes = append(stateNodes, stateNode{Key: id, Kind: n.Kind, Ref: n.Ref, VersionKey: n.VersionKey, Depth: n.depth})
 	}
-	runOfTrace, err := loadRunOfSpans(ctx, tx, env, distinct(steps, func(w *walkStep) string { return w.row.TraceID }))
+	runOfTrace, err := loadRunOfSpans(ctx, tx, env, slicesx.Distinct(steps, func(w *walkStep) string { return w.row.TraceID }))
 	if err != nil {
 		return nil, nil, nil, err
 	}

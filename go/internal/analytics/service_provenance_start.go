@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -222,7 +223,7 @@ func stepsOfRun(ctx context.Context, tx db.TenantTx, env db.Environment, runRef 
 	if err != nil {
 		return nil, 0, err
 	}
-	ofRun, err := loadRunOfSpans(ctx, tx, env, distinct(inTraces, func(r stepRow) string { return r.TraceID }))
+	ofRun, err := loadRunOfSpans(ctx, tx, env, slicesx.Distinct(inTraces, func(r stepRow) string { return r.TraceID }))
 	if err != nil {
 		return nil, 0, err
 	}

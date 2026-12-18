@@ -82,13 +82,3 @@ func assertExpedited(scope Scope, status string) error {
 	}
 	return refusal(false, status, scope)
 }
-
-// rotate returns list starting at minute mod len(list), so each element leads a sweep in turn and a cut run never
-// starves the end of the list.
-func rotate[T any](list []T, minute int64) []T {
-	if len(list) == 0 {
-		return nil
-	}
-	start := int(minute % int64(len(list)))
-	return append(append([]T{}, list[start:]...), list[:start]...)
-}

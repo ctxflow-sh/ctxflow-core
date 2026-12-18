@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // The reads of the provenance graph: one bounded read per level of the walk, narrowed by the artifacts of the frontier
@@ -76,7 +77,7 @@ func loadCall(ctx context.Context, tx db.TenantTx, env db.Environment, traceID, 
 	if err != nil {
 		return nil, fmt.Errorf("provenance call: %w", err)
 	}
-	rows, err := decodeBodies[callRow](bodies, "provenance call")
+	rows, err := jsonx.DecodeAll[callRow](bodies, "provenance call")
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -100,7 +101,7 @@ func loadItem(ctx context.Context, tx db.TenantTx, env db.Environment, spanID in
 	if err != nil {
 		return nil, fmt.Errorf("provenance item: %w", err)
 	}
-	rows, err := decodeBodies[itemRow](bodies, "provenance item")
+	rows, err := jsonx.DecodeAll[itemRow](bodies, "provenance item")
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -161,7 +162,7 @@ func loadWrites(ctx context.Context, tx db.TenantTx, env db.Environment, artifac
 	if err != nil {
 		return nil, fmt.Errorf("provenance writes: %w", err)
 	}
-	rows, err := decodeBodies[writeRow](bodies, "provenance writes")
+	rows, err := jsonx.DecodeAll[writeRow](bodies, "provenance writes")
 	if err != nil {
 		return nil, err
 	}
@@ -195,5 +196,5 @@ func loadConsumers(ctx context.Context, tx db.TenantTx, env db.Environment, item
 	if err != nil {
 		return nil, fmt.Errorf("provenance consumers: %w", err)
 	}
-	return decodeBodies[consumerRow](bodies, "provenance consumers")
+	return jsonx.DecodeAll[consumerRow](bodies, "provenance consumers")
 }

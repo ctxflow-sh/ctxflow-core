@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // The data side of health: what the ledger received, the pipeline runs, the artifacts and the chunk writes, over the
@@ -65,7 +66,7 @@ func ingestReceivedFigure(ctx context.Context, tx db.TenantTx, env db.Environmen
 		out.Spans += d.spans
 		out.Traces += d.traces
 	}
-	out.ByDay = perDay(days, byDay, func(day string, row **receivedDay) ReceivedDay {
+	out.ByDay = slicesx.ByKey(days, byDay, func(day string, row **receivedDay) ReceivedDay {
 		if row == nil {
 			return ReceivedDay{Day: day}
 		}
@@ -289,7 +290,7 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 	if lastRuns == nil {
 		lastRuns = []PipelineLastRun{}
 	}
-	byDay := perDay(days, counts, func(day string, n *int) RunsDay {
+	byDay := slicesx.ByKey(days, counts, func(day string, n *int) RunsDay {
 		if n == nil {
 			return RunsDay{Day: day}
 		}

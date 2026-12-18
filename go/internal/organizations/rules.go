@@ -161,20 +161,6 @@ func canViewInvitations(roleValue string) bool {
 	return mayDo(roleValue, auth.Permissions{"invitation": {"create"}})
 }
 
-// visibleInvitations hides the invitations to the creator role from a member who is not one.
-func visibleInvitations[T any](list []T, roleOf func(T) string, memberRole string) []T {
-	if hasRole(memberRole, creatorRole) {
-		return list
-	}
-	out := make([]T, 0, len(list))
-	for _, inv := range list {
-		if !hasRole(roleOf(inv), creatorRole) {
-			out = append(out, inv)
-		}
-	}
-	return out
-}
-
 var nameForbidden = regexp.MustCompile(`[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]`)
 
 // CheckOrganizationName trims the name and refuses one that is empty, over 80 characters or holds control characters.

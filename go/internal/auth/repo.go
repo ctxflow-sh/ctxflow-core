@@ -7,24 +7,15 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
 
 // errGone says that the row a lookup was after does not exist.
 var errGone = errors.New("auth: no such row")
 
-func found[T any](v T, err error, what string) (T, error) {
-	if errors.Is(err, db.ErrNoRows) {
-		return v, errGone
-	}
-	if err != nil {
-		return v, fmt.Errorf("%s: %w", what, err)
-	}
-	return v, nil
-}
-
 func sessionByToken(ctx context.Context, tx db.Unscoped, token string) (FindSessionRow, error) {
 	row, err := New(db.Q(tx)).FindSession(ctx, token)
-	return found(row, err, "find session")
+	return lookup.Or(row, err, "find session", errGone)
 }
 
 func renewSessionRow(ctx context.Context, tx db.Unscoped, token string, expiresAt, now time.Time) (bool, error) {
@@ -52,18 +43,18 @@ func resetActiveOrganization(ctx context.Context, tx db.Unscoped, sessionID, org
 
 func membershipOf(ctx context.Context, tx db.Unscoped, userID, organizationID string) (FindMembershipRow, error) {
 	row, err := New(db.Q(tx)).FindMembership(ctx, FindMembershipParams{UserID: userID, OrganizationID: organizationID})
-	return found(row, err, "find membership")
+	return lookup.Or(row, err, "find membership", errGone)
 }
 
 // organizationDeleted tells whether the organization is marked deleted; errGone when there is none.
 func organizationDeleted(ctx context.Context, tx db.Unscoped, id string) (bool, error) {
 	deleted, err := New(db.Q(tx)).FindOrganizationState(ctx, id)
-	return found(deleted, err, "find organization")
+	return lookup.Or(deleted, err, "find organization", errGone)
 }
 
 func findKey(ctx context.Context, tx db.Unscoped, keyHash string) (FindKeyByHashRow, error) {
 	row, err := New(db.Q(tx)).FindKeyByHash(ctx, keyHash)
-	return found(row, err, "find key")
+	return lookup.Or(row, err, "find key", errGone)
 }
 
 func dropKey(ctx context.Context, tx db.Unscoped, id string) error {
@@ -100,5 +91,5 @@ func hasProject(ctx context.Context, tx db.TenantTx, tenantID, projectID string)
 // hasKey is nil when the key row exists, and errGone when it does not.
 func hasKey(ctx context.Context, tx db.Unscoped, id string) (string, error) {
 	got, err := New(db.Q(tx)).KeyExists(ctx, id)
-	return found(got, err, "find key")
+	return lookup.Or(got, err, "find key", errGone)
 }

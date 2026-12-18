@@ -13,6 +13,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // Job names and interval: the cron of the Node server ran both every minute.
@@ -66,7 +67,7 @@ func (s *Service) tenantIDs(ctx context.Context) ([]string, error) {
 		ids, err = readTenantIDs(ctx, tx)
 		return err
 	})
-	return rotate(ids, s.now().Unix()/60), err
+	return slicesx.Rotate(ids, s.now().Unix()/60), err
 }
 
 // SweepText expires the text past its retention, in every project of every organization: per organization one
@@ -154,7 +155,7 @@ func (s *Service) sweepTenantLedger(ctx context.Context, tenantID string, res *L
 	}
 	res.Tenants++
 	b := budget{left: ledgerBatchesPerTenant}
-	for _, c := range rotate(cuts, s.now().Unix()/60) {
+	for _, c := range slicesx.Rotate(cuts, s.now().Unix()/60) {
 		res.Environments++
 		trimmed, err := s.trimEnvironment(ctx, tenantID, c, &b)
 		res.Trimmed += trimmed

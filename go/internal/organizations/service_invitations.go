@@ -10,6 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 )
 
@@ -56,7 +57,7 @@ func (s *Service) invite(ctx context.Context, tx db.Handle, c Caller, in InviteI
 	if !emailPattern.MatchString(email) {
 		return invited{}, refuse(statusBadRequest, "INVALID_EMAIL")
 	}
-	inviter, err := need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
+	inviter, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
 	if err != nil {
 		return invited{}, err
 	}
@@ -110,7 +111,7 @@ func (s *Service) inviteTarget(ctx context.Context, tx db.Handle, orgID, email s
 	if err != nil {
 		return Organization{}, nil, err
 	}
-	org, err := need[Organization](errOrgNotFound)(orgByID(ctx, tx, orgID))
+	org, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, orgID))
 	return org, existing, err
 }
 
@@ -182,7 +183,7 @@ const unverifiedAnswer = "EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECT
 
 // live is the invitation with that id when it is pending and did not expire.
 func (s *Service) live(ctx context.Context, tx db.Handle, id string) (Invitation, error) {
-	inv, err := need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, id))
+	inv, err := lookup.Need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, id))
 	if err == nil && (inv.Status != "pending" || !inv.ExpiresAt.After(s.now())) {
 		err = errInvitationNotFound
 	}
@@ -209,7 +210,7 @@ func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Ac
 		if err != nil {
 			return Accepted{}, err
 		}
-		accepted, err := need[Invitation](errInvitationNotFound)(moveInvitation(ctx, tx, inv.ID, "accepted", "pending"))
+		accepted, err := lookup.Need[Invitation](errInvitationNotFound)(moveInvitation(ctx, tx, inv.ID, "accepted", "pending"))
 		if err != nil {
 			return Accepted{}, err
 		}
@@ -224,7 +225,7 @@ func (s *Service) assertJoinable(ctx context.Context, tx db.Handle, organization
 	if err != nil {
 		return err
 	}
-	if _, err := need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID)); err != nil {
+	if _, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, organizationID)); err != nil {
 		return err
 	}
 	if n >= listLimit {
@@ -254,7 +255,7 @@ func (s *Service) joinAs(ctx context.Context, tx db.Handle, c Caller, inv Invita
 // Reject declines an invitation sent to the caller's email.
 func (s *Service) Reject(ctx context.Context, c Caller, invitationID string) (Invitation, error) {
 	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
-		inv, err := need[Invitation](refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!"))(invitationByID(ctx, tx, invitationID))
+		inv, err := lookup.Need[Invitation](refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!"))(invitationByID(ctx, tx, invitationID))
 		if err == nil && inv.Status != "pending" {
 			err = refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!")
 		}
@@ -262,7 +263,7 @@ func (s *Service) Reject(ctx context.Context, c Caller, invitationID string) (In
 			err = recipient(c, inv, unverifiedAnswer)
 		}
 		if err == nil {
-			_, err = need[Organization](errOrgNotFound)(orgByID(ctx, tx, inv.OrganizationID))
+			_, err = lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, inv.OrganizationID))
 		}
 		if err != nil {
 			return Invitation{}, err
@@ -283,16 +284,16 @@ func (s *Service) setStatus(ctx context.Context, tx db.Handle, inv Invitation, s
 // Cancel withdraws an invitation of an organization. Owners and admins only.
 func (s *Service) Cancel(ctx context.Context, c Caller, invitationID string) (Invitation, error) {
 	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
-		inv, err := need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, invitationID))
+		inv, err := lookup.Need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, invitationID))
 		if err != nil {
 			return inv, err
 		}
-		m, err := need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, inv.OrganizationID))
+		m, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, inv.OrganizationID))
 		if err == nil && !mayDo(m.Role, auth.Permissions{"invitation": {"cancel"}}) {
 			err = refuse(statusForbidden, "YOU_ARE_NOT_ALLOWED_TO_CANCEL_THIS_INVITATION")
 		}
 		if err == nil {
-			_, err = need[Organization](errOrgNotFound)(orgByID(ctx, tx, inv.OrganizationID))
+			_, err = lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, inv.OrganizationID))
 		}
 		if err != nil {
 			return inv, err
@@ -319,11 +320,11 @@ func (s *Service) GetInvitation(ctx context.Context, c Caller, invitationID stri
 		if err != nil {
 			return InvitationDetail{}, err
 		}
-		org, err := need[Organization](errOrgNotFound)(orgByID(ctx, tx, inv.OrganizationID))
+		org, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, inv.OrganizationID))
 		if err != nil {
 			return InvitationDetail{}, err
 		}
-		email, err := need[string](refuse(statusBadRequest, "INVITER_IS_NO_LONGER_A_MEMBER_OF_THE_ORGANIZATION"))(inviterEmail(ctx, tx, inv.InviterID, inv.OrganizationID))
+		email, err := lookup.Need[string](refuse(statusBadRequest, "INVITER_IS_NO_LONGER_A_MEMBER_OF_THE_ORGANIZATION"))(inviterEmail(ctx, tx, inv.InviterID, inv.OrganizationID))
 		return InvitationDetail{Invitation: inv, OrganizationName: org.Name, OrganizationSlug: org.Slug, InviterEmail: email}, err
 	})
 }
@@ -335,7 +336,7 @@ func (s *Service) ListInvitations(ctx context.Context, c Caller, organizationID 
 		if id == "" {
 			return nil, refuseWith(statusBadRequest, "", "Organization ID is required")
 		}
-		m, err := need[MemberUser](refuseWith(statusForbidden, "", "You are not a member of this organization"))(memberOf(ctx, tx, c.UserID, id))
+		m, err := lookup.Need[MemberUser](refuseWith(statusForbidden, "", "You are not a member of this organization"))(memberOf(ctx, tx, c.UserID, id))
 		if err == nil && !canViewInvitations(m.Role) {
 			err = refuse(statusForbidden, "YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS")
 		}
@@ -343,7 +344,7 @@ func (s *Service) ListInvitations(ctx context.Context, c Caller, organizationID 
 			return nil, err
 		}
 		all, err := invitationsOf(ctx, tx, id)
-		return visibleInvitations(all, func(i Invitation) string { return deref(i.Role) }, m.Role), err
+		return visibleInvitations(all, m.Role), err
 	})
 }
 
@@ -366,6 +367,6 @@ func (s *Service) Preview(ctx context.Context, id string) (InvitationPreview, er
 		return InvitationPreview{}, apierr.NewNotFound("Invitation not found")
 	}
 	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (InvitationPreview, error) {
-		return need[InvitationPreview](apierr.NewNotFound("Invitation not found"))(invitationPreview(ctx, tx, id))
+		return lookup.Need[InvitationPreview](apierr.NewNotFound("Invitation not found"))(invitationPreview(ctx, tx, id))
 	})
 }
