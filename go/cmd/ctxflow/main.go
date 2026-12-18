@@ -33,6 +33,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
@@ -130,7 +131,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	a.licenses.InstallEnvCert(ctx)
 	a.licenses.StartEnvActivation(ctx)
 
-	return listenAndServe(ctx, logger, cfg, a.handler, a.runner, a.purger, a.kicker)
+	return listenAndServe(ctx, logger, cfg, a)
 }
 
 // assembly is the server built by assemble: the contract layer, the HTTP handler and what the serve loop drives.
@@ -140,7 +141,9 @@ type assembly struct {
 	licenses *license.Service
 	runner   *jobs.Runner
 	purger   *purge.Service
-	kicker   *projection.Kicker
+	ingester *ingest.Service
+	// bg tracks the work that outlives a request or a tick (activation, ignored tallies, kicked rebuilds and purges).
+	bg *background.Group
 }
 
 // settings is the configuration of the modules that is read from the environment, parsed and checked.
@@ -194,7 +197,8 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
 	}
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version, Fallback: webApp})
-	licenses := license.NewService(pool, st.license, logger)
+	bg := &background.Group{}
+	licenses := license.NewService(pool, st.license, logger, bg)
 	meter := limits.NewService(pool, licenses, logger)
 	instances := instance.NewService(instance.NewRepo(pool), st.instance, licenses, meter, logger)
 	if !offline {
@@ -205,12 +209,12 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
-	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses)
+	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses, bg)
 	if err != nil {
 		return nil, err
 	}
 	purger := tenancy.purger
-	kicker, ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger)
+	ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger, bg)
 	if err != nil {
 		return nil, err
 	}
@@ -252,22 +256,22 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, runner: runner, purger: purger, kicker: kicker}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, runner: runner, purger: purger, ingester: ingester, bg: bg}, nil
 }
 
-// listenAndServe serves handler and runs the background jobs. The jobs start only once the listener is open: a port
-// in use stops the process before any sweep runs. On any return, runCtx ends first (deferred last), so drainJobs
+// listenAndServe serves the handler of a and runs the background jobs. The jobs start only once the listener is open: a
+// port in use stops the process before any sweep runs. On any return, runCtx ends first (deferred last), so drain
 // does not wait on a runner that is still looping.
-func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, handler http.Handler, runner *jobs.Runner, purger *purge.Service, kicker *projection.Kicker) error {
+func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, a *assembly) error {
 	runCtx, stop := context.WithCancel(ctx)
-	defer drainJobs(ctx, logger, runner, purger, kicker)
+	defer drain(ctx, logger, a)
 	defer stop()
 
-	ready := func(a net.Addr) {
-		logger.Info("server listening", "addr", a.String())
-		startJobs(runCtx, logger, cfg, runner)
+	ready := func(addr net.Addr) {
+		logger.Info("server listening", "addr", addr.String())
+		startJobs(runCtx, logger, cfg, a.runner)
 	}
-	if err := httpserver.Run(runCtx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
+	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, shutdownGrace, ready); err != nil {
 		return err
 	}
 	logger.Info("server stopped")
@@ -276,22 +280,21 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service) (*projection.Kicker, *ingest.Service, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service, bg *background.Group) (*ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("invalid configuration:\n%w", err)
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	projections := projection.NewService(pool, logger)
-	kicker, err := registerProjection(ctx, logger, instances, runner, projections)
-	if err != nil {
-		return nil, nil, err
+	if err := registerProjection(ctx, logger, instances, runner, projections, bg); err != nil {
+		return nil, err
 	}
-	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, projections.Hook)
+	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook)
 	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
-	return kicker, service, registerRetention(logger, contract, pool, runner, projections, purger)
+	return service, registerRetention(logger, contract, pool, runner, projections, purger)
 }
 
 // registerRetention registers the sweeps of what has expired (text, ledger) and the end-user erasure, which the purge
@@ -319,39 +322,42 @@ func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMes
 	return report, err
 }
 
-// drainJobs waits for the runs in progress. The jobs and a purge that "delete now" started share the process context,
-// which ends with the server; this runs before the pool closes.
-func drainJobs(ctx context.Context, logger *slog.Logger, runner *jobs.Runner, purger *purge.Service, kicker *projection.Kicker) {
-	runner.Wait()
-	kicker.Wait()
+// drain waits, within one grace period, for the job runs, then for the tracked background work (a purge that "delete
+// now" started, a kicked rebuild, a license call, an ignored tally in flight), and then writes the ignored tallies still
+// pending. It runs after the server stopped and before the pool closes. When the grace runs out it logs and returns.
+func drain(ctx context.Context, logger *slog.Logger, a *assembly) {
 	idle, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	defer cancel()
-	if err := purger.WhenIdle(idle); err != nil {
-		logger.Warn("a purge was still running at shutdown", "error", err.Error())
+	if err := a.runner.Wait(idle); err != nil {
+		logger.Warn("a job run was still running at shutdown", "error", err.Error())
 	}
+	if err := a.bg.Wait(idle); err != nil {
+		logger.Warn("background work was still running at shutdown", "error", err.Error())
+	}
+	a.ingester.Flush(idle)
 }
 
 // registerProjection plugs the rebuild into the instance status. The background rebuild is a job of the runner,
 // unless CTXFLOW_UPGRADE_MODE is manual (then `ctxflow sweep span:rebuild` or `ctxflow span rebuild` does it). The
 // status request kicks it when chains are pending.
-func registerProjection(ctx context.Context, logger *slog.Logger, instances *instance.Service, runner *jobs.Runner, projections *projection.Service) (*projection.Kicker, error) {
+func registerProjection(ctx context.Context, logger *slog.Logger, instances *instance.Service, runner *jobs.Runner, projections *projection.Service, bg *background.Group) error {
 	mode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
 	if err != nil {
-		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	kicker := projection.NewKicker(ctx, func(ctx context.Context) error {
+	kicker := projection.NewKicker(ctx, bg, func(ctx context.Context) error {
 		_, err := runner.Run(ctx, projection.JobName)
 		return err
 	}, logger)
 	kick := func() {}
 	if mode != projection.UpgradeManual {
 		if err := projections.RegisterJob(runner); err != nil {
-			return nil, err
+			return err
 		}
 		kick = kicker.Kick
 	}
 	instances.OnRebuildPending(kick)
-	return kicker, nil
+	return nil
 }
 
 // sweep runs the named jobs (all of them when none is named) once, with the same lock as the in-process runner, for an
@@ -367,7 +373,7 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	}
 	defer pool.Close()
 	runner := jobs.New(pool, logger)
-	purger, err := purge.NewService(ctx, pool, runner, logger)
+	purger, err := purge.NewService(ctx, pool, runner, &background.Group{}, logger)
 	if err != nil {
 		return err
 	}
@@ -428,12 +434,12 @@ type tenancy struct {
 }
 
 // registerTenancy declares the operations of projects, environments and their ingest keys.
-func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service) (tenancy, error) {
+func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service, bg *background.Group) (tenancy, error) {
 	ledgerRetention, err := config.LedgerRetentionFromEnv(os.Getenv)
 	if err != nil {
 		return tenancy{}, err
 	}
-	purger, err := purge.NewService(ctx, pool, runner, logger)
+	purger, err := purge.NewService(ctx, pool, runner, bg, logger)
 	if err != nil {
 		return tenancy{}, err
 	}
