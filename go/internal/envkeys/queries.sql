@@ -40,3 +40,8 @@ FOR UPDATE;
 -- Links an unreplaced key to its replacement.
 UPDATE api_key SET replaced_by_id = @replaced_by_id
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id AND replaced_by_id IS NULL;
+
+-- name: DeleteKey :exec
+-- Deletes a key that was never handed out (the compensation of a failed creation); no error when it is gone.
+DELETE FROM api_key
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND id = @id;

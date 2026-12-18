@@ -63,7 +63,7 @@ func (s *Service) List(ctx context.Context, c tenant.Context, projectID string) 
 		if err := assertProjectLive(ctx, tx, c.TenantID, projectID, false); err != nil {
 			return err
 		}
-		out, err = readStatuses(ctx, tx, c.TenantID, projectID, c.Role, now)
+		out, err = readStatuses(ctx, tx, c.TenantID, projectID, nil, c.Role, now)
 		return err
 	})
 	return out, err
@@ -74,7 +74,7 @@ func (s *Service) Status(ctx context.Context, c tenant.Context, environmentID st
 	now := s.now()
 	err = db.WithEnvironment(ctx, s.pool, c.TenantID, c.ProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
 		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-			rows, err := readStatuses(ctx, tx, env.TenantID, env.ProjectID, c.Role, now)
+			rows, err := readStatuses(ctx, tx, env.TenantID, env.ProjectID, &env.EnvironmentID, c.Role, now)
 			if err != nil {
 				return err
 			}

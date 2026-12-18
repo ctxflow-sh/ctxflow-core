@@ -105,3 +105,12 @@ func chainKeys(ctx context.Context, tx db.TenantTx, sc scope, keyID, replacedByI
 	}
 	return nil
 }
+
+// removeKey deletes a key of the environment; no error when it is gone.
+func removeKey(ctx context.Context, tx db.TenantTx, sc scope, keyID string) error {
+	err := New(db.Q(tx)).DeleteKey(ctx, DeleteKeyParams{TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: sc.environmentID, ID: keyID})
+	if err != nil {
+		return fmt.Errorf("delete key: %w", err)
+	}
+	return nil
+}
