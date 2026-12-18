@@ -54,12 +54,33 @@ type Service struct {
 	fetch  Fetcher
 	// docs are the metadata documents a test registered (the test build route), by client id.
 	docs sync.Map
+	// failedDocs are the metadata documents whose last fetch failed, by client id: they are not fetched again for
+	// documentRetryAfter.
+	failedDocs sync.Map
 	// keySets are the key sets read from the jwks_uri of private_key_jwt clients.
 	keySets keysCache
 
 	mu       sync.Mutex
 	keys     []signKey
 	keysRead time.Time
+	// kidReload is when a token with an unknown key id last forced a read of the keys.
+	kidReload time.Time
+}
+
+// kidReloadCooldown is the least time between two forced reads of the keys caused by unknown key ids, so a client that
+// sends tokens with made-up ids cannot make a database read of every request.
+const kidReloadCooldown = 30 * time.Second
+
+// claimKidReload says whether an unknown key id may force a read of the keys now, and if so starts the cooldown.
+func (s *Service) claimKidReload() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if !s.kidReload.IsZero() && now.Sub(s.kidReload) < kidReloadCooldown {
+		return false
+	}
+	s.kidReload = now
+	return true
 }
 
 // NewService returns a Service for the instance identified by id; secret is BETTER_AUTH_SECRET.
@@ -70,6 +91,7 @@ func NewService(pool *db.Pool, cfg Config, id Identity, secret string, fetch Fet
 // RegisterTestDocument makes the metadata document of a client id answer from memory (the test build route).
 func (s *Service) RegisterTestDocument(clientID string, document []byte) {
 	s.docs.Store(clientID, document)
+	s.failedDocs.Delete(clientID)
 }
 
 func (s *Service) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
@@ -155,10 +177,11 @@ func (s *Service) parseKey(row ListKeysRow) (signKey, error) {
 // loadKeys returns the keys of the jwks table, newest first, read at most every 20 seconds unless force is set.
 func (s *Service) loadKeys(ctx context.Context, force bool) ([]signKey, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !force && s.keys != nil && s.now().Sub(s.keysRead) < 20*time.Second {
+		defer s.mu.Unlock()
 		return s.keys, nil
 	}
+	s.mu.Unlock() // not held across the read: two readers may both read, and the later store wins
 	var rows []ListKeysRow
 	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
 		rows, err = listKeysTx(ctx, tx)
@@ -174,7 +197,9 @@ func (s *Service) loadKeys(ctx context.Context, force bool) ([]signKey, error) {
 		}
 		keys = append(keys, k)
 	}
+	s.mu.Lock()
 	s.keys, s.keysRead = keys, s.now()
+	s.mu.Unlock()
 	return keys, nil
 }
 
@@ -337,6 +362,11 @@ func (s *Service) verifySignature(ctx context.Context, jws *jose.JSONWebSignatur
 		return apierr.New(apierr.Unavailable, "The signing keys cannot be read")
 	}
 	for attempt := range 2 {
+		// The second pass is a forced read, for a key another node just created; it is limited, so an unknown key id
+		// fails at once while the cooldown lasts.
+		if attempt == 1 && !s.claimKidReload() {
+			break
+		}
 		keys, err := s.loadKeys(ctx, attempt == 1)
 		if err != nil {
 			return nil, unavailable(err)

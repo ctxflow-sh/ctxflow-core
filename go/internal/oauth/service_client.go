@@ -113,8 +113,52 @@ func (s *Service) cimdAllowed(raw string) bool {
 	return ok && s.cfg.CIMD && (len(s.cfg.CIMDHosts) == 0 || slices.Contains(s.cfg.CIMDHosts, u.Hostname()))
 }
 
-// fetchDocument reads and validates the document of a client id.
+// documentRetryAfter is how long a client id whose document failed is left alone: its authorization requests fail with
+// the same refusal, and a stored client keeps being served from its row (stale-if-error), without a new fetch.
+const documentRetryAfter = 5 * time.Minute
+
+// maxFailedDocs bounds the memory of failed fetches; past it a new failure is not remembered.
+const maxFailedDocs = 1000
+
+// failedDocument is the failure of a fetch, kept until `until`.
+type failedDocument struct {
+	err   error
+	until time.Time
+}
+
+// fetchDocument reads and validates the document of a client id. A failure is remembered for documentRetryAfter and
+// answered again without a fetch; an ended context is not a failure of the document.
 func (s *Service) fetchDocument(ctx context.Context, clientID string) (CIMDDocument, error) {
+	now := s.now()
+	if v, ok := s.failedDocs.Load(clientID); ok {
+		if f, ok := v.(failedDocument); ok && now.Before(f.until) {
+			return CIMDDocument{}, f.err
+		}
+		s.failedDocs.Delete(clientID)
+	}
+	doc, err := s.readDocument(ctx, clientID)
+	if err != nil && ctx.Err() == nil {
+		s.rememberFailure(clientID, err, now)
+	}
+	return doc, err
+}
+
+func (s *Service) rememberFailure(clientID string, err error, now time.Time) {
+	n := 0
+	s.failedDocs.Range(func(k, v any) bool {
+		if f, ok := v.(failedDocument); ok && !now.Before(f.until) {
+			s.failedDocs.Delete(k)
+			return true
+		}
+		n++
+		return true
+	})
+	if n < maxFailedDocs {
+		s.failedDocs.Store(clientID, failedDocument{err: err, until: now.Add(documentRetryAfter)})
+	}
+}
+
+func (s *Service) readDocument(ctx context.Context, clientID string) (CIMDDocument, error) {
 	body, ttl, err := s.document(ctx, clientID)
 	if err != nil {
 		return CIMDDocument{}, refuse("invalid_client", err.Error())
