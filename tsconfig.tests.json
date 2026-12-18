@@ -9,9 +9,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": [
-    "tests",
-    "vitest.integration.config.ts",
-    "playwright.config.ts"
-  ]
+  "include": ["tests", "vitest.integration.config.ts", "playwright.config.ts"]
 }
