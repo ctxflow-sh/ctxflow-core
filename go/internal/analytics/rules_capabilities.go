@@ -214,7 +214,10 @@ func summarizeIgnored(raw []byte, now time.Time) IgnoredAttributesSummary {
 		if a.Count != b.Count {
 			return a.Count > b.Count
 		}
-		return a.Key < b.Key
+		if a.Key != b.Key {
+			return a.Key < b.Key
+		}
+		return a.Reason < b.Reason
 	})
 	if len(out.TopKeys) > ignoredTopKeys {
 		out.TopKeys = out.TopKeys[:ignoredTopKeys]
