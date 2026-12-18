@@ -5,6 +5,7 @@ pnpm-lock.yaml
 server/db/migrations
 server/semconv/generated.ts
 server/semconv/*.json
+go/internal/semconv/*.json
 server/semconv/conformance/*.json
 .quality
 test-results

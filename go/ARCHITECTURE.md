@@ -108,16 +108,17 @@ all, only delays the removal of data that is already hidden from every read.
   build route answers with). A module registers its jobs on the runner when it is built. Every job runs every minute, as
   the cron of the Node server did:
 
-  | Job              | Module      | Does                                                                                          |
-  | ---------------- | ----------- | --------------------------------------------------------------------------------------------- |
-  | `purge:sweep`    | `purge`     | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
-  | `text:sweep`     | `retention` | Expires the text past the retention of its project (the row stays, `value` null).             |
-  | `ledger:sweep`   | `retention` | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.      |
-  | `span:rebuild`   | `projection`| The background rebuild of the span projection (see its package).                              |
+  | Job            | Module       | Does                                                                                                                                              |
+  | -------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `purge:sweep`  | `purge`      | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`   | `retention`  | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
+  | `ledger:sweep` | `retention`  | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
+  | `span:rebuild` | `projection` | The background rebuild of the span projection (see its package).                                                                                  |
 
   As in the Node server, the erasure runs inside `purge:sweep` (first, in the same locked run) and the report is
   `{erasures, ...purge}`. The Node server also had `auth:sweep` (expired auth and OAuth rows); it belongs to the OAuth
   module.
+
 - `ctxflow serve` starts the runner: each job runs once at start-up (so a container that lives less than a minute still
   sweeps) and then every interval, with a jitter of 10% so replicas do not tick together. On shutdown the context ends
   and the process waits for the runs in progress.
@@ -158,7 +159,7 @@ physical clean-up later.
     and put one range per environment, the way the TypeScript catalog reader does.
   - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
 - **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
-  project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
+project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
   `expired_at` set) even before `text:sweep` runs: take the retention from the same `project` row the reader already
   reads. The export of text must hide it the same way.
 - **Erasure.** A request deletes the `span` rows of the traces in its own transaction and the projection skips the
