@@ -11,6 +11,7 @@
     "server/test-build/run-task-route.ts",
     "server/test-build/cimd-documents.ts",
     "server/test-build/revoke-consent-route.ts",
+    "server/test-build/purge-idle-route.ts",
     "server/cli/*.ts",
     "scripts/*.ts",
     "shared/demo-agent/protocol.ts",

@@ -132,7 +132,7 @@ export const orgContract = {
     tags: ["Organization"],
     summary: "Delete the active organization",
     description:
-      "Owner only. It disappears at once for every member, its API keys stop working (401), its pending invitations are cancelled and its data is purged after the grace period. Every member's session moves to their next organization, if any.",
+      "Owner only. It disappears at once for every member, its service keys and personal tokens stop working (401, as a revoked key; a session of it still gets 403), its pending invitations are cancelled and its data is purged after the grace period. Every member's session moves to their next organization, if any.",
   })
     .meta({ status: "done", audience: "internal" })
     .input(noInput)

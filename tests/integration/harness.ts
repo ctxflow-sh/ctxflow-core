@@ -58,6 +58,20 @@ export async function runTaskUntil(
   throw new Error(`${name} did not finish in ${maxRuns} runs`);
 }
 
+/**
+ * Waits until the background `purge:sweep` kicked by a delete has finished (nothing running, nothing
+ * queued), through the test-build route `POST /api/_test/purge/idle`.
+ */
+export async function waitPurgeIdle(
+  server: Pick<RunningServer, "baseUrl">,
+): Promise<void> {
+  const res = await fetch(`${server.baseUrl}/api/_test/purge/idle`, {
+    method: "POST",
+    headers: { origin: server.baseUrl },
+  });
+  if (!res.ok) throw new Error(`purge idle -> ${res.status}`);
+}
+
 /** A time window that covers the data of every test: the `from` and `to` query parameters the read API requires. */
 export const WINDOW = "from=1970-01-01T00:00:00Z&to=2100-01-01T00:00:00Z";
 

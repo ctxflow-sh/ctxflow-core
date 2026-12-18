@@ -89,6 +89,11 @@ export default defineNitroConfig({
           method: "post",
           handler: at("./server/test-build/run-task-route.ts"),
         },
+        {
+          route: "/api/_test/purge/idle",
+          method: "post",
+          handler: at("./server/test-build/purge-idle-route.ts"),
+        },
       ]
     : [],
   // Worker entry with a request body cap (see workers/entry.ts); Workers build only.

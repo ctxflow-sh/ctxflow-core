@@ -27,6 +27,7 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant } from "./seed.ts";
+import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
 
 interface TestKey {
   kid: string;
@@ -325,4 +326,228 @@ describe("license cert (V1)", () => {
     const res = await fetch(`${server.baseUrl}/api/v1/license`);
     expect(res.status).toBe(401);
   });
+});
+
+/** The licensing tables as one digest, to show a refused call changed no row (except the clock mark, passed separately). */
+async function licensingDigest(): Promise<string> {
+  const rows = await admin<{ doc: string }[]>`
+    select doc from (
+      select 'license:' || to_jsonb(l)::text as doc from licensing.instance_license l
+      union all select 'seen:' || to_jsonb(i)::text from licensing.license_iat_seen i
+      union all select 'org:' || to_jsonb(o)::text from licensing.org_license o
+    ) q order by doc`;
+  return createHash("sha256")
+    .update(rows.map((r) => r.doc).join("\n"))
+    .digest("hex");
+}
+
+describe("pasted cert: persisted effects (`license.cert.create`)", () => {
+  it("lifecycle: stores the cert, keeps the renewal state for the same license and clears it for another", async () => {
+    const iat = now() - 100;
+    const first = await postCert(makeCert(payload({ iat })));
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ state: "active", plan: "paid" });
+
+    const [stored] = await admin<
+      {
+        license_id: string;
+        iat: string;
+        renewal_token: string | null;
+        last_renewed_at: Date | null;
+        cert_raw: string;
+      }[]
+    >`select license_id, iat::text, renewal_token, last_renewed_at, cert_raw from licensing.instance_license`;
+    expect(stored).toMatchObject({
+      license_id: "lic_test",
+      iat: String(iat),
+      renewal_token: null,
+      last_renewed_at: null,
+    });
+    expect(JSON.parse(stored?.cert_raw ?? "{}")).toMatchObject({
+      payload: { license_id: "lic_test", plan: "paid" },
+    });
+    const [seen] = await admin<
+      { max_iat: string }[]
+    >`select max_iat::text from licensing.license_iat_seen where license_id = 'lic_test'`;
+    expect(seen?.max_iat).toBe(String(iat));
+    const [clock] = await admin<
+      { max_seen_now: string }[]
+    >`select max_seen_now::text from licensing.instance`;
+    expect(Number(clock?.max_seen_now)).toBeGreaterThanOrEqual(now() - 5);
+
+    // The same license, newer: the renewal token and the renewal time stay (set here as an activation would).
+    await admin`update licensing.instance_license set renewal_token = 'tok-kept', last_renewed_at = now()`;
+    const newer = await postCert(
+      makeCert(payload({ iat: iat + 50, plan: "paid-2" })),
+    );
+    expect(newer.status).toBe(200);
+    const [kept] = await admin<
+      {
+        renewal_token: string | null;
+        last_renewed_at: Date | null;
+        iat: string;
+      }[]
+    >`select renewal_token, last_renewed_at, iat::text from licensing.instance_license`;
+    expect(kept?.renewal_token).toBe("tok-kept");
+    expect(kept?.last_renewed_at).not.toBeNull();
+    expect(kept?.iat).toBe(String(iat + 50));
+    expect((await status()).plan).toBe("paid-2");
+
+    // Another license: both are cleared and the high-water mark of each license is kept.
+    const other = await postCert(
+      makeCert(payload({ license_id: "lic_other", iat: iat + 60 })),
+    );
+    expect(other.status).toBe(200);
+    const [swapped] = await admin<
+      {
+        license_id: string;
+        renewal_token: string | null;
+        last_renewed_at: Date | null;
+      }[]
+    >`select license_id, renewal_token, last_renewed_at from licensing.instance_license`;
+    expect(swapped).toMatchObject({
+      license_id: "lic_other",
+      renewal_token: null,
+      last_renewed_at: null,
+    });
+    const marks = await admin<
+      { license_id: string }[]
+    >`select license_id from licensing.license_iat_seen where license_id in ('lic_test', 'lic_other') order by license_id`;
+    expect(marks.map((m) => m.license_id)).toEqual(["lic_other", "lic_test"]);
+    // Read back.
+    expect(await status()).toMatchObject({
+      state: "active",
+      lastRenewedAt: null,
+    });
+  });
+
+  it("a rejected cert leaves the stored license and every licensing row as they were", async () => {
+    expect((await postCert(makeCert(payload()))).status).toBe(200);
+    const before = await licensingDigest();
+    await admin`update licensing.instance set max_seen_now = 0`;
+    for (const [cert, code, reason] of [
+      [
+        makeCert(payload(), [{ ...asActive, key: "AAAA" }]),
+        400,
+        "bad_signature",
+      ],
+      [makeCert(payload({ scope: "org", org_id: "x" })), 400, "wrong_scope"],
+      [makeCert(payload({ iat: now() - 9000 })), 409, "older_cert"],
+    ] as const) {
+      const res = await postCert(cert);
+      expect(res.status, reason).toBe(code);
+      expect(await res.json(), reason).toMatchObject({ data: { reason } });
+    }
+    expect(await licensingDigest()).toBe(before);
+    // The trace a refusal leaves by design: the clock mark moved.
+    const [clock] = await admin<
+      { max_seen_now: string }[]
+    >`select max_seen_now::text from licensing.instance`;
+    expect(Number(clock?.max_seen_now)).toBeGreaterThanOrEqual(now() - 5);
+    expect((await status()).state).toBe("active");
+  });
+});
+
+describe("license routes by role (`license.*`)", () => {
+  let world: World;
+  beforeAll(async () => {
+    world = await seedWorld(admin, server);
+  });
+
+  const roles = ["owner", "admin", "member", "viewer"] as const;
+  const routes = [
+    { path: "/api/v1/license/activate", body: { key: "k" } },
+    { path: "/api/v1/license/cert", body: { cert: "{}" } },
+    { path: "/api/v1/license/renew", body: {} },
+  ];
+  const rows = roles.flatMap((role) =>
+    routes.map((route) => ({ role, ...route })),
+  );
+  it.each(rows)(
+    "$role of an organization that is not the instance admin: $path is 403, nothing changed",
+    async ({ role, path, body }) => {
+      expect((await postCert(makeCert(payload()))).status).toBe(200);
+      const before = await licensingDigest();
+      const beforeA = await snapshotTenant(admin, world.A.tenant.tenantId);
+      const res = await api(
+        server,
+        { cookie: world.A.cookies[role] },
+        "POST",
+        path,
+        body,
+      );
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ code: "FORBIDDEN", status: 403 });
+      expect(await licensingDigest()).toBe(before);
+      expect(await snapshotTenant(admin, world.A.tenant.tenantId)).toEqual(
+        beforeA,
+      );
+    },
+  );
+
+  it.each(roles.filter((r) => r !== "owner").map((role) => ({ role })))(
+    "$role cannot refresh the org cert (owner only): 403, nothing changed",
+    async ({ role }) => {
+      const before = await licensingDigest();
+      const res = await api(
+        server,
+        { cookie: world.A.cookies[role] },
+        "POST",
+        "/api/v1/license/org-cert/refresh",
+        {},
+      );
+      expect(res.status).toBe(403);
+      expect(await licensingDigest()).toBe(before);
+    },
+  );
+
+  it.each(roles.map((role) => ({ role })))(
+    "$role reads the reduced license status: canManage false, no instance fields",
+    async ({ role }) => {
+      const res = await api(
+        server,
+        { cookie: world.A.cookies[role] },
+        "GET",
+        "/api/v1/license",
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ canManage: false, state: "unlicensed" });
+      for (const field of ["instanceId", "lastRenewedAt", "keyFromEnv"]) {
+        expect(res.body, field).not.toHaveProperty(field);
+      }
+    },
+  );
+
+  const licenseRoutes = [
+    { method: "GET" as const, path: "/api/v1/license" },
+    { method: "POST" as const, path: "/api/v1/license/activate" },
+    { method: "POST" as const, path: "/api/v1/license/cert" },
+    { method: "POST" as const, path: "/api/v1/license/renew" },
+    { method: "POST" as const, path: "/api/v1/license/org-cert/refresh" },
+  ];
+  it.each(licenseRoutes)(
+    "$method $path with no credential and the exact Origin is 401 UNAUTHORIZED",
+    async ({ method, path }) => {
+      const res = await fetch(`${server.baseUrl}${path}`, {
+        method,
+        headers: { origin: server.baseUrl, "content-type": "application/json" },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toMatchObject({ code: "UNAUTHORIZED" });
+    },
+  );
+  it.each(licenseRoutes)(
+    "$method $path with an invalid Bearer credential is 401",
+    async ({ method, path }) => {
+      const res = await api(
+        server,
+        { bearer: "not-a-credential" },
+        method,
+        path,
+        method === "POST" ? {} : undefined,
+      );
+      expect(res.status).toBe(401);
+    },
+  );
 });

@@ -2,6 +2,7 @@ import { getRequestHeader, getRequestURL, setResponseHeader } from "h3";
 import type { H3Event } from "h3";
 import { CREDENTIAL_PREFIXES, type CredentialKind } from "#shared/credentials";
 import {
+  assertDatabaseReachable,
   consumeKeyRate,
   resolveCredentialContext,
 } from "../credentials/credentials.service";
@@ -69,10 +70,10 @@ export function bearerChallenge(
 
 /**
  * The caller that a credential stands for, or a `DomainError`: UNAUTHORIZED (with `WWW-Authenticate`)
- * for a key that is unknown, revoked, expired or whose owner is gone, or an OAuth token that is
- * invalid or whose consent was revoked; FORBIDDEN when the credential is valid but its
- * organization, project or membership no longer allows access. For a key the plugin checks it
- * (enabled, not expired) and records its use; for an OAuth token the signature and claims are
+ * for a key that is unknown, revoked, expired or whose owner or organization is gone or deleted, or an OAuth token that is
+ * invalid or whose consent was revoked; FORBIDDEN when the project or membership no longer
+ * allows access (a key of a deleted organization is 401). For a key the plugin checks it (enabled,
+ * not expired) and records its use; for an OAuth token the signature and claims are
  * checked here; the rest is checked on every request (`resolveCredentialContext`,
  * `resolveOAuthContext`).
  */
@@ -95,7 +96,10 @@ export async function requireCredential(
       body: { key: presented.secret, configId: presented.kind },
     });
     const key = verified.valid ? verified.key : null;
-    if (key === null) throw unauthorized();
+    if (key === null) {
+      await assertDatabaseReachable();
+      throw unauthorized();
+    }
     // Only a key that is valid counts: a dead one stays 401. Before the owner is resolved, so a
     // client that loops on a key whose organization is gone is limited too.
     const limited = await consumeKeyRate(key.id);

@@ -30,6 +30,7 @@ import {
   missingSignalsUnlockedBy,
 } from "#shared/metrics";
 import type { LedgerContext } from "../ledger";
+import { latestSpan } from "../trace/trace.repo";
 import {
   decodeJsonCursor,
   decodeTimeCursor,
@@ -150,6 +151,7 @@ function liveCtes(chain: LedgerContext, query: NeverRetrievedQuery): SQL {
       from span
       join span_document d on d.span_id = span.id
       where ${window} and (span.tool_name is not null or span.tool_kind is not null)
+        and ${latestSpan("span", chain)}
         and d.kind = 'chunk'),
     seen as materialized (select distinct item_ref from seen0),
     -- A document is retrieved when a retrieved item declares its source_id: it counts as retrieved in

@@ -129,6 +129,14 @@ export async function revokeServiceKey(
   return row;
 }
 
+/** Deletes a service key that was never handed out, only to compensate a failed creation (no endpoint); no error when it is gone. */
+export async function deleteServiceKey(
+  ctx: TenantContext,
+  keyId: string,
+): Promise<void> {
+  await repo.deleteOwned("service", ctx.tenantId, keyId);
+}
+
 /** The personal tokens of the user, in every organization, newest first. */
 export function listPersonalTokens(userId: string): Promise<CredentialRow[]> {
   return repo.listOwned("personal", userId);
@@ -183,10 +191,10 @@ export interface VerifiedCredential {
 
 /**
  * The caller a verified key stands for, checked against the database now, on every request:
- * - service key: the organization exists and is not deleted, and a key limited to a project still
+ * - service key: the organization exists and is not deleted (else 401, as a revoked key), and a key limited to a project still
  *   has that live project in the organization. The role is the one fixed in the key.
- * - personal token: the user is still a member of the organization of the token, which is not
- *   deleted. The role is read from the membership now, never from the token.
+ * - personal token: the organization of the token exists and is not deleted (else 401), and the
+ *   user is still a member of it. The role is read from the membership now, never from the token.
  * UNAUTHORIZED when the key is not usable at all (unreadable metadata, its organization is gone);
  * FORBIDDEN when it is valid but what it points to no longer allows access.
  */
@@ -198,8 +206,9 @@ export async function resolveCredentialContext(
     if (metadata === null) throw unauthorized();
     const tenantId = credential.referenceId;
     const organization = await repo.findOrganizationState(tenantId);
-    if (organization === undefined) throw unauthorized();
-    if (organization.deleted) throw forbidden("This organization was deleted");
+    if (organization === undefined || organization.deleted) {
+      throw unauthorized();
+    }
     const { projectId } = metadata;
     if (projectId !== undefined) {
       await withTenant({ tenantId }, (uow) =>
@@ -220,6 +229,12 @@ export async function resolveCredentialContext(
   }
   const metadata = parsePersonalMetadata(credential.metadata);
   if (metadata === null) throw unauthorized();
+  const organization = await repo.findOrganizationState(
+    metadata.organizationId,
+  );
+  if (organization === undefined || organization.deleted) {
+    throw unauthorized();
+  }
   return resolveMemberContext(credential.referenceId, metadata.organizationId);
 }
 
@@ -240,6 +255,11 @@ export async function resolveMemberContext(
   const role = parseOrgRole(membership.role);
   if (role === null) throw forbidden();
   return { actor: { kind: "user", userId }, tenantId, role };
+}
+
+/** Throws the database error when it is unreachable (Better Auth reports it as an invalid key). */
+export function assertDatabaseReachable(): Promise<void> {
+  return repo.probeDatabase();
 }
 
 /**

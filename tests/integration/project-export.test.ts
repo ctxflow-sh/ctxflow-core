@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { OrgRole } from "../../shared/access";
 import {
@@ -10,9 +11,18 @@ import {
 import {
   getRaw,
   postTraces,
+  runTaskUntil,
   startServer,
   type RunningServer,
 } from "./harness.ts";
+import { usageSchema } from "../../shared/limits";
+import {
+  api,
+  seedWorld,
+  snapshotTenant,
+  type Credential,
+  type World,
+} from "./world.ts";
 import {
   seedEnvironment,
   seedSession,
@@ -242,5 +252,442 @@ describe("project export (NDJSON)", () => {
     expect(await status("admin")).toBe(200);
     expect(await status("member")).toBe(403);
     expect(await status("viewer")).toBe(403);
+  });
+});
+
+/** Result of {@link exportAs}: the JSON error envelope, or the streamed text of a success. */
+interface ExportResponse {
+  status: number;
+  body: unknown;
+  headers: Headers;
+}
+
+/** GETs the export as `credential`. `api` cannot be used: it parses any `*json` content type, and NDJSON is not one document. */
+async function exportAs(
+  srv: RunningServer,
+  credential: Credential,
+  projectId: string,
+  query = "",
+): Promise<ExportResponse> {
+  const headers: Record<string, string> =
+    "cookie" in credential
+      ? { cookie: credential.cookie }
+      : { authorization: `Bearer ${credential.bearer}` };
+  const res = await fetch(
+    `${srv.baseUrl}/api/v1/projects/${projectId}/export${query}`,
+    { headers },
+  );
+  const text = await res.text();
+  const streamed =
+    res.status === 200 ||
+    !(res.headers.get("content-type") ?? "").includes("json");
+  return {
+    status: res.status,
+    body: streamed ? text : (JSON.parse(text) as unknown),
+    headers: res.headers,
+  };
+}
+
+/** An error of the export route has the envelope `{ defined, code, status, message }`; the envelope fixes the shape, not `defined`. */
+function expectEnvelope(body: unknown, code: string, status: number): void {
+  expect(body).toMatchObject({ code, status });
+  // The export route is outside the contract: its errors are not declared, so `defined` is false.
+  expect(body).toEqual(
+    expect.objectContaining({ defined: false, message: expect.any(String) }),
+  );
+}
+
+describe("project export: contents (X1)", () => {
+  it("writes the manifest, the chained ledger rows and the text rows with their stored values, and changes nothing", async () => {
+    const w = await seedWorld(admin, server);
+    const a1 = w.A.tenant;
+    const a2 = await seedEnvironment(admin, a1, "staging");
+    const text = "café ✓ text";
+    await ingest(a1, "d1", 2, text);
+    await ingest(a2, "d2", 1);
+    const before = await snapshotTenant(admin, a1.tenantId);
+    const ledgerBefore = await admin<{ n: number }[]>`
+      select count(*)::int as n from evidence_event where project_id = ${a1.projectId}`;
+
+    const res = await exportAs(
+      server,
+      { cookie: w.A.cookies.owner },
+      a1.projectId,
+    );
+    expect(res.status).toBe(200);
+    const lines = parseLines(String(res.body));
+    const [manifest] = lines;
+    if (manifest?.type !== "manifest") throw new Error("no manifest");
+    expect(manifest.project.id).toBe(a1.projectId);
+    // Environments are in creation order.
+    expect(manifest.environments.map((e) => e.id)).toEqual([
+      a1.environmentId,
+      a2.environmentId,
+    ]);
+    expect(Date.parse(manifest.exported_at)).toBeLessThanOrEqual(Date.now());
+
+    // Ledger rows: every kind, in seq order, each linked to the previous by hash.
+    for (const env of [a1, a2]) {
+      const rows = lines.flatMap((l) =>
+        l.type === "event" && l.environment_id === env.environmentId ? [l] : [],
+      );
+      expect(new Set(rows.map((r) => r.kind))).toEqual(
+        new Set(["span", "resource", "scope"]),
+      );
+      rows.forEach((row, i) => {
+        expect(row.hash).not.toBe("");
+        expect(row.content_hash).not.toBe("");
+        expect(row.redacted_at).toBeNull();
+        expect(row.prev_hash).toBe(i === 0 ? null : rows[i - 1]?.hash);
+      });
+      const [dbHead] = await admin<{ hash: string }[]>`
+        select hash from evidence_chain_head where environment_id = ${env.environmentId}`;
+      expect(rows.at(-1)?.hash).toBe(dbHead?.hash);
+    }
+    // Text rows: the value as stored, its size in bytes, not truncated, not expired.
+    const texts = lines.flatMap((l) =>
+      l.type === "text" && l.environment_id === a1.environmentId ? [l] : [],
+    );
+    expect(texts).toHaveLength(2);
+    for (const t of texts) {
+      expect(t).toMatchObject({
+        value: text,
+        key: "input.value",
+        location: "span",
+        position: 0,
+        bytes: Buffer.byteLength(text),
+        truncated: false,
+        expired_at: null,
+      });
+    }
+    // Nothing changed: the export is a read (no limit configured, so no counter either).
+    expect(await snapshotTenant(admin, a1.tenantId)).toEqual(before);
+    expect(
+      await admin<{ n: number }[]>`
+        select count(*)::int as n from evidence_event where project_id = ${a1.projectId}`,
+    ).toEqual(ledgerBefore);
+    expect(
+      await admin`select 1 from limit_counter where tenant_id = ${a1.tenantId}`,
+    ).toHaveLength(0);
+  });
+
+  it("exports expired text as a row with a null value and its expired_at, once the text sweep ran", async () => {
+    const t = await seedTenant(admin, "export-expired");
+    const cookie = await seedSession(admin, t);
+    await ingest(t, "e1", 1, "will expire");
+    const settings = await api(
+      server,
+      { cookie },
+      "PATCH",
+      `/api/v1/projects/${t.projectId}/settings`,
+      { textRetentionDays: 1 },
+    );
+    expect(settings.status).toBe(200);
+    // SQL on purpose: `received_at` is the server clock, and the API cannot make text older.
+    await admin`update span_text set received_at = now() - interval '3 days' where project_id = ${t.projectId}`;
+    await runTaskUntil(
+      server,
+      "text:sweep",
+      async () =>
+        (
+          await admin`select 1 from span_text where project_id = ${t.projectId} and value is not null`
+        ).length === 0,
+    );
+    const res = await exportAs(server, { cookie }, t.projectId);
+    const texts = parseLines(String(res.body)).flatMap((l) =>
+      l.type === "text" ? [l] : [],
+    );
+    expect(texts).toHaveLength(1);
+    expect(texts[0]?.value).toBeNull();
+    expect(texts[0]?.expired_at).not.toBeNull();
+    expect(texts[0]?.key).toBe("input.value");
+  });
+
+  it("does not export a deleted environment", async () => {
+    const w = await seedWorld(admin, server);
+    const kept = w.A.tenant;
+    const gone = await seedEnvironment(admin, kept, "to-delete");
+    await ingest(kept, "a7", 1);
+    await ingest(gone, "a8", 1);
+    const owner: Credential = { cookie: w.A.cookies.owner };
+    const del = await api(
+      server,
+      owner,
+      "DELETE",
+      `/api/v1/projects/${kept.projectId}/environments/${gone.environmentId}`,
+    );
+    expect(del.status).toBe(200);
+    const res = await exportAs(server, owner, kept.projectId);
+    expect(res.status).toBe(200);
+    const lines = parseLines(String(res.body));
+    const [manifest] = lines;
+    if (manifest?.type !== "manifest") throw new Error("no manifest");
+    expect(manifest.environments.map((e) => e.id)).toEqual([
+      kept.environmentId,
+    ]);
+    expect(String(res.body)).not.toContain(gone.environmentId);
+    expect(
+      lines.some(
+        (l) => l.type === "event" && l.environment_id === kept.environmentId,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("project export: roles, other organization and invalid input", () => {
+  let w: World;
+  beforeAll(async () => {
+    w = await seedWorld(admin, server);
+    await ingest(w.A.tenant, "f1", 1);
+    await ingest(w.B.tenant, "f2", 1);
+  });
+
+  const roleRows: {
+    name: string;
+    pick: (w: World) => Credential;
+    status: number;
+  }[] = [
+    {
+      name: "cookie:owner",
+      pick: (x) => ({ cookie: x.A.cookies.owner }),
+      status: 200,
+    },
+    {
+      name: "cookie:admin",
+      pick: (x) => ({ cookie: x.A.cookies.admin }),
+      status: 200,
+    },
+    {
+      name: "cookie:member",
+      pick: (x) => ({ cookie: x.A.cookies.member }),
+      status: 403,
+    },
+    {
+      name: "cookie:viewer",
+      pick: (x) => ({ cookie: x.A.cookies.viewer }),
+      status: 403,
+    },
+    {
+      name: "service-key:admin",
+      pick: (x) => ({ bearer: x.A.serviceKeys.admin.secret }),
+      status: 200,
+    },
+    {
+      name: "personal-token:owner",
+      pick: (x) => ({ bearer: x.A.personalToken.secret }),
+      status: 200,
+    },
+    {
+      name: "service-key:member",
+      pick: (x) => ({ bearer: x.A.serviceKeys.member.secret }),
+      status: 403,
+    },
+    {
+      name: "service-key:viewer",
+      pick: (x) => ({ bearer: x.A.serviceKeys.viewer.secret }),
+      status: 403,
+    },
+    {
+      name: "ingest-key",
+      pick: (x) => ({ bearer: x.A.ingestKey }),
+      status: 401,
+    },
+  ];
+  const codes: Record<number, string> = {
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    400: "VALIDATION",
+  };
+
+  it.each(roleRows)(
+    "$name gets $status and an error carries the envelope",
+    async ({ pick, status }) => {
+      const before = await snapshotTenant(admin, w.A.tenant.tenantId);
+      const res = await exportAs(server, pick(w), w.A.tenant.projectId);
+      expect(res.status).toBe(status);
+      if (status !== 200) {
+        expectEnvelope(res.body, codes[status] ?? "", status);
+      } else {
+        expect(res.headers.get("content-type")).toContain(
+          "application/x-ndjson",
+        );
+      }
+      expect(await snapshotTenant(admin, w.A.tenant.tenantId)).toEqual(before);
+    },
+  );
+
+  it.each([
+    {
+      name: "cookie:owner",
+      pick: (x: World): Credential => ({ cookie: x.A.cookies.owner }),
+    },
+    {
+      name: "cookie:admin",
+      pick: (x: World): Credential => ({ cookie: x.A.cookies.admin }),
+    },
+    {
+      name: "service-key:admin",
+      pick: (x: World): Credential => ({
+        bearer: x.A.serviceKeys.admin.secret,
+      }),
+    },
+    {
+      name: "personal-token:owner",
+      pick: (x: World): Credential => ({ bearer: x.A.personalToken.secret }),
+    },
+  ])(
+    "$name on a project of another organization gets 404 NOT_FOUND and changes neither",
+    async ({ pick }) => {
+      const before = await snapshotTenant(admin, w.A.tenant.tenantId);
+      const otherBefore = await snapshotTenant(admin, w.B.tenant.tenantId);
+      const res = await exportAs(server, pick(w), w.B.tenant.projectId);
+      expect(res.status).toBe(404);
+      expectEnvelope(res.body, "NOT_FOUND", 404);
+      expect(String(JSON.stringify(res.body))).not.toContain(
+        w.B.tenant.environmentId,
+      );
+      expect(await snapshotTenant(admin, w.A.tenant.tenantId)).toEqual(before);
+      expect(await snapshotTenant(admin, w.B.tenant.tenantId)).toEqual(
+        otherBefore,
+      );
+    },
+  );
+
+  it.each([
+    { name: "unknown format", query: "?format=xml" },
+    { name: "csv without type", query: "?format=csv" },
+    { name: "unknown type", query: "?format=csv&type=nope" },
+    { name: "type not events or text", query: "?type=spans" },
+  ])(
+    "$name gets 400 VALIDATION in the envelope and changes nothing",
+    async ({ query }) => {
+      const before = await snapshotTenant(admin, w.A.tenant.tenantId);
+      const res = await exportAs(
+        server,
+        { cookie: w.A.cookies.owner },
+        w.A.tenant.projectId,
+        query,
+      );
+      expect(res.status).toBe(400);
+      expectEnvelope(res.body, "VALIDATION", 400);
+      expect(await snapshotTenant(admin, w.A.tenant.tenantId)).toEqual(before);
+    },
+  );
+});
+
+describe("project export: daily limit", () => {
+  let limited: RunningServer;
+  let w: World;
+  beforeAll(async () => {
+    limited = await startServer({ CTXFLOW_LIMITS_EXPORT_PER_DAY: "2" });
+    w = await seedWorld(admin, limited);
+  });
+  afterAll(() => {
+    limited?.process.kill("SIGTERM");
+  });
+
+  const usedToday = async (tenantId: string): Promise<number | null> => {
+    const rows = await admin<{ used: number }[]>`
+      select used::int as used from limit_counter
+      where tenant_id = ${tenantId} and name = 'export.per_day' and period = (now() at time zone 'utc')::date`;
+    return rows[0]?.used ?? null;
+  };
+  const usage = async (cookie: string) => {
+    const res = await api(limited, { cookie }, "GET", "/api/v1/usage");
+    expect(res.status).toBe(200);
+    return usageSchema.parse(res.body).exports;
+  };
+
+  it("counts each export, answers 429 RATE_LIMITED with retry-after when used up, and refused calls do not count", async () => {
+    const a = w.A;
+    const owner: Credential = { cookie: a.cookies.owner };
+    expect(await usedToday(a.tenant.tenantId)).toBeNull();
+    expect(await usage(a.cookies.owner)).toMatchObject({ used: 0, limit: 2 });
+
+    // Refused calls (403, 404, 400) leave no count.
+    expect(
+      (
+        await exportAs(
+          limited,
+          { cookie: a.cookies.member },
+          a.tenant.projectId,
+        )
+      ).status,
+    ).toBe(403);
+    expect((await exportAs(limited, owner, w.B.tenant.projectId)).status).toBe(
+      404,
+    );
+    expect(
+      (await exportAs(limited, owner, a.tenant.projectId, "?format=csv"))
+        .status,
+    ).toBe(400);
+    expect(await usedToday(a.tenant.tenantId)).toBeNull();
+
+    // A key limited to another project gets 404 before the counter moves.
+    const project2 = await api(limited, owner, "POST", "/api/v1/projects", {
+      name: "second project",
+    });
+    expect(project2.status).toBe(200);
+    const project2Id = z.object({ id: z.string() }).parse(project2.body).id;
+    const limitedKey = await api(
+      limited,
+      owner,
+      "POST",
+      "/api/v1/organization/service-keys",
+      { name: "limited", role: "admin", projectId: project2Id },
+    );
+    expect(limitedKey.status).toBe(200);
+    const limitedSecret = z
+      .object({ secret: z.string() })
+      .parse(limitedKey.body).secret;
+    const notMine = await exportAs(
+      limited,
+      { bearer: limitedSecret },
+      a.tenant.projectId,
+    );
+    expect(notMine.status).toBe(404);
+    expectEnvelope(notMine.body, "NOT_FOUND", 404);
+    expect(await usedToday(a.tenant.tenantId)).toBeNull();
+
+    // Two exports are counted: row, usage read back.
+    for (const expected of [1, 2]) {
+      expect((await exportAs(limited, owner, a.tenant.projectId)).status).toBe(
+        200,
+      );
+      expect(await usedToday(a.tenant.tenantId)).toBe(expected);
+      expect(await usage(a.cookies.owner)).toMatchObject({
+        used: expected,
+        limit: 2,
+      });
+    }
+    // A service key of the same organization shares the count.
+    const before = await snapshotTenant(admin, a.tenant.tenantId);
+    const third = await exportAs(
+      limited,
+      { bearer: a.serviceKeys.admin.secret },
+      a.tenant.projectId,
+    );
+    expect(third.status).toBe(429);
+    expectEnvelope(third.body, "RATE_LIMITED", 429);
+    const retryAfter = Number(third.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThanOrEqual(1);
+    expect(retryAfter).toBeLessThanOrEqual(86_400);
+    expect(await usedToday(a.tenant.tenantId)).toBe(2);
+    expect(await snapshotTenant(admin, a.tenant.tenantId)).toEqual(before);
+    expect(await usage(a.cookies.owner)).toMatchObject({ used: 2, limit: 2 });
+
+    // Another organization has its own count.
+    expect(
+      (
+        await exportAs(
+          limited,
+          { cookie: w.B.cookies.owner },
+          w.B.tenant.projectId,
+        )
+      ).status,
+    ).toBe(200);
+    expect(await usedToday(w.B.tenant.tenantId)).toBe(1);
+    expect(await usedToday(a.tenant.tenantId)).toBe(2);
   });
 });

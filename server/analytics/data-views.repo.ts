@@ -52,7 +52,7 @@ import {
   versionFactsOf,
 } from "./display-facts.repo";
 import type { LedgerContext } from "../ledger";
-import { chainFilter } from "../trace/trace.repo";
+import { chainFilter, latestSpan } from "../trace/trace.repo";
 import {
   chunkEvents,
   isoSql,
@@ -750,6 +750,7 @@ export async function recordsRead(
         where ${sql.join(spanWindowFilters(chain, { from, to }), sql` and `)}
           and span.received_at <= ${asOf.toISOString()}::timestamptz
           and (span.tool_name is not null or span.tool_kind is not null)
+          and ${latestSpan("span", chain)}
           and d.kind = 'record'
           and nullif(d.declared ->> 'ctxflow.data.source', '') is not null
         group by 1
@@ -823,6 +824,7 @@ export async function recordVersions(
         where ${sql.join(spanWindowFilters(chain, { from, to }), sql` and `)}
           and span.received_at <= ${asOf.toISOString()}::timestamptz
           and (span.tool_name is not null or span.tool_kind is not null)
+          and ${latestSpan("span", chain)}
           and d.kind = 'record'
           and (${source}::text is null or d.declared ->> 'ctxflow.data.source' = ${source}::text)
         group by 1, 2

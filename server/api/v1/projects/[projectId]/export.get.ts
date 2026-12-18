@@ -1,12 +1,13 @@
 import {
   createError,
   defineEventHandler,
-  getValidatedQuery,
+  getQuery,
   getValidatedRouterParams,
   setResponseHeader,
   setResponseHeaders,
 } from "h3";
-import { notFound } from "../../../../errors";
+import { notFound, validation } from "../../../../errors";
+import { toPublicIssues } from "../../../../orpc/infra/issues";
 import { requirePermission } from "../../../../http/require-permission";
 import {
   csvRecord,
@@ -110,7 +111,10 @@ export default defineEventHandler(async (event) => {
   if (ctx.projectId !== undefined && ctx.projectId !== projectId) {
     throw notFound("Project not found");
   }
-  const query = await getValidatedQuery(event, exportQuerySchema.parse);
+  // An invalid query is a VALIDATION error (400, `data.issues`), like every /api/v1 procedure.
+  const parsed = exportQuerySchema.safeParse(getQuery(event));
+  if (!parsed.success) throw validation(toPublicIssues(parsed.error.issues));
+  const query = parsed.data;
   const scope: Ctx = { tenantId: ctx.tenantId, projectId };
   const exportedAt = new Date();
   const { manifest, cut } = await openExport(scope, exportedAt);

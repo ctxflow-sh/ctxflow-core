@@ -7,6 +7,7 @@ import {
   APIError,
   createAuthMiddleware,
   getSessionFromCtx,
+  isStateful,
 } from "better-auth/api";
 import { z } from "zod";
 import { memberChangeBodySchema } from "#shared/tenancy";
@@ -148,6 +149,29 @@ function defaultResources(ctx: HookContext, identity: OAuthIdentity) {
   };
 }
 
+/**
+ * 404 when a signed-in user opens the delete link of another user; the token stays. The session is
+ * read as the library reads it for this endpoint (no cookie cache with a server session store), and
+ * the error is the one it throws for an invalid token (`BASE_ERROR_CODES.INVALID_TOKEN`, which
+ * `better-auth` does not re-export).
+ */
+async function assertDeleteTokenOwner(ctx: HookContext): Promise<void> {
+  const current = await getSessionFromCtx(ctx, {
+    disableCookieCache: isStateful(ctx),
+  });
+  const token: unknown = ctx.query?.token;
+  if (!current || typeof token !== "string") return;
+  const found = await ctx.context.internalAdapter.findVerificationValue(
+    `delete-account-${token}`,
+  );
+  if (found && found.value !== current.user.id) {
+    throw new APIError("NOT_FOUND", {
+      message: "Invalid token",
+      code: "INVALID_TOKEN",
+    });
+  }
+}
+
 /** The `before` hook: the limits of a dynamic registration, the default resources of an authorization, the sole-owner rule of an account delete, deleted organizations, the member-change rules. */
 export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
   return createAuthMiddleware((ctx) =>
@@ -172,6 +196,12 @@ export function beforeHook(oauth: OAuthConfig, identity: OAuthIdentity) {
         if (!mailConfigured()) throw deleteAccountMailError();
         const current = await getSessionFromCtx(ctx);
         if (current) await assertUserAccountDeletable(current.user.id);
+        return;
+      }
+      // The delete link of another user: Better Auth consumes the token before it compares the
+      // user, so the real user would lose it. Refuse here and leave the token.
+      if (ctx.path === "/delete-user/callback") {
+        await assertDeleteTokenOwner(ctx);
         return;
       }
       // An organization marked deleted answers no organization endpoint (its members lose

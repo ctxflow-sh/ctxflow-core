@@ -33,7 +33,15 @@ import {
 } from "./harness.ts";
 import { builtServerEnv } from "../support/server.ts";
 import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
-import { AUTH_SECRET, seedSession, seedTenant, type Tenant } from "./seed.ts";
+import { ORG_ROLES } from "../../shared/access";
+import {
+  AUTH_SECRET,
+  seedSession,
+  seedTenant,
+  seedUser,
+  type Tenant,
+} from "./seed.ts";
+import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
 
 // Paid feature and routes of the test build (server/entitlements/test-feature.ts, server/ee).
 const FEATURE = "ctxflow_test_paid_feature";
@@ -712,5 +720,50 @@ describe("named limits at boot", () => {
     } finally {
       child.kill("SIGKILL");
     }
+  });
+});
+
+describe("entitlements read by role (contract getEntitlements)", () => {
+  let entWorld: World;
+  beforeAll(async () => {
+    entWorld = await seedWorld(admin, plain);
+  });
+
+  it.each(ORG_ROLES.map((role) => ({ role })))(
+    "$role of the org reads the free plan with no features, and nothing changes",
+    async ({ role }) => {
+      const before = await snapshotTenant(admin, entWorld.A.tenant.tenantId);
+      const res = await api(
+        plain,
+        { cookie: entWorld.A.cookies[role] },
+        "GET",
+        "/api/v1/entitlements",
+      );
+      expect(res.status).toBe(200);
+      const body = entitlementsResponseSchema.parse(res.body);
+      expect(body.plan).toBe("free");
+      expect(body.features).toEqual([]);
+      expect(body.license).toBeNull();
+      expect(await snapshotTenant(admin, entWorld.A.tenant.tenantId)).toEqual(
+        before,
+      );
+    },
+  );
+
+  it("answers the free plan with no features to a user with no organization", async () => {
+    const { cookie } = await seedUser(admin);
+    const res = await api(plain, { cookie }, "GET", "/api/v1/entitlements");
+    expect(res.status).toBe(200);
+    const body = entitlementsResponseSchema.parse(res.body);
+    expect(body.plan).toBe("free");
+    expect(body.features).toEqual([]);
+  });
+
+  it("answers 401 UNAUTHORIZED with no session", async () => {
+    const res = await fetch(`${plain.baseUrl}/api/v1/entitlements`);
+    expect(res.status).toBe(401);
+    expect(errorSchema.parse(await res.json())).toMatchObject({
+      code: "UNAUTHORIZED",
+    });
   });
 });
