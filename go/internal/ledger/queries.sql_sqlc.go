@@ -37,6 +37,126 @@ func (q *Queries) AddMonthSpans(ctx context.Context, arg AddMonthSpansParams) er
 	return err
 }
 
+const chainFloor = `-- name: ChainFloor :one
+SELECT seq, hash, received_at
+FROM evidence_chain_floor
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+`
+
+type ChainFloorParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+type ChainFloorRow struct {
+	Seq        int64
+	Hash       string
+	ReceivedAt time.Time
+}
+
+// The floor a retention cut stored for the chain.
+func (q *Queries) ChainFloor(ctx context.Context, arg ChainFloorParams) (ChainFloorRow, error) {
+	row := q.db.QueryRow(ctx, chainFloor, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	var i ChainFloorRow
+	err := row.Scan(&i.Seq, &i.Hash, &i.ReceivedAt)
+	return i, err
+}
+
+const chainHead = `-- name: ChainHead :one
+SELECT seq, hash
+FROM evidence_chain_head
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+`
+
+type ChainHeadParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+}
+
+type ChainHeadRow struct {
+	Seq  int64
+	Hash *string
+}
+
+// The stored head of the chain.
+func (q *Queries) ChainHead(ctx context.Context, arg ChainHeadParams) (ChainHeadRow, error) {
+	row := q.db.QueryRow(ctx, chainHead, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	var i ChainHeadRow
+	err := row.Scan(&i.Seq, &i.Hash)
+	return i, err
+}
+
+const chainPage = `-- name: ChainPage :many
+SELECT seq, kind, received_at, event_time, trace_id, span_id, content_hash, payload, hash, prev_hash, redacted_at
+FROM evidence_event
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND seq > $4::bigint
+ORDER BY seq
+LIMIT $5::int
+`
+
+type ChainPageParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	AfterSeq      int64
+	PageSize      int32
+}
+
+type ChainPageRow struct {
+	Seq         int64
+	Kind        string
+	ReceivedAt  time.Time
+	EventTime   *time.Time
+	TraceID     *string
+	SpanID      *string
+	ContentHash string
+	Payload     []byte
+	Hash        string
+	PrevHash    *string
+	RedactedAt  *time.Time
+}
+
+// The next page of ledger rows after a seq, by seq.
+func (q *Queries) ChainPage(ctx context.Context, arg ChainPageParams) ([]ChainPageRow, error) {
+	rows, err := q.db.Query(ctx, chainPage,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.AfterSeq,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChainPageRow
+	for rows.Next() {
+		var i ChainPageRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.ReceivedAt,
+			&i.EventTime,
+			&i.TraceID,
+			&i.SpanID,
+			&i.ContentHash,
+			&i.Payload,
+			&i.Hash,
+			&i.PrevHash,
+			&i.RedactedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ensureChainHead = `-- name: EnsureChainHead :exec
 INSERT INTO evidence_chain_head (tenant_id, project_id, environment_id, seq, hash)
 VALUES ($1, $2, $3, 0, NULL)

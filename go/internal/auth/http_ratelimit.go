@@ -17,9 +17,16 @@ type rateRule struct {
 
 // ruleFor is the rate rule of an /api/auth path (relative to /api/auth), as better-auth sets it: ten
 // seconds and 100 requests, three for the sign-in, sign-up and password change routes, five a
-// minute for the magic link.
+// minute for the magic link, and the OAuth server routes.
 func ruleFor(path string) rateRule {
 	switch {
+	// The rules of @better-auth/oauth-provider (rateLimit in index.ts), a minute each.
+	case path == "/oauth2/token":
+		return rateRule{60 * time.Second, 20}
+	case path == "/oauth2/authorize", path == "/oauth2/revoke":
+		return rateRule{60 * time.Second, 30}
+	case path == "/oauth2/register":
+		return rateRule{60 * time.Second, 5}
 	case path == "/organization/invite-member":
 		return rateRule{60 * time.Second, 10}
 	case strings.HasPrefix(path, "/sign-in/magic-link"), strings.HasPrefix(path, "/magic-link/verify"):

@@ -115,6 +115,14 @@ func (s *Service) RevokeServiceKey(ctx context.Context, tenantID, keyID string) 
 	return out, err
 }
 
+// DeleteServiceKey removes a service key that was never handed out, only to undo a creation whose next step failed;
+// no error when it is gone. A key in use is revoked (RevokeServiceKey), not deleted.
+func (s *Service) DeleteServiceKey(ctx context.Context, tenantID, keyID string) error {
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		return deleteOwned(ctx, tx, KindService, tenantID, keyID)
+	})
+}
+
 // ListPersonalTokens returns the personal tokens of the user, in every organization, newest first.
 func (s *Service) ListPersonalTokens(ctx context.Context, userID string) (out []Credential, err error) {
 	err = s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {

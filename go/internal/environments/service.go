@@ -63,9 +63,29 @@ func (s *Service) List(ctx context.Context, c tenant.Context, projectID string) 
 		if err := assertProjectLive(ctx, tx, c.TenantID, projectID, false); err != nil {
 			return err
 		}
-		out, err = readStatuses(ctx, tx, c.TenantID, projectID, c.Role, now)
+		out, err = readStatuses(ctx, tx, c.TenantID, projectID, nil, c.Role, now)
 		return err
 	})
+	return out, err
+}
+
+// Status returns the ingest status of one environment; NOT_FOUND when the tenant has none with that id.
+func (s *Service) Status(ctx context.Context, c tenant.Context, environmentID string) (out StatusRow, err error) {
+	now := s.now()
+	err = db.WithEnvironment(ctx, s.pool, c.TenantID, c.ProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
+		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+			rows, err := readStatuses(ctx, tx, env.TenantID, env.ProjectID, &env.EnvironmentID, c.Role, now)
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				if r.ID == env.EnvironmentID {
+					out = r
+					return nil
+				}
+			}
+			return apierr.NewNotFound("Environment not found")
+		})
 	return out, err
 }
 
