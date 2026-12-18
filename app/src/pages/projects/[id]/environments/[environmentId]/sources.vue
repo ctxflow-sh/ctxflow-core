@@ -15,8 +15,8 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { orpc } from "@/lib/orpc";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getSourceFreshnessOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Sources · ${env.environmentName.value} · ctxflow`);
@@ -29,7 +29,7 @@ const {
   pager,
   older,
 } = usePagedDataView<SourceFreshnessData>(reads, env, (input) =>
-  orpc.envReads.data.sources.queryOptions({ input }),
+  getSourceFreshnessOptions({ input }),
 );
 const loading = useViewLoading(reads);
 </script>

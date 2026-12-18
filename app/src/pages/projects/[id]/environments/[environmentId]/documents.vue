@@ -34,7 +34,8 @@ import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
 import { catalogTabOf } from "@/lib/catalog-tabs";
 import { documentName, documentNameClass } from "@/lib/format";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { listCatalogDocumentsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { listCatalogChunks } from "@/generated/api/sdk.gen";
 
 const env = useEnvironmentView();
 const route = useRoute();
@@ -55,12 +56,9 @@ const {
   refresh,
 } = useWindowRead<DocumentsPage>(reads, {
   query: () =>
-    orpc.projects.catalog.documents.queryOptions({
-      input: {
-        projectId: env.projectId,
-        ...slice.value,
-        cursor: pager.cursor.value,
-      },
+    listCatalogDocumentsOptions({
+      path: { projectId: env.projectId },
+      query: { cursor: pager.cursor.value, ...slice.value },
     }),
   // The documents load only while their tab is open (the other tab has its own read).
   enabled: () => tab.value === "consulted",
@@ -101,14 +99,19 @@ async function loadChunks(
   chunksError.value = null;
   const request = ++chunksRequest;
   try {
-    const res = await orpc.projects.catalog.chunks.call({
-      projectId: env.projectId,
-      ...slice.value,
-      ...(doc.sourceId === null
-        ? { unknownSource: true }
-        : { source: doc.sourceId }),
-      cursor: cursor ?? undefined,
-    });
+    const res = (
+      await listCatalogChunks({
+        path: { projectId: env.projectId },
+        query: {
+          cursor: cursor ?? undefined,
+          ...slice.value,
+          ...(doc.sourceId === null
+            ? { unknownSource: true }
+            : { source: doc.sourceId }),
+        },
+        throwOnError: true,
+      })
+    ).data;
     if (request !== chunksRequest) return;
     chunks.value = {
       sourceId: doc.sourceId,

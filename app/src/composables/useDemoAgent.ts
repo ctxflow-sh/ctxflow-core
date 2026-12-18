@@ -4,8 +4,13 @@ import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
-import { orpc } from "@/lib/orpc";
 import type { ProjectKind } from "#shared/project-kind";
+import {
+  createDemoAgentProjectMutation,
+  getDemoAgentStatusOptions,
+  listProjectsOptions,
+  listProjectsQueryKey,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 /** True when the project is the demo agent project. */
 export function isDemoProject(project: { kind: ProjectKind }): boolean {
@@ -15,14 +20,14 @@ export function isDemoProject(project: { kind: ProjectKind }): boolean {
 /** Whether the instance has a demo agent (`enabled`) and it can chat (`chat`). */
 export function useDemoAgentStatus() {
   return useQuery({
-    ...orpc.instance.demoAgent.get.queryOptions(),
+    ...getDemoAgentStatusOptions(),
     staleTime: 60_000,
   });
 }
 
 /** The live demo project (kind `demo`) of the active organization (the shell's projects query), or undefined. */
 export function useDemoProject() {
-  const projects = useQuery(orpc.projects.list.queryOptions());
+  const projects = useQuery(listProjectsOptions());
   return {
     query: projects,
     project: computed(() => projects.data.value?.find((p) => isDemoProject(p))),
@@ -37,14 +42,14 @@ export function useCreateDemoAgent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const status = useDemoAgentStatus();
-  const mutation = useMutation(orpc.demoAgent.create.mutationOptions());
+  const mutation = useMutation(createDemoAgentProjectMutation());
 
   async function create(): Promise<void> {
     if (mutation.isPending.value) return;
     try {
       const { project, environmentId } = await mutation.mutateAsync({});
       await queryClient.invalidateQueries({
-        queryKey: orpc.projects.list.key(),
+        queryKey: listProjectsQueryKey(),
       });
       if (status.data.value?.chat === true) {
         await router.push("/demo");
@@ -54,7 +59,7 @@ export function useCreateDemoAgent() {
     } catch (error) {
       toast.error(errorMessage(error, "Could not create the demo."));
       await queryClient.invalidateQueries({
-        queryKey: orpc.projects.list.key(),
+        queryKey: listProjectsQueryKey(),
       });
     }
   }

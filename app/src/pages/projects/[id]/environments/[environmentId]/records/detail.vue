@@ -33,11 +33,11 @@ import SplitView from "@/components/views/SplitView.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
 import { isAbort, isNotFound } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import { formatDateTime } from "@/lib/format";
 import { findWrite, writeKeys } from "@/lib/record-history";
 import { writtenVersion } from "@/lib/turn-view";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getRecordDetailOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const view = useEnvironmentView();
 const route = useRoute();
@@ -54,13 +54,9 @@ const {
   refetch: refresh,
 } = useQuery(
   computed(() => ({
-    ...orpc.envReads.data.record.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        source,
-        id,
-        cursor: pager.cursor.value,
-      },
+    ...getRecordDetailOptions({
+      path: { environmentId: view.environmentId },
+      query: { source, id, cursor: pager.cursor.value },
     }),
     // The page on screen stays until the next one arrives.
     placeholderData: keepPreviousData,

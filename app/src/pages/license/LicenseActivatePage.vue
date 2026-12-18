@@ -20,15 +20,16 @@ import {
   type ActivationState,
 } from "@/lib/license-view";
 import { errorReason } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import {
+  activateLicenseMutation,
+  getLicenseStatusOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("Activate license · ctxflow");
 
 const router = useRouter();
 const queryClient = useQueryClient();
-const activateMutation = useMutation(
-  orpc.license.activate.create.mutationOptions(),
-);
+const activateMutation = useMutation(activateLicenseMutation());
 
 const state = ref<ActivationState>("loading");
 const plan = ref<string | null>(null);
@@ -39,9 +40,7 @@ const pendingToken = ref<string | null>(null);
 /** A reload after success has no token: the page shows success when the instance is active. */
 async function showCurrentStatus(): Promise<void> {
   try {
-    const status = await queryClient.fetchQuery(
-      orpc.license.status.get.queryOptions(),
-    );
+    const status = await queryClient.fetchQuery(getLicenseStatusOptions());
     plan.value = status.plan;
     state.value = status.state === "active" ? "success" : "invalid";
   } catch {
@@ -56,9 +55,7 @@ onMounted(async () => {
     return;
   }
   try {
-    const status = await queryClient.fetchQuery(
-      orpc.license.status.get.queryOptions(),
-    );
+    const status = await queryClient.fetchQuery(getLicenseStatusOptions());
     if (!status.canManage) {
       state.value = "forbidden";
       return;
@@ -100,7 +97,7 @@ async function confirm(): Promise<void> {
       // The instance got a license since the page loaded: show it and ask again, never auto-confirm.
       try {
         const status = await queryClient.fetchQuery({
-          ...orpc.license.status.get.queryOptions(),
+          ...getLicenseStatusOptions(),
           staleTime: 0,
         });
         askToConfirm(token, status);

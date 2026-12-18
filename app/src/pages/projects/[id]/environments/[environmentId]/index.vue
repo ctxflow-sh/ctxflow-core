@@ -14,7 +14,6 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
@@ -49,6 +48,7 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getEnvironmentHealthOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Health · ${env.environmentName.value} · ctxflow`);
@@ -60,8 +60,9 @@ const {
   refresh,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.health.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getEnvironmentHealthOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 const loading = useViewLoading(reads);

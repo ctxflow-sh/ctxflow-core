@@ -45,6 +45,8 @@ export default defineConfig(
       ".nitro/**",
       ".output/**",
       "dist/**",
+      // The API client generated from the Go OpenAPI document (openapi-ts.config.ts).
+      "app/src/generated/**",
       // Standalone Ajv output (scripts/compile-validators.ts).
       "server/semconv/*.generated.mjs",
       "server/ingest/otlp.generated.*",

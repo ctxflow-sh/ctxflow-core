@@ -12,5 +12,3 @@ playwright-report
 .wrangler
 .dev.vars*
 
-# Minified API contract for the SPA (scripts/client-contract.ts).
-app/src/generated

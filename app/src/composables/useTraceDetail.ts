@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch, type MaybeRefOrGetter, toValue } from "vue";
 import { traceRefParamsSchema } from "#shared/trace-read";
 import type { useEnvironmentView } from "@/composables/useEnvironmentView";
-import { orpc } from "@/lib/orpc";
+import { getTraceOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * Reads one trace of the environment for the trace split. A span the URL names is asked for with the
@@ -33,12 +33,12 @@ export function useTraceDetail(
   );
   const query = useQuery(
     computed(() => ({
-      ...orpc.envActivity.traces.get.queryOptions({
-        input: {
+      ...getTraceOptions({
+        path: {
           environmentId: view.environmentId,
           traceRef: toValue(traceRef),
-          span: wantedSpan.value,
         },
+        query: { span: wantedSpan.value },
       }),
       enabled: view.ready.value && !invalidRef.value,
     })),

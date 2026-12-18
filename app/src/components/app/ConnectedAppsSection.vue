@@ -24,13 +24,17 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/errors";
 import { formatDay } from "@/lib/format";
-import { orpc } from "@/lib/orpc";
 import { TONE_TEXT } from "@/lib/state-tone";
+import {
+  listOAuthConsentsOptions,
+  listOAuthConsentsQueryKey,
+  revokeOAuthConsentMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const queryClient = useQueryClient();
 const now = useClientNow();
-const appsQuery = useQuery(orpc.oauth.consents.list.queryOptions());
-const revokeApp = useMutation(orpc.oauth.consents.revoke.mutationOptions());
+const appsQuery = useQuery(listOAuthConsentsOptions());
+const revokeApp = useMutation(revokeOAuthConsentMutation());
 
 /** Green dot and text while the last use is within the last day; an outline dot (and plain text) when older or never. */
 function recentlyUsed(lastUsedAt: string | null): boolean {
@@ -48,10 +52,10 @@ async function revoke(): Promise<void> {
   const app = target.value;
   if (app === null || revokeApp.isPending.value) return;
   try {
-    await revokeApp.mutateAsync({ consentId: app.id });
+    await revokeApp.mutateAsync({ path: { consentId: app.id } });
     target.value = null;
     await queryClient.invalidateQueries({
-      queryKey: orpc.oauth.consents.list.key(),
+      queryKey: listOAuthConsentsQueryKey(),
     });
   } catch (e) {
     toast.error(errorMessage(e, "Could not revoke the app."));

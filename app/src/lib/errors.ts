@@ -1,4 +1,48 @@
-import { ORPCError } from "@orpc/client";
+/** A failed API call: the error envelope the server answers with (`{ defined, code, status, message, data? }`). */
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly data: unknown;
+  /** True when the operation declared this error (its `code` and `data` are in the contract). */
+  readonly defined: boolean;
+
+  constructor(
+    code: string,
+    init: {
+      status: number;
+      message?: string;
+      data?: unknown;
+      defined?: boolean;
+    },
+  ) {
+    super(init.message ?? code);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = init.status;
+    this.data = init.data;
+    this.defined = init.defined ?? false;
+  }
+}
+
+/**
+ * The `ApiError` of a response that is not 2xx: `body` is what the client parsed from it (the
+ * envelope, or the raw text of an answer that is not one, such as a proxy page).
+ */
+export function apiErrorOf(body: unknown, status: number): ApiError {
+  const envelope = asRecord(body);
+  const { code, message, data, defined } = envelope;
+  return new ApiError(typeof code === "string" ? code : "UNKNOWN", {
+    status,
+    message:
+      typeof message === "string"
+        ? message
+        : typeof body === "string"
+          ? body
+          : undefined,
+    data,
+    defined: defined === true,
+  });
+}
 
 /** Shown for a bare 403: the server's own text says only "Forbidden". A role change while the page was open is the usual cause. */
 const FORBIDDEN_MESSAGE =
@@ -68,7 +112,7 @@ function namesItsField(issue: Issue): boolean {
  * `<field>: <rule>` for each issue of a VALIDATION error (up to 3), or null when it carries none.
  * A single issue whose text already names its field is shown as it is (`Invalid name`).
  */
-function validationMessage(error: ORPCError<string, unknown>): string | null {
+function validationMessage(error: ApiError): string | null {
   const issues = asRecord(error.data).issues;
   if (!Array.isArray(issues)) return null;
   const valid = issues.filter(isIssue);
@@ -80,7 +124,7 @@ function validationMessage(error: ORPCError<string, unknown>): string | null {
 }
 
 /** True for a 403 whose text is the bare default ("Forbidden") or empty: no reason worth showing. */
-function isBareForbidden(error: ORPCError<string, unknown>): boolean {
+function isBareForbidden(error: ApiError): boolean {
   const text = error.message.trim();
   return (
     error.status === 403 && (text === "" || /(^|\s)forbidden$/i.test(text))
@@ -89,13 +133,13 @@ function isBareForbidden(error: ORPCError<string, unknown>): boolean {
 
 /**
  * Human-readable message of a failed call. For `/api` it reads the error envelope
- * (`{ defined, code, status, message, data? }`, as an `ORPCError`): the issues of a VALIDATION
+ * (`{ defined, code, status, message, data? }`, as an `ApiError`): the issues of a VALIDATION
  * error, a text for a bare 403, else the server's message. A Better Auth client error (a plain
  * `{ status, message }` object) gives its message. Anything else (a network failure, a bug in the
  * page) gets `fallback`.
  */
 export function errorMessage(error: unknown, fallback: string): string {
-  if (error instanceof ORPCError) {
+  if (error instanceof ApiError) {
     const validation = validationMessage(error);
     if (validation !== null) return validation;
     if (isBareForbidden(error)) return FORBIDDEN_MESSAGE;
@@ -108,14 +152,14 @@ export function errorMessage(error: unknown, fallback: string): string {
 
 /** HTTP status of a failed call (the envelope's `status`, or the `status` of a Better Auth error), when it has one. */
 export function errorStatus(error: unknown): number | null {
-  if (error instanceof ORPCError) return error.status;
+  if (error instanceof ApiError) return error.status;
   const { status } = asRecord(error);
   return typeof status === "number" ? status : null;
 }
 
 /** A string field of the `data` of an API error envelope (`code`, `reason`, ...), or null. */
 function errorData(error: unknown, key: string): string | null {
-  if (!(error instanceof ORPCError)) return null;
+  if (!(error instanceof ApiError)) return null;
   const value = asRecord(error.data)[key];
   return typeof value === "string" ? value : null;
 }

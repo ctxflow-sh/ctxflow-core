@@ -41,13 +41,18 @@ import {
 } from "@/composables/useRunPageState";
 import { useRunItems } from "@/composables/useRunItems";
 import { isAbort, isNotFound } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import { formatDateTime, formatSpan, plural } from "@/lib/format";
 import { motionVars } from "@/lib/canvas-motion";
 import { countsText, STEP_VIEWS, type StepsView } from "@/lib/pipeline-steps";
 import { EXPAND_MAX, itemsLabel, projectRun } from "@/lib/run-graph";
 import { spanTo } from "@/lib/trace-links";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  getPipelineRunGraphOptions,
+  getPipelineRunItemPathOptions,
+  getPipelineRunOptions,
+  listPipelineRunItemsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const STEP_VIEW_LABELS: Record<StepsView, string> = {
   name: "By step",
@@ -74,8 +79,8 @@ const {
   refetch: refresh,
 } = useQuery(
   computed(() => ({
-    ...orpc.envActivity.pipelines.get.queryOptions({
-      input: { environmentId: view.environmentId, runRef },
+    ...getPipelineRunOptions({
+      path: { environmentId: view.environmentId, runRef },
     }),
     enabled: view.ready.value,
   })),
@@ -98,8 +103,8 @@ useTitle(() => `${name.value} · Pipelines · ctxflow`);
 
 const graphQuery = useQuery(
   computed(() => ({
-    ...orpc.envActivity.pipelines.graph.queryOptions({
-      input: { environmentId: view.environmentId, runRef },
+    ...getPipelineRunGraphOptions({
+      path: { environmentId: view.environmentId, runRef },
     }),
     enabled: view.ready.value,
   })),
@@ -133,13 +138,9 @@ const opened = computed(() => {
 });
 const chipsQuery = useQuery(
   computed(() => ({
-    ...orpc.envActivity.pipelines.items.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        runRef,
-        edge: opened.value ?? "",
-        limit: EXPAND_MAX,
-      },
+    ...listPipelineRunItemsOptions({
+      path: { environmentId: view.environmentId, runRef },
+      query: { edge: opened.value ?? "", limit: EXPAND_MAX },
     }),
     enabled: view.ready.value && opened.value !== null,
   })),
@@ -175,10 +176,9 @@ const pathQuery = useQuery(
   computed(() => {
     const p = picked.value;
     return {
-      ...orpc.envActivity.pipelines.itemPath.queryOptions({
-        input: {
-          environmentId: view.environmentId,
-          runRef,
+      ...getPipelineRunItemPathOptions({
+        path: { environmentId: view.environmentId, runRef },
+        query: {
           kind: p?.kind ?? "",
           ref: p?.ref ?? "",
           ...(p?.version == null ? {} : { version: p.version }),

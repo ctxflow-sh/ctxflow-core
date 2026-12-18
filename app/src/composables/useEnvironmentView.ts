@@ -24,7 +24,6 @@ import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
 import { readCookie, writeCookie } from "@/lib/cookie";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import { environmentKeysPath, environmentPath } from "@/lib/nav";
-import { orpc } from "@/lib/orpc";
 import {
   DEFAULT_RANGE_PRESET,
   fromDateInput,
@@ -35,6 +34,10 @@ import {
   type RangePreset,
 } from "@/lib/range";
 import { hasSignals, missingSignals } from "@/lib/signals";
+import {
+  getEnvironmentCapabilitiesOptions,
+  listApiKeysOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 /** `ms` rounded down to the minute. */
 const floorToMinute = (ms: number): number => ms - (ms % 60_000);
@@ -92,13 +95,11 @@ export function useEnvironmentView() {
 
   const environments = useProjectEnvironments(projectId);
   const capsQuery = useQuery(
-    orpc.envReads.capabilities.queryOptions({ input: { environmentId } }),
+    getEnvironmentCapabilitiesOptions({ path: { environmentId } }),
   );
   // Needs `apiKey:read`; a role without it gets no keys, which reads as "no key".
   const keysQuery = useQuery({
-    ...orpc.projectEnvironments.apiKeys.list.queryOptions({
-      input: { projectId, environmentId },
-    }),
+    ...listApiKeysOptions({ path: { projectId, environmentId } }),
     retry: false,
   });
   const keys = computed(() => keysQuery.data.value ?? []);

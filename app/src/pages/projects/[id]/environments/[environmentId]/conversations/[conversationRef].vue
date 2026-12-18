@@ -26,7 +26,7 @@ import {
 import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { listConversationTurnsInfiniteOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** Turns per page of the list. */
 const PAGE = 50;
@@ -46,7 +46,7 @@ const {
   refetch: refresh,
 } = useInfiniteQuery(
   computed(() => ({
-    ...orpc.envActivity.conversations.turns.infiniteOptions({
+    ...listConversationTurnsInfiniteOptions({
       input: (cursor: string | undefined) => ({
         environmentId: view.environmentId,
         conversationRef: conversationRef.value,

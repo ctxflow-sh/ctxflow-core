@@ -16,10 +16,16 @@ import RenameForm from "@/components/app/RenameForm.vue";
 import LedgerRetention from "@/components/app/LedgerRetention.vue";
 import EnvironmentKeys from "@/components/views/EnvironmentKeys.vue";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import EdgePage from "@/components/app/EdgePage.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  deleteEnvironmentMutation,
+  getEnvironmentDeleteImpactOptions,
+  getEnvironmentSettingsOptions,
+  renameEnvironmentMutation,
+  updateEnvironmentSettingsMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 /** Scrolls to a section and moves focus to it, so a keyboard user lands there. */
 function goTo(id: string): void {
@@ -40,7 +46,7 @@ const router = useRouter();
 const params = { projectId: env.projectId, environmentId: env.environmentId };
 const canManage = computed(() => can({ environment: ["delete"] }));
 const { impact, open: deleteOpen } = useDeleteImpact(
-  orpc.projectEnvironments.environments.deleteImpact.queryOptions({
+  getEnvironmentDeleteImpactOptions({
     input: params,
   }),
 );
@@ -48,10 +54,9 @@ const renaming = ref(false);
 
 /* Ledger retention: days, or null to keep the evidence forever. */
 const canEditRetention = computed(() => can({ environment: ["update"] }));
-const settingsOptions =
-  orpc.projectEnvironments.environments.settings.get.queryOptions({
-    input: params,
-  });
+const settingsOptions = getEnvironmentSettingsOptions({
+  input: params,
+});
 const { data: settings, error: settingsError } = useQuery(settingsOptions);
 /** Section the URL hash named (`#keys`): scrolled to once, when the page content is on screen. */
 let scrolledHash = "";
@@ -70,15 +75,9 @@ watch(
   },
   { immediate: true },
 );
-const updateSettings = useMutation(
-  orpc.projectEnvironments.environments.settings.update.mutationOptions(),
-);
-const renameEnvironment = useMutation(
-  orpc.projectEnvironments.environments.rename.mutationOptions(),
-);
-const deleteEnvironment = useMutation(
-  orpc.projectEnvironments.environments.delete.mutationOptions(),
-);
+const updateSettings = useMutation(updateEnvironmentSettingsMutation());
+const renameEnvironment = useMutation(renameEnvironmentMutation());
+const deleteEnvironment = useMutation(deleteEnvironmentMutation());
 const savingRetention = ref(false);
 
 async function saveRetention(days: number | null): Promise<void> {

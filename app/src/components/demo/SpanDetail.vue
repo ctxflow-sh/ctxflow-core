@@ -8,7 +8,10 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import type { LiveRow } from "@/lib/live-trace";
 import { formatScore } from "@/lib/format";
-import { orpc } from "@/lib/orpc";
+import {
+  getTurnOptions,
+  getTurnTextOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   environmentId: string;
@@ -26,8 +29,8 @@ const STALE_MS = 60_000;
 
 const turnQuery = useQuery(
   computed(() => ({
-    ...orpc.envActivity.turns.get.queryOptions({
-      input: {
+    ...getTurnOptions({
+      path: {
         environmentId: props.environmentId,
         turnRef: props.turnRef ?? "",
       },
@@ -45,8 +48,8 @@ const call = computed(
 
 const textQuery = useQuery(
   computed(() => ({
-    ...orpc.envActivity.turns.text.queryOptions({
-      input: {
+    ...getTurnTextOptions({
+      path: {
         environmentId: props.environmentId,
         turnRef: props.turnRef ?? "",
       },

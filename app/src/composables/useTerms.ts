@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
-import { orpc } from "@/lib/orpc";
+import { getLegalLinksOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** localStorage key holding the terms version the user accepted in this browser. */
 const TERMS_KEY = "ctxflow-terms-accepted";
@@ -15,7 +15,7 @@ export function useTerms() {
     data: legal,
     error,
     isPending: pending,
-  } = useQuery(orpc.instance.legal.get.queryOptions());
+  } = useQuery(getLegalLinksOptions());
   const failed = computed(() => error.value != null);
   const termsUrl = computed(() => legal.value?.termsUrl ?? "");
   const privacyUrl = computed(() => legal.value?.privacyUrl ?? "");

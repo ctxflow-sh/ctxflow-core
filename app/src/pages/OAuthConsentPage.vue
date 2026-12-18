@@ -32,7 +32,7 @@ import {
   denyConsent,
   isApprovalStep,
 } from "@/lib/oauth-consent";
-import { orpc } from "@/lib/orpc";
+import { getOAuthConsentClientOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("Connect an app · ctxflow");
 
@@ -47,13 +47,13 @@ function queryText(name: string): string | undefined {
 const clientId = queryText("client_id");
 const redirectUri = queryText("redirect_uri");
 
-const clientQuery = useQuery(
-  orpc.oauth.consentClient.queryOptions({
-    input: { clientId: clientId ?? "", redirectUri },
-    enabled: clientId !== undefined,
-    retry: false,
+const clientQuery = useQuery({
+  ...getOAuthConsentClientOptions({
+    query: { clientId: clientId ?? "", redirectUri },
   }),
-);
+  enabled: clientId !== undefined,
+  retry: false,
+});
 const client = computed(() => clientQuery.data.value);
 
 /** What the page cannot continue with, by the order the user can fix it. */

@@ -2,7 +2,7 @@ import { skipToken, useQuery } from "@tanstack/vue-query";
 import { ref, computed, watch, type Ref } from "vue";
 import type { ArtifactNode, ProvenanceGraph } from "#shared/provenance";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { getProvenanceOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** Where a walk starts (the query of `GET .../provenance` without direction, depth and expand). */
 export type ProvenanceStart =
@@ -53,7 +53,7 @@ export function useProvenanceGraph(
   const query = useQuery(
     computed(() => {
       const from = start.value;
-      return orpc.envReads.provenance.queryOptions({
+      return getProvenanceOptions({
         input:
           from === null
             ? skipToken

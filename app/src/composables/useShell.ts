@@ -7,8 +7,11 @@ import { useClientNow } from "@/composables/useClientNow";
 import { useEnvironmentStatus } from "@/composables/useEnvironmentStatus";
 import { useOrganizations } from "@/composables/useOrganizations";
 import { useProjectEnvironments } from "@/composables/useProjectEnvironments";
-import { orpc } from "@/lib/orpc";
 import { activeNavId } from "@/lib/nav";
+import {
+  getProjectOptions,
+  listProjectsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 /** The sidebar item a page marks instead of the one of its route, and the path of the page that set it. */
 interface NavOverride {
@@ -28,7 +31,7 @@ const STATUS_POLL_MS = 30_000;
 
 /** The projects of the active organization (switcher, sidebar fallback); not read without one. */
 function useShellProjects(enabled: Ref<boolean>) {
-  return useQuery({ ...orpc.projects.list.queryOptions(), enabled });
+  return useQuery({ ...listProjectsOptions(), enabled });
 }
 
 /**
@@ -109,9 +112,7 @@ export function useShell() {
   });
   const { data: project } = useQuery(
     computed(() => ({
-      ...orpc.projects.get.queryOptions({
-        input: { projectId: projectId.value ?? "" },
-      }),
+      ...getProjectOptions({ path: { projectId: projectId.value ?? "" } }),
       enabled: projectId.value !== null,
     })),
   );

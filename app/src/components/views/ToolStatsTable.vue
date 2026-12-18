@@ -26,8 +26,8 @@ import {
   CARD_TABLE,
   TIGHT,
 } from "@/lib/table-cards";
-import { orpc } from "@/lib/orpc";
 import { formatStat, targetText, toolLabel } from "@/lib/turn-view";
+import { listToolTargetsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
 const queryClient = useQueryClient();
@@ -69,9 +69,9 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
   });
   try {
     const next = await queryClient.fetchQuery({
-      ...orpc.envActivity.actions.toolTargets.queryOptions({
-        input: {
-          environmentId: props.environmentId,
+      ...listToolTargetsOptions({
+        path: { environmentId: props.environmentId },
+        query: {
           from: props.page.window.from,
           to: props.page.window.to,
           toolName: t.toolName,

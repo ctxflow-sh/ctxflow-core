@@ -14,12 +14,15 @@ import CtxflowLogo from "@/components/brand/CtxflowLogo.vue";
 import { Button } from "@/components/ui/button";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { environmentPath } from "@/lib/nav";
-import { orpc } from "@/lib/orpc";
 import { DOCS_HREF, QUICKSTART_HREF } from "@/lib/otlp";
 import EdgePage from "@/components/app/EdgePage.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  listEnvironmentsOptions,
+  listProjectsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("ctxflow");
 
@@ -27,7 +30,7 @@ const router = useRouter();
 const queryClient = useQueryClient();
 const { active, clear } = useActiveEnvironment();
 const remembered = active.value;
-const projectsQuery = useQuery(orpc.projects.list.queryOptions());
+const projectsQuery = useQuery(listProjectsOptions());
 /** True until the landing knows whether it redirects: the list is not shown before. */
 const resolving = ref(true);
 
@@ -35,9 +38,7 @@ const resolving = ref(true);
 async function environmentsOf(projectId: string) {
   try {
     return await queryClient.fetchQuery(
-      orpc.projectEnvironments.environments.list.queryOptions({
-        input: { projectId },
-      }),
+      listEnvironmentsOptions({ path: { projectId } }),
     );
   } catch {
     return [];
@@ -86,7 +87,7 @@ async function resolve(): Promise<void> {
   resolving.value = true;
   let projects;
   try {
-    projects = await queryClient.fetchQuery(orpc.projects.list.queryOptions());
+    projects = await queryClient.fetchQuery(listProjectsOptions());
   } catch {
     // The query shows its error with a retry.
     resolving.value = false;

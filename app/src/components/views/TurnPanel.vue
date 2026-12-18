@@ -17,9 +17,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { usePageEscape } from "@/composables/usePageEscape";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem, TurnPanelName } from "@/composables/useTurnSelection";
-import { orpc } from "@/lib/orpc";
 import { turnSpans } from "@/lib/turn-gantt";
 import { callSpanRef, type CallRow } from "@/lib/turn-view";
+import { getTraceOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   environmentId: string;
@@ -45,8 +45,8 @@ const pathOf = useEnvPathOf();
 const needsSpans = computed(() => props.panel !== "lineage");
 const trace = useQuery(
   computed(() => ({
-    ...orpc.envActivity.traces.get.queryOptions({
-      input: {
+    ...getTraceOptions({
+      path: {
         environmentId: props.environmentId,
         traceRef: props.turn.span.traceRef,
       },

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { useSession } from "@/composables/useSession";
-import { orpc } from "@/lib/orpc";
+import { getEntitlementsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * What the active organization may use. It only hides what the server would refuse anyway: the
@@ -11,7 +11,7 @@ import { orpc } from "@/lib/orpc";
 export function useEntitlements() {
   const session = useSession();
   const orgId = computed(() => session.value?.session.activeOrganizationId);
-  const options = orpc.instance.entitlements.get.queryOptions();
+  const options = getEntitlementsOptions();
   // The key holds the active organization, so switching it never shows the data of the old one.
   const query = useQuery({
     ...options,

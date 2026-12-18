@@ -14,8 +14,8 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import IndexSkeleton from "@/components/views/skeletons/IndexSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { orpc } from "@/lib/orpc";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getIndexHealthOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Index · ${env.environmentName.value} · ctxflow`);
@@ -27,8 +27,9 @@ const {
   refresh,
 } = useWindowRead<IndexHealthData>(reads, {
   query: () =>
-    orpc.envReads.data.indexHealth.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getIndexHealthOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 const loading = useViewLoading(reads);

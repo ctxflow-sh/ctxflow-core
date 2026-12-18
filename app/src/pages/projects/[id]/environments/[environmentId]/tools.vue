@@ -32,7 +32,11 @@ import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
+import {
+  listActionCallsOptions,
+  listActionUsersOptions,
+  listToolStatsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Tools · ${env.environmentName.value} · ctxflow`);
@@ -92,12 +96,9 @@ const {
   refresh: refreshUsers,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.actions.users.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...listRange.value,
-        cursor: users.cursor.value,
-      },
+    listActionUsersOptions({
+      path: { environmentId: env.environmentId },
+      query: { cursor: users.cursor.value, ...listRange.value },
     }),
 });
 const {
@@ -106,13 +107,13 @@ const {
   refresh: refreshCalls,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.actions.calls.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...listRange.value,
+    listActionCallsOptions({
+      path: { environmentId: env.environmentId },
+      query: {
         cursor: calls.cursor.value,
         user: user.value ?? undefined,
         unattributed: unattributed.value ? true : undefined,
+        ...listRange.value,
       },
     }),
 });
@@ -123,8 +124,9 @@ const {
   refresh: refreshToolStats,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.actions.tools.queryOptions({
-      input: { environmentId: env.environmentId, ...env.callWindow.value },
+    listToolStatsOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.callWindow.value },
     }),
 });
 const loading = useViewLoading(reads);
@@ -161,13 +163,9 @@ async function loadMoreTools(): Promise<void> {
   toolsMoreFailed.value = false;
   try {
     const next = await queryClient.fetchQuery({
-      ...orpc.envActivity.actions.tools.queryOptions({
-        input: {
-          environmentId: env.environmentId,
-          from: current.window.from,
-          to: current.window.to,
-          offset,
-        },
+      ...listToolStatsOptions({
+        path: { environmentId: env.environmentId },
+        query: { from: current.window.from, to: current.window.to, offset },
       }),
       staleTime: 0,
     });
@@ -191,12 +189,9 @@ async function ensureSummary(): Promise<void> {
     return;
   }
   const first = await queryClient.fetchQuery(
-    orpc.envActivity.actions.users.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...listRange.value,
-        limit: 1,
-      },
+    listActionUsersOptions({
+      path: { environmentId: env.environmentId },
+      query: { limit: 1, ...listRange.value },
     }),
   );
   summary.value = first.summary;

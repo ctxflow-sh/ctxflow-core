@@ -31,7 +31,8 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { groupDestination, groupKey } from "@/lib/app-call-group";
-import { orpc } from "@/lib/orpc";
+import { listAppCallGroupsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { listAppCallGroups } from "@/generated/api/sdk.gen";
 
 const env = useEnvironmentView();
 const route = useRoute();
@@ -46,8 +47,9 @@ const {
   refresh,
 } = useWindowRead<AppCallsPage>(reads, {
   query: () =>
-    orpc.envReads.data.appCalls.queryOptions({
-      input: { environmentId: env.environmentId, ...env.callWindow.value },
+    listAppCallGroupsOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.callWindow.value },
     }),
 });
 const loading = useViewLoading(reads);
@@ -104,12 +106,13 @@ async function loadMore(): Promise<void> {
   loadingMore.value = true;
   moreFailed.value = false;
   try {
-    const next = await orpc.envReads.data.appCalls.call({
-      environmentId: env.environmentId,
-      from: current.window.from,
-      to: current.window.to,
-      offset,
-    });
+    const next = (
+      await listAppCallGroups({
+        path: { environmentId: env.environmentId },
+        query: { from: current.window.from, to: current.window.to, offset },
+        throwOnError: true,
+      })
+    ).data;
     further.value = [...further.value, ...next.items];
     nextOffset.value = next.nextOffset;
   } catch {

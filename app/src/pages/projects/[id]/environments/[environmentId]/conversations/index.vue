@@ -31,7 +31,10 @@ import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
+import {
+  listConversationsOptions,
+  listEnvironmentAgentsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const PAGE_SIZE = 20;
 
@@ -123,8 +126,9 @@ watch(
 const reads = useViewReads("Conversations", view);
 const { data: agents } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.agents.queryOptions({
-      input: { environmentId: view.environmentId, ...view.range.value },
+    listEnvironmentAgentsOptions({
+      path: { environmentId: view.environmentId },
+      query: { ...view.range.value },
     }),
   // The options of a filter: the list does not wait for them.
   secondary: true,
@@ -151,16 +155,16 @@ const {
   refresh,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.conversations.list.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        ...sliceQuery.value,
+    listConversationsOptions({
+      path: { environmentId: view.environmentId },
+      query: {
         limit: PAGE_SIZE,
         cursor: cursor.value,
         kind:
           filters.value.issue === null
             ? undefined
             : ISSUES[filters.value.issue].kind,
+        ...sliceQuery.value,
       },
     }),
 });

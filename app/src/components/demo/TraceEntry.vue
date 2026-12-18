@@ -24,8 +24,13 @@ import {
 import { formatMs, MS_LIVE, plural } from "@/lib/format";
 import { environmentPath } from "@/lib/nav";
 import { traceTo } from "@/lib/trace-links";
-import { orpc } from "@/lib/orpc";
 import { traceRefOf } from "@/lib/trace-ref";
+import {
+  getPipelineRunOptions,
+  getTraceOptions,
+  getTurnOptions,
+  getTurnTextOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   projectId: string;
@@ -104,8 +109,8 @@ const traceQuery = useQuery(
     const followedNow = followed.value;
     const freshNow = fresh.value;
     return {
-      ...orpc.envActivity.traces.get.queryOptions({
-        input: {
+      ...getTraceOptions({
+        path: {
           environmentId: props.environmentId,
           traceRef: traceRef.value ?? "",
         },
@@ -131,8 +136,8 @@ const runQuery = useQuery(
     const followedNow = followed.value;
     const freshNow = fresh.value;
     return {
-      ...orpc.envActivity.pipelines.get.queryOptions({
-        input: {
+      ...getPipelineRunOptions({
+        path: {
           environmentId: props.environmentId,
           runRef: props.entry.kind === "pipeline" ? props.entry.id : "",
         },
@@ -209,8 +214,8 @@ const turnRef = computed(
 );
 const turnQuery = useQuery(
   computed(() => ({
-    ...orpc.envActivity.turns.get.queryOptions({
-      input: {
+    ...getTurnOptions({
+      path: {
         environmentId: props.environmentId,
         turnRef: turnRef.value ?? "",
       },
@@ -224,8 +229,8 @@ const turn = computed(() => turnQuery.data.value ?? null);
 /** The question: read only once the entry is opened, then kept by the cache. */
 const textQuery = useQuery(
   computed(() => ({
-    ...orpc.envActivity.turns.text.queryOptions({
-      input: {
+    ...getTurnTextOptions({
+      path: {
         environmentId: props.environmentId,
         turnRef: turnRef.value ?? "",
       },

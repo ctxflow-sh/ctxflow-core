@@ -19,8 +19,11 @@ import { useTerms } from "@/composables/useTerms";
 import { abortWindowReads } from "@/composables/useWindowRead";
 import LoginPage from "@/pages/LoginPage.vue";
 import { errorStatus, isNotFound } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import { authProvidersQueryOptions } from "@/lib/query-client";
+import {
+  getInvitationPreview,
+  joinWithInvitation,
+} from "@/generated/api/sdk.gen";
 
 useTitle("Invitation · ctxflow");
 
@@ -39,7 +42,11 @@ const {
   isPending: previewPending,
 } = useQuery({
   queryKey: ["invitation", invitationId],
-  queryFn: () => orpc.org.invitationPreview.get.call({ id: invitationId }),
+  queryFn: () =>
+    getInvitationPreview({
+      path: { id: invitationId },
+      throwOnError: true,
+    }).then((r) => r.data),
   retry: false,
 });
 const { data: providers, isPending: providersPending } = useQuery(
@@ -83,12 +90,12 @@ async function create(name: string, password: string): Promise<void> {
   joining.value = true;
   joinError.value = undefined;
   try {
-    await orpc.auth.join.create.call({
-      name,
-      email: current.email,
-      password,
-      invitationId,
-    });
+    (
+      await joinWithInvitation({
+        body: { name, email: current.email, password, invitationId },
+        throwOnError: true,
+      })
+    ).data;
   } catch (error) {
     joinError.value =
       errorStatus(error) === 403 ? "invitation_invalid" : "failed";

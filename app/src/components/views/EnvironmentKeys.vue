@@ -35,8 +35,12 @@ import { Label } from "@/components/ui/label";
 import { pendingRejection } from "#shared/api-keys";
 import type { ApiKeySummary, CreatedApiKey } from "#shared/tenancy";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
+import {
+  createApiKeyMutation,
+  revokeApiKeyMutation,
+  rotateApiKeyMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{ env: EnvironmentView }>();
 
@@ -50,15 +54,9 @@ const keyParams = {
   environmentId: props.env.environmentId,
 };
 // A created secret comes back once: it lives only in the refs of this page, cleared when its dialog closes.
-const createKey = useMutation(
-  orpc.projectEnvironments.apiKeys.create.mutationOptions(),
-);
-const rotateKey = useMutation(
-  orpc.projectEnvironments.apiKeys.rotate.mutationOptions(),
-);
-const revokeKey = useMutation(
-  orpc.projectEnvironments.apiKeys.revoke.mutationOptions(),
-);
+const createKey = useMutation(createApiKeyMutation());
+const rotateKey = useMutation(rotateApiKeyMutation());
+const revokeKey = useMutation(revokeApiKeyMutation());
 const keys = computed(() => props.env.keys.value);
 const now = useClientNow();
 

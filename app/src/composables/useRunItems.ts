@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import type { RunItem } from "#shared/pipelines";
-import { orpc } from "@/lib/orpc";
+import { listPipelineRunItemsInfiniteOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** Items per page of the list under the graph. */
 const PAGE = 50;
@@ -26,7 +26,7 @@ export function useRunItems(
     computed(() => {
       const f = toValue(filter);
       return {
-        ...orpc.envActivity.pipelines.items.infiniteOptions({
+        ...listPipelineRunItemsInfiniteOptions({
           input: (cursor: string | undefined) => ({
             environmentId,
             runRef,

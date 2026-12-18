@@ -9,7 +9,8 @@
     "server/semconv/generated.ts",
     "server/ingest/otlp.generated.*",
     "server/db/migrations/**",
-    "app/src/components/ui/**"
+    "app/src/components/ui/**",
+    "app/src/generated/**"
   ],
   "minLines": 5,
   "minTokens": 50,

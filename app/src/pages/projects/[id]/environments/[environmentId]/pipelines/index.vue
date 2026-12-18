@@ -41,9 +41,12 @@ import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
 import { isLocalZone } from "#shared/format-time";
 import { PIPELINE_GROUP_BYS } from "#shared/pipelines";
+import {
+  getPipelineFacetsOptions,
+  listPipelineRunsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const PAGE_SIZE = 20;
 const STATUSES = [
@@ -194,22 +197,20 @@ const {
   refresh,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.pipelines.list.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...sliceQuery.value,
+    listPipelineRunsOptions({
+      path: { environmentId: env.environmentId },
+      query: {
         groupBy: groupBy.value ?? undefined,
         cursor: groupBy.value === null ? pager.cursor.value : undefined,
         limit: PAGE_SIZE,
+        ...sliceQuery.value,
       },
     }),
 });
 // The filter options fill in when they arrive: the list does not wait for them.
 const { data: facets } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.pipelines.facets.queryOptions({
-      input: { environmentId: env.environmentId },
-    }),
+    getPipelineFacetsOptions({ path: { environmentId: env.environmentId } }),
   secondary: true,
 });
 const loading = useViewLoading(reads);

@@ -24,7 +24,10 @@ import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { orpc } from "@/lib/orpc";
+import {
+  getRecordsReadOptions,
+  listRecordVersionsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Records · ${env.environmentName.value} · ctxflow`);
@@ -37,7 +40,7 @@ const {
   pager,
   older,
 } = usePagedDataView<RecordsRead>(reads, env, (input) =>
-  orpc.envReads.data.records.queryOptions({ input }),
+  getRecordsReadOptions({ input }),
 );
 
 // The records one by one need a window: the range, at most the last 30 days.
@@ -48,12 +51,9 @@ const {
   refresh: refreshVersions,
 } = useWindowRead<RecordVersionsPage>(reads, {
   query: () =>
-    orpc.envReads.data.recordVersions.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...env.callWindow.value,
-        cursor: versionsPager.cursor.value,
-      },
+    listRecordVersionsOptions({
+      path: { environmentId: env.environmentId },
+      query: { cursor: versionsPager.cursor.value, ...env.callWindow.value },
     }),
 });
 watch(env.rangeKey, () => {

@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/vue-query";
-import { orpc } from "@/lib/orpc";
+import { getAuthProvidersOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * The app's query client. It lives outside a component so the router guard can read through the
@@ -26,7 +26,7 @@ export const queryClient = new QueryClient({
  */
 export function authProvidersQueryOptions() {
   return {
-    ...orpc.instance.authProviders.get.queryOptions(),
+    ...getAuthProvidersOptions(),
     staleTime: 30_000,
   };
 }

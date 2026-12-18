@@ -1,6 +1,6 @@
 import { toValue, type MaybeRefOrGetter } from "vue";
-import { orpc } from "@/lib/orpc";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
+import { getConversationIssueCountsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 type IssueCountsInput = Exclude<
   NonNullable<
@@ -25,8 +25,9 @@ export function useIssueCounts(
 ) {
   return useWindowRead(reads, {
     query: () =>
-      orpc.envActivity.conversations.issueCounts.queryOptions({
-        input: { environmentId, ...toValue(slice) },
+      getConversationIssueCountsOptions({
+        path: { environmentId },
+        query: { ...toValue(slice) },
       }),
     secondary: true,
   });

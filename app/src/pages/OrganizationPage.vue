@@ -15,7 +15,8 @@ import { useFullOrganization } from "@/composables/useFullOrganization";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { getOrganizationDeleteImpactOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { deleteOrganization } from "@/generated/api/sdk.gen";
 
 useTitle("Organization · ctxflow");
 
@@ -30,7 +31,7 @@ const organization = computed(() => query.data.value ?? null);
 
 const canDelete = computed(() => can({ organization: ["delete"] }));
 const { impact, open: confirmOpen } = useDeleteImpact(
-  orpc.org.deleteImpact.get.queryOptions(),
+  getOrganizationDeleteImpactOptions(),
 );
 
 const renaming = ref(false);
@@ -55,7 +56,7 @@ async function rename(name: string): Promise<void> {
 }
 
 const { deleting, remove } = useConfirmedDelete({
-  request: () => orpc.org.delete.call(),
+  request: () => deleteOrganization({ throwOnError: true }).then((r) => r.data),
   label: "Organization",
   scope: "organization",
   cancelHint: "from the organization menu or the setup page",

@@ -35,9 +35,19 @@ import { slugify } from "#shared/slug";
 import { DEFAULT_ENVIRONMENTS } from "#shared/tenancy";
 import { errorMessage } from "@/lib/errors";
 import { environmentPath } from "@/lib/nav";
-import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
 import { randomHex } from "@/lib/utils";
+import {
+  getDemoAgentStatusQueryKey,
+  listProjectsQueryKey,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import {
+  createApiKey,
+  createDemoAgentProject,
+  createProject,
+  listEnvironments,
+  listProjects,
+} from "@/generated/api/sdk.gen";
 
 const route = useRoute();
 const router = useRouter();
@@ -160,7 +170,7 @@ async function createOrganization(): Promise<boolean> {
     return false;
   }
   // The instance-level demo status does not depend on the organization: keep it, or the form flickers.
-  await afterOrganizationChange(keepQueries(orpc.instance.demoAgent.get.key()));
+  await afterOrganizationChange(keepQueries(getDemoAgentStatusQueryKey()));
   return true;
 }
 
@@ -177,14 +187,14 @@ async function createDemoProject(): Promise<{
   environmentId: string | null;
 }> {
   try {
-    const created = await orpc.demoAgent.create.call();
+    const created = (await createDemoAgentProject({ throwOnError: true })).data;
     return {
       projectId: created.project.id,
       environmentId: created.environmentId,
     };
   } catch (e) {
     if (!(e instanceof ORPCError) || e.code !== "CONFLICT") throw e;
-    const projects = await orpc.projects.list.call();
+    const projects = (await listProjects({ throwOnError: true })).data;
     const existing = projects.find((p) => isDemoProject(p));
     if (existing === undefined) throw e;
     return { projectId: existing.id, environmentId: null };
@@ -201,15 +211,15 @@ async function setUpDemo(chat: boolean): Promise<void> {
   }
   const projectId = made.value.projectId;
   if (environmentId === null) {
-    const environments = await orpc.projectEnvironments.environments.list.call({
-      projectId,
-    });
+    const environments = (
+      await listEnvironments({ path: { projectId }, throwOnError: true })
+    ).data;
     const env = environments.find((e) => e.slug === "dev");
     if (env === undefined) throw new Error("The environment was not created.");
     environmentId = env.id;
   }
   activeEnvironment.set({ projectId, environmentId });
-  await queryClient.invalidateQueries({ queryKey: orpc.projects.list.key() });
+  await queryClient.invalidateQueries({ queryKey: listProjectsQueryKey() });
   await router.push(chat ? "/demo" : environmentPath(projectId, environmentId));
 }
 
@@ -230,24 +240,29 @@ async function submitSetUp(): Promise<void> {
       return;
     }
     if (made.value.projectId === null) {
-      const project = await orpc.projects.create.call({
-        name: projectName.value,
-      });
+      const project = (
+        await createProject({
+          body: { name: projectName.value },
+          throwOnError: true,
+        })
+      ).data;
       made.value.projectId = project.id;
     }
     const projectId = made.value.projectId;
-    const environments = await orpc.projectEnvironments.environments.list.call({
-      projectId,
-    });
+    const environments = (
+      await listEnvironments({ path: { projectId }, throwOnError: true })
+    ).data;
     const env = environments.find((e) => e.slug === envSlug.value);
     if (env === undefined) throw new Error("The environment was not created.");
-    const key = await orpc.projectEnvironments.apiKeys.create.call({
-      projectId,
-      environmentId: env.id,
-      name: `${env.slug}-key`,
-    });
+    const key = (
+      await createApiKey({
+        path: { projectId, environmentId: env.id },
+        body: { name: `${env.slug}-key` },
+        throwOnError: true,
+      })
+    ).data;
     activeEnvironment.set({ projectId, environmentId: env.id });
-    await queryClient.invalidateQueries({ queryKey: orpc.projects.list.key() });
+    await queryClient.invalidateQueries({ queryKey: listProjectsQueryKey() });
     created.value = {
       secret: key.secret,
       slug: env.slug,

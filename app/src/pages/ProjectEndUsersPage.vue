@@ -15,9 +15,14 @@ import EndUserData from "@/components/app/EndUserData.vue";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { PURGE_GRACE_DAYS } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import type { EndUserSearchResult } from "#shared/end-user-erasure";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  cancelEndUserErasureMutation,
+  eraseEndUserMutation,
+  listEndUserErasuresOptions,
+  searchEndUserMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const id = String(useRoute().params.id);
 useTitle("End-user data · ctxflow");
@@ -33,9 +38,7 @@ const cancellingId = ref<string | null>(null);
 // Only owners and admins may list them (the route needs the erase permission).
 const erasuresQuery = useQuery(
   computed(() => ({
-    ...orpc.projectEnvironments.endUsers.erasures.queryOptions({
-      input: { projectId: id },
-    }),
+    ...listEndUserErasuresOptions({ path: { projectId: id } }),
     enabled: canErase.value,
   })),
 );
@@ -49,15 +52,9 @@ async function refreshPending(): Promise<void> {
   await erasuresQuery.refetch();
 }
 
-const searchUser = useMutation(
-  orpc.projectEnvironments.endUsers.search.mutationOptions(),
-);
-const eraseUser = useMutation(
-  orpc.projectEnvironments.endUsers.erase.mutationOptions(),
-);
-const cancelUser = useMutation(
-  orpc.projectEnvironments.endUsers.cancel.mutationOptions(),
-);
+const searchUser = useMutation(searchEndUserMutation());
+const eraseUser = useMutation(eraseEndUserMutation());
+const cancelUser = useMutation(cancelEndUserErasureMutation());
 const searching = computed(() => searchUser.isPending.value);
 const erasing = computed(() => eraseUser.isPending.value);
 const cancelling = computed(() => cancelUser.isPending.value);

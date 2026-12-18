@@ -11,12 +11,12 @@ import { useKeysetPager } from "@/composables/useKeysetPager";
 import type { AppCallGroup } from "#shared/data-views";
 import { Button } from "@/components/ui/button";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
-import { orpc } from "@/lib/orpc";
 import OperationLine from "@/components/views/OperationLine.vue";
 import OperationMark from "@/components/views/OperationMark.vue";
 import { formatDateTime, formatMs } from "@/lib/format";
 import { operationText } from "@/lib/turn-view";
 import PaginationBar from "@/components/views/PaginationBar.vue";
+import { listAppCallsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   group: AppCallGroup;
@@ -27,22 +27,21 @@ const props = defineProps<{
 
 const pager = useKeysetPager();
 const { data, error, isFetching, refetch } = useQuery(
-  computed(() =>
-    orpc.envReads.data.appCallRows.queryOptions({
-      // The page on screen stays until the next one arrives.
-      placeholderData: keepPreviousData,
-      input: {
-        environmentId: props.environmentId,
-        ...props.window,
+  computed(() => ({
+    ...listAppCallsOptions({
+      path: { environmentId: props.environmentId },
+      query: {
         protocol: props.group.protocol,
         serviceName: props.group.serviceName ?? undefined,
         host: props.group.host ?? undefined,
         targetTemplate: props.group.targetTemplate ?? undefined,
         transport: props.group.transport ?? undefined,
         cursor: pager.cursor.value,
+        ...props.window,
       },
-    }),
-  ),
+    }), // The page on screen stays until the next one arrives.
+    placeholderData: keepPreviousData,
+  })),
 );
 /** The skeleton and the pagination spinner wait like every loading part. */
 const loadingLate = useAfterDelay(isFetching);

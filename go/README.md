@@ -6,7 +6,7 @@ A rewrite of the core in Go. Structure, layers, libraries and gates: [ARCHITECTU
 
 ```sh
 # from the repository root: build the web app, then copy it into the binary
-node scripts/client-contract.ts && pnpm exec vite build
+pnpm exec vite build
 make -C go spa
 cd go
 go build -o ctxflow ./cmd/ctxflow

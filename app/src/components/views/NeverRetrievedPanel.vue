@@ -14,7 +14,7 @@ import NeverRetrievedView from "@/components/views/NeverRetrieved.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
-import { orpc } from "@/lib/orpc";
+import { getNeverRetrievedOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   environmentId: string;
@@ -34,13 +34,9 @@ const level = ref<NeverRetrievedLevel>("documents");
 const pager = useKeysetPager();
 const { data, error, refresh } = useWindowRead<NeverRetrieved>(props.reads, {
   query: () =>
-    orpc.envReads.data.neverRetrieved.queryOptions({
-      input: {
-        environmentId: props.environmentId,
-        ...props.range,
-        level: level.value,
-        cursor: pager.cursor.value,
-      },
+    getNeverRetrievedOptions({
+      path: { environmentId: props.environmentId },
+      query: { level: level.value, cursor: pager.cursor.value, ...props.range },
     }),
 });
 props.reads.restorePoint(

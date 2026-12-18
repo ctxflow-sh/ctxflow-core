@@ -20,7 +20,6 @@ import {
 import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import QueryState from "@/components/app/QueryState.vue";
 import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
@@ -43,6 +42,7 @@ import {
   summaryOf,
 } from "@/lib/turn-view";
 import { TONE_TEXT } from "@/lib/state-tone";
+import { getTurnTextOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   turnRef: string;
@@ -109,8 +109,8 @@ watch(
 /** The texts of the turn, loaded after the page: they never delay the turn. */
 const { data: textData, error: textError } = useQuery(
   computed(() => ({
-    ...orpc.envActivity.turns.text.queryOptions({
-      input: { environmentId: view.environmentId, turnRef: props.turnRef },
+    ...getTurnTextOptions({
+      path: { environmentId: view.environmentId, turnRef: props.turnRef },
     }),
     enabled: view.ready.value,
   })),

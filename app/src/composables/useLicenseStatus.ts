@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { orpc } from "@/lib/orpc";
+import { getLicenseStatusOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /** License status of the instance (any signed-in user may read it; `canManage` says whether the caller is an instance admin). */
 export function useLicenseStatus() {
-  const query = useQuery(orpc.license.status.get.queryOptions());
+  const query = useQuery(getLicenseStatusOptions());
   return {
     status: query.data,
     refresh: () => query.refetch(),

@@ -22,13 +22,19 @@ import {
 } from "@/components/ui/select";
 import { useCredentialFlow } from "@/composables/useCredentialFlow";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { orpc } from "@/lib/orpc";
 import { ORG_ROLES, ROLE_DESCRIPTIONS } from "#shared/access";
 import {
   SERVICE_KEY_MAX_DAYS_LIMIT,
   SERVICE_KEY_ROLES,
   type ServiceKeyRole,
 } from "#shared/credentials";
+import {
+  createServiceKeyMutation,
+  listProjectsOptions,
+  listServiceKeysOptions,
+  listServiceKeysQueryKey,
+  revokeServiceKeyMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 /** Value of the project select that means no project: the key reaches the whole organization. */
 const WHOLE_ORGANIZATION = "all";
@@ -37,8 +43,8 @@ const NOTE_ID = "service-keys-note";
 const { can, role: myRole } = useOrgRole();
 const queryClient = useQueryClient();
 
-const keysQuery = useQuery(orpc.credentials.serviceKeys.list.queryOptions());
-const projectsQuery = useQuery(orpc.projects.list.queryOptions());
+const keysQuery = useQuery(listServiceKeysOptions());
+const projectsQuery = useQuery(listProjectsOptions());
 const projectName = computed(
   () => new Map((projectsQuery.data.value ?? []).map((p) => [p.id, p.name])),
 );
@@ -75,12 +81,8 @@ const expiryDays = computed<number | null | undefined>(() => {
     : null;
 });
 
-const createKey = useMutation(
-  orpc.credentials.serviceKeys.create.mutationOptions(),
-);
-const revokeKey = useMutation(
-  orpc.credentials.serviceKeys.revoke.mutationOptions(),
-);
+const createKey = useMutation(createServiceKeyMutation());
+const revokeKey = useMutation(revokeServiceKeyMutation());
 
 function openCreate(): void {
   name.value = "";
@@ -92,7 +94,7 @@ function openCreate(): void {
 
 async function reload(): Promise<void> {
   await queryClient.invalidateQueries({
-    queryKey: orpc.credentials.serviceKeys.list.key(),
+    queryKey: listServiceKeysQueryKey(),
   });
 }
 

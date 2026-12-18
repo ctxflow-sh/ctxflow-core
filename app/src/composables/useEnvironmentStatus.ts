@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import type { EnvironmentStatus } from "#shared/environment-status";
-import { orpc } from "@/lib/orpc";
+import { getEnvironmentStatusOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * Ingest status of an environment. It starts from `seed` (the environment's row of the project
@@ -15,8 +15,8 @@ export function useEnvironmentStatus(
 ) {
   const query = useQuery(
     computed(() => ({
-      ...orpc.envReads.status.queryOptions({
-        input: { environmentId: toValue(environmentId) ?? "" },
+      ...getEnvironmentStatusOptions({
+        path: { environmentId: toValue(environmentId) ?? "" },
       }),
       enabled: false,
     })),

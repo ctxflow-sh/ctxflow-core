@@ -8,6 +8,7 @@ server/semconv/*.json
 go/internal/semconv/*.json
 server/semconv/conformance/*.json
 .quality
+app/src/generated
 test-results
 playwright-report
 

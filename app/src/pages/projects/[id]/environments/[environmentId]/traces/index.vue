@@ -49,7 +49,10 @@ import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { errorCode, errorStatus } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import {
+  listSpansOptions,
+  listTracesOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const view = useEnvironmentView();
 
@@ -331,22 +334,18 @@ const spanInput = computed(() => spansQuerySchema.safeParse(readQuery.value));
 // Only the open tab reads: the other has its own read.
 const traceRead = useWindowRead<TracePage>(reads, {
   query: () =>
-    orpc.envActivity.traces.list.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        ...(traceInput.value.success ? traceInput.value.data : {}),
-      },
+    listTracesOptions({
+      path: { environmentId: view.environmentId },
+      query: { ...(traceInput.value.success ? traceInput.value.data : {}) },
     }),
   enabled: () =>
     tab.value === "traces" && !windowTooLong.value && traceInput.value.success,
 });
 const spanRead = useWindowRead<SpanPage>(reads, {
   query: () =>
-    orpc.envReads.spans.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        ...(spanInput.value.success ? spanInput.value.data : {}),
-      },
+    listSpansOptions({
+      path: { environmentId: view.environmentId },
+      query: { ...(spanInput.value.success ? spanInput.value.data : {}) },
     }),
   enabled: () =>
     tab.value === "spans" && !windowTooLong.value && spanInput.value.success,

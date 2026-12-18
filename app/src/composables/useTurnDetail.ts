@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
-import { orpc } from "@/lib/orpc";
+import { getTurnOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * One turn of the environment of the page (none while `turnRef` is null), read once per ref (the cache is shared by every caller:
@@ -11,8 +11,8 @@ export function useTurnDetail(turnRef: MaybeRefOrGetter<string | null>) {
   const view = useEnvironmentView();
   return useQuery(
     computed(() => ({
-      ...orpc.envActivity.turns.get.queryOptions({
-        input: {
+      ...getTurnOptions({
+        path: {
           environmentId: view.environmentId,
           turnRef: toValue(turnRef) ?? "",
         },
