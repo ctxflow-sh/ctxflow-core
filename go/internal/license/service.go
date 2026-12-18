@@ -14,6 +14,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
@@ -70,6 +71,7 @@ type Service struct {
 	log    *slog.Logger
 	client *client
 	now    func() time.Time
+	bg     *background.Group
 
 	mu       sync.Mutex
 	cached   *cachedLicense
@@ -78,10 +80,11 @@ type Service struct {
 	syncAt   time.Time
 }
 
-// NewService returns a Service that works on pool.
-func NewService(pool *db.Pool, cfg Config, log *slog.Logger) *Service {
+// NewService returns a Service that works on pool. The activation and the renewal that run after a request go through
+// bg, so shutdown can wait for them.
+func NewService(pool *db.Pool, cfg Config, log *slog.Logger, bg *background.Group) *Service {
 	return &Service{
-		pool: pool, cfg: cfg, log: log, client: newClient(cfg.ServerURL, log), now: time.Now,
+		pool: pool, cfg: cfg, log: log, client: newClient(cfg.ServerURL, log), now: time.Now, bg: bg,
 		orgs: map[string]*orgEntry{},
 	}
 }
@@ -667,7 +670,7 @@ func (s *Service) StartEnvActivation(ctx context.Context) {
 	if !s.cfg.keyConfigured() {
 		return
 	}
-	go func() {
+	s.bg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
 		defer cancel()
 		out, err := s.activateLicense(ctx, credential{key: strings.TrimSpace(s.cfg.Key)}, activateOptions{onlyIfNeeded: true})
@@ -677,7 +680,7 @@ func (s *Service) StartEnvActivation(ctx context.Context) {
 		case out.reason != "":
 			s.log.Warn("license.env_activation_failed", "reason", string(out.reason))
 		}
-	}()
+	})
 }
 
 // syncInBackground is the on-demand renewal. It is called when a request reads the license state from the database
@@ -694,7 +697,7 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 	}
 	s.syncAt = now
 	s.mu.Unlock()
-	go func() {
+	s.bg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
 		defer cancel()
 		defer func() {
@@ -709,5 +712,5 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 		case out.reason != "" && out.reason != Busy:
 			s.log.Warn("license.sync_failed", "reason", string(out.reason))
 		}
-	}()
+	})
 }

@@ -105,12 +105,13 @@ func (m *Migrator) locked(ctx context.Context, fn func(context.Context) error) (
 	if err := checkOwner(ctx, conn); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, lockWait)
+	// The timeout bounds the wait for the lock only; fn runs under the caller's context.
+	waitCtx, cancel := context.WithTimeout(ctx, lockWait)
 	defer cancel()
 	waited := false
 	for {
 		var got bool
-		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", lockKey).Scan(&got); err != nil {
+		if err := conn.QueryRowContext(waitCtx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", lockKey).Scan(&got); err != nil {
 			return fmt.Errorf("take the migration lock: %w", err)
 		}
 		if got {
@@ -121,8 +122,8 @@ func (m *Migrator) locked(ctx context.Context, fn func(context.Context) error) (
 			waited = true
 		}
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("wait for the migration lock: %w", ctx.Err())
+		case <-waitCtx.Done():
+			return fmt.Errorf("wait for the migration lock: %w", waitCtx.Err())
 		case <-time.After(lockPoll):
 		}
 	}

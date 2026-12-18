@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -28,9 +29,9 @@ const SweepJob = "purge:sweep"
 const sweepInterval = time.Minute
 
 // NewService returns a Service that works on pool and registers the sweep as a job of runner. base is the context of
-// the process: a purge that "delete now" starts in the background runs under it, not under the request. The kick and
-// the periodic run go through runner, so they never overlap.
-func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, log *slog.Logger) (*Service, error) {
+// the process: a purge that "delete now" starts in the background runs under it, not under the request, and is tracked
+// by bg so shutdown can wait for it. The kick and the periodic run go through runner, so they never overlap.
+func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *background.Group, log *slog.Logger) (*Service, error) {
 	s := &Service{pool: pool, log: log}
 	err := runner.Register(jobs.Job{
 		Name: SweepJob, Interval: sweepInterval,
@@ -39,7 +40,7 @@ func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, log *s
 	if err != nil {
 		return nil, err
 	}
-	s.kick = &kicker{base: base, sweep: func(ctx context.Context) {
+	s.kick = &kicker{base: base, bg: bg, sweep: func(ctx context.Context) {
 		// A failure is logged by the runner.
 		_, _ = runner.Run(ctx, SweepJob)
 	}}
@@ -224,6 +225,7 @@ func (s *Service) purgeOne(ctx context.Context, d due, res *SweepResult) {
 // more than one. Each kick sweeps twice, because a run in progress may have listed what was due before the mark.
 type kicker struct {
 	base  context.Context
+	bg    *background.Group
 	sweep func(context.Context)
 
 	mu      sync.Mutex
@@ -242,7 +244,8 @@ func (k *kicker) start() {
 	k.running = true
 	k.again = false
 	k.done = make(chan struct{})
-	go k.run(k.done)
+	done := k.done
+	k.bg.Go(func() { k.run(done) })
 }
 
 func (k *kicker) run(done chan struct{}) {

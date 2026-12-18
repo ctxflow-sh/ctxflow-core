@@ -17,6 +17,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -105,13 +106,13 @@ func (h *Handler) unavailable(w http.ResponseWriter, route string, format WireFo
 	fail(w, format, http.StatusServiceUnavailable, rpcUnavailable, "temporarily unavailable, retry later")
 }
 
-// background runs a best-effort write after the response, detached from the request.
-func background(parent context.Context, fn func(ctx context.Context)) {
+// afterResponse runs a best-effort write after the response, detached from the request.
+func afterResponse(parent context.Context, bg *background.Group, fn func(ctx context.Context)) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), backgroundTimeout)
-	go func() {
+	bg.Go(func() {
 		defer cancel()
 		fn(ctx)
-	}()
+	})
 }
 
 func (h *Handler) traces(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +141,7 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 	if key == nil {
 		// Best effort and not waited for: lets the key list say why the data does not arrive, without making the 401
 		// wait for (or fail on) the database.
-		background(ctx, func(ctx context.Context) {
+		afterResponse(ctx, h.svc.bg, func(ctx context.Context) {
 			if err := h.keys.RecordRejection(ctx, authorization); err != nil {
 				h.log.Error("ingest: rejection not recorded", "route", "/v1/traces", "error", err)
 			}

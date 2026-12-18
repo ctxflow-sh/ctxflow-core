@@ -52,8 +52,8 @@ const lockPrefix = "ctxflow:job:"
 
 type entry struct {
 	job Job
-	// mu keeps the job from running twice in this process.
-	mu sync.Mutex
+	// sem keeps the job from running twice in this process: a run holds its one slot.
+	sem chan struct{}
 }
 
 // Runner holds the registered jobs and runs them.
@@ -79,7 +79,7 @@ func (r *Runner) Register(j Job) error {
 			return fmt.Errorf("job %q is already registered", j.Name)
 		}
 	}
-	r.jobs = append(r.jobs, &entry{job: j})
+	r.jobs = append(r.jobs, &entry{job: j, sem: make(chan struct{}, 1)})
 	return nil
 }
 
@@ -101,8 +101,8 @@ func (r *Runner) find(name string) (*entry, error) {
 	return nil, fmt.Errorf("%w: %q", ErrUnknown, name)
 }
 
-// Run runs a job now. In this process it waits for a run in progress and then runs again, so what the caller did before
-// the call is seen. Across processes it does not wait: when another one holds the job's lock the outcome is Skipped.
+// Run runs a job now. In this process it waits for a run in progress (until ctx ends) and then runs again, so what the
+// caller did before the call is seen. Across processes it does not wait: when another one holds the job's lock the outcome is Skipped.
 func (r *Runner) Run(ctx context.Context, name string) (Outcome, error) {
 	out, _, err := r.RunReport(ctx, name)
 	return out, err
@@ -114,18 +114,24 @@ func (r *Runner) RunReport(ctx context.Context, name string) (Outcome, json.RawM
 	if err != nil {
 		return Ran, nil, err
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	select {
+	case e.sem <- struct{}{}:
+	case <-ctx.Done():
+		return Ran, nil, ctx.Err()
+	}
+	defer func() { <-e.sem }()
 	return r.runLocked(ctx, e)
 }
 
 // tick is Run for the ticker: a run already in progress here is a skip, not a wait.
 func (r *Runner) tick(ctx context.Context, e *entry) {
-	if !e.mu.TryLock() {
+	select {
+	case e.sem <- struct{}{}:
+	default:
 		r.log.Info("job skipped", "job", e.job.Name, "reason", "running in this process")
 		return
 	}
-	defer e.mu.Unlock()
+	defer func() { <-e.sem }()
 	_, _, _ = r.runLocked(ctx, e)
 }
 
@@ -195,8 +201,21 @@ func (r *Runner) loop(ctx context.Context, e *entry) {
 	}
 }
 
-// Wait returns when every run that Start began has finished. Cancel the context of Start first.
-func (r *Runner) Wait() { r.wg.Wait() }
+// Wait returns nil when every run that Start began has finished, or ctx's error when ctx ends first. Cancel the context
+// of Start first.
+func (r *Runner) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		r.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 // Report is the JSON of what a run did, for a job's Report function.
 func Report[T any](v T, err error) (json.RawMessage, error) {

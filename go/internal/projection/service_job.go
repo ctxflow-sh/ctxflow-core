@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 )
 
@@ -66,17 +67,18 @@ func (s *Service) runJob(ctx context.Context) error {
 // chains again.
 type Kicker struct {
 	base context.Context
+	bg   *background.Group
 	run  func(ctx context.Context) error
 	log  *slog.Logger
 
 	mu      sync.Mutex
 	running bool
-	wg      sync.WaitGroup
 }
 
-// NewKicker returns a Kicker that calls run (the runner's Run of JobName) in the background; the run ends with base.
-func NewKicker(base context.Context, run func(ctx context.Context) error, log *slog.Logger) *Kicker {
-	return &Kicker{base: base, run: run, log: log}
+// NewKicker returns a Kicker that calls run (the runner's Run of JobName) in the background, tracked by bg; the run
+// ends with base.
+func NewKicker(base context.Context, bg *background.Group, run func(ctx context.Context) error, log *slog.Logger) *Kicker {
+	return &Kicker{base: base, bg: bg, run: run, log: log}
 }
 
 // Kick starts a run unless one is alive or the base context has ended. It never blocks.
@@ -87,7 +89,7 @@ func (k *Kicker) Kick() {
 		return
 	}
 	k.running = true
-	k.wg.Go(func() {
+	k.bg.Go(func() {
 		defer func() {
 			k.mu.Lock()
 			k.running = false
@@ -97,6 +99,3 @@ func (k *Kicker) Kick() {
 		_ = k.run(k.base)
 	})
 }
-
-// Wait returns when the run that is alive has ended.
-func (k *Kicker) Wait() { k.wg.Wait() }

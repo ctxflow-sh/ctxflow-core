@@ -31,7 +31,8 @@ func SecurityHeaders(next http.Handler) http.Handler {
 }
 
 // Run serves handler on addr until ctx is cancelled, then stops accepting
-// connections and waits up to grace for in-flight requests. Every response
+// connections and waits up to grace for in-flight requests. When grace runs out, the request contexts are cancelled and
+// the connections closed, so Run returns promptly with an error and no handler keeps the process alive. Every response
 // carries the SecurityHeaders. ready, when not nil, receives the bound
 // address once the listener is open.
 func Run(ctx context.Context, addr string, handler http.Handler, grace time.Duration, ready func(net.Addr)) error {
@@ -40,11 +41,15 @@ func Run(ctx context.Context, addr string, handler http.Handler, grace time.Dura
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
+	// The request contexts do not end with ctx (that is the stop signal, and requests may finish); they end when the
+	// grace is over, or when Run returns.
+	baseCtx, cancelBase := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelBase()
 	srv := &http.Server{
 		Handler:           SecurityHeaders(handler),
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
-		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 	if ready != nil {
 		ready(ln.Addr())
@@ -62,6 +67,9 @@ func Run(ctx context.Context, addr string, handler http.Handler, grace time.Dura
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
+		cancelBase()
+		_ = srv.Close() // closes what is left; the error carries nothing more than the one returned below
+		<-serveErr
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
@@ -27,6 +28,7 @@ type Service struct {
 	cap    HardCapSource
 	log    *slog.Logger
 	now    func() time.Time
+	bg     *background.Group
 
 	mu      sync.Mutex
 	pending map[string]*pendingIgnored
@@ -35,15 +37,17 @@ type Service struct {
 type pendingIgnored struct {
 	tally *Tally
 	tried time.Time
+	chain ledger.Context
 }
 
 // HookFactory makes the append hook of a chain. The hooks of a Service run in the append transaction, after the one
 // that stores the text.
 type HookFactory func(ledger.Context) ledger.AppendHook
 
-// NewService returns a Service; cap says the monthly hard cap of an organization, hooks the extra append hooks.
-func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, cap HardCapSource, log *slog.Logger, hooks ...HookFactory) *Service {
-	return &Service{pool: pool, ledger: l, texts: t, hooks: hooks, cap: cap, log: log, now: time.Now, pending: map[string]*pendingIgnored{}}
+// NewService returns a Service; cap says the monthly hard cap of an organization, hooks the extra append hooks. The
+// writes that follow a response go through bg, so shutdown can wait for them.
+func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, cap HardCapSource, log *slog.Logger, bg *background.Group, hooks ...HookFactory) *Service {
+	return &Service{pool: pool, ledger: l, texts: t, hooks: hooks, cap: cap, log: log, now: time.Now, bg: bg, pending: map[string]*pendingIgnored{}}
 }
 
 // StoresText is «Store text» of the project of the chain.
@@ -106,7 +110,7 @@ func (s *Service) recordIgnored(c ledger.Context, tally *Tally) {
 			s.mu.Unlock()
 			return
 		}
-		entry = &pendingIgnored{tally: NewTally()}
+		entry = &pendingIgnored{tally: NewTally(), chain: c}
 		s.pending[c.EnvironmentID] = entry
 	}
 	entry.tally.Merge(tally)
@@ -119,12 +123,15 @@ func (s *Service) recordIgnored(c ledger.Context, tally *Tally) {
 	batch := entry.tally
 	entry.tally = NewTally()
 	s.mu.Unlock()
-	go s.writeIgnored(c, batch, now, entry)
+	s.bg.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		s.writeIgnored(ctx, c, batch, now, entry)
+	})
 }
 
-func (s *Service) writeIgnored(c ledger.Context, batch *Tally, now time.Time, entry *pendingIgnored) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+// writeIgnored stores a tally; on failure it goes back to the entry, to be written with the next one.
+func (s *Service) writeIgnored(ctx context.Context, c ledger.Context, batch *Tally, now time.Time, entry *pendingIgnored) {
 	err := db.WithTenant(ctx, s.pool, c.TenantID, db.Options{ProjectID: c.ProjectID}, func(ctx context.Context, tx db.TenantTx) error {
 		return mergeIgnored(ctx, tx, c, batch, now)
 	})
@@ -133,6 +140,28 @@ func (s *Service) writeIgnored(c ledger.Context, batch *Tally, now time.Time, en
 		entry.tally.Merge(batch)
 		s.mu.Unlock()
 		s.log.Error("ingest: ignored attributes not recorded", "error", err)
+	}
+}
+
+// Flush writes every pending ignored tally now, whatever the once-a-minute limit says. It is for shutdown, when no
+// more requests arrive; each environment is tried once, and ctx bounds the whole.
+func (s *Service) Flush(ctx context.Context) {
+	type job struct {
+		entry *pendingIgnored
+		batch *Tally
+	}
+	var jobs []job
+	s.mu.Lock()
+	for _, e := range s.pending {
+		if e.tally.Total() > 0 {
+			jobs = append(jobs, job{e, e.tally})
+			e.tally = NewTally()
+		}
+	}
+	s.mu.Unlock()
+	now := s.now()
+	for _, j := range jobs {
+		s.writeIgnored(ctx, j.entry.chain, j.batch, now, j.entry)
 	}
 }
 
