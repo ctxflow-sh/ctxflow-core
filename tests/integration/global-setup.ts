@@ -10,7 +10,7 @@ declare module "vitest" {
   }
 }
 
-/** Real Postgres, migrated, and the app built once; see `setupStack`. */
+/** Real Postgres, migrated, and the Go server built once; see `setupStack`. */
 export default function setup(project: TestProject): () => void {
   const stack = setupStack("IT");
   project.provide("adminUrl", stack.adminUrl);

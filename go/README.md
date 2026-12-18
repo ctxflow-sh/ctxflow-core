@@ -48,7 +48,8 @@ Every configuration problem is reported at once, and the process exits with a no
 
 ## Migrations
 
-The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema as the 104 drizzle migrations of `server/db/migrations` leave it (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes). New migrations are goose files after it (`00002_name.sql`, with `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`).
+The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema as the 104 drizzle migrations of `server/db/migrations` leave it (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes).
+**Go owns the schema.** `go/migrations` is the source of truth. Every schema change is a new goose file after the baseline (`00002_name.sql`, with `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`). Do not add drizzle migrations: `server/db/migrations` is frozen and is removed with the TypeScript server. The integration and e2e suites build the database from empty with `ctxflow migrate`, so a goose file is exercised by every run.
 
 | Command                  | Does                                                                                                                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,13 +67,12 @@ All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `c
 - **Owner role.** `migrate` and `adopt` refuse to run as a superuser or any role but `ctxflow`: the version table would belong to someone else.
 - **Boot guard.** `ctxflow serve` calls `migrate.Verify` at start. It refuses to start when the schema is behind the embedded migrations, or when the database is drizzle-only and not adopted. It only warns when the database is ahead (a newer build, or the TypeScript server applied a newer drizzle migration after the adoption). A database that cannot be reached does not stop the start. It reads as the app role.
 
-### Regenerate the baseline
+### Baseline tool (frozen)
 
-While `server/db/migrations` is the source of truth (until the TypeScript core is gone), regenerate the baseline and the manifest after a new drizzle migration:
+`cmd/baseline` produced `00001_baseline.sql` from the drizzle migrations and proves that `ctxflow migrate` and `ctxflow migrate adopt` give the same schema as the TypeScript migrator. It is not part of CI. The comparison holds only while `go/migrations` has no goose file after the baseline: the first one makes `check` report a difference by design. Do not regenerate the baseline.
 
 ```sh
 cd go
-go run ./cmd/baseline generate   # migrates a scratch database with scripts/db-migrate.ts, dumps it, writes migrations/
 go run ./cmd/baseline check      # writes nothing; exit 1 on any difference
 ```
 
@@ -84,39 +84,20 @@ go run ./cmd/baseline check      # writes nothing; exit 1 on any difference
 
 Dump normalization (in `cmd/baseline`): no `pg_dump` version lines, no `OWNER TO ctxflow` (the migrating role owns what it creates; the function owners are other roles and stay), and the ACL statements of objects that another role owns (the SECURITY DEFINER functions) run under `SET LOCAL ROLE <owner>`. Without that, a non-superuser migrator would only get "no privileges could be revoked" and the grants would be lost silently.
 
-## Parity with the TS core
+## Integration and e2e tests
 
-The TS integration suite (`tests/integration`) is the safety net of the rewrite. It runs black-box over
-HTTP against the Go binary, with the tests unchanged. `CTXFLOW_IT_SERVER` selects the server under test:
-`ts` (default, the Nitro build) or `go`; any other value is an error.
+The TS test suites (`tests/integration`, `tests/e2e`) run black-box over HTTP against the Go binary. There is no other server under test.
 
 ```sh
-pnpm test:parity                              # the files of go/parity.toml; fails if any test fails
-pnpm test:parity --all                        # every integration file against Go: PASS/FAIL table, no gate
-pnpm test:parity --file tests/integration/instance.test.ts   # one file
-CTXFLOW_IT_SERVER=go pnpm test:integration    # the whole suite, plain vitest output
+pnpm test:integration                                    # every integration file
+pnpm test:integration tests/integration/instance.test.ts # one file
+pnpm test:e2e                                            # the browser specs
 ```
 
-With `CTXFLOW_IT_SERVER=go` the global setup starts the Postgres stack as usual and migrates it with the TS
-migrator (`pnpm db:migrate`). It then builds the binary once with
-`go build -tags testbuild -o <path> ./cmd/ctxflow` (run from `go/`; `GOTMPDIR` and `GOCACHE` default to
-`~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs) and runs
-`ctxflow migrate adopt` as the owner role, since `serve` refuses a database that is not adopted. The binary
-goes to `go/bin/ctxflow` (override with `CTXFLOW_IT_GO_BIN`).
+The global setup starts a Postgres stack (or uses `CTXFLOW_<IT|E2E>_{ADMIN,OWNER,APP}_URL` in CI), builds the binary once, and migrates the empty database with `ctxflow migrate` as the owner role. The build is: `vite build`, `make -C go spa` (the web app goes into the binary) and `go build -tags testbuild -o go/bin/ctxflow ./cmd/ctxflow` (`GOTMPDIR` and `GOCACHE` default to `~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs). Set `CTXFLOW_IT_GO_BIN` to a prebuilt binary (it needs the `testbuild` tag and the embedded web app) and the setup skips the build.
 
-Every test that starts a server runs `ctxflow serve` with the same environment as the Node server. The Go
-server must read these variables under the same names: `CTXFLOW_DATABASE_URL`, `BETTER_AUTH_SECRET`,
-`BETTER_AUTH_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other
-`CTXFLOW_*` variable the tests set.
-
-A file enters `go/parity.toml` when it passes fully; the manifest is the gate that CI runs. Today it lists
-only `end-user-keys-sql.test.ts`, which never starts a server: it proves the build, the migration and the
-adopt step, nothing more.
-
-`adopt` needs the baseline in `go/migrations` to match the TS migrations. A new TS migration breaks parity
-until the baseline is regenerated (`go run ./cmd/baseline generate`).
+Every test that starts a server runs `ctxflow serve` with the environment of `tests/support/server.ts`: `CTXFLOW_DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other `CTXFLOW_*` variable the test sets.
 
 ### Test build
 
-`-tags testbuild` compiles in the test-only routes (`/api/_test/*`, the counterpart of
-`CTXFLOW_TEST_BUILD=1` in the Nitro build), mounted by `internal/testbuild`. A default build has none of them.
+`-tags testbuild` compiles in the test-only routes (`/api/_test/*`), mounted by `internal/testbuild`. A default build has none of them.

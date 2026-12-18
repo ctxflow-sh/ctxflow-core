@@ -17,14 +17,6 @@ async function freePort(): Promise<number> {
   });
 }
 
-/** Which server the integration suite runs against: `CTXFLOW_IT_SERVER=go` selects the Go binary. */
-export function itServer(): "ts" | "go" {
-  const value = process.env.CTXFLOW_IT_SERVER ?? "ts";
-  if (value === "" || value === "ts") return "ts";
-  if (value === "go") return "go";
-  throw new Error(`CTXFLOW_IT_SERVER must be "ts" or "go", got "${value}"`);
-}
-
 /** The `go/` module directory. */
 export const GO_DIR = resolve(fileURLToPath(import.meta.url), "../../../go");
 
@@ -33,14 +25,12 @@ export function goBinaryPath(): string {
   return resolve(GO_DIR, process.env.CTXFLOW_IT_GO_BIN || "bin/ctxflow");
 }
 
-/** Command and arguments that start the server under test: `node .output/server/index.mjs` or `ctxflow serve`. */
+/** Command and arguments that start the server under test: `ctxflow serve`. */
 export function serverCommand(): [command: string, args: string[]] {
-  return itServer() === "go"
-    ? [goBinaryPath(), ["serve"]]
-    : ["node", [".output/server/index.mjs"]];
+  return [goBinaryPath(), ["serve"]];
 }
 
-/** The built Nitro server running as a child process against the test database. */
+/** The Go server running as a child process against the test database. */
 export interface RunningServer {
   baseUrl: string;
   process: ChildProcess;
@@ -49,10 +39,9 @@ export interface RunningServer {
 }
 
 /**
- * Environment of the built server as the app role (`appUrl`) on `port`, signing sessions with
- * `authSecret`. Allowlisted: a test runner may set `TEST`, which Nitro reads as "test mode" and so
- * never starts its scheduled tasks (the sweeps); the server under test must run as in
- * production.
+ * Environment of the server as the app role (`appUrl`) on `port`, signing sessions with
+ * `authSecret`. Allowlisted: the server under test must run as in production, whatever variables
+ * the test runner has set.
  */
 export function builtServerEnv(
   appUrl: string,
@@ -82,7 +71,7 @@ export function builtServerEnv(
 }
 
 /**
- * Starts the built server (`.output`, or the Go binary when `CTXFLOW_IT_SERVER=go`) as the app role (`appUrl`), signing sessions with
+ * Starts the Go binary as the app role (`appUrl`), signing sessions with
  * `authSecret`, and waits until `/api/v1/health` is ok. `extraEnv` adds variables to the child.
  */
 export async function startBuiltServer(

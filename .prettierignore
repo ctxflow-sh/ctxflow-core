@@ -18,3 +18,4 @@ licenses
 
 .mega/
 dist
+go/internal/spa/web

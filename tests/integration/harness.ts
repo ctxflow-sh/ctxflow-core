@@ -9,7 +9,7 @@ import { AUTH_SECRET, seedTenant, type Tenant } from "./seed.ts";
 
 export type { RunningServer };
 
-/** Starts the built server (`.output`) as the app role against the integration database. */
+/** Starts the Go server as the app role against the integration database. */
 export function startServer(
   extraEnv: Readonly<Record<string, string>> = {},
 ): Promise<RunningServer> {

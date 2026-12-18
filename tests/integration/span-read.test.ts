@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import postgres from "postgres";
-import { stableRef } from "../../server/utils/ref";
+import { stableRef } from "../support/ref.ts";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   WINDOW,
