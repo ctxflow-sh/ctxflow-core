@@ -115,11 +115,6 @@ func (s *scratch) dump(ctx context.Context, dataOnly bool) (string, error) {
 // catalog lists owners, ACLs, RLS flags and default privileges straight from the catalog, with the ACL items sorted
 // (pg_dump hides the grantor of a grant, and the order of the items depends on the order of the grants).
 func (s *scratch) catalog(ctx context.Context) (string, error) {
-	db, err := sql.Open("pgx", s.adminDBURL())
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = db.Close() }()
 	const q = `
 WITH ns AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN ('public', 'licensing')),
 acl(oid, kind, name, owner, a, extra) AS (
@@ -137,35 +132,27 @@ acl(oid, kind, name, owner, a, extra) AS (
 SELECT kind || ' ' || name || ' owner=' || owner || ' ' || extra || ' acl=' ||
   coalesce((SELECT string_agg(x::text, ',' ORDER BY x::text) FROM unnest(a) x), '-')
 FROM acl ORDER BY 1`
-	rows, err := db.QueryContext(ctx, q)
-	if err != nil {
-		return "", fmt.Errorf("read catalog ACLs: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var b strings.Builder
-	for rows.Next() {
-		var line string
-		if err := rows.Scan(&line); err != nil {
-			return "", err
-		}
-		b.WriteString(line + "\n")
-	}
-	return b.String(), rows.Err()
+	return s.queryLines(ctx, q)
 }
 
 // appPrivileges lists the privileges of the app role on the goose version table, sorted.
 func (s *scratch) appPrivileges(ctx context.Context) (string, error) {
+	return s.queryLines(ctx, `SELECT c.relname || ' ' || a.privilege_type
+		FROM pg_class c, aclexplode(c.relacl) a
+		WHERE c.relname IN ('goose_db_version', 'goose_db_version_id_seq') AND a.grantee = 'ctxflow_app'::regrole
+		ORDER BY 1`)
+}
+
+// queryLines runs a query of one text column as the superuser and returns its rows, one per line.
+func (s *scratch) queryLines(ctx context.Context, query string) (string, error) {
 	db, err := sql.Open("pgx", s.adminDBURL())
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = db.Close() }()
-	rows, err := db.QueryContext(ctx, `SELECT c.relname || ' ' || a.privilege_type
-		FROM pg_class c, aclexplode(c.relacl) a
-		WHERE c.relname IN ('goose_db_version', 'goose_db_version_id_seq') AND a.grantee = 'ctxflow_app'::regrole
-		ORDER BY 1`)
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("query the catalog: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var b strings.Builder
