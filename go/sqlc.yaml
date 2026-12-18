@@ -47,6 +47,27 @@ sql:
         <<: *gogen
         package: auth
         out: internal/auth
+  - <<: *module
+    queries: internal/purge/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: purge
+        out: internal/purge
+  - <<: *module
+    queries: internal/environments/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: environments
+        out: internal/environments
+  - <<: *module
+    queries: internal/envkeys/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: envkeys
+        out: internal/envkeys
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

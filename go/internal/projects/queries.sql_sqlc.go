@@ -7,7 +7,25 @@ package projects
 
 import (
 	"context"
+	"time"
 )
+
+const countLiveAndPending = `-- name: CountLiveAndPending :one
+SELECT (
+    (SELECT count(*) FROM project WHERE tenant_id = $1 AND deleted_at IS NULL)
+    + (SELECT count(*) FROM ctxflow_pending_deletions('project', $1::text, NULL::text)
+         AS d(id text, name text, deleted_at timestamp with time zone, purging boolean))
+)::bigint AS used
+`
+
+// Live projects plus those in their grace period (the row policy hides them from a select), in one statement so both
+// counts read the same snapshot: a restore or a delete that commits in between cannot be missed or counted twice.
+func (q *Queries) CountLiveAndPending(ctx context.Context, tenantID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveAndPending, tenantID)
+	var used int64
+	err := row.Scan(&used)
+	return used, err
+}
 
 const getProject = `-- name: GetProject :one
 SELECT id, tenant_id, name, slug, created_at, store_text, text_retention_days, deleted_at, kind
@@ -36,6 +54,87 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 		&i.Kind,
 	)
 	return i, err
+}
+
+const insertEnvironment = `-- name: InsertEnvironment :exec
+INSERT INTO environment (id, tenant_id, project_id, name, slug, created_at, ledger_retention_days)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertEnvironmentParams struct {
+	ID                  string
+	TenantID            string
+	ProjectID           string
+	Name                string
+	Slug                string
+	CreatedAt           time.Time
+	LedgerRetentionDays *int32
+}
+
+// An environment of a new project: created_at is given, so the environments of one project keep their order.
+func (q *Queries) InsertEnvironment(ctx context.Context, arg InsertEnvironmentParams) error {
+	_, err := q.db.Exec(ctx, insertEnvironment,
+		arg.ID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.Name,
+		arg.Slug,
+		arg.CreatedAt,
+		arg.LedgerRetentionDays,
+	)
+	return err
+}
+
+const insertProject = `-- name: InsertProject :one
+INSERT INTO project (id, tenant_id, name, slug, kind, text_retention_days)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, tenant_id, name, slug, created_at, store_text, text_retention_days, deleted_at, kind
+`
+
+type InsertProjectParams struct {
+	ID                string
+	TenantID          string
+	Name              string
+	Slug              string
+	Kind              string
+	TextRetentionDays int32
+}
+
+// A name (slug) that exists in the tenant, or a second demo project, is a unique violation.
+func (q *Queries) InsertProject(ctx context.Context, arg InsertProjectParams) (Project, error) {
+	row := q.db.QueryRow(ctx, insertProject,
+		arg.ID,
+		arg.TenantID,
+		arg.Name,
+		arg.Slug,
+		arg.Kind,
+		arg.TextRetentionDays,
+	)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Slug,
+		&i.CreatedAt,
+		&i.StoreText,
+		&i.TextRetentionDays,
+		&i.DeletedAt,
+		&i.Kind,
+	)
+	return i, err
+}
+
+const isOrganizationDeleted = `-- name: IsOrganizationDeleted :one
+SELECT ctxflow_organization_deleted($1::text)::boolean AS deleted
+`
+
+// True when the organization carries the deleted marker.
+func (q *Queries) IsOrganizationDeleted(ctx context.Context, tenantID string) (bool, error) {
+	row := q.db.QueryRow(ctx, isOrganizationDeleted, tenantID)
+	var deleted bool
+	err := row.Scan(&deleted)
+	return deleted, err
 }
 
 const listProjects = `-- name: ListProjects :many
@@ -81,4 +180,85 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockByLimit = `-- name: LockByLimit :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+// Serializes the concurrent creators of a limit: an advisory lock held until the transaction ends.
+func (q *Queries) LockByLimit(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockByLimit, key)
+	return err
+}
+
+const lockOrganizationShared = `-- name: LockOrganizationShared :exec
+SELECT id FROM organization WHERE id = $1 FOR SHARE
+`
+
+// Share-locks the organization row: deleting the organization takes it FOR UPDATE before it marks the projects, so a
+// project created now is either marked with the rest or refused.
+func (q *Queries) LockOrganizationShared(ctx context.Context, tenantID string) error {
+	_, err := q.db.Exec(ctx, lockOrganizationShared, tenantID)
+	return err
+}
+
+const renameProject = `-- name: RenameProject :one
+UPDATE project SET name = $1 WHERE tenant_id = $2 AND id = $3 RETURNING id, tenant_id, name, slug, created_at, store_text, text_retention_days, deleted_at, kind
+`
+
+type RenameProjectParams struct {
+	Name     string
+	TenantID string
+	ID       string
+}
+
+func (q *Queries) RenameProject(ctx context.Context, arg RenameProjectParams) (Project, error) {
+	row := q.db.QueryRow(ctx, renameProject, arg.Name, arg.TenantID, arg.ID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Slug,
+		&i.CreatedAt,
+		&i.StoreText,
+		&i.TextRetentionDays,
+		&i.DeletedAt,
+		&i.Kind,
+	)
+	return i, err
+}
+
+const updateProjectSettings = `-- name: UpdateProjectSettings :one
+UPDATE project
+SET store_text = coalesce($1::boolean, store_text),
+    text_retention_days = coalesce($2::int, text_retention_days)
+WHERE tenant_id = $3 AND id = $4
+RETURNING store_text, text_retention_days
+`
+
+type UpdateProjectSettingsParams struct {
+	StoreText         *bool
+	TextRetentionDays *int32
+	TenantID          string
+	ID                string
+}
+
+type UpdateProjectSettingsRow struct {
+	StoreText         bool
+	TextRetentionDays int32
+}
+
+// Applies a patch of the text settings: a NULL argument leaves the column as it is.
+func (q *Queries) UpdateProjectSettings(ctx context.Context, arg UpdateProjectSettingsParams) (UpdateProjectSettingsRow, error) {
+	row := q.db.QueryRow(ctx, updateProjectSettings,
+		arg.StoreText,
+		arg.TextRetentionDays,
+		arg.TenantID,
+		arg.ID,
+	)
+	var i UpdateProjectSettingsRow
+	err := row.Scan(&i.StoreText, &i.TextRetentionDays)
+	return i, err
 }
