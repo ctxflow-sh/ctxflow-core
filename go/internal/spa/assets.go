@@ -1,5 +1,5 @@
 // Package spa serves the built web app: the static files, the index.html fallback for the app routes, and the
-// redirects of the retired and legacy routes.
+// redirects of the legacy routes.
 package spa
 
 import (

@@ -25,13 +25,6 @@ var legacySegments = map[string]string{
 }
 
 var (
-	// retiredRoutes are the endpoints of the retired edge worker.
-	retiredRoutes = []*regexp.Regexp{
-		regexp.MustCompile(`^/v1/adapters(?:/|$)`),
-		regexp.MustCompile(`^/api/adapters(?:/|$)`),
-		regexp.MustCompile(`^/api/environments/[^/]+/adapters(?:/|$)`),
-		regexp.MustCompile(`^/api/projects/[^/]+/environments/[^/]+/adapters(?:/|$)`),
-	}
 	// serverDocuments are the routes of the OAuth metadata documents and everything below them: when the server
 	// has no such document (OAuth off, an unknown suffix) the answer is a 404, never the app shell.
 	serverDocuments = regexp.MustCompile(`^/\.well-known/oauth-(?:authorization-server|protected-resource)(?:/|$)`)
@@ -39,22 +32,6 @@ var (
 	traceIDView = regexp.MustCompile(`^/projects/([^/]+)/environments/([^/]+)/turns/([0-9a-fA-F]{32})(/.*)?$`)
 	legacyView  = regexp.MustCompile(`^(/projects/[^/]+/environments/[^/]+)/([^/]+)(/.*)?$`)
 )
-
-// retiredMessage is the body of the 410 of a retired route.
-const retiredMessage = "The edge worker and its adapters are retired; see " + docsHome
-
-// isRetired reports whether path is an endpoint of the retired edge worker.
-func isRetired(path string) bool {
-	for _, re := range retiredRoutes {
-		if re.MatchString(path) {
-			return true
-		}
-	}
-	return false
-}
-
-// isAPIPath reports whether path is under /api (the per-tenant, never cached responses).
-func isAPIPath(path string) bool { return path == "/api" || strings.HasPrefix(path, "/api/") }
 
 // legacyDocsTarget is the docs-site URL of a /docs path; "" when path is not one.
 func legacyDocsTarget(path string) string {

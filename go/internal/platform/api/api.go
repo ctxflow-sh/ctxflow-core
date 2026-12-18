@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -154,7 +153,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 	a.claim(key, op.ID)
 
 	declared := declaredCodes(op, g)
-	oc := &opContext{api: a, op: op, input: reflect.TypeFor[I]()}
+	oc := &opContext{api: a, op: op}
 	hop := huma.Operation{
 		OperationID:   op.ID,
 		Method:        op.Method,

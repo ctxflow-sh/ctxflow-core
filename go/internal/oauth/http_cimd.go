@@ -17,14 +17,14 @@ import (
 const fetchTimeout = 5 * time.Second
 
 // fetchFailure is what a client sees when its document cannot be fetched, whatever the cause (a refused address, a
-// network error): the text of @better-auth/cimd. It tells nothing about the local network.
+// network error). It tells nothing about the local network.
 const fetchFailure = "Failed to fetch metadata document (network error or redirect blocked)"
 
 // NewFetcher returns the Fetcher that reads a client metadata document or a key set safely: https only, GET, a five second
 // limit, no redirect, only JSON, at most CIMDMaxBytes (a document) or jwksMaxBytes (a key set), and a connection to an
 // address that was resolved once and checked to be public (never a private, loopback or link-local address), so a name
 // that changes its answer between the check and the connection cannot reach the local network. The wording of the
-// errors is the one of @better-auth/cimd (documents) and @better-auth/oauth-provider (key sets).
+// errors is part of the wire clients see.
 func NewFetcher() Fetcher {
 	return func(ctx context.Context, rawURL string, kind FetchKind) ([]byte, time.Duration, error) {
 		u, err := fetchTarget(rawURL, kind)
@@ -76,12 +76,12 @@ func (k FetchKind) timeout() string {
 	return fmt.Sprintf("Metadata document fetch timed out after %dms", fetchTimeout.Milliseconds())
 }
 
-// fetchError is a failure to read a metadata document, worded as @better-auth/cimd words it (the client sees it).
+// fetchError is a failure to read a metadata document, (the client sees its text).
 type fetchError string
 
 func (e fetchError) Error() string { return string(e) }
 
-// jsonContentType is JSON_CONTENT_TYPE_RE of @better-auth/cimd.
+// jsonContentType matches a JSON media type: application/json or application/*+json.
 var jsonContentType = regexp.MustCompile(`(?i)^application/(?:[-\w.]+\+)?json\s*(?:;|$)`)
 
 // pinnedGet sends the GET request to the address that was checked, with the name of the URL for TLS and no redirect.
@@ -138,7 +138,7 @@ func responseBody(res *http.Response, kind FetchKind) ([]byte, error) {
 	return body, nil
 }
 
-// keysBody is fetchJwksFromUri of @better-auth/oauth-provider: a 200 answer of a JSON media type, at most 64 KiB.
+// keysBody reads a key set: a 200 answer of a JSON media type, at most 64 KiB.
 func keysBody(res *http.Response) ([]byte, error) {
 	switch {
 	case res.StatusCode >= 300 && res.StatusCode < 400:

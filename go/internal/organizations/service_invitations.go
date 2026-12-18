@@ -16,7 +16,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
-// emailPattern is the check of an email that zod makes.
+// emailPattern is the check of the shape of an email.
 var emailPattern = regexp.MustCompile(`^(?:[A-Za-z0-9_'+\-]+(?:\.[A-Za-z0-9_'+\-]+)*)@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$`)
 
 var (

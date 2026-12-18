@@ -101,11 +101,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 		if len(roles) == 0 {
 			return Member{}, &Failure{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
 		}
-		id := orgOf(c, in.OrganizationID)
-		if id == "" {
-			return Member{}, errNoActive
-		}
-		self, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
+		id, self, err := callerMember(ctx, tx, c, in.OrganizationID)
 		if err != nil {
 			return Member{}, err
 		}
@@ -118,6 +114,16 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 		}
 		return lookup.Need[Member](errMemberNotFound)(setMemberRole(ctx, tx, in.MemberID, strings.Join(roles, ",")))
 	})
+}
+
+// callerMember is the organization a request names (the active one by default) and the caller's membership in it.
+func callerMember(ctx context.Context, tx db.Handle, c Caller, organizationID string) (string, MemberUser, error) {
+	id := orgOf(c, organizationID)
+	if id == "" {
+		return "", MemberUser{}, errNoActive
+	}
+	self, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
+	return id, self, err
 }
 
 // roleTarget is the member whose role changes: the caller, or another member of the same organization.
@@ -167,11 +173,7 @@ func (s *Service) checkRoleChange(ctx context.Context, tx db.Handle, organizatio
 // RemoveMember removes a member (by member id or email) from an organization; their OAuth grants there go with it.
 func (s *Service) RemoveMember(ctx context.Context, c Caller, organizationID, idOrEmail string) (Member, error) {
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Member, error) {
-		id := orgOf(c, organizationID)
-		if id == "" {
-			return Member{}, errNoActive
-		}
-		self, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, id))
+		id, self, err := callerMember(ctx, tx, c, organizationID)
 		if err != nil {
 			return Member{}, err
 		}

@@ -8,9 +8,7 @@ import (
 	"strings"
 )
 
-// Redirect address rules, following @better-auth/core utils/redirect-uri.mjs (isNativePrivateUseRedirectUri and its
-// helpers), @better-auth/cimd (isAbsoluteRedirectUri) and @better-auth/oauth-provider (validateClientRedirectUri,
-// native branch). A redirect address is sent to a browser that navigates to it, so a script scheme (javascript:,
+// Redirect address rules: web addresses and the private-use schemes of native apps (RFC 8252). A redirect address is sent to a browser that navigates to it, so a script scheme (javascript:,
 // data:, vbscript:) must never pass.
 
 var reverseDomainScheme = regexp.MustCompile(`(?i)^[a-z](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
@@ -42,7 +40,7 @@ func parseRedirect(raw string) (*url.URL, bool) {
 	return u, true
 }
 
-// IsAbsoluteRedirectURI is isAbsoluteRedirectUri of @better-auth/cimd: http(s) or a private-use scheme of a native app.
+// IsAbsoluteRedirectURI reports whether raw is an absolute redirect address: http(s) or a private-use scheme of a native app.
 func IsAbsoluteRedirectURI(raw string) bool {
 	u, ok := parseRedirect(raw)
 	if !ok {

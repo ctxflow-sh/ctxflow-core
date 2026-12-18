@@ -188,6 +188,28 @@ export async function ingestFixture(
   return tenant;
 }
 
+/** End of the latest span of the `spike` fixtures (2026-11-18T18:26:49Z): the anchor of {@link shiftFixtureToNow}. */
+const SPIKE_FIXTURE_END_MS = Date.UTC(2026, 10, 18, 18, 27);
+
+/**
+ * A `transform` for {@link IngestOptions} that moves every `*UnixNano` time of a `spike` fixture request so that the
+ * fixture ends now. Specs that open a page on its default window (the last 30 days) need it: a fixed date ages out.
+ */
+export function shiftFixtureToNow(body: unknown): void {
+  const offsetNs = BigInt(Date.now() - SPIKE_FIXTURE_END_MS) * 1_000_000n;
+  const shift = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(shift);
+    else if (typeof node === "object" && node !== null) {
+      for (const [key, value] of Object.entries(node)) {
+        if (key.endsWith("UnixNano") && typeof value === "string") {
+          Reflect.set(node, key, String(BigInt(value) + offsetNs));
+        } else shift(value);
+      }
+    }
+  };
+  shift(body);
+}
+
 /** Options of {@link ingestFixture}. */
 export interface IngestOptions {
   /** Changes each request body in place before it is posted. */

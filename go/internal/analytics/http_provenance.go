@@ -127,7 +127,7 @@ func firstError(errs ...error) error {
 }
 
 // expandKeys are the group keys of `expand`: up to maxExpandKeys, each 1 to 400 characters. A key that is too long is
-// an issue at its position in the list, as zod reports it; too many keys is an issue at `expand`.
+// an issue at its position in the list; too many keys is an issue at `expand`.
 func (in *provenanceInput) expandKeys() ([]string, error) {
 	var keys []string
 	var issues []apierr.ValidationIssue

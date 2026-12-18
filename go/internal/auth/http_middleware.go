@@ -181,15 +181,20 @@ func OriginOf(raw string) (string, bool) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return "", false
 	}
+	return OriginText(u), true
+}
+
+// OriginText is scheme://host[:port] of a parsed address: lowercase host, without the default port.
+func OriginText(u *url.URL) string {
 	host := strings.ToLower(u.Hostname())
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
 	port := u.Port()
 	if port == "" || (port == "80" && u.Scheme == "http") || (port == "443" && u.Scheme == "https") {
-		return u.Scheme + "://" + host, true
+		return u.Scheme + "://" + host
 	}
-	return u.Scheme + "://" + host + ":" + port, true
+	return u.Scheme + "://" + host + ":" + port
 }
 
 // authEdge guards /api/auth/*: the rate limit of better-auth, and the origin check of a mutating

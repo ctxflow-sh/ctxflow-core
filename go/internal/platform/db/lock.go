@@ -18,7 +18,7 @@ const releaseTimeout = 5 * time.Second
 //
 // The lock is transaction-level and the transaction stays open, idle, on one dedicated connection until release is
 // called, while the work uses other connections. Unlike a session-level lock, this is safe behind a transaction-mode
-// pooler (PgBouncer, Hyperdrive): the pooler keeps one server connection for a whole transaction, and the lock ends
+// pooler (PgBouncer, the pooled Neon URL): the pooler keeps one server connection for a whole transaction, and the lock ends
 // with it, so it can never stay on a connection handed to another client. When the process dies, the transaction ends
 // and the lock goes. A hung run is cut by idle_in_transaction_session_timeout (set locally to lockIdleTimeout).
 func (p *Pool) TryLock(ctx context.Context, key string) (release func(), ok bool, err error) {

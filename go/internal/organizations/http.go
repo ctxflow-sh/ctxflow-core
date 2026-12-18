@@ -95,8 +95,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	httpserver.WriteJSON(w, status, v)
 }
 
-// fail answers an error: a Failure in the shape of better-auth, a plan limit in the shape of an h3 error (as the
-// other routes outside the envelope answer it), a rule of ctxflow as a message, anything else as a logged 500.
+// fail answers an error: a Failure in the shape of better-auth (the SPA's better-auth client reads its message), a
+// plan limit as the standard error envelope, a rule of ctxflow as a message, anything else as a logged 500.
 func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var f *Failure
 	var de *apierr.Error
@@ -109,7 +109,7 @@ func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, f.Status, body)
 	case errors.As(err, &de) && de.Code == apierr.LimitExceeded:
 		writeJSON(w, apierr.Status(de.Code), map[string]any{
-			"url": r.URL.Path, "statusCode": apierr.Status(de.Code), "statusMessage": de.Message, "message": de.Message, "data": de.Data,
+			"defined": false, "code": de.Code, "status": apierr.Status(de.Code), "message": de.Message, "data": de.Data,
 		})
 	case errors.As(err, &de) && (de.Code == apierr.Conflict || de.Code == apierr.Forbidden):
 		writeJSON(w, apierr.Status(de.Code), map[string]string{"message": de.Message})

@@ -317,16 +317,23 @@ func firstCounts[T any](rows []T, counts func(T) neverCounts) neverCounts {
 	return counts(rows[0])
 }
 
+// titleOf is the title of a source in titles; nil when the source is unknown or has no id.
+func titleOf(sourceID *string, titles map[string]string) *string {
+	if sourceID == nil {
+		return nil
+	}
+	if t, ok := titles[*sourceID]; ok {
+		return strp(t)
+	}
+	return nil
+}
+
 func neverDocumentRow(r neverDocument, titles map[string]string) NeverDocumentRow {
 	row := NeverDocumentRow{
 		SourceID: r.SourceID, IndexCount: r.IndexCount, LiveChunks: r.LiveChunks, NeverRetrievedChunks: r.Never,
 		FullyNeverRetrieved: r.Never == r.LiveChunks, InIndexSince: wire.ISO(parseISO(r.Since)),
 	}
-	if r.SourceID != nil {
-		if t, ok := titles[*r.SourceID]; ok {
-			row.SourceTitle = strp(t)
-		}
-	}
+	row.SourceTitle = titleOf(r.SourceID, titles)
 	return row
 }
 
@@ -335,11 +342,7 @@ func neverChunkRow(r neverChunk, titles map[string]string) NeverChunkRow {
 		ChunkID: r.ChunkID, IndexName: r.IndexName, SourceID: r.SourceID, Version: r.SourceVersion,
 		InIndexSince: wire.ISO(parseISO(r.Since)),
 	}
-	if r.SourceID != nil {
-		if t, ok := titles[*r.SourceID]; ok {
-			row.SourceTitle = strp(t)
-		}
-	}
+	row.SourceTitle = titleOf(r.SourceID, titles)
 	return row
 }
 

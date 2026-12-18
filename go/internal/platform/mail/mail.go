@@ -64,9 +64,9 @@ func New(cfg Config, log *slog.Logger) (*Mailer, error) {
 		m.mode = modeLog
 		return m, nil
 	case "cloudflare":
-		return nil, errors.New("CTXFLOW_MAIL_TRANSPORT=cloudflare only works on Workers")
+		return nil, errors.New(`CTXFLOW_MAIL_TRANSPORT=cloudflare is not supported: unset it to send through CTXFLOW_SMTP_URL, or set it to "log"`)
 	default:
-		return nil, fmt.Errorf(`CTXFLOW_MAIL_TRANSPORT must be "log", "cloudflare" or unset, got %q`, cfg.Transport)
+		return nil, fmt.Errorf(`CTXFLOW_MAIL_TRANSPORT must be "log" or unset, got %q`, cfg.Transport)
 	}
 	if cfg.SMTPURL == "" {
 		return m, nil

@@ -131,7 +131,7 @@ func nextToken(sql string, i int) (end int, blank bool, err error) {
 	return end, blank, err
 }
 
-// normalizeName turns `"public"."span"` into `span` and `drizzle.__drizzle_migrations` into itself.
+// normalizeName turns `"public"."span"` into `span` and `goose.goose_db_version` into itself.
 func normalizeName(raw string) string {
 	parts := strings.Split(raw, ".")
 	for i, p := range parts {

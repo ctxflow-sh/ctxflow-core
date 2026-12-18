@@ -219,8 +219,7 @@ func refuse(code, description string) *Refusal {
 	return &Refusal{Status: 400, Code: code, Description: description}
 }
 
-// AuthServerMetadata is the RFC 8414 document of the server: the document of @better-auth/oauth-provider
-// (metadata.ts authServerMetadata) without what this server does not serve.
+// AuthServerMetadata is the RFC 8414 authorization server metadata document, with only what this server serves.
 func AuthServerMetadata(id Identity, cfg Config) map[string]any {
 	// private_key_jwt stays only when CIMD is on: a CIMD client may publish keys, a dynamic or CLI client never has any
 	methods := []string{"none", "client_secret_basic", "client_secret_post"}
@@ -305,9 +304,8 @@ func CIMDTTL(metadata []byte) time.Duration {
 	return min(time.Duration(*m.TTL)*time.Second, CIMDDefaultTTL)
 }
 
-// ParsePrompt reads the `prompt` parameter as the authorization query schema of @better-auth/oauth-provider does
-// (authorizationPromptSchema): space separated values from none, consent, login, create and select_account, at least
-// one, and none alone. The error text is the one of the plugin.
+// ParsePrompt reads the `prompt` parameter of the authorization request: space separated values from none, consent,
+// login, create and select_account, at least one, and none alone. The error text is part of the wire clients see.
 func ParsePrompt(raw string) (map[string]bool, error) {
 	set := map[string]bool{}
 	for _, token := range strings.Split(raw, " ") {

@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"math"
-	"time"
 )
 
 // parseCursor reads and checks a cursor of the query; nil without one.
@@ -23,56 +22,18 @@ func parseCursor(environmentID string, q Query) (*cursorFields, error) {
 	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
 		return nil, bad()
 	}
-	var c *cursorFields
-	switch string(obj["v"]) {
-	case "1":
-		c = readLegacy(obj)
-	case "2":
-		c = readV2(obj)
+	if string(obj["v"]) != "2" {
+		return nil, bad()
 	}
+	c := readV2(obj)
 	if c == nil {
 		return nil, bad()
 	}
-	if c.environmentID != environmentID || c.typ != q.Type || c.sort != q.Sort {
-		return nil, bad()
-	}
-	if c.version == 1 {
-		if !c.validLegacyBinding(q) {
-			return nil, bad()
-		}
-	} else if c.filterDigest != Digest(q) || c.key.Kind != KindOf(q.Sort) || (q.Type == TypeSpan) != (c.spanRef != "") {
+	if c.environmentID != environmentID || c.typ != q.Type || c.sort != q.Sort ||
+		c.filterDigest != Digest(q) || c.key.Kind != KindOf(q.Sort) || (q.Type == TypeSpan) != (c.spanRef != "") {
 		return nil, bad()
 	}
 	return c, nil
-}
-
-func (c *cursorFields) validLegacyBinding(q Query) bool {
-	if c.filters != binding(q) {
-		return false
-	}
-	if c.sort == "duration_desc" {
-		if c.value == nil {
-			return true
-		}
-		_, ok := c.value.(float64)
-		return ok
-	}
-	s, ok := c.value.(string)
-	if !ok {
-		return false
-	}
-	_, ok = parseDate(s)
-	return ok
-}
-
-// parseDate is Date.parse for the forms a cursor value takes.
-func parseDate(s string) (time.Time, bool) {
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999Z07", "2006-01-02 15:04:05.999999999Z07:00", "2006-01-02T15:04:05.999999999", "2006-01-02"} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t, true
-		}
-	}
-	return time.Time{}, false
 }
 
 // strictObject decodes obj into fields: exactly the keys of want (the optional ones may be absent).
@@ -127,7 +88,7 @@ func readType(raw json.RawMessage) (Type, bool) {
 	return Type(s), true
 }
 
-// readScope reads the environment, the type and the window, which every cursor version carries.
+// readScope reads the environment, the type and the window of a cursor.
 func (c *cursorFields) readScope(obj map[string]json.RawMessage) bool {
 	var ok bool
 	if c.environmentID, ok = str(obj["environmentId"]); !ok {
@@ -140,47 +101,11 @@ func (c *cursorFields) readScope(obj map[string]json.RawMessage) bool {
 	return ok
 }
 
-func readLegacy(obj map[string]json.RawMessage) *cursorFields {
-	if !strictKeys(obj, []string{"v", "environmentId", "type", "window", "filters", "sort", "value", "ref"}) {
-		return nil
-	}
-	c := &cursorFields{version: 1}
-	if !c.readScope(obj) {
-		return nil
-	}
-	var ok bool
-	if c.filters, ok = str(obj["filters"]); !ok {
-		return nil
-	}
-	if c.sort, ok = str(obj["sort"]); !ok || (c.sort != "newest" && c.sort != "oldest" && c.sort != "duration_desc") {
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(obj["value"], &v); err != nil {
-		return nil
-	}
-	switch x := v.(type) {
-	case nil, string:
-		c.value = x
-	case float64:
-		if math.IsInf(x, 0) || math.IsNaN(x) {
-			return nil
-		}
-		c.value = x
-	default:
-		return nil
-	}
-	if c.ref, ok = str(obj["ref"]); !ok || !IsRef(c.ref) {
-		return nil
-	}
-	return c
-}
-
 func readV2(obj map[string]json.RawMessage) *cursorFields {
 	if !strictKeys(obj, []string{"v", "environmentId", "type", "window", "filterDigest", "sort", "key", "traceRef"}, "spanRef") {
 		return nil
 	}
-	c := &cursorFields{version: 2}
+	c := &cursorFields{}
 	if !c.readScope(obj) {
 		return nil
 	}

@@ -193,7 +193,7 @@ const (
 	shortSessionLifetime = 24 * time.Hour
 )
 
-// emailShape is the shape zod accepts for an email (without the look-aheads RE2 lacks).
+// emailShape is the shape the contract accepts for an email (without the look-aheads RE2 lacks).
 var emailShape = regexp.MustCompile(`^[A-Za-z0-9_'+\-.]*[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$`)
 
 // ValidEmail reports whether email has the shape of an address.

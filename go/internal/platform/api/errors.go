@@ -88,9 +88,6 @@ var codeByStatus = map[int]apierr.Code{
 	http.StatusTooManyRequests:       apierr.RateLimited,
 }
 
-// malformedBody is the text oRPC answers for a body that is not JSON.
-const malformedBody = "Malformed request. Ensure the request body is properly formatted and the 'Content-Type' header is set correctly."
-
 // newError is huma.NewError: every error huma raises itself (validation, parsing, body limits,
 // content type) becomes the envelope. Validation is the contract's VALIDATION error, defined for
 // every operation; anything else is undefined.
@@ -98,9 +95,8 @@ func newError(status int, msg string, errs ...error) huma.StatusError {
 	return newErrorWithContext(nil, status, msg, errs...)
 }
 
-// newErrorWithContext is huma.NewErrorWithContext. With the context of an operation, validation
-// issues are worded and ordered like zod's.
-func newErrorWithContext(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+// newErrorWithContext is huma.NewErrorWithContext.
+func newErrorWithContext(_ huma.Context, status int, msg string, errs ...error) huma.StatusError {
 	for _, err := range errs {
 		var env *envelope
 		if errors.As(err, &env) {
@@ -109,7 +105,7 @@ func newErrorWithContext(ctx huma.Context, status int, msg string, errs ...error
 	}
 	switch {
 	case status == http.StatusUnprocessableEntity:
-		return validationOf(ctx, errs)
+		return validationOf(errs)
 	case status >= http.StatusInternalServerError:
 		return newEnvelope(apierr.Internal, undeclaredError, "", nil)
 	}
@@ -117,26 +113,16 @@ func newErrorWithContext(ctx huma.Context, status int, msg string, errs ...error
 	if !ok {
 		code = apierr.BadRequest
 	}
-	switch status {
-	case http.StatusBadRequest:
-		msg = malformedBody
-	case http.StatusRequestEntityTooLarge:
+	if status == http.StatusRequestEntityTooLarge {
 		msg = ""
 	}
 	return newEnvelope(code, undeclaredError, msg, nil)
 }
 
 // validationOf is the VALIDATION envelope of the errors huma raised for a request.
-func validationOf(ctx huma.Context, errs []error) *envelope {
-	if ctx != nil {
-		if oc, ok := ctx.Context().Value(opContextKey{}).(*opContext); ok {
-			return oc.validation(errs)
-		}
-	}
+func validationOf(errs []error) *envelope {
 	return newEnvelope(apierr.Validation, declaredError, "", apierr.ValidationData{Issues: issuesOf(errs)})
 }
-
-func asDetail(err error, target **huma.ErrorDetail) bool { return errors.As(err, target) }
 
 // issuesOf turns huma's error details into the issues of a VALIDATION error.
 func issuesOf(errs []error) []apierr.ValidationIssue {
@@ -153,7 +139,7 @@ func issuesOf(errs []error) []apierr.ValidationIssue {
 var requiredProperty = regexp.MustCompile(`^expected required property (.+) to be present$`)
 
 // issueOf builds one issue from a huma location ("query.limit", "body.items[0].name"). A missing
-// required property is reported at the property, as zod does.
+// required property is reported at the property, so a form can show it on its field.
 func issueOf(location, message string) apierr.ValidationIssue {
 	path := pathOf(location)
 	if m := requiredProperty.FindStringSubmatch(message); m != nil {
