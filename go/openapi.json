@@ -29573,7 +29573,7 @@
             "description": "503"
           }
         },
-        "summary": "What «Delete now» removes for a project pending deletion",
+        "summary": "What \"Delete now\" removes for a project pending deletion",
         "tags": [
           "Projects"
         ],
@@ -29745,7 +29745,7 @@
             "description": "503"
           }
         },
-        "summary": "«Delete now» for a project pending deletion",
+        "summary": "\"Delete now\" for a project pending deletion",
         "tags": [
           "Projects"
         ],
@@ -29944,7 +29944,7 @@
     },
     "/projects/{projectId}/settings": {
       "patch": {
-        "description": "«Store text» and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
+        "description": "\"Store text\" and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
         "operationId": "updateProjectSettings",
         "parameters": [
           {

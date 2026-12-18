@@ -148,7 +148,7 @@ func registerWrites(a *api.API, s *Service) {
 	api.Register(a, api.Operation{
 		ID: "updateProjectSettings", Method: http.MethodPatch, Path: "/projects/{projectId}/settings", Tags: []string{"Projects"},
 		Summary:     "Change the text settings of a project",
-		Description: "«Store text» and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
+		Description: "\"Store text\" and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
 		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded},
 	}, guard.Can("project", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
@@ -180,7 +180,7 @@ func registerLifecycle(a *api.API, s *Service) {
 			return &deleteOutput{Body: purge.ToDeleteResult(m)}, nil
 		})
 	api.Register(a, internal("getProjectPendingImpact", http.MethodGet, "/pending-impact",
-		"What «Delete now» removes for a project pending deletion", "Counts only. Owner and admin.", apierr.NotFound),
+		"What \"Delete now\" removes for a project pending deletion", "Counts only. Owner and admin.", apierr.NotFound),
 		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*impactOutput, error) {
 			i, err := s.PendingImpact(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
@@ -206,7 +206,7 @@ func registerLifecycle(a *api.API, s *Service) {
 			}
 			return &pendingOutput{Body: purge.ToPendingDeletions(rows)}, nil
 		})
-	api.Register(a, internal("purgeProjectNow", http.MethodPost, "/purge", "«Delete now» for a project pending deletion",
+	api.Register(a, internal("purgeProjectNow", http.MethodPost, "/purge", "\"Delete now\" for a project pending deletion",
 		"Marks it, and the environments deleted with it, to be purged without waiting for the grace period, and starts the purge. "+
 			"It cannot be undone. 404 when it is not marked deleted; 409 when its organization is deleted too. Owner and admin.",
 		apierr.NotFound, apierr.Conflict),
