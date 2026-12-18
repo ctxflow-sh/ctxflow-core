@@ -1,13 +1,9 @@
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { runTask } from "nitropack/runtime";
+import { SWEEPS } from "../jobs/jobs.rules";
 
 /** The sweep tasks a test may run on demand. */
-const TASKS: ReadonlySet<string> = new Set([
-  "text:sweep",
-  "purge:sweep",
-  "ledger:sweep",
-  "auth:sweep",
-]);
+const TASKS: ReadonlySet<string> = new Set(SWEEPS.map((sweep) => sweep.name));
 
 /**
  * Test-build route, mounted by `nitro.config.ts` only when `CTXFLOW_TEST_BUILD=1`: runs a sweep
