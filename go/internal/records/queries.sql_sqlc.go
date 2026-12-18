@@ -84,9 +84,9 @@ func (q *Queries) RecordReads(ctx context.Context, arg RecordReadsParams) ([]Rec
 
 const recordSummary = `-- name: RecordSummary :one
 SELECT count(*)::int AS writes,
-       (array_agg(se.version ORDER BY se.observed_at DESC, se.id DESC, se.pos DESC))[1]::text AS last_version,
-       (array_agg(se.has_version ORDER BY se.observed_at DESC, se.id DESC, se.pos DESC))[1]::bool AS has_last_version,
-       to_char(max(se.observed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')::text AS last_written_at
+       coalesce((array_agg(se.version ORDER BY se.observed_at DESC, se.id DESC, se.pos DESC))[1], '')::text AS last_version,
+       coalesce((array_agg(se.has_version ORDER BY se.observed_at DESC, se.id DESC, se.pos DESC))[1], false)::bool AS has_last_version,
+       coalesce(to_char(max(se.observed_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '')::text AS last_written_at
 FROM (
   SELECT sp.id, r.position AS pos, sp.obs_data_source AS data_source, coalesce(r.version_label, '') AS version, coalesce(r.version_label, '') <> '' AS has_version,
          coalesce(sp.ended_at, sp.started_at, sp.received_at) AS observed_at
@@ -118,7 +118,8 @@ type RecordSummaryRow struct {
 	LastWrittenAt  string
 }
 
-// The facts of a record over all its writes: how many, the version and time of the newest.
+// The facts of a record over all its writes: how many, the version and time of the newest. A record with no write has
+// no newest: the aggregates are NULL, so they are coalesced and the count says there is none.
 func (q *Queries) RecordSummary(ctx context.Context, arg RecordSummaryParams) (RecordSummaryRow, error) {
 	row := q.db.QueryRow(ctx, recordSummary,
 		arg.TenantID,
