@@ -170,7 +170,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
 	export.Register(contract, export.NewService(pool), meter, logger)
-	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv, cfg.BaseURL).Config, demoagent.Deps{
+	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
 	testbuild.Register(contract, testbuild.Hooks{
