@@ -53,13 +53,9 @@ func loadHopSpans(ctx context.Context, tx db.TenantTx, env db.Environment, wante
 }
 
 func loadIsNamed(ctx context.Context, tx db.TenantTx, env db.Environment, kind, ref string) (bool, error) {
-	named, err := New(db.Q(tx)).ProvenanceIsNamed(ctx, ProvenanceIsNamedParams{
+	return db.Queried(ctx, "artifact named", New(db.Q(tx)).ProvenanceIsNamed, ProvenanceIsNamedParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, Ref: ref, ReceivedFloor: env.ReceivedFrom(),
 	})
-	if err != nil {
-		return false, fmt.Errorf("artifact named: %w", err)
-	}
-	return named, nil
 }
 
 // callRow is a tool call: its row id and when it started.

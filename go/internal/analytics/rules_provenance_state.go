@@ -1,6 +1,8 @@
 package analytics
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -64,12 +66,9 @@ var stateWriters = map[string]string{"chunk": "upsert", "document": "parse", "re
 func noVerdict(state, reason string) AtRead { return AtRead{State: state, Reason: reason} }
 
 func sortedByTime(ws []writeEvent) []writeEvent {
-	out := append([]writeEvent(nil), ws...)
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].At != out[j].At {
-			return out[i].At < out[j].At
-		}
-		return out[i].Seq < out[j].Seq
+	out := slices.Clone(ws)
+	slices.SortStableFunc(out, func(a, b writeEvent) int {
+		return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.Seq, b.Seq))
 	})
 	return out
 }

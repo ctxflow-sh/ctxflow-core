@@ -2,11 +2,9 @@ package analytics
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 const pipelinesTag = "Pipelines"
@@ -83,17 +81,8 @@ func (in *pipelinesInput) query() PipelinesQuery {
 		Cursor: in.Cursor, Limit: in.Limit}
 }
 
-func registerPipeline[I, O any](a *api.API, id, path, summary, description string, mcp bool, h func(context.Context, guard.Tenant, *I) (*O, error)) {
-	api.Register(a, api.Operation{
-		ID: id, Method: http.MethodGet, Path: "/environments/{environmentId}/pipelines" + path, Tags: []string{pipelinesTag},
-		Summary: summary, Description: description,
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: mcp},
-		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
-	}, guard.Permission(readEnvironment), h)
-}
-
 func registerPipelines(a *api.API, svc *Service) {
-	registerPipeline(a, "listPipelineRuns", "", "Pipeline runs of an environment",
+	registerRead(a, pipelinesTag, "listPipelineRuns", "pipelines", "Pipeline runs of an environment",
 		"Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; "+
 			"`status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. "+
 			"`instrumented` is false when the environment has no step at all.", true,
@@ -107,26 +96,26 @@ func registerPipelines(a *api.API, svc *Service) {
 			}
 			return &pipelinesOutput{Body: api.Either[PipelineRunPage, PipelineGroupPage]{A: runs, B: groups}}, nil
 		})
-	registerPipeline(a, "getPipelineFacets", "/facets", "Values the pipeline filters offer",
+	registerRead(a, pipelinesTag, "getPipelineFacets", "pipelines/facets", "Values the pipeline filters offer",
 		"Pipeline names, workers, step names and artifact kinds of the environment, for the filter pickers.", false,
 		func(ctx context.Context, t guard.Tenant, in *EnvironmentPath) (*pipelineFacetsOutput, error) {
 			out, err := svc.PipelineFacets(ctx, ctxOf(t), in.EnvironmentID)
 			return &pipelineFacetsOutput{Body: out}, err
 		})
-	registerPipeline(a, "getPipelineRun", "/{runRef}", "One pipeline run with its steps",
+	registerRead(a, pipelinesTag, "getPipelineRun", "pipelines/{runRef}", "One pipeline run with its steps",
 		"The run with its child runs and its steps (names, status, counts, turns and calls).", true,
 		func(ctx context.Context, t guard.Tenant, in *pipelineRunInput) (*pipelineRunOutput, error) {
 			out, err := svc.PipelineRun(ctx, ctxOf(t), in.EnvironmentID, in.RunRef)
 			return &pipelineRunOutput{Body: out}, err
 		})
-	registerPipeline(a, "getPipelineRunGraph", "/{runRef}/graph", "Step graph of a pipeline run",
+	registerRead(a, pipelinesTag, "getPipelineRunGraph", "pipelines/{runRef}/graph", "Step graph of a pipeline run",
 		"One node per step name of the run (with its parent step, executions and failures) and the edges between them: `data` where an item that one step outputs is taken as input by another, "+
 			"`order` between siblings with no data between them.", false,
 		func(ctx context.Context, t guard.Tenant, in *pipelineRunInput) (*pipelineGraphOutput, error) {
 			out, err := svc.PipelineRunGraph(ctx, ctxOf(t), in.EnvironmentID, in.RunRef)
 			return &pipelineGraphOutput{Body: out}, err
 		})
-	registerPipeline(a, "listPipelineRunItems", "/{runRef}/items", "Items a pipeline run generated",
+	registerRead(a, pipelinesTag, "listPipelineRunItems", "pipelines/{runRef}/items", "Items a pipeline run generated",
 		"The distinct items the steps of the run name (pages, sections, chunks, records...), by kind, ref and version (keyset), with the steps that output and take each. "+
 			"`kind`, `edge` (an edge id of the graph) and `step` (a node id) narrow the page; `kinds` counts the whole run.", false,
 		func(ctx context.Context, t guard.Tenant, in *runItemsInput) (*runItemsOutput, error) {
@@ -134,7 +123,7 @@ func registerPipelines(a *api.API, svc *Service) {
 				RunItemsQuery{Kind: in.Kind, Edge: in.Edge, Step: in.Step, Cursor: in.Cursor, Limit: in.Limit})
 			return &runItemsOutput{Body: out}, err
 		})
-	registerPipeline(a, "getPipelineRunItemPath", "/{runRef}/items/path", "Path of one item through the steps of a run",
+	registerRead(a, pipelinesTag, "getPipelineRunItemPath", "pipelines/{runRef}/items/path", "Path of one item through the steps of a run",
 		"The lineage of one item inside the run, both ways: the items it derives from and the items derived from it, with the nodes, edges and step executions on the path "+
 			"and where the path stops with no step that takes the item.", false,
 		func(ctx context.Context, t guard.Tenant, in *runItemPathInput) (*runItemPathOutput, error) {

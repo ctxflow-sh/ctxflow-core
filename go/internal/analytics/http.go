@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	dataTag = "Data"
+	dataTag         = "Data"
+	environmentsTag = "Environments"
 )
 
 // readEnvironment is the permission of every read of an environment.
@@ -100,10 +101,10 @@ func (q RangeQuery) checkWindow() error {
 	return nil
 }
 
-// registerRead declares a read of an environment: public, project scope, the permission to read it.
-func registerRead[I, O any](a *api.API, id, path, summary, description string, mcp bool, h func(context.Context, guard.Tenant, *I) (*O, error)) {
+// registerRead declares a read of an environment under a tag: public, project scope, the permission to read it.
+func registerRead[I, O any](a *api.API, tag, id, path, summary, description string, mcp bool, h func(context.Context, guard.Tenant, *I) (*O, error)) {
 	api.Register(a, api.Operation{
-		ID: id, Method: http.MethodGet, Path: "/environments/{environmentId}/" + path, Tags: []string{dataTag},
+		ID: id, Method: http.MethodGet, Path: "/environments/{environmentId}/" + path, Tags: []string{tag},
 		Summary: summary, Description: description,
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: mcp},
 		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
@@ -130,7 +131,7 @@ type capabilitiesOutput struct{ Body EnvironmentCapabilitiesBody }
 func registerCapabilities(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "getEnvironmentCapabilities", Method: http.MethodGet, Path: "/environments/{environmentId}/capabilities",
-		Tags: []string{"Environments"}, Summary: "Signals of an environment",
+		Tags: []string{environmentsTag}, Summary: "Signals of an environment",
 		Description: "Which ones the core has seen, when, with what coverage, their state (`active`, `stopped`, `never_seen`, `not_collected`), " +
 			"the integration that unlocks the ones that are not active, and what each one enables. Also the attributes the ingest left out in the " +
 			"last 7 days, and the derived rows (calls, record reads and record writes).",
@@ -143,7 +144,7 @@ func registerCapabilities(a *api.API, svc *Service) {
 }
 
 func registerDataViews(a *api.API, svc *Service) {
-	registerRead(a, "getIndexHealth", "data/index-health", "Health of the index of an environment",
+	registerRead(a, dataTag, "getIndexHealth", "data/index-health", "Health of the index of an environment",
 		"Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). "+
 			"A figure whose signal is missing is `unavailable`, never 0.", true,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*indexHealthOutput, error) {
@@ -153,7 +154,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			out, err := svc.IndexHealth(ctx, ctxOf(t), in.EnvironmentID, in.window())
 			return &indexHealthOutput{Body: indexHealthBody(out)}, err
 		})
-	registerRead(a, "getSourceFreshness", "data/sources", "Freshness of the sources of an environment",
+	registerRead(a, dataTag, "getSourceFreshness", "data/sources", "Freshness of the sources of an environment",
 		"Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor.", true,
 		func(ctx context.Context, t guard.Tenant, in *sourcesInput) (*sourceFreshnessOutput, error) {
 			if err := in.checkOrder(); err != nil {
@@ -162,7 +163,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			out, err := svc.SourceFreshness(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.page())
 			return &sourceFreshnessOutput{Body: sourceFreshnessBody(out)}, err
 		})
-	registerRead(a, "getRecordsRead", "data/records", "Records the tools read, by data source",
+	registerRead(a, dataTag, "getRecordsRead", "data/records", "Records the tools read, by data source",
 		"By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: "+
 			"an open one is bounded. Paginated with a cursor. Ids and counts only, never the content of a row.", true,
 		func(ctx context.Context, t guard.Tenant, in *sourcesInput) (*recordsReadOutput, error) {
@@ -172,7 +173,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			out, err := svc.RecordsRead(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.page())
 			return &recordsReadOutput{Body: out}, err
 		})
-	registerRead(a, "listRecordVersions", "data/record-versions", "The records of a window one by one",
+	registerRead(a, dataTag, "listRecordVersions", "data/record-versions", "The records of a window one by one",
 		"Latest read, latest written version, writer and time. `from` and `to` are required (at most 30 days apart); `source` keeps one data source. "+
 			"Ids and versions only, never the content of a row.", false,
 		func(ctx context.Context, t guard.Tenant, in *recordVersionsInput) (*recordVersionsOutput, error) {
@@ -186,7 +187,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			out, err := svc.RecordVersions(ctx, ctxOf(t), in.EnvironmentID, in.window(), source, in.page())
 			return &recordVersionsOutput{Body: out}, err
 		})
-	registerRead(a, "getDeliveredContext", "data/delivered", "Chunks given to the model in a range",
+	registerRead(a, dataTag, "getDeliveredContext", "data/delivered", "Chunks given to the model in a range",
 		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
 			"Ids and counts only, never content.", false,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*deliveredOutput, error) {
@@ -196,7 +197,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			out, err := svc.Delivered(ctx, ctxOf(t), in.EnvironmentID, in.window())
 			return &deliveredOutput{Body: DeliveredBody{EnvironmentID: out.EnvironmentID, Range: out.Range, Result: figureBody(out.Result)}}, err
 		})
-	registerRead(a, "getNeverRetrieved", "data/never-retrieved", "Live chunks that no agent retrieved in a range",
+	registerRead(a, dataTag, "getNeverRetrieved", "data/never-retrieved", "Live chunks that no agent retrieved in a range",
 		"By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, "+
 			"the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.", true,
 		func(ctx context.Context, t guard.Tenant, in *neverRetrievedInput) (*neverRetrievedOutput, error) {

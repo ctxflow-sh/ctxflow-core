@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -113,22 +114,14 @@ func loadDerived(ctx context.Context, tx db.TenantTx, env db.Environment) (calls
 
 // loadIgnored is `environment.ignored_attributes` as the ingest stores it.
 func loadIgnored(ctx context.Context, tx db.TenantTx, env db.Environment) ([]byte, error) {
-	raw, err := New(db.Q(tx)).IgnoredAttributes(ctx, IgnoredAttributesParams{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID})
-	if err != nil {
-		return nil, fmt.Errorf("ignored attributes: %w", err)
-	}
-	return raw, nil
+	return db.Queried(ctx, "ignored attributes", New(db.Q(tx)).IgnoredAttributes, IgnoredAttributesParams{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID})
 }
 
 // loadPipelineWins is true when the environment has events of the pipeline: they win over the observer's.
 func loadPipelineWins(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	wins, err := New(db.Q(tx)).PipelineWins(ctx, PipelineWinsParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "pipeline wins", New(db.Q(tx)).PipelineWins, PipelineWinsParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
-	if err != nil {
-		return false, fmt.Errorf("pipeline wins: %w", err)
-	}
-	return wins, nil
 }
 
 // eventKinds tells whether the environment has document events and record events.
@@ -219,18 +212,33 @@ func loadSources(ctx context.Context, tx db.TenantTx, env db.Environment, from, 
 	if err != nil {
 		return sourcesTotals{}, nil, fmt.Errorf("sources page: %w", err)
 	}
-	var totals sourcesTotals
-	var page []sourceRow
+	totals, page, err := splitParts[sourcesTotals, sourceRow]("sources", "row", slicesx.Map(rows, func(r SourcesPageRow) partRow { return partRow(r) }))
+	if err != nil {
+		return sourcesTotals{}, nil, err
+	}
+	return totals, page, nil
+}
+
+// partRow is a row of a query that answers with one totals row and the rows of a page, told apart by part.
+type partRow struct {
+	Part string
+	Body []byte
+}
+
+// splitParts decodes the totals row and the rows named rowPart of a query that answers in parts. what names them in the error.
+func splitParts[Totals, Row any](what, rowPart string, rows []partRow) (Totals, []Row, error) {
+	var totals Totals
+	var page []Row
 	for _, r := range rows {
 		switch r.Part {
 		case "totals":
 			if err := json.Unmarshal(r.Body, &totals); err != nil {
-				return sourcesTotals{}, nil, fmt.Errorf("sources totals: %w", err)
+				return totals, nil, fmt.Errorf("%s totals: %w", what, err)
 			}
-		case "row":
-			var row sourceRow
+		case rowPart:
+			var row Row
 			if err := json.Unmarshal(r.Body, &row); err != nil {
-				return sourcesTotals{}, nil, fmt.Errorf("sources row: %w", err)
+				return totals, nil, fmt.Errorf("%s %s: %w", what, rowPart, err)
 			}
 			page = append(page, row)
 		}
@@ -310,23 +318,11 @@ func loadDelivered(ctx context.Context, tx db.TenantTx, env db.Environment, from
 	if err != nil {
 		return deliveredTotals{}, nil, fmt.Errorf("delivered: %w", err)
 	}
-	var totals deliveredTotals
-	docs := []deliveredDoc{}
-	for _, r := range rows {
-		switch r.Part {
-		case "totals":
-			if err := json.Unmarshal(r.Body, &totals); err != nil {
-				return deliveredTotals{}, nil, fmt.Errorf("delivered totals: %w", err)
-			}
-		case "doc":
-			var d deliveredDoc
-			if err := json.Unmarshal(r.Body, &d); err != nil {
-				return deliveredTotals{}, nil, fmt.Errorf("delivered document: %w", err)
-			}
-			docs = append(docs, d)
-		}
+	totals, docs, err := splitParts[deliveredTotals, deliveredDoc]("delivered", "doc", slicesx.Map(rows, func(r DeliveredRow) partRow { return partRow(r) }))
+	if err != nil {
+		return deliveredTotals{}, nil, err
 	}
-	return totals, docs, nil
+	return totals, slicesx.NonNil(docs), nil
 }
 
 // neverCounts are the totals and the guard counts every row of a never-retrieved page repeats.

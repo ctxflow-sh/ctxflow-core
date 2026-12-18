@@ -9,16 +9,11 @@ import (
 
 // EnvironmentMetrics is the metrics of the environment, filtered by the arrival of the spans (`from` inclusive,
 // `to` exclusive) and by agent, in one snapshot. NOT_FOUND for an agent with no turn span in the window.
-func (s *Service) EnvironmentMetrics(ctx context.Context, c tenant.Context, environmentID string, q MetricsQuery) (out EnvironmentMetrics, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.agentOf(), q.From, q.To); err != nil {
-			return err
-		}
+func (s *Service) EnvironmentMetrics(ctx context.Context, c tenant.Context, environmentID string, q MetricsQuery) (EnvironmentMetrics, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.agentOf(), q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (EnvironmentMetrics, error) {
 		metrics, err := environmentMetricsIn(ctx, tx, env, q, nil, nil)
-		out = EnvironmentMetrics{EnvironmentID: env.EnvironmentID, Query: q, Metrics: metrics}
-		return err
+		return EnvironmentMetrics{EnvironmentID: env.EnvironmentID, Query: q, Metrics: metrics}, err
 	})
-	return out, err
 }
 
 // environmentMetricsIn is the metrics of the environment inside an open transaction. staleContext is the stale context of the same slice when the
