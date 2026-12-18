@@ -905,10 +905,6 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
       const path = `${base(tenant)}/${endpoint}?sort=${sort}&limit=1&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
       const first = await page(cookie, path);
       expect(first.nextCursor).toBeTruthy();
-      const next = await page(
-        cookie,
-        `${path}&cursor=${encodeURIComponent(first.nextCursor!)}`,
-      );
       const last = first.items[0]!;
       const old = encode({
         v: 1,
@@ -925,11 +921,14 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
               : (last as Item & { lastReceivedAt: string }).lastReceivedAt,
         ref: endpoint === "spans" ? last.spanRef : last.traceRef,
       });
-      const legacy = await page(
+      // A version 1 cursor is no longer read: it gets the invalid-cursor error.
+      const legacy = await getRaw(
+        server,
         cookie,
         `${path}&cursor=${encodeURIComponent(old)}`,
       );
-      expect(legacy.items).toEqual(next.items);
+      expect(legacy.status).toBe(400);
+      expect(await legacy.json()).toMatchObject({ code: "VALIDATION" });
     }
     for (const sort of ["name_asc", "service_asc"]) {
       const q = "Long";

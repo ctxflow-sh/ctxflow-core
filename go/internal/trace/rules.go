@@ -203,20 +203,14 @@ type Key struct {
 }
 
 type cursorFields struct {
-	version       int
 	environmentID string
 	typ           Type
 	window        [2]string
-	// v1
-	filters string
-	value   any // string, float64 or nil
-	ref     string
-	// v2
-	filterDigest string
-	sort         string
-	key          Key
-	traceRef     string
-	spanRef      string
+	filterDigest  string
+	sort          string
+	key           Key
+	traceRef      string
+	spanRef       string
 }
 
 // Anchor is the position a cursor names: the sort value and the ref (the span ref, or the trace ref of a trace page)
@@ -297,23 +291,6 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// binding is JSON.stringify of the query without the cursor, from, to and limit, in the key order clients already use in issued cursors.
-func binding(q Query) string {
-	var parts []string
-	add := func(present bool, key, value string) {
-		if present {
-			parts = append(parts, jsString(key)+":"+jsString(value))
-		}
-	}
-	add(q.HasQ, "q", q.Q)
-	add(q.HasService, "service", q.Service)
-	add(q.HasStatus, "status", q.Status)
-	add(q.HasTraceID, "traceId", q.TraceID)
-	add(true, "sort", q.Sort)
-	add(q.Type == TypeSpan && q.HasSpanID, "spanId", q.SpanID)
-	return "{" + strings.Join(parts, ",") + "}"
-}
-
 // PlanQuery validates the cursor and the window of a query. now is the clock.
 func PlanQuery(environmentID string, q Query, now time.Time) (Plan, error) {
 	parsed, err := parseCursor(environmentID, q)
@@ -372,7 +349,7 @@ type TextCursor struct {
 // TextCursorOf is the cursor of a plan when it anchors on a text sort value.
 func (p Plan) TextCursorOf() (TextCursor, bool) {
 	c := p.cursor
-	if c == nil || c.version != 2 || c.key.Kind != KeyText {
+	if c == nil || c.key.Kind != KeyText {
 		return TextCursor{}, false
 	}
 	return TextCursor{TraceRef: c.traceRef, SpanRef: c.spanRef, Fingerprint: c.key.Fingerprint}, true
@@ -384,9 +361,6 @@ func (p Plan) AnchorOf(text []*string) (Anchor, error) {
 	c := p.cursor
 	if c == nil {
 		return Anchor{}, nil
-	}
-	if c.version == 1 {
-		return legacyAnchor(c), nil
 	}
 	a := Anchor{Has: true, Ref: c.traceRef}
 	if p.Type == TypeSpan {
@@ -406,21 +380,6 @@ func (p Plan) AnchorOf(text []*string) (Anchor, error) {
 		}
 	}
 	return a, nil
-}
-
-// legacyAnchor is the anchor of a version 1 cursor, which holds the sort value itself.
-func legacyAnchor(c *cursorFields) Anchor {
-	a := Anchor{Has: true, Ref: c.ref}
-	switch v := c.value.(type) {
-	case nil:
-		a.Null = true
-	case float64:
-		a.Num = v
-	case string:
-		t, _ := parseDate(v)
-		a.At, a.IsTime = t.UTC(), true
-	}
-	return a
 }
 
 // anchorText sets the text sort value of a on the stored one, after it checks the fingerprint of the cursor.
