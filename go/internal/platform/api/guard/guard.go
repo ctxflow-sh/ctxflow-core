@@ -1,0 +1,160 @@
+// Package guard holds the access check of an API operation.
+//
+// A Guard is a value with unexported fields: the only ways to get one are the constructors of this
+// package (None, Session, InstanceAdmin, Permission), so an operation cannot be registered with a
+// made-up guard. The guard decides who may call; the credential checks themselves (session, key,
+// OAuth token) belong to the Authenticator the server is built with.
+package guard
+
+import (
+	"net/http"
+	"slices"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+)
+
+// Kind names the check a guard does. It is written to the OpenAPI document as x-guard.
+type Kind string
+
+// The kinds of guard.
+const (
+	KindNone          Kind = "none"
+	KindSession       Kind = "session"
+	KindInstanceAdmin Kind = "instance-admin"
+	KindPermission    Kind = "permission"
+)
+
+// Permissions is a set of actions per resource, e.g. {"project": {"read"}}: what a role must allow.
+type Permissions map[string][]string
+
+// Call is what a guard knows about the request and the operation it protects.
+type Call struct {
+	// Request is the incoming request; the guard may read headers, cookies and the URL, not the body.
+	Request *http.Request
+	// Public is true when the operation is meant for the public API (audience public).
+	Public bool
+	// ProjectScope is true when the operation acts on one project (scope project).
+	ProjectScope bool
+	// ProjectID is the projectId of the request (path or query), empty when it has none.
+	ProjectID string
+}
+
+// Guard checks a Call and yields the principal the handler receives.
+type Guard[P any] struct {
+	kind  Kind
+	perms Permissions
+	errs  []apierr.Code
+	check func(a Authenticator, c Call) (P, error)
+}
+
+// Kind is the kind of check the guard does. The zero Guard has an empty kind.
+func (g Guard[P]) Kind() Kind { return g.kind }
+
+// Permissions is a copy of the permissions the guard requires; nil for any other kind.
+func (g Guard[P]) Permissions() Permissions {
+	if g.perms == nil {
+		return nil
+	}
+	out := make(Permissions, len(g.perms))
+	for resource, actions := range g.perms {
+		out[resource] = slices.Clone(actions)
+	}
+	return out
+}
+
+// Errors are the codes the guard itself may raise. An operation declares them implicitly.
+func (g Guard[P]) Errors() []apierr.Code { return slices.Clone(g.errs) }
+
+// Valid is false for the zero Guard, which has no check.
+func (g Guard[P]) Valid() bool { return g.check != nil }
+
+// Check runs the guard. It returns an *apierr.Error for a refusal.
+func (g Guard[P]) Check(a Authenticator, c Call) (P, error) {
+	if g.check == nil {
+		var zero P
+		return zero, apierr.New(apierr.Internal, "guard is not valid")
+	}
+	return g.check(a, c)
+}
+
+// Anonymous is the principal of an operation with no guard.
+type Anonymous struct{}
+
+// None lets every request in. Use it for what is public by nature (health, sign-in methods).
+func None() Guard[Anonymous] {
+	return Guard[Anonymous]{
+		kind:  KindNone,
+		check: func(Authenticator, Call) (Anonymous, error) { return Anonymous{}, nil },
+	}
+}
+
+// Session requires a signed-in user.
+func Session() Guard[SessionUser] {
+	return Guard[SessionUser]{
+		kind:  KindSession,
+		errs:  []apierr.Code{apierr.Unauthorized},
+		check: func(a Authenticator, c Call) (SessionUser, error) { return a.Session(c.Request) },
+	}
+}
+
+// InstanceAdmin requires a signed-in instance administrator: 401 without a session, 403 for any
+// other user.
+func InstanceAdmin() Guard[SessionUser] {
+	return Guard[SessionUser]{
+		kind:  KindInstanceAdmin,
+		errs:  []apierr.Code{apierr.Unauthorized, apierr.Forbidden},
+		check: func(a Authenticator, c Call) (SessionUser, error) { return a.InstanceAdmin(c.Request) },
+	}
+}
+
+// Permission requires a caller whose role in the active organization holds want. The caller is a
+// user (session) or, for public operations, a key or an OAuth token:
+//   - a key only reaches an operation of the public audience (403 otherwise);
+//   - a key limited to one project only reaches an operation of project scope (403 otherwise)
+//     and gets a 404 for any other project in the request, as for a project that does not exist.
+func Permission(want Permissions) Guard[Tenant] {
+	wanted := make(Permissions, len(want))
+	for resource, actions := range want {
+		wanted[resource] = slices.Sorted(slices.Values(actions))
+	}
+	return Guard[Tenant]{
+		kind:  KindPermission,
+		perms: wanted,
+		errs: []apierr.Code{
+			apierr.Unauthorized, apierr.NoActiveOrganization, apierr.Forbidden,
+			apierr.RateLimited, apierr.Unavailable,
+		},
+		check: func(a Authenticator, c Call) (Tenant, error) {
+			caller, err := a.Caller(c.Request, wanted)
+			if err != nil {
+				return Tenant{}, err
+			}
+			if err := restrictKey(caller, c); err != nil {
+				return Tenant{}, err
+			}
+			return caller.Tenant, nil
+		},
+	}
+}
+
+// restrictKey applies the rules for a credential that is not a session.
+func restrictKey(caller Caller, c Call) error {
+	if caller.Credential == CredentialSession {
+		return nil
+	}
+	if !c.Public {
+		return apierr.NewForbidden("This endpoint does not accept API keys")
+	}
+	limited := caller.Tenant.ProjectID
+	if limited == "" {
+		return nil
+	}
+	// Fail closed: a project-limited key reaches only operations that declare scope project.
+	if !c.ProjectScope {
+		return apierr.NewForbidden("This endpoint is not available to a key limited to one project")
+	}
+	if c.ProjectID != "" && c.ProjectID != limited {
+		return apierr.NewNotFound("Project not found")
+	}
+	return nil
+}

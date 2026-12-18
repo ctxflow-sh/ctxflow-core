@@ -1,0 +1,259 @@
+// Package api is the HTTP contract layer of the core: the one place that knows how an operation
+// is declared, guarded, validated, documented and answered.
+//
+// An operation is declared with Register: its Operation metadata, a Guard (a required argument,
+// so leaving it out does not compile) and a handler that receives the typed principal of the
+// guard. Register records every operation in a private registry; Handler walks every route of the
+// router and refuses to build when one is not in the registry, so a route added with the raw huma
+// or chi calls (which only this package may use) cannot reach the server without a guard.
+//
+// Every failure answers with the envelope of apierr: validation errors, guards, unknown routes,
+// panics. The OpenAPI document and the runtime metadata (Operations) come from the same
+// declarations, so the MCP tools and the document cannot drift from the router.
+package api
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sync"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
+	"github.com/go-chi/chi/v5"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+)
+
+// Prefix is where the operations of the contract are mounted.
+const Prefix = "/api/v1"
+
+// Config is what an API is built with.
+type Config struct {
+	// Auth verifies the credentials the guards ask for.
+	Auth guard.Authenticator
+	// Logger receives the failures that are not declared (5xx, panics). Defaults to slog.Default().
+	Logger *slog.Logger
+	// Version is the version written to the OpenAPI document.
+	Version string
+}
+
+// API is the router of the core and the registry of its operations.
+type API struct {
+	cfg    Config
+	router *chi.Mux
+	huma   huma.API
+	reg    huma.Registry
+	log    *slog.Logger
+
+	entries map[routeKey]*entry
+	ids     map[string]bool
+	sealed  bool
+	docs    docs
+}
+
+type routeKey struct{ method, path string }
+
+// entry is what the registry knows about a route: its guard and, for a contract operation, its metadata.
+type entry struct {
+	guard guard.Kind
+	info  *Info // nil for a raw route
+}
+
+var installOnce sync.Once
+
+// installGlobals sets the few package-level values of huma that the layer depends on. They are
+// process-wide, so they are set once, here, and nowhere else:
+//   - huma.NewError makes every error huma raises on its own an envelope;
+//   - huma.DefaultArrayNullable is false, so a slice is an array in the document, not "or null"
+//     (a handler returns a non-nil slice).
+func installGlobals() {
+	installOnce.Do(func() {
+		huma.NewError = newError
+		huma.DefaultArrayNullable = false
+	})
+}
+
+// New builds an API. It panics when cfg has no Auth: a server must say how it checks credentials.
+func New(cfg Config) *API {
+	if cfg.Auth == nil {
+		panic("api: Config.Auth is required")
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	installGlobals()
+
+	a := &API{
+		cfg:     cfg,
+		router:  chi.NewRouter(),
+		log:     cfg.Logger,
+		entries: map[routeKey]*entry{},
+		ids:     map[string]bool{},
+	}
+	a.router.Use(a.recoverer, noStore)
+	a.router.NotFound(a.notFound)
+	a.router.MethodNotAllowed(a.methodNotAllowed)
+
+	hcfg := huma.DefaultConfig("ctxflow API", cfg.Version)
+	hcfg.OpenAPIPath, hcfg.DocsPath, hcfg.SchemasPath = "", "", ""
+	hcfg.CreateHooks = nil
+	hcfg.Formats = map[string]huma.Format{"application/json": jsonFormat, "json": jsonFormat}
+	hcfg.Servers = []*huma.Server{{URL: Prefix}}
+	a.reg = huma.NewMapRegistry("#/components/schemas/", schemaName)
+	hcfg.Components.Schemas = a.reg
+	a.router.Route(Prefix, func(r chi.Router) { a.huma = humachi.New(r, hcfg) })
+	return a
+}
+
+type principalKey struct{}
+
+// Register declares an operation. The guard is checked before the input is parsed (a caller with
+// no session gets 401, never a 400 for a request it may not make) and its principal is handed to
+// the handler. The handler returns a domain error (*apierr.Error); only a code the operation
+// declared, or its guard raises, reaches the client as defined: any other becomes a logged 500.
+//
+// Register panics on an incomplete Operation, a repeated id or route, a zero Guard or a call after
+// Handler: these are mistakes of the program, found at boot.
+func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx context.Context, principal P, in *I) (*O, error)) {
+	a.mustBeOpen()
+	op.validate()
+	if !g.Valid() {
+		panic(fmt.Sprintf("api: operation %q registered with a zero Guard", op.ID))
+	}
+	key := routeKey{op.Method, Prefix + op.Path}
+	a.claim(key, op.ID)
+
+	declared := declaredCodes(op, g)
+	var queryParams []queryParam
+	hop := huma.Operation{
+		OperationID:   op.ID,
+		Method:        op.Method,
+		Path:          op.Path,
+		Tags:          op.Tags,
+		Summary:       op.Summary,
+		Description:   op.Description,
+		DefaultStatus: op.SuccessStatus,
+		MaxBodyBytes:  op.MaxBodyBytes,
+		Extensions:    extensions(op, g),
+		Middlewares: huma.Middlewares{func(ctx huma.Context, next func(huma.Context)) {
+			req, _ := humachi.Unwrap(ctx)
+			p, err := g.Check(a.cfg.Auth, guard.Call{
+				Request:      req,
+				Public:       op.Audience == AudiencePublic,
+				ProjectScope: op.Scope == ScopeProject,
+				ProjectID:    projectIDOf(req),
+			})
+			if err != nil {
+				_, w := humachi.Unwrap(ctx)
+				writeEnvelope(w, a.failure(op.ID, err, declared))
+				return
+			}
+			if env := a.checkQuery(queryParams, req); env != nil {
+				_, w := humachi.Unwrap(ctx)
+				writeEnvelope(w, env)
+				return
+			}
+			next(huma.WithValue(ctx, principalKey{}, p))
+		}},
+	}
+	huma.Register(a.huma, hop, func(ctx context.Context, in *I) (*O, error) {
+		p, ok := ctx.Value(principalKey{}).(P)
+		if !ok {
+			return nil, a.failure(op.ID, fmt.Errorf("guard %s did not run", g.Kind()), declared)
+		}
+		out, err := h(ctx, p, in)
+		if err != nil {
+			return nil, a.failure(op.ID, err, declared)
+		}
+		return out, nil
+	})
+
+	doc := a.operationOf(op)
+	queryParams = queryParamsOf(doc)
+	if hasInput(doc) {
+		declared[apierr.Validation] = true
+	}
+	a.documentErrors(doc, declared)
+
+	info := infoOf(op, g, declared)
+	a.entries[key] = &entry{guard: g.Kind(), info: &info}
+}
+
+// Raw mounts a plain handler outside the contract (a file, a stream, a protocol of its own). It
+// still needs a guard, and it is not in the OpenAPI document. path is absolute, not under Prefix.
+// A raw route is never public for the guards: a key is refused, as for an internal operation.
+func Raw[P any](a *API, method, path string, g guard.Guard[P], h func(w http.ResponseWriter, r *http.Request, principal P)) {
+	a.mustBeOpen()
+	if !g.Valid() {
+		panic(fmt.Sprintf("api: raw route %s %s registered with a zero Guard", method, path))
+	}
+	a.claim(routeKey{method, path}, "")
+	a.entries[routeKey{method, path}] = &entry{guard: g.Kind()}
+	declared := map[apierr.Code]bool{}
+	for _, c := range g.Errors() {
+		declared[c] = true
+	}
+	a.router.Method(method, path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, err := g.Check(a.cfg.Auth, guard.Call{Request: r, ProjectID: projectIDOf(r)})
+		if err != nil {
+			writeEnvelope(w, a.failure(method+" "+path, err, declared))
+			return
+		}
+		h(w, r, p)
+	}))
+}
+
+func (a *API) mustBeOpen() {
+	if a.sealed {
+		panic("api: Register after Handler")
+	}
+}
+
+func (a *API) claim(key routeKey, id string) {
+	if _, dup := a.entries[key]; dup {
+		panic(fmt.Sprintf("api: route %s %s registered twice", key.method, key.path))
+	}
+	if id != "" {
+		if a.ids[id] {
+			panic(fmt.Sprintf("api: operation id %q registered twice", id))
+		}
+		a.ids[id] = true
+	}
+}
+
+// projectIDOf reads the projectId of a request from the path or the query.
+func projectIDOf(r *http.Request) string {
+	if id := chi.URLParam(r, "projectId"); id != "" {
+		return id
+	}
+	return r.URL.Query().Get("projectId")
+}
+
+// declaredCodes are the codes an operation answers as defined: its own and its guard's.
+func declaredCodes[P any](op Operation, g guard.Guard[P]) map[apierr.Code]bool {
+	out := map[apierr.Code]bool{}
+	for _, c := range op.Errors {
+		out[c] = true
+	}
+	for _, c := range g.Errors() {
+		out[c] = true
+	}
+	return out
+}
+
+// failure maps what a guard or handler returned to the envelope. An error that is not a declared
+// domain error is logged and answered as a bare 500.
+func (a *API) failure(where string, err error, declared map[apierr.Code]bool) *envelope {
+	if de, ok := asDomain(err); ok {
+		if declared[de.Code] {
+			return fromDomain(de, declared)
+		}
+		a.log.Error("request failed: undeclared error", "operation", where, "code", string(de.Code), "error", err.Error())
+		return newEnvelope(apierr.Internal, false, "", nil)
+	}
+	a.log.Error("request failed", "operation", where, "error", err.Error())
+	return newEnvelope(apierr.Internal, false, "", nil)
+}
