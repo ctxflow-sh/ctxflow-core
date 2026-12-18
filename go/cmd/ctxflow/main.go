@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -18,12 +20,15 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/erasure"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -35,6 +40,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
@@ -123,8 +129,11 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins}
-	accounts := auth.NewAccounts(pool, acfg, mailer, nil, logger)
+	oauthCfg, err := oauth.ParseEnv(os.LookupEnv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !oauthCfg.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	licenses := license.NewService(pool, licenseCfg, logger)
@@ -140,21 +149,32 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	kicker, err := registerIngest(ctx, logger, contract, pool, runner, instances)
+	kicker, err := registerIngest(ctx, logger, contract, pool, runner, instances, purger)
 	if err != nil {
 		return err
 	}
+	accounts := auth.NewAccounts(pool, acfg, mailer, purger, logger)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
+	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, oauthCfg, authenticator, logger)
+	if err != nil {
+		return err
+	}
+	authenticator.SetBearerResolver(oauthSvc.ResolveOAuthBearer)
+	orgs := organizations.NewService(pool, licenses, mailer, cfg.BaseURL, logger)
+	organizations.RegisterAuth(contract, orgs, authenticator, logger)
+	organizations.Register(contract, orgs, purger)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
-	mcp.Register(contract, mcp.Config{Version: version, Challenge: auth.MCPChallenge(authCfg, mcp.Path)})
+	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(oauthCfg.Enabled, oauth.NewIdentity(cfg.BaseURL))})
 	testbuild.Register(contract, testbuild.Hooks{
-		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
-		PurgeIdle: purger.WhenIdle,
-		Entitler:  licenses,
+		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
+		PurgeIdle:     purger.WhenIdle,
+		CIMDDocument:  oauthSvc.RegisterTestDocument,
+		RevokeConsent: oauthSvc.RevokeConsent,
+		Entitler:      licenses,
 	})
 	apiHandler, err := contract.Handler()
 	if err != nil {
@@ -165,11 +185,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	licenses.InstallEnvCert(ctx)
 	licenses.StartEnvActivation(ctx)
 
-	if cfg.JobsEnabled() {
-		runner.Start(ctx)
-	} else {
-		logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
-	}
+	startJobs(ctx, logger, cfg, runner)
 	defer drainJobs(ctx, logger, runner, purger, kicker)
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
@@ -180,9 +196,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	return nil
 }
 
-// registerIngest declares the ingest operations, with the span projection in the append transaction, and the rebuild
-// status. The limits come from the environment.
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service) (*projection.Kicker, error) {
+// registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
+// status and the retention and erasure operations (they need the projection). The limits come from the environment.
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, purger *purge.Service) (*projection.Kicker, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
@@ -197,7 +213,32 @@ func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API,
 	}
 	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
 	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
-	return kicker, nil
+	return kicker, registerRetention(logger, contract, pool, runner, projections, purger)
+}
+
+// registerRetention registers the sweeps of what has expired (text, ledger) and the end-user erasure, which the purge
+// sweep runs first. The search of the erasure needs a TurnLabeler from the trace reader; until one is wired it answers
+// with an error.
+func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, projections *projection.Service, purger *purge.Service) error {
+	if _, err := retention.NewService(pool, runner, logger); err != nil {
+		return err
+	}
+	erasures := erasure.NewService(pool, projections, nil, logger)
+	purger.BeforeSweep(erasures.SweepReport)
+	erasure.Register(contract, erasures)
+	return nil
+}
+
+// errSkipped means the task did not run because another process holds its lock.
+var errSkipped = errors.New("task skipped: another process is running it")
+
+// runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures, as in Node).
+func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMessage, error) {
+	outcome, report, err := runner.RunReport(ctx, name)
+	if err == nil && outcome == jobs.Skipped {
+		err = errSkipped
+	}
+	return report, err
 }
 
 // drainJobs waits for the runs in progress. The jobs and a purge that "delete now" started share the process context,
@@ -248,10 +289,23 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	}
 	defer pool.Close()
 	runner := jobs.New(pool, logger)
-	if _, err := purge.NewService(ctx, pool, runner, logger); err != nil {
+	purger, err := purge.NewService(ctx, pool, runner, logger)
+	if err != nil {
 		return err
 	}
-	if err := projection.NewService(pool, logger).RegisterJob(runner); err != nil {
+	projections := projection.NewService(pool, logger)
+	purger.BeforeSweep(erasure.NewService(pool, projections, nil, logger).SweepReport)
+	if err := projections.RegisterJob(runner); err != nil {
+		return err
+	}
+	if _, err := retention.NewService(pool, runner, logger); err != nil {
+		return err
+	}
+	oauthCfg, err := oauth.ParseEnv(os.LookupEnv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if err := oauth.NewService(pool, oauthCfg, oauth.Identity{}, "", nil, logger).RegisterJob(runner); err != nil {
 		return err
 	}
 	if len(names) == 0 {
@@ -268,6 +322,27 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 
 // registerTenancy declares the operations of projects, environments and their ingest keys. It returns the purge
 // service, which also runs the sweep.
+// startJobs starts the background jobs unless the instance turned them off.
+func startJobs(ctx context.Context, logger *slog.Logger, cfg config.Serve, runner *jobs.Runner) {
+	if cfg.JobsEnabled() {
+		runner.Start(ctx)
+		return
+	}
+	logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
+}
+
+// registerOAuth builds the OAuth server, mounts its routes and registers its sweep job.
+func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg config.Serve, oauthCfg oauth.Config, sessions oauth.Sessions, logger *slog.Logger) (*oauth.Service, error) {
+	svc := oauth.NewService(pool, oauthCfg, oauth.NewIdentity(cfg.BaseURL), cfg.AuthSecret, oauth.NewFetcher(), logger)
+	if oauthCfg.Enabled {
+		if err := svc.Prepare(ctx); err != nil {
+			return nil, err
+		}
+	}
+	oauth.Register(contract, svc, sessions, logger)
+	return svc, svc.RegisterJob(runner)
+}
+
 func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service) (*purge.Service, error) {
 	ledgerRetention, err := config.LedgerRetentionFromEnv(os.Getenv)
 	if err != nil {
@@ -326,4 +401,13 @@ func verifySchema(ctx context.Context, logger *slog.Logger, url string) error {
 		logger.Warn("the database schema is newer than this build")
 	}
 	return nil
+}
+
+// mcpChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint: an access token was sent when the bearer has
+// the shape of one.
+func mcpChallenge(enabled bool, id oauth.Identity) func(r *http.Request) string {
+	return func(r *http.Request) string {
+		secret, ok := auth.BearerSecret(r.Header.Get("Authorization"))
+		return oauth.Challenge(enabled, id, ok && auth.LooksLikeJWT(secret))
+	}
 }

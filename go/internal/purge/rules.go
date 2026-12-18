@@ -10,13 +10,14 @@ import (
 // enforces the same value (ctxflow_purge_grace()); this copy is for the time a delete answers with.
 const GraceDays = 7
 
-// Scope is what is deleted. An organization is not here yet: its delete belongs to the organization module.
+// Scope is what is deleted.
 type Scope string
 
 // The scopes.
 const (
-	ScopeEnvironment Scope = "environment"
-	ScopeProject     Scope = "project"
+	ScopeEnvironment  Scope = "environment"
+	ScopeProject      Scope = "project"
+	ScopeOrganization Scope = "organization"
 )
 
 // Target names what a delete acts on. The tenant is always the caller's, never from the client. EnvironmentID is empty
@@ -34,8 +35,11 @@ func GraceEnd(t time.Time) time.Time {
 
 // notFound is the 404 of a target that is missing or already deleted.
 func notFound(scope Scope) *apierr.Error {
-	if scope == ScopeEnvironment {
+	switch scope {
+	case ScopeEnvironment:
 		return apierr.NewNotFound("Environment not found")
+	case ScopeOrganization:
+		return apierr.NewNotFound("Organization not found")
 	}
 	return apierr.NewNotFound("Project not found")
 }
@@ -50,7 +54,7 @@ func refusal(restore bool, status string, scope Scope) error {
 		return notFound(scope)
 	case "parent_deleted":
 		parent, of := "project", "environment"
-		if scope == ScopeProject {
+		if scope != ScopeEnvironment {
 			parent, of = "organization", "project"
 		}
 		if restore {

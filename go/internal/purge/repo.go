@@ -108,9 +108,10 @@ func listPending(ctx context.Context, tx db.TenantTx, scope Scope, tenantID, pro
 }
 
 // readPendingImpact reads what a "delete now" takes, for something that is pending deletion.
-func readPendingImpact(ctx context.Context, tx db.TenantTx, scope Scope, t Target) (Impact, error) {
+func readPendingImpact(ctx context.Context, tx db.TenantTx, scope Scope, t Target, userID string) (Impact, error) {
 	row, err := New(db.Q(tx)).PendingImpact(ctx, PendingImpactParams{
 		Scope: string(scope), TenantID: t.TenantID, ProjectID: nullable(t.ProjectID), EnvironmentID: nullable(t.EnvironmentID),
+		UserID: nullable(userID),
 	})
 	if err != nil {
 		return Impact{}, fmt.Errorf("pending impact: %w", err)

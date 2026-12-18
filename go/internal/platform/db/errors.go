@@ -22,3 +22,27 @@ func UniqueViolation(err error) (constraint string, ok bool) {
 	}
 	return "", false
 }
+
+// ErrorCode is the SQLSTATE of a database error, or "" when err is not one. A database function that raises with a
+// chosen ERRCODE (the erasure functions do) is told apart by it.
+func ErrorCode(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
+
+// lastOwnerConstraint is the constraint the member_keep_owner trigger raises when a change would leave an
+// organization without an owner.
+const lastOwnerConstraint = "member_keep_owner"
+
+// checkViolation is the SQLSTATE of a check violation.
+const checkViolation = "23514"
+
+// LastOwnerViolation reports whether err is the database refusing a change that would leave an organization without an
+// owner.
+func LastOwnerViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == checkViolation && pgErr.ConstraintName == lastOwnerConstraint
+}

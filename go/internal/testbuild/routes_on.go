@@ -24,6 +24,41 @@ const tasksPrefix = "/api/_test/tasks/"
 func Register(a *api.API, h Hooks) {
 	registerJobRoutes(a, h)
 	registerEntitlementRoutes(a, h.Entitler)
+	registerOAuthRoutes(a, h)
+}
+
+// registerOAuthRoutes adds the seams of the OAuth tests: a client metadata document served from memory, and a consent
+// revoked for any user.
+func registerOAuthRoutes(a *api.API, h Hooks) {
+	api.Raw(a, http.MethodPost, "/api/_test/cimd-document", guard.None(),
+		func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
+			var body struct {
+				ClientID string          `json:"clientId"`
+				Document json.RawMessage `json:"document"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.ClientID == "" || len(body.Document) == 0 {
+				writeJSON(w, http.StatusBadRequest, `{"message":"invalid body"}`)
+				return
+			}
+			h.CIMDDocument(body.ClientID, body.Document)
+			writeOK(w)
+		})
+	api.Raw(a, http.MethodPost, "/api/_test/revoke-consent", guard.None(),
+		func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
+			var body struct {
+				UserID    string `json:"userId"`
+				ConsentID string `json:"consentId"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.UserID == "" || body.ConsentID == "" {
+				writeJSON(w, http.StatusBadRequest, `{"message":"invalid body"}`)
+				return
+			}
+			if err := h.RevokeConsent(r.Context(), body.UserID, body.ConsentID); err != nil {
+				a.WriteError(w, err)
+				return
+			}
+			writeOK(w)
+		})
 }
 
 func registerJobRoutes(a *api.API, h Hooks) {
@@ -40,8 +75,9 @@ func registerJobRoutes(a *api.API, h Hooks) {
 				writeJSON(w, http.StatusNotFound, `{"message":"unknown task"}`)
 				return
 			}
+			var result json.RawMessage
 			for range 2 {
-				err := h.RunJob(r.Context(), name)
+				result, err = h.RunJob(r.Context(), name)
 				if errors.Is(err, jobs.ErrUnknown) {
 					writeJSON(w, http.StatusNotFound, `{"message":"unknown task"}`)
 					return
@@ -51,7 +87,8 @@ func registerJobRoutes(a *api.API, h Hooks) {
 					return
 				}
 			}
-			writeJSON(w, http.StatusOK, `{"ok":true}`)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": result}) // the client is gone when this fails; nothing to do
 		})
 	// Answers once the kicked purge sweep has finished.
 	api.Raw(a, http.MethodPost, "/api/_test/purge/idle", guard.None(),

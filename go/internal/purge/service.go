@@ -2,6 +2,7 @@ package purge
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"sync"
 	"time"
@@ -16,6 +17,8 @@ type Service struct {
 	pool *db.Pool
 	log  *slog.Logger
 	kick *kicker
+	// before is work that runs first in every sweep run.
+	before func(context.Context) (json.RawMessage, error)
 }
 
 // SweepJob is the name of the job that runs the sweep.
@@ -31,7 +34,7 @@ func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, log *s
 	s := &Service{pool: pool, log: log}
 	err := runner.Register(jobs.Job{
 		Name: SweepJob, Interval: sweepInterval,
-		Run: func(ctx context.Context) error { _, err := s.sweep(ctx); return err },
+		Report: s.sweepReport,
 	})
 	if err != nil {
 		return nil, err
@@ -41,6 +44,31 @@ func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, log *s
 		_, _ = runner.Run(ctx, SweepJob)
 	}}
 	return s, nil
+}
+
+// BeforeSweep sets what the purge sweep runs first, in the same locked run: the end-user erasure, as the Node server's
+// task did (erasures first: they are short, and the purge may use up the budget). Its report is the "erasures" field of
+// the sweep's report. Call it before the runner starts.
+func (s *Service) BeforeSweep(fn func(context.Context) (json.RawMessage, error)) { s.before = fn }
+
+// sweepReport is the sweep job: the work before it, then the purge. The report is `{"erasures": ..., "due": ...}`, the
+// shape the Node task returned.
+func (s *Service) sweepReport(ctx context.Context) (json.RawMessage, error) {
+	erasures := json.RawMessage(`null`)
+	if s.before != nil {
+		var err error
+		if erasures, err = s.before(ctx); err != nil {
+			return nil, err
+		}
+	}
+	res, err := s.sweep(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return jobs.Report(struct {
+		Erasures json.RawMessage `json:"erasures"`
+		SweepResult
+	}{erasures, res}, nil)
 }
 
 // MarkDeleted marks the target deleted and returns when it becomes purgeable. The tenant is the caller's. A target that
@@ -104,7 +132,7 @@ func (s *Service) ListPending(ctx context.Context, scope Scope, tenantID, projec
 // PendingImpact is what "delete now" takes for a target pending deletion: counts only.
 func (s *Service) PendingImpact(ctx context.Context, scope Scope, t Target) (out Impact, err error) {
 	err = db.WithTenant(ctx, s.pool, t.TenantID, db.Options{ProjectID: t.ProjectID, Snapshot: true}, func(ctx context.Context, tx db.TenantTx) error {
-		out, err = readPendingImpact(ctx, tx, scope, t)
+		out, err = readPendingImpact(ctx, tx, scope, t, "")
 		return err
 	})
 	return out, err
@@ -138,11 +166,11 @@ const (
 
 // SweepResult is what one sweep run did.
 type SweepResult struct {
-	Due      int
-	Steps    int
-	Rows     int64
-	Finished int
-	Failed   int
+	Due      int   `json:"due"`
+	Steps    int   `json:"steps"`
+	Rows     int64 `json:"rows"`
+	Finished int   `json:"finished"`
+	Failed   int   `json:"failed"`
 }
 
 // sweep is the physical purge of what was deleted more than the grace period ago. The database lists what is due and

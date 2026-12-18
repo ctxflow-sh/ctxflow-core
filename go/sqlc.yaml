@@ -111,6 +111,13 @@ sql:
         package: projection
         out: internal/projection
   - <<: *module
+    queries: internal/organizations/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: organizations
+        out: internal/organizations
+  - <<: *module
     queries: internal/limits/queries.sql
     gen:
       go:
@@ -124,6 +131,27 @@ sql:
         <<: *gogen
         package: license
         out: internal/license
+  - <<: *module
+    queries: internal/oauth/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: oauth
+        out: internal/oauth
+  - <<: *module
+    queries: internal/retention/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: retention
+        out: internal/retention
+  - <<: *module
+    queries: internal/erasure/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: erasure
+        out: internal/erasure
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -23,6 +24,9 @@ type Config struct {
 	TrustedIPHeader string
 	// InstanceAdmins are the emails of the instance administrators (CTXFLOW_INSTANCE_ADMINS).
 	InstanceAdmins string
+	// OAuthOff is true when the OAuth server is off (CTXFLOW_OAUTH=off): a JWT-shaped bearer is then no access token,
+	// and the 401 challenge on a contract route is a plain `Bearer`.
+	OAuthOff bool
 }
 
 // Authenticator implements guard.Authenticator on the better-auth data. Build it with
@@ -33,13 +37,23 @@ type Authenticator struct {
 	secret string
 	cookie CookieNames
 	admins map[string]bool
+	// oauthOff: a JWT-shaped bearer is not an access token (see Config.OAuthOff).
+	oauthOff bool
+	// bearer resolves an OAuth access token on an MCP request; set with SetBearerResolver.
+	bearer func(ctx context.Context, token string) (Principal, error)
 }
 
 var _ guard.Authenticator = (*Authenticator)(nil)
 
 // NewAuthenticator returns the Authenticator for cfg that checks through svc.
 func NewAuthenticator(svc *Service, cfg Config) *Authenticator {
-	return &Authenticator{svc: svc, secret: cfg.Secret, cookie: CookieNamesFor(cfg.BaseURL), admins: InstanceAdmins(cfg.InstanceAdmins)}
+	return &Authenticator{svc: svc, secret: cfg.Secret, cookie: CookieNamesFor(cfg.BaseURL), admins: InstanceAdmins(cfg.InstanceAdmins), oauthOff: cfg.OAuthOff}
+}
+
+// SetBearerResolver plugs in the check of an OAuth access token (the oauth module, which imports this package). The
+// Authenticator calls it only for a request marked with guard.IsMCP: the token is valid on the MCP endpoint alone.
+func (a *Authenticator) SetBearerResolver(resolve func(ctx context.Context, token string) (Principal, error)) {
+	a.bearer = resolve
 }
 
 // Session returns the signed-in user, or UNAUTHORIZED.
@@ -49,6 +63,23 @@ func (a *Authenticator) Session(r *http.Request) (guard.SessionUser, error) {
 		return guard.SessionUser{}, err
 	}
 	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email, EmailVerified: sess.EmailVerified}, nil
+}
+
+// SessionInfo is the session of a request as the OAuth server reads it.
+type SessionInfo struct {
+	ID                   string
+	UserID               string
+	ActiveOrganizationID string
+	CreatedAt            time.Time
+}
+
+// SessionInfo returns the session of the cookie of the request, or UNAUTHORIZED.
+func (a *Authenticator) SessionInfo(r *http.Request) (SessionInfo, error) {
+	sess, err := a.session(r)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	return SessionInfo{ID: sess.ID, UserID: sess.UserID, ActiveOrganizationID: sess.ActiveOrganizationID, CreatedAt: sess.CreatedAt}, nil
 }
 
 // InstanceAdmin returns the signed-in user when their verified email is listed in
@@ -96,12 +127,14 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		cred = guard.CredentialKey
 		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
 		a.keyFailure(r.Context(), err)
-	case presentedToken(r):
-		// An OAuth access token is valid on the MCP server only; there is none on a contract route. The MCP
-		// endpoint writes its own challenge.
-		if !guard.IsMCP(r.Context()) {
-			setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
-		}
+	case !a.oauthOff && presentedToken(r) && guard.IsMCP(r.Context()) && a.bearer != nil:
+		// An OAuth access token is valid on the MCP server only (RFC 8707); the MCP endpoint writes its own challenge.
+		cred = guard.CredentialOAuth
+		secret, _ := BearerSecret(r.Header.Get("Authorization"))
+		p, err = a.bearer(r.Context(), secret)
+	case !a.oauthOff && presentedToken(r):
+		// There is no access token on a contract route.
+		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
 		err = apierr.NewUnauthorized()
 	default:
 		cred = guard.CredentialSession
@@ -136,20 +169,6 @@ func (a *Authenticator) keyFailure(ctx context.Context, err error) {
 	}
 }
 
-// MCPChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint: it names the document that tells an OAuth
-// client where to authorize (RFC 9728 section 5.1) and, when the client sent an access token that was refused, adds
-// error="invalid_token" (RFC 6750).
-func MCPChallenge(cfg Config, path string) func(r *http.Request) string {
-	origin, _ := OriginOf(cfg.BaseURL)
-	challenge := `Bearer resource_metadata="` + origin + "/.well-known/oauth-protected-resource" + path + `"`
-	return func(r *http.Request) string {
-		if presentedToken(r) {
-			return challenge + `, error="invalid_token"`
-		}
-		return challenge
-	}
-}
-
 // presentedKey is the key of `Authorization: Bearer <secret>`, when the secret has the prefix of one.
 func presentedKey(r *http.Request) (KeyKind, string, bool) {
 	secret, ok := BearerSecret(r.Header.Get("Authorization"))
@@ -161,11 +180,15 @@ func presentedKey(r *http.Request) (KeyKind, string, bool) {
 }
 
 // presentedToken is true for a bearer secret shaped like a JWT, as the TypeScript server treats an
-// OAuth access token (OAuth is on there unless CTXFLOW_OAUTH=off, which is not read here).
+// OAuth access token (when OAuth is on).
 func presentedToken(r *http.Request) bool {
 	secret, ok := BearerSecret(r.Header.Get("Authorization"))
 	return ok && LooksLikeJWT(secret)
 }
+
+// OpenSession returns the session of the request cookie, for the routes of another module that act on it:
+// UNAUTHORIZED when there is none.
+func (a *Authenticator) OpenSession(r *http.Request) (Session, error) { return a.session(r) }
 
 // session reads the session of the cookie: its signature, then the row. A session due for renewal
 // is renewed and the cookie is written again, unless the user did not ask to be remembered.
