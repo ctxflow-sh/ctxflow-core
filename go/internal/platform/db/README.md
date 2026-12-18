@@ -50,7 +50,7 @@ The pgx default (`cache_statement`) with PgBouncer `max_prepared_statements = 0`
 `sqlc.yaml` (in `go/`) has one `sql:` entry per module package, with YAML anchors for the shared settings. Queries live in `internal/<module>/queries.sql`; the output is `*_sqlc.go` in the same package.
 
 - `make sqlc` regenerates and vets; `make sqlc-check` (part of `make check`) fails on a stale output or a vet violation. Neither needs a database.
-- Schema source: the goose migrations (`go/migrations`, the baseline and every migration after it), replayed by sqlc in order. No database needed. The drizzle migrations folder does not parse in sqlc.
+- Schema source: the goose migrations (`go/migrations`, the baseline and every migration after it), replayed by sqlc in order. No database needed.
 - `sqlc vet` rule `no-scope-functions`: a query that mentions `set_config`, `current_setting`, `reset all|role`, `set local|session`, `set app.*`, `set role x` or `set session authorization` is rejected.
 - sqlc overrides do not reach query parameters (`@x::timestamptz` stays `pgtype.Timestamptz`) and aggregates need a cast in SQL.
 
