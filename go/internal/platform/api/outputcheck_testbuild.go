@@ -14,10 +14,10 @@ import (
 
 // checkOutput validates the body a handler returned against the response schema of its
 // operation, and fails the request (a logged 500) when it does not match: a handler that breaks
-// its own contract shows in the first test. Operations marked LargeRead are skipped, as the
-// check costs as much as the read. It exists only in the test build (-tags testbuild).
+// its own contract shows in the first test. Every operation is checked, LargeRead ones
+// included, as the TypeScript dev and test builds do. It exists only in the test build (-tags testbuild).
 func (a *API) checkOutput(oc *opContext, out any) error {
-	if oc.op.LargeRead || out == nil {
+	if out == nil {
 		return nil
 	}
 	v := reflect.ValueOf(out)
