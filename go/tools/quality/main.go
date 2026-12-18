@@ -1,5 +1,6 @@
 // Command quality is the ratchet of the Go code: it counts the metrics and
-// compares them with quality-baseline.json in the root. A metric that rose fails the run;
+// compares them with quality-baseline.json in the root. It also runs the guards of guard.go (the linter
+// configuration and the sources the linter cannot see). A metric that rose fails the run;
 // a baseline above the actual value fails it too, so the file only goes down.
 //
 // Usage: go run ./tools/quality [-root .]
@@ -78,6 +79,7 @@ func run(root string) error {
 			fmt.Printf("%s: %d (ok)\n", name, actual[name])
 		}
 	}
+	problems = append(problems, guardProblems(fsys)...)
 	if len(problems) > 0 {
 		return fmt.Errorf("quality ratchet failed:\n  %s", strings.Join(problems, "\n  "))
 	}

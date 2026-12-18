@@ -20,6 +20,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
 
 // shutdownGrace is how long in-flight requests get to finish after a stop signal.
@@ -81,6 +82,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	authenticator := auth.NewAuthenticator(auth.NewService(pool, logger), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
+	testbuild.Register(contract)
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)

@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -13,6 +15,29 @@ async function freePort(): Promise<number> {
       probe.close(() => resolve(port));
     });
   });
+}
+
+/** Which server the integration suite runs against: `CTXFLOW_IT_SERVER=go` selects the Go binary. */
+export function itServer(): "ts" | "go" {
+  const value = process.env.CTXFLOW_IT_SERVER ?? "ts";
+  if (value === "" || value === "ts") return "ts";
+  if (value === "go") return "go";
+  throw new Error(`CTXFLOW_IT_SERVER must be "ts" or "go", got "${value}"`);
+}
+
+/** The `go/` module directory. */
+export const GO_DIR = resolve(fileURLToPath(import.meta.url), "../../../go");
+
+/** The binary of the Go server; `CTXFLOW_IT_GO_BIN` overrides the default `go/bin/ctxflow`. */
+export function goBinaryPath(): string {
+  return resolve(GO_DIR, process.env.CTXFLOW_IT_GO_BIN || "bin/ctxflow");
+}
+
+/** Command and arguments that start the server under test: `node .output/server/index.mjs` or `ctxflow serve`. */
+export function serverCommand(): [command: string, args: string[]] {
+  return itServer() === "go"
+    ? [goBinaryPath(), ["serve"]]
+    : ["node", [".output/server/index.mjs"]];
 }
 
 /** The built Nitro server running as a child process against the test database. */
@@ -57,7 +82,7 @@ export function builtServerEnv(
 }
 
 /**
- * Starts the built server (`.output`) as the app role (`appUrl`), signing sessions with
+ * Starts the built server (`.output`, or the Go binary when `CTXFLOW_IT_SERVER=go`) as the app role (`appUrl`), signing sessions with
  * `authSecret`, and waits until `/api/v1/health` is ok. `extraEnv` adds variables to the child.
  */
 export async function startBuiltServer(
@@ -67,7 +92,7 @@ export async function startBuiltServer(
 ): Promise<RunningServer> {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn("node", [".output/server/index.mjs"], {
+  const child = spawn(...serverCommand(), {
     stdio: ["ignore", "pipe", "inherit"],
     env: builtServerEnv(appUrl, authSecret, port, extraEnv),
   });

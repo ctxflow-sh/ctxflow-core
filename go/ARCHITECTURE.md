@@ -22,7 +22,7 @@ Conventions: errors are values (`errors.Is` / `errors.As`, wrapped with `%w`), `
 
 ## Layers by file name
 
-The layer of a file is its name. A custom `go/analysis` analyzer will enforce this (a later piece of work); today it is a convention that review enforces.
+The layer of a file is its name. The `layers` analyzer enforces it (see [Enforced rules](#enforced-rules)).
 
 | File                    | May import                                           | Must not import                                    |
 | ----------------------- | ---------------------------------------------------- | -------------------------------------------------- |
@@ -84,10 +84,41 @@ Run from `go/` with `make check` (CI runs the same):
 
 - `go build ./...`, `go vet ./...`, `go test ./...`.
 - `sqlc diff` and `sqlc vet`: the generated `*_sqlc.go` is current and no query touches the tenant scope. No database needed.
-- `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, gocognit (max 15), revive (exported symbols documented), dupl, misspell, depguard, nolintlint, with gofmt and goimports as formatters. `make fmt` formats.
+- `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, gocognit (max 15), revive (exported symbols documented), dupl, misspell, depguard, nolintlint and `layers` (the analyzer below), with gofmt and goimports as formatters. `make fmt` formats. `make` runs a golangci-lint build with `layers` inside (`bin/custom-gcl`, built from `.custom-gcl.yml`; `make lint-bin`).
 - `govulncheck ./...`.
 - The ratchet: `go run ./tools/quality` counts the suppression directives (nolint, nosec, lint:ignore) and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. Do not edit the baseline by hand.
 
+## Enforced rules
+
+`tools/layers` is a `go/analysis` analyzer (its own module, type-aware) that golangci-lint runs as a module plugin. It covers every package of the module. The role of a file is its name: `repo*.go`, `service*.go`, `rules*.go`, `http*.go`, and the sqlc output `*_sqlc.go`. Test files are not analyzed. `tools/layers/testdata` has one case per bypass that the rules close; `go test` there runs in `make lint`.
+
+- **SQL doors.**
+  - `db.Q`, `db.Collect` and `db.CollectOne` (and the `db.Queryer` type) only in `repo*.go` and `*_sqlc.go`.
+  - Every selector that resolves to a method `Exec`, `Query` or `QueryRow` shaped `(context.Context, string, ...)` (`db.Queryer`, sqlc's `DBTX`, the pgx types, a type parameter constrained by such an interface) is checked: calls, method values (`f := q.Exec`) and method expressions alike. Only `*_sqlc.go` may use one, and only as a call whose query is a package-level constant (the shape sqlc emits), so a repo never writes a SQL string. `platform/db`, `platform/migrate` and `cmd/baseline` are the low-level exceptions.
+  - The statement of `Collect` must be jet's own `SelectStatement`, and no struct outside `platform/db` may embed a jet type: embedding it and overriding `Sql()` would pass the sealed interface with free text.
+- **Sqlc output.** A `*_sqlc.go` file gets the same checks as any file, and may import only `context`, `time` and `pgx`. `tools/quality` accepts a `*_sqlc.go` file only in an output directory listed in `sqlc.yaml`, and only as db, models or one file per listed query file. `make sqlc-check` (`tools/sqlccheck`) regenerates into a scratch directory and compares the full file set: a stale, missing or extra file fails. A generated-code header is valid only there and in the jet output; it exempts nothing.
+- **Jet.** Only the `postgres` package of `go-jet` may be imported (the other dialects, such as `mysql`, have their own free-text doors), and only from `repo*.go` and `internal/platform/db`; the same for the generated `internal/platform/db/jet`. Outside `internal/platform/db` these identifiers of `postgres` are banned, because they open free text or inline a value:
+  - Raw SQL: `RawStatement`, `Raw`, `RawBool`, `RawInt`, `RawFloat`, `RawString`, `RawBytea`, `RawDate`, `RawTime`, `RawTimez`, `RawTimestamp`, `RawTimestampz`.
+  - Free function, operator, token and name: `Func` (a function jet lacks gets a wrapper in `platform/db` with a closed list of names), `CustomExpression`, `BinaryOperator`, `Token`, `Window`, `NewTable`, `CTE`, `NewEnumValue`.
+  - Free identifiers, quoted by jet without escaping: every `*Column` constructor (`StringColumn`, ...; only the generated tables call them).
+  - Every other jet function or method with a `string` parameter, found by its signature (`AS`, `AsTable`, `WINDOW`, `ON_CONSTRAINT`, ...): the argument must be a constant plain identifier, and the method must be called directly, not taken as a value. The exceptions are the constructors that bind a `$n` parameter: `String`, `Text`, `StringArray`.
+  - Inlined arguments: `Timestampz` and `Timez` (use `TimestampzT` and the other bound constructors), `Decimal`, `DATE_TRUNC` with a timezone argument, and `CAST(x).AS(type)` (use the typed `AS_*` casts).
+  - Allowed on purpose: the generated tables and columns with `.From(derivedTable)`, the `*Exp` casts and every value constructor that binds a `$n` parameter. The list comes from a scan of the exports of jet v2.16; rescan it when jet is upgraded.
+- **Roles.**
+  - `rules*.go` may not import `platform/db`, `os`, `net`, `io/fs`, `database/sql` or `syscall`, and may not use a function declared in a `repo*.go`, `service*.go` or `*_sqlc.go` file, of its package or of another.
+  - `repo*.go`, `service*.go` and `rules*.go` may not import `net/http` or `internal/platform/api`.
+  - In a domain module (`internal/<module>`), a file that is not `repo*.go` uses only `db.WithTenant`, `WithEnvironment`, `WithoutTenant`, `Options`, `EnvironmentOptions`, `Environment`, `TenantTx`, `Unscoped`, `Handle`, `Pool`, the errors, `UniqueViolation` and the planner settings from `platform/db`.
+- **Imports.** `pgx`, `database/sql` and `lib/pq` only in `internal/platform/db`, `internal/platform/migrate`, `cmd/baseline` and sqlc output. `unsafe` only in `internal/platform/db`; `reflect` also in the contract layer (`internal/platform/api`, `apierr`), which builds schemas from Go types, but `reflect` `Method`, `MethodByName`, `Call` and `CallSlice` only in `internal/platform/db`. Dot imports nowhere. `huma` and `chi` only in `internal/platform/api`. `db.WithTenantSwitch` only from `internal/purge`. cgo (`import "C"`) nowhere.
+- **Files the linter cannot see.** `tools/quality` fails on a build constraint other than `testbuild`, a GOOS or GOARCH file name, and cgo; `make lint` runs golangci-lint a second time with `--build-tags testbuild`, so the `testbuild` files are analyzed too.
+- **No suppression.**
+  - A `//nolint` of any linter, including `layers`, counts in the ratchet, whose baseline is 0, so it fails `make check`.
+  - `tools/quality` reads `.golangci.yml` and `.custom-gcl.yml`: `layers` must be enabled, no exclusion rule or path may touch it or anything beyond the generated output, the plugin build must be pinned to the golangci-lint version of `tools.mod`, and the Makefile must run the custom binary.
+  - golangci-lint does not exclude generated files from `layers`.
+  - The role is read from the real file name, not from a `//line` directive.
+- **Owner approval.** A change to `.golangci.yml`, `.custom-gcl.yml`, `tools/layers`, `tools/quality`, `quality-baseline.json` or the lint targets of the `Makefile` needs the owner's approval, like `eslint.layers.mjs` in the TypeScript core.
+
+Known gaps: a module importing another module's internals is not checked; SQL can still change the scope inside a transaction (`select set_config('app.tenant_id', ...)` in a query; `sqlc vet` stops it in static SQL, and `Options.VerifyScope` is the insurance); a hand-written file in the jet output directory is held only to the import and identifier rules (`make jet` regenerates it, but `make check` does not diff it).
+
 The database access is described in [internal/platform/db/README.md](internal/platform/db/README.md): the tenant transaction, the opaque handle, `db.Q` and `db.Collect`, PgBouncer, sqlc and go-jet.
 
-The linters, govulncheck, sqlc and the go-jet generator are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, the ratchet or the baseline to make code pass; fix the code.
+The linters, govulncheck, sqlc and the go-jet generator are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, `tools/layers`, the ratchet or the baseline to make code pass; fix the code.

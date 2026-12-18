@@ -58,6 +58,17 @@ jobs:
           PGPASSWORD: postgres
       # Builds the app once (global setup), then starts .output/server/index.mjs.
       - run: pnpm test:integration
+      # Parity gate of the Go rewrite: the files of go/parity.toml, unchanged, against the Go binary
+      # (global setup runs `go build -tags testbuild ./cmd/ctxflow`). Same Postgres service and database
+      # URLs as above. Prints "0 files" and runs nothing while the manifest is empty.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/go.sum
+      - run: pnpm test:parity
+        env:
+          CTXFLOW_IT_SERVER: go
 
   gates:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -103,6 +114,13 @@ jobs:
           # Same rule as pnpm in the gates job: a self-hosted runner keeps its own Go caches.
           cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
           cache-dependency-path: go/go.sum
+      # `make check` builds golangci-lint with the `layers` analyzer (about 30 s). The build is cached by the hash of its inputs;
+      # make keeps a stamp of the same hash in bin/ and rebuilds only when it differs. A self-hosted runner keeps its own checkout state, so it skips this.
+      - if: vars.CI_RUNNER != 'self-hosted'
+        uses: actions/cache@v4
+        with:
+          path: go/bin
+          key: custom-gcl-${{ runner.os }}-${{ hashFiles('go/.custom-gcl.yml', 'go/tools.mod', 'go/tools/layers/**') }}
       - run: make check
 
   # Builds the image on every run. On a push to staging it also pushes it, amd64 only, to the
