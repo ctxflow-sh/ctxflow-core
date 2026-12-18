@@ -238,12 +238,15 @@ const secondary = computed((): SecondaryStat[] => {
     {
       id: "index-lag",
       label: HEALTH_FIGURE_LABEL["index-lag"],
-      value: lag?.medianS == null ? "not measured" : formatSeconds(lag.medianS),
+      value:
+        lag?.medianSeconds == null
+          ? "not measured"
+          : formatSeconds(lag.medianSeconds),
       to: env.pathOf("index-health"),
       spark: null,
       tone: "neutral",
       why:
-        lag?.medianS == null && h.indexLag.status !== "unavailable"
+        lag?.medianSeconds == null && h.indexLag.status !== "unavailable"
           ? {
               text: "No source change reached the index in this range: the lag is measured from the pipeline's source reads to its index writes.",
               unlockedBy: null,

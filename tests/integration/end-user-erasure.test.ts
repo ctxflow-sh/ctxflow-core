@@ -235,7 +235,7 @@ async function tablesMentioning(needle: string): Promise<string[]> {
   return hits;
 }
 
-/** The signals S1-S6 of an environment (capabilities API), in a form that can be compared across tenants. */
+/** The signals agent turns to item content hash of an environment (capabilities API), in a form that can be compared across tenants. */
 async function signalsOf(cookie: string, t: Tenant): Promise<object[]> {
   const res = await getRaw(
     server,
@@ -244,7 +244,16 @@ async function signalsOf(cookie: string, t: Tenant): Promise<object[]> {
   );
   expect(res.status).toBe(200);
   return ((await res.json()) as EnvironmentCapabilities).signals
-    .filter((s) => ["S1", "S2", "S3", "S4", "S5", "S6"].includes(s.signal))
+    .filter((s) =>
+      [
+        "agent-turns",
+        "identity",
+        "tools",
+        "retrieval-ids",
+        "item-metadata",
+        "item-hash",
+      ].includes(s.signal),
+    )
     .map(({ signal, present, firstSeen, lastSeen }) => ({
       signal,
       present,

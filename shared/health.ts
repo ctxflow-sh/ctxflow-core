@@ -211,7 +211,7 @@ const attentionItemSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("stale_document"),
-    /** The C1 `source_id` of the document (the `?document=` filter of Conversations). */
+    /** The declared `source_id` of the document (the `?document=` filter of Conversations). */
     documentRef: z.string(),
     /** Title the instrumentation declared for the document; null when none. */
     sourceTitle: z.string().nullable(),
@@ -276,7 +276,9 @@ export const healthSummarySchema = z.object({
   /** Items (chunks and records) given to the model per turn (the delivered-context view). */
   contextDelivered: figureSchema(deliveredSummarySchema),
   /** Source to index lag (median and p95 seconds), from the index health view. */
-  indexLag: figureSchema(lagStatsSchema.pick({ medianS: true, p95S: true })),
+  indexLag: figureSchema(
+    lagStatsSchema.pick({ medianSeconds: true, p95Seconds: true }),
+  ),
   /** Signals `active` over the signals this version collects. */
   dataReceived: z.object({
     active: z.number().int(),

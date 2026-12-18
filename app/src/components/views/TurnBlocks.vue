@@ -137,12 +137,12 @@ const title = computed(() => {
 useTitle(() => `${title.value} · ctxflow`);
 /** Stopped signals the turn surface needs: one warning, what the server computed stays. */
 const stopped = computed(() =>
-  stoppedSignals(view.caps.value, ["S3", "S4", "S5"]),
+  stoppedSignals(view.caps.value, ["tools", "retrieval-ids", "item-metadata"]),
 );
 const missing = computed(() => ({
-  tools: view.missing(["S3"]),
-  retrieval: view.missing(["S4"]),
-  metadata: view.missing(["S5"]),
+  tools: view.missing(["tools"]),
+  retrieval: view.missing(["retrieval-ids"]),
+  metadata: view.missing(["item-metadata"]),
 }));
 
 const calls = computed(() => (turn.value === null ? [] : callRows(turn.value)));

@@ -1017,7 +1017,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const tenant = await seedTenant(admin, "pv-uc15");
     const cookie = await seedSession(admin, tenant);
     const [H1, H2, H4] = ["1", "2", "4"].map(hex);
-    const S1 = hex("a");
+    const SOURCE_HASH = hex("a");
     // The chunk is made in trace 1 (parse, chunk) and written in trace 2 (upsert).
     await send(
       tenant,
@@ -1029,7 +1029,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
         at: "08:00:00",
         sourceId: "doc-1",
         sourceVersion: "v1",
-        sourceHash: S1,
+        sourceHash: SOURCE_HASH,
       }),
     );
     await send(
@@ -1060,7 +1060,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
         hashes: [H1],
       }),
     );
-    // A chunk no ingest.chunk names: only the C1 keys of its upsert say where it came from.
+    // A chunk no ingest.chunk names: only the declared source keys of its upsert say where it came from.
     await send(
       tenant,
       pipelineBody({
@@ -1155,7 +1155,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
 
     // c-1: document@v -> (ingest.chunk) -> chunk@h -> (ingest.upsert) -> chunk@h -> turn, declared. The
     // chunk@h is one node, so the upsert is a 2-cycle on it (the graph contract allows a back edge); the
-    // unobserved link the upsert's C1 keys give is hidden because a declared route joins the same versions.
+    // unobserved link the upsert's declared source keys give is hidden because a declared route joins the same versions.
     const c1 = await chain("1");
     expect(c1.start).toEqual({ match: "version" });
     expect(c1.instrumented).toBe(true);
@@ -1973,7 +1973,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       written: 3,
       deleted: 0,
     });
-    // C6 cannot be judged here (no S4 retrieval ids): unavailable with the reason, never 0.
+    // Stale context cannot be judged here (no retrieval ids): unavailable with the reason, never 0.
     expect(health.data.freshness.value).toBeNull();
     expect(health.data.freshness.reason).not.toBe("");
     // An environment with no step is not instrumented.
@@ -2337,7 +2337,7 @@ describe("freshness of the chain at the read and inputs that did not get through
       `${api(tenant)}/provenance?start=item&turn=${turnRef}&call=${call}&rank=0${extra}`,
     );
   }
-  /** C4 and C6 of the item of the read `label`, as the turn page gives them. */
+  /** Chunk validity and stale context of the item of the read `label`, as the turn page gives them. */
   async function lineageOf(tenant: Tenant, cookie: string) {
     const { turnRef } = await readTurnOf(tenant, cookie, "1");
     const turn = await getJson<TurnDetail>(
@@ -2551,7 +2551,7 @@ describe("freshness of the chain at the read and inputs that did not get through
     expect((await chainOf(amb.tenant, amb.cookie, "", "4")).chain).toBeNull();
   }, 600_000);
 
-  it("the two-hop chain agrees with C6, and an environment with no steps has no chain", async () => {
+  it("the two-hop chain agrees with stale context, and an environment with no steps has no chain", async () => {
     const run = async (label: string, parseAgain: boolean) => {
       const tenant = await seedTenant(admin, label);
       const cookie = await seedSession(admin, tenant);

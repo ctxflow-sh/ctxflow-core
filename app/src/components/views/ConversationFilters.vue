@@ -28,7 +28,7 @@ const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
   issueCounts: IssueCounts | null;
   agents: { id: string; name: string | null; serviceName: string }[];
-  /** Filters that cannot be applied because their signal is absent (e.g. end user without S2). */
+  /** Filters that cannot be applied because their signal is absent (e.g. end user without the identity signal). */
   disabled?: { user?: boolean };
   /** Render the stacked fields of the toolbar's sheet instead of the inline row. */
   inSheet?: boolean;

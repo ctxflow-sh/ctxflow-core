@@ -37,14 +37,14 @@ const COMMA = sql`, `;
 
 /** Signals this version computes; S7, S8 and S11 are never recorded. */
 const PROBED: readonly SignalId[] = [
-  "S1",
-  "S2",
-  "S3",
-  "S4",
-  "S5",
-  "S6",
-  "S9",
-  "S10",
+  "agent-turns",
+  "identity",
+  "tools",
+  "retrieval-ids",
+  "item-metadata",
+  "item-hash",
+  "index-writes",
+  "source-reads",
 ];
 
 /** The chain-key filter of `alias`. */
@@ -83,25 +83,27 @@ function probesOf(chain: LedgerContext): Partial<Record<SignalId, Probe[]>> {
     onSpan(sql`s.status <> 'error' and ${where}`);
   const hasChunk = sql`exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')`;
   return {
-    S1: [onSpan(sql`${activityPredicate}`)],
-    S2: [
+    "agent-turns": [onSpan(sql`${activityPredicate}`)],
+    identity: [
       onSpan(sql`s.conversation_key is not null`),
       onSpan(sql`s.end_user_ref is not null`),
     ],
-    S3: [
+    tools: [
       onSpan(sql`s.tool_kind = 'tool'`),
       onSpan(
         sql`s.tool_kind = 'retrieval' and s.tool_name <> ${RETRIEVAL_SPAN}`,
       ),
     ],
-    S4: [onDocument(sql`d.identified`)],
-    S5: [onDocument(sql`d.declared is not null and d.declared <> '{}'::jsonb`)],
-    S6: [onDocument(sql`d.content_hash is not null`)],
-    S9: [
+    "retrieval-ids": [onDocument(sql`d.identified`)],
+    "item-metadata": [
+      onDocument(sql`d.declared is not null and d.declared <> '{}'::jsonb`),
+    ],
+    "item-hash": [onDocument(sql`d.content_hash is not null`)],
+    "index-writes": [
       onStep(sql`s.step_kind = 'upsert' and ${hasChunk}`),
       onStep(sql`s.step_kind = 'delete' and ${hasChunk}`),
     ],
-    S10: [
+    "source-reads": [
       onStep(
         sql`s.step_kind = 'parse' and s.step_source_id <> ''
           and (s.step_version_label <> '' or s.step_version_hash <> '')`,

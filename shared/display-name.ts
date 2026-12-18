@@ -29,7 +29,7 @@ interface ConversationEntity {
 interface DocumentEntity {
   kind: "document";
   sdkTitle: string | null;
-  /** The C1 `source_id`; null when the retriever declared none. */
+  /** The declared `source_id`; null when the retriever declared none. */
   sourceId: string | null;
 }
 
@@ -44,7 +44,7 @@ interface ChunkEntity {
 
 /**
  * Facts of a record read by a tool. `sdkTitle` is the declared `source_title` of the record,
- * `sourceId` its C1 `source_id` (`<dataSource>/<id>`) and `dataSource` the declared
+ * `sourceId` its declared `source_id` (`<dataSource>/<id>`) and `dataSource` the declared
  * `ctxflow.data.source`, which may itself contain `/` (`GET /customers/{id}`).
  */
 interface RecordEntity {

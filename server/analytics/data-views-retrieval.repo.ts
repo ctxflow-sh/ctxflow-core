@@ -9,7 +9,7 @@ import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import {
-  S4_UNLOCK,
+  RETRIEVAL_IDS_UNLOCK,
   appliedRange,
   available,
   partial,
@@ -45,7 +45,7 @@ import { withoutJit } from "./lineage.repo";
 import { presentSignals } from "./metrics.repo";
 
 /** Signals the view needs: S4 (what was retrieved, by id) and S9 (what the index holds). */
-const NEEDS: readonly SignalId[] = ["S4", "S9"];
+const NEEDS: readonly SignalId[] = ["retrieval-ids", "index-writes"];
 
 function ratio(numerator: number, denominator: number): Ratio {
   return { numerator, denominator, ratio: numerator / denominator };
@@ -57,10 +57,10 @@ function ratioOrNull(numerator: number, denominator: number): Ratio | null {
 }
 
 /** Retrieval calls the S4 coverage looks at: the newest ones, so the read never scans the environment. */
-const S4_COVERAGE_CALLS = 1000;
+const RETRIEVAL_ID_COVERAGE_CALLS = 1000;
 
 /**
- * Coverage of S4 over the newest {@link S4_COVERAGE_CALLS} retrieval or rerank calls of the
+ * Coverage of S4 over the newest {@link RETRIEVAL_ID_COVERAGE_CALLS} retrieval or rerank calls of the
  * environment (a client and server pair once): calls with an identified item,
  * over calls. Narrowed to the newest spans of those kinds, then counted.
  */
@@ -74,7 +74,7 @@ async function readS4Coverage(
       from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
         and s.environment_id = ${chain.environmentId} and s.tool_kind in ('retrieval', 'rerank')
-      order by s.received_at desc limit ${S4_COVERAGE_CALLS}),
+      order by s.received_at desc limit ${RETRIEVAL_ID_COVERAGE_CALLS}),
     calls as (
       select r.call_key, bool_or(exists (
         select 1 from span_document d where d.span_id = r.id
@@ -405,18 +405,18 @@ export async function readNeverRetrieved(
       result: unavailable<NeverRetrievedContent>(
         ZERO_MATCH,
         ZERO_MATCH_UNLOCK,
-        signalGuidePath("S4"),
+        signalGuidePath("retrieval-ids"),
       ),
     };
   }
   const matchRate = ratioOrNull(matched, retrieved);
-  const s4Coverage = await readS4Coverage(tx, chain);
+  const retrievalIdCoverage = await readS4Coverage(tx, chain);
   const full = (r: Ratio | null): boolean =>
     r === null || r.numerator === r.denominator;
   const guard: MatchGuard = {
     matchRate,
-    s4Coverage,
-    complete: full(matchRate) && full(s4Coverage),
+    retrievalIdCoverage,
+    complete: full(matchRate) && full(retrievalIdCoverage),
   };
   const content: NeverRetrievedContent = {
     guard,
@@ -425,6 +425,11 @@ export async function readNeverRetrieved(
   };
   const result: Figure<NeverRetrievedContent> = guard.complete
     ? available(content)
-    : partial(content, PARTIAL_REASON, S4_UNLOCK, signalGuidePath("S4"));
+    : partial(
+        content,
+        PARTIAL_REASON,
+        RETRIEVAL_IDS_UNLOCK,
+        signalGuidePath("retrieval-ids"),
+      );
   return { ...base, result };
 }

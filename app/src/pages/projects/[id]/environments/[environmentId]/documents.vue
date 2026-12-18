@@ -66,7 +66,7 @@ const {
 reads.restorePoint(pager.snapshot, pager.restore);
 const loading = useViewLoading(reads);
 
-const available = computed(() => env.missing(["S4"]).length === 0);
+const available = computed(() => env.missing(["retrieval-ids"]).length === 0);
 
 /** The document of the panel: `doc` in the query, when the page of documents lists it. */
 const selected = computed(() => {
@@ -223,7 +223,7 @@ env.refreshWhenReady(refresh);
             v-if="!available"
             class="m-3"
             what="Documents"
-            :missing="env.missing(['S4'])"
+            :missing="env.missing(['retrieval-ids'])"
             testid="unavailable-catalog"
           />
           <ViewError
@@ -258,10 +258,10 @@ env.refreshWhenReady(refresh);
                     </PanelEmpty>
                     <template v-else>
                       <UnavailableBanner
-                        v-if="env.missing(['S5']).length > 0"
+                        v-if="env.missing(['item-metadata']).length > 0"
                         class="m-3"
                         what="Document names and versions"
-                        :missing="env.missing(['S5'])"
+                        :missing="env.missing(['item-metadata'])"
                         testid="unavailable-catalog-metadata"
                       />
                       <CatalogTable

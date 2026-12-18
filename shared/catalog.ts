@@ -16,7 +16,7 @@ export const catalogQuerySchema = pageInput.extend({
 });
 
 /**
- * Query of `GET .../catalog/chunks`: the document is either a C1 `source_id` (`source`) or the
+ * Query of `GET .../catalog/chunks`: the document is either a declared `source_id` (`source`) or the
  * items that declared none (`unknownSource=true`); exactly one of the two.
  */
 export const chunksQuerySchema = catalogQuerySchema
@@ -40,13 +40,13 @@ const catalogCountsShape = {
   turns: z.number().int(),
   /** ISO 8601 time of the latest retrieval. */
   lastRetrievedAt: z.iso.datetime(),
-  /** At most the 20 latest C1 `source_version` values seen, newest first. */
+  /** At most the 20 latest declared `source_version` values seen, newest first. */
   versions: z.array(z.string()),
   /** How many distinct versions were seen in all. */
   versionsCount: z.number().int(),
 };
 
-/** A document, as identified by the C1 `source_id`; `sourceId` is null for the unknown source. */
+/** A document, as identified by the declared `source_id`; `sourceId` is null for the unknown source. */
 const catalogDocumentSchema = z.object({
   ...catalogCountsShape,
   sourceId: z.string().nullable(),

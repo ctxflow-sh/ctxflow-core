@@ -2,17 +2,17 @@ import { z } from "zod";
 
 /** Signals, in order. Single source of the signal ids. */
 export const SIGNALS = [
-  "S1",
-  "S2",
-  "S3",
-  "S4",
-  "S5",
-  "S6",
-  "S7",
-  "S8",
-  "S9",
-  "S10",
-  "S11",
+  "agent-turns",
+  "identity",
+  "tools",
+  "retrieval-ids",
+  "item-metadata",
+  "item-hash",
+  "usage",
+  "ingestion",
+  "index-writes",
+  "source-reads",
+  "target-system",
 ] as const;
 export type SignalId = (typeof SIGNALS)[number];
 
@@ -27,64 +27,64 @@ export const SIGNAL_CATALOG: Record<
     collected: boolean;
   }
 > = {
-  S1: {
+  "agent-turns": {
     collected: true,
     name: "Turn",
     unlockedBy:
       "Agent spans (OTel GenAI invoke_agent, OpenInference AGENT/CHAIN, ctxflow-otel agent.turn)",
   },
-  S2: {
+  identity: {
     collected: true,
     name: "Identity",
     unlockedBy: "session.id / gen_ai.conversation.id and user.id on the spans",
   },
-  S3: {
+  tools: {
     collected: true,
     name: "Tools",
     unlockedBy:
       "Tool spans (execute_tool, OpenInference TOOL, ctxflow-otel tool calls)",
   },
-  S4: {
+  "retrieval-ids": {
     collected: true,
     name: "Retrieval with IDs",
     unlockedBy: "Retriever spans with document.id and score",
   },
-  S5: {
+  "item-metadata": {
     collected: true,
     name: "Item metadata",
     unlockedBy: "document.metadata on the retriever spans (the source_id keys)",
   },
-  S6: {
+  "item-hash": {
     collected: true,
     name: "Item content hash",
     unlockedBy:
       "Item text hashes (ctxflow.retrieval.item_hashes) from the ctxflow SDK, or the text of the retrieved documents (retrieval.documents.{i}.document.content) on the retriever spans",
   },
-  S7: {
+  usage: {
     collected: false,
     name: "Usage",
     unlockedBy:
       "Not collected by this version: the context-usage judgement was removed, and ctxflow.usage spans are accepted and ignored",
   },
-  S8: {
+  ingestion: {
     collected: false,
     name: "Ingestion",
     unlockedBy:
       "Not collected by this version as a signal of its own: the ingest.* spans of the ctxflow SDK count as index writes and source reads",
   },
-  S9: {
+  "index-writes": {
     collected: true,
     name: "Index writes",
     unlockedBy:
       "ingest.upsert spans of the ctxflow SDK in your ingestion (chunk ids, source ids, text hashes). An ingest.* span is a step with a known name; a generic step (ctxflow.step.name) does not count: it records derivation, not the state of an index",
   },
-  S10: {
+  "source-reads": {
     collected: true,
     name: "Source reads",
     unlockedBy:
       "ingest.parse spans of the ctxflow SDK in your ingestion (source id, version, hash); a data.write span (a record write) counts too. An ingest.* span is a step with a known name; a generic step (ctxflow.step.name) does not count: it records derivation, not the state of a source",
   },
-  S11: {
+  "target-system": {
     collected: false,
     name: "Target system",
     unlockedBy:
@@ -112,7 +112,7 @@ const signalUnlockSchema = z.object({
 export type SignalUnlock = z.infer<typeof signalUnlockSchema>;
 
 /**
- * `active`: arriving. `stopped`: S2-S6 seen, then silent while turns keep arriving (the last
+ * `active`: arriving. `stopped`: an agent-side signal (identity to item content hash) seen, then silent while turns keep arriving (the last
  * time it was seen is over 7 days before the last turn). `never_seen`: collected, never arrived.
  * `not_collected`: this version of the core never records it.
  */
@@ -126,11 +126,11 @@ export type SignalState = z.infer<typeof signalStateSchema>;
 
 /** Signals that can be `stopped`: the agent-side ones, which arrive with every turn they cover. */
 export const STOPPABLE_SIGNALS: readonly SignalId[] = [
-  "S2",
-  "S3",
-  "S4",
-  "S5",
-  "S6",
+  "identity",
+  "tools",
+  "retrieval-ids",
+  "item-metadata",
+  "item-hash",
 ];
 
 /** A signal is `stopped` when its last event is more than this many days before the last turn. */
@@ -147,12 +147,12 @@ const signalCapabilitySchema = z.object({
   coverage: signalCoverageSchema.nullable(),
   /** The integration that unlocks the signal; null whenever it is present (also when `stopped`). */
   unlockedBy: z.string().nullable(),
-  /** False in S7, S8 and S11: this version of the core never records them. */
+  /** False for usage, ingestion and target system: this version of the core never records them. */
   collected: z.boolean(),
   state: signalStateSchema,
   /** Whole days between this signal's `lastSeen` and the last turn; only when `stopped`. */
   stoppedDaysAgo: z.number().int().nullable(),
-  /** S9 and S10 arrive only when the ingestion runs: a quiet ingestion is not a stopped one. */
+  /** Index writes and source reads arrive only when the ingestion runs: a quiet ingestion is not a stopped one. */
   emitsOnChange: z.boolean(),
   /** Section of the guide that explains the integration; null when it is active or has none. */
   docsPath: z.string().nullable(),
@@ -290,7 +290,7 @@ const derivedCapabilitySchema = z.object({
 });
 export type DerivedCapability = z.infer<typeof derivedCapabilitySchema>;
 
-/** Response of `GET /api/environments/:environmentId/capabilities`: always S1..S11. */
+/** Response of `GET /api/environments/:environmentId/capabilities`: always every signal. */
 export const environmentCapabilitiesSchema = z.object({
   environmentId: z.string(),
   signals: z.array(signalCapabilitySchema),

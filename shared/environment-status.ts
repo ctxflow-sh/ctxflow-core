@@ -142,7 +142,7 @@ export const environmentRowSchema = z.object({
   status: environmentStatusSchema,
 });
 
-const INGESTION_SIGNALS: readonly SignalId[] = ["S9", "S10"];
+const INGESTION_SIGNALS: readonly SignalId[] = ["index-writes", "source-reads"];
 
 /** Newest `lastSeen` among `signals` of the capabilities, ISO 8601; null when none was ever seen. */
 function newestEvent(
@@ -167,7 +167,7 @@ export function lastEventBySide(caps: EnvironmentCapabilities): {
   ingestion: string | null;
 } {
   return {
-    agent: newestEvent(caps, ["S1"]),
+    agent: newestEvent(caps, ["agent-turns"]),
     ingestion: newestEvent(caps, INGESTION_SIGNALS),
   };
 }
@@ -185,7 +185,7 @@ export function deriveStatus(
   environmentKind: EnvironmentKind,
   now: number,
 ): EnvironmentStatus {
-  const agent = sideOf(newestEvent(capabilities, ["S1"]), now);
+  const agent = sideOf(newestEvent(capabilities, ["agent-turns"]), now);
   const ingestionLast = newestEvent(capabilities, INGESTION_SIGNALS);
   const ingestion = ingestionLast === null ? null : sideOf(ingestionLast, now);
   const activeKeys = keys.filter((k) => k.revokedAt === null).length;

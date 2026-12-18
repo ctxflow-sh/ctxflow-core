@@ -198,7 +198,7 @@ interface Delivered {
 
 /**
  * A turn of the OTLP ingest: agent turn, tool call and one `retrieval` span per entry of
- * `retrievals`, each returning its chunks with their C1 source.
+ * `retrievals`, each returning its chunks with their declared source.
  */
 function catalogTurn(n: number, retrievals: Delivered[][]) {
   const trace = `9${n.toString().padStart(31, "0")}`;

@@ -24,7 +24,7 @@ afterAll(async () => {
 
 const hex = (c: string) => c.repeat(64);
 const [H1, H2, H3] = ["1", "2", "3"].map(hex);
-const S1 = hex("a");
+const SOURCE_HASH = hex("a");
 /** A chunk id stored as `sha256:<hex>` (longer than 256 characters). */
 const LONG = "L".repeat(300);
 
@@ -41,7 +41,7 @@ async function sendEach(tenant: Tenant, spans: PipelineSpan[]): Promise<void> {
 const stepsOf = (tenant: Tenant) => stepsOfIn(admin, tenant);
 const edgesOf = (tenant: Tenant) => edgesOfIn(admin, tenant);
 
-/** The document an ingest span names by its C1 keys (`direction = 'document'`), by trace. */
+/** The document an ingest span names by its declared source keys (`direction = 'document'`), by trace. */
 async function documentsOf(tenant: Tenant) {
   return admin<{ trace_id: string; document: string }[]>`
     select distinct s.trace_id, r.artifact_ref || '@' || coalesce('v:' || r.version_label, 'h:' || r.version_hash, '') as document
@@ -62,9 +62,9 @@ async function chunksOf(tenant: Tenant) {
 }
 
 describe("steps and artifacts of the ingest spans, as the span rows hold them (POST /v1/traces)", () => {
-  it("a chunk step and an upsert step of two traces name the same chunks; a document named by C1 only; a delete without ids", async () => {
+  it("a chunk step and an upsert step of two traces name the same chunks; a document named by declared source only; a delete without ids", async () => {
     const tenant = await seedTenant(admin, "art-uc1");
-    // Job 1 (trace 1): parse and chunk the document. Job 2 (trace 2): upsert, no C1.
+    // Job 1 (trace 1): parse and chunk the document. Job 2 (trace 2): upsert, no declared source.
     await send(
       tenant,
       pipelineBody(
@@ -76,7 +76,7 @@ describe("steps and artifacts of the ingest spans, as the span rows hold them (P
           at: "08:00:00",
           sourceId: "doc-1",
           sourceVersion: "v1",
-          sourceHash: S1,
+          sourceHash: SOURCE_HASH,
         },
         {
           name: "ingest.chunk",
@@ -132,7 +132,7 @@ describe("steps and artifacts of the ingest spans, as the span rows hold them (P
       { input: `chunk:c-2@h:${H2}`, output: null },
     ]);
 
-    // An upsert with C1 names its document apart from its lists. An id over 256 characters is
+    // An upsert with declared source names its document apart from its lists. An id over 256 characters is
     // stored bounded, as `sha256:<hex>`.
     await send(
       tenant,
@@ -220,7 +220,7 @@ describe("steps and artifacts of the ingest spans, as the span rows hold them (P
         failed: true,
         sourceId: "doc-8",
         sourceVersion: "v1",
-        sourceHash: S1,
+        sourceHash: SOURCE_HASH,
       },
       {
         name: "data.write",

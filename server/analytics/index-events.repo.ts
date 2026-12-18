@@ -159,7 +159,7 @@ export function chunkEvents(
     select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
            case when e.step_kind = 'delete' then 'delete' else 'insert' end as op,
            e.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
-           case when e.text_hash is null then 'N1' else 'N2' end as level,
+           case when e.text_hash is null then 'versions-only' else 'content-hashes' end as level,
            false as resync, e.text_hash,
            null::text as source_id,
            null::text as source_version,
@@ -210,7 +210,7 @@ export function chunkEvents(
     select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
            case when e.step_kind = 'delete' then 'delete' else 'insert' end as op,
            e.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
-           case when e.text_hash is null then 'N1' else 'N2' end as level,
+           case when e.text_hash is null then 'versions-only' else 'content-hashes' end as level,
            false as resync, e.text_hash,
            case when e.step_kind = 'delete' then null
                 when e.kv is not null then e.k_source else e.own_source end as source_id,
@@ -246,7 +246,7 @@ export function sourceEvents(chain: LedgerContext): SQL {
            case when sp.step_kind = 'delete' then 'delete' else 'update' end as op,
            nullif(sp.step_version_label, '') as version,
            nullif(sp.step_version_hash, '') as source_hash,
-           case when nullif(sp.step_version_hash, '') is null then 'N1' else 'N2' end as level,
+           case when nullif(sp.step_version_hash, '') is null then 'versions-only' else 'content-hashes' end as level,
            coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at,
            null::timestamptz as since, null::float8 as poll_interval_s, false as resync
     from span sp

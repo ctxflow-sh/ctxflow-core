@@ -129,12 +129,12 @@ function levelOf(id: string): NeverRetrievedLevel {
                   'tabular-nums',
                   content.guard.complete ? '' : 'text-warning',
                 ]"
-                data-testid="guard-s4"
+                data-testid="guard-retrieval-id-coverage"
               >
                 <strong>{{
-                  content.guard.s4Coverage === null
+                  content.guard.retrievalIdCoverage === null
                     ? "unknown"
-                    : formatRatio(content.guard.s4Coverage.ratio)
+                    : formatRatio(content.guard.retrievalIdCoverage.ratio)
                 }}</strong>
               </dd>
             </div>

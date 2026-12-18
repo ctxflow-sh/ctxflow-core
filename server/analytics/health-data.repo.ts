@@ -585,8 +585,8 @@ async function chunkWrites(
     if (ever?.found === true) return available({ written: 0, deleted: 0 });
     return unavailable(
       "No index write was seen in this environment",
-      `${SIGNAL_CATALOG.S9.name}: ${SIGNAL_CATALOG.S9.unlockedBy}`,
-      signalGuidePath("S9"),
+      `${SIGNAL_CATALOG["index-writes"].name}: ${SIGNAL_CATALOG["index-writes"].unlockedBy}`,
+      signalGuidePath("index-writes"),
     );
   }
   return available({ written: row.written, deleted: row.deleted });

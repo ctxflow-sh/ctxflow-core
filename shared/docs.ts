@@ -35,14 +35,14 @@ export const LEGACY_DOCS_REDIRECTS: Readonly<Record<string, string>> = {
 
 /** Guide of the integration that brings each signal; none for the ones with no guide. */
 const SIGNAL_GUIDE: Partial<Record<SignalId, string>> = {
-  S1: DOCS.pythonSdk,
-  S2: DOCS.identity,
-  S3: DOCS.ragTurn,
-  S4: DOCS.ragTurn,
-  S5: DOCS.sourceIdentity,
-  S6: DOCS.sourceIdentity,
-  S9: DOCS.ingestion,
-  S10: DOCS.ingestion,
+  "agent-turns": DOCS.pythonSdk,
+  identity: DOCS.identity,
+  tools: DOCS.ragTurn,
+  "retrieval-ids": DOCS.ragTurn,
+  "item-metadata": DOCS.sourceIdentity,
+  "item-hash": DOCS.sourceIdentity,
+  "index-writes": DOCS.ingestion,
+  "source-reads": DOCS.ingestion,
 };
 
 /** Guide URL of a signal; null when the guide has no page for it. */

@@ -243,7 +243,7 @@ export const projectsContract = {
       tags: ["Catalog"],
       summary: "Documents the agents retrieved in a project",
       description:
-        "Grouped by C1 `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
+        "Grouped by declared `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
     })
       .meta({
         status: "done",
@@ -261,7 +261,7 @@ export const projectsContract = {
       tags: ["Catalog"],
       summary: "Chunks of one document of the catalog",
       description:
-        "Most retrieved first. The document is `source` (a C1 `source_id`) or `unknownSource=true` for the items that declared none. Never content.",
+        "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. Never content.",
     })
       .meta({
         status: "done",

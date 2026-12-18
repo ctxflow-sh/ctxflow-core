@@ -81,8 +81,8 @@ import {
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
 /** Calls need S3 (tools); a breakdown by user also needs S2 (identity), as M4 does. */
-const NEEDS_CALLS = { requires: ["S3"] } as const;
-const NEEDS_CALLS_BY_USER = { requires: ["S2", "S3"] } as const;
+const NEEDS_CALLS = { requires: ["tools"] } as const;
+const NEEDS_CALLS_BY_USER = { requires: ["identity", "tools"] } as const;
 
 /** Tools listed in the summary of the actions. */
 const TOP_TOOLS = 10;
@@ -103,7 +103,7 @@ async function unavailableActions(
     present,
     false,
   );
-  return reason !== null && byUser && !present.has("S2")
+  return reason !== null && byUser && !present.has("identity")
     ? `${reason}${S2_NOTE}`
     : reason;
 }

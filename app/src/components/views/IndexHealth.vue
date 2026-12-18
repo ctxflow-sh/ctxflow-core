@@ -489,7 +489,7 @@ const baselineDays = computed(
           >
             <template v-if="data.lag.value">
               <p
-                v-if="data.lag.value.medianS === null"
+                v-if="data.lag.value.medianSeconds === null"
                 class="text-xs text-muted-foreground"
                 data-testid="lag-none"
               >
@@ -506,7 +506,7 @@ const baselineDays = computed(
                     class="text-2xl font-semibold tabular-nums"
                     data-testid="lag-median"
                   >
-                    {{ lagText(data.lag.value.medianS) }}
+                    {{ lagText(data.lag.value.medianSeconds) }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">median</dt>
                 </div>
@@ -515,7 +515,7 @@ const baselineDays = computed(
                     class="text-2xl font-semibold tabular-nums"
                     data-testid="lag-p95"
                   >
-                    {{ lagText(data.lag.value.p95S) }}
+                    {{ lagText(data.lag.value.p95Seconds) }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">p95</dt>
                 </div>

@@ -231,7 +231,7 @@ interface IngestEvent {
   since?: string;
   resync?: boolean;
   hash?: string;
-  /** C1 `source_id` of an index event. */
+  /** Declared source `source_id` of an index event. */
   sourceId?: string;
   version?: string;
   level?: "N1" | "N2";
@@ -275,7 +275,7 @@ interface Retrieval {
   /** Start of the retrieval tool call. */
   t: string;
   chunk: string;
-  /** C1 declared by the span. */
+  /** Declared source of the span. */
   sourceId?: string;
   sourceHash?: string;
 }
@@ -392,16 +392,20 @@ async function lineageOf(
   return item.lineage;
 }
 
-/** C6 of the environment as `GET .../metrics?${WINDOW}` returns it. */
-async function c6Of(tenant: Tenant, cookie: string): Promise<MetricResult> {
+/** Stale context of the environment as `GET .../metrics?${WINDOW}` returns it. */
+async function staleContextOf(
+  tenant: Tenant,
+  cookie: string,
+): Promise<MetricResult> {
   const metrics = await getJson<EnvironmentMetrics>(
     server,
     cookie,
     `/api/v1/environments/${tenant.environmentId}/metrics?${WINDOW}`,
   );
-  const c6 = metrics.metrics.find((m) => m.id === "C6");
-  if (c6 === undefined) throw new Error("C6 is not in the metrics");
-  return c6;
+  const stale = metrics.metrics.find((m) => m.id === "stale-context");
+  if (stale === undefined)
+    throw new Error("stale context is not in the metrics");
+  return stale;
 }
 
 /** The `stale_context` row of `GET .../omissions/summary?${WINDOW}`. */
@@ -477,12 +481,12 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       src("corpus", "doc-4", "insert", "08:00:00", { resync: true, hash: H1 }),
       src("mirror", "doc-4", "insert", "08:00:00", { resync: true, hash: H2 }),
       src("corpus", "doc-4", "delete", "08:30:10", { since: at("08:30:00") }),
-      // doc-5 is only seen at level N1 (no hash of the original).
+      // doc-5 is only seen at level versions-only (no hash of the original).
       src("corpus", "doc-5", "insert", "08:00:00", {
         resync: true,
         level: "N1",
       }),
-      // Index "idx": chunk-1 keeps the C1 hash of doc-1; chunk-3 is deleted at 08:10:10.
+      // Index "idx": chunk-1 keeps the declared source hash of doc-1; chunk-3 is deleted at 08:10:10.
       idx("idx", "chunk-1", "insert", "08:00:00", {
         resync: true,
         sourceId: "doc-1",
@@ -496,7 +500,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       }),
       // "idx" is watched since 08:00; chunk-5 appears at 08:25, outside any window of t = 08:05.
       idx("idx", "chunk-5", "insert", "08:25:10", { since: at("08:25:00") }),
-      // chunk-6: two indexes with other C1 hashes of doc-1 (the span gives none).
+      // chunk-6: two indexes with other declared source hashes of doc-1 (the span gives none).
       idx("a", "chunk-6", "insert", "08:00:00", {
         resync: true,
         sourceId: "doc-1",
@@ -507,7 +511,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         sourceId: "doc-1",
         hash: H2,
       }),
-      // chunk-7: the C1 hash changes H1 -> H2 inside the window of t = 08:05:05.
+      // chunk-7: the declared source hash changes H1 -> H2 inside the window of t = 08:05:05.
       idx("idx", "chunk-7", "insert", "08:00:00", {
         resync: true,
         sourceId: "doc-1",
@@ -525,7 +529,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         sourceId: "doc-1",
         hash: H2,
       }),
-      // chunk-9: a resync baseline changes the C1 hash after t (a gap, not a poll window).
+      // chunk-9: a resync baseline changes the declared source hash after t (a gap, not a poll window).
       idx("idx", "chunk-9", "insert", "08:00:00", {
         resync: true,
         sourceId: "doc-1",
@@ -576,7 +580,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       src("corpus", "doc-13", "delete", "08:10:10", { since: at("08:10:00") }),
       src("mirror", "doc-13", "insert", "08:00:00", { resync: true, hash: H1 }),
       src("mirror", "doc-13", "delete", "08:02:00", { since: at("08:01:50") }),
-      // doc-6: a level N2 event with no source hash.
+      // doc-6: a content-hashes level event with no source hash.
       src("corpus", "doc-6", "insert", "08:00:00", { resync: true }),
       // chunk-2 is in index "a" and was deleted from index "b" at 08:02.
       idx("a", "chunk-2", "insert", "08:00:00", { resync: true }),
@@ -771,7 +775,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     ]);
     const of = (label: string) => lineageOf(tenant, cookie, turns.get(label));
 
-    // C6 states and reasons.
+    // Stale context states and reasons.
     const states = async (labels: string[]) =>
       Promise.all(
         labels.map(async (l) => {
@@ -809,7 +813,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       ["resync-gap", "current", "hash_match"],
       ["multi-source", "ambiguous", "multiple_sources"],
       ["delete-wins", "stale", "source_deleted"],
-      // No span form: a level-N1 event is one with no source hash; a parse that declares only a
+      // No span form: a versions-only level event is one with no source hash; a parse that declares only a
       // version carries no hash to compare, so the reason is `no_published_hash`.
       ["n1", "unknown", "no_published_hash"],
       ["no-item-hash", "unknown", "no_item_hash"],
@@ -825,16 +829,21 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       tOrigin: "tool_call",
       confidence: "verified",
       hashOrigin: "span",
-      published: { sourceName: "corpus", hash: H2, version: "v2", level: "N2" },
+      published: {
+        sourceName: "corpus",
+        hash: H2,
+        version: "v2",
+        level: "content-hashes",
+      },
     });
     expect(stale.sourceEventIds).toHaveLength(1);
     expect(stale.evidenceIds.length).toBeGreaterThan(0);
     expect(await of("index-hash")).toMatchObject({
-      hashOrigin: "index-c1",
+      hashOrigin: "index",
       confidence: "observed",
     });
 
-    // C4: validity and reason, never confused with C6.
+    // Chunk validity: validity and reason, never confused with stale context.
     expect(
       await Promise.all(
         [
@@ -874,7 +883,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect(notYet.indexEventIds).toHaveLength(1);
     expect(notYet.evidenceIds.length).toBeGreaterThan(0);
 
-    // Index C1 hashes (the span gives none): conflicting indexes and a change inside the window.
+    // Declared source hashes of the index (the span gives none): conflicting indexes and a change inside the window.
     expect(await of("conflicting-indexes")).toMatchObject({
       sourceState: "ambiguous",
       sourceReasonCode: "multiple_indexes",
@@ -882,11 +891,11 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     const hashWindow = await of("index-hash-window");
     expect(hashWindow).toMatchObject({
       validity: "valid",
-      // No span form: no poll window in a span. The C1 change H1 -> H2 is at 08:05:10, after t
+      // No span form: no poll window in a span. The declared source change H1 -> H2 is at 08:05:10, after t
       // (08:05:05), so the exact event in force at t is H1: current.
       sourceState: "current",
       sourceReasonCode: "hash_match",
-      hashOrigin: "index-c1",
+      hashOrigin: "index",
     });
     expect(hashWindow.indexEventIds).toHaveLength(1);
     expect(await of("no-published-hash")).toMatchObject({
@@ -895,7 +904,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     });
 
     // No hash from a future insert alone; a resync that changes the hash is a gap; a span whose
-    // C1 contradicts the index interval is only observed.
+    // A declared source that contradicts the index interval is only observed.
     expect(await of("hash-before-observation")).toMatchObject({
       // No span form: the poll window (`since` 08:25:00) made it ambiguous; the exact insert is
       // at 08:25:10, after t, so the chunk was not indexed yet.
@@ -905,7 +914,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       hashOrigin: null,
     });
     expect(await of("hash-resync-gap")).toMatchObject({
-      // No span form: a resync baseline has no span form; the exact C1 at t (H1) matches.
+      // No span form: a resync baseline has no span form; the exact declared source at t (H1) matches.
       sourceState: "current",
       sourceReasonCode: "hash_match",
     });
@@ -958,13 +967,13 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       sourceReasonCode: "source_deleted",
     });
 
-    // C6 over the 32 turns, one item each: 6 stale (3 deleted, 1 chunk deleted, 2 hash), 11 current, 2 ambiguous
+    // Stale context over the 32 turns, one item each: 6 stale (3 deleted, 1 chunk deleted, 2 hash), 11 current, 2 ambiguous
     // (several sources, several indexes), 13 unknown. The rate counts the known ones only and the
-    // coverage says what is left out. The poll windows, resync gaps and the N1 level have no span
+    // coverage says what is left out. The poll windows, resync gaps and the versions-only level have no span
     // form, so their items are decided by the exact events (current) or have no hash to compare;
-    // a delete carries no hash, so the 3 deleted sources are known at level N1.
-    const c6 = await c6Of(tenant, cookie);
-    expect(c6).toMatchObject({
+    // a delete carries no hash, so the 3 deleted sources are known at level versions-only.
+    const staleContext = await staleContextOf(tenant, cookie);
+    expect(staleContext).toMatchObject({
       status: "partial",
       numerator: 6,
       denominator: 17,
@@ -973,7 +982,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         total: 32,
         known: 17,
         ambiguous: 2,
-        knownByLevel: { N1: 3, N2: 13 },
+        knownByLevel: { versionsOnly: 3, contentHashes: 13 },
         sources: { known: 7, retrieved: 10 },
         unknown: [
           { reasonCode: "no_source_id", count: 5 },
@@ -983,7 +992,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         ],
       },
     });
-    expect(c6.unlockedBy).toContain("ctxflow.source_id");
+    expect(staleContext.unlockedBy).toContain("ctxflow.source_id");
 
     // Health's freshness by turn reads the same slice: one item per turn, so the same 6 of 17, over the
     // turns with an item of known state.
@@ -997,7 +1006,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       denominator: 17,
     });
 
-    // Omission: one `stale_context` per stale item, with the C6 reason and the deciding evidence.
+    // Omission: one `stale_context` per stale item, with the stale context reason and the deciding evidence.
     const before = await staleOmissions(tenant, cookie);
     expect(before.unavailable).toEqual([]);
     expect(
@@ -1028,11 +1037,11 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       expect.arrayContaining(stale.evidenceIds),
     );
 
-    // The summary count is the numerator of C6 (one rule, two read paths), and so are the
+    // The summary count is the numerator of stale context (one rule, two read paths), and so are the
     // conversation counts: `stale_context` is available because some item is known.
     expect(await staleSummary(tenant, cookie)).toMatchObject({
       status: "available",
-      count: c6.numerator,
+      count: staleContext.numerator,
     });
     const conversations = await getJson<Page<ConversationSummary>>(
       server,
@@ -1065,7 +1074,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       sourceReasonCode: "hash_mismatch",
     });
     // The metric and the omissions change on the same next query, with no recalculation.
-    expect(await c6Of(tenant, cookie)).toMatchObject({
+    expect(await staleContextOf(tenant, cookie)).toMatchObject({
       status: "partial",
       numerator: 7,
       denominator: 18,
@@ -1088,7 +1097,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     ).toMatchObject({ reasonCode: "hash_mismatch", subject: "chunk-x" });
   }, 180_000);
 
-  it("gives the state of the source now (latest) without changing C4 or C6", async () => {
+  it("gives the state of the source now (latest) without changing chunk validity or stale context", async () => {
     const tenant = await seedTenant(admin, "lineage-latest");
     const cookie = await seedSession(admin, tenant);
     const src = (
@@ -1191,7 +1200,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         hash: H2,
         observedAt: observedAt("08:10:10"),
         deleted: false,
-        level: "N2",
+        level: "content-hashes",
       },
     });
     // Deleted source: `deleted` with no version or hash.
@@ -1203,8 +1212,8 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         hash: null,
         observedAt: observedAt("08:10:10"),
         deleted: true,
-        // No span form: a pipeline delete carries no hash, so it is level N1.
-        level: "N1",
+        // No span form: a pipeline delete carries no hash, so it is level versions-only.
+        level: "versions-only",
       },
     });
     // Current at t and changed afterwards: the mark stays current, `latest` is the later state.
@@ -1230,18 +1239,18 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       sourceReasonCode: "no_source_id",
       latest: null,
     });
-    // C6 counts the known items only: 2 stale of 4 known (the two unknown ones stay out).
-    expect(await c6Of(tenant, cookie)).toMatchObject({
+    // Stale context counts the known items only: 2 stale of 4 known (the two unknown ones stay out).
+    expect(await staleContextOf(tenant, cookie)).toMatchObject({
       status: "partial",
       numerator: 2,
       denominator: 4,
     });
   }, 180_000);
 
-  it("is unavailable, never 0, when S4 and S10 exist but no item has a known state", async () => {
+  it("is unavailable, never 0, when retrieval ids and source reads exist but no item has a known state", async () => {
     const tenant = await seedTenant(admin, "lineage-unknown");
     const cookie = await seedSession(admin, tenant);
-    // S10 comes from an observed source; the retrieved item names another one: not observed.
+    // The source reads signal comes from an observed source; the retrieved item names another one: not observed.
     expect(
       (
         await postTraces(
@@ -1274,7 +1283,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect((await lineageOf(tenant, cookie, turnId)).sourceReasonCode).toBe(
       "source_not_observed",
     );
-    expect(await c6Of(tenant, cookie)).toMatchObject({
+    expect(await staleContextOf(tenant, cookie)).toMatchObject({
       status: "unavailable",
       numerator: null,
       denominator: null,

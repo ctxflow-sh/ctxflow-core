@@ -13,9 +13,10 @@ import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { SignalId } from "#shared/capabilities";
+import { OBSERVER_LEVELS } from "#shared/lineage";
 import { MAX_WINDOW_MS } from "#shared/call-operations";
 import {
-  N2_UNLOCK,
+  CONTENT_HASHES_UNLOCK,
   OBSERVER_DOCS,
   appliedRange,
   available,
@@ -84,7 +85,10 @@ function missingSignals(
   return {
     reason: missingSignalsReason(missing),
     unlockedBy: missingSignalsUnlockedBy(missing),
-    docsPath: first === "S9" || first === "S10" ? OBSERVER_DOCS[first] : null,
+    docsPath:
+      first === "index-writes" || first === "source-reads"
+        ? OBSERVER_DOCS[first]
+        : null,
   };
 }
 
@@ -114,10 +118,10 @@ async function documentSignals(
                      where ${chainFilter("r", chain)} and r.artifact_kind = 'record') as has_record`)
   ).map((r) => eventKindsRow.parse(r));
   if (row === undefined) return present;
-  if (row.has_document || (present.has("S10") && !row.has_record)) {
-    present.add("S10");
+  if (row.has_document || (present.has("source-reads") && !row.has_record)) {
+    present.add("source-reads");
   } else {
-    present.delete("S10");
+    present.delete("source-reads");
   }
   return present;
 }
@@ -140,7 +144,7 @@ function na<T>(why: Why): Figure<T> {
 
 const coverageRow = z.object({
   index_name: z.string(),
-  level: z.enum(["N1", "N2"]),
+  level: z.enum(OBSERVER_LEVELS),
   live: count,
   covered: count,
 });
@@ -186,7 +190,11 @@ const OBSERVER_NOT_READ =
 
 /** M2 needs the history of each chunk of an observer; it is not read from the spans. */
 const idStability = (): Figure<IdStabilityRow[]> =>
-  unavailable<IdStabilityRow[]>(OBSERVER_NOT_READ, N2_UNLOCK, OBSERVER_DOCS.S9);
+  unavailable<IdStabilityRow[]>(
+    OBSERVER_NOT_READ,
+    CONTENT_HASHES_UNLOCK,
+    OBSERVER_DOCS["index-writes"],
+  );
 
 const dailyRow = z.object({
   day: z.string(),
@@ -292,17 +300,23 @@ const PIPELINE_LAG =
 const lag = (pipeline: boolean): Figure<LagStats> =>
   pipeline
     ? unavailable<LagStats>(PIPELINE_LAG, null)
-    : unavailable<LagStats>(OBSERVER_NOT_READ, N2_UNLOCK, OBSERVER_DOCS.S10);
+    : unavailable<LagStats>(
+        OBSERVER_NOT_READ,
+        CONTENT_HASHES_UNLOCK,
+        OBSERVER_DOCS["source-reads"],
+      );
 
 /** The lag figure of the signals present: it needs S9 (index) and S10 (source), and is never measured from spans. */
 function lagFigure(
   present: ReadonlySet<SignalId>,
   pipeline: boolean,
 ): Figure<LagStats> {
-  const noIndex = missingSignals(["S9"], present);
+  const noIndex = missingSignals(["index-writes"], present);
   if (noIndex !== null)
-    return na<LagStats>(missingSignals(["S9", "S10"], present) ?? noIndex);
-  const noSource = missingSignals(["S10"], present);
+    return na<LagStats>(
+      missingSignals(["index-writes", "source-reads"], present) ?? noIndex,
+    );
+  const noSource = missingSignals(["source-reads"], present);
   return noSource === null ? lag(pipeline) : na<LagStats>(noSource);
 }
 
@@ -336,7 +350,7 @@ export async function indexHealth(
     asOf: asOf.toISOString(),
     range: appliedRange(query.from, query.to),
   };
-  const noIndex = missingSignals(["S9"], present);
+  const noIndex = missingSignals(["index-writes"], present);
   if (noIndex !== null) {
     return {
       ...base,
@@ -366,7 +380,7 @@ const sourceRow = z.object({
   source_id: z.string(),
   version: z.string().nullable(),
   hash: z.string().nullable(),
-  level: z.enum(["N1", "N2"]),
+  level: z.enum(OBSERVER_LEVELS),
   op: z.enum(["insert", "update", "delete"]),
   last_changed_at: timestamp.nullable(),
   first_observed_at: timestamp,
@@ -434,7 +448,7 @@ function sourcesQuery(
       select c.seq, 0 as pos, 'pipeline'::text as origin, c.index_name as source_name,
              c.source_id, 'document'::text as kind, 'update'::text as op,
              c.source_version as version, c.source_hash,
-             case when c.source_hash is null then 'N1' else 'N2' end as level,
+             case when c.source_hash is null then 'versions-only' else 'content-hashes' end as level,
              c.observed_at, null::timestamptz as since, null::float8 as poll_interval_s,
              false as resync
       from (select distinct on (c.index_name, c.source_id, c.source_version, c.source_hash) c.*
@@ -565,16 +579,20 @@ function upToDateFigure(
     return unavailable<boolean>(
       NO_HASH_UP_TO_DATE,
       HASH_UNLOCK,
-      OBSERVER_DOCS.S10,
+      OBSERVER_DOCS["source-reads"],
     );
   }
   if (why === "index_no_hash") {
-    return unavailable<boolean>(INDEX_NO_HASH, N2_UNLOCK, OBSERVER_DOCS.S9);
+    return unavailable<boolean>(
+      INDEX_NO_HASH,
+      CONTENT_HASHES_UNLOCK,
+      OBSERVER_DOCS["index-writes"],
+    );
   }
   return unavailable<boolean>(
     NEEDS_N2_UP_TO_DATE,
-    N2_UNLOCK,
-    OBSERVER_DOCS.S10,
+    CONTENT_HASHES_UNLOCK,
+    OBSERVER_DOCS["source-reads"],
   );
 }
 
@@ -597,7 +615,7 @@ export async function sourceFreshness(
     range: appliedRange(query.from, query.to),
     sort: "deleted_indexed_first" as const,
   };
-  const noSource = missingSignals(["S10"], present);
+  const noSource = missingSignals(["source-reads"], present);
   if (noSource !== null) {
     return {
       ...base,
@@ -611,7 +629,7 @@ export async function sourceFreshness(
       nextCursor: null,
     };
   }
-  const noIndex = missingSignals(["S9"], present);
+  const noIndex = missingSignals(["index-writes"], present);
   const hasIndex = noIndex === null;
   const cte = sourcesQuery(chain, query.from, asOf.toISOString(), hasIndex);
   const offset = cursor?.offset ?? 0;
