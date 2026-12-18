@@ -157,6 +157,20 @@ sql:
         <<: *gogen
         package: trace
         out: internal/trace
+  - <<: *module
+    queries: internal/retention/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: retention
+        out: internal/retention
+  - <<: *module
+    queries: internal/erasure/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: erasure
+        out: internal/erasure
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
