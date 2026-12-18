@@ -26,6 +26,7 @@ func (a *API) Handler() (http.Handler, error) {
 	Raw(a, http.MethodGet, specPath, guard.None(), a.serveSpec)
 	a.sealed = true
 	a.finalize()
+	a.buildTools()
 	if err := a.buildSpecs(); err != nil {
 		return nil, err
 	}
