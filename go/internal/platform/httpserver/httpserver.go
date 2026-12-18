@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,9 +31,17 @@ func SecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// CutError is what Run returns after a stop signal when the grace ran out with requests still open: they were cut. It
+// is a normal stop, not a failure.
+type CutError struct{ Open int64 }
+
+func (e *CutError) Error() string {
+	return fmt.Sprintf("shutdown grace expired with %d open requests, which were cut", e.Open)
+}
+
 // Run serves handler on addr until ctx is cancelled, then stops accepting
 // connections and waits up to grace for in-flight requests. When grace runs out, the request contexts are cancelled and
-// the connections closed, so Run returns promptly with an error and no handler keeps the process alive. Every response
+// the connections closed, so Run returns promptly with a *CutError and no handler keeps the process alive. Every response
 // carries the SecurityHeaders. ready, when not nil, receives the bound
 // address once the listener is open.
 func Run(ctx context.Context, addr string, handler http.Handler, grace time.Duration, ready func(net.Addr)) error {
@@ -41,12 +50,13 @@ func Run(ctx context.Context, addr string, handler http.Handler, grace time.Dura
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
+	var open atomic.Int64
 	// The request contexts do not end with ctx (that is the stop signal, and requests may finish); they end when the
 	// grace is over, or when Run returns.
 	baseCtx, cancelBase := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelBase()
 	srv := &http.Server{
-		Handler:           SecurityHeaders(handler),
+		Handler:           SecurityHeaders(counted(&open, handler)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
@@ -72,12 +82,24 @@ func Run(ctx context.Context, addr string, handler http.Handler, grace time.Dura
 		if serr := <-serveErr; !errors.Is(serr, http.ErrServerClosed) {
 			err = errors.Join(err, serr)
 		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return &CutError{Open: open.Load()}
+		}
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)
 	}
 	return nil
+}
+
+// counted counts the requests in flight.
+func counted(n *atomic.Int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		defer n.Add(-1)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // WriteJSON answers with status and v as a JSON document.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the analytics rules load time zones by name; a slim image has no zoneinfo
@@ -53,8 +54,49 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
-// shutdownGrace is how long in-flight requests get to finish after a stop signal.
+// shutdownGrace is the whole budget of a stop: from the signal, the HTTP server, the jobs, the background work, the
+// last writes and the database pool must be done within it.
 const shutdownGrace = 25 * time.Second
+
+// httpGrace is the part of the budget in-flight requests get; the rest is for the drain. flushReserve is the end of the
+// drain kept for the last writes, after the background work is cancelled.
+const (
+	httpGrace    = shutdownGrace * 3 / 5
+	flushReserve = 2 * time.Second
+)
+
+// stopClock knows when the stop signal came, and so when the budget ends.
+type stopClock struct{ at atomic.Int64 }
+
+func newStopClock(ctx context.Context) *stopClock {
+	c := &stopClock{}
+	context.AfterFunc(ctx, func() { c.at.Store(time.Now().UnixNano()) })
+	return c
+}
+
+// deadline is the end of the budget; before any signal (a failed start) it counts from now.
+func (c *stopClock) deadline() time.Time {
+	if at := c.at.Load(); at != 0 {
+		return time.Unix(0, at).Add(shutdownGrace)
+	}
+	return time.Now().Add(shutdownGrace)
+}
+
+// closePool closes the pool, but not past the end of the budget: a connection a stuck task holds would block Close.
+func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
+	done := make(chan struct{})
+	go func() {
+		pool.Close()
+		close(done)
+	}()
+	timer := time.NewTimer(time.Until(clock.deadline()))
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		logger.Warn("the database pool did not close within the shutdown budget")
+	}
+}
 
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
@@ -121,7 +163,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	clock := newStopClock(ctx)
+	defer closePool(logger, pool, clock)
 	if err := verifySchema(ctx, logger, cfg.DatabaseURL); err != nil {
 		return err
 	}
@@ -132,7 +175,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	a.licenses.InstallEnvCert(ctx)
 	a.licenses.StartEnvActivation(ctx)
 
-	return listenAndServe(ctx, logger, cfg, a)
+	return listenAndServe(ctx, logger, cfg, a, clock)
 }
 
 // assembly is the server built by assemble: the contract layer, the HTTP handler and what the serve loop drives.
@@ -263,17 +306,22 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 // listenAndServe serves the handler of a and runs the background jobs. The jobs start only once the listener is open: a
 // port in use stops the process before any sweep runs. On any return, runCtx ends first (deferred last), so drain
 // does not wait on a runner that is still looping.
-func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, a *assembly) error {
+func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, a *assembly, clock *stopClock) error {
 	runCtx, stop := context.WithCancel(ctx)
-	defer drain(ctx, logger, a)
+	defer func() { drain(logger, a, clock.deadline()) }()
 	defer stop()
 
 	ready := func(addr net.Addr) {
 		logger.Info("server listening", "addr", addr.String())
 		startJobs(runCtx, logger, cfg, a.runner)
 	}
-	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, shutdownGrace, ready); err != nil {
-		return err
+	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
+		var cut *httpserver.CutError
+		if !errors.As(err, &cut) {
+			return err
+		}
+		// A stop signal ended the grace with requests open: they were cut. That is a normal stop.
+		logger.Warn("shutdown grace ended with requests still open; they were cut", "open", cut.Open)
 	}
 	logger.Info("server stopped")
 	return nil
@@ -323,19 +371,26 @@ func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMes
 	return report, err
 }
 
-// drain waits, within one grace period, for the job runs, then for the tracked background work (a purge that "delete
-// now" started, a kicked rebuild, a license call, an ignored tally in flight), and then writes the ignored tallies still
-// pending. It runs after the server stopped and before the pool closes. When the grace runs out it logs and returns.
-func drain(ctx context.Context, logger *slog.Logger, a *assembly) {
-	idle, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
-	defer cancel()
-	if err := a.runner.Wait(idle); err != nil {
+// drain waits, until the end of the shutdown budget, for the job runs, then for the tracked background work (a purge that
+// "delete now" started, a kicked rebuild, a license call, an ignored tally in flight), and then writes the ignored
+// tallies still pending. The background work is cancelled flushReserve before the end, so the last writes have time. It
+// runs after the server stopped and before the pool closes.
+func drain(logger *slog.Logger, a *assembly, deadline time.Time) {
+	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline.Add(-flushReserve))
+	defer cancelWait()
+	if err := a.runner.Wait(waitCtx); err != nil {
 		logger.Warn("a job run was still running at shutdown", "error", err.Error())
 	}
-	if err := a.bg.Wait(idle); err != nil {
-		logger.Warn("background work was still running at shutdown", "error", err.Error())
+	if err := a.bg.Wait(waitCtx); err != nil {
+		logger.Warn("background work was still running at shutdown; cancelling it", "error", err.Error())
+		a.bg.Cancel()
+		settle, cancelSettle := context.WithTimeout(context.Background(), time.Second)
+		_ = a.bg.Wait(settle) // the tasks end as their context does; what is left is left to the process exit
+		cancelSettle()
 	}
-	a.ingester.Flush(idle)
+	flushCtx, cancelFlush := context.WithDeadline(context.Background(), deadline)
+	defer cancelFlush()
+	a.ingester.Flush(flushCtx)
 }
 
 // registerProjection plugs the rebuild into the instance status. The background rebuild is a job of the runner,

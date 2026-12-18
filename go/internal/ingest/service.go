@@ -124,7 +124,7 @@ func (s *Service) recordIgnored(c ledger.Context, tally *Tally) {
 	entry.tally = NewTally()
 	s.mu.Unlock()
 	s.bg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := s.bg.Detached(context.Background(), 30*time.Second)
 		defer cancel()
 		s.writeIgnored(ctx, c, batch, now, entry)
 	})

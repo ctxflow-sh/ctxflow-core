@@ -5,6 +5,7 @@ package background
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // Group counts running background tasks. The zero value is ready to use.
@@ -12,6 +13,35 @@ type Group struct {
 	mu   sync.Mutex
 	n    int
 	idle chan struct{} // closed when n drops to zero; nil while n is zero
+
+	base   context.Context // ends with Cancel; made on first use
+	cancel context.CancelFunc
+}
+
+func (g *Group) baseLocked() context.Context {
+	if g.base == nil {
+		g.base, g.cancel = context.WithCancel(context.Background())
+	}
+	return g.base
+}
+
+// Cancel ends the context of every task started with Detached. Shutdown calls it when its budget is spent.
+func (g *Group) Cancel() {
+	g.mu.Lock()
+	g.baseLocked()
+	g.mu.Unlock()
+	g.cancel()
+}
+
+// Detached returns a context for a task: it keeps the values of parent but not its cancellation (the request that
+// started the task may end first), ends after timeout, and ends when the group is cancelled.
+func (g *Group) Detached(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	g.mu.Lock()
+	base := g.baseLocked()
+	g.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), timeout)
+	stop := context.AfterFunc(base, cancel)
+	return ctx, func() { stop(); cancel() }
 }
 
 // Go runs fn in a new goroutine that Wait accounts for.
