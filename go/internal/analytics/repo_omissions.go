@@ -74,11 +74,17 @@ func loadOmissionCounts(ctx context.Context, tx db.TenantTx, env db.Environment,
 // loadOmissionCandidates is one batch of candidate turns of a slice of the traces, newest first.
 func loadOmissionCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, traces []string, slice omissionSlice, want wantedKinds, k *omissionKeyset) ([]omissionCandidate, error) {
 	lo, hi := slice.bounds()
+	// The traces go as one JSON array read through a subquery: the planner then sizes the list as a set to join, not as
+	// a constant, and walks the spans by identity (as the TS reader does) instead of sorting the whole window.
+	list, err := json.Marshal(traces)
+	if err != nil {
+		return nil, fmt.Errorf("encode traces: %w", err)
+	}
 	p := OmissionCandidatesParams{
 		WantNoRetrieval: want.NoRetrieval, WantFailed: want.Failed, WantStale: want.Stale, Agent: w.Agent,
 		Dated: slice.Dated, SliceLo: lo, SliceHi: hi, KsAt: epochText,
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
-		Traces: traces, Floor: env.ReceivedFrom(),
+		Traces: list, Floor: env.ReceivedFrom(),
 	}
 	if k != nil {
 		p.KsTrace, p.KsTurn, p.KsStrict = k.Trace, k.Turn, k.Strict

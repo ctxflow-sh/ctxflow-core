@@ -35,15 +35,15 @@ type Page struct {
 func (s *Service) read(ctx context.Context, c tenant.Context, environmentID string, fn func(ctx context.Context, tx db.TenantTx, env db.Environment) error) error {
 	return db.WithEnvironment(ctx, s.pool, c.TenantID, c.ProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
 		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-			return fn(context.WithValue(ctx, retrievesMemoKey{}, &retrievesMemo{known: map[string]bool{}}), tx, env)
+			return fn(ctx, tx, env)
 		})
 }
 
-// retrievesMemoKey keys the per-transaction memo of agentRetrieves in the context of a read.
-type retrievesMemoKey struct{}
-
 // retrievesMemo is what agentRetrieves already answered in the snapshot of one read: the answer cannot change inside it.
+// A read that asks many times (the omissions list) makes one and passes it to every call.
 type retrievesMemo struct{ known map[string]bool }
+
+func newRetrievesMemo() *retrievesMemo { return &retrievesMemo{known: map[string]bool{}} }
 
 func invalidCursor() error {
 	return apierr.Of(apierr.Validation, "Invalid cursor", apierr.ValidationData{Issues: []apierr.ValidationIssue{}})

@@ -59,12 +59,12 @@ func loadKindSet(ctx context.Context, tx db.TenantTx, env db.Environment) (kindS
 }
 
 // omissionsOfTurns is the omissions of these turns by turn ref, only of the available kinds.
-func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView, kinds kindSet) (map[string][]Omission, error) {
+func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, memo *retrievesMemo, views []TurnView, kinds kindSet) (map[string][]Omission, error) {
 	out := map[string][]Omission{}
 	if len(views) == 0 || len(kinds.Available) == 0 {
 		return out, nil
 	}
-	retrieving, err := agentsRetrieving(ctx, tx, env, views)
+	retrieving, err := agentsRetrieving(ctx, tx, env, memo, views)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, v
 }
 
 // agentsRetrieving is, for each agent of the turns, whether it makes a retrieval call at all.
-func agentsRetrieving(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView) (map[string]bool, error) {
+func agentsRetrieving(ctx context.Context, tx db.TenantTx, env db.Environment, memo *retrievesMemo, views []TurnView) (map[string]bool, error) {
 	retrieving := map[string]bool{}
 	for _, v := range views {
 		if v.AgentID == nil {
@@ -101,7 +101,7 @@ func agentsRetrieving(ctx context.Context, tx db.TenantTx, env db.Environment, v
 		if _, done := retrieving[*v.AgentID]; done {
 			continue
 		}
-		ok, err := loadAgentRetrieves(ctx, tx, env, *v.AgentID)
+		ok, err := loadAgentRetrieves(ctx, tx, env, memo, *v.AgentID)
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +150,7 @@ func loadConversationFacts(ctx context.Context, tx db.TenantTx, env db.Environme
 		turnsOf[key] = mine
 		every = append(every, mine...)
 	}
-	omissions, err := omissionsOfTurns(ctx, tx, env, every, kinds)
+	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), every, kinds)
 	if err != nil {
 		return nil, err
 	}

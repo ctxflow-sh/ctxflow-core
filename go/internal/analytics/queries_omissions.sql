@@ -159,7 +159,7 @@ WITH RECURSIVE act AS MATERIALIZED (
   FROM span s
   WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
     AND s.received_at >= @from_at AND s.received_at < @to_at
-    AND s.trace_id = ANY(@traces::text[])
+    AND s.trace_id = ANY(ARRAY(SELECT jsonb_array_elements_text(@traces::jsonb)))
     AND (s.turn_kind = 'agent' OR s.llm_operation IS NOT NULL OR s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL)
   ORDER BY s.trace_id, s.span_id, s.seq DESC),
 sub_a(id, trace_id, next, state, depth) AS (

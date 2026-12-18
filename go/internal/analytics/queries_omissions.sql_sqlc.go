@@ -20,7 +20,7 @@ WITH RECURSIVE act AS MATERIALIZED (
   FROM span s
   WHERE s.tenant_id = $14 AND s.project_id = $15 AND s.environment_id = $16
     AND s.received_at >= $17 AND s.received_at < $18
-    AND s.trace_id = ANY($19::text[])
+    AND s.trace_id = ANY(ARRAY(SELECT jsonb_array_elements_text($19::jsonb)))
     AND (s.turn_kind = 'agent' OR s.llm_operation IS NOT NULL OR s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL)
   ORDER BY s.trace_id, s.span_id, s.seq DESC),
 sub_a(id, trace_id, next, state, depth) AS (
@@ -156,7 +156,7 @@ type OmissionCandidatesParams struct {
 	EnvironmentID   string
 	FromAt          time.Time
 	ToAt            time.Time
-	Traces          []string
+	Traces          []byte
 	Floor           time.Time
 }
 

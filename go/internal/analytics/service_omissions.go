@@ -162,7 +162,7 @@ func listOmissions(ctx context.Context, tx db.TenantTx, env db.Environment, q Om
 	if len(available) == 0 {
 		return OmissionPage{Items: []Omission{}, Unavailable: unavailable}, nil
 	}
-	scan := &omissionScan{tx: tx, env: env, q: q, w: w, kinds: available, want: wantedOf(available), items: []Omission{}}
+	scan := &omissionScan{tx: tx, env: env, q: q, w: w, kinds: available, want: wantedOf(available), retrieves: newRetrievesMemo(), items: []Omission{}}
 	if q.Cursor != "" {
 		p, ok := decodeOmissionPosition(q.Cursor)
 		if !ok {
@@ -195,6 +195,8 @@ type omissionScan struct {
 	kinds []string
 	want  wantedKinds
 	after *omissionPosition
+	// retrieves is what the page already learned about the agents: every batch of the page asks again.
+	retrieves *retrievesMemo
 
 	items     []Omission
 	positions []omissionPosition
@@ -385,7 +387,7 @@ func (s *omissionScan) take(ctx context.Context, cands []omissionCandidate) erro
 			views, read = append(views, v), append(read, c)
 		}
 	}
-	found, err := omissionsOfViews(ctx, s.tx, s.env, views, s.kinds)
+	found, err := omissionsOfViews(ctx, s.tx, s.env, s.retrieves, views, s.kinds)
 	if err != nil {
 		return err
 	}
@@ -425,14 +427,14 @@ func (s *omissionScan) addTurnRows(key omissionPosition, rows []Omission, hashes
 
 // omissionsOfViews is the omissions of these turns by turn ref, only of `kinds`. The stale items of all the turns are
 // judged in one pass.
-func omissionsOfViews(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView, kinds []string) (map[string][]Omission, error) {
+func omissionsOfViews(ctx context.Context, tx db.TenantTx, env db.Environment, memo *retrievesMemo, views []TurnView, kinds []string) (map[string][]Omission, error) {
 	set := kindSet{Available: map[string]bool{}}
 	for _, k := range kinds {
 		if k != "stale_context" {
 			set.Available[k] = true
 		}
 	}
-	out, err := omissionsOfTurns(ctx, tx, env, views, set)
+	out, err := omissionsOfTurns(ctx, tx, env, memo, views, set)
 	if err != nil {
 		return nil, err
 	}

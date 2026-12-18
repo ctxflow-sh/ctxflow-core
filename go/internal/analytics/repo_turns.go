@@ -202,8 +202,7 @@ const retrievesBatch = 50
 // The candidates (agent spans whose trace holds a retrieval call) are read in small keyset rounds and each round walks
 // the parent chain of its own spans only, so a hit in the first round costs a handful of probes, not a walk over every
 // turn of the agent. The answer is memoised for the read: the snapshot cannot change it.
-func loadAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment, agent string) (bool, error) {
-	memo, _ := ctx.Value(retrievesMemoKey{}).(*retrievesMemo)
+func loadAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment, memo *retrievesMemo, agent string) (bool, error) {
 	key := env.EnvironmentID + "\x00" + agent
 	if memo != nil {
 		if known, ok := memo.known[key]; ok {

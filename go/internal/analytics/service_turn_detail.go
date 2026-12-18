@@ -102,7 +102,7 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	omissions, err := omissionsOfTurns(ctx, tx, env, []TurnView{view}, kinds)
+	omissions, err := omissionsOfTurns(ctx, tx, env, newRetrievesMemo(), []TurnView{view}, kinds)
 	if err != nil {
 		return TurnDetail{}, err
 	}
