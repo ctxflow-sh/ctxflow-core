@@ -70,9 +70,16 @@ async function ingestTrace(t: Tenant, n: number): Promise<void> {
   expect(res.status).toBe(200);
 }
 
+/** Marks every sweep task as run a minute ago, so no request of the case claims a sweep that would delete the old rows. */
+async function quietSweeps(): Promise<void> {
+  await admin`update job_run set started_at = now() - interval '1 minute'
+    where name = any(${["text:sweep", "purge:sweep", "ledger:sweep", "auth:sweep"]})`;
+}
+
 /** Today's retention floor in UTC, as the day boundary N days back (same definition as the sweep cut). */
 async function floorOf(days: number): Promise<Date> {
   // The server computes the floor at read time: do not start a case close to UTC midnight, or the floor moves a day mid-test.
+  // The wait (at most 121 s) plus the case (about 25 s) fits the 240 s timeout of the cases.
   const toMidnight = 86_400_000 - (Date.now() % 86_400_000);
   if (toMidnight < 120_000) {
     await new Promise((r) => setTimeout(r, toMidnight + 1_000));
@@ -176,6 +183,7 @@ async function exportedTraces(
 describe("ledger retention applied at read time (before the sweep runs)", () => {
   it("hides what was received before the floor in window reads, detail reads and the export; keeps the rest", async () => {
     const floor = await floorOf(RETENTION_DAYS);
+    await quietSweeps();
     const { tenant, cookie } = await seedDated("ret-read-on", floor);
     const visible = [trace(ON_FLOOR), trace(AFTER)].sort();
     const all = [trace(BEFORE), trace(ON_FLOOR), trace(AFTER)].sort();
@@ -222,10 +230,11 @@ describe("ledger retention applied at read time (before the sweep runs)", () => 
     expect(old?.spans).toBe(1);
     expect(old?.events).toBeGreaterThan(0);
     expect(old?.texts).toBeGreaterThan(0);
-  }, 120_000);
+  }, 240_000);
 
   it("an environment without retention keeps reading everything (AC-3), also next to one that has it", async () => {
     const floor = await floorOf(RETENTION_DAYS);
+    await quietSweeps();
     const { tenant, cookie } = await seedDated("ret-read-off", floor);
     const all = [trace(BEFORE), trace(ON_FLOOR), trace(AFTER)].sort();
     // Another organization with the retention set must not change this environment's reads.
@@ -245,5 +254,5 @@ describe("ledger retention applied at read time (before the sweep runs)", () => 
     const exported = await exportedTraces(cookie, tenant);
     expect(exported.events).toEqual(all);
     expect(exported.texts).toEqual(all);
-  }, 120_000);
+  }, 240_000);
 });
