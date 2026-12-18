@@ -77,8 +77,9 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
 GROUP BY 1;
 
 -- name: LineageDocumentSourceEvents :many
--- The pipeline source events of documents: their parses and deletes (ingest steps with step_source_id), latest version of
--- each span; a delete that names chunk ids deletes those chunks only.
+-- The pipeline source events of documents: their parses and deletes (ingest steps with step_source_id), the latest version of
+-- each span that did not fail (a failed version is skipped, so an older version that did not fail stands in);
+-- a delete that names chunk ids deletes those chunks only.
 SELECT DISTINCT ON (s.trace_id, s.span_id)
        s.seq, s.step_kind::text AS step_kind, s.service_name, s.step_source_id::text AS source_id,
        coalesce((extract(epoch FROM s.ended_at) * 1000000)::float8, 0)::float8 AS at,
@@ -91,7 +92,8 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
 ORDER BY s.trace_id, s.span_id, s.seq DESC;
 
 -- name: LineageRecordSourceEvents :many
--- The pipeline source events of records: their writes (record_write spans with an output record ref), latest version.
+-- The pipeline source events of records: their writes (record_write spans with an output record ref), the latest version of
+-- each span that did not fail (a failed version is skipped, so an older version that did not fail stands in).
 SELECT DISTINCT ON (s.trace_id, s.span_id, r.artifact_ref)
        s.seq, s.service_name, r.artifact_ref::text AS ref,
        coalesce((extract(epoch FROM s.ended_at) * 1000000)::float8, 0)::float8 AS at, r.version_label AS version
