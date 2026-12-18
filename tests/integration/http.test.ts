@@ -206,7 +206,7 @@ describe("bodies of the wrong shape answer 400 VALIDATION (contract: errors.VALI
   );
 });
 
-describe("CSRF on cookie mutations (README: server/middleware/csrf.ts)", () => {
+describe("CSRF on cookie mutations (go/internal/auth, `csrf`)", () => {
   const projectId = (): string => world.A.tenant.projectId;
   const mutations: {
     name: string;

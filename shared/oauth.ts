@@ -4,7 +4,7 @@ export const OAUTH_CONSENT_PATH = "/oauth/consent";
 /**
  * How a client was registered, which the consent page shows as a badge:
  * - `cimd`: its `client_id` is a URL whose host published the metadata ("Verified by domain").
- * - `cli`: an operator created it with `pnpm oauth:client add` ("Registered by your administrator").
+ * - `cli`: an operator created it with `ctxflow oauth-client add` ("Registered by your administrator").
  * - `dcr`: it registered itself (RFC 7591), anyone could ("Unverified app").
  */
 export type OAuthClientOrigin = "cimd" | "cli" | "dcr";

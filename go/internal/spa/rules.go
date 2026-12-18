@@ -10,14 +10,14 @@ const docsOrigin = "https://docs.ctxflow.sh"
 // docsHome is where every legacy /docs path without its own target goes.
 const docsHome = docsOrigin + "/"
 
-// legacyDocs maps the guides the app used to serve to the docs site (shared/docs.ts LEGACY_DOCS_REDIRECTS).
+// legacyDocs maps the guides the app used to serve to the docs site.
 var legacyDocs = map[string]string{
 	"/docs":            docsHome,
 	"/docs/onboarding": docsOrigin + "/getting-started/quickstart/",
 	"/docs/quickstart": docsOrigin + "/instrument/python-sdk/",
 }
 
-// legacySegments maps the environment views renamed in the UX pass (shared/legacy-routes.ts).
+// legacySegments maps the environment views renamed in the UX pass; the old addresses redirect to the new ones.
 var legacySegments = map[string]string{
 	"actions": "tools",
 	"catalog": "documents",

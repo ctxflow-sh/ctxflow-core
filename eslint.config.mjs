@@ -13,6 +13,8 @@ export default defineConfig(
   {
     ignores: [
       ".output/**",
+      // Leftover of a checkout from before the Go core.
+      ".nitro/**",
       "dist/**",
       // The API client generated from the Go OpenAPI document (openapi-ts.config.ts).
       "app/src/generated/**",
@@ -66,6 +68,16 @@ export default defineConfig(
   {
     files: ["**/*.mjs", "scripts/**/*.ts"],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // The web app and the shared types run in the browser: the database driver and the protobuf runtime belong to the tests only.
+    files: ["app/**/*.{ts,vue}", "shared/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: ["postgres", "protobufjs", "protobufjs/*"] },
+      ],
+    },
   },
   {
     // Registered (rules off) so `eslint-disable-next-line sonarjs/... -- reason` is valid here;

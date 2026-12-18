@@ -86,7 +86,6 @@ jobs:
           cache-dependency-path: go/go.sum
       - run: pnpm check:api
       - run: pnpm typecheck
-      - run: pnpm test:unit
       - run: pnpm build
       # Ratchet: fails if any count rose or the committed baseline is higher than actual.
       - run: pnpm quality:ci

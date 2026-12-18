@@ -78,7 +78,7 @@ const error = computed(() => {
   const code = route.query.error;
   if (typeof code !== "string") return undefined;
   if (TOKEN_ERRORS.has(code)) return "expired";
-  // OAuth refused for an unverified provider email: a new user (server/auth) or a link to an
+  // OAuth refused for an unverified provider email: a new user (the auth service) or a link to an
   // existing one (Better Auth).
   return OAUTH_UNVERIFIED.has(code) ? "unverified_email" : code;
 });

@@ -8,9 +8,9 @@ import (
 )
 
 // The compatibility table: the rows that map a public attribute of an external convention to a `ctxflow.*`
-// attribute. It runs in the projection, after the ledger. compat.json is the table of server/semconv/dialects
-// (`compat` of every dialect, in precedence order) at semconv 0.6.0; change the dialect files there first, and write
-// the file again with their `DIALECTS` list (an enum is written as its `[key, value]` pairs in enumeration order).
+// attribute. It runs in the projection, after the ledger. compat.json holds the rows of every dialect, in
+// precedence order, at semconv 0.6.0 (an enum is written as its `[key, value]` pairs in enumeration order). It is core
+// code: edit it here, with tables.go.
 
 //go:embed compat.json
 var compatJSON []byte

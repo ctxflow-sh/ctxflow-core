@@ -27,7 +27,7 @@ func writeOpenAPI(ctx context.Context, logger *slog.Logger, args []string, out i
 	}
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(name, "CTXFLOW_") || strings.HasPrefix(name, "BETTER_AUTH_") || strings.HasPrefix(name, "NITRO_") {
+		if strings.HasPrefix(name, "CTXFLOW_") || strings.HasPrefix(name, "BETTER_AUTH_") {
 			if err := os.Unsetenv(name); err != nil {
 				return err
 			}

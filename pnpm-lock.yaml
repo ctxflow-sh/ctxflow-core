@@ -55,12 +55,6 @@ importers:
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
-      postgres:
-        specifier: 4.1.1
-        version: 4.1.1
-      protobufjs:
-        specifier: ^8.8.1
-        version: 8.8.1
       reka-ui:
         specifier: ^2.11.0
         version: 2.11.0(vue@3.5.46(typescript@6.0.3))
@@ -128,9 +122,15 @@ importers:
       knip:
         specifier: ^6.47.0
         version: 6.47.0
+      postgres:
+        specifier: 4.1.1
+        version: 4.1.1
       prettier:
         specifier: ^3.10.1
         version: 3.10.1
+      protobufjs:
+        specifier: ^8.8.1
+        version: 8.8.1
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

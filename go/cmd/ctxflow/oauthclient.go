@@ -63,11 +63,18 @@ func parseOAuthClientArgs(args []string) (oauthClientArgs, error) {
 	fs.Var(&a.redirects, "redirect-uri", "")
 	fs.BoolVar(&a.confidential, "confidential", false, "")
 	fs.BoolVar(&a.help, "help", false, "")
-	if err := fs.Parse(args); err != nil {
-		return a, err
+	// The flag package stops at the first positional argument; parse again after each one so that flags may follow it.
+	for rest := args; ; {
+		if err := fs.Parse(rest); err != nil {
+			return a, err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		a.rest = append(a.rest, fs.Arg(0))
+		rest = fs.Args()[1:]
 	}
 	a.name = strings.TrimSpace(a.name)
-	a.rest = fs.Args()
 	return a, nil
 }
 

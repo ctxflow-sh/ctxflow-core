@@ -43,7 +43,7 @@ import {
 } from "./seed.ts";
 import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
 
-// Paid feature and routes of the test build (server/entitlements/test-feature.ts, server/ee).
+// Paid feature and routes of the test build (go/internal/testbuild).
 const FEATURE = "ctxflow_test_paid_feature";
 const PAID_ROUTE = "/api/_test/paid-feature";
 const LIMIT_ROUTE = "/api/_test/limit";

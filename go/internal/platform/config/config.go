@@ -45,25 +45,15 @@ type Serve struct {
 	Jobs string `env:"CTXFLOW_JOBS"`
 	// SPADir is a directory with the built web app; empty serves the copy embedded in the binary.
 	SPADir string `env:"CTXFLOW_SPA_DIR"`
-	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST (deployments already set it).
+	// Host is the listen interface; empty means all interfaces.
 	Host string `env:"HOST"`
-	// Port is the listen port. NITRO_PORT wins over PORT (deployments already set it).
+	// Port is the listen port.
 	Port string `env:"PORT" envDefault:"3000"`
-
-	NitroHost string `env:"NITRO_HOST"`
-	NitroPort string `env:"NITRO_PORT"`
 }
 
 // Addr returns the host:port the HTTP server listens on.
 func (c Serve) Addr() string {
-	host, port := c.Host, c.Port
-	if c.NitroHost != "" {
-		host = c.NitroHost
-	}
-	if c.NitroPort != "" {
-		port = c.NitroPort
-	}
-	return net.JoinHostPort(host, port)
+	return net.JoinHostPort(c.Host, c.Port)
 }
 
 // JobsEnabled reports whether this process runs the background jobs.
@@ -109,13 +99,9 @@ func (c Serve) validate() error {
 		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS must be on or off, got %q", c.Jobs))
 	}
 	errs = append(errs, c.validateSPADir())
-	ports := []struct{ name, value string }{{"PORT", c.Port}, {"NITRO_PORT", c.NitroPort}}
-	for _, p := range ports {
-		if p.value == "" {
-			continue
-		}
-		if n, err := strconv.Atoi(p.value); err != nil || n < 0 || n > 65535 {
-			errs = append(errs, fmt.Errorf("%s must be a port number (0-65535), got %q", p.name, p.value))
+	if c.Port != "" {
+		if n, err := strconv.Atoi(c.Port); err != nil || n < 0 || n > 65535 {
+			errs = append(errs, fmt.Errorf("PORT must be a port number (0-65535), got %q", c.Port))
 		}
 	}
 	return errors.Join(errs...)
