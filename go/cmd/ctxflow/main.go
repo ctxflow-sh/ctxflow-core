@@ -57,15 +57,19 @@ const shutdownGrace = 25 * time.Second
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt] | ctxflow sweep [job...] | ctxflow span rebuild [options]"
+const usage = "usage: ctxflow serve | ctxflow openapi [--public] | ctxflow migrate [up|status|adopt] | ctxflow sweep [job...] | ctxflow span rebuild [options]"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
 func run(args []string) int {
-	logger := logging.New(os.Stdout, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span") || (args[0] == "serve" && len(args) != 1) ||
+	logOut := os.Stdout
+	if len(args) > 0 && args[0] == "openapi" {
+		logOut = os.Stderr // stdout carries the document
+	}
+	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "openapi" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span") || (args[0] == "serve" && len(args) != 1) ||
 		(args[0] == "span" && (len(args) < 2 || args[1] != "rebuild")) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -83,6 +87,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "migrate":
 		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
+	case "openapi":
+		err = writeOpenAPI(ctx, logger, args[1:], os.Stdout)
 	case "span":
 		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
 	case "sweep":
@@ -105,27 +111,6 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
-
-	instanceCfg, err := instance.LoadConfig(os.Getenv)
-	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
-	}
-	if instanceCfg.DemoAgentWarning != "" {
-		logger.Warn("demo-agent: " + instanceCfg.DemoAgentWarning)
-	}
-	licenseCfg, err := license.ConfigFromEnv(os.Getenv)
-	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
-	}
-	licenseCfg.TrustedIPHeader = cfg.TrustedIPHeader
-	licenseCfg.AuthSecret, licenseCfg.BaseURL, licenseCfg.Version = cfg.AuthSecret, cfg.BaseURL, version
-	licenseCfg.InstanceAdmins = auth.InstanceAdmins(cfg.InstanceAdmins)
-
-	acfg, mailer, err := accountSettings(cfg, logger)
-	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
-	}
-
 	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
 	if err != nil {
 		return err
@@ -134,41 +119,85 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err := verifySchema(ctx, logger, cfg.DatabaseURL); err != nil {
 		return err
 	}
+	a, err := assemble(ctx, logger, cfg, pool, false)
+	if err != nil {
+		return err
+	}
+	a.licenses.InstallEnvCert(ctx)
+	a.licenses.StartEnvActivation(ctx)
+
+	return listenAndServe(ctx, logger, cfg, a.handler, a.runner, a.purger, a.kicker)
+}
+
+// assembly is the server built by assemble: the contract layer, the HTTP handler and what the serve loop drives.
+type assembly struct {
+	contract *api.API
+	handler  http.Handler
+	licenses *license.Service
+	runner   *jobs.Runner
+	purger   *purge.Service
+	kicker   *projection.Kicker
+}
+
+// assemble builds every module on pool and registers its operations. With offline set it makes no database call
+// (the role check and the OAuth key preparation are skipped), which is how `ctxflow openapi` builds the document.
+func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, pool *db.Pool, offline bool) (*assembly, error) {
+	instanceCfg, err := instance.LoadConfig(os.Getenv)
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if instanceCfg.DemoAgentWarning != "" {
+		logger.Warn("demo-agent: " + instanceCfg.DemoAgentWarning)
+	}
+	licenseCfg, err := license.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	licenseCfg.TrustedIPHeader = cfg.TrustedIPHeader
+	licenseCfg.AuthSecret, licenseCfg.BaseURL, licenseCfg.Version = cfg.AuthSecret, cfg.BaseURL, version
+	licenseCfg.InstanceAdmins = auth.InstanceAdmins(cfg.InstanceAdmins)
+
+	acfg, mailer, err := accountSettings(cfg, logger)
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
 
 	oauthCfg, err := oauth.ParseEnv(os.LookupEnv)
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !oauthCfg.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	webApp := spa.New(spa.Files(cfg.SPADir))
-	if !webApp.HasApp() {
+	if !offline && !webApp.HasApp() {
 		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
 	}
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version, Fallback: webApp})
 	licenses := license.NewService(pool, licenseCfg, logger)
 	meter := limits.NewService(pool, licenses, logger)
 	instances := instance.NewService(instance.NewRepo(pool), instanceCfg, licenses, meter, logger)
-	if err := instances.AssertAppRole(ctx); err != nil {
-		return err
+	if !offline {
+		if err := instances.AssertAppRole(ctx); err != nil {
+			return nil, err
+		}
 	}
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
 	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	purger := tenancy.purger
 	kicker, ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	accounts := auth.NewAccounts(pool, acfg, mailer, purger, logger)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
-	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, oauthCfg, authenticator, logger)
+	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, oauthCfg, authenticator, logger, offline)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	authenticator.SetBearerResolver(oauthSvc.ResolveOAuthBearer)
 	orgs := organizations.NewService(pool, licenses, mailer, cfg.BaseURL, logger)
@@ -176,7 +205,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	organizations.Register(contract, orgs, purger)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
@@ -200,14 +229,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	})
 	apiHandler, err := contract.Handler()
 	if err != nil {
-		return fmt.Errorf("build the API: %w", err)
+		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	handler := webApp.Wrap(auth.Middleware(authCfg, apiHandler))
-
-	licenses.InstallEnvCert(ctx)
-	licenses.StartEnvActivation(ctx)
-
-	return listenAndServe(ctx, logger, cfg, handler, runner, purger, kicker)
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, runner: runner, purger: purger, kicker: kicker}, nil
 }
 
 // listenAndServe serves handler and runs the background jobs. The jobs start only once the listener is open: a port
@@ -363,9 +387,9 @@ func startJobs(ctx context.Context, logger *slog.Logger, cfg config.Serve, runne
 }
 
 // registerOAuth builds the OAuth server, mounts its routes and registers its sweep job.
-func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg config.Serve, oauthCfg oauth.Config, sessions oauth.Sessions, logger *slog.Logger) (*oauth.Service, error) {
+func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg config.Serve, oauthCfg oauth.Config, sessions oauth.Sessions, logger *slog.Logger, offline bool) (*oauth.Service, error) {
 	svc := oauth.NewService(pool, oauthCfg, oauth.NewIdentity(cfg.BaseURL), cfg.AuthSecret, oauth.NewFetcher(), logger)
-	if oauthCfg.Enabled {
+	if oauthCfg.Enabled && !offline {
 		if err := svc.Prepare(ctx); err != nil {
 			return nil, err
 		}
