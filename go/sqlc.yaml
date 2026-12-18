@@ -132,6 +132,13 @@ sql:
         package: license
         out: internal/license
   - <<: *module
+    queries: internal/oauth/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: oauth
+        out: internal/oauth
+  - <<: *module
     queries: internal/retention/queries.sql
     gen:
       go:
