@@ -27,7 +27,7 @@ type Config struct {
 	TrustedIPHeader string
 	// Key is the license key of the environment (CTXFLOW_LICENSE_KEY); empty when none.
 	Key string
-	// ServerURL is the license server (CTXFLOW_LICENSE_SERVER_URL); empty means the public one.
+	// ServerURL is the license server (CTXFLOW_LICENSE_SERVER_URL); empty means no license server: online activation and renewal are not configured.
 	ServerURL string
 	// Cert is the raw cert text of CTXFLOW_LICENSE_CERT; empty when none.
 	Cert string

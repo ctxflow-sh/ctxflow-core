@@ -19,9 +19,6 @@ import (
 // so a slow server ends as unreachable.
 const callTimeout = 15 * time.Second
 
-// defaultServerURL is the license server of ctxflow, used when the configuration names none.
-const defaultServerURL = "https://license.ctxflow.sh"
-
 // maxResponseBytes caps what is read from the license server.
 const maxResponseBytes = 1 << 20
 
@@ -73,13 +70,11 @@ type client struct {
 	now     func() time.Time
 }
 
+// newClient returns a client of the license server at serverURL. With an empty serverURL there is no default server:
+// every call ends as unreachable without a request, and only an offline cert can license the instance.
 func newClient(serverURL string, log *slog.Logger) *client {
-	base := strings.TrimSpace(serverURL)
-	if base == "" {
-		base = defaultServerURL
-	}
 	return &client{
-		baseURL: strings.TrimRight(base, "/"),
+		baseURL: strings.TrimRight(strings.TrimSpace(serverURL), "/"),
 		http: &http.Client{
 			Timeout:       callTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("the license server redirected") },
@@ -119,6 +114,10 @@ func orgCertFailure(status int) Reason {
 
 // do sends the request and reads the answer; the reason is Unreachable when it cannot be done.
 func (c *client) do(ctx context.Context, method, path string, body any) (int, []byte, bool) {
+	if c.baseURL == "" {
+		c.log.Warn("license.server_not_configured", "path", path)
+		return 0, nil, false
+	}
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
