@@ -180,7 +180,6 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	trace.Register(contract, trace.NewService(pool))
 	ledger.Register(contract, ledger.NewService(pool))
 	records.Register(contract, records.NewService(pool))
-	analytics.Register(contract, analytics.NewService(pool))
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle:     purger.WhenIdle,
