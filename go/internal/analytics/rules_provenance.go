@@ -61,9 +61,9 @@ type ArtifactNode struct {
 	NowVersionLabel *string              `json:"nowVersionLabel" nullable:"true"`
 	Namespaces      []string             `json:"namespaces"`
 	Plain           *string              `json:"plain" nullable:"true" enum:"value,value_hash"`
-	Ambiguous       *AmbiguousCandidates `json:"ambiguous" nullable:"true"`
+	Ambiguous       *AmbiguousCandidates `json:"ambiguous"`
 	Facts           ArtifactFacts        `json:"facts"`
-	AtRead          *AtRead              `json:"atRead" nullable:"true"`
+	AtRead          *AtRead              `json:"atRead"`
 }
 
 // StepNode is a step of the graph.
