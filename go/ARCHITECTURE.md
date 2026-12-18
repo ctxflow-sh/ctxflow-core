@@ -5,7 +5,7 @@ The Go core is a rewrite of the TypeScript core (`server/`, `shared/`). The Type
 ## Structure
 
 ```
-cmd/ctxflow/                 the binary (subcommand `serve`)
+cmd/ctxflow/                 the binary (subcommands `serve`, `migrate`)
 internal/<module>/           one package per domain module, like server/<module>/
     service.go               use case: business rules, unit of work
     repo.go                  all database I/O of the module

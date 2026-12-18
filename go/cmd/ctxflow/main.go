@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -12,15 +14,20 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
 )
 
 // shutdownGrace is how long in-flight requests get to finish after a stop signal.
 const shutdownGrace = 25 * time.Second
+
+const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt]"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -28,8 +35,8 @@ func main() {
 
 func run(args []string) int {
 	logger := logging.New(os.Stdout, os.Stderr, slog.LevelInfo)
-	if len(args) != 1 || args[0] != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: ctxflow serve")
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate") || (args[0] == "serve" && len(args) != 1) {
+		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
 
@@ -41,8 +48,14 @@ func run(args []string) int {
 		stop()
 	})
 
-	if err := serve(ctx, logger); err != nil {
-		logger.Error("serve failed", "error", err.Error())
+	var err error
+	if args[0] == "migrate" {
+		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
+	} else {
+		err = serve(ctx, logger)
+	}
+	if err != nil {
+		logger.Error("command failed", "command", args[0], "error", err.Error())
 		return 1
 	}
 	return 0
@@ -59,6 +72,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	if err := verifySchema(ctx, logger, stdlib.OpenDBFromPool(pool)); err != nil {
+		return err
+	}
 
 	mux := http.NewServeMux()
 	instance.Routes(mux, instance.NewRepo(pool))
@@ -68,5 +84,20 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	logger.Info("server stopped")
+	return nil
+}
+
+// verifySchema refuses to start on a database behind the build. A database that cannot be reached does not stop the
+// start: health answers 503 until it is back.
+func verifySchema(ctx context.Context, logger *slog.Logger, sqlDB *sql.DB) error {
+	ahead, err := migrate.Verify(ctx, sqlDB)
+	switch {
+	case errors.Is(err, migrate.ErrSchema):
+		return err
+	case err != nil:
+		logger.Warn("schema version not checked", "error", err.Error())
+	case ahead:
+		logger.Warn("the database schema is newer than this build")
+	}
 	return nil
 }
