@@ -6,7 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/entitlements"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
@@ -17,7 +18,7 @@ import (
 
 // Entitler gives the entitlements (the limits) of a tenant.
 type Entitler interface {
-	For(ctx context.Context, tenantID string) (entitlements.Entitlements, error)
+	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
 }
 
 // Purger is the soft delete of projects and their environments.
@@ -95,12 +96,12 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, name, kind strin
 	if err != nil {
 		return Project{}, err
 	}
-	ent, err := s.ent.For(ctx, c.TenantID)
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
 	if err != nil {
 		return Project{}, err
 	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) error {
-		out, err = s.createIn(ctx, tx, c.TenantID, ent.Limits, newProject{name: name, slug: slug, kind: kind})
+		out, err = s.createIn(ctx, tx, c.TenantID, limits.Effective(ent.Limits), newProject{name: name, slug: slug, kind: kind})
 		return err
 	})
 	return out, err
@@ -109,7 +110,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, name, kind strin
 // newProject is what a creation needs once the name is checked.
 type newProject struct{ name, slug, kind string }
 
-func (s *Service) createIn(ctx context.Context, tx db.TenantTx, tenantID string, limits entitlements.Limits, p newProject) (Project, error) {
+func (s *Service) createIn(ctx context.Context, tx db.TenantTx, tenantID string, effective limits.Effective, p newProject) (Project, error) {
 	deleted, err := organizationDeleted(ctx, tx, tenantID)
 	if err != nil {
 		return Project{}, err
@@ -117,8 +118,8 @@ func (s *Service) createIn(ctx context.Context, tx db.TenantTx, tenantID string,
 	if deleted {
 		return Project{}, apierr.NewForbidden("This organization was deleted")
 	}
-	if _, limited := limits[entitlements.ProjectsMax]; limited {
-		if err := serializeByLimit(ctx, tx, entitlements.ProjectsMax, tenantID); err != nil {
+	if _, limited := effective[string(limits.ProjectsMax)]; limited {
+		if err := serializeByLimit(ctx, tx, string(limits.ProjectsMax), tenantID); err != nil {
 			return Project{}, err
 		}
 	}
@@ -126,17 +127,17 @@ func (s *Service) createIn(ctx context.Context, tx db.TenantTx, tenantID string,
 	if err != nil {
 		return Project{}, err
 	}
-	if err := limits.Check(entitlements.ProjectsMax, used); err != nil {
+	if err := effective.Check(limits.ProjectsMax, int64(used)); err != nil {
 		return Project{}, err
 	}
 	inserted, err := insert(ctx, tx, InsertProjectParams{
 		ID: uuid.NewString(), TenantID: tenantID, Name: p.name, Slug: p.slug, Kind: p.kind,
-		TextRetentionDays: wire.Int32(limits.Cap(entitlements.RetentionMaxDays, defaultTextRetentionDays)),
+		TextRetentionDays: wire.Int32(effective.Cap(limits.RetentionMaxDays, defaultTextRetentionDays)),
 	})
 	if err != nil {
 		return Project{}, err
 	}
-	retention := limits.CapNullable(entitlements.RetentionMaxDays, s.ledgerRetentionDays)
+	retention := effective.CapNullable(limits.RetentionMaxDays, s.ledgerRetentionDays)
 	if err := insertEnvironments(ctx, tx, tenantID, inserted.ID, retention, environmentsOf(s.now()), uuid.NewString); err != nil {
 		return Project{}, err
 	}
@@ -168,7 +169,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	if patch.StoreText == nil && patch.TextRetentionDays == nil {
 		return out, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: nothingToChange}})
 	}
-	ent, err := s.ent.For(ctx, c.TenantID)
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
 	if err != nil {
 		return out, err
 	}
@@ -178,7 +179,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 			return err
 		}
 		if patch.TextRetentionDays != nil {
-			if err := ent.Limits.CheckCeiling(entitlements.RetentionMaxDays, patch.TextRetentionDays); err != nil {
+			if err := limits.Effective(ent.Limits).CheckCeilingOrForever(limits.RetentionMaxDays, patch.TextRetentionDays); err != nil {
 				return err
 			}
 		}

@@ -10,6 +10,15 @@ import (
 type SessionUser struct {
 	UserID string
 	Email  string
+	// EmailVerified is true when the user verified the email.
+	EmailVerified bool
+}
+
+// SessionTenant is a signed-in user and the organization their session has active, if any.
+type SessionTenant struct {
+	User SessionUser
+	// TenantID is the active organization, checked against the user's membership; empty when the session has none.
+	TenantID string
 }
 
 // ActorKind tells who acts: a person or a service key.
@@ -64,6 +73,10 @@ type Authenticator interface {
 	// InstanceAdmin returns the signed-in user when they are an instance admin: UNAUTHORIZED
 	// without a session, FORBIDDEN for any other user.
 	InstanceAdmin(r *http.Request) (SessionUser, error)
+	// SessionTenant returns the signed-in user and, when the session has an active organization, that organization
+	// after the membership check: UNAUTHORIZED without a session, FORBIDDEN when the user is no longer a member. A
+	// session with no active organization is not an error: TenantID is empty.
+	SessionTenant(r *http.Request) (SessionTenant, error)
 	// Caller returns who calls and in which organization when the role holds want: UNAUTHORIZED,
 	// NO_ACTIVE_ORGANIZATION, FORBIDDEN, and for keys RATE_LIMITED or UNAVAILABLE.
 	Caller(r *http.Request, want Permissions) (Caller, error)
@@ -81,6 +94,11 @@ func (DenyAll) Session(*http.Request) (SessionUser, error) {
 // InstanceAdmin refuses the request.
 func (DenyAll) InstanceAdmin(*http.Request) (SessionUser, error) {
 	return SessionUser{}, apierr.NewUnauthorized()
+}
+
+// SessionTenant refuses the request.
+func (DenyAll) SessionTenant(*http.Request) (SessionTenant, error) {
+	return SessionTenant{}, apierr.NewUnauthorized()
 }
 
 // Caller refuses the request.

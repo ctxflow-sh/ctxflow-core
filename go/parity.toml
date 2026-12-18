@@ -10,4 +10,13 @@ files = [
   "tests/integration/invitation-preview.test.ts",
   "tests/integration/invitations.test.ts",
   "tests/integration/password-signup.test.ts",
+  "tests/integration/boot.test.ts",
+  "tests/integration/end-user-keys-sql.test.ts",
+  "tests/integration/api-keys.test.ts",
+  "tests/integration/environments.test.ts",
+  "tests/integration/faults.test.ts",
+  "tests/integration/projects.test.ts",
+  "tests/integration/world.test.ts",
+  "tests/integration/license-activation.test.ts",
+  "tests/integration/license.test.ts",
 ]

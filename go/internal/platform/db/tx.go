@@ -67,7 +67,7 @@ type Options struct {
 	// InProject may still move it to another project of the tenant.
 	ProjectID string
 	// LimitProjectID is for a caller limited to one project (a service key): the transaction starts in that project
-	// and InProject refuses any other. It cannot be combined with a different ProjectID.
+	// and InProject refuses any other. A different ProjectID is a NOT_FOUND domain error.
 	LimitProjectID string
 	// Snapshot runs a read-only REPEATABLE READ transaction: one consistent view for many reads.
 	Snapshot bool
@@ -162,7 +162,8 @@ func WithTenant(ctx context.Context, p *Pool, tenantID string, o Options, fn fun
 	projectID := o.ProjectID
 	if o.LimitProjectID != "" {
 		if projectID != "" && projectID != o.LimitProjectID {
-			return errors.New("db: ProjectID differs from LimitProjectID")
+			// A caller limited to one project reaching another one: the project is not there for it.
+			return apierr.NewNotFound("Project not found")
 		}
 		projectID = o.LimitProjectID
 	}

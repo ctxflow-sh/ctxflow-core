@@ -6,7 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/entitlements"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
@@ -20,7 +21,7 @@ const maxNameLength = 40
 
 // Entitler gives the entitlements (the limits) of a tenant.
 type Entitler interface {
-	For(ctx context.Context, tenantID string) (entitlements.Entitlements, error)
+	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
 }
 
 // Purger is the soft delete of environments.
@@ -79,7 +80,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, name 
 	if err != nil {
 		return Environment{}, err
 	}
-	ent, err := s.ent.For(ctx, c.TenantID)
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
 	if err != nil {
 		return Environment{}, err
 	}
@@ -89,7 +90,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, name 
 		}
 		out, err = insert(ctx, tx, InsertEnvironmentParams{
 			ID: uuid.NewString(), TenantID: c.TenantID, ProjectID: projectID, Name: name, Slug: slug,
-			LedgerRetentionDays: wire.Int32Ptr(ent.Limits.CapNullable(entitlements.RetentionMaxDays, s.ledgerRetentionDays)),
+			LedgerRetentionDays: wire.Int32Ptr(limits.Effective(ent.Limits).CapNullable(limits.RetentionMaxDays, s.ledgerRetentionDays)),
 		})
 		return err
 	})
@@ -121,7 +122,7 @@ func (s *Service) Settings(ctx context.Context, c tenant.Context, projectID, env
 // UpdateSettings sets the ledger retention of an environment (nil: forever). NOT_FOUND for a missing environment comes
 // before the plan ceiling check; a retention already stored above a lowered limit stays until it is changed.
 func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectID, environmentID string, days *int) (out *int32, err error) {
-	ent, err := s.ent.For(ctx, c.TenantID)
+	ent, err := s.ent.Entitlements(ctx, c.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +134,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 		if !found {
 			return apierr.NewNotFound(environmentNotFound)
 		}
-		if err := ent.Limits.CheckCeiling(entitlements.RetentionMaxDays, days); err != nil {
+		if err := limits.Effective(ent.Limits).CheckCeilingOrForever(limits.RetentionMaxDays, days); err != nil {
 			return err
 		}
 		out, err = updateSettings(ctx, tx, c.TenantID, projectID, environmentID, days)

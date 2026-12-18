@@ -7,14 +7,15 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/entitlements"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 )
 
 // Entitler gives the entitlements (the limits) of a tenant.
 type Entitler interface {
-	For(ctx context.Context, tenantID string) (entitlements.Entitlements, error)
+	Entitlements(ctx context.Context, tenantID string) (license.Entitlements, error)
 }
 
 // Mailer sends the invitation mail.
@@ -156,11 +157,11 @@ func findTarget(ctx context.Context, tx db.Handle, members []memberRow, idOrEmai
 // holds a seat while it is pending, so withPending counts it: set it when an invitation is created, and leave it off
 // when one is accepted (that seat is already held).
 func (s *Service) assertRoom(ctx context.Context, tx db.Handle, organizationID string, withPending bool) error {
-	ent, err := s.ent.For(ctx, organizationID)
+	ent, err := s.ent.Entitlements(ctx, organizationID)
 	if err != nil {
 		return err
 	}
-	if _, ok := ent.Limits["members.max"]; !ok {
+	if _, ok := ent.Limits[string(limits.MembersMax)]; !ok {
 		return nil
 	}
 	used, err := countMembersOf(ctx, tx, organizationID)
@@ -174,7 +175,7 @@ func (s *Service) assertRoom(ctx context.Context, tx db.Handle, organizationID s
 		}
 		used += int64(len(pending))
 	}
-	return ent.Limits.Check("members.max", int(used))
+	return limits.Effective(ent.Limits).Check(limits.MembersMax, used)
 }
 
 // CreateOrganizationInput is the body of create.

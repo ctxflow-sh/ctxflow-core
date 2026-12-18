@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -64,11 +66,11 @@ func summaryOf(c Credential) summary {
 	}
 	s := summary{
 		ID: c.ID, Name: name, Start: c.Start,
-		CreatedAt: ISO(c.CreatedAt), ExpiresAt: ISOPtr(c.ExpiresAt), LastUsedAt: ISOPtr(c.LastRequest),
+		CreatedAt: wire.ISO(c.CreatedAt), ExpiresAt: wire.ISOPtr(c.ExpiresAt), LastUsedAt: wire.ISOPtr(c.LastRequest),
 	}
 	if !c.Enabled {
 		// A revoked key is disabled and never touched again, so its last update is the revocation.
-		revoked := ISO(c.UpdatedAt)
+		revoked := wire.ISO(c.UpdatedAt)
 		s.RevokedAt = &revoked
 	}
 	return s

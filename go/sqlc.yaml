@@ -41,6 +41,34 @@ sql:
         package: instance
         out: internal/instance
   - <<: *module
+    queries: internal/ledger/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: ledger
+        out: internal/ledger
+  - <<: *module
+    queries: internal/apikeys/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: apikeys
+        out: internal/apikeys
+  - <<: *module
+    queries: internal/spantext/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: spantext
+        out: internal/spantext
+  - <<: *module
+    queries: internal/ingest/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: ingest
+        out: internal/ingest
+  - <<: *module
     queries: internal/auth/queries.sql
     gen:
       go:
@@ -82,6 +110,20 @@ sql:
         <<: *gogen
         package: organizations
         out: internal/organizations
+  - <<: *module
+    queries: internal/limits/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: limits
+        out: internal/limits
+  - <<: *module
+    queries: internal/license/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: license
+        out: internal/license
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
