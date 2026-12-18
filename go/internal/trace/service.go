@@ -83,7 +83,7 @@ func (s *Service) prepare(ctx context.Context, tx db.TenantTx, env db.Environmen
 func (s *Service) read(ctx context.Context, t tenant.Context, environmentID string, fn func(ctx context.Context, tx db.TenantTx, env db.Environment) error) error {
 	return db.WithEnvironment(ctx, s.pool, t.TenantID, t.ProjectID, environmentID, db.EnvironmentOptions{},
 		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-			if err := tx.SetLocal(ctx, db.StatementTimeout(statementLimit)); err != nil {
+			if err := tx.SetLocal(ctx, db.StatementTimeout(statementLimit), db.CustomPlans()); err != nil {
 				return err
 			}
 			return fn(ctx, tx, env)

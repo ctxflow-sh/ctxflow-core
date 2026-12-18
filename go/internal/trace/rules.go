@@ -739,8 +739,16 @@ func (k Key) json() string {
 	if k.NumberNull {
 		return `{"kind":"number","value":null}`
 	}
-	out, _ := json.Marshal(k.Number)
-	return `{"kind":"number","value":` + string(out) + `}`
+	return `{"kind":"number","value":` + jsNumber(k.Number) + `}`
+}
+
+// exponentPadding is the zero Go puts before a one-digit exponent (1e-07), which JavaScript does not write (1e-7).
+var exponentPadding = regexp.MustCompile(`e([+-])0(\d)$`)
+
+// jsNumber is a number as JavaScript's Number#toString writes it.
+func jsNumber(f float64) string {
+	out, _ := json.Marshal(f)
+	return exponentPadding.ReplaceAllString(string(out), "e$1$2")
 }
 
 // SortValue is the sort value of the last row of a page, as the read returns it.

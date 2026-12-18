@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	whatwg "github.com/nationallibraryofnorway/whatwg-url/url"
 )
 
 // queryParam is a query parameter of an operation, as the document describes it.
@@ -25,7 +26,8 @@ func queryParamsOf(doc *huma.Operation) []queryParam {
 }
 
 // checkQuery restores what huma does differently from the TypeScript core:
-//   - a malformed query string is a 400;
+//   - the query string is read as a browser reads it (URLSearchParams): a bad percent escape stays text, `;` is an
+//     ordinary character and `+` is a space, where Go drops the pair or refuses the string;
 //   - a query parameter that is present with an empty value is a value, not an absent one, and
 //     has to pass its schema (`?limit=` is a 400, `?environment=` fails min length 1);
 //   - a scalar parameter given twice is a 400, not the first value;
@@ -34,11 +36,7 @@ func queryParamsOf(doc *huma.Operation) []queryParam {
 //
 // A boolean that is accepted is rewritten to `true` or `false` for huma.
 func (oc *opContext) checkQuery(r *http.Request) []error {
-	// A malformed pair (a bad percent escape) is dropped by Query: the read would answer as if it were absent.
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return []error{detail("query", "Invalid query string", r.URL.RawQuery)}
-	}
+	query := normalizeQuery(r)
 	var errs []error
 	rewritten := false
 	for _, p := range oc.queryParams {
@@ -95,4 +93,20 @@ func (oc *opContext) emptyValue(p queryParam) []error {
 	res := &huma.ValidateResult{}
 	huma.Validate(oc.api.reg, p.schema, huma.NewPathBuffer([]byte(loc), len(loc)), huma.ModeWriteToServer, "", res)
 	return res.Errors
+}
+
+// normalizeQuery reads the query string with the WHATWG URLSearchParams rules, and leaves the request with the
+// canonical form of it, so that everything after (huma included) sees the parameters a browser or the TypeScript core
+// would: Go's own parser drops a pair with a bad escape and refuses a `;`.
+func normalizeQuery(r *http.Request) url.Values {
+	values := url.Values{}
+	parsed, err := whatwg.Parse("http://h/?" + strings.ReplaceAll(r.URL.RawQuery, "#", "%23"))
+	if err != nil {
+		return values
+	}
+	parsed.SearchParams().Iterate(func(p *whatwg.NameValuePair) {
+		values.Add(p.Name, p.Value)
+	})
+	r.URL.RawQuery = values.Encode()
+	return values
 }

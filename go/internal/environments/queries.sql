@@ -10,13 +10,16 @@ SELECT id FROM project WHERE tenant_id = @tenant_id AND id = @id FOR SHARE;
 
 -- name: ListEnvironments :many
 -- The live environments of a project, oldest first.
-SELECT * FROM environment WHERE tenant_id = @tenant_id AND project_id = @project_id ORDER BY created_at, id;
+SELECT * FROM environment
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND (sqlc.narg('only')::text IS NULL OR id = sqlc.narg('only')::text)
+ORDER BY created_at, id;
 
 -- name: ListProjectKeys :many
 -- The keys of a project (the summary columns, never the hash), to derive the status of its environments.
 SELECT environment_id, id, name, prefix, created_at, last_used_at, revoked_at, last_rejected_at, last_rejection_reason, replaced_by_id
 FROM api_key
-WHERE tenant_id = @tenant_id AND project_id = @project_id;
+WHERE tenant_id = @tenant_id AND project_id = @project_id
+  AND (sqlc.narg('only')::text IS NULL OR environment_id = sqlc.narg('only')::text);
 
 -- name: InsertEnvironment :one
 -- A name (slug) in use in the project is a unique violation.
