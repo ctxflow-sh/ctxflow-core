@@ -25,31 +25,37 @@ func (s *Service) NeverRetrieved(ctx context.Context, c tenant.Context, environm
 		return out, err
 	}
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		out = NeverRetrieved{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, "")}
-		present, err := loadSignals(ctx, tx, env)
-		if err != nil {
-			return err
-		}
-		if m := missing(neverNeeds, present); len(m) > 0 {
-			out.Result = unavailable[NeverRetrievedContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
-			return nil
-		}
-		// The history is sorted once per request: keep it in memory (transaction-local).
-		if err := tx.SetLocal(ctx, db.JIT(false), db.WorkMem(64)); err != nil {
-			return err
-		}
-		var read neverRead
-		if level == "documents" {
-			read, err = readNeverDocuments(ctx, tx, env, r, after, p.Limit)
-		} else {
-			read, err = readNeverChunks(ctx, tx, env, r, after, p.Limit)
-		}
-		if err != nil {
-			return err
-		}
-		out.Result, err = neverFigure(ctx, tx, env, read)
+		out, err = neverRetrievedIn(ctx, tx, env, r, level, after, p.Limit)
 		return err
 	})
+	return out, err
+}
+
+// neverRetrievedIn is NeverRetrieved over the snapshot of tx.
+func neverRetrievedIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, level string, after *neverCursor, limit int) (NeverRetrieved, error) {
+	out := NeverRetrieved{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, "")}
+	present, err := loadSignals(ctx, tx, env)
+	if err != nil {
+		return out, err
+	}
+	if m := missing(neverNeeds, present); len(m) > 0 {
+		out.Result = unavailable[NeverRetrievedContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+		return out, nil
+	}
+	// The history is sorted once per request: keep it in memory (transaction-local).
+	if err := tx.SetLocal(ctx, db.JIT(false), db.WorkMem(64)); err != nil {
+		return out, err
+	}
+	var read neverRead
+	if level == "documents" {
+		read, err = readNeverDocuments(ctx, tx, env, r, after, limit)
+	} else {
+		read, err = readNeverChunks(ctx, tx, env, r, after, limit)
+	}
+	if err != nil {
+		return out, err
+	}
+	out.Result, err = neverFigure(ctx, tx, env, read)
 	return out, err
 }
 

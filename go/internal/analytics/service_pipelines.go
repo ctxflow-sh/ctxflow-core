@@ -373,12 +373,26 @@ func groupedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipe
 	if err != nil {
 		return nil, false, err
 	}
+	g, err := groupRunsOf(ctx, tx, env, cond, q.TZ, groupBy)
+	return g.ordered, g.truncated, err
+}
+
+// groupedRead is the runs of a grouped read (newest first), their rows and the groups they fall in.
+type groupedRead struct {
+	ordered   []PipelineRunGroup
+	refs      []runPageEntry
+	rows      map[string]*runRow
+	truncated bool
+}
+
+// groupRunsOf reads the newest runs the conditions select (up to the cap) and groups them.
+func groupRunsOf(ctx context.Context, tx db.TenantTx, env db.Environment, cond pipelineConditions, tz, groupBy string) (groupedRead, error) {
 	limit := maxGroupRuns + 1
 	f := cond.filter
 	f.Limit = &limit
 	refs, err := loadRunPage(ctx, tx, env, f)
 	if err != nil {
-		return nil, false, err
+		return groupedRead{}, err
 	}
 	names := make([]string, 0, len(refs))
 	for _, r := range refs[:min(len(refs), maxGroupRuns)] {
@@ -386,9 +400,9 @@ func groupedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipe
 	}
 	rows, err := readRunRows(ctx, tx, env, names)
 	if err != nil {
-		return nil, false, err
+		return groupedRead{}, err
 	}
-	loc, _ := zoneOf(q.TZ)
+	loc, _ := zoneOf(tz)
 	if loc == nil {
 		loc = time.UTC
 	}
@@ -398,7 +412,7 @@ func groupedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipe
 			addToGroups(groups, r, groupBy, loc)
 		}
 	}
-	return sortedGroups(groups), len(refs) > maxGroupRuns, nil
+	return groupedRead{ordered: sortedGroups(groups), refs: refs, rows: rows, truncated: len(refs) > maxGroupRuns}, nil
 }
 
 func listRunGroups(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery) (PipelineGroupPage, error) {
@@ -612,30 +626,42 @@ func (s *Service) PipelineRun(ctx context.Context, c tenant.Context, environment
 		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
 			return err
 		}
-		rows, err := readRunRows(ctx, tx, env, []string{runRef})
+		run, ok, err := readPipelineRun(ctx, tx, env, runRef)
 		if err != nil {
 			return err
 		}
-		run := rows[runRef]
-		if run == nil {
+		if !ok {
 			return noPipelineRun()
 		}
-		childRefs, err := loadRunChildren(ctx, tx, env, []string{runRef}, []string{runRef}, maxRunChildren)
-		if err != nil {
-			return err
-		}
-		children, err := readRunRows(ctx, tx, env, childRefs)
-		if err != nil {
-			return err
-		}
-		loaded, err := loadRunSteps(ctx, tx, env, run)
-		if err != nil {
-			return err
-		}
-		out = runDetailOf(env, runRef, run, childRefs, children, loaded)
+		out = run
 		return nil
 	})
 	return out, err
+}
+
+// readPipelineRun is the run with its children and steps over the snapshot of tx; false when there is no such run.
+func readPipelineRun(ctx context.Context, tx db.TenantTx, env db.Environment, runRef string) (PipelineRunDetail, bool, error) {
+	rows, err := readRunRows(ctx, tx, env, []string{runRef})
+	if err != nil {
+		return PipelineRunDetail{}, false, err
+	}
+	run := rows[runRef]
+	if run == nil {
+		return PipelineRunDetail{}, false, nil
+	}
+	childRefs, err := loadRunChildren(ctx, tx, env, []string{runRef}, []string{runRef}, maxRunChildren)
+	if err != nil {
+		return PipelineRunDetail{}, false, err
+	}
+	children, err := readRunRows(ctx, tx, env, childRefs)
+	if err != nil {
+		return PipelineRunDetail{}, false, err
+	}
+	loaded, err := loadRunSteps(ctx, tx, env, run)
+	if err != nil {
+		return PipelineRunDetail{}, false, err
+	}
+	return runDetailOf(env, runRef, run, childRefs, children, loaded), true, nil
 }
 
 func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []string, children map[string]*runRow, loaded *runSteps) PipelineRunDetail {
