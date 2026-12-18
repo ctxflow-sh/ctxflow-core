@@ -28,8 +28,8 @@ const (
 // Turns resolves a bare trace id URL to the ref of the first turn of the trace.
 type Turns interface {
 	// FirstTurn reads the trace with the session of r. session is false when the request has no usable session (the
-	// page then loads untouched); found is false when the trace has no turn in that environment.
-	FirstTurn(r *http.Request, projectID, environmentID, traceID string) (ref string, found, session bool, err error)
+	// page then loads untouched); notFound is the message of the 404 when there is no turn to go to.
+	FirstTurn(r *http.Request, projectID, environmentID, traceID string) (ref, notFound string, session bool, err error)
 }
 
 // Handler serves the web app.
@@ -90,20 +90,20 @@ func (h *Handler) redirectTrace(w http.ResponseWriter, r *http.Request, p string
 	}
 	project, perr := url.PathUnescape(m[1])
 	environment, eerr := url.PathUnescape(m[2])
-	ref, found, session, err := "", false, false, error(nil)
+	ref, notFound, session, err := "", "", false, error(nil)
 	if perr == nil && eerr == nil {
-		ref, found, session, err = h.turns.FirstTurn(r, project, environment, strings.ToLower(m[3]))
+		ref, notFound, session, err = h.turns.FirstTurn(r, project, environment, strings.ToLower(m[3]))
 	}
 	switch {
 	case err != nil:
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 	case perr != nil || eerr != nil:
 		// A malformed percent escape names no environment.
-		writeNotFound(w, r)
+		writeNotFound(w, r, "Not found")
 	case !session:
 		return false
-	case !found:
-		writeNotFound(w, r)
+	case notFound != "":
+		writeNotFound(w, r, notFound)
 	default:
 		target := "/projects/" + m[1] + "/environments/" + m[2] + "/turns/" + url.PathEscape(ref) + m[4]
 		if r.URL.RawQuery != "" {
@@ -118,7 +118,7 @@ func (h *Handler) redirectTrace(w http.ResponseWriter, r *http.Request, p string
 // It is the fallback of the router (api.Config.Fallback) and never sees a path under /api or /v1.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || serverDocuments.MatchString(r.URL.Path) {
-		writeNotFound(w, r)
+		writeNotFound(w, r, "Not Found")
 		return
 	}
 	if name := cleanAssetPath(r.URL.Path); name != "" && name != indexFile {
@@ -127,18 +127,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasPrefix(r.URL.Path, assetsPrefix) {
 			// A missing build asset is a 404, never the app shell (a stale page asks for old hashes).
-			writeNotFound(w, r)
+			writeNotFound(w, r, "Not Found")
 			return
 		}
 	}
 	accept := r.Header.Values("Accept")
 	if !acceptsHTML(strings.Join(accept, ", "), len(accept) > 0) {
-		writeNotFound(w, r)
+		writeNotFound(w, r, "Not Found")
 		return
 	}
 	index, err := fs.ReadFile(h.files, indexFile)
 	if err != nil {
-		writeNotFound(w, r)
+		writeNotFound(w, r, "Not Found")
 		return
 	}
 	hd := w.Header()
@@ -223,7 +223,7 @@ func writeRetired(w http.ResponseWriter, p string) {
 }
 
 // writeNotFound answers the 404 of a page request, with the JSON error body of the Node server.
-func writeNotFound(w http.ResponseWriter, r *http.Request) {
+func writeNotFound(w http.ResponseWriter, r *http.Request, message string) {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -235,7 +235,7 @@ func writeNotFound(w http.ResponseWriter, r *http.Request) {
 	// The shape and the indentation of Nitro's error page for a client that wants JSON.
 	body, _ := json.MarshalIndent(notFoundBody{
 		Error: true, URL: scheme + "://" + r.Host + r.URL.RequestURI(),
-		StatusCode: http.StatusNotFound, StatusMessage: "Not Found", Message: "Not Found",
+		StatusCode: http.StatusNotFound, StatusMessage: message, Message: message,
 	}, "", "  ") // a struct of plain fields always marshals
 	_, _ = w.Write(body)
 }
