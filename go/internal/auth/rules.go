@@ -68,12 +68,29 @@ func withResource(s statements, resource string, actions ...string) statements {
 	return out
 }
 
-// roleStatements is the permission matrix of the organization roles (shared/access.ts).
+// roleStatements is the permission matrix of the organization roles. The web app gets a generated copy of it
+// (shared/generated/access.ts, written by tools/sharedgen); the better-auth client checks permissions with it.
 var roleStatements = map[Role]statements{
 	RoleOwner:  ownerStatements,
 	RoleAdmin:  adminStatements,
 	RoleMember: memberStatements,
 	RoleViewer: viewerStatements,
+}
+
+// Roles lists the roles in descending privilege order.
+func Roles() []Role { return []Role{RoleOwner, RoleAdmin, RoleMember, RoleViewer} }
+
+// Matrix is a copy of the permission matrix: for each role, the actions it allows per resource.
+func Matrix() map[Role]map[string][]string {
+	out := make(map[Role]map[string][]string, len(roleStatements))
+	for role, st := range roleStatements {
+		perms := make(map[string][]string, len(st))
+		for resource, actions := range st {
+			perms[resource] = slices.Clone(actions)
+		}
+		out[role] = perms
+	}
+	return out
 }
 
 // ParseRole narrows a stored role string to a known role.

@@ -8,12 +8,14 @@ package apierr
 import (
 	"net/http"
 	"reflect"
+	"slices"
+	"strings"
 )
 
 // Code is the stable name of an error of the catalogue. Clients may switch on it.
 type Code string
 
-// The codes a procedure may declare (the catalogue of the contract).
+// The codes a procedure may declare (the catalogue of the API).
 const (
 	Unauthorized             Code = "UNAUTHORIZED"
 	Forbidden                Code = "FORBIDDEN"
@@ -40,7 +42,7 @@ const (
 	Unavailable              Code = "UNAVAILABLE"
 )
 
-// Codes the transport answers on its own for a failure the contract does not declare. A handler
+// Codes the transport answers on its own for a failure the API does not declare. A handler
 // cannot declare them; on the wire they always have defined=false.
 const (
 	BadRequest           Code = "BAD_REQUEST"
@@ -127,4 +129,27 @@ func DefaultMessage(c Code) string {
 func DataType(c Code) reflect.Type {
 	s, _ := lookup(c)
 	return s.data
+}
+
+// Entry is one code of the catalogue as a client sees it.
+type Entry struct {
+	Code    Code
+	Status  int
+	Message string
+	// Declarable is true for a code a procedure may declare, false for a transport code (always defined=false).
+	Declarable bool
+}
+
+// Entries lists every code, the declarable ones and the transport ones, sorted by name. The web app gets a
+// generated copy of it (shared/generated/error-codes.ts, written by tools/sharedgen).
+func Entries() []Entry {
+	var out []Entry
+	for c, s := range catalogue {
+		out = append(out, Entry{Code: c, Status: s.status, Message: s.message, Declarable: true})
+	}
+	for c, s := range transport {
+		out = append(out, Entry{Code: c, Status: s.status, Message: s.message})
+	}
+	slices.SortFunc(out, func(a, b Entry) int { return strings.Compare(string(a.Code), string(b.Code)) })
+	return out
 }

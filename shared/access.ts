@@ -1,68 +1,29 @@
 import { createAccessControl } from "better-auth/plugins/access";
-import { defaultStatements } from "better-auth/plugins/organization/access";
 
-/** Resources and actions of the organization-level access model. */
-const statement = {
-  ...defaultStatements,
-  project: ["create", "read", "update", "delete", "export", "erase"],
-  environment: ["create", "read", "update", "delete"],
-  apiKey: ["create", "read", "revoke"],
-} as const;
+import { ORG_ROLES, ROLE_STATEMENTS } from "./generated/access";
 
-export const ac = createAccessControl(statement);
+export { ORG_ROLES };
 
-type Statement = typeof statement;
+/** The better-auth access control of the organization roles. The matrix comes from the Go core (`go/internal/auth/rules.go`); the owner holds every action. */
+export const ac = createAccessControl(ROLE_STATEMENTS.owner);
+
+type Statement = typeof ROLE_STATEMENTS.owner;
 /** A set of actions per resource, e.g. `{ project: ["read"] }`: what a role must allow. */
 export type Permissions = {
   [K in keyof Statement]?: Statement[K][number][];
 };
 
-/** Roles in descending privilege order. */
-export const ORG_ROLES = ["owner", "admin", "member", "viewer"] as const;
 export type OrgRole = (typeof ORG_ROLES)[number];
 
-const viewerStatements = {
-  organization: [],
-  member: [],
-  invitation: [],
-  project: ["read"],
-  environment: ["read"],
-  apiKey: ["read"],
-} as const;
-
-/** What an admin may do; the owner adds deleting the organization. */
-const adminStatements = {
-  organization: ["update"],
-  member: ["create", "update", "delete"],
-  invitation: ["create", "cancel"],
-  project: ["create", "read", "update", "delete", "export", "erase"],
-  environment: ["create", "read", "update", "delete"],
-  apiKey: ["create", "read", "revoke"],
-} as const;
-
-/** Full control, including deleting the organization. */
-const owner = ac.newRole({
-  ...adminStatements,
-  organization: ["update", "delete"],
-});
-
-/** Manages members, invitations, projects and environments; cannot delete the org. */
-const admin = ac.newRole({ ...adminStatements });
-
-/** Reads everything; creates environments and manages API keys. */
-const member = ac.newRole({
-  ...viewerStatements,
-  environment: ["create", "read"],
-  apiKey: ["create", "read", "revoke"],
-});
-
-/** Read-only access. */
-const viewer = ac.newRole({ ...viewerStatements });
-
-export const roles = { owner, admin, member, viewer };
+export const roles = {
+  owner: ac.newRole(ROLE_STATEMENTS.owner),
+  admin: ac.newRole(ROLE_STATEMENTS.admin),
+  member: ac.newRole(ROLE_STATEMENTS.member),
+  viewer: ac.newRole(ROLE_STATEMENTS.viewer),
+};
 
 /**
- * One-line summary of what each role allows, for role selectors. Keep in step with the statements above:
+ * One-line summary of what each role allows, for role selectors. Keep in step with the matrix of the Go core:
  * owner = admin + `organization:delete`; admin = member/invitation/project/environment/apiKey management;
  * member = project read, environment create/read, apiKey create/read/revoke; viewer = read only.
  */

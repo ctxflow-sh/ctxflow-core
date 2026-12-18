@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -109,4 +109,12 @@ migration-check:
 migration-lock:
 	go run ./tools/migrationcheck -update
 
-check: build lint vuln quality human-check sqlc-check migration-check test
+# shared/generated: the TypeScript the web app takes from Go (the role permission matrix and the error-code catalogue). `shared-check`
+# fails when the files differ from what the generator writes, like `sqlc-check`.
+shared-gen:
+	go run ./tools/sharedgen
+
+shared-check:
+	go run ./tools/sharedgen -check
+
+check: build lint vuln quality human-check sqlc-check shared-check migration-check test
