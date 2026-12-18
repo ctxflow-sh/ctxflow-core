@@ -17,7 +17,7 @@ func NewService(pool *db.Pool) *Service {
 	return &Service{pool: pool}
 }
 
-// ProjectStoresText is «Store text» of the project of the chain (false when the project is gone). It is read before a
+// ProjectStoresText is the "Store text" setting of the project of the chain (false when the project is gone). It is read before a
 // request is split, so a project with it off drops the content and keeps the span; the append reads it again, so a
 // switch between the two reads writes no text.
 func (s *Service) ProjectStoresText(ctx context.Context, c ledger.Context) (bool, error) {
@@ -29,7 +29,7 @@ func (s *Service) ProjectStoresText(ctx context.Context, c ledger.Context) (bool
 	return on, err
 }
 
-// Hook is the append hook that stores the texts; nil when there are none. It reads «Store text» again in the
+// Hook is the append hook that stores the texts; nil when there are none. It reads the "Store text" setting again in the
 // transaction and writes nothing when it is off.
 func Hook(c ledger.Context, texts []SpanTexts) ledger.AppendHook {
 	if len(texts) == 0 {

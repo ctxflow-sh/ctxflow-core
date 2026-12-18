@@ -14,7 +14,7 @@ import (
 )
 
 // The pure rules of an append: how a batch is serialized, deduplicated and hashed before it gets a seq, and how the
-// chain rows are built from the head. No I/O. The reference is server/ledger/ledger.rules.ts.
+// chain rows are built from the head. No I/O.
 
 // Context is the chain identity: where evidence is appended and read.
 type Context struct {

@@ -156,7 +156,7 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 		fail(w, FormatJSON, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Type must be application/x-protobuf or application/json")
 		return nil
 	}
-	// An absent header is identity; an empty one is not, and repeated headers are joined as Node does.
+	// An absent header is identity; an empty one is not, and repeated headers are joined with a comma.
 	encoding := "identity"
 	if values := r.Header.Values("Content-Encoding"); len(values) > 0 {
 		encoding = strings.ToLower(strings.Join(values, ", "))

@@ -50,7 +50,7 @@ func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, cap HardC
 	return &Service{pool: pool, ledger: l, texts: t, hooks: hooks, cap: cap, log: log, now: time.Now, bg: bg, pending: map[string]*pendingIgnored{}}
 }
 
-// StoresText is «Store text» of the project of the chain.
+// StoresText is the "Store text" setting of the project of the chain.
 func (s *Service) StoresText(ctx context.Context, c ledger.Context) (bool, error) {
 	return s.texts.ProjectStoresText(ctx, c)
 }

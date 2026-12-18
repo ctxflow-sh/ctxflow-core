@@ -11,8 +11,7 @@ import (
 
 // URL parts derived by the core: the ingest takes the full URL off the span (it is content, it may carry a query or
 // credentials), so the parts that are safe to show are made here, before, and kept as standard attributes. Never the
-// query, the fragment or the userinfo. The reference is server/ingest/url-parts.ts and `safeTarget` of
-// shared/operation-access.ts; URLs are parsed as the WHATWG URL standard says, as `URL` does.
+// query, the fragment or the userinfo. URLs are parsed as the WHATWG URL standard says.
 
 // urlParts are the safe parts of an absolute URL. Port is only the explicit one ("" when none).
 type urlParts struct {

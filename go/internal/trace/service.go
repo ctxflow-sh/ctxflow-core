@@ -1,6 +1,5 @@
 // Package trace is the read side of the span tables: the pages of spans and traces of an environment and one trace
-// with its spans. The projection module writes the tables; this one only reads them. The reference is server/trace
-// (trace.service.ts, trace.repo.ts, trace.rules.ts and label.ts).
+// with its spans. The projection module writes the tables; this one only reads them.
 package trace
 
 import (

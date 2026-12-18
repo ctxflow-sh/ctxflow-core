@@ -375,7 +375,7 @@ type SpanFloor bool
 const (
 	// WithFloor hides the spans below the retention floor of the environment: every reader of the API.
 	WithFloor SpanFloor = true
-	// WholeLedger reads every span of the environment: the erasure search, which does not apply the floor.
+	// WholeLedger reads every span of the environment: the erasure search, which does not apply the retention floor.
 	WholeLedger SpanFloor = false
 )
 

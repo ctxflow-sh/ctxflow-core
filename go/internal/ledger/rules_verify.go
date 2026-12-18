@@ -34,7 +34,7 @@ type Failure struct {
 	Reason string
 }
 
-// Floor is the row a retention cut left as the start of the chain.
+// Floor is the retention floor of a chain: the row a retention cut left as its start; verification begins after it.
 type Floor struct {
 	Seq        int64
 	Hash       string
@@ -43,7 +43,7 @@ type Floor struct {
 
 // VerifyState is where a verification stands: the next seq, the hash of the last good row and the contents seen.
 // Spans received before lenientUntil may reference a resource or scope that the retention cut deleted (those of the UTC
-// day of the floor event, while a cut is half done).
+// day of the retention floor event, while a cut is half done).
 type VerifyState struct {
 	ExpectedSeq  int64
 	PrevHash     *string

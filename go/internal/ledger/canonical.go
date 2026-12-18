@@ -1,8 +1,8 @@
 // Package ledger holds the pure rules of the append-only evidence ledger: the canonical JSON of a
 // payload, the hashed envelope of an event and the hash chain.
 //
-// The reference is server/ledger/canonical.ts. Every function here must give the same bytes as its
-// TypeScript counterpart, because one byte of difference breaks every stored chain.
+// The bytes are a storage format: chains already stored were hashed with them, so one byte of difference breaks
+// every stored chain.
 package ledger
 
 import (

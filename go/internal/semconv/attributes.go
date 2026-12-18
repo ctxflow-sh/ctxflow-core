@@ -101,7 +101,7 @@ func ValidAttributeName(key string) bool {
 }
 
 // Problem is why an attribute object is not valid: the JSON pointer of the value and what is wrong with it, in the
-// words of the validator the TypeScript core uses.
+// wording clients already receive.
 type Problem struct {
 	Path    string
 	Message string

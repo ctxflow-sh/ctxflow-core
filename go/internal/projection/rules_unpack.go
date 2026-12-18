@@ -20,7 +20,7 @@ import (
 // never the span name. Each family has one discriminator attribute: `ctxflow.agent.operation` (an agent invocation),
 // `ctxflow.llm.operation` (a model call), `ctxflow.tool.kind` (a tool call), `ctxflow.ingest.operation` and
 // `ctxflow.data.operation` (lineage), `ctxflow.step.name` (a step). Model, provider and token attributes are read
-// from any span that carries them. The reference is server/trace/unpack.ts.
+// from any span that carries them.
 
 // columns are the columns the unpacker fills: every column of `span` but the identity of the row and what the span
 // event itself carries (names, times, status). All are written (null when the span does not say), so a rebuild
@@ -134,8 +134,9 @@ func finite(f float64) *float64 {
 	return &f
 }
 
-// declaredC1 are the C1 keys of one item's metadata (a JSON object as text), as the JSON object stored in `declared`.
-func declaredC1(metadata *string) json.RawMessage {
+// declaredSource is the source identity keys of one item's metadata (a JSON object as text), as the JSON object
+// stored in `declared`.
+func declaredSource(metadata *string) json.RawMessage {
 	if metadata == nil {
 		return nil
 	}
@@ -153,7 +154,7 @@ func declaredC1(metadata *string) json.RawMessage {
 		return nil
 	}
 	out := map[string]string{}
-	for _, key := range c1Keys {
+	for _, key := range declaredSourceKeys {
 		v, ok := scalarString(object[key])
 		if !ok {
 			continue
@@ -170,9 +171,9 @@ func declaredC1(metadata *string) json.RawMessage {
 	return jsonObject(out)
 }
 
-// c1Keys are the C1 keys (source identity and version) a context item can declare about the content it got, plus the
-// C7 source and kind of a record.
-var c1Keys = []string{
+// declaredSourceKeys are the keys (source identity and version) a context item can declare about the content it got,
+// plus the data source and kind of a record.
+var declaredSourceKeys = []string{
 	semconv.SourceID, semconv.SourceVersion, semconv.SourceHash, semconv.SourceTitle, semconv.ChunkerVersion,
 	semconv.EmbedModel, semconv.DataSource, semconv.DataKind,
 }
@@ -240,7 +241,7 @@ func documentsOf(a *Attributes, spanID string, isRecordWrite bool) []documentRow
 		id, textHash := textAt(ids, j), textAt(hashes, j)
 		row := documentRow{
 			Rank: j, ItemRef: boundKey(itemRefOf(id, textHash, spanID, j)), Kind: "chunk", TextHash: textHash,
-			Score: numberAt(scores, j), Declared: declaredC1(textAt(metadata, j)), Identified: id != nil,
+			Score: numberAt(scores, j), Declared: declaredSource(textAt(metadata, j)), Identified: id != nil,
 		}
 		if textHash != nil && sha256Hex.MatchString(*textHash) {
 			row.ContentHash = textHash

@@ -9,13 +9,13 @@ import (
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The request schema: a decoded request tree (JSON or protobuf, with the field names of the JSON mapping) becomes
-// the typed model, or the first problem is reported with its path. It follows server/ingest/otlp-schema.ts, which
-// reads a tree as the JSON mapping says: unknown fields are dropped, absent fields take their default, ids are hex
-// text (JSON) or bytes (protobuf), 64-bit integers are decimal text or numbers.
+// the typed model, or the first problem is reported with its path. It reads a tree as the JSON mapping says: unknown fields are dropped, absent fields take their
+// default, ids are hex text (JSON) or bytes (protobuf), 64-bit integers are decimal text or numbers.
 //
 // The tree holds nil, bool, string, []byte, float64, []any and map[string]any.
 
@@ -32,7 +32,7 @@ func (i *issue) under(segment string) *issue {
 
 func bad(msg string) *issue { return &issue{msg: msg} }
 
-// schemaMessage is the message of a request that fails the schema, as the TypeScript core writes it.
+// schemaMessage is the message of a request that fails the schema. Clients depend on its text.
 func (i *issue) schemaMessage() string {
 	return "invalid ExportTraceServiceRequest at " + strings.Join(i.path, ".")
 }
@@ -54,11 +54,8 @@ func (o object) field(name string) (any, bool) {
 	return v, ok
 }
 
-// maxSafeInteger is Number.MAX_SAFE_INTEGER: zod's int() accepts no integer beyond it.
-const maxSafeInteger = 1<<53 - 1
-
 // isInteger is Number.isSafeInteger.
-func isInteger(f float64) bool { return math.Abs(f) <= maxSafeInteger && f == math.Trunc(f) }
+func isInteger(f float64) bool { return math.Abs(f) <= jsnum.MaxSafeInteger && f == math.Trunc(f) }
 
 const maxUint32 = 0xffffffff
 

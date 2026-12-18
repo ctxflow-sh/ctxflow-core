@@ -52,7 +52,7 @@ type LockStoresTextParams struct {
 	ProjectID string
 }
 
-// «Store text» read FOR SHARE inside the append transaction: a PATCH that switches it off waits for the appends in
+// The "Store text" setting read FOR SHARE inside the append transaction: a PATCH that switches it off waits for the appends in
 // flight, and an append that comes after it sees off and stores nothing.
 func (q *Queries) LockStoresText(ctx context.Context, arg LockStoresTextParams) (bool, error) {
 	row := q.db.QueryRow(ctx, lockStoresText, arg.TenantID, arg.ProjectID)
@@ -70,7 +70,7 @@ type StoresTextParams struct {
 	ProjectID string
 }
 
-// «Store text» of a project.
+// The "Store text" setting of a project.
 func (q *Queries) StoresText(ctx context.Context, arg StoresTextParams) (bool, error) {
 	row := q.db.QueryRow(ctx, storesText, arg.TenantID, arg.ProjectID)
 	var store_text bool

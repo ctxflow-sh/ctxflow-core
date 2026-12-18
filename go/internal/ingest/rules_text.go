@@ -11,7 +11,6 @@ import (
 
 // The text of a span as it is stored apart from the ledger: the content attributes that splitContent took off the
 // span, its events and links, and the status message, each as one text with its size, under the caps below. Pure.
-// The reference is server/ingest/text.ts and server/text/roles.ts.
 
 const (
 	// maxTextBytesPerAttribute is the most UTF-8 bytes kept of one attribute value; the rest is cut (truncated).

@@ -55,7 +55,7 @@ type ChainFloorRow struct {
 	ReceivedAt time.Time
 }
 
-// The floor a retention cut stored for the chain.
+// The retention floor a cut stored for the chain.
 func (q *Queries) ChainFloor(ctx context.Context, arg ChainFloorParams) (ChainFloorRow, error) {
 	row := q.db.QueryRow(ctx, chainFloor, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
 	var i ChainFloorRow

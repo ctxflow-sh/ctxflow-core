@@ -8,21 +8,21 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // Structural checks of OTLP attributes (keys, nesting, counts, storable values) and the content split: content
 // attributes are taken off the span (splitContent) to be stored apart or dropped; in a resource or scope the core
-// rejects them (assertNoContent). Pure functions. The reference is server/ingest/attributes.ts.
+// rejects them (assertNoContent). Pure functions.
 
 var base64Re = regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$`)
 
 var (
-	int64Min = new(big.Int).Neg(new(big.Int).Lsh(big.NewInt(1), 63))
-	int64Max = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 63), big.NewInt(1))
-	// maxSafeInt is 2^53-1, the largest integer a JavaScript number holds exactly.
-	maxSafeInt = big.NewInt(1<<53 - 1)
+	int64Min   = new(big.Int).Neg(new(big.Int).Lsh(big.NewInt(1), 63))
+	int64Max   = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 63), big.NewInt(1))
+	maxSafeInt = big.NewInt(jsnum.MaxSafeInteger)
 )
 
 // show caps what an error message repeats of an attacker-chosen key.

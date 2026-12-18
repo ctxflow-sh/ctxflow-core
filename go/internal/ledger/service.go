@@ -143,9 +143,9 @@ func writeRows(ctx context.Context, tx db.TenantTx, c Context, rows []NewEvent, 
 type Verification struct {
 	// OK is false when Failure is set.
 	OK bool
-	// Checked is the events checked: those after the floor up to the head.
+	// Checked is the events checked: those after the retention floor up to the head.
 	Checked int64
-	// Floor is the seq of the floor a retention cut stored; nil for a chain never cut.
+	// Floor is the seq of the retention floor; nil for a chain never cut.
 	Floor   *int64
 	Failure *Failure
 }

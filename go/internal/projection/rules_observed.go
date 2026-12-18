@@ -12,10 +12,10 @@ import (
 )
 
 // The `obs_*` columns: an observer event the span reports (`ctxflow.observe.index` or `ctxflow.observe.source`
-// present), and the data source and kind of the records a span writes. Observer spans are deprecated (no producer
-// since the edge observers were retired); they stay readable for data from earlier builds. An observer span that
+// present), and the data source and kind of the records a span writes. Observer spans are no longer
+// produced; stored ones stay readable. An observer span that
 // misses an attribute the event cannot do without, or has an invalid one, gives no event: the span keeps its other
-// columns. The reference is server/trace/unpack-observed.ts.
+// columns.
 
 // observedColumns are the `obs_*` columns of `span`.
 type observedColumns struct {

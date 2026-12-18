@@ -68,7 +68,7 @@ func loadHidden(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	return out, nil
 }
 
-// readEvents is the next page of ledger rows of an environment after seq `after`, up to `cut`, from the floor.
+// readEvents is the next page of ledger rows of an environment after seq `after`, up to `cut`, from the retention floor.
 func readEvents(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after, cut int64, from time.Time) ([]EventsAfterRow, error) {
 	rows, err := New(db.Q(tx)).EventsAfter(ctx, EventsAfterParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,
@@ -80,7 +80,7 @@ func readEvents(ctx context.Context, tx db.TenantTx, sc scope, environmentID str
 	return rows, nil
 }
 
-// readTexts is the next page of span_text rows of an environment after row id `after`, up to `cut`, from the floor.
+// readTexts is the next page of span_text rows of an environment after row id `after`, up to `cut`, from the retention floor.
 func readTexts(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after, cut int64, from time.Time) ([]TextAfterRow, error) {
 	rows, err := New(db.Q(tx)).TextAfter(ctx, TextAfterParams{
 		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,

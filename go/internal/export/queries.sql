@@ -31,7 +31,7 @@ ORDER BY seq
 LIMIT @row_limit;
 
 -- name: TextAfter :many
--- The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the floor.
+-- The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
 SELECT id, environment_id, seq, trace_id, span_id, location, "position", key, value, bytes, truncated, received_at, expired_at
 FROM span_text
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id

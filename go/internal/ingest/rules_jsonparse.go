@@ -246,7 +246,7 @@ func (p *jsonParser) str() (any, error) {
 		default:
 			r, size := utf8.DecodeRune(p.b[p.pos:])
 			if r == utf8.RuneError && size == 1 {
-				// Node decodes the body as UTF-8 before it parses: an invalid byte reads as U+FFFD.
+				// The body is decoded as UTF-8 before it is parsed: an invalid byte reads as U+FFFD.
 				sb.WriteRune(utf8.RuneError)
 			} else {
 				sb.Write(p.b[p.pos : p.pos+size])

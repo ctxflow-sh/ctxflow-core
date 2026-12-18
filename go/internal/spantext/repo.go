@@ -10,7 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
-// readStoresText is «Store text» of the project (false when the project is gone). One short read.
+// readStoresText is the "Store text" setting of the project (false when the project is gone). One short read.
 func readStoresText(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (bool, error) {
 	on, err := New(db.Q(tx)).StoresText(ctx, StoresTextParams{TenantID: tenantID, ProjectID: projectID})
 	if errors.Is(err, db.ErrNoRows) {
@@ -22,7 +22,7 @@ func readStoresText(ctx context.Context, tx db.TenantTx, tenantID, projectID str
 	return on, nil
 }
 
-// readStoresTextLocked reads «Store text» FOR SHARE inside the append transaction.
+// readStoresTextLocked reads the "Store text" setting FOR SHARE inside the append transaction.
 func readStoresTextLocked(ctx context.Context, tx db.TenantTx, c ledger.Context) (bool, error) {
 	on, err := New(db.Q(tx)).LockStoresText(ctx, LockStoresTextParams{TenantID: c.TenantID, ProjectID: c.ProjectID})
 	if errors.Is(err, db.ErrNoRows) {

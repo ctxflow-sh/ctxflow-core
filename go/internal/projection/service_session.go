@@ -9,7 +9,7 @@ import (
 )
 
 // The calls of the rebuild against the database: one transaction per call, each with row-level security set to the
-// chain and a statement timeout of batchTimeout. The reference is `openRebuildSession` of server/trace/trace.repo.ts.
+// chain and a statement timeout of batchTimeout.
 
 // batchTimeout is the statement timeout of one batch transaction.
 const batchTimeout = 60 * time.Second
