@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
@@ -42,6 +43,8 @@ type Serve struct {
 	// Jobs is "off" to stop this process from running the background jobs (an external scheduler runs
 	// `ctxflow sweep` instead); empty or "on" runs them.
 	Jobs string `env:"CTXFLOW_JOBS"`
+	// SPADir is a directory with the built web app; empty serves the copy embedded in the binary.
+	SPADir string `env:"CTXFLOW_SPA_DIR"`
 	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST, as in the Node server.
 	Host string `env:"HOST"`
 	// Port is the listen port. NITRO_PORT wins over PORT, as in the Node server.
@@ -105,6 +108,7 @@ func (c Serve) validate() error {
 	if c.Jobs != "" && c.Jobs != "on" && c.Jobs != "off" {
 		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS must be on or off, got %q", c.Jobs))
 	}
+	errs = append(errs, c.validateSPADir())
 	ports := []struct{ name, value string }{{"PORT", c.Port}, {"NITRO_PORT", c.NitroPort}}
 	for _, p := range ports {
 		if p.value == "" {
@@ -115,6 +119,17 @@ func (c Serve) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validateSPADir checks that CTXFLOW_SPA_DIR, when set, is an existing directory.
+func (c Serve) validateSPADir() error {
+	if c.SPADir == "" {
+		return nil
+	}
+	if info, err := os.Stat(c.SPADir); err != nil || !info.IsDir() {
+		return fmt.Errorf("CTXFLOW_SPA_DIR must be an existing directory, got %q", c.SPADir)
+	}
+	return nil
 }
 
 // minSecretLength is the shortest BETTER_AUTH_SECRET the Node server accepts.

@@ -40,6 +40,9 @@ type Config struct {
 	Logger *slog.Logger
 	// Version is the version written to the OpenAPI document.
 	Version string
+	// Fallback, when set, answers a request that matches no route and is not under /api or /v1 (the web app).
+	// Those prefixes keep the error envelope.
+	Fallback http.Handler
 }
 
 // API is the router of the core and the registry of its operations.
