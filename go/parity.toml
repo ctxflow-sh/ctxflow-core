@@ -30,4 +30,9 @@ files = [
   "tests/integration/ingest-wire.test.ts",
   "tests/integration/record-detail.test.ts",
   "tests/integration/pipeline-graph.test.ts",
+  "tests/integration/reads-instance.test.ts",
+  "tests/integration/run-error-event.test.ts",
+  "tests/integration/lineage.test.ts",
+  "tests/integration/knowledge-deletes-and-reads.test.ts",
+  "tests/integration/pipelines.test.ts",
 ]
