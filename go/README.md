@@ -23,6 +23,9 @@ Health answers 503 when the database ping does not finish in 5 s (the Node serve
 | `CTXFLOW_DATABASE_URL` | none    | Postgres URL of the application role. Required |
 | `PORT` / `NITRO_PORT`  | `3000`  | Listen port (`NITRO_PORT` wins)                |
 | `HOST` / `NITRO_HOST`  | all     | Listen interface (`NITRO_HOST` wins)           |
+| `BETTER_AUTH_SECRET`   | none    | Signs the session cookie, 32+ characters. Required |
+| `BETTER_AUTH_URL`      | none    | Public URL of the app: https, or http for localhost. Picks the cookie names and is the origin a mutating request must come from. Required |
+| `CTXFLOW_INSTANCE_ADMINS` | empty | Emails of the instance administrators, separated by commas (a verified email only) |
 
 Every configuration problem is reported at once, and the process exits with a non-zero status.
 

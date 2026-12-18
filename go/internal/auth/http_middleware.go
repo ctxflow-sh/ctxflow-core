@@ -1,0 +1,146 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"strings"
+)
+
+// extras are the response headers a credential check asks for. The Authenticator sees only the
+// request, so Middleware puts an extras in its context and applies it when the response starts.
+type extras struct {
+	set []header
+	add []header
+}
+
+type header struct{ name, value string }
+
+type extrasKey struct{}
+
+// setHeader sets a response header of the request in ctx; addHeader appends one value. Both do
+// nothing when the request did not go through Middleware.
+func setHeader(ctx context.Context, name, value string) {
+	if e, ok := ctx.Value(extrasKey{}).(*extras); ok {
+		e.set = append(e.set, header{name, value})
+	}
+}
+
+func addHeader(ctx context.Context, name, value string) {
+	if e, ok := ctx.Value(extrasKey{}).(*extras); ok {
+		e.add = append(e.add, header{name, value})
+	}
+}
+
+// extrasWriter applies the extras when the response starts.
+type extrasWriter struct {
+	http.ResponseWriter
+	extras  *extras
+	started bool
+}
+
+func (w *extrasWriter) start() {
+	if w.started {
+		return
+	}
+	w.started = true
+	h := w.Header()
+	for _, e := range w.extras.set {
+		h.Set(e.name, e.value)
+	}
+	for _, e := range w.extras.add {
+		h.Add(e.name, e.value)
+	}
+}
+
+// WriteHeader implements http.ResponseWriter.
+func (w *extrasWriter) WriteHeader(status int) {
+	w.start()
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// Write implements http.ResponseWriter.
+func (w *extrasWriter) Write(b []byte) (int, error) {
+	w.start()
+	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (w *extrasWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Middleware guards a handler with the origin check for requests that use a cookie (see CSRF) and
+// lets the Authenticator set response headers. It wraps the whole server, outside the API.
+func Middleware(cfg Config, next http.Handler) http.Handler {
+	origin, _ := OriginOf(cfg.BaseURL)
+	guarded := csrf(origin, next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e := &extras{}
+		ctx := context.WithValue(r.Context(), extrasKey{}, e)
+		guarded.ServeHTTP(&extrasWriter{ResponseWriter: w, extras: e}, r.WithContext(ctx))
+	})
+}
+
+var (
+	safeMethods = map[string]bool{http.MethodGet: true, http.MethodHead: true, http.MethodOptions: true}
+	// A bearer key without a session cookie is no ambient credential: a browser never adds it on its own.
+	bearerHeader = regexp.MustCompile(`(?i)^Bearer +\S+$`)
+	sessionToken = regexp.MustCompile(`(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=`)
+	// Routes that take no cookie: the signature of the license certificate, and the MCP server (it
+	// only reads Authorization: Bearer) authenticate them.
+	csrfExempt = map[string]bool{"/api/license/org-cert": true, "/api/v1/mcp": true}
+)
+
+// csrf is the CSRF guard of the mutating routes of the API: a request must come from the app origin
+// (Origin, or Referer when the browser sends no Origin) and, when it has a body, be application/json,
+// which a cross-site form cannot send. A request to /api/v1 with Authorization: Bearer and no
+// session cookie skips the origin check. /api/auth is not covered: it keeps its own checks.
+func csrf(appOrigin string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		if !strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/api/auth/") ||
+			safeMethods[r.Method] || csrfExempt[path] {
+			next.ServeHTTP(w, r)
+			return
+		}
+		keyOnly := strings.HasPrefix(path, "/api/v1/") &&
+			bearerHeader.MatchString(r.Header.Get("Authorization")) &&
+			!sessionToken.MatchString(r.Header.Get("Cookie"))
+		if !keyOnly && !fromOrigin(r, appOrigin) {
+			refuse(w, http.StatusForbidden, "FORBIDDEN", "Forbidden origin")
+			return
+		}
+		if hasBody(r) && !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+			refuse(w, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// fromOrigin is true when the Origin header, or without one the origin of Referer, is the app origin.
+func fromOrigin(r *http.Request, appOrigin string) bool {
+	if sender, ok := r.Header["Origin"]; ok {
+		return sender[0] == appOrigin
+	}
+	sender, ok := OriginOf(r.Header.Get("Referer"))
+	return ok && sender == appOrigin
+}
+
+func hasBody(r *http.Request) bool {
+	return r.ContentLength > 0 || len(r.TransferEncoding) > 0
+}
+
+// refuse answers with the error envelope of the API.
+func refuse(w http.ResponseWriter, status int, code, message string) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "private, no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Defined bool   `json:"defined"`
+		Code    string `json:"code"`
+		Status  int    `json:"status"`
+		Message string `json:"message"`
+	}{false, code, status, message}) // the client is gone when this fails; nothing to do
+}

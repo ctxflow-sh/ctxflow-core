@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
@@ -77,13 +77,15 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	// No credential check exists yet: DenyAll refuses every guarded operation until it does.
-	contract := api.New(api.Config{Auth: guard.DenyAll{}, Logger: logger, Version: version})
+	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, InstanceAdmins: cfg.InstanceAdmins}
+	authenticator := auth.NewAuthenticator(auth.NewService(pool, logger), authCfg)
+	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
-	handler, err := contract.Handler()
+	apiHandler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}
+	handler := auth.Middleware(authCfg, apiHandler)
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
 	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
