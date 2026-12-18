@@ -29,10 +29,9 @@ var noTextNeeded = map[string]bool{"Unlicense": true, "0BSD": true, "MIT-0": tru
 var fallbackByLicense = map[string]string{"Apache-2.0": "Apache-2.0.txt"}
 
 // fallbackByPackage is the same for one package (name@major) whose text carries its own copyright line.
-// @vue/devtools-api 6: the LICENSE of vuejs/devtools-v6 at v6.6.4. @cfworker/json-schema 4: the LICENSE.md of cfworker/cfworker.
+// @vue/devtools-api 6: the LICENSE of vuejs/devtools-v6 at v6.6.4.
 var fallbackByPackage = map[string]string{
-	"@vue/devtools-api@6":     "MIT-vue-devtools-api.txt",
-	"@cfworker/json-schema@4": "MIT-cfworker-json-schema.txt",
+	"@vue/devtools-api@6": "MIT-vue-devtools-api.txt",
 }
 
 // checkPolicy fails when the component carries a copyleft licence.

@@ -1,9 +1,14 @@
 import { z } from "zod";
-import { licenseStatusSchema } from "../../shared/license.ts";
 import { E2E_ENV, E2E_INSTANCE_ADMIN_EMAIL } from "./global-setup.ts";
 import { expect, test } from "./fixtures.ts";
 
 const FEATURE = "ctxflow_test_paid_feature";
+
+/** What the specs read of `GET /api/v1/license`: the state and the plan. */
+const licenseStatusSchema = z.object({
+  state: z.string(),
+  plan: z.string().nullable(),
+});
 
 /** POSTs to the control API of the license-server stub that the built server talks to. */
 async function control(path: string, body: unknown): Promise<unknown> {

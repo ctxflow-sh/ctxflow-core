@@ -86,19 +86,19 @@ The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, c
 
 ### Layout
 
-| Path                 | What it is                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------ |
-| `go/`                | The server: one Go module (`cmd/ctxflow`, `internal/<module>`, migrations)                 |
-| `go/migrations/`     | The schema, as goose migrations (the baseline plus every change after it)                  |
-| `go/openapi.json`    | The OpenAPI document of the API, produced by the Go binary                                 |
-| `app/`               | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                                         |
-| `app/src/generated/` | The API client of the web UI, generated from `go/openapi.json`                             |
-| `shared/`            | Code the web UI and the tests share (types, rules, the API contract schemas)               |
-| `tests/`             | Integration, e2e and upgrade suites: black-box over HTTP against the binary                |
-| `scripts/`           | Scripts of the TypeScript side (API client check, quality ratchet)                         |
-| `docker/`            | The image entrypoint and the script that creates the database roles                        |
-| `deploy/`            | The self-hosting kit (compose stack, Caddy, backups): [deploy/README.md](deploy/README.md) |
-| `docs/`              | [Getting started](docs/onboarding.md): sign-in, projects, API keys, the read API           |
+| Path                 | What it is                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `go/`                | The server: one Go module (`cmd/ctxflow`, `internal/<module>`, migrations)                              |
+| `go/migrations/`     | The schema, as goose migrations (the baseline plus every change after it)                               |
+| `go/openapi.json`    | The OpenAPI document of the API, produced by the Go binary                                              |
+| `app/`               | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                                                      |
+| `app/src/generated/` | The API client of the web UI, generated from `go/openapi.json`                                          |
+| `shared/`            | Code the web UI and the tests share (display rules, constants; roles and error codes generated from Go) |
+| `tests/`             | Integration, e2e and upgrade suites: black-box over HTTP against the binary                             |
+| `scripts/`           | Scripts of the TypeScript side (API client check, quality ratchet)                                      |
+| `docker/`            | The image entrypoint and the script that creates the database roles                                     |
+| `deploy/`            | The self-hosting kit (compose stack, Caddy, backups): [deploy/README.md](deploy/README.md)              |
+| `docs/`              | [Getting started](docs/onboarding.md): sign-in, projects, API keys, the read API                        |
 
 How `go/` is layered and which rules are enforced: [go/ARCHITECTURE.md](go/ARCHITECTURE.md). Rules for contributors: [AGENTS.md](AGENTS.md).
 
@@ -280,7 +280,7 @@ The rate limit of `/api/auth/*` is in memory per process: with more than one rep
 
 Organization (tenant) → project (isolation boundary) → environment. Organizations, members and invitations follow the better-auth table layout; `project` and `environment` are own tables. Every row carries `tenant_id` (the organization id); `environment` has a composite FK `(tenant_id, project_id)` so it cannot point at another tenant's project. A new project gets the environments `dev`, `staging` and `prod`. Row-level security on `tenant_id` is described in Row-level security.
 
-Roles are org-level (the permission table is `shared/access.ts`; the server enforces it on every request):
+Roles are org-level (the permission matrix is defined in `go/internal/auth/rules.go`, which enforces it on every request; `shared/generated/access.ts` is generated from it by `make -C go shared-gen`):
 
 | Role     | Organization   | Members, invitations | Projects                                    | Environments                 | API keys             |
 | -------- | -------------- | -------------------- | ------------------------------------------- | ---------------------------- | -------------------- |

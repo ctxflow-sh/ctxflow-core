@@ -81,7 +81,7 @@ async function expectChainVerifies(
   });
 }
 
-describe("ledger retention: the scheduled ledger:sweep", () => {
+describe("ledger retention: the ledger:sweep", () => {
   it("deletes what is older than the retention, keeps the rest and verifies from the floor", async () => {
     // Batch 1 arrives, then it is moved back ten days (rows and text of the same
     // UTC day, so its resources and scopes stay in the day of its spans).

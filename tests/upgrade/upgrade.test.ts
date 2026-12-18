@@ -13,8 +13,7 @@ import type {
   Page,
   TurnSummary,
 } from "../../shared/agent-read";
-import type { EnvironmentMetrics } from "../../shared/metrics";
-import type { OmissionKind, OmissionSummary } from "../../shared/omissions";
+import type { OmissionKind } from "../../shared/omissions";
 import {
   APP_PASSWORD,
   OWNER_PASSWORD,
@@ -22,13 +21,17 @@ import {
   requireImage,
   type CoreContainer,
 } from "./docker.ts";
+import type {
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsOmissionSummaryBody as OmissionSummary,
+} from "../../app/src/generated/api/types.gen";
 
 /**
  * Upgrades a database WITH DATA from the previous release image to the current one, as an operator
  * does: old image (roles, migrate, serve), data through the HTTP API, old container stopped, the
  * current image migrates (`ctxflow migrate`, then serve), the projection rebuilt, then the public
  * read API, the ledger chain, the API keys and the session compared with what the old server held
- * (and the spike figures in `tests/fixtures/spike/expected.json`).
+ * (and the figures in `tests/fixtures/agent-traces/expected.json`).
  *
  * `CTXFLOW_UPGRADE_FROM_IMAGE`: the previous release (required). `CTXFLOW_UPGRADE_TO_IMAGE`: the
  * image under test (required). Both must be in the local Docker image store. They may be the same
@@ -67,12 +70,12 @@ interface Usage {
 }
 
 const fixture = (file: string) =>
-  new URL(`../fixtures/spike/${file}`, import.meta.url);
+  new URL(`../fixtures/agent-traces/${file}`, import.meta.url);
 const expected = JSON.parse(readFileSync(fixture("expected.json"), "utf8")) as {
   usage: Record<Case, Usage>;
 } & Record<Case, Expected>;
 
-/** Requests of a gzip fixture of `tests/fixtures/spike`. */
+/** Requests of a gzip fixture of `tests/fixtures/agent-traces`. */
 function fixtureRequests(name: Case): unknown[] {
   return JSON.parse(
     gunzipSync(readFileSync(fixture(`${name}.otlp.json.gz`))).toString("utf8"),

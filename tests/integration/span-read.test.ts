@@ -46,8 +46,11 @@ import type {
   TurnSummary,
 } from "../../shared/agent-read";
 import type { TraceDetail } from "../../shared/trace-read";
-import type { EnvironmentMetrics } from "../../shared/metrics";
-import type { OmissionKind, OmissionSummary } from "../../shared/omissions";
+import type { OmissionKind } from "../../shared/omissions";
+import type {
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsOmissionSummaryBody as OmissionSummary,
+} from "../../app/src/generated/api/types.gen";
 
 const cases = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
 let admin: postgres.Sql;
@@ -64,7 +67,7 @@ afterAll(async () => {
 });
 
 const fixture = (file: string) =>
-  new URL(`../fixtures/spike/${file}`, import.meta.url);
+  new URL(`../fixtures/agent-traces/${file}`, import.meta.url);
 
 interface Expected {
   spans: number;

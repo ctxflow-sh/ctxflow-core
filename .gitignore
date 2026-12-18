@@ -1,7 +1,5 @@
 node_modules
-.output
 .nitro
-.data
 dist
 .env
 .env.*
@@ -9,6 +7,4 @@ dist
 .quality
 test-results
 playwright-report
-.wrangler
-.dev.vars*
 

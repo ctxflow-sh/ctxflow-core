@@ -3,7 +3,6 @@ import postgres from "postgres";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { TurnDetail } from "../../shared/agent-read";
-import type { EnvironmentMetrics } from "../../shared/metrics";
 import { turnTextSchema, type TurnText } from "../../shared/turn-text";
 import {
   WINDOW,
@@ -24,6 +23,7 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
+import type { AnalyticsEnvironmentMetricsBody as EnvironmentMetrics } from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -80,7 +80,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-describe("text retention: the scheduled text:sweep", () => {
+describe("text retention: the text:sweep", () => {
   it("deletes expired text and leaves metrics and lineage intact", async () => {
     const tenant = await ingestFixture(admin, server, "ctxobs", {
       transform: addText,

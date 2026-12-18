@@ -82,7 +82,7 @@ Known limits: the texts of rules not listed above (patterns, unions, custom refi
 
 Requests are checked against the better-auth table layout and stored formats. Points to know:
 
-- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, off the MCP path (OAuth is always on; `CTXFLOW_OAUTH=off` is not read). Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
+- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, off the MCP path (OAuth is on unless `CTXFLOW_OAUTH=off`, read in `internal/oauth/rules.go`). Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
 - A key is read in short read-only transactions; one UPDATE counts the rate window and records the use of the key (`last_request`, `updated_at`). A request refused by the rate limit does not record a use A database failure on any path is a 500.
 - When a session is renewed on read, the server writes the session cookie again (`Set-Cookie`, same attributes as better-auth, `Max-Age` 7 days): see `setSessionCookie` in `internal/auth/http.go`.
 - `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After`, `WWW-Authenticate` and `Set-Cookie`; without it those headers are not sent.

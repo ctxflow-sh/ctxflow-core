@@ -4,7 +4,6 @@
   "ignore": [
     "**/node_modules/**",
     "**/dist/**",
-    "**/.output/**",
     "app/src/components/ui/**",
     "app/src/generated/**"
   ],

@@ -240,7 +240,7 @@ describe("ledger rows written by POST /v1/traces", () => {
 /*
  * Tampered chains stay in the shared database after the tests (the ledger is append-only, so the test cannot
  * repair them). They are harmless to the rest of the suite: every tenant of this file is a fresh one, and the
- * global jobs (the scheduled sweeps run through `runTaskUntil`) act per organization on what the retention
+ * global jobs (the sweeps run through `runTaskUntil`) act per organization on what the retention
  * and purge rules select (old events, deleted projects), which these young, live tenants do not match.
  * Chain verify is per environment, so a broken chain here never shows in another test's verify.
  */

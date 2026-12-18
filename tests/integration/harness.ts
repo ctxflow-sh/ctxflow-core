@@ -4,8 +4,9 @@ import type postgres from "postgres";
 import { inject } from "vitest";
 import { startBuiltServer, type RunningServer } from "../support/server.ts";
 import type { ConversationSummary, Page } from "../../shared/agent-read";
-import type { OmissionKind, OmissionPage } from "../../shared/omissions";
+import type { OmissionKind } from "../../shared/omissions";
 import { AUTH_SECRET, seedTenant, type Tenant } from "./seed.ts";
+import type { AnalyticsOmissionPageBody as OmissionPage } from "../../app/src/generated/api/types.gen";
 
 export type { RunningServer };
 
@@ -166,9 +167,9 @@ export function getRaw(
 }
 
 const fixtureUrl = (file: string): URL =>
-  new URL(`../fixtures/spike/${file}`, import.meta.url);
+  new URL(`../fixtures/agent-traces/${file}`, import.meta.url);
 
-/** Requests of a gzip fixture of `tests/fixtures/spike`. */
+/** Requests of a gzip fixture of `tests/fixtures/agent-traces`. */
 function fixtureRequests(file: string): unknown[] {
   return JSON.parse(
     gunzipSync(readFileSync(fixtureUrl(file))).toString("utf8"),

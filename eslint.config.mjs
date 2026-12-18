@@ -12,7 +12,6 @@ import tseslint from "typescript-eslint";
 export default defineConfig(
   {
     ignores: [
-      ".output/**",
       // Leftover of a checkout from before the Go core.
       ".nitro/**",
       "dist/**",

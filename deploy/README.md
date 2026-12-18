@@ -6,7 +6,7 @@ This is the ctxflow side only. Your users install nothing else in their network 
 
 ```
 internet -> caddy :80/:443 -> core :3000 -> postgres :5432   (internal network only)
-                                 backup (cron loop) -> S3
+                                 backup (loop) -> S3
 one-shot, before core: bootstrap-roles (core migrates at its start)
 ```
 
