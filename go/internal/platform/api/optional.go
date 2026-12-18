@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/url"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -23,3 +24,39 @@ func (o *Optional[T]) Receiver() reflect.Value { return reflect.ValueOf(o).Elem(
 
 // OnParamSet records whether the request carried the parameter.
 func (o *Optional[T]) OnParamSet(isSet bool, _ any) { o.IsSet = isSet }
+
+// present is what an Optional says about itself to markPresent.
+type present interface{ markPresent() }
+
+func (o *Optional[T]) markPresent() { o.IsSet = true }
+
+// markPresent sets every Optional field of the input whose query parameter is in the request, empty or not: huma
+// reports a parameter with an empty value as not set, where the TypeScript core reads it as the empty string.
+func markPresent(in any, query any) {
+	values, ok := query.(url.Values)
+	if !ok {
+		return
+	}
+	markStruct(reflect.ValueOf(in).Elem(), values)
+}
+
+func markStruct(v reflect.Value, values url.Values) {
+	if v.Kind() != reflect.Struct {
+		return
+	}
+	t := v.Type()
+	for i := range t.NumField() {
+		f, field := v.Field(i), t.Field(i)
+		if field.Anonymous && field.IsExported() {
+			markStruct(f, values)
+			continue
+		}
+		name := field.Tag.Get("query")
+		if name == "" || !field.IsExported() || !f.CanAddr() {
+			continue
+		}
+		if p, ok := f.Addr().Interface().(present); ok && values.Has(name) {
+			p.markPresent()
+		}
+	}
+}

@@ -7,7 +7,8 @@
 SELECT (
   EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
     AND s.pipeline_ref IS NOT NULL AND s.received_at >= @received_floor)
-  OR EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id)
+  OR EXISTS (SELECT 1 FROM span_artifact_ref r JOIN span x ON x.id = r.span_id AND x.received_at >= @received_floor
+    WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id)
 )::boolean AS found;
 
 -- name: PipelineRunPage :many
@@ -138,7 +139,7 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
   AND s.pipeline_ref IS NOT NULL AND s.step_name IS NOT NULL ORDER BY 1 LIMIT @row_limit::bigint;
 
 -- name: PipelineFacetKinds :many
-SELECT DISTINCT r.artifact_kind::text AS value FROM span_artifact_ref r
+SELECT DISTINCT r.artifact_kind::text AS value FROM span_artifact_ref r JOIN span x ON x.id = r.span_id AND x.received_at >= @received_floor
 WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
   AND r.artifact_kind <> '' ORDER BY 1 LIMIT @row_limit::bigint;
 
@@ -176,8 +177,8 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
@@ -197,8 +198,8 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
@@ -220,8 +221,8 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
@@ -239,8 +240,8 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,

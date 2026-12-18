@@ -126,20 +126,25 @@ func firstError(errs ...error) error {
 	return nil
 }
 
-// expandKeys are the group keys of `expand`: up to maxExpandKeys, each 1 to 400 characters.
+// expandKeys are the group keys of `expand`: up to maxExpandKeys, each 1 to 400 characters. A key that is too long is
+// an issue at its position in the list, as zod reports it; too many keys is an issue at `expand`.
 func (in *provenanceInput) expandKeys() ([]string, error) {
 	var keys []string
+	var issues []apierr.ValidationIssue
 	for _, k := range strings.Split(in.Expand, ",") {
 		if k == "" {
 			continue
 		}
 		if len(k) > 400 {
-			return nil, validationAt("expand", "A group key is too long")
+			issues = append(issues, apierr.ValidationIssue{Path: []any{"expand", len(keys)}, Message: "Too big: expected string to have <=400 characters"})
 		}
 		keys = append(keys, k)
 	}
 	if len(keys) > maxExpandKeys {
-		return nil, validationAt("expand", "Too many group keys")
+		issues = append(issues, apierr.ValidationIssue{Path: []any{"expand"}, Message: "Too big: expected array to have <=8 items"})
+	}
+	if len(issues) > 0 {
+		return nil, apierr.NewValidation(issues)
 	}
 	return keys, nil
 }

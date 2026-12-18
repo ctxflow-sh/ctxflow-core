@@ -418,7 +418,7 @@ func loadFacets(ctx context.Context, tx db.TenantTx, env db.Environment, limit i
 	if steps, err = q.PipelineFacetSteps(ctx, PipelineFacetStepsParams{ReceivedFloor: env.ReceivedFrom(), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RowLimit: lim}); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("facet steps: %w", err)
 	}
-	if kinds, err = q.PipelineFacetKinds(ctx, PipelineFacetKindsParams{TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RowLimit: lim}); err != nil {
+	if kinds, err = q.PipelineFacetKinds(ctx, PipelineFacetKindsParams{ReceivedFloor: env.ReceivedFrom(), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RowLimit: lim}); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("facet kinds: %w", err)
 	}
 	return names, workers, steps, kinds, nil
