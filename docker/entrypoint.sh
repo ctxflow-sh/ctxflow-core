@@ -20,7 +20,7 @@ upgrade_schema() {
         exit 1
       fi
       # A child, so TERM and INT (docker stop) reach it: `sh` as PID 1 ignores them otherwise.
-      node tools/db-migrate.mjs tools/migrations &
+      ctxflow migrate &
       child=$!
       trap 'kill -TERM "$child" 2>/dev/null' TERM INT
       status=0
@@ -40,10 +40,10 @@ upgrade_schema() {
 case "$cmd" in
   serve)
     upgrade_schema
-    exec node .output/server/index.mjs "$@"
+    exec ctxflow serve "$@"
     ;;
-  migrate) exec node tools/db-migrate.mjs tools/migrations "$@" ;;
-  rebuild) exec node tools/span-rebuild.mjs "$@" ;;
-  bootstrap-roles) exec sh tools/01-roles.sh "$@" ;;
+  migrate) exec ctxflow migrate "$@" ;;
+  rebuild) exec ctxflow span rebuild "$@" ;;
+  bootstrap-roles) exec sh /app/tools/01-roles.sh "$@" ;;
   *) exec "$cmd" "$@" ;;
 esac

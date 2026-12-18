@@ -1,51 +1,51 @@
 # syntax=docker/dockerfile:1
-# ctxflow-core image. Commands: (default) server (migrates first in the default `auto` upgrade mode), `migrate`, `rebuild`, `bootstrap-roles` (see docker/entrypoint.sh).
+# ctxflow-core image: the Go core (one static binary, web app embedded). Commands: (default) serve (migrates first in the default `auto` upgrade mode), `migrate`, `rebuild`, `bootstrap-roles` (see docker/entrypoint.sh).
 ARG NODE_VERSION=24
+ARG GO_VERSION=1.27
 
-# The output is plain JS (no native addons), so it is built on the host architecture even for arm64.
-FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS build
+# The web app: plain static files, so it is built on the host architecture even for arm64.
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS web
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# postinstall runs `nitropack prepare`, which needs the sources; skip it here (the build prepares).
+# postinstall runs `nitropack prepare`, which needs the sources; skip it (vite does not need it).
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
-RUN pnpm build && pnpm check:bundle
-# Third-party notices (Nitro drops the LICENSE files of the packages it traces). Shipped at
-# /licenses/THIRD_PARTY_NOTICES.txt; the server route /third-party-notices.txt reads it at runtime.
-RUN node scripts/third-party-notices.ts /notices/THIRD_PARTY_NOTICES.txt
-# The notices step read the source maps; nothing at runtime does. Drop them and the build-time OpenAPI
-# documents (the server generates the public spec at runtime), so the image ships no extra build artifacts.
-RUN find .output -name '*.map' -type f -delete && rm -rf .output/openapi
-# The migrate command: one file with the postgres driver inside, so the image needs no node_modules.
-# The shipped migrations drop their whole-line SQL comments (design notes stay in the source repo); the
-# statement-breakpoint markers are kept because the applier splits statements on them.
-RUN pnpm exec esbuild scripts/db-migrate.ts --bundle --platform=node --format=esm --target=node24 \
-      --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
-      --outfile=/tools/db-migrate.mjs \
- && cp -r server/db/migrations /tools/migrations \
- && sed -i -E '/^[[:space:]]*--/{/-->[[:space:]]*statement-breakpoint/!d}' /tools/migrations/*.sql \
- && cp docker/initdb/01-roles.sh /tools/01-roles.sh
-# The rebuild command (span:rebuild): the same, one self-contained file.
-RUN pnpm exec esbuild server/cli/span-rebuild.ts --bundle --platform=node --format=esm --target=node24 \
-      --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
-      --alias:#shared=./shared --log-level=warning \
-      --outfile=/tools/span-rebuild.mjs
+RUN pnpm exec vite build
 
-FROM node:${NODE_VERSION}-alpine
+# The binary: CGO off, so it needs no libc. Cross-compiled for the target platform on the host architecture.
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=0.0.0-dev
+WORKDIR /src
+COPY go/go.mod go/go.sum go/
+RUN --mount=type=cache,target=/go/pkg/mod cd go && go mod download
+COPY go go
+COPY --from=web /src/dist/app dist/app
+COPY public public
+# `make spa` copies the web app and public/ into the package go:embed reads.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    make -C go spa \
+ && cd go \
+ && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/ctxflow ./cmd/ctxflow
+
+# Alpine, not distroless: `bootstrap-roles` is a shell script that runs psql, and the compose healthcheck uses busybox wget.
+FROM alpine:3.23
 # psql runs the roles script.
 RUN apk add --no-cache postgresql-client \
+ && adduser -D -u 10001 ctxflow \
  && mkdir /licenses && apk list --installed > /licenses/apk-packages.txt
 # `auto`: the server start applies the migrations first (docker/entrypoint.sh).
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 CTXFLOW_UPGRADE_MODE=auto
+ENV HOST=0.0.0.0 PORT=3000 CTXFLOW_UPGRADE_MODE=auto
 WORKDIR /app
-COPY --from=build /src/.output .output
-COPY --from=build /tools tools
-COPY --from=build /notices/THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
+COPY --from=build /out/ctxflow /usr/local/bin/ctxflow
+COPY docker/initdb/01-roles.sh /app/tools/01-roles.sh
 COPY LICENSE /licenses/LICENSE
 COPY ee/LICENSE /licenses/ee/LICENSE
 COPY docker/entrypoint.sh /usr/local/bin/ctxflow-entrypoint
-USER node
+USER ctxflow
 EXPOSE 3000
 ENTRYPOINT ["ctxflow-entrypoint"]
