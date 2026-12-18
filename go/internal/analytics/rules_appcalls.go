@@ -1,7 +1,10 @@
 package analytics
 
 import (
+	"encoding/base64"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -120,6 +123,9 @@ func encodeAppCallsCursor(timeText string, id int64) string { return encodeCurso
 // decodeAppCallsCursor is the position of a cursor; false when it is not one this read made.
 func decodeAppCallsCursor(cursor string) (appCallsCursor, time.Time, bool) {
 	parts := decodeCursor(cursor)
+	if len(parts) == 0 {
+		return decodeLegacyAppCallsCursor(cursor)
+	}
 	if len(parts) < 2 {
 		return appCallsCursor{}, time.Time{}, false
 	}
@@ -133,6 +139,26 @@ func decodeAppCallsCursor(cursor string) (appCallsCursor, time.Time, bool) {
 	}
 	at, ok := parseCursorTime(text)
 	return appCallsCursor{Time: text, ID: id}, at, ok
+}
+
+// decodeLegacyAppCallsCursor reads the old cursor, `ISO time|id` (millisecond time) in base64url, so a page that
+// was open at a deploy goes on.
+func decodeLegacyAppCallsCursor(cursor string) (appCallsCursor, time.Time, bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(cursor, "="))
+	if err != nil {
+		return appCallsCursor{}, time.Time{}, false
+	}
+	timeText, idText, found := strings.Cut(string(raw), "|")
+	if !found || strings.Contains(idText, "|") {
+		return appCallsCursor{}, time.Time{}, false
+	}
+	id, err := strconv.ParseInt(idText, 10, 64)
+	at, atErr := time.Parse(time.RFC3339Nano, timeText)
+	if err != nil || id <= 0 || id > 1<<53-1 || atErr != nil {
+		return appCallsCursor{}, time.Time{}, false
+	}
+	at = at.UTC()
+	return appCallsCursor{Time: at.Format("2006-01-02 15:04:05.000") + "+00", ID: id}, at, true
 }
 
 // parseCursorTime is the instant of a time as Postgres prints a timestamptz.

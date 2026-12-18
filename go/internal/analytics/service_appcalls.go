@@ -78,15 +78,14 @@ func appCallSpansOf(ctx context.Context, tx db.TenantTx, env db.Environment, ent
 	if err != nil {
 		return appCallSpans{}, err
 	}
-	byID := map[int64]*DetailSpan{}
-	for _, t := range traces {
-		for i := range t.Spans {
-			byID[t.Spans[i].ID] = &t.Spans[i]
-		}
+	// The page rows are the exact span rows the page query chose, not the latest version of each span.
+	exact, err := loadAppCallSpans(ctx, tx, env, entries)
+	if err != nil {
+		return appCallSpans{}, err
 	}
 	var in appCallSpans
 	for _, e := range entries {
-		if s := byID[e.ID]; s != nil {
+		if s := exact[e.ID]; s != nil {
 			in.page = append(in.page, s)
 		}
 	}

@@ -203,3 +203,163 @@ func (q *Queries) AppCallPage(ctx context.Context, arg AppCallPageParams) ([]App
 	}
 	return items, nil
 }
+
+const appCallSpansByID = `-- name: AppCallSpansByID :many
+SELECT s.id, s.seq, s.received_at, s.trace_id, s.span_id, s.parent_span_id, s.name, s.service_name, s.started_at, s.ended_at,
+  s.status, s.conversation_key, s.conversation_title, s.end_user_ref, s.pipeline_ref, s.pipeline_name, s.step_name,
+  s.step_kind, s.step_attempt, s.step_status, s.turn_kind, s.agent_name, s.agent_key, s.llm_operation, s.llm_model,
+  s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
+  s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
+  s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
+FROM span s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.id = ANY($4::bigint[]) AND s.received_at >= $5
+`
+
+type AppCallSpansByIDParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Ids           []int64
+	Floor         time.Time
+}
+
+type AppCallSpansByIDRow struct {
+	ID                 int64
+	Seq                int64
+	ReceivedAt         time.Time
+	TraceID            string
+	SpanID             string
+	ParentSpanID       *string
+	Name               string
+	ServiceName        *string
+	StartedAt          *time.Time
+	EndedAt            *time.Time
+	Status             string
+	ConversationKey    *string
+	ConversationTitle  *string
+	EndUserRef         *string
+	PipelineRef        *string
+	PipelineName       *string
+	StepName           *string
+	StepKind           *string
+	StepAttempt        *int32
+	StepStatus         *string
+	TurnKind           *string
+	AgentName          *string
+	AgentKey           *string
+	LlmOperation       *string
+	LlmModel           *string
+	LlmTokensIn        *int64
+	LlmTokensOut       *int64
+	ToolName           *string
+	ToolKind           *string
+	ToolSide           *string
+	ToolRemote         *bool
+	ToolStatus         *string
+	ToolServer         *string
+	ToolDeclaredOp     *string
+	PairID             *string
+	AppProtocol        *string
+	AppSide            *string
+	AppOperation       *string
+	AppScheme          *string
+	AppHost            *string
+	AppPort            *int32
+	AppTarget          *string
+	AppTargetTemplate  *string
+	AppTemplateDerived *bool
+	AppSystem          *string
+	AppServer          *string
+	AppStatusCode      *int32
+	AppStatus          *string
+	AppDeclaredOp      *string
+	AppAccess          *string
+	AppAccessBasis     *string
+	AppProtocolCall    *bool
+	ObsKind            *string
+	ObsDataSource      *string
+}
+
+// The exact span rows of a calls page (row ids the page query chose), with the columns of DetailSpans.
+func (q *Queries) AppCallSpansByID(ctx context.Context, arg AppCallSpansByIDParams) ([]AppCallSpansByIDRow, error) {
+	rows, err := q.db.Query(ctx, appCallSpansByID,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Ids,
+		arg.Floor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AppCallSpansByIDRow
+	for rows.Next() {
+		var i AppCallSpansByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.ReceivedAt,
+			&i.TraceID,
+			&i.SpanID,
+			&i.ParentSpanID,
+			&i.Name,
+			&i.ServiceName,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Status,
+			&i.ConversationKey,
+			&i.ConversationTitle,
+			&i.EndUserRef,
+			&i.PipelineRef,
+			&i.PipelineName,
+			&i.StepName,
+			&i.StepKind,
+			&i.StepAttempt,
+			&i.StepStatus,
+			&i.TurnKind,
+			&i.AgentName,
+			&i.AgentKey,
+			&i.LlmOperation,
+			&i.LlmModel,
+			&i.LlmTokensIn,
+			&i.LlmTokensOut,
+			&i.ToolName,
+			&i.ToolKind,
+			&i.ToolSide,
+			&i.ToolRemote,
+			&i.ToolStatus,
+			&i.ToolServer,
+			&i.ToolDeclaredOp,
+			&i.PairID,
+			&i.AppProtocol,
+			&i.AppSide,
+			&i.AppOperation,
+			&i.AppScheme,
+			&i.AppHost,
+			&i.AppPort,
+			&i.AppTarget,
+			&i.AppTargetTemplate,
+			&i.AppTemplateDerived,
+			&i.AppSystem,
+			&i.AppServer,
+			&i.AppStatusCode,
+			&i.AppStatus,
+			&i.AppDeclaredOp,
+			&i.AppAccess,
+			&i.AppAccessBasis,
+			&i.AppProtocolCall,
+			&i.ObsKind,
+			&i.ObsDataSource,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
