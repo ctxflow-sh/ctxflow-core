@@ -11,12 +11,13 @@ import (
 )
 
 const pipelineFacetKinds = `-- name: PipelineFacetKinds :many
-SELECT DISTINCT r.artifact_kind::text AS value FROM span_artifact_ref r
-WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
-  AND r.artifact_kind <> '' ORDER BY 1 LIMIT $4::bigint
+SELECT DISTINCT r.artifact_kind::text AS value FROM span_artifact_ref r JOIN span x ON x.id = r.span_id AND x.received_at >= $1
+WHERE r.tenant_id = $2 AND r.project_id = $3 AND r.environment_id = $4
+  AND r.artifact_kind <> '' ORDER BY 1 LIMIT $5::bigint
 `
 
 type PipelineFacetKindsParams struct {
+	ReceivedFloor time.Time
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -25,6 +26,7 @@ type PipelineFacetKindsParams struct {
 
 func (q *Queries) PipelineFacetKinds(ctx context.Context, arg PipelineFacetKindsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, pipelineFacetKinds,
+		arg.ReceivedFloor,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -50,14 +52,15 @@ func (q *Queries) PipelineFacetKinds(ctx context.Context, arg PipelineFacetKinds
 
 const pipelineFacetNames = `-- name: PipelineFacetNames :many
 SELECT DISTINCT s.pipeline_name::text AS value FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.pipeline_ref IS NOT NULL AND s.pipeline_name IS NOT NULL ORDER BY 1 LIMIT $4::bigint
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+  AND s.pipeline_ref IS NOT NULL AND s.pipeline_name IS NOT NULL ORDER BY 1 LIMIT $5::bigint
 `
 
 type PipelineFacetNamesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RowLimit      int64
 }
 
@@ -66,6 +69,7 @@ func (q *Queries) PipelineFacetNames(ctx context.Context, arg PipelineFacetNames
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -88,14 +92,15 @@ func (q *Queries) PipelineFacetNames(ctx context.Context, arg PipelineFacetNames
 
 const pipelineFacetSteps = `-- name: PipelineFacetSteps :many
 SELECT DISTINCT s.step_name::text AS value FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.pipeline_ref IS NOT NULL AND s.step_name IS NOT NULL ORDER BY 1 LIMIT $4::bigint
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+  AND s.pipeline_ref IS NOT NULL AND s.step_name IS NOT NULL ORDER BY 1 LIMIT $5::bigint
 `
 
 type PipelineFacetStepsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RowLimit      int64
 }
 
@@ -104,6 +109,7 @@ func (q *Queries) PipelineFacetSteps(ctx context.Context, arg PipelineFacetSteps
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -126,14 +132,15 @@ func (q *Queries) PipelineFacetSteps(ctx context.Context, arg PipelineFacetSteps
 
 const pipelineFacetWorkers = `-- name: PipelineFacetWorkers :many
 SELECT DISTINCT s.service_name::text AS value FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.pipeline_ref IS NOT NULL AND s.step_name IS NOT NULL AND s.service_name IS NOT NULL ORDER BY 1 LIMIT $4::bigint
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+  AND s.pipeline_ref IS NOT NULL AND s.step_name IS NOT NULL AND s.service_name IS NOT NULL ORDER BY 1 LIMIT $5::bigint
 `
 
 type PipelineFacetWorkersParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RowLimit      int64
 }
 
@@ -142,6 +149,7 @@ func (q *Queries) PipelineFacetWorkers(ctx context.Context, arg PipelineFacetWor
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -167,7 +175,8 @@ const pipelineInstrumented = `-- name: PipelineInstrumented :one
 SELECT (
   EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
     AND s.pipeline_ref IS NOT NULL AND s.received_at >= $4)
-  OR EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3)
+  OR EXISTS (SELECT 1 FROM span_artifact_ref r JOIN span x ON x.id = r.span_id AND x.received_at >= $4
+    WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3)
 )::boolean AS found
 `
 
@@ -205,7 +214,7 @@ FROM (
     AND ($6::timestamptz IS NULL OR f.received_at < $6::timestamptz)
 ) t
 JOIN span s ON s.trace_id = t.trace_id
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
   AND s.pipeline_ref IS NOT NULL
 `
 
@@ -249,17 +258,18 @@ func (q *Queries) PipelineOffCarrierFailed(ctx context.Context, arg PipelineOffC
 
 const pipelineRunChildren = `-- name: PipelineRunChildren :many
 SELECT s.pipeline_ref::text AS pipeline_ref FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.pipeline_parent_ref = ANY($4::text[]) AND s.pipeline_ref IS NOT NULL AND NOT (s.pipeline_ref = ANY($5::text[]))
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+  AND s.pipeline_parent_ref = ANY($5::text[]) AND s.pipeline_ref IS NOT NULL AND NOT (s.pipeline_ref = ANY($6::text[]))
 GROUP BY s.pipeline_ref
 ORDER BY min(s.started_at) NULLS LAST, s.pipeline_ref
-LIMIT $6::bigint
+LIMIT $7::bigint
 `
 
 type PipelineRunChildrenParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	Parents       []string
 	Exclude       []string
 	RowLimit      int64
@@ -271,6 +281,7 @@ func (q *Queries) PipelineRunChildren(ctx context.Context, arg PipelineRunChildr
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.Parents,
 		arg.Exclude,
 		arg.RowLimit,
@@ -299,17 +310,17 @@ SELECT to_jsonb(y)::jsonb AS body FROM (SELECT e.run::text AS run, e.exception_t
 FROM unnest($1::text[]) AS u(trace_id)
 CROSS JOIN LATERAL (
   SELECT f.id, f.trace_id, f.span_id FROM span f
-  WHERE f.tenant_id = $2 AND f.project_id = $3 AND f.environment_id = $4
+  WHERE f.tenant_id = $2 AND f.project_id = $3 AND f.environment_id = $4 AND f.received_at >= $5
     AND f.trace_id = u.trace_id AND f.status = 'error'
-    AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $2 AND l.project_id = $3 AND l.environment_id = $4
+    AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $2 AND l.project_id = $3 AND l.environment_id = $4 AND l.received_at >= $5
       AND l.trace_id = f.trace_id AND l.span_id = f.span_id AND l.seq > f.seq)
   LIMIT 1000) f
 CROSS JOIN LATERAL (
-  SELECT ev.attributes ->> $5::text AS run, ev.exception_type, ev.exception_message, ev.time, ev.position
+  SELECT ev.attributes ->> $6::text AS run, ev.exception_type, ev.exception_message, ev.time, ev.position
   FROM span_event ev
   WHERE ev.span_id = f.id AND ev.tenant_id = $2 AND ev.project_id = $3 AND ev.environment_id = $4
-    AND ev.name = 'exception' AND ev.attributes ->> $5::text IS NOT NULL
-    AND ev.attributes ->> $5::text = ANY($6::text[])
+    AND ev.name = 'exception' AND ev.attributes ->> $6::text IS NOT NULL
+    AND ev.attributes ->> $6::text = ANY($7::text[])
   LIMIT 100) e
 ORDER BY e.time NULLS LAST, f.span_id, e.position) y
 `
@@ -319,6 +330,7 @@ type PipelineRunErrorsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RunAttribute  string
 	Runs          []string
 }
@@ -330,6 +342,7 @@ func (q *Queries) PipelineRunErrors(ctx context.Context, arg PipelineRunErrorsPa
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RunAttribute,
 		arg.Runs,
 	)
@@ -352,14 +365,15 @@ func (q *Queries) PipelineRunErrors(ctx context.Context, arg PipelineRunErrorsPa
 }
 
 const pipelineRunKnown = `-- name: PipelineRunKnown :one
-SELECT EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.pipeline_ref = $4::text)::boolean AS known
+SELECT EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+  AND s.pipeline_ref = $5::text)::boolean AS known
 `
 
 type PipelineRunKnownParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RunRef        string
 }
 
@@ -369,6 +383,7 @@ func (q *Queries) PipelineRunKnown(ctx context.Context, arg PipelineRunKnownPara
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RunRef,
 	)
 	var known bool
@@ -378,8 +393,8 @@ func (q *Queries) PipelineRunKnown(ctx context.Context, arg PipelineRunKnownPara
 
 const pipelineRunNames = `-- name: PipelineRunNames :many
 SELECT s.pipeline_ref::text AS pipeline_ref, min(s.pipeline_name)::text AS name FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.pipeline_ref = ANY($4::text[]) AND s.pipeline_name IS NOT NULL
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+  AND s.pipeline_ref = ANY($5::text[]) AND s.pipeline_name IS NOT NULL
 GROUP BY s.pipeline_ref
 `
 
@@ -387,6 +402,7 @@ type PipelineRunNamesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	Runs          []string
 }
 
@@ -401,6 +417,7 @@ func (q *Queries) PipelineRunNames(ctx context.Context, arg PipelineRunNamesPara
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.Runs,
 	)
 	if err != nil {
@@ -427,7 +444,7 @@ FROM unnest($1::text[]) AS u(trace_id)
 CROSS JOIN LATERAL (
   SELECT latest.pipeline_ref FROM (
     SELECT DISTINCT ON (s.span_id) s.pipeline_ref FROM span s
-    WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 AND s.trace_id = u.trace_id
+    WHERE s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 AND s.received_at >= $5 AND s.trace_id = u.trace_id
     ORDER BY s.span_id, s.seq DESC NULLS LAST) latest
   WHERE latest.pipeline_ref IS NOT NULL) v
 GROUP BY u.trace_id
@@ -438,6 +455,7 @@ type PipelineRunOfTracesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 type PipelineRunOfTracesRow struct {
@@ -452,6 +470,7 @@ func (q *Queries) PipelineRunOfTraces(ctx context.Context, arg PipelineRunOfTrac
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 	)
 	if err != nil {
 		return nil, err
@@ -473,7 +492,7 @@ func (q *Queries) PipelineRunOfTraces(ctx context.Context, arg PipelineRunOfTrac
 
 const pipelineRunPage = `-- name: PipelineRunPage :many
 SELECT s.pipeline_ref::text AS pipeline_ref,
-  (to_char(COALESCE(min(s.started_at), 'epoch'::timestamptz) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00')::text AS order_at
+  ((COALESCE(min(s.started_at), 'epoch'::timestamptz) AT TIME ZONE 'UTC')::text || '+00')::text AS order_at
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.pipeline_ref IS NOT NULL
@@ -481,7 +500,7 @@ WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND ($5::timestamptz IS NULL OR s.received_at >= $5::timestamptz)
   AND ($6::timestamptz IS NULL OR s.received_at < $6::timestamptz)
   AND ($7::text IS NULL OR s.pipeline_ref IN (
-    SELECT a.pipeline_ref FROM span_artifact_ref r JOIN span a ON a.id = r.span_id
+    SELECT a.pipeline_ref FROM span_artifact_ref r JOIN span a ON a.id = r.span_id AND a.received_at >= $4
     WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
       AND r.artifact_kind = $7::text AND r.artifact_ref = $8::text
       AND a.pipeline_ref IS NOT NULL))
@@ -634,14 +653,15 @@ func (q *Queries) PipelineRunsWithErrorEvents(ctx context.Context, arg PipelineR
 
 const pipelineTracesOfRuns = `-- name: PipelineTracesOfRuns :many
 SELECT DISTINCT t.trace_id::text AS trace_id FROM span t
-WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-  AND t.pipeline_ref = ANY($4::text[])
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.received_at >= $4
+  AND t.pipeline_ref = ANY($5::text[])
 `
 
 type PipelineTracesOfRunsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	Runs          []string
 }
 
@@ -651,6 +671,7 @@ func (q *Queries) PipelineTracesOfRuns(ctx context.Context, arg PipelineTracesOf
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.Runs,
 	)
 	if err != nil {
@@ -782,8 +803,8 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
@@ -838,14 +859,14 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
     n.step_name IS NOT NULL AS is_step
-  FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-      AND s.trace_id = ANY($4::text[]) AND s.span_id = ANY($5::text[])) n
+  FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+      AND s.trace_id = ANY($5::text[]) AND s.span_id = ANY($6::text[])) n
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) r
 ORDER BY r.trace_id, r.span_id
@@ -855,6 +876,7 @@ type StepRowsOfSpansParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	TraceIds      []string
 	SpanIds       []string
 }
@@ -865,6 +887,7 @@ func (q *Queries) StepRowsOfSpans(ctx context.Context, arg StepRowsOfSpansParams
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.TraceIds,
 		arg.SpanIds,
 	)
@@ -892,15 +915,15 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
     n.step_name IS NOT NULL AS is_step
-  FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
       AND s.trace_id IN (SELECT t.trace_id FROM span t WHERE t.tenant_id = $1 AND t.project_id = $2
-          AND t.environment_id = $3 AND t.pipeline_ref = ANY($4::text[]))
+          AND t.environment_id = $3 AND t.received_at >= $4 AND t.pipeline_ref = ANY($5::text[]))
         AND s.pipeline_ref IS NULL AND s.step_kind IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM span n WHERE n.tenant_id = s.tenant_id AND n.project_id = s.project_id
         AND n.environment_id = s.environment_id AND n.trace_id = s.trace_id AND n.span_id = s.span_id AND n.seq > s.seq)) n
@@ -913,6 +936,7 @@ type StepRowsUnmarkedOfRunsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	Runs          []string
 }
 
@@ -922,6 +946,7 @@ func (q *Queries) StepRowsUnmarkedOfRuns(ctx context.Context, arg StepRowsUnmark
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.Runs,
 	)
 	if err != nil {
@@ -948,16 +973,16 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,
     n.status, COALESCE(n.step_name, n.name) AS step_name, n.step_attempt, n.step_kind, n.step_derivation,
     n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref,
-    to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_text,
-    to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_text,
+    ((n.started_at AT TIME ZONE 'UTC')::text || '+00') AS started_text,
+    ((n.ended_at AT TIME ZONE 'UTC')::text || '+00') AS ended_text,
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso,
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
     n.step_name IS NOT NULL AS is_step
-  FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-      AND (($4::boolean AND s.trace_id IN (SELECT t.trace_id FROM span t WHERE t.tenant_id = $1 AND t.project_id = $2
-          AND t.environment_id = $3 AND t.pipeline_ref = ANY($5::text[])))
-         OR s.trace_id = ANY($6::text[]))
+  FROM (SELECT id, tenant_id, project_id, environment_id, trace_id, span_id, trace_ref, span_ref, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, seq, conversation_key, conversation_title, end_user_ref, agent_key, runtime, llm_provider, llm_model, llm_tokens_in, llm_tokens_out, llm_tokens_cache_read, llm_tokens_cache_write, llm_tokens_reasoning, tool_name, tool_kind, tool_side, tool_call_id, tool_remote, tool_server, tool_declared_op, app_protocol, app_operation, app_host, app_port, app_target, app_target_template, app_system, app_status_code, app_access, step_name, step_attempt, step_derivation, step_status, pipeline_ref, pipeline_name, pipeline_parent_ref, step_version_label, step_version_hash, obs_op, obs_level, obs_event_id, obs_observed_at, obs_since, obs_poll_interval_s, obs_config_version, obs_resync, obs_version, obs_index_name, obs_chunk_id, obs_text_hash, obs_source_name, obs_source_id, obs_source_version, obs_source_hash, obs_source_kind, obs_etag, obs_last_modified, obs_size, obs_id_mode, obs_chunker_version, obs_embed_model, obs_data_source, agent_name, turn_kind, turn_status, turn_confidence, turn_adapter, llm_operation, llm_confidence, transport_dialect, tool_status, tool_confidence, tool_adapter, tool_side_inferred, pair_id, app_scheme, app_side, app_template_derived, app_server, app_declared_op, app_access_basis, app_protocol_call, app_graphql_type, app_status, app_adapter, step_kind, step_source_id, step_id_mode, step_chunker_version, step_embed_model, step_truncated, step_ignored, obs_kind, conversation_ref FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+      AND (($5::boolean AND s.trace_id IN (SELECT t.trace_id FROM span t WHERE t.tenant_id = $1 AND t.project_id = $2
+          AND t.environment_id = $3 AND t.received_at >= $4 AND t.pipeline_ref = ANY($6::text[])))
+         OR s.trace_id = ANY($7::text[]))
         AND (s.step_name IS NOT NULL OR s.step_kind IS NOT NULL)) n
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) r
@@ -968,6 +993,7 @@ type StepUnitsInScopeParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	HasRuns       bool
 	Runs          []string
 	TraceIds      []string
@@ -979,56 +1005,9 @@ func (q *Queries) StepUnitsInScope(ctx context.Context, arg StepUnitsInScopePara
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.HasRuns,
 		arg.Runs,
-		arg.TraceIds,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items [][]byte
-	for rows.Next() {
-		var body []byte
-		if err := rows.Scan(&body); err != nil {
-			return nil, err
-		}
-		items = append(items, body)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const traceSpansForLabel = `-- name: TraceSpansForLabel :many
-SELECT to_jsonb(x)::jsonb AS body FROM (
-SELECT DISTINCT ON (s.trace_id, s.span_id) s.trace_id::text AS trace_id, s.span_id::text AS span_id, s.parent_span_id,
-  (CASE WHEN s.started_at IS NOT NULL THEN to_char(s.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)::text AS started_at,
-  (CASE WHEN s.ended_at IS NOT NULL THEN to_char(s.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)::text AS ended_at,
-  s.status::text AS status, s.conversation_key, s.end_user_ref, s.pipeline_ref, s.step_name, s.turn_kind, s.tool_kind,
-  s.agent_name, s.agent_key, s.llm_operation
-FROM span s
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-  AND s.trace_id = ANY($4::text[])
-ORDER BY s.trace_id, s.span_id, s.seq DESC) x
-ORDER BY x.trace_id, x.span_id
-`
-
-type TraceSpansForLabelParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	TraceIds      []string
-}
-
-// The latest version of every span of the traces, with the columns the per-trace labelling rules read. Run it on a
-// page already narrowed (a few traces by id), never on a window.
-func (q *Queries) TraceSpansForLabel(ctx context.Context, arg TraceSpansForLabelParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, traceSpansForLabel,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
 		arg.TraceIds,
 	)
 	if err != nil {

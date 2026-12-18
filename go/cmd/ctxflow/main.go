@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -163,6 +165,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	authenticator.SetBearerResolver(oauthSvc.ResolveOAuthBearer)
 	orgs := organizations.NewService(pool, licenses, mailer, cfg.BaseURL, logger)
 	organizations.RegisterAuth(contract, orgs, authenticator, logger)
 	organizations.Register(contract, orgs, purger)
@@ -180,6 +183,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	trace.Register(contract, trace.NewService(pool))
 	ledger.Register(contract, ledger.NewService(pool))
 	records.Register(contract, records.NewService(pool))
+	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(oauthCfg.Enabled, oauth.NewIdentity(cfg.BaseURL))})
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle:     purger.WhenIdle,
@@ -421,4 +425,13 @@ func verifySchema(ctx context.Context, logger *slog.Logger, url string) error {
 		logger.Warn("the database schema is newer than this build")
 	}
 	return nil
+}
+
+// mcpChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint: an access token was sent when the bearer has
+// the shape of one.
+func mcpChallenge(enabled bool, id oauth.Identity) func(r *http.Request) string {
+	return func(r *http.Request) string {
+		secret, ok := auth.BearerSecret(r.Header.Get("Authorization"))
+		return oauth.Challenge(enabled, id, ok && auth.LooksLikeJWT(secret))
+	}
 }

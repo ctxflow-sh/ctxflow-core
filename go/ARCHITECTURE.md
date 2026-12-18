@@ -166,6 +166,19 @@ The routes of better-auth that the app and the tests call, on the same wire, tab
 - **Social sign-in.** `golang.org/x/oauth2` with PKCE (S256), for Google and GitHub. The state is a `verification` row plus a signed cookie; the provider must vouch for the email.
 - **Differences from the TypeScript core.** The rate-limit store is per process (N replicas allow N times the requests). `delete-user` answers 501 while no deleter is wired, and mails nothing. The `password` field of `delete-user` and `sign-in/social` with an ID token are not supported. The delete-by-link needs the purge module (it marks the organizations the user is alone in): until `auth.NewAccounts` gets an `AccountDeleter`, `delete-user/callback` answers 501 and keeps the token.
 
+## MCP endpoint (`internal/mcp`, `/api/v1/mcp`)
+
+Stateless Streamable HTTP (go-sdk), POST only (GET and DELETE are 405), mounted with `api.Raw` and `guard.Bearer()`: the credential is read from `Authorization: Bearer` alone, never from the cookie. Tools are derived at runtime from the public operations that declare `mcp.expose` (`API.Tools()`): the input schema is flat (path, query and body fields in one object). A tool call runs the operation in process through the router (`API.Invoke`) with the Authorization header of the request and no cookie, so the guard and the input validation of the operation apply on every call. A result is the response body as text; a defined error is `{code, message, data?}` as a tool error, any other error is `INTERNAL`.
+
+An OAuth access token is accepted only when `guard.IsMCP(ctx)`: `Authenticator.Caller` resolves it with the function set by `SetBearerResolver` (`oauth.Service.ResolveOAuthBearer`). On a contract route it stays a 401. The 401 challenge of the endpoint is `oauth.Challenge`.
+
+Points to know:
+
+- The SDK's DNS-rebinding check (403 for a non-localhost `Host` on a loopback connection) is off: the endpoint takes only a bearer, never the cookie, and a reverse proxy on the same host would be refused by it.
+- A call to an unknown tool is a tool error `NOT_FOUND`, as in TypeScript. A request over the size limit of the operation is `PAYLOAD_TOO_LARGE`. The outer MCP request has no size cap of its own, as in TypeScript.
+- A body field with the name of a path or query parameter makes the boot fail: the flat input could not tell them apart.
+- **Divergence:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response, as in TypeScript.
+
 ## Gates
 
 Run from `go/` with `make check` (CI runs the same):

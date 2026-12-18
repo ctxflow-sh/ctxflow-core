@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -392,4 +393,23 @@ func (a *API) Operations() []Info {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// pathParamPattern is a `{name}` segment of a route path.
+var pathParamPattern = regexp.MustCompile(`\{([^}/]+)\}`)
+
+// mustBindPathParams panics when a `{name}` of the path has no `path:` field in the input type: huma skips the
+// fields of an unexported embedded struct, so the route would answer 404 for every request.
+func (oc *opContext) mustBindPathParams() {
+	bound := map[string]bool{}
+	for _, p := range oc.doc.Parameters {
+		if p.In == "path" {
+			bound[p.Name] = true
+		}
+	}
+	for _, m := range pathParamPattern.FindAllStringSubmatch(oc.op.Path, -1) {
+		if !bound[m[1]] {
+			panic(fmt.Sprintf("api: operation %q: path parameter {%s} is not bound by its input type", oc.op.ID, m[1]))
+		}
+	}
 }

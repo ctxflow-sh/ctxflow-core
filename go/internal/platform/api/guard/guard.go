@@ -7,6 +7,7 @@
 package guard
 
 import (
+	"context"
 	"net/http"
 	"slices"
 
@@ -23,6 +24,7 @@ const (
 	KindInstanceAdmin Kind = "instance-admin"
 	KindPermission    Kind = "permission"
 	KindSessionTenant Kind = "session-tenant"
+	KindBearer        Kind = "bearer"
 )
 
 // Permissions is a set of actions per resource, e.g. {"project": {"read"}}: what a role must allow.
@@ -169,4 +171,34 @@ func restrictKey(caller Caller, c Call) error {
 		return apierr.NewNotFound("Project not found")
 	}
 	return nil
+}
+
+type mcpKey struct{}
+
+// WithMCP marks ctx as the context of a request to the MCP endpoint, or of a tool call made on its behalf. An
+// Authenticator may accept a credential that is valid only there (an OAuth access token, RFC 8707) when IsMCP is true.
+// Only the MCP endpoint and the in-process invoker of the contract layer call it.
+func WithMCP(ctx context.Context) context.Context { return context.WithValue(ctx, mcpKey{}, true) }
+
+// IsMCP reports whether ctx belongs to the MCP endpoint (see WithMCP).
+func IsMCP(ctx context.Context) bool { v, _ := ctx.Value(mcpKey{}).(bool); return v }
+
+// mcpRead is what the bearer guard asks of a role: every role of an organization reads projects.
+var mcpRead = Permissions{"project": {"read"}}
+
+// Bearer is the guard of a protocol endpoint that takes only `Authorization: Bearer` (MCP): clients of that protocol
+// are not browsers, so the cookie is never read. It checks that the credential is valid (a key, or what the
+// Authenticator accepts for IsMCP requests) and yields its caller; what the caller may do is checked per call, by the
+// guard of each operation it invokes. A project-limited key passes here for the same reason.
+func Bearer() Guard[Tenant] {
+	return Guard[Tenant]{
+		kind: KindBearer,
+		errs: []apierr.Code{apierr.Unauthorized, apierr.Forbidden, apierr.RateLimited, apierr.Unavailable},
+		check: func(a Authenticator, c Call) (Tenant, error) {
+			r := c.Request.Clone(WithMCP(c.Request.Context()))
+			r.Header.Del("Cookie")
+			caller, err := a.Caller(r, mcpRead)
+			return caller.Tenant, err
+		},
+	}
 }

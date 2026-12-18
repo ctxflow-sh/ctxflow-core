@@ -7,6 +7,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
@@ -355,10 +357,10 @@ func sortedGroups(groups map[string]*PipelineRunGroup) []PipelineRunGroup {
 		ordered = append(ordered, *g)
 	}
 	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].LastStartedAt != ordered[j].LastStartedAt {
-			return ordered[i].LastStartedAt > ordered[j].LastStartedAt
+		if c := collation.Compare(ordered[i].LastStartedAt, ordered[j].LastStartedAt); c != 0 {
+			return c > 0
 		}
-		return ordered[i].Key < ordered[j].Key
+		return collation.Compare(ordered[i].Key, ordered[j].Key) < 0
 	})
 	return ordered
 }
@@ -501,13 +503,13 @@ func enclosingStep(step stepRow, same []stepRow) *stepRow {
 	}
 	sort.SliceStable(containers, func(i, j int) bool {
 		a, b := containers[i], containers[j]
-		if *a.StartedText != *b.StartedText {
-			return *a.StartedText > *b.StartedText
+		if c := collation.Compare(*a.StartedText, *b.StartedText); c != 0 {
+			return c > 0
 		}
-		if *a.EndedText != *b.EndedText {
-			return *a.EndedText < *b.EndedText
+		if c := collation.Compare(*a.EndedText, *b.EndedText); c != 0 {
+			return c < 0
 		}
-		return a.SpanID < b.SpanID
+		return collation.Compare(a.SpanID, b.SpanID) < 0
 	})
 	return &containers[0]
 }
@@ -591,10 +593,10 @@ func stepTurns(traces map[string]*labeledTrace) map[string][]StepTurn {
 		turns := append([]trace.Turn(nil), t.Labels.Turns...)
 		sort.SliceStable(turns, func(i, j int) bool {
 			a, b := textOr(isoOf(turns[i].StartedAt), ""), textOr(isoOf(turns[j].StartedAt), "")
-			if a != b {
-				return a < b
+			if c := collation.Compare(a, b); c != 0 {
+				return c < 0
 			}
-			return turns[i].TurnSpanID < turns[j].TurnSpanID
+			return collation.Compare(turns[i].TurnSpanID, turns[j].TurnSpanID) < 0
 		})
 		for _, tu := range turns {
 			if tu.Step.Value == nil {
@@ -728,10 +730,10 @@ func dataWriters(run *runRow) []stepRow {
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := textOr(out[i].StartedText, ""), textOr(out[j].StartedText, "")
-		if a != b {
-			return a < b
+		if c := collation.Compare(a, b); c != 0 {
+			return c < 0
 		}
-		return out[i].SpanID < out[j].SpanID
+		return collation.Compare(out[i].SpanID, out[j].SpanID) < 0
 	})
 	return out
 }

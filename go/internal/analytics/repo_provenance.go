@@ -94,7 +94,7 @@ type itemRow struct {
 
 // loadItem is the item a call retrieved at a rank; nil when there is none.
 func loadItem(ctx context.Context, tx db.TenantTx, env db.Environment, spanID int64, rank int) (*itemRow, error) {
-	bodies, err := New(db.Q(tx)).ProvenanceItem(ctx, ProvenanceItemParams{
+	bodies, err := New(db.Q(tx)).ProvenanceItem(ctx, ProvenanceItemParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanID: spanID, Rank: int64(rank),
 	})
 	if err != nil {

@@ -197,7 +197,7 @@ func findConversationKey(ctx context.Context, tx db.TenantTx, env db.Environment
 
 // loadAgentRetrieves is whether the agent has a retrieval call in any of its turns.
 func loadAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment, agent string) (bool, error) {
-	ok, err := New(db.Q(tx)).AgentRetrieves(ctx, AgentRetrievesParams{
+	ok, err := New(db.Q(tx)).AgentRetrieves(ctx, AgentRetrievesParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Agent: agent,
 	})
 	if err != nil {
@@ -208,7 +208,7 @@ func loadAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment,
 
 // loadAnyRetrieval is whether the environment has at least one retrieval call.
 func loadAnyRetrieval(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	ok, err := New(db.Q(tx)).AnyRetrievalCall(ctx, AnyRetrievalCallParams{
+	ok, err := New(db.Q(tx)).AnyRetrievalCall(ctx, AnyRetrievalCallParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 	if err != nil {
@@ -219,7 +219,7 @@ func loadAnyRetrieval(ctx context.Context, tx db.TenantTx, env db.Environment) (
 
 // loadAgentInWindow is whether the environment has a turn span of the agent received in the window.
 func loadAgentInWindow(ctx context.Context, tx db.TenantTx, env db.Environment, agent string, from, to time.Time) (bool, error) {
-	ok, err := New(db.Q(tx)).AgentInWindow(ctx, AgentInWindowParams{
+	ok, err := New(db.Q(tx)).AgentInWindow(ctx, AgentInWindowParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, Agent: agent,
 	})
 	if err != nil {

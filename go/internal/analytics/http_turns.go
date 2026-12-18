@@ -46,13 +46,14 @@ type conversationTurnsInput struct {
 
 type conversationTurnsOutput struct{ Body TurnPage }
 
-type turnPath struct {
+// TurnPath is the path of a turn of an environment.
+type TurnPath struct {
 	EnvironmentPath
 	TurnRef string `path:"turnRef" minLength:"1" maxLength:"128"`
 }
 
 type turnNeighboursInput struct {
-	turnPath
+	TurnPath
 	Radius int `query:"radius" minimum:"1" maximum:"20" default:"10"`
 }
 
@@ -105,13 +106,13 @@ func registerTurns(a *api.API, svc *Service) {
 			return &conversationTurnsOutput{Body: out}, err
 		})
 	api.Register(a, read("getTurn", "turns/{turnRef}", turnsTag, "One turn with its tool calls and retrieved items", "", true),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *turnPath) (*turnDetailOutput, error) {
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnDetailOutput, error) {
 			out, err := svc.ReadTurn(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
 			return &turnDetailOutput{Body: turnDetailBody(out)}, err
 		})
 	api.Register(a, read("getTurnText", "turns/{turnRef}/text", turnsTag, "The text of one turn",
 		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *turnPath) (*turnTextOutput, error) {
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnTextOutput, error) {
 			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
 			return &turnTextOutput{Body: out}, err
 		})

@@ -7,13 +7,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
-const (
-	// issueCountPages is the most pages of conversations a count reads: past it the counts are an undercount.
-	issueCountPages = 10
-	issueCountPage  = 100
-	issueCountCap   = "The count covers the newest 1000 conversations of the range"
-)
-
 // PartialKind is a kind whose count covers only part of the range, with the reason.
 type PartialKind struct {
 	Kind   string `json:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
@@ -29,14 +22,13 @@ type IssueCounts struct {
 }
 
 // ConversationIssueCounts counts the conversations that match q (its Kind and page are ignored) and, per kind, those
-// with at least one omission of it. The candidates are narrowed first (the list readers), then their turns are read in
-// pages; past issueCountPages pages the counts are partial.
+// with at least one omission of it. The counts of no_retrieval, tool_failed and retrieval_failed come from the turns of
+// the window in SQL; stale_context comes from the lineage of the window (see staleConversations).
 func (s *Service) ConversationIssueCounts(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (out IssueCounts, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
 			return err
 		}
-		q.Kind, q.Limit, q.Cursor = "", issueCountPage, ""
 		out, err = issueCountsOf(ctx, tx, env, q)
 		return err
 	})
@@ -44,70 +36,60 @@ func (s *Service) ConversationIssueCounts(ctx context.Context, c tenant.Context,
 }
 
 func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (IssueCounts, error) {
-	out := IssueCounts{Partial: []PartialKind{}}
+	kinds, err := loadKindSet(ctx, tx, env)
+	if err != nil {
+		return IssueCounts{}, err
+	}
+	out := IssueCounts{Partial: []PartialKind{}, Unavailable: kinds.Unavailable}
 	counts := map[string]int{}
-	var unavailable []UnavailableOmissionKind
-	truncated := false
-	for page := 0; ; page++ {
-		got, err := listConversations(ctx, tx, env, q)
+	have := map[string]bool{}
+	for _, kind := range omissionKinds {
+		if kind != staleContext && kinds.Available[kind] {
+			have[kind] = true
+		}
+	}
+	// A window aggregate has no use for a nested loop.
+	if err := tx.SetLocal(ctx, db.NestedLoops(false), db.JIT(false)); err != nil {
+		return IssueCounts{}, err
+	}
+	out.Conversations, err = countIssueConversations(ctx, tx, env, q)
+	if err != nil {
+		return IssueCounts{}, err
+	}
+	if len(have) > 0 {
+		if err := countIssueKinds(ctx, tx, env, q, have, counts); err != nil {
+			return IssueCounts{}, err
+		}
+	}
+	if kinds.Available[staleContext] {
+		stale, err := staleConversations(ctx, tx, env, q)
 		if err != nil {
 			return IssueCounts{}, err
 		}
-		unavailable = got.OmissionKindsUnavailable
-		out.Conversations += len(got.Items)
-		tallyKinds(counts, got.Items)
-		if got.NextCursor == nil {
-			break
-		}
-		if page+1 >= issueCountPages {
-			truncated = true
-			break
-		}
-		q.Cursor = *got.NextCursor
-	}
-	kinds := kindsOfUnavailable(unavailable)
-	out.Unavailable = unavailable
-	out.ByKind = omissionCountsOf(kinds, counts)
-	if truncated {
-		for _, k := range omissionKinds {
-			if kinds[k] {
-				out.Partial = append(out.Partial, PartialKind{Kind: k, Reason: issueCountCap})
-			}
+		counts[staleContext], have[staleContext] = stale.conversations, true
+		if stale.truncated {
+			out.Partial = append(out.Partial, PartialKind{Kind: staleContext, Reason: lineageCappedReason})
 		}
 	}
+	out.ByKind = omissionCountsOf(have, counts)
 	return out, nil
 }
 
-// tallyKinds adds, per kind, the conversations with at least one omission of it.
-func tallyKinds(counts map[string]int, items []ConversationSummary) {
-	for _, c := range items {
-		for kind, n := range countsOfOmissions(c.OmissionsByKind) {
-			if n > 0 {
-				counts[kind]++
-			}
-		}
-	}
+// staleContext is the kind of an item whose chunk or source changed after it was retrieved.
+const staleContext = "stale_context"
+
+// lineageCappedReason is why a stale_context count is partial: the lineage of the window was cut.
+const lineageCappedReason = "The lineage of the window was cut at its limit"
+
+// staleCount is the conversations with a stale item, and whether the lineage read of the window was cut.
+type staleCount struct {
+	conversations int
+	truncated     bool
 }
 
-// kindsOfUnavailable is the kinds the environment can compute: every kind except the unavailable ones.
-func kindsOfUnavailable(unavailable []UnavailableOmissionKind) map[string]bool {
-	out := map[string]bool{}
-	for _, k := range omissionKinds {
-		out[k] = true
-	}
-	for _, u := range unavailable {
-		delete(out, u.Kind)
-	}
-	return out
-}
-
-// countsOfOmissions is the counts of an OmissionCounts by kind; a kind that is nil is left out.
-func countsOfOmissions(c OmissionCounts) map[string]int {
-	out := map[string]int{}
-	for kind, v := range map[string]*int{"no_retrieval": c.NoRetrieval, "tool_failed": c.ToolFailed, "retrieval_failed": c.RetrievalFailed, "stale_context": c.StaleContext} {
-		if v != nil {
-			out[kind] = *v
-		}
-	}
-	return out
+// staleConversations is the one seam of the stale_context count: the conversations of the filters with a stale item.
+// The lineage of the retrieved items (C4 and C6) is not computed by this server yet, so the kind is unavailable and
+// this is never called; it is where that count goes once the lineage lands.
+func staleConversations(context.Context, db.TenantTx, db.Environment, ConversationQuery) (staleCount, error) {
+	return staleCount{}, nil
 }
