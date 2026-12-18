@@ -36,7 +36,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import type { Figure } from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import type {
   AnalyticsSourceFreshnessBody as SourceFreshness,

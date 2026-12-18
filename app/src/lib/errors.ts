@@ -25,23 +25,23 @@ export class ApiError extends Error {
 }
 
 /**
- * The `ApiError` of a response that is not 2xx: `body` is what the client parsed from it (the
- * envelope, or the raw text of an answer that is not one, such as a proxy page).
+ * The `ApiError` of a response that is not 2xx: `body` is what the client parsed from it. Only the
+ * envelope is trusted; any other body (a proxy page, upstream text) is dropped and the HTTP status
+ * text is the message.
  */
-export function apiErrorOf(body: unknown, status: number): ApiError {
-  const envelope = asRecord(body);
-  const { code, message, data, defined } = envelope;
-  return new ApiError(typeof code === "string" ? code : "UNKNOWN", {
+export function apiErrorOf(
+  body: unknown,
+  status: number,
+  statusText = "",
+): ApiError {
+  const { code, message, data, defined } = asRecord(body);
+  const isEnvelope = typeof code === "string";
+  return new ApiError(isEnvelope ? code : "UNKNOWN", {
     status,
-    message: typeof message === "string" ? message : textOf(body),
-    data,
-    defined: defined === true,
+    message: isEnvelope && typeof message === "string" ? message : statusText,
+    data: isEnvelope ? data : undefined,
+    defined: isEnvelope && defined === true,
   });
-}
-
-/** The body when it is plain text (a proxy page, not the envelope). */
-function textOf(body: unknown): string | undefined {
-  return typeof body === "string" ? body : undefined;
 }
 
 /** Shown for a bare 403: the server's own text says only "Forbidden". A role change while the page was open is the usual cause. */

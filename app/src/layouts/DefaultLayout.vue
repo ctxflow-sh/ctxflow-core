@@ -19,7 +19,8 @@ import { useShell } from "@/composables/useShell";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentKeysPath } from "@/lib/nav";
 import { GRACE_SECONDS } from "#shared/license";
-import type { QuotaUsage } from "#shared/limits";
+import type { QuotaUsage } from "@/lib/quota-usage";
+
 import {
   getRebuildStatusOptions,
   getUsageQueryKey,

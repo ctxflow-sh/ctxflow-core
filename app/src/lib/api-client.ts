@@ -7,14 +7,13 @@ import { apiErrorOf } from "@/lib/errors";
 // without a response (network, abort) passes through as it is.
 client.interceptors.error.use((error, response) =>
   response !== undefined && !response.ok
-    ? apiErrorOf(error, response.status)
+    ? apiErrorOf(error, response.status, response.statusText)
     : error,
 );
 
 /** The id of an operation of the API: the name of its function in the generated client. */
 export type OperationId = keyof typeof operations;
 
-/** A partial query key: it matches the queries of the operation whatever their parameters. */
 /** Whether a query key is a read of this environment (a generated query with its id in the path). */
 export function isEnvironmentRead(
   key: QueryKey,

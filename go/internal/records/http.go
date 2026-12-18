@@ -23,7 +23,7 @@ type detailInput struct {
 
 // OperationView is the nearest HTTP, database or MCP call above a write. It is always null for now: it needs the
 // operation views of the tool reads.
-type OperationView = analytics.OperationView
+type OperationView analytics.OperationView
 
 // WriteBody is a write of the record on the wire.
 type WriteBody struct {

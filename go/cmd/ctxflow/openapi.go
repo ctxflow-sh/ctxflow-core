@@ -39,13 +39,17 @@ func writeOpenAPI(ctx context.Context, logger *slog.Logger, args []string, out i
 		AuthSecret:  strings.Repeat("openapi-document-only-", 2),
 		BaseURL:     "http://localhost:3000",
 	}
+	st, err := loadSettings(cfg, logger)
+	if err != nil {
+		return err
+	}
 	// The pool connects on first use, and an offline assembly never uses it.
 	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	a, err := assemble(ctx, logger, cfg, pool, true)
+	a, err := assemble(ctx, logger, cfg, st, pool, true)
 	if err != nil {
 		return err
 	}

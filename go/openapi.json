@@ -1701,120 +1701,7 @@
             "type": "array"
           },
           "total": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           }
         },
         "required": [
@@ -1931,120 +1818,7 @@
             "$ref": "#/components/schemas/AnalyticsAppliedRange"
           },
           "result": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsDeliveredContent"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsDeliveredContent"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredContent"
           }
         },
         "required": [
@@ -2309,6 +2083,2268 @@
         ],
         "type": "object"
       },
+      "AnalyticsFigureBodyArtifactsCreated": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyArtifactsCreatedAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyArtifactsCreatedPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyArtifactsCreatedUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyArtifactsCreatedAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsArtifactsCreated"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyArtifactsCreatedPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsArtifactsCreated"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyArtifactsCreatedUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyBool": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyBoolAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyBoolPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyBoolUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyBoolAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyBoolPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyBoolUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyChunkWrites": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyChunkWritesAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyChunkWritesPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyChunkWritesUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyChunkWritesAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsChunkWrites"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyChunkWritesPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsChunkWrites"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyChunkWritesUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDailyChanges": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDailyChangesAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDailyChangesPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDailyChangesUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyDailyChangesAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDailyChanges"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDailyChangesPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDailyChanges"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDailyChangesUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDeliveredContent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredContentAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredContentPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredContentUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyDeliveredContentAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDeliveredContent"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDeliveredContentPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDeliveredContent"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDeliveredContentUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDeliveredSummary": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredSummaryAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredSummaryPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredSummaryUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyDeliveredSummaryAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDeliveredSummary"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDeliveredSummaryPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsDeliveredSummary"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyDeliveredSummaryUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyFreshnessTrend": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyFreshnessTrendAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyFreshnessTrendPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyFreshnessTrendUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyFreshnessTrendAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsFreshnessTrend"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyFreshnessTrendPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsFreshnessTrend"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyFreshnessTrendUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIndexLagSummary": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummaryUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyIndexLagSummaryAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIndexLagSummaryPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIndexLagSummaryUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIngestReceived": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIngestReceivedAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIngestReceivedPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIngestReceivedUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyIngestReceivedAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsIngestReceived"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIngestReceivedPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsIngestReceived"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIngestReceivedUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyInt": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIntAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIntPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIntUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyIntAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIntPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyIntUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLagStats": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStatsAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStatsPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStatsUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyLagStatsAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLagStats"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLagStatsPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLagStats"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLagStatsUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLastRuns": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLastRunsAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLastRunsPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLastRunsUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyLastRunsAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLastRuns"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLastRunsPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsLastRuns"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyLastRunsUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyListIDStabilityRowBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBodyAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBodyPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBodyUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyListIDStabilityRowBodyAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsIDStabilityRowBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyListIDStabilityRowBodyPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsIDStabilityRowBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyListIDStabilityRowBodyUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyListKeyLastRejection": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListKeyLastRejectionAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListKeyLastRejectionPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListKeyLastRejectionUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyListKeyLastRejectionAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsKeyLastRejection"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyListKeyLastRejectionPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsKeyLastRejection"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyListKeyLastRejectionUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyNeverRetrievedContentBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyNeverRetrievedContentBodyAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyNeverRetrievedContentBodyPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyNeverRetrievedContentBodyUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyNeverRetrievedContentBodyAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsNeverRetrievedContentBody"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyNeverRetrievedContentBodyPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsNeverRetrievedContentBody"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyNeverRetrievedContentBodyUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyPipelineRunCounts": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyPipelineRunCountsAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyPipelineRunCountsPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyPipelineRunCountsUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyPipelineRunCountsAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsPipelineRunCounts"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyPipelineRunCountsPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsPipelineRunCounts"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyPipelineRunCountsUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyRatio": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatioAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatioPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatioUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyRatioAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsRatio"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyRatioPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsRatio"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyRatioUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyRunDuration": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRunDurationAvailable"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRunDurationPartial"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRunDurationUnavailable"
+          }
+        ]
+      },
+      "AnalyticsFigureBodyRunDurationAvailable": {
+        "properties": {
+          "docsPath": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          },
+          "status": {
+            "const": "available",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": "null"
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsRunDuration"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyRunDurationPartial": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "partial",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/AnalyticsRunDuration"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
+      "AnalyticsFigureBodyRunDurationUnavailable": {
+        "properties": {
+          "docsPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "const": "unavailable",
+            "type": "string"
+          },
+          "unlockedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "status",
+          "value",
+          "reason",
+          "unlockedBy",
+          "docsPath"
+        ],
+        "type": "object"
+      },
       "AnalyticsFreshnessDay": {
         "properties": {
           "day": {
@@ -2399,352 +4435,13 @@
       "AnalyticsHealthArtifactsBody": {
         "properties": {
           "chunks": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsChunkWrites"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsChunkWrites"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyChunkWrites"
           },
           "created": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsArtifactsCreated"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsArtifactsCreated"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyArtifactsCreated"
           },
           "documentsUpdated": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           }
         },
         "required": [
@@ -2791,120 +4488,7 @@
             "type": "array"
           },
           "contextDelivered": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsDeliveredSummary"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsDeliveredSummary"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDeliveredSummary"
           },
           "data": {
             "$ref": "#/components/schemas/AnalyticsHealthDataBody"
@@ -2916,236 +4500,10 @@
             "type": "string"
           },
           "failedRetrievals": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "indexLag": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsIndexLagSummary"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIndexLagSummary"
           },
           "lastTurnAt": {
             "type": [
@@ -3202,120 +4560,7 @@
             "$ref": "#/components/schemas/AnalyticsHealthArtifactsBody"
           },
           "freshness": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsFreshnessTrend"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsFreshnessTrend"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyFreshnessTrend"
           },
           "ingest": {
             "$ref": "#/components/schemas/AnalyticsHealthIngestBody"
@@ -3338,242 +4583,10 @@
             "$ref": "#/components/schemas/AnalyticsLastReceivedBody"
           },
           "received": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsIngestReceived"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsIngestReceived"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyIngestReceived"
           },
           "rejections": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "items": {
-                      "$ref": "#/components/schemas/AnalyticsKeyLastRejection"
-                    },
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "items": {
-                      "$ref": "#/components/schemas/AnalyticsKeyLastRejection"
-                    },
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListKeyLastRejection"
           }
         },
         "required": [
@@ -3586,584 +4599,19 @@
       "AnalyticsHealthPipelinesBody": {
         "properties": {
           "duration": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRunDuration"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRunDuration"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRunDuration"
           },
           "failedRuns": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "lastRuns": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsLastRuns"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsLastRuns"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLastRuns"
           },
           "notThrough": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           },
           "runs": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsPipelineRunCounts"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsPipelineRunCounts"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyPipelineRunCounts"
           }
         },
         "required": [
@@ -4193,468 +4641,16 @@
       "AnalyticsHealthTilesBody": {
         "properties": {
           "failed-tools": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "missing-retrieval": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "never-retrieved": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "stale": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           }
         },
         "required": [
@@ -4676,120 +4672,7 @@
             "type": "string"
           },
           "stability": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           }
         },
         "required": [
@@ -4868,120 +4751,7 @@
       "AnalyticsIndexCoverageBody": {
         "properties": {
           "coverage": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsRatio"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyRatio"
           },
           "indexName": {
             "type": "string"
@@ -5014,361 +4784,16 @@
             "$ref": "#/components/schemas/AnalyticsCoverageSectionBody"
           },
           "daily": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsDailyChanges"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsDailyChanges"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyDailyChanges"
           },
           "environmentId": {
             "type": "string"
           },
           "idStability": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "items": {
-                      "$ref": "#/components/schemas/AnalyticsIDStabilityRowBody"
-                    },
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "items": {
-                      "$ref": "#/components/schemas/AnalyticsIDStabilityRowBody"
-                    },
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyListIDStabilityRowBody"
           },
           "lag": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsLagStats"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsLagStats"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyLagStats"
           },
           "range": {
             "$ref": "#/components/schemas/AnalyticsAppliedRange"
@@ -6083,120 +5508,7 @@
             "$ref": "#/components/schemas/AnalyticsAppliedRange"
           },
           "result": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsNeverRetrievedContentBody"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "$ref": "#/components/schemas/AnalyticsNeverRetrievedContentBody"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyNeverRetrievedContentBody"
           }
         },
         "required": [
@@ -6212,68 +5524,7 @@
             "$ref": "#/components/schemas/AnalyticsMatchGuardBody"
           },
           "page": {
-            "oneOf": [
-              {
-                "properties": {
-                  "items": {
-                    "items": {
-                      "$ref": "#/components/schemas/AnalyticsNeverDocumentRow"
-                    },
-                    "type": "array"
-                  },
-                  "level": {
-                    "const": "documents",
-                    "type": "string"
-                  },
-                  "nextCursor": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "level",
-                  "items",
-                  "nextCursor"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "items": {
-                    "items": {
-                      "$ref": "#/components/schemas/AnalyticsNeverChunkRow"
-                    },
-                    "type": "array"
-                  },
-                  "level": {
-                    "const": "chunks",
-                    "type": "string"
-                  },
-                  "nextCursor": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "level",
-                  "items",
-                  "nextCursor"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsNeverRetrievedPageBody"
           },
           "total": {
             "$ref": "#/components/schemas/AnalyticsRatio"
@@ -6283,6 +5534,76 @@
           "guard",
           "total",
           "page"
+        ],
+        "type": "object"
+      },
+      "AnalyticsNeverRetrievedPageBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AnalyticsNeverRetrievedPageBodyDocuments"
+          },
+          {
+            "$ref": "#/components/schemas/AnalyticsNeverRetrievedPageBodyChunks"
+          }
+        ]
+      },
+      "AnalyticsNeverRetrievedPageBodyChunks": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsNeverChunkRow"
+            },
+            "type": "array"
+          },
+          "level": {
+            "const": "chunks",
+            "type": "string"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "AnalyticsNeverRetrievedPageBodyDocuments": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsNeverDocumentRow"
+            },
+            "type": "array"
+          },
+          "level": {
+            "const": "documents",
+            "type": "string"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "level",
+          "items",
+          "nextCursor"
         ],
         "type": "object"
       },
@@ -8210,120 +7531,7 @@
       "AnalyticsSourceRowBody": {
         "properties": {
           "deletedStillIndexed": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyBool"
           },
           "firstObservedAt": {
             "type": "string"
@@ -8335,120 +7543,7 @@
             ]
           },
           "indexUpToDate": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyBool"
           },
           "lastChangedAt": {
             "type": [
@@ -8464,120 +7559,7 @@
             "type": "string"
           },
           "liveChunks": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           },
           "op": {
             "enum": [
@@ -8636,468 +7618,16 @@
       "AnalyticsSourcesTotalsBody": {
         "properties": {
           "changedInRange": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           },
           "deletedStillIndexed": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           },
           "indexBehind": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           },
           "observed": {
-            "oneOf": [
-              {
-                "properties": {
-                  "docsPath": {
-                    "type": "null"
-                  },
-                  "reason": {
-                    "type": "null"
-                  },
-                  "status": {
-                    "const": "available",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "type": "null"
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "partial",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "docsPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reason": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "const": "unavailable",
-                    "type": "string"
-                  },
-                  "unlockedBy": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "value": {
-                    "type": "null"
-                  }
-                },
-                "required": [
-                  "status",
-                  "value",
-                  "reason",
-                  "unlockedBy",
-                  "docsPath"
-                ],
-                "type": "object"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalyticsFigureBodyInt"
           }
         },
         "required": [
@@ -13305,6 +11835,186 @@
         ],
         "type": "object"
       },
+      "RecordsOperationView": {
+        "properties": {
+          "access": {
+            "enum": [
+              "read",
+              "write",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "accessBasis": {
+            "enum": [
+              "declared",
+              "graphql",
+              "method",
+              "none"
+            ],
+            "type": "string"
+          },
+          "declaredOperation": {
+            "enum": [
+              "read",
+              "write",
+              "update",
+              "delete",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer"
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paired": {
+            "type": "boolean"
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "protocol": {
+            "enum": [
+              "http",
+              "db",
+              "mcp"
+            ],
+            "type": "string"
+          },
+          "protocolCall": {
+            "type": "boolean"
+          },
+          "scheme": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serverName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sides": {
+            "items": {
+              "enum": [
+                "client",
+                "server"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "span": {
+            "$ref": "#/components/schemas/TraceSpanLink"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusCode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetTemplate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "templateDerived": {
+            "type": "boolean"
+          },
+          "transport": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsOperationView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "span",
+          "protocol",
+          "sides",
+          "paired",
+          "method",
+          "scheme",
+          "host",
+          "port",
+          "target",
+          "targetTemplate",
+          "templateDerived",
+          "system",
+          "serverName",
+          "statusCode",
+          "status",
+          "declaredOperation",
+          "access",
+          "accessBasis",
+          "protocolCall",
+          "startedAt",
+          "endedAt",
+          "durationMs",
+          "transport"
+        ],
+        "type": "object"
+      },
       "RecordsReads": {
         "properties": {
           "items": {
@@ -13448,7 +12158,7 @@
           "call": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AnalyticsOperationView"
+                "$ref": "#/components/schemas/RecordsOperationView"
               },
               {
                 "type": "null"

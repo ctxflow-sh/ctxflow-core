@@ -27,7 +27,7 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import HealthSkeleton from "@/components/views/skeletons/HealthSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
-import type { Figure } from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import { sideTone } from "#shared/environment-status";
 import {
   HEALTH_FIGURE_LABEL,

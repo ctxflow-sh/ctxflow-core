@@ -5,8 +5,20 @@ import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 // The bodies of the responses: the wire shape of the figures and of the objects that may be null. The domain types
 // hold plain pointers; the contract needs api.Nullable for an object, so a body copies a domain value into it.
 
-// FigureBody is a Figure on the wire: the value is T or null, by status.
-type FigureBody[T any] = api.Figure[T]
+// FigureBody is a Figure on the wire: the value is T or null. The document describes it as one of three shapes by
+// status, so a client can tell whether `value` is set.
+type FigureBody[T any] struct {
+	Status     string          `json:"status" enum:"available,partial,unavailable"`
+	Value      api.Nullable[T] `json:"value"`
+	Reason     *string         `json:"reason" nullable:"true"`
+	UnlockedBy *string         `json:"unlockedBy" nullable:"true"`
+	DocsPath   *string         `json:"docsPath" nullable:"true"`
+}
+
+// Schema is the figure as the union of its shapes.
+func (FigureBody[T]) Schema(r api.Registry) *api.Schema {
+	return api.FigureSchema[T](r, "AnalyticsFigureBody")
+}
 
 func nullableOf[T any](v *T) api.Nullable[T] { return api.Nullable[T]{Value: v} }
 
@@ -142,7 +154,16 @@ type MatchGuardBody struct {
 type NeverItemsBody = api.Either[[]NeverDocumentRow, []NeverChunkRow]
 
 // NeverRetrievedPageBody is a page of documents or of chunks; Level tells which list holds the rows.
-type NeverRetrievedPageBody = api.TaggedPage[NeverDocumentRow, NeverChunkRow]
+type NeverRetrievedPageBody struct {
+	Level      string         `json:"level" enum:"documents,chunks"`
+	Items      NeverItemsBody `json:"items"`
+	NextCursor *string        `json:"nextCursor" nullable:"true"`
+}
+
+// Schema is the page of documents or the page of chunks, by level.
+func (NeverRetrievedPageBody) Schema(r api.Registry) *api.Schema {
+	return api.TaggedPageSchema[NeverDocumentRow, NeverChunkRow](r, "AnalyticsNeverRetrievedPageBody")
+}
 
 // NeverRetrievedContentBody is the figure of the never retrieved view.
 type NeverRetrievedContentBody struct {

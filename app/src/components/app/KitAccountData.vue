@@ -17,7 +17,8 @@ import type {
   EndUserCounts,
   MemberRow,
 } from "@/lib/account-data";
-import type { QuotaUsage } from "#shared/limits";
+import type { QuotaUsage } from "@/lib/quota-usage";
+
 import type { ErasureSharedBody as SharedData } from "@/generated/api/types.gen";
 
 /** Fixed clock so "2 min ago" is the same on every render. */

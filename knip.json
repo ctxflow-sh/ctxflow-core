@@ -34,12 +34,7 @@
   "eslint": {
     "config": ["eslint.config.mjs", "eslint.quality.config.mjs"]
   },
-  "ignoreDependencies": [
-    "jscpd",
-    "@orpc/client",
-    "@orpc/openapi-client",
-    "@orpc/tanstack-query"
-  ],
+  "ignoreDependencies": ["jscpd"],
   "ignoreBinaries": ["go"],
   "ignoreIssues": {
     "workers/entry.ts": ["unlisted"],

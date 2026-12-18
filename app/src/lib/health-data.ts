@@ -4,7 +4,7 @@
  * of the server in `why`, never a 0.
  */
 import type { RouteLocationRaw } from "vue-router";
-import type { Figure } from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import { displayName } from "#shared/display-name";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
 import { NOT_THROUGH_HINT } from "./pipeline-list";

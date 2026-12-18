@@ -45,9 +45,6 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.8)(zod@4.6.7)
-      '@orpc/client':
-        specifier: 1.17.3
-        version: 1.17.3
       '@orpc/contract':
         specifier: 1.17.3
         version: 1.17.3
@@ -57,15 +54,9 @@ importers:
       '@orpc/openapi':
         specifier: 1.17.3
         version: 1.17.3(crossws@0.4.17)(ws@8.23.0)
-      '@orpc/openapi-client':
-        specifier: 1.17.3
-        version: 1.17.3
       '@orpc/server':
         specifier: 1.17.3
         version: 1.17.3(crossws@0.4.17)(ws@8.23.0)
-      '@orpc/tanstack-query':
-        specifier: 1.17.3
-        version: 1.17.3(@orpc/client@1.17.3)(@tanstack/query-core@5.108.7)
       '@orpc/zod':
         specifier: 1.17.3
         version: 1.17.3(@orpc/contract@1.17.3)(@orpc/server@1.17.3(crossws@0.4.17)(ws@8.23.0))(crossws@0.4.17)(ws@8.23.0)(zod@4.6.7)
@@ -1355,12 +1346,6 @@ packages:
 
   '@orpc/standard-server@1.17.3':
     resolution: {integrity: sha512-Tsi2+q0wliCRsZbwIlUjXkd9emscNisYESgXq7MNDHpni1NJLMMHFL+1HdIV3/EC1v6bMm3fG68GyWKzETi5TQ==}
-
-  '@orpc/tanstack-query@1.17.3':
-    resolution: {integrity: sha512-Ob4IiDSZHsVkdmAUorhuUq1EuDHRNRaW969LTnBuZA5ext7No5bz244AfSjQIKa9BH1sgwAj9cw21CHMdJiGyw==}
-    peerDependencies:
-      '@orpc/client': 1.17.3
-      '@tanstack/query-core': '>=5.80.2'
 
   '@orpc/zod@1.17.3':
     resolution: {integrity: sha512-LsJ7a/AfYLOgXmVWZ2SOY8Q+boxYk+E4eNavy9enm2tEHye9a9D5xG+Ed76VK5RBxZx1ZF8/JiVVhdRk+xuHfg==}
@@ -6208,14 +6193,6 @@ snapshots:
   '@orpc/standard-server@1.17.3':
     dependencies:
       '@orpc/shared': 1.17.3
-    transitivePeerDependencies:
-      - '@opentelemetry/api'
-
-  '@orpc/tanstack-query@1.17.3(@orpc/client@1.17.3)(@tanstack/query-core@5.108.7)':
-    dependencies:
-      '@orpc/client': 1.17.3
-      '@orpc/shared': 1.17.3
-      '@tanstack/query-core': 5.108.7
     transitivePeerDependencies:
       - '@opentelemetry/api'
 

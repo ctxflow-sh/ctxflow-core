@@ -356,25 +356,7 @@ export type AnalyticsConversationTopics = {
 
 export type AnalyticsCoverageSectionBody = {
     indexes: Array<AnalyticsIndexCoverageBody>;
-    total: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    total: AnalyticsFigureBodyRatio;
 };
 
 export type AnalyticsDailyChange = {
@@ -408,25 +390,7 @@ export type AnalyticsDeletedStillIndexedItem = {
 export type AnalyticsDeliveredBody = {
     environmentId: string;
     range: AnalyticsAppliedRange;
-    result: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsDeliveredContent;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsDeliveredContent;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    result: AnalyticsFigureBodyDeliveredContent;
 };
 
 export type AnalyticsDeliveredBucket = {
@@ -491,6 +455,474 @@ export type AnalyticsFailedToolItem = {
     turnRef: string;
 };
 
+export type AnalyticsFigureBodyArtifactsCreated = AnalyticsFigureBodyArtifactsCreatedAvailable | AnalyticsFigureBodyArtifactsCreatedPartial | AnalyticsFigureBodyArtifactsCreatedUnavailable;
+
+export type AnalyticsFigureBodyArtifactsCreatedAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsArtifactsCreated;
+};
+
+export type AnalyticsFigureBodyArtifactsCreatedPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsArtifactsCreated;
+};
+
+export type AnalyticsFigureBodyArtifactsCreatedUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyBool = AnalyticsFigureBodyBoolAvailable | AnalyticsFigureBodyBoolPartial | AnalyticsFigureBodyBoolUnavailable;
+
+export type AnalyticsFigureBodyBoolAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: boolean;
+};
+
+export type AnalyticsFigureBodyBoolPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: boolean;
+};
+
+export type AnalyticsFigureBodyBoolUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyChunkWrites = AnalyticsFigureBodyChunkWritesAvailable | AnalyticsFigureBodyChunkWritesPartial | AnalyticsFigureBodyChunkWritesUnavailable;
+
+export type AnalyticsFigureBodyChunkWritesAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsChunkWrites;
+};
+
+export type AnalyticsFigureBodyChunkWritesPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsChunkWrites;
+};
+
+export type AnalyticsFigureBodyChunkWritesUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyDailyChanges = AnalyticsFigureBodyDailyChangesAvailable | AnalyticsFigureBodyDailyChangesPartial | AnalyticsFigureBodyDailyChangesUnavailable;
+
+export type AnalyticsFigureBodyDailyChangesAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsDailyChanges;
+};
+
+export type AnalyticsFigureBodyDailyChangesPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsDailyChanges;
+};
+
+export type AnalyticsFigureBodyDailyChangesUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyDeliveredContent = AnalyticsFigureBodyDeliveredContentAvailable | AnalyticsFigureBodyDeliveredContentPartial | AnalyticsFigureBodyDeliveredContentUnavailable;
+
+export type AnalyticsFigureBodyDeliveredContentAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsDeliveredContent;
+};
+
+export type AnalyticsFigureBodyDeliveredContentPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsDeliveredContent;
+};
+
+export type AnalyticsFigureBodyDeliveredContentUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyDeliveredSummary = AnalyticsFigureBodyDeliveredSummaryAvailable | AnalyticsFigureBodyDeliveredSummaryPartial | AnalyticsFigureBodyDeliveredSummaryUnavailable;
+
+export type AnalyticsFigureBodyDeliveredSummaryAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsDeliveredSummary;
+};
+
+export type AnalyticsFigureBodyDeliveredSummaryPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsDeliveredSummary;
+};
+
+export type AnalyticsFigureBodyDeliveredSummaryUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyFreshnessTrend = AnalyticsFigureBodyFreshnessTrendAvailable | AnalyticsFigureBodyFreshnessTrendPartial | AnalyticsFigureBodyFreshnessTrendUnavailable;
+
+export type AnalyticsFigureBodyFreshnessTrendAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsFreshnessTrend;
+};
+
+export type AnalyticsFigureBodyFreshnessTrendPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsFreshnessTrend;
+};
+
+export type AnalyticsFigureBodyFreshnessTrendUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyIndexLagSummary = AnalyticsFigureBodyIndexLagSummaryAvailable | AnalyticsFigureBodyIndexLagSummaryPartial | AnalyticsFigureBodyIndexLagSummaryUnavailable;
+
+export type AnalyticsFigureBodyIndexLagSummaryAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsIndexLagSummary;
+};
+
+export type AnalyticsFigureBodyIndexLagSummaryPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsIndexLagSummary;
+};
+
+export type AnalyticsFigureBodyIndexLagSummaryUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyIngestReceived = AnalyticsFigureBodyIngestReceivedAvailable | AnalyticsFigureBodyIngestReceivedPartial | AnalyticsFigureBodyIngestReceivedUnavailable;
+
+export type AnalyticsFigureBodyIngestReceivedAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsIngestReceived;
+};
+
+export type AnalyticsFigureBodyIngestReceivedPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsIngestReceived;
+};
+
+export type AnalyticsFigureBodyIngestReceivedUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyInt = AnalyticsFigureBodyIntAvailable | AnalyticsFigureBodyIntPartial | AnalyticsFigureBodyIntUnavailable;
+
+export type AnalyticsFigureBodyIntAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: number;
+};
+
+export type AnalyticsFigureBodyIntPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: number;
+};
+
+export type AnalyticsFigureBodyIntUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyLagStats = AnalyticsFigureBodyLagStatsAvailable | AnalyticsFigureBodyLagStatsPartial | AnalyticsFigureBodyLagStatsUnavailable;
+
+export type AnalyticsFigureBodyLagStatsAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsLagStats;
+};
+
+export type AnalyticsFigureBodyLagStatsPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsLagStats;
+};
+
+export type AnalyticsFigureBodyLagStatsUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyLastRuns = AnalyticsFigureBodyLastRunsAvailable | AnalyticsFigureBodyLastRunsPartial | AnalyticsFigureBodyLastRunsUnavailable;
+
+export type AnalyticsFigureBodyLastRunsAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsLastRuns;
+};
+
+export type AnalyticsFigureBodyLastRunsPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsLastRuns;
+};
+
+export type AnalyticsFigureBodyLastRunsUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyListIdStabilityRowBody = AnalyticsFigureBodyListIdStabilityRowBodyAvailable | AnalyticsFigureBodyListIdStabilityRowBodyPartial | AnalyticsFigureBodyListIdStabilityRowBodyUnavailable;
+
+export type AnalyticsFigureBodyListIdStabilityRowBodyAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: Array<AnalyticsIdStabilityRowBody>;
+};
+
+export type AnalyticsFigureBodyListIdStabilityRowBodyPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: Array<AnalyticsIdStabilityRowBody>;
+};
+
+export type AnalyticsFigureBodyListIdStabilityRowBodyUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyListKeyLastRejection = AnalyticsFigureBodyListKeyLastRejectionAvailable | AnalyticsFigureBodyListKeyLastRejectionPartial | AnalyticsFigureBodyListKeyLastRejectionUnavailable;
+
+export type AnalyticsFigureBodyListKeyLastRejectionAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: Array<AnalyticsKeyLastRejection>;
+};
+
+export type AnalyticsFigureBodyListKeyLastRejectionPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: Array<AnalyticsKeyLastRejection>;
+};
+
+export type AnalyticsFigureBodyListKeyLastRejectionUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyNeverRetrievedContentBody = AnalyticsFigureBodyNeverRetrievedContentBodyAvailable | AnalyticsFigureBodyNeverRetrievedContentBodyPartial | AnalyticsFigureBodyNeverRetrievedContentBodyUnavailable;
+
+export type AnalyticsFigureBodyNeverRetrievedContentBodyAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsNeverRetrievedContentBody;
+};
+
+export type AnalyticsFigureBodyNeverRetrievedContentBodyPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsNeverRetrievedContentBody;
+};
+
+export type AnalyticsFigureBodyNeverRetrievedContentBodyUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyPipelineRunCounts = AnalyticsFigureBodyPipelineRunCountsAvailable | AnalyticsFigureBodyPipelineRunCountsPartial | AnalyticsFigureBodyPipelineRunCountsUnavailable;
+
+export type AnalyticsFigureBodyPipelineRunCountsAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsPipelineRunCounts;
+};
+
+export type AnalyticsFigureBodyPipelineRunCountsPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsPipelineRunCounts;
+};
+
+export type AnalyticsFigureBodyPipelineRunCountsUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyRatio = AnalyticsFigureBodyRatioAvailable | AnalyticsFigureBodyRatioPartial | AnalyticsFigureBodyRatioUnavailable;
+
+export type AnalyticsFigureBodyRatioAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsRatio;
+};
+
+export type AnalyticsFigureBodyRatioPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsRatio;
+};
+
+export type AnalyticsFigureBodyRatioUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
+export type AnalyticsFigureBodyRunDuration = AnalyticsFigureBodyRunDurationAvailable | AnalyticsFigureBodyRunDurationPartial | AnalyticsFigureBodyRunDurationUnavailable;
+
+export type AnalyticsFigureBodyRunDurationAvailable = {
+    docsPath: null;
+    reason: null;
+    status: 'available';
+    unlockedBy: null;
+    value: AnalyticsRunDuration;
+};
+
+export type AnalyticsFigureBodyRunDurationPartial = {
+    docsPath: string | null;
+    reason: string;
+    status: 'partial';
+    unlockedBy: string | null;
+    value: AnalyticsRunDuration;
+};
+
+export type AnalyticsFigureBodyRunDurationUnavailable = {
+    docsPath: string | null;
+    reason: string;
+    status: 'unavailable';
+    unlockedBy: string | null;
+    value: null;
+};
+
 export type AnalyticsFreshnessDay = {
     day: string;
     known: number;
@@ -516,127 +948,19 @@ export type AnalyticsGroupNode = {
 };
 
 export type AnalyticsHealthArtifactsBody = {
-    chunks: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsChunkWrites;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsChunkWrites;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    created: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsArtifactsCreated;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsArtifactsCreated;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    documentsUpdated: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    chunks: AnalyticsFigureBodyChunkWrites;
+    created: AnalyticsFigureBodyArtifactsCreated;
+    documentsUpdated: AnalyticsFigureBodyInt;
 };
 
 export type AnalyticsHealthBody = {
     attention: Array<AnalyticsFailedToolItem | AnalyticsStaleDocumentItem | AnalyticsNoRetrievalItem | AnalyticsDeletedStillIndexedItem | AnalyticsStoppedSignalItem>;
-    contextDelivered: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsDeliveredSummary;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsDeliveredSummary;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    contextDelivered: AnalyticsFigureBodyDeliveredSummary;
     data: AnalyticsHealthDataBody;
     dataReceived: AnalyticsDataReceived;
     environmentId: string;
-    failedRetrievals: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    indexLag: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsIndexLagSummary;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsIndexLagSummary;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    failedRetrievals: AnalyticsFigureBodyRatio;
+    indexLag: AnalyticsFigureBodyIndexLagSummary;
     lastTurnAt: string | null;
     moreAttention: number;
     notMeasured: Array<AnalyticsNotMeasured>;
@@ -648,167 +972,23 @@ export type AnalyticsHealthBody = {
 
 export type AnalyticsHealthDataBody = {
     artifacts: AnalyticsHealthArtifactsBody;
-    freshness: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsFreshnessTrend;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsFreshnessTrend;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    freshness: AnalyticsFigureBodyFreshnessTrend;
     ingest: AnalyticsHealthIngestBody;
     pipelines: AnalyticsHealthPipelinesBody;
 };
 
 export type AnalyticsHealthIngestBody = {
     lastReceived: AnalyticsLastReceivedBody;
-    received: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsIngestReceived;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsIngestReceived;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    rejections: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: Array<AnalyticsKeyLastRejection>;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: Array<AnalyticsKeyLastRejection>;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    received: AnalyticsFigureBodyIngestReceived;
+    rejections: AnalyticsFigureBodyListKeyLastRejection;
 };
 
 export type AnalyticsHealthPipelinesBody = {
-    duration: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRunDuration;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRunDuration;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    failedRuns: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    lastRuns: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsLastRuns;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsLastRuns;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    notThrough: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    runs: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsPipelineRunCounts;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsPipelineRunCounts;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    duration: AnalyticsFigureBodyRunDuration;
+    failedRuns: AnalyticsFigureBodyRatio;
+    lastRuns: AnalyticsFigureBodyLastRuns;
+    notThrough: AnalyticsFigureBodyInt;
+    runs: AnalyticsFigureBodyPipelineRunCounts;
 };
 
 export type AnalyticsHealthRangeBody = {
@@ -817,105 +997,15 @@ export type AnalyticsHealthRangeBody = {
 };
 
 export type AnalyticsHealthTilesBody = {
-    'failed-tools': {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    'missing-retrieval': {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    'never-retrieved': {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    stale: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    'failed-tools': AnalyticsFigureBodyRatio;
+    'missing-retrieval': AnalyticsFigureBodyRatio;
+    'never-retrieved': AnalyticsFigureBodyRatio;
+    stale: AnalyticsFigureBodyRatio;
 };
 
 export type AnalyticsIdStabilityRowBody = {
     idMode: 'default' | 'deterministic' | 'unknown';
-    stability: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    stability: AnalyticsFigureBodyRatio;
 };
 
 export type AnalyticsIgnoredAttributeKey = {
@@ -937,25 +1027,7 @@ export type AnalyticsIgnoredByReason = {
 };
 
 export type AnalyticsIndexCoverageBody = {
-    coverage: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsRatio;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    coverage: AnalyticsFigureBodyRatio;
     indexName: string;
     level: 'N1' | 'N2';
     liveChunks: number;
@@ -964,64 +1036,10 @@ export type AnalyticsIndexCoverageBody = {
 export type AnalyticsIndexHealthBody = {
     asOf: string;
     coverage: AnalyticsCoverageSectionBody;
-    daily: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsDailyChanges;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsDailyChanges;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    daily: AnalyticsFigureBodyDailyChanges;
     environmentId: string;
-    idStability: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: Array<AnalyticsIdStabilityRowBody>;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: Array<AnalyticsIdStabilityRowBody>;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    lag: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsLagStats;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsLagStats;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    idStability: AnalyticsFigureBodyListIdStabilityRowBody;
+    lag: AnalyticsFigureBodyLagStats;
     range: AnalyticsAppliedRange;
 };
 
@@ -1163,39 +1181,27 @@ export type AnalyticsNeverDocumentRow = {
 export type AnalyticsNeverRetrievedBody = {
     environmentId: string;
     range: AnalyticsAppliedRange;
-    result: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: AnalyticsNeverRetrievedContentBody;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: AnalyticsNeverRetrievedContentBody;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    result: AnalyticsFigureBodyNeverRetrievedContentBody;
 };
 
 export type AnalyticsNeverRetrievedContentBody = {
     guard: AnalyticsMatchGuardBody;
-    page: {
-        items: Array<AnalyticsNeverDocumentRow>;
-        level: 'documents';
-        nextCursor: string | null;
-    } | {
-        items: Array<AnalyticsNeverChunkRow>;
-        level: 'chunks';
-        nextCursor: string | null;
-    };
+    page: AnalyticsNeverRetrievedPageBody;
     total: AnalyticsRatio;
+};
+
+export type AnalyticsNeverRetrievedPageBody = AnalyticsNeverRetrievedPageBodyDocuments | AnalyticsNeverRetrievedPageBodyChunks;
+
+export type AnalyticsNeverRetrievedPageBodyChunks = {
+    items: Array<AnalyticsNeverChunkRow>;
+    level: 'chunks';
+    nextCursor: string | null;
+};
+
+export type AnalyticsNeverRetrievedPageBodyDocuments = {
+    items: Array<AnalyticsNeverDocumentRow>;
+    level: 'documents';
+    nextCursor: string | null;
 };
 
 export type AnalyticsNoRetrievalItem = {
@@ -1603,67 +1609,13 @@ export type AnalyticsSourceFreshnessBody = {
 };
 
 export type AnalyticsSourceRowBody = {
-    deletedStillIndexed: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: boolean;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: boolean;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    deletedStillIndexed: AnalyticsFigureBodyBool;
     firstObservedAt: string;
     hash: string | null;
-    indexUpToDate: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: boolean;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: boolean;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    indexUpToDate: AnalyticsFigureBodyBool;
     lastChangedAt: string | null;
     level: 'N1' | 'N2';
-    liveChunks: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    liveChunks: AnalyticsFigureBodyInt;
     op: 'insert' | 'update' | 'delete';
     sourceId: string;
     sourceName: string;
@@ -1673,82 +1625,10 @@ export type AnalyticsSourceRowBody = {
 };
 
 export type AnalyticsSourcesTotalsBody = {
-    changedInRange: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    deletedStillIndexed: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    indexBehind: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
-    observed: {
-        docsPath: null;
-        reason: null;
-        status: 'available';
-        unlockedBy: null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'partial';
-        unlockedBy: string | null;
-        value: number;
-    } | {
-        docsPath: string | null;
-        reason: string;
-        status: 'unavailable';
-        unlockedBy: string | null;
-        value: null;
-    };
+    changedInRange: AnalyticsFigureBodyInt;
+    deletedStillIndexed: AnalyticsFigureBodyInt;
+    indexBehind: AnalyticsFigureBodyInt;
+    observed: AnalyticsFigureBodyInt;
 };
 
 export type AnalyticsStaleDocumentItem = {
@@ -2709,6 +2589,33 @@ export type RecordsDetailBody = {
     versions: RecordsVersionsBody;
 };
 
+export type RecordsOperationView = {
+    access: 'read' | 'write' | 'unknown';
+    accessBasis: 'declared' | 'graphql' | 'method' | 'none';
+    declaredOperation: 'read' | 'write' | 'update' | 'delete' | null;
+    durationMs: number | null;
+    endedAt: string | null;
+    host: string | null;
+    id: number;
+    method: string | null;
+    paired: boolean;
+    port: number | null;
+    protocol: 'http' | 'db' | 'mcp';
+    protocolCall: boolean;
+    scheme: string | null;
+    serverName: string | null;
+    sides: Array<'client' | 'server'>;
+    span: TraceSpanLink;
+    startedAt: string;
+    status: 'ok' | 'error' | null;
+    statusCode: number | null;
+    system: string | null;
+    target: string | null;
+    targetTemplate: string | null;
+    templateDerived: boolean;
+    transport: Array<AnalyticsOperationView>;
+};
+
 export type RecordsReads = {
     items: Array<RecordsRecordRead>;
     total: number;
@@ -2743,7 +2650,7 @@ export type RecordsVersionsBody = {
 };
 
 export type RecordsWriteBody = {
-    call: AnalyticsOperationView | null;
+    call: RecordsOperationView | null;
     origin: RecordsWriteOrigin | null;
     span: TraceSpanLink | null;
     status: 'ok' | 'failed' | null;

@@ -6,7 +6,6 @@
  * the version it takes, as an embed or upsert does) is cut at its back edge: the layout does not
  * count it, and it is routed as an arc under the pair, from and to the bottom of the two nodes.
  */
-import type { ProvenanceNode, VersionState } from "#shared/provenance";
 import { chunkParts, displayName, turnLabel } from "#shared/display-name";
 import { autoLayout, type LayoutNode } from "@/lib/auto-layout";
 import type {
@@ -32,6 +31,9 @@ import type {
   AnalyticsProvenanceEdge as ProvenanceEdge,
   AnalyticsProvenanceGraph as ProvenanceGraph,
 } from "@/generated/api/types.gen";
+
+type ProvenanceNode = ProvenanceGraph["nodes"][number];
+type VersionState = ArtifactNode["versionState"];
 
 /** The longest label of a node; longer ones are cut with an ellipsis. */
 const MAX_LABEL = 24;

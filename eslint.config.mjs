@@ -19,7 +19,7 @@ const SERVER_ONLY_PACKAGES = [
   "protobufjs",
   "protobufjs/*",
   "h3",
-  // The oRPC server, its OpenAPI generator and the zod converters; the browser uses `@orpc/client`, `@orpc/contract`, `@orpc/openapi-client` and `@orpc/tanstack-query`.
+  // The oRPC server, its OpenAPI generator and the zod converters.
   "@orpc/server",
   "@orpc/server/*",
   "@orpc/openapi",
