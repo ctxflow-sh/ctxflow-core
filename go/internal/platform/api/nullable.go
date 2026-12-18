@@ -42,3 +42,29 @@ func (Nullable[T]) Schema(r huma.Registry) *huma.Schema {
 		{Type: huma.TypeNull},
 	}}
 }
+
+// Either is a value of one of two types on the wire: the document says "A or B". Set A or B; the one that is set is
+// written (A first). Neither set is JSON null.
+type Either[A, B any] struct {
+	A *A
+	B *B
+}
+
+// MarshalJSON writes the value that is set.
+func (e Either[A, B]) MarshalJSON() ([]byte, error) {
+	switch {
+	case e.A != nil:
+		return json.Marshal(e.A)
+	case e.B != nil:
+		return json.Marshal(e.B)
+	}
+	return []byte("null"), nil
+}
+
+// Schema is A or B.
+func (Either[A, B]) Schema(r huma.Registry) *huma.Schema {
+	return &huma.Schema{AnyOf: []*huma.Schema{
+		r.Schema(reflect.TypeFor[A](), true, ""),
+		r.Schema(reflect.TypeFor[B](), true, ""),
+	}}
+}

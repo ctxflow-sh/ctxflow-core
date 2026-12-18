@@ -111,6 +111,25 @@ sql:
         package: projection
         out: internal/projection
   - <<: *module
+    queries: internal/analytics/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: analytics
+        out: internal/analytics
+        # Casts in the fragments (`::timestamptz`) are typed `timestamptz`, not `pg_catalog.timestamptz`.
+        overrides:
+          - db_type: "pg_catalog.timestamptz"
+            go_type: time.Time
+          - db_type: "pg_catalog.timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+          - db_type: "timestamptz"
+            go_type: time.Time
+          - db_type: "timestamptz"
+            nullable: true
+            go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
     queries: internal/organizations/queries.sql
     gen:
       go:
