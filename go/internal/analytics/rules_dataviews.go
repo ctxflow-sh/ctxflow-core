@@ -2,6 +2,8 @@ package analytics
 
 import (
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 const (
@@ -290,7 +292,7 @@ func isoOf(t *time.Time) *string {
 	if t == nil {
 		return nil
 	}
-	return strp(isoMillis(*t))
+	return strp(wire.ISO(*t))
 }
 
 func recordVersionRowOf(r recordVersionRow) RecordVersionRow {
@@ -318,7 +320,7 @@ func firstCounts[T any](rows []T, counts func(T) neverCounts) neverCounts {
 func neverDocumentRow(r neverDocument, titles map[string]string) NeverDocumentRow {
 	row := NeverDocumentRow{
 		SourceID: r.SourceID, IndexCount: r.IndexCount, LiveChunks: r.LiveChunks, NeverRetrievedChunks: r.Never,
-		FullyNeverRetrieved: r.Never == r.LiveChunks, InIndexSince: isoMillis(parseISO(r.Since)),
+		FullyNeverRetrieved: r.Never == r.LiveChunks, InIndexSince: wire.ISO(parseISO(r.Since)),
 	}
 	if r.SourceID != nil {
 		if t, ok := titles[*r.SourceID]; ok {
@@ -331,7 +333,7 @@ func neverDocumentRow(r neverDocument, titles map[string]string) NeverDocumentRo
 func neverChunkRow(r neverChunk, titles map[string]string) NeverChunkRow {
 	row := NeverChunkRow{
 		ChunkID: r.ChunkID, IndexName: r.IndexName, SourceID: r.SourceID, Version: r.SourceVersion,
-		InIndexSince: isoMillis(parseISO(r.Since)),
+		InIndexSince: wire.ISO(parseISO(r.Since)),
 	}
 	if r.SourceID != nil {
 		if t, ok := titles[*r.SourceID]; ok {

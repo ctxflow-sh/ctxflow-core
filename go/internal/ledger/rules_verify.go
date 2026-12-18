@@ -3,6 +3,8 @@ package ledger
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The pure rules of a chain verification: one stored row is checked against where the walk stands.
@@ -117,7 +119,7 @@ func (s *VerifyState) Verify(c Context, row StoredEvent) *Failure {
 	}
 	envelope := EnvelopeCanonical(EnvelopeMeta{
 		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Seq: row.Seq, Kind: row.Kind,
-		ReceivedAt: ReceivedAtText(row.ReceivedAt),
+		ReceivedAt: wire.ISO(row.ReceivedAt),
 	}, canonical)
 	switch {
 	case ChainHash(prev, envelope) != row.Hash:

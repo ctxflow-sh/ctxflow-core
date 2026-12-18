@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // loadSignalArms is the ways each signal S1 to S10 holds in the environment (any time, any agent): each is a
@@ -478,7 +479,7 @@ func versionFactOf(r SourceVersionsRow) VersionFacts {
 		fact.Value = strp(r.Val)
 	}
 	if r.HasFirstAt {
-		fact.FirstSeenAt = strp(isoMillis(r.FirstAt))
+		fact.FirstSeenAt = strp(wire.ISO(r.FirstAt))
 	}
 	return fact
 }

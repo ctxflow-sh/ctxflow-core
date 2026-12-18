@@ -17,6 +17,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // google.rpc.Code values used in OTLP error bodies.
@@ -305,7 +306,7 @@ func (h *Handler) whoami(w http.ResponseWriter, r *http.Request) {
 	out.Environment.Name = who.Environment
 	out.Environment.Kind = who.Kind
 	if who.LastEventAt != nil {
-		text := who.LastEventAt.UTC().Format("2006-01-02T15:04:05.000Z")
+		text := wire.ISO(*who.LastEventAt)
 		out.LastEventAt = &text
 	}
 	writeJSON(w, http.StatusOK, out)

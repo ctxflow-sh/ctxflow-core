@@ -2,22 +2,15 @@ package organizations
 
 import (
 	"encoding/json"
-	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
-
-// msTime marshals as a JavaScript date: ISO 8601 with milliseconds.
-type msTime time.Time
-
-// MarshalJSON implements json.Marshaler.
-func (t msTime) MarshalJSON() ([]byte, error) {
-	return json.Marshal(time.Time(t).UTC().Format("2006-01-02T15:04:05.000Z"))
-}
 
 type orgJSON struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Slug      string          `json:"slug"`
-	CreatedAt msTime          `json:"createdAt"`
+	CreatedAt wire.Time       `json:"createdAt"`
 	Logo      *string         `json:"logo"`
 	Metadata  json.RawMessage `json:"metadata,omitempty"`
 }
@@ -31,7 +24,7 @@ func metadataJSON(m *string) json.RawMessage {
 }
 
 func orgOut(o Organization) orgJSON {
-	return orgJSON{ID: o.ID, Name: o.Name, Slug: o.Slug, CreatedAt: msTime(o.CreatedAt), Logo: o.Logo, Metadata: metadataJSON(o.Metadata)}
+	return orgJSON{ID: o.ID, Name: o.Name, Slug: o.Slug, CreatedAt: wire.Time(o.CreatedAt), Logo: o.Logo, Metadata: metadataJSON(o.Metadata)}
 }
 
 func orgsOut(list []Organization) []orgJSON {
@@ -54,17 +47,17 @@ type memberJSON struct {
 	OrganizationID string    `json:"organizationId"`
 	UserID         string    `json:"userId"`
 	Role           string    `json:"role"`
-	CreatedAt      msTime    `json:"createdAt"`
+	CreatedAt      wire.Time `json:"createdAt"`
 	User           *userJSON `json:"user,omitempty"`
 }
 
 func memberOut(m Member) memberJSON {
-	return memberJSON{ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: msTime(m.CreatedAt)}
+	return memberJSON{ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.Time(m.CreatedAt)}
 }
 
 func memberUserOut(m MemberUser) memberJSON {
 	return memberJSON{
-		ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: msTime(m.CreatedAt),
+		ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.Time(m.CreatedAt),
 		User: &userJSON{ID: m.UserID, Name: m.UserName, Email: m.UserEmail, Image: m.UserImage},
 	}
 }
@@ -78,20 +71,20 @@ func membersOut(list []MemberUser) []memberJSON {
 }
 
 type invitationJSON struct {
-	ID             string  `json:"id"`
-	OrganizationID string  `json:"organizationId"`
-	Email          string  `json:"email"`
-	Role           *string `json:"role"`
-	Status         string  `json:"status"`
-	ExpiresAt      msTime  `json:"expiresAt"`
-	CreatedAt      msTime  `json:"createdAt"`
-	InviterID      string  `json:"inviterId"`
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organizationId"`
+	Email          string    `json:"email"`
+	Role           *string   `json:"role"`
+	Status         string    `json:"status"`
+	ExpiresAt      wire.Time `json:"expiresAt"`
+	CreatedAt      wire.Time `json:"createdAt"`
+	InviterID      string    `json:"inviterId"`
 }
 
 func invitationOut(i Invitation) invitationJSON {
 	return invitationJSON{
 		ID: i.ID, OrganizationID: i.OrganizationID, Email: i.Email, Role: i.Role, Status: i.Status,
-		ExpiresAt: msTime(i.ExpiresAt), CreatedAt: msTime(i.CreatedAt), InviterID: i.InviterID,
+		ExpiresAt: wire.Time(i.ExpiresAt), CreatedAt: wire.Time(i.CreatedAt), InviterID: i.InviterID,
 	}
 }
 

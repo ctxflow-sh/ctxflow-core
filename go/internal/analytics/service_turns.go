@@ -9,6 +9,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -431,11 +432,11 @@ func conversationSummaryOf(env db.Environment, cand candidate, f conversationFac
 	at := func(t *time.Time) string {
 		switch {
 		case t != nil:
-			return isoMillis(*t)
+			return wire.ISO(*t)
 		case first.Turn.StartedAt != nil:
-			return isoMillis(*first.Turn.StartedAt)
+			return wire.ISO(*first.Turn.StartedAt)
 		}
-		return isoMillis(time.Unix(0, 0))
+		return wire.ISO(time.Unix(0, 0))
 	}
 	ref := trace.ConversationRefOf(env.EnvironmentID, f.Key)
 	return ConversationSummary{

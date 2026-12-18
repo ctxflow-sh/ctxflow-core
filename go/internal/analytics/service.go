@@ -7,6 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Service holds the reads of the analytics module. Every read runs in one read-only snapshot of one environment.
@@ -65,7 +66,7 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			return err
 		}
 		out = IndexHealth{
-			EnvironmentID: env.EnvironmentID, AsOf: isoMillis(r.To), Range: appliedRange(&r.From, &r.To, false, ""),
+			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: appliedRange(&r.From, &r.To, false, ""),
 			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
 		}
 		if noIndex := missingWhy([]Signal{S9}, present); noIndex != nil {
@@ -182,7 +183,7 @@ func (s *Service) RecordsRead(ctx context.Context, c tenant.Context, environment
 		if err != nil {
 			return err
 		}
-		defaulted := isoMillis(from) != isoMillis(r.From)
+		defaulted := wire.ISO(from) != wire.ISO(r.From)
 		out = RecordsRead{
 			EnvironmentID: env.EnvironmentID, Range: appliedRange(&from, &to, defaulted, ""),
 			Items: make([]RecordSourceRow, 0, len(rows)), NextCursor: nextOffsetCursor(len(rows), p.Limit, offset, asOf),
@@ -209,7 +210,7 @@ func (s *Service) RecordVersions(ctx context.Context, c tenant.Context, environm
 			return err
 		}
 		out = RecordVersionsPage{
-			Window: AppliedWindow{From: isoMillis(from), To: isoMillis(to)},
+			Window: AppliedWindow{From: wire.ISO(from), To: wire.ISO(to)},
 			Items:  make([]RecordVersionRow, 0, len(rows)), NextCursor: nextOffsetCursor(len(rows), p.Limit, offset, asOf),
 		}
 		for _, row := range rows[:min(len(rows), p.Limit)] {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -34,7 +35,7 @@ func (s *Service) ToolTargets(ctx context.Context, c tenant.Context, environment
 		if err != nil {
 			return err
 		}
-		out = toolTargetsPageOf(AppliedWindow{From: isoMillis(q.From), To: isoMillis(q.To)}, q.Offset, q.Limit, rows)
+		out = toolTargetsPageOf(AppliedWindow{From: wire.ISO(q.From), To: wire.ISO(q.To)}, q.Offset, q.Limit, rows)
 		return nil
 	})
 	return out, err
@@ -270,7 +271,7 @@ func occurredAt(started *string, received string) string {
 		text = *started
 	}
 	if t, ok := parsePGTime(text); ok {
-		return isoMillis(t)
+		return wire.ISO(t)
 	}
 	return text
 }

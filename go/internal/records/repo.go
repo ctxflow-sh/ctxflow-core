@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Write is a write of a record as the page lists it.
@@ -94,7 +95,7 @@ func readReads(ctx context.Context, tx db.TenantTx, env db.Environment, sourceID
 		total = int(r.Total)
 		var started *string
 		if r.StartedAt != nil {
-			text := r.StartedAt.UTC().Format("2006-01-02T15:04:05.000Z")
+			text := wire.ISO(*r.StartedAt)
 			started = &text
 		}
 		reads = append(reads, Read{

@@ -8,6 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -379,19 +380,19 @@ func isoOfMs(ms *int64) *string {
 	if ms == nil {
 		return nil
 	}
-	s := isoMillis(time.UnixMilli(*ms))
+	s := wire.ISO(time.UnixMilli(*ms))
 	return &s
 }
 
 // isoMillisOf is the time of the turn start, else the first start of the conversation, else the epoch.
 func isoMillisOf(start *time.Time, first *int64) string {
 	if start != nil {
-		return isoMillis(*start)
+		return wire.ISO(*start)
 	}
 	if first != nil {
-		return isoMillis(time.UnixMilli(*first))
+		return wire.ISO(time.UnixMilli(*first))
 	}
-	return isoMillis(time.UnixMilli(0))
+	return wire.ISO(time.UnixMilli(0))
 }
 
 // itemTime is the instant of a retrieval: the start of the call, else the start of the turn; nil when neither exists.

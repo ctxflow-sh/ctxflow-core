@@ -1,6 +1,10 @@
 package analytics
 
-import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+)
 
 // The wire shape of the metrics response (`environmentMetricsSchema` and `c6CoverageSchema` of the contract).
 
@@ -94,7 +98,7 @@ func metricResultBody(m MetricResult) MetricResultBody {
 
 func environmentMetricsBody(e EnvironmentMetrics) EnvironmentMetricsBody {
 	b := EnvironmentMetricsBody{
-		EnvironmentID: e.EnvironmentID, Range: MetricsRangeBody{From: isoMillis(e.Query.From), To: isoMillis(e.Query.To)},
+		EnvironmentID: e.EnvironmentID, Range: MetricsRangeBody{From: wire.ISO(e.Query.From), To: wire.ISO(e.Query.To)},
 		Metrics: make([]MetricResultBody, len(e.Metrics)),
 	}
 	b.AgentID = e.Query.Agent

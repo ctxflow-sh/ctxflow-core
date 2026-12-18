@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The text of a turn: which stored text is the prompt, the answer, the input, result and error of each tool call and the
@@ -220,7 +221,7 @@ func textView(f found, values map[int64]string, fetched map[int64]bool) TextValu
 		return TextValue{State: "not_shown"}
 	}
 	r := f.row
-	at := isoMillis(r.ReceivedAt)
+	at := wire.ISO(r.ReceivedAt)
 	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at}
 	if text, ok := values[r.ID]; ok {
 		base.Text = &text

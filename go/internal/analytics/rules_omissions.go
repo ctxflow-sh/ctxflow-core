@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The omissions readers: the kinds and what they need, the summary and the page of the list, the keyset position, the
@@ -257,7 +259,7 @@ func omissionBaseOf(v TurnView) Omission {
 			occurred = s.ReceivedAt
 		}
 	}
-	return Omission{TurnRef: v.Ref, ConversationRef: v.ConversationRef, AgentID: v.AgentID, OccurredAt: isoMillis(occurred)}
+	return Omission{TurnRef: v.Ref, ConversationRef: v.ConversationRef, AgentID: v.AgentID, OccurredAt: wire.ISO(occurred)}
 }
 
 // sourceScore is how well an item declares its source: the id counts double the hash.

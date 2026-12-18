@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -88,7 +89,7 @@ func turnNodeOf(environmentID, traceID string, t trace.Turn) TurnNode {
 		n.ConversationRef = strp(stableRefOf(environmentID, *t.Conversation.Value))
 	}
 	if t.StartedAt != nil {
-		n.StartedAt = strp(isoMillis(*t.StartedAt))
+		n.StartedAt = strp(wire.ISO(*t.StartedAt))
 	}
 	return n
 }

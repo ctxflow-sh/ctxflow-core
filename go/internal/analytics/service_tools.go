@@ -6,6 +6,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // ToolStatsQuery is the window, the agent and the first tool of the page of the per-tool view.
@@ -31,7 +32,7 @@ func (s *Service) ToolStats(ctx context.Context, c tenant.Context, environmentID
 }
 
 func readToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, q ToolStatsQuery) (ToolStatsPage, error) {
-	window := AppliedWindow{From: isoMillis(q.From), To: isoMillis(q.To)}
+	window := AppliedWindow{From: wire.ISO(q.From), To: wire.ISO(q.To)}
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
 		return ToolStatsPage{}, err

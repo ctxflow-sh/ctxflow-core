@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Rules of the trace and span reads: the sort options, the cursor, the time window, the page shape and the refs. No
@@ -167,11 +169,6 @@ func ParseDatetime(s string) (time.Time, bool) {
 	return t, true
 }
 
-// ISOMillis is Date.prototype.toISOString: UTC with three fraction digits.
-func ISOMillis(t time.Time) string {
-	return t.UTC().Truncate(time.Millisecond).Format("2006-01-02T15:04:05.000Z")
-}
-
 // ISOMicros is a timestamp as ISO 8601 UTC text with at least milliseconds and up to microseconds, trailing zeros
 // beyond the third digit dropped: the form the cursors and the lists carry.
 func ISOMicros(t time.Time) string {
@@ -189,7 +186,7 @@ type Window struct {
 }
 
 // Strings are the window as the cursor and the page carry it.
-func (w Window) Strings() (from, to string) { return ISOMillis(w.From), ISOMillis(w.To) }
+func (w Window) Strings() (from, to string) { return wire.ISO(w.From), wire.ISO(w.To) }
 
 // Cursor key and anchor ------------------------------------------------------------------------------------------
 

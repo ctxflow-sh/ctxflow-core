@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The loaders of the health read: each is one narrowed statement over the chain key and the retention floor.
@@ -80,7 +81,7 @@ func loadKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) 
 			continue
 		}
 		if reason := *r.LastRejectionReason; reason == "revoked" || reason == "wrong_secret" {
-			out = append(out, KeyLastRejection{KeyID: r.ID, KeyName: r.Name, At: isoMillis(*r.LastRejectedAt), Reason: reason})
+			out = append(out, KeyLastRejection{KeyID: r.ID, KeyName: r.Name, At: wire.ISO(*r.LastRejectedAt), Reason: reason})
 		}
 	}
 	return out, nil

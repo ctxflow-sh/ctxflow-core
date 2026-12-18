@@ -8,6 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -402,7 +403,7 @@ func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in 
 		shown = []AttentionItem{}
 	}
 	out := HealthSummary{
-		EnvironmentID: env.EnvironmentID, From: isoMillis(in.r.From), To: isoMillis(in.r.To), Turns: w.turns, LastTurnAt: in.lastTurn,
+		EnvironmentID: env.EnvironmentID, From: wire.ISO(in.r.From), To: wire.ISO(in.r.To), Turns: w.turns, LastTurnAt: in.lastTurn,
 		Tiles: tiles, TurnsByDay: in.turnsByDay, FailedRetrievals: failedRetrievals, ContextDelivered: contextDelivered, IndexLag: in.indexLag,
 		DataReceived: activeCollected(in.signals), Attention: shown,
 		// Stale documents are read up to the cap: the ones past it are counted, not listed.

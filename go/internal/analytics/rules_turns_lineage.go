@@ -3,6 +3,8 @@ package analytics
 import (
 	"sort"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The lineage verdict of a retrieved item: the state of its chunk in the index and of its source when it was retrieved.
@@ -103,7 +105,7 @@ type LatestSource struct {
 	Level        string
 }
 
-func isoOfMicros(us int64) string { return isoMillis(time.UnixMicro(us)) }
+func isoOfMicros(us int64) string { return wire.ISO(time.UnixMicro(us)) }
 
 // publishedOfEvent is the version and hash that a source event publishes (none for a delete, no hash at level N1).
 func publishedOfEvent(e SourceEvent) (version, hash *string) {

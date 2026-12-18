@@ -6,11 +6,12 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 func appliedWindowOf(r Range) (from, to time.Time, window AppliedWindow) {
 	from, to = r.From.Truncate(time.Millisecond), r.To.Truncate(time.Millisecond)
-	return from, to, AppliedWindow{From: isoMillis(from), To: isoMillis(to)}
+	return from, to, AppliedWindow{From: wire.ISO(from), To: wire.ISO(to)}
 }
 
 // AppCalls is the groups of app traffic received in the window, most calls first: a page of at most maxAppCallGroups

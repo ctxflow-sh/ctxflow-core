@@ -2,6 +2,7 @@
 package wire
 
 import (
+	"encoding/json"
 	"math"
 	"time"
 )
@@ -41,3 +42,9 @@ func Int32Ptr(n *int) *int32 {
 	v := Int32(*n)
 	return &v
 }
+
+// Time is a time.Time that marshals as a JavaScript date: ISO 8601 with milliseconds (see ISO).
+type Time time.Time
+
+// MarshalJSON implements json.Marshaler.
+func (t Time) MarshalJSON() ([]byte, error) { return json.Marshal(ISO(time.Time(t))) }

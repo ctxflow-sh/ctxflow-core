@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -200,15 +201,12 @@ type Head struct {
 	Hash *string
 }
 
-// ReceivedAtText is a time as the envelope binds it: ISO 8601 UTC with milliseconds.
-func ReceivedAtText(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
-
 // ChainRows are the rows that extend a chain whose head is head with events: each gets the next seq and the hash that
 // links it to the previous one. It returns them with the new head.
 func ChainRows(ctx Context, events []PreparedEvent, head Head, receivedAt time.Time) ([]NewEvent, Head) {
 	seq, prev := head.Seq, head.Hash
 	rows := make([]NewEvent, 0, len(events))
-	received := ReceivedAtText(receivedAt)
+	received := wire.ISO(receivedAt)
 	for _, e := range events {
 		seq++
 		prevText := ""

@@ -10,6 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -223,7 +224,7 @@ func (a assembler) summary(s Summary, reads []Read, total int) RecordSummary {
 		}
 		readAt := r.StartedAt
 		if turn.startedAt != nil {
-			text := turn.startedAt.UTC().Format("2006-01-02T15:04:05.000Z")
+			text := wire.ISO(*turn.startedAt)
 			readAt = &text
 		}
 		if readAt == nil {

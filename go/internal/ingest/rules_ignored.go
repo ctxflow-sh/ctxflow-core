@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The count of the attributes the ingest left out: per request, pending in the process, and as stored in
@@ -147,7 +149,7 @@ func MergeStored(stored *Stored, tally *Tally, now time.Time) *Stored {
 		bucket[reason] = addReason(bucket[reason], tally.counts[reason], tally.keys[reason])
 	}
 	days[today] = bucket
-	return &Stored{WrittenAt: now.UTC().Format("2006-01-02T15:04:05.000Z"), Days: days}
+	return &Stored{WrittenAt: wire.ISO(now), Days: days}
 }
 
 // addReason is a stored reason with count and keys added, bounded to the most frequent keys.

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 const (
@@ -218,7 +220,7 @@ func summarizeIgnored(raw []byte, now time.Time) IgnoredAttributesSummary {
 		out.TopKeys = out.TopKeys[:ignoredTopKeys]
 	}
 	if out.Total > 0 {
-		out.LastSeen = strp(isoMillis(written))
+		out.LastSeen = strp(wire.ISO(written))
 	}
 	return out
 }

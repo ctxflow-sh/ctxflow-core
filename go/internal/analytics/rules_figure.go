@@ -3,6 +3,8 @@ package analytics
 import (
 	"fmt"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // Figure is a number of a data view: the value only when it is known, the cause and the unlock when not. A missing
@@ -58,14 +60,9 @@ func ratioOf(numerator, denominator int) Ratio {
 	return Ratio{Numerator: numerator, Denominator: denominator, Ratio: float64(numerator) / float64(denominator)}
 }
 
-// isoMillis formats an instant like JavaScript's Date.toISOString: UTC, milliseconds, truncated.
-func isoMillis(t time.Time) string {
-	return t.UTC().Truncate(time.Millisecond).Format("2006-01-02T15:04:05.000Z")
-}
-
 // boundLabel is `2026-11-17` for a midnight UTC, else `2026-11-17 09:30 UTC`.
 func boundLabel(t time.Time) string {
-	iso := isoMillis(t)
+	iso := wire.ISO(t)
 	if iso[10:] == "T00:00:00.000Z" {
 		return iso[:10]
 	}
@@ -78,11 +75,11 @@ func appliedRange(from, to *time.Time, defaulted bool, label string) AppliedRang
 	var fromISO, toISO *string
 	if from != nil {
 		start = boundLabel(*from)
-		fromISO = strp(isoMillis(*from))
+		fromISO = strp(wire.ISO(*from))
 	}
 	if to != nil {
 		end = boundLabel(*to)
-		toISO = strp(isoMillis(*to))
+		toISO = strp(wire.ISO(*to))
 	}
 	if label == "" {
 		label = start + " to " + end

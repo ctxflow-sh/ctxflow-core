@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -307,7 +308,7 @@ func viewOf(row operationRow, others []operationRow) *opNode {
 	s := row.span
 	var endedAt *string
 	if row.endedAt != nil {
-		e := isoMillis(*row.endedAt)
+		e := wire.ISO(*row.endedAt)
 		endedAt = &e
 	}
 	return &opNode{view: OperationView{
@@ -322,7 +323,7 @@ func viewOf(row operationRow, others []operationRow) *opNode {
 		Status:            status,
 		DeclaredOperation: row.declared, Access: row.access, AccessBasis: row.basis,
 		ProtocolCall: s.AppProtocolCall != nil && *s.AppProtocolCall,
-		StartedAt:    isoMillis(row.startedAt), EndedAt: endedAt, DurationMs: durationOf(row),
+		StartedAt:    wire.ISO(row.startedAt), EndedAt: endedAt, DurationMs: durationOf(row),
 	}}
 }
 
@@ -519,7 +520,7 @@ func stepSummaryOf(place turnPlace, s *traceStep) StepSummary {
 	}
 	return StepSummary{
 		Span: trace.SpanLinkOf(place.envID, place.traceID, s.spanRef), Name: s.name, Status: s.status, Attempt: s.attempt,
-		StartedAt: isoMillis(s.startedAt), DurationMs: dur,
+		StartedAt: wire.ISO(s.startedAt), DurationMs: dur,
 	}
 }
 
@@ -577,7 +578,7 @@ func writeView(w recordWrite, tool *callStart, place turnPlace, tree stepTree) R
 	link := trace.SpanLinkOf(place.envID, place.traceID, w.spanRef)
 	view := RecordWriteView{
 		SourceID: w.sourceID, Source: valueOr(w.dataSource, ""), ID: w.recordID, Version: w.version, Writer: w.writer,
-		ObservedAt: isoMillis(w.observedAt), Span: &link, Steps: []WriteStepView{},
+		ObservedAt: wire.ISO(w.observedAt), Span: &link, Steps: []WriteStepView{},
 	}
 	if own := tree.byRef[w.spanRef]; own != nil {
 		sum := stepSummaryOf(place, own)

@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // maxBody caps the body of an /api/auth request.
@@ -114,26 +114,18 @@ func (rt *routes) untrusted(urls map[string]string) *Failure {
 	return nil
 }
 
-// msTime marshals as a JavaScript date: ISO 8601 with milliseconds.
-type msTime time.Time
-
-// MarshalJSON implements json.Marshaler.
-func (t msTime) MarshalJSON() ([]byte, error) {
-	return json.Marshal(time.Time(t).UTC().Format("2006-01-02T15:04:05.000Z"))
-}
-
 type userJSON struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Email         string  `json:"email"`
-	EmailVerified bool    `json:"emailVerified"`
-	Image         *string `json:"image"`
-	CreatedAt     msTime  `json:"createdAt"`
-	UpdatedAt     msTime  `json:"updatedAt"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Email         string    `json:"email"`
+	EmailVerified bool      `json:"emailVerified"`
+	Image         *string   `json:"image"`
+	CreatedAt     wire.Time `json:"createdAt"`
+	UpdatedAt     wire.Time `json:"updatedAt"`
 }
 
 func userOf(u User) userJSON {
-	return userJSON{ID: u.ID, Name: u.Name, Email: u.Email, EmailVerified: u.EmailVerified, Image: u.Image, CreatedAt: msTime(u.CreatedAt), UpdatedAt: msTime(u.UpdatedAt)}
+	return userJSON{ID: u.ID, Name: u.Name, Email: u.Email, EmailVerified: u.EmailVerified, Image: u.Image, CreatedAt: wire.Time(u.CreatedAt), UpdatedAt: wire.Time(u.UpdatedAt)}
 }
 
 func orNil(s string) *string {
@@ -144,15 +136,15 @@ func orNil(s string) *string {
 }
 
 type sessionJSON struct {
-	ID                   string  `json:"id"`
-	ExpiresAt            msTime  `json:"expiresAt"`
-	Token                string  `json:"token"`
-	CreatedAt            msTime  `json:"createdAt"`
-	UpdatedAt            msTime  `json:"updatedAt"`
-	IPAddress            *string `json:"ipAddress"`
-	UserAgent            *string `json:"userAgent"`
-	UserID               string  `json:"userId"`
-	ActiveOrganizationID *string `json:"activeOrganizationId"`
+	ID                   string    `json:"id"`
+	ExpiresAt            wire.Time `json:"expiresAt"`
+	Token                string    `json:"token"`
+	CreatedAt            wire.Time `json:"createdAt"`
+	UpdatedAt            wire.Time `json:"updatedAt"`
+	IPAddress            *string   `json:"ipAddress"`
+	UserAgent            *string   `json:"userAgent"`
+	UserID               string    `json:"userId"`
+	ActiveOrganizationID *string   `json:"activeOrganizationId"`
 }
 
 // getSession answers the session of the cookie, or null.
@@ -176,7 +168,7 @@ func (rt *routes) getSession(w http.ResponseWriter, r *http.Request) {
 		User    userJSON    `json:"user"`
 	}{
 		Session: sessionJSON{
-			ID: sess.ID, ExpiresAt: msTime(sess.ExpiresAt), Token: sess.Token, CreatedAt: msTime(sess.CreatedAt), UpdatedAt: msTime(sess.UpdatedAt),
+			ID: sess.ID, ExpiresAt: wire.Time(sess.ExpiresAt), Token: sess.Token, CreatedAt: wire.Time(sess.CreatedAt), UpdatedAt: wire.Time(sess.UpdatedAt),
 			IPAddress: orNil(sess.IPAddress), UserAgent: orNil(sess.UserAgent), UserID: sess.UserID, ActiveOrganizationID: orNil(sess.ActiveOrganizationID),
 		},
 		User: userOf(user),

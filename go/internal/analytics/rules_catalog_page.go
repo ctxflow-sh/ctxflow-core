@@ -1,6 +1,10 @@
 package analytics
 
-import "time"
+import (
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+)
 
 // CatalogCounts are the counters shared by the documents and the chunks of the catalog. A chunk counts once per turn,
 // however many tool calls returned it in that turn.
@@ -84,7 +88,7 @@ func catalogCounts(retrieved, turns int32, last time.Time, versions []string, ve
 		versions = []string{}
 	}
 	return CatalogCounts{
-		Retrieved: int(retrieved), Turns: int(turns), LastRetrievedAt: isoMillis(last), Versions: versions,
+		Retrieved: int(retrieved), Turns: int(turns), LastRetrievedAt: wire.ISO(last), Versions: versions,
 		VersionsCount: int(versionsCount),
 	}
 }

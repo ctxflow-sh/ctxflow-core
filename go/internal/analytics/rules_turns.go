@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -158,7 +159,7 @@ func isoPtr(t *time.Time) *string {
 	if t == nil {
 		return nil
 	}
-	s := isoMillis(*t)
+	s := wire.ISO(*t)
 	return &s
 }
 
@@ -803,7 +804,7 @@ func omissionsOfTurn(v TurnView, retrieves bool) []Omission {
 	}
 	ctx := omissionCtx{
 		v: v, calls: calls,
-		base: Omission{TurnRef: v.Ref, ConversationRef: v.ConversationRef, AgentID: v.AgentID, OccurredAt: isoMillis(occurred)},
+		base: Omission{TurnRef: v.Ref, ConversationRef: v.ConversationRef, AgentID: v.AgentID, OccurredAt: wire.ISO(occurred)},
 	}
 	return append(noRetrievalOmissions(ctx, retrieves), failedOmissions(ctx)...)
 }
