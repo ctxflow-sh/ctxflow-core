@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
-	"unicode"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
 )
 
 // FormatVersion is the version of the export format; it changes when a line changes in a way readers must know.
@@ -161,7 +162,7 @@ func formulaLike(text string) bool {
 	if strings.ContainsRune("=+-@\t\r", rune(text[0])) {
 		return true
 	}
-	trimmed := strings.TrimLeftFunc(text, unicode.IsSpace)
+	trimmed := operationaccess.JSTrim(text) // the white space of String#trimStart, not unicode.IsSpace
 	return trimmed != "" && strings.ContainsRune("=+-@", rune(trimmed[0]))
 }
 

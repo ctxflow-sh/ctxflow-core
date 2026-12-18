@@ -39,6 +39,8 @@ type Authenticator struct {
 	admins map[string]bool
 	// oauthOff: a JWT-shaped bearer is not an access token (see Config.OAuthOff).
 	oauthOff bool
+	// bearer resolves an OAuth access token on an MCP request; set with SetBearerResolver.
+	bearer func(ctx context.Context, token string) (Principal, error)
 }
 
 var _ guard.Authenticator = (*Authenticator)(nil)
@@ -46,6 +48,12 @@ var _ guard.Authenticator = (*Authenticator)(nil)
 // NewAuthenticator returns the Authenticator for cfg that checks through svc.
 func NewAuthenticator(svc *Service, cfg Config) *Authenticator {
 	return &Authenticator{svc: svc, secret: cfg.Secret, cookie: CookieNamesFor(cfg.BaseURL), admins: InstanceAdmins(cfg.InstanceAdmins), oauthOff: cfg.OAuthOff}
+}
+
+// SetBearerResolver plugs in the check of an OAuth access token (the oauth module, which imports this package). The
+// Authenticator calls it only for a request marked with guard.IsMCP: the token is valid on the MCP endpoint alone.
+func (a *Authenticator) SetBearerResolver(resolve func(ctx context.Context, token string) (Principal, error)) {
+	a.bearer = resolve
 }
 
 // Session returns the signed-in user, or UNAUTHORIZED.
@@ -119,8 +127,13 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		cred = guard.CredentialKey
 		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
 		a.keyFailure(r.Context(), err)
+	case !a.oauthOff && presentedToken(r) && guard.IsMCP(r.Context()) && a.bearer != nil:
+		// An OAuth access token is valid on the MCP server only (RFC 8707); the MCP endpoint writes its own challenge.
+		cred = guard.CredentialOAuth
+		secret, _ := BearerSecret(r.Header.Get("Authorization"))
+		p, err = a.bearer(r.Context(), secret)
 	case !a.oauthOff && presentedToken(r):
-		// An OAuth access token is valid on the MCP server only; there is none on a contract route.
+		// There is no access token on a contract route.
 		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
 		err = apierr.NewUnauthorized()
 	default:
@@ -151,7 +164,7 @@ func (a *Authenticator) keyFailure(ctx context.Context, err error) {
 	switch {
 	case errors.As(err, &rl):
 		setHeader(ctx, "Retry-After", strconv.Itoa(rl.RetryAfter))
-	case errors.As(err, &de) && de.Code == apierr.Unauthorized:
+	case errors.As(err, &de) && de.Code == apierr.Unauthorized && !guard.IsMCP(ctx):
 		setHeader(ctx, "WWW-Authenticate", "Bearer")
 	}
 }

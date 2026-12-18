@@ -32,4 +32,6 @@ files = [
   "tests/integration/pipeline-graph.test.ts",
   "tests/integration/tool-call-merges.test.ts",
   "tests/integration/end-user-shared-trace.test.ts",
+  "tests/integration/demo-agent.test.ts",
+  "tests/integration/url-redact.test.ts",
 ]
