@@ -227,7 +227,7 @@ type TurnDetailBody struct {
 }
 
 func stepBodyOf(s StepSummary) StepSummaryBody {
-	return StepSummaryBody{Span: s.Span, Name: s.Name, Status: s.Status, Attempt: s.Attempt, StartedAt: s.StartedAt, DurationMs: s.DurationMs}
+	return StepSummaryBody(s)
 }
 
 func activityBodyOf(a CallActivity) CallActivityBody {

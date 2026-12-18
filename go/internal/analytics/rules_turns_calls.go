@@ -363,23 +363,7 @@ func operationViews(rows []*turnOperation) []placedView {
 			continue
 		}
 		done[keyOf(r)] = true
-		group := byPair[keyOf(r)]
-		speaker := r
-		for _, g := range group {
-			if g.side == "client" {
-				speaker = g
-				break
-			}
-		}
-		var others []operationRow
-		spans := make([]string, len(group))
-		for i, g := range group {
-			spans[i] = g.span.SpanID
-			if g != speaker {
-				others = append(others, g.operationRow)
-			}
-		}
-		out = append(out, placedView{node: viewOf(speaker.operationRow, others), row: speaker, spans: spans})
+		out = append(out, pairView(r, byPair[keyOf(r)]))
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].row, out[j].row
@@ -389,6 +373,26 @@ func operationViews(rows []*turnOperation) []placedView {
 		return a.span.ID < b.span.ID
 	})
 	return out
+}
+
+// pairView is the view of the rows of one pair: the client row speaks for the call, the others add what only they know.
+func pairView(first *turnOperation, group []*turnOperation) placedView {
+	speaker := first
+	for _, g := range group {
+		if g.side == "client" {
+			speaker = g
+			break
+		}
+	}
+	var others []operationRow
+	spans := make([]string, len(group))
+	for i, g := range group {
+		spans[i] = g.span.SpanID
+		if g != speaker {
+			others = append(others, g.operationRow)
+		}
+	}
+	return placedView{node: viewOf(speaker.operationRow, others), row: speaker, spans: spans}
 }
 
 // Steps and record writes ---------------------------------------------------------------------------------------------
@@ -411,11 +415,9 @@ func stepRowOf(s *DetailSpan) *traceStep {
 	if s.StepKind == nil {
 		return nil
 	}
-	name := s.Name
+	name := *s.StepKind
 	if s.StepName != nil {
 		name = *s.StepName
-	} else {
-		name = *s.StepKind
 	}
 	status := "ok"
 	if s.StepStatus != nil && *s.StepStatus == "failed" {
@@ -621,95 +623,118 @@ type assembled struct {
 // call, the protocol calls of every tool in one group, the rest under the tool call that ran them or "Outside a tool". A
 // write whose tool is not in the turn goes outside: nothing is hidden.
 func assembleTurnCalls(operations []*turnOperation, writes []recordWrite, calls []callStart, steps []*traceStep, place turnPlace) assembled {
-	tree := newStepTree(steps)
-	toolBySpan := map[string]*callStart{}
-	toolIDs := map[string]string{} // by span ref
+	as := &assembler{
+		toolBySpan: map[string]*callStart{}, known: map[string]bool{}, byTool: map[string]*activityNodes{}, outside: &activityNodes{},
+		groupOf: map[string]*transportGroup{}, viewBySpan: map[string]*opNode{},
+	}
 	for i := range calls {
-		toolBySpan[calls[i].spanRef] = &calls[i]
-		toolIDs[calls[i].spanRef] = calls[i].id
+		as.toolBySpan[calls[i].spanRef] = &calls[i]
+		as.known[calls[i].id] = true
 	}
-	known := map[string]bool{}
-	for _, c := range calls {
-		known[c.id] = true
-	}
-	byTool := map[string]*activityNodes{}
-	outside := &activityNodes{}
-	activityOf := func(toolID string) *activityNodes {
-		if toolID == "" || !known[toolID] {
-			return outside
-		}
-		if a, ok := byTool[toolID]; ok {
-			return a
-		}
-		a := &activityNodes{}
-		byTool[toolID] = a
-		return a
-	}
-	type transportGroup struct {
-		ref string
-		ops []*opNode
-	}
-	var groups []*transportGroup
-	groupOf := map[string]*transportGroup{}
-	var protocol []*opNode
-	viewBySpan := map[string]*opNode{}
-	type mcpFold struct {
-		node *opNode
-		ref  string
-	}
-	var mcpTransport []mcpFold
-	for _, pv := range operationViews(operations) {
-		for _, sp := range pv.spans {
-			viewBySpan[sp] = pv.node
-		}
-		switch {
-		case pv.row.modelTransport:
-			g, ok := groupOf[pv.row.llmCallRef]
-			if !ok {
-				g = &transportGroup{ref: pv.row.llmCallRef}
-				groupOf[pv.row.llmCallRef] = g
-				groups = append(groups, g)
-			}
-			g.ops = append(g.ops, pv.node)
-		case pv.row.mcpTransport:
-			mcpTransport = append(mcpTransport, mcpFold{pv.node, pv.row.llmCallRef})
-		case pv.node.view.ProtocolCall:
-			protocol = append(protocol, pv.node)
-		default:
-			a := activityOf(toolIDs[pv.row.toolSpanRef])
-			a.ops = append(a.ops, pv.node)
-		}
-	}
+	as.placeOperations(operations)
 	// The transport of an MCP call goes under it: under its operation, else under its tool call.
-	for _, f := range mcpTransport {
-		if host, ok := viewBySpan[f.ref]; ok {
+	for _, f := range as.mcpTransport {
+		if host, ok := as.viewBySpan[f.ref]; ok {
 			host.transport = append(host.transport, f.node)
 			continue
 		}
-		a := activityOf(toolIDs[f.ref])
+		a := as.activityOf(as.toolIDOf(f.ref))
 		a.transport = append(a.transport, f.node)
 	}
+	tree := newStepTree(steps)
 	for _, w := range writes {
-		tool := toolBySpan[w.toolSpanRef]
+		tool := as.toolBySpan[w.toolSpanRef]
 		id := ""
 		if tool != nil {
 			id = tool.id
 		}
-		a := activityOf(id)
+		a := as.activityOf(id)
 		a.writes = append(a.writes, writeView(w, tool, place, tree))
 	}
-	out := assembled{byTool: map[string]CallActivity{}, outsideTool: outside.done()}
-	for id, a := range byTool {
+	out := assembled{byTool: map[string]CallActivity{}, outsideTool: as.outside.done(), protocolCalls: protocolCallsOf(as.protocol)}
+	for id, a := range as.byTool {
 		out.byTool[id] = a.done()
 	}
-	out.protocolCalls = protocolCallsOf(protocol)
-	out.modelTransport = make([]ModelTransport, len(groups))
-	for i, g := range groups {
+	out.modelTransport = make([]ModelTransport, len(as.groups))
+	for i, g := range as.groups {
 		out.modelTransport[i] = ModelTransport{
 			LlmCallRef: g.ref, LlmCall: trace.SpanLinkOf(place.envID, place.traceID, g.ref), Operations: doneAll(g.ops),
 		}
 	}
 	return out
+}
+
+// transportGroup is the transport operations of one model call.
+type transportGroup struct {
+	ref string
+	ops []*opNode
+}
+
+// mcpFold is an MCP transport operation and the span of the call it is the transport of.
+type mcpFold struct {
+	node *opNode
+	ref  string
+}
+
+// assembler is the state of assembleTurnCalls: where each operation of a turn goes.
+type assembler struct {
+	toolBySpan   map[string]*callStart
+	known        map[string]bool
+	byTool       map[string]*activityNodes
+	outside      *activityNodes
+	groups       []*transportGroup
+	groupOf      map[string]*transportGroup
+	protocol     []*opNode
+	viewBySpan   map[string]*opNode
+	mcpTransport []mcpFold
+}
+
+// toolIDOf is the id of the tool call whose span is ref; empty when ref is no tool call of the turn.
+func (as *assembler) toolIDOf(ref string) string {
+	if c := as.toolBySpan[ref]; c != nil {
+		return c.id
+	}
+	return ""
+}
+
+// activityOf is the activity of a tool call of the turn; any other id is "outside a tool".
+func (as *assembler) activityOf(toolID string) *activityNodes {
+	if toolID == "" || !as.known[toolID] {
+		return as.outside
+	}
+	if a, ok := as.byTool[toolID]; ok {
+		return a
+	}
+	a := &activityNodes{}
+	as.byTool[toolID] = a
+	return a
+}
+
+// placeOperations puts each operation view under its model call, in the protocol calls, in the MCP transport or under
+// the tool call that ran it.
+func (as *assembler) placeOperations(operations []*turnOperation) {
+	for _, pv := range operationViews(operations) {
+		for _, sp := range pv.spans {
+			as.viewBySpan[sp] = pv.node
+		}
+		switch {
+		case pv.row.modelTransport:
+			g, ok := as.groupOf[pv.row.llmCallRef]
+			if !ok {
+				g = &transportGroup{ref: pv.row.llmCallRef}
+				as.groupOf[pv.row.llmCallRef] = g
+				as.groups = append(as.groups, g)
+			}
+			g.ops = append(g.ops, pv.node)
+		case pv.row.mcpTransport:
+			as.mcpTransport = append(as.mcpTransport, mcpFold{pv.node, pv.row.llmCallRef})
+		case pv.node.view.ProtocolCall:
+			as.protocol = append(as.protocol, pv.node)
+		default:
+			a := as.activityOf(as.toolIDOf(pv.row.toolSpanRef))
+			a.ops = append(a.ops, pv.node)
+		}
+	}
 }
 
 func protocolCallsOf(protocol []*opNode) ProtocolCalls {
@@ -834,28 +859,27 @@ func callGroups(tools, toolRows []*DetailSpan) map[string]string {
 		if t.PairID != nil || isToolRowSpan(t) {
 			return own
 		}
-		// A generic retrieval span (no name of its own) is part of the call of the tool it runs in: its direct parent when
-		// that is a tool row, else the innermost tool row in time.
-		var host *DetailSpan
-		for _, c := range toolRows {
-			if t.ParentSpanID != nil && c.SpanID == *t.ParentSpanID {
-				host = c
-				break
-			}
+		if host := hostToolRow(t, toolRows); host != nil {
+			return groupOf(host)
 		}
-		if host == nil {
-			host = innermost(t, toolRows)
-		}
-		if host == nil {
-			return own
-		}
-		return groupOf(host)
+		return own
 	}
 	out := make(map[string]string, len(tools))
 	for _, t := range tools {
 		out[t.SpanID] = groupOf(t)
 	}
 	return out
+}
+
+// hostToolRow is the tool row a generic retrieval span is part of: its direct parent when that is a tool row, else the
+// innermost tool row in time.
+func hostToolRow(t *DetailSpan, toolRows []*DetailSpan) *DetailSpan {
+	for _, c := range toolRows {
+		if t.ParentSpanID != nil && c.SpanID == *t.ParentSpanID {
+			return c
+		}
+	}
+	return innermost(t, toolRows)
 }
 
 // turnOperations are the operations of the turn with where each ran.
@@ -874,31 +898,64 @@ func (in turnCallInput) turnOperations(tools []*DetailSpan) []*turnOperation {
 		if !in.inTurn(r) || r.AppProtocol == nil || (r.ToolSide != nil && *r.ToolSide == "server") {
 			continue
 		}
-		base := operationRowOf(in.envID, r)
-		if base == nil {
-			continue
+		if op := in.operationOf(r, tools, carriers); op != nil {
+			out = append(out, op)
 		}
-		op := &turnOperation{operationRow: *base}
-		if t := innermost(r, tools); t != nil {
-			op.toolSpanRef = t.SpanID
-		}
-		if base.protocol == "http" {
-			if carrier := transportCarrierOf(r, carriers); carrier != nil {
-				op.modelTransport = isModelCallRow(carrier)
-				op.mcpTransport = !op.modelTransport
-				op.llmCallRef = carrier.SpanID
-			}
-		}
-		out = append(out, op)
 	}
 	return out
+}
+
+// operationOf is the operation a span of the turn makes and where it ran; nil when the span is no operation.
+func (in turnCallInput) operationOf(r *DetailSpan, tools, carriers []*DetailSpan) *turnOperation {
+	base := operationRowOf(in.envID, r)
+	if base == nil {
+		return nil
+	}
+	op := &turnOperation{operationRow: *base}
+	if t := innermost(r, tools); t != nil {
+		op.toolSpanRef = t.SpanID
+	}
+	if base.protocol == "http" {
+		if carrier := transportCarrierOf(r, carriers); carrier != nil {
+			op.modelTransport = isModelCallRow(carrier)
+			op.mcpTransport = !op.modelTransport
+			op.llmCallRef = carrier.SpanID
+		}
+	}
+	return op
 }
 
 // readTurnCalls is the tool calls of one turn and what ran in them, from the spans of its trace: a span is in the turn
 // when the labels say so. The client and server rows of one call share their `access`. An operation runs in its nearest
 // tool ancestor; an HTTP call that is a child of a model call is its transport.
 func readTurnCalls(in turnCallInput) TurnCallsRead {
-	var tools, toolRows []*DetailSpan
+	tools, toolRows := in.toolSpans()
+	groupByTool := callGroups(tools, toolRows)
+	operations := in.turnOperations(tools)
+	children, writes := in.observedAccess(tools, groupByTool, operations)
+	ordered := orderedByStart(tools)
+	starts := make([]callStart, len(ordered))
+	for i, t := range ordered {
+		starts[i] = callStart{id: t.SpanID, spanRef: t.SpanID, startedAt: t.StartedAt}
+	}
+	place := turnPlace{envID: in.envID, traceID: in.trace.TraceID, stepSpanRef: in.stepSpanRef}
+	asm := assembleTurnCalls(operations, writes, starts, in.stepRows(), place)
+	declared := declaredByGroup(tools, groupByTool)
+	calls := make([]ToolCall, len(ordered))
+	for i, t := range ordered {
+		group := groupByTool[t.SpanID]
+		access := deriveToolAccess(children[group], declared[group])
+		activity, ok := asm.byTool[t.SpanID]
+		if !ok {
+			activity = CallActivity{Operations: []OperationView{}, Writes: []RecordWriteView{}, Transport: []OperationView{}}
+		}
+		calls[i] = in.toolCallOf(t, group, access, declared[group], activity)
+	}
+	return TurnCallsRead{Calls: calls, OutsideTool: asm.outsideTool, ProtocolCalls: asm.protocolCalls, ModelTransport: asm.modelTransport}
+}
+
+// toolSpans are the tool spans of the turn and, among them, the tool rows.
+func (in turnCallInput) toolSpans() (tools, toolRows []*DetailSpan) {
 	for i := range in.trace.Spans {
 		s := &in.trace.Spans[i]
 		if s.ToolKind != nil && in.inTurn(s) {
@@ -908,8 +965,12 @@ func readTurnCalls(in turnCallInput) TurnCallsRead {
 			}
 		}
 	}
-	groupByTool := callGroups(tools, toolRows)
-	operations := in.turnOperations(tools)
+	return tools, toolRows
+}
+
+// observedAccess is what the child calls of each logical call did (its access, by group) and the records written, in
+// time order.
+func (in turnCallInput) observedAccess(tools []*DetailSpan, groupByTool map[string]string, operations []*turnOperation) (map[string][]string, []recordWrite) {
 	children := map[string][]string{}
 	addChild := func(toolSpanID, access string) {
 		if group, ok := groupByTool[toolSpanID]; ok && toolSpanID != "" {
@@ -935,6 +996,11 @@ func readTurnCalls(in turnCallInput) TurnCallsRead {
 		writes = append(writes, recordWritesOf(r, in.artifacts[r.ID], toolSpanID)...)
 	}
 	sort.SliceStable(writes, func(i, j int) bool { return writes[i].observedAt.UnixMilli() < writes[j].observedAt.UnixMilli() })
+	return children, writes
+}
+
+// stepRows are the step spans of the trace, in start order.
+func (in turnCallInput) stepRows() []*traceStep {
 	var steps []*traceStep
 	for i := range in.trace.Spans {
 		if s := stepRowOf(&in.trace.Spans[i]); s != nil {
@@ -942,14 +1008,24 @@ func readTurnCalls(in turnCallInput) TurnCallsRead {
 		}
 	}
 	sort.SliceStable(steps, func(i, j int) bool { return steps[i].startedAt.UnixMilli() < steps[j].startedAt.UnixMilli() })
-	declaredOfGroup := map[string]*string{}
+	return steps
+}
+
+// declaredByGroup is the operation each logical call declared: the first row that declares one.
+func declaredByGroup(tools []*DetailSpan, groupByTool map[string]string) map[string]*string {
+	out := map[string]*string{}
 	for _, t := range tools {
 		declared := parseDeclaredOperation(t.ToolDeclaredOp)
-		if group, ok := groupByTool[t.SpanID]; ok && declared != nil && declaredOfGroup[group] == nil {
-			declaredOfGroup[group] = declared
+		if group, ok := groupByTool[t.SpanID]; ok && declared != nil && out[group] == nil {
+			out[group] = declared
 		}
 	}
-	ordered := append([]*DetailSpan(nil), tools...)
+	return out
+}
+
+// orderedByStart is the spans by start time (those with none last), then by arrival.
+func orderedByStart(spans []*DetailSpan) []*DetailSpan {
+	ordered := append([]*DetailSpan(nil), spans...)
 	sort.SliceStable(ordered, func(i, j int) bool {
 		x, y := orderMs(ordered[i]), orderMs(ordered[j])
 		if x != y {
@@ -957,30 +1033,17 @@ func readTurnCalls(in turnCallInput) TurnCallsRead {
 		}
 		return ordered[i].Seq < ordered[j].Seq
 	})
-	starts := make([]callStart, len(ordered))
-	for i, t := range ordered {
-		starts[i] = callStart{id: t.SpanID, spanRef: t.SpanID, startedAt: t.StartedAt}
+	return ordered
+}
+
+func (in turnCallInput) toolCallOf(t *DetailSpan, group, access string, declared *string, activity CallActivity) ToolCall {
+	return ToolCall{
+		ID: t.SpanID, SpanRef: t.SpanID, Span: trace.SpanLinkOf(in.envID, in.trace.TraceID, t.SpanID), ToolName: callNameOf(t),
+		Side: valueOr(t.ToolSide, "client"), Kind: t.ToolKind, Tool: isToolRowSpan(t), Status: shownStatus(t.ToolStatus, t.EndedAt),
+		PairID: t.PairID, CallKey: group, Remote: t.ToolRemote != nil && *t.ToolRemote, StartedAt: isoPtr(t.StartedAt), EndedAt: isoPtr(t.EndedAt),
+		ServerName: t.ToolServer, Access: access, DeclaredOperation: parseDeclaredOperation(t.ToolDeclaredOp),
+		DeclaredMismatch: declaredMismatch(declared, access), Activity: activity,
 	}
-	place := turnPlace{envID: in.envID, traceID: in.trace.TraceID, stepSpanRef: in.stepSpanRef}
-	asm := assembleTurnCalls(operations, writes, starts, steps, place)
-	calls := make([]ToolCall, len(ordered))
-	for i, t := range ordered {
-		group := groupByTool[t.SpanID]
-		declared := declaredOfGroup[group]
-		access := deriveToolAccess(children[group], declared)
-		activity, ok := asm.byTool[t.SpanID]
-		if !ok {
-			activity = CallActivity{Operations: []OperationView{}, Writes: []RecordWriteView{}, Transport: []OperationView{}}
-		}
-		calls[i] = ToolCall{
-			ID: t.SpanID, SpanRef: t.SpanID, Span: trace.SpanLinkOf(in.envID, in.trace.TraceID, t.SpanID), ToolName: callNameOf(t),
-			Side: valueOr(t.ToolSide, "client"), Kind: t.ToolKind, Tool: isToolRowSpan(t), Status: shownStatus(t.ToolStatus, t.EndedAt),
-			PairID: t.PairID, CallKey: group, Remote: t.ToolRemote != nil && *t.ToolRemote, StartedAt: isoPtr(t.StartedAt), EndedAt: isoPtr(t.EndedAt),
-			ServerName: t.ToolServer, Access: access, DeclaredOperation: parseDeclaredOperation(t.ToolDeclaredOp),
-			DeclaredMismatch: declaredMismatch(declared, access), Activity: activity,
-		}
-	}
-	return TurnCallsRead{Calls: calls, OutsideTool: asm.outsideTool, ProtocolCalls: asm.protocolCalls, ModelTransport: asm.modelTransport}
 }
 
 func orderMs(s *DetailSpan) int64 {

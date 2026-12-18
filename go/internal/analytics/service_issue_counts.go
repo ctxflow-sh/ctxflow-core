@@ -54,14 +54,8 @@ func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q Co
 			return IssueCounts{}, err
 		}
 		unavailable = got.OmissionKindsUnavailable
-		for _, c := range got.Items {
-			out.Conversations++
-			for kind, n := range countsOfOmissions(c.OmissionsByKind) {
-				if n > 0 {
-					counts[kind]++
-				}
-			}
-		}
+		out.Conversations += len(got.Items)
+		tallyKinds(counts, got.Items)
 		if got.NextCursor == nil {
 			break
 		}
@@ -82,6 +76,17 @@ func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q Co
 		}
 	}
 	return out, nil
+}
+
+// tallyKinds adds, per kind, the conversations with at least one omission of it.
+func tallyKinds(counts map[string]int, items []ConversationSummary) {
+	for _, c := range items {
+		for kind, n := range countsOfOmissions(c.OmissionsByKind) {
+			if n > 0 {
+				counts[kind]++
+			}
+		}
+	}
 }
 
 // kindsOfUnavailable is the kinds the environment can compute: every kind except the unavailable ones.

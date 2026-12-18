@@ -403,7 +403,13 @@ func twinClients(rows []pairRow) map[string]string {
 	for k, v := range transports {
 		out[k] = v
 	}
-	byPair := hostsByPair(rows, transports)
+	addPairedHosts(out, rows, hostsByPair(rows, transports))
+	addUnpairedServers(out, rows, clients, transports)
+	return out
+}
+
+// addPairedHosts gives each row that has a pair id the host of its pair, unless it has one already.
+func addPairedHosts(out map[string]string, rows []pairRow, byPair map[string]string) {
 	for _, r := range rows {
 		if r.PairID == nil {
 			continue
@@ -414,19 +420,24 @@ func twinClients(rows []pairRow) map[string]string {
 			}
 		}
 	}
+}
+
+// addUnpairedServers gives each server row with no pair id the client row it is part of, or that row's transport host.
+func addUnpairedServers(out map[string]string, rows, clients []pairRow, transports map[string]string) {
 	for _, s := range rows {
 		if s.Side != "server" || s.PairID != nil {
 			continue
 		}
-		if twin := twinOf(s, clients); twin != nil {
-			if host, ok := transports[twin.SpanID]; ok {
-				out[s.SpanID] = host
-			} else {
-				out[s.SpanID] = twin.SpanID
-			}
+		twin := twinOf(s, clients)
+		if twin == nil {
+			continue
+		}
+		if host, ok := transports[twin.SpanID]; ok {
+			out[s.SpanID] = host
+		} else {
+			out[s.SpanID] = twin.SpanID
 		}
 	}
-	return out
 }
 
 // callKeys is the logical call of each row, as a key: the rows of one call have one key. A row that folds into a client
@@ -498,65 +509,11 @@ type turnCalls struct {
 
 // topicsOfTurns is the topics of one conversation from its turns, their calls and the items of the retrieval calls.
 func topicsOfTurns(perTurn []turnCalls, items map[string][]ItemRow) ConversationTopics {
-	none := ConversationTopics{Documents: []string{}, Tools: []string{}}
 	if len(perTurn) == 0 {
-		return none
+		return ConversationTopics{Documents: []string{}, Tools: []string{}}
 	}
-	type doc struct {
-		turns map[string]bool
-		first int
-	}
-	docs := map[string]*doc{}
-	for order, p := range perTurn {
-		for _, c := range p.calls {
-			for _, row := range items[c.SpanID] {
-				id := row.Declared[declaredSourceID]
-				if id == "" || row.Kind != "chunk" {
-					continue
-				}
-				d, ok := docs[id]
-				if !ok {
-					d = &doc{turns: map[string]bool{}, first: order}
-					docs[id] = d
-				}
-				d.turns[p.v.Ref] = true
-			}
-		}
-	}
-	tools := map[string]int{}
-	for _, p := range perTurn {
-		keys, groups := groupCalls(p.calls)
-		for _, k := range keys {
-			// A logical call is a tool when one of its rows is a tool row; a bare retrieval or rerank span is a document
-			// source only. A named row gives the name, the server side first.
-			var toolRows []*DetailSpan
-			for _, r := range groups[k] {
-				if isToolCallSpan(r) {
-					toolRows = append(toolRows, r)
-				}
-			}
-			if len(toolRows) == 0 {
-				continue
-			}
-			pick := toolRows[0]
-			named := false
-			for _, r := range toolRows {
-				if r.ToolName != nil && r.ToolSide != nil && *r.ToolSide == "server" {
-					pick, named = r, true
-					break
-				}
-			}
-			if !named {
-				for _, r := range toolRows {
-					if r.ToolName != nil {
-						pick = r
-						break
-					}
-				}
-			}
-			tools[callNameOf(pick)]++
-		}
-	}
+	docs := documentTopics(perTurn, items)
+	tools := toolTopics(perTurn)
 	documents := make([]string, 0, len(docs))
 	for id := range docs {
 		documents = append(documents, id)
@@ -585,6 +542,71 @@ func topicsOfTurns(perTurn []turnCalls, items map[string][]ItemRow) Conversation
 		Documents: head(documents, topicsShown), DocumentCount: len(documents),
 		Tools: head(names, topicsShown), ToolCount: len(names),
 	}
+}
+
+// docTopic is a document a conversation retrieved: the turns that retrieved it and the first of them.
+type docTopic struct {
+	turns map[string]bool
+	first int
+}
+
+// documentTopics is the documents (C1 source ids of retrieved chunks) of the turns, with the turns that retrieved each.
+func documentTopics(perTurn []turnCalls, items map[string][]ItemRow) map[string]*docTopic {
+	docs := map[string]*docTopic{}
+	for order, p := range perTurn {
+		for _, c := range p.calls {
+			for _, row := range items[c.SpanID] {
+				id := row.Declared[declaredSourceID]
+				if id == "" || row.Kind != "chunk" {
+					continue
+				}
+				d, ok := docs[id]
+				if !ok {
+					d = &docTopic{turns: map[string]bool{}, first: order}
+					docs[id] = d
+				}
+				d.turns[p.v.Ref] = true
+			}
+		}
+	}
+	return docs
+}
+
+// toolTopics is how many logical calls each tool name had in the turns.
+func toolTopics(perTurn []turnCalls) map[string]int {
+	tools := map[string]int{}
+	for _, p := range perTurn {
+		keys, groups := groupCalls(p.calls)
+		for _, k := range keys {
+			// A logical call is a tool when one of its rows is a tool row; a bare retrieval or rerank span is a document
+			// source only.
+			var toolRows []*DetailSpan
+			for _, r := range groups[k] {
+				if isToolCallSpan(r) {
+					toolRows = append(toolRows, r)
+				}
+			}
+			if len(toolRows) > 0 {
+				tools[callNameOf(namedRow(toolRows))]++
+			}
+		}
+	}
+	return tools
+}
+
+// namedRow is the row that names a call: the server side with a name first, else any row with a name, else the first.
+func namedRow(rows []*DetailSpan) *DetailSpan {
+	for _, r := range rows {
+		if r.ToolName != nil && r.ToolSide != nil && *r.ToolSide == "server" {
+			return r
+		}
+	}
+	for _, r := range rows {
+		if r.ToolName != nil {
+			return r
+		}
+	}
+	return rows[0]
 }
 
 func head(s []string, n int) []string {
@@ -708,54 +730,60 @@ func failedOmissions(ctx omissionCtx) []Omission {
 	keys, groups := groupCalls(ctx.calls)
 	for _, subject := range keys {
 		rows := groups[subject]
-		var failing []*DetailSpan
-		tool := false
-		for _, r := range rows {
-			if callFailed(r) {
-				failing = append(failing, r)
-			}
-			tool = tool || isToolCallSpan(r)
-		}
-		if len(failing) == 0 {
+		sides, tool := failingSides(rows)
+		if len(sides) == 0 {
 			continue
 		}
-		sideSet := map[string]bool{}
-		for _, f := range failing {
-			sideSet[callSide(f)] = true
-		}
-		sides := make([]string, 0, 2)
-		for s := range sideSet {
-			sides = append(sides, s)
-		}
-		sort.Strings(sides)
-		// The name comes from the best row: a tool row first, the server side first.
-		name := rows[0]
-		rank := func(s *DetailSpan) int {
-			n := 0
-			if isToolCallSpan(s) {
-				n += 2
-			}
-			if s.ToolSide != nil && *s.ToolSide == "server" {
-				n++
-			}
-			return n
-		}
-		for _, r := range rows[1:] {
-			if rank(r) > rank(name) {
-				name = r
-			}
-		}
+		name := callNameOf(bestNamed(rows))
+		suffix := " ended with status error (" + strings.Join(sides, " and ") + " side)"
 		o := ctx.base
 		o.Subject = subject
 		o.Confidence = "high"
-		o.Kind, o.ReasonCode, o.Reason = "retrieval_failed", "retrieval_error", "Retrieval "+callNameOf(name)+" ended with status error ("+strings.Join(sides, " and ")+" side)"
+		o.Kind, o.ReasonCode, o.Reason = "retrieval_failed", "retrieval_error", "Retrieval "+name+suffix
 		if tool {
-			o.Kind, o.ReasonCode, o.Reason = "tool_failed", "tool_error", "Tool call "+callNameOf(name)+" ended with status error ("+strings.Join(sides, " and ")+" side)"
+			o.Kind, o.ReasonCode, o.Reason = "tool_failed", "tool_error", "Tool call "+name+suffix
 		}
 		o.Evidence = OmissionEvidence{ToolCallIDs: spanIDsOf(rows), ContextItemRefs: []string{}, EvidenceIDs: ctx.seqOf(rows)}
 		out = append(out, o)
 	}
 	return out
+}
+
+// failingSides is the sides (sorted) of the rows of a call that failed, and whether any row is a tool call.
+func failingSides(rows []*DetailSpan) (sides []string, tool bool) {
+	set := map[string]bool{}
+	for _, r := range rows {
+		if callFailed(r) {
+			set[callSide(r)] = true
+		}
+		tool = tool || isToolCallSpan(r)
+	}
+	for s := range set {
+		sides = append(sides, s)
+	}
+	sort.Strings(sides)
+	return sides, tool
+}
+
+// bestNamed is the row that names the call: a tool row first, the server side first.
+func bestNamed(rows []*DetailSpan) *DetailSpan {
+	rank := func(s *DetailSpan) int {
+		n := 0
+		if isToolCallSpan(s) {
+			n += 2
+		}
+		if s.ToolSide != nil && *s.ToolSide == "server" {
+			n++
+		}
+		return n
+	}
+	name := rows[0]
+	for _, r := range rows[1:] {
+		if rank(r) > rank(name) {
+			name = r
+		}
+	}
+	return name
 }
 
 // omissionsOfTurn is the omissions of one turn from its labelled trace (all kinds but stale context, low confidence

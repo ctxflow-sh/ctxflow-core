@@ -172,21 +172,16 @@ func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environme
 		return nil, nil
 	}
 	at := -1
-	var first, last *int64
 	for i, t := range facts.Turns {
 		if t.Ref == open.Ref {
 			at = i
 		}
-		if st := msOf(t.Turn.StartedAt); st != nil && (first == nil || *st < *first) {
-			first = st
-		}
-		if en := msOf(t.Turn.EndedAt); en != nil && (last == nil || *en > *last) {
-			last = en
-		}
 	}
+	first, last := turnBounds(facts.Turns)
 	out := &ConversationContext{
 		TurnCount: len(facts.Turns), Position: at + 1, Topics: facts.Topics, Title: facts.Title,
 		OmissionsByKind: omissionCountsOf(kinds.Available, facts.counts()),
+		StartedAt:       isoOfMs(first), EndedAt: isoOfMs(last), FirstSeen: isoMillisOf(open.Turn.StartedAt, first),
 	}
 	if at > 0 {
 		out.PrevTurnRef = &facts.Turns[at-1].Ref
@@ -194,9 +189,20 @@ func conversationContextOf(ctx context.Context, tx db.TenantTx, env db.Environme
 	if at >= 0 && at+1 < len(facts.Turns) {
 		out.NextTurnRef = &facts.Turns[at+1].Ref
 	}
-	out.StartedAt, out.EndedAt = isoOfMs(first), isoOfMs(last)
-	out.FirstSeen = isoMillisOf(open.Turn.StartedAt, first)
 	return out, nil
+}
+
+// turnBounds is the first start and the last end among the turns, in milliseconds; nil when none has one.
+func turnBounds(turns []TurnView) (first, last *int64) {
+	for _, t := range turns {
+		if st := msOf(t.Turn.StartedAt); st != nil && (first == nil || *st < *first) {
+			first = st
+		}
+		if en := msOf(t.Turn.EndedAt); en != nil && (last == nil || *en > *last) {
+			last = en
+		}
+	}
+	return first, last
 }
 
 // stepContextOf is the step the turn runs in, with its run; nil for a turn outside any step.
@@ -229,20 +235,33 @@ func stepContextOf(ctx context.Context, tx db.TenantTx, env db.Environment, view
 	return out, nil
 }
 
-// itemViews are the items of each call (the first maxItemsPerCall) with their titles, versions, numbers and lineage.
-func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow, present map[Signal]bool) (map[string][]ContextItemView, error) {
-	type flatItem struct {
-		call ToolCall
-		row  ItemRow
-	}
+// flatItem is an item with the call that returned it.
+type flatItem struct {
+	call ToolCall
+	row  ItemRow
+}
+
+// itemFacts are the facts the items of a turn are shown with.
+type itemFacts struct {
+	docVersions, recVersions map[string]map[string]VersionFacts
+	titles                   map[string]string
+	ordinals                 map[string]int
+}
+
+// shownItems are the first maxItemsPerCall items of each call, call by call.
+func shownItems(calls []ToolCall, items map[string][]ItemRow) []flatItem {
 	var flat []flatItem
 	for _, c := range calls {
 		rows := items[c.ID]
-		rows = rows[:min(len(rows), maxItemsPerCall)]
-		for _, r := range rows {
+		for _, r := range rows[:min(len(rows), maxItemsPerCall)] {
 			flat = append(flat, flatItem{c, r})
 		}
 	}
+	return flat
+}
+
+// loadItemFacts reads the titles, version series and chunk numbers of the sources of the items.
+func loadItemFacts(ctx context.Context, tx db.TenantTx, env db.Environment, flat []flatItem) (itemFacts, error) {
 	var documents, records, titled, chunkSources, chunkRefs []string
 	for _, f := range flat {
 		id := f.row.Declared[declaredSourceID]
@@ -257,67 +276,64 @@ func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view Tur
 		}
 		if f.row.Kind == "chunk" && f.row.Identified {
 			chunkSources = append(chunkSources, id)
-		}
-	}
-	for _, f := range flat {
-		if f.row.Kind == "chunk" && f.row.Identified {
 			chunkRefs = append(chunkRefs, f.row.ItemRef)
 		}
 	}
-	docVersions, err := loadSourceVersions(ctx, tx, env, uniqueStrings(documents), "document")
-	if err != nil {
-		return nil, err
+	var out itemFacts
+	var err error
+	if out.docVersions, err = loadSourceVersions(ctx, tx, env, uniqueStrings(documents), "document"); err != nil {
+		return out, err
 	}
-	recVersions, err := loadSourceVersions(ctx, tx, env, uniqueStrings(records), "record")
-	if err != nil {
-		return nil, err
+	if out.recVersions, err = loadSourceVersions(ctx, tx, env, uniqueStrings(records), "record"); err != nil {
+		return out, err
 	}
-	titles, err := loadSourceTitles(ctx, tx, env, uniqueStrings(titled))
-	if err != nil {
-		return nil, err
+	if out.titles, err = loadSourceTitles(ctx, tx, env, uniqueStrings(titled)); err != nil {
+		return out, err
 	}
-	ordinals, err := loadChunkOrdinals(ctx, tx, env, uniqueStrings(chunkSources), uniqueStrings(chunkRefs))
+	out.ordinals, err = loadChunkOrdinals(ctx, tx, env, uniqueStrings(chunkSources), uniqueStrings(chunkRefs))
+	return out, err
+}
+
+// itemViewOf is one item with its title, version, number and lineage.
+func itemViewOf(view TurnView, f flatItem, facts itemFacts, present map[Signal]bool) ContextItemView {
+	row := f.row
+	id := row.Declared[declaredSourceID]
+	series := facts.docVersions[id]
+	if row.Kind == "record" {
+		series = facts.recVersions[id]
+	}
+	v := ContextItemView{
+		Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredC1: row.Declared, HasContentHash: row.ContentHash != nil,
+	}
+	if key := versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash])); key != nil && id != "" {
+		if facts, ok := series[*key]; ok {
+			v.Version = &facts
+		}
+	}
+	if t, ok := facts.titles[id]; ok && id != "" {
+		v.SourceTitle = &t
+	}
+	if n, ok := facts.ordinals[chunkKey(id, row.ItemRef)]; ok && row.Kind == "chunk" && row.Identified {
+		v.ChunkOrdinal = &n
+	}
+	v.Lineage = lineageOf(lineageSubject{
+		verifiable: row.Verifiable, kind: row.Kind, sourceID: nonEmpty(id), hasTime: itemTime(view, f.call) != nil,
+	}, present)
+	v.Lineage.VersionsLookedUp = id != ""
+	v.Lineage.T, v.Lineage.TOrigin = lineageTime(view, f.call)
+	return v
+}
+
+// itemViews are the items of each call (the first maxItemsPerCall) with their titles, versions, numbers and lineage.
+func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow, present map[Signal]bool) (map[string][]ContextItemView, error) {
+	flat := shownItems(calls, items)
+	facts, err := loadItemFacts(ctx, tx, env, flat)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string][]ContextItemView{}
 	for _, f := range flat {
-		row := f.row
-		id := row.Declared[declaredSourceID]
-		series := docVersions[id]
-		if row.Kind == "record" {
-			series = recVersions[id]
-		}
-		factsOf := func(key *string) *VersionFacts {
-			if key == nil || id == "" {
-				return nil
-			}
-			if v, ok := series[*key]; ok {
-				return &v
-			}
-			return nil
-		}
-		v := ContextItemView{
-			Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredC1: row.Declared,
-			HasContentHash: row.ContentHash != nil,
-			Version:        factsOf(versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash]))),
-		}
-		if id != "" {
-			if t, ok := titles[id]; ok {
-				v.SourceTitle = &t
-			}
-		}
-		if row.Kind == "chunk" && row.Identified {
-			if n, ok := ordinals[chunkKey(id, row.ItemRef)]; ok {
-				v.ChunkOrdinal = &n
-			}
-		}
-		v.Lineage = lineageOf(lineageSubject{
-			verifiable: row.Verifiable, kind: row.Kind, sourceID: nonEmpty(id), hasTime: itemTime(view, f.call) != nil,
-		}, present)
-		v.Lineage.VersionsLookedUp = id != ""
-		v.Lineage.T, v.Lineage.TOrigin = lineageTime(view, f.call)
-		out[f.call.ID] = append(out[f.call.ID], v)
+		out[f.call.ID] = append(out[f.call.ID], itemViewOf(view, f, facts, present))
 	}
 	return out, nil
 }

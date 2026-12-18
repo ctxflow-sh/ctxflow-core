@@ -64,20 +64,47 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	callSpans := map[string]bool{}
-	for _, c := range every {
-		callSpans[c.SpanID] = true
-	}
-	rootTexts := bySpanKey(rows.root)[view.SpanID]
-	own := ownLlmSpans(view.Trace, view.SpanID, callSpans)
-	prompt, err := scope.rolePick(ctx, tx, rootTexts, inputKeys, own, true)
+	prompt, answer, err := scope.rootRoles(ctx, tx, view, every, rows)
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	answer, err := scope.rolePick(ctx, tx, rootTexts, outputKeys, own, false)
+	shownCalls := foundCalls(calls, shown, rows)
+	candidates := []*textRow{prompt.row, answer.row}
+	for _, c := range shownCalls {
+		candidates = append(candidates, c.in.row, c.out.row, c.errText.row)
+		for _, it := range c.items {
+			candidates = append(candidates, it.f.row)
+		}
+	}
+	fetched := withinBudget(liveRows(candidates))
+	values, err := scope.values(ctx, tx, sortedIDs(fetched))
 	if err != nil {
 		return TurnText{}, false, err
 	}
+	show := func(f found) TextValue { return textView(f, values, fetched) }
+	out := TurnText{
+		StoreText: store, RetentionDays: days, Prompt: show(prompt), Answer: show(answer),
+		ToolCalls: make([]ToolCallText, len(shownCalls)), ToolCallsTruncated: len(every) > maxTextCalls,
+	}
+	for i, c := range shownCalls {
+		t := ToolCallText{ToolCallID: c.id, Input: show(c.in), Output: show(c.out), Error: show(c.errText), Items: make([]ItemText, len(c.items))}
+		for j, it := range c.items {
+			t.Items[j] = ItemText{Rank: it.rank, Content: show(it.f)}
+		}
+		out.ToolCalls[i] = t
+	}
+	return out, true, nil
+}
+
+// callFound is the texts of one tool call.
+type callFound struct {
+	id               string
+	in, out, errText found
+	items            []itemFound
+}
+
+// foundCalls is the texts of the calls shown and of their items.
+func foundCalls(calls []*DetailSpan, shown []itemPair, rows turnTextRows) []callFound {
 	callTexts := bySpanKey(rows.callRows)
 	itemBySeq := bySeqKey(append(append([]textRow(nil), rows.itemRows...), rows.markers...))
 	perCall := map[string][]itemFound{}
@@ -88,55 +115,50 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 		}
 		perCall[it.callID] = append(perCall[it.callID], itemFound{rank: it.rank, f: f})
 	}
-	type callFound struct {
-		id               string
-		in, out, errText found
-		items            []itemFound
-	}
-	shownCalls := make([]callFound, len(calls))
+	out := make([]callFound, len(calls))
 	for i, c := range calls {
 		t := callTexts[c.SpanID]
-		shownCalls[i] = callFound{
+		out[i] = callFound{
 			id: c.SpanID, in: found{row: pickText(t, inputKeys)}, out: found{row: pickText(t, outputKeys)},
 			errText: found{row: pickText(t, []string{ingest.StatusMessageKey})}, items: perCall[c.SpanID],
 		}
 	}
-	candidates := []*textRow{prompt.row, answer.row}
-	for _, c := range shownCalls {
-		candidates = append(candidates, c.in.row, c.out.row, c.errText.row)
-		for _, it := range c.items {
-			candidates = append(candidates, it.f.row)
-		}
+	return out
+}
+
+// rootRoles is the prompt and the answer of the turn: the root span's, else those of the turn's own spans.
+func (s textScope) rootRoles(ctx context.Context, tx db.TenantTx, view TurnView, every []*DetailSpan, rows turnTextRows) (prompt, answer found, err error) {
+	callSpans := map[string]bool{}
+	for _, c := range every {
+		callSpans[c.SpanID] = true
 	}
+	rootTexts := bySpanKey(rows.root)[view.SpanID]
+	own := ownLlmSpans(view.Trace, view.SpanID, callSpans)
+	if prompt, err = s.rolePick(ctx, tx, rootTexts, inputKeys, own, true); err != nil {
+		return prompt, answer, err
+	}
+	answer, err = s.rolePick(ctx, tx, rootTexts, outputKeys, own, false)
+	return prompt, answer, err
+}
+
+// liveRows is the rows that hold a value still, in order.
+func liveRows(rows []*textRow) []*textRow {
 	var live []*textRow
-	for _, r := range candidates {
+	for _, r := range rows {
 		if r != nil && r.Live {
 			live = append(live, r)
 		}
 	}
-	fetched := withinBudget(live)
-	ids := make([]int64, 0, len(fetched))
-	for id := range fetched {
+	return live
+}
+
+func sortedIDs(set map[int64]bool) []int64 {
+	ids := make([]int64, 0, len(set))
+	for id := range set {
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	values, err := scope.values(ctx, tx, ids)
-	if err != nil {
-		return TurnText{}, false, err
-	}
-	view2 := func(f found) TextValue { return textView(f, values, fetched) }
-	out := TurnText{
-		StoreText: store, RetentionDays: days, Prompt: view2(prompt), Answer: view2(answer),
-		ToolCalls: make([]ToolCallText, len(shownCalls)), ToolCallsTruncated: len(every) > maxTextCalls,
-	}
-	for i, c := range shownCalls {
-		t := ToolCallText{ToolCallID: c.id, Input: view2(c.in), Output: view2(c.out), Error: view2(c.errText), Items: make([]ItemText, len(c.items))}
-		for j, it := range c.items {
-			t.Items[j] = ItemText{Rank: it.rank, Content: view2(it.f)}
-		}
-		out.ToolCalls[i] = t
-	}
-	return out, true, nil
+	return ids
 }
 
 type itemFound struct {
@@ -158,7 +180,7 @@ func (s textScope) readRows(ctx context.Context, tx db.TenantTx, view TurnView, 
 		for i, c := range calls {
 			ids[i] = c.SpanID
 		}
-		keys := append(append(append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, inputKeys...), outputKeys...))
+		keys := append(append([]string{ingest.OmittedTextKey, ingest.StatusMessageKey}, inputKeys...), outputKeys...)
 		if out.callRows, err = s.rowsBySpan(ctx, tx, ids, keys); err != nil {
 			return out, err
 		}

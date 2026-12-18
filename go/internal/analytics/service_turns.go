@@ -2,10 +2,8 @@ package analytics
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -39,16 +37,6 @@ var omissionSpecs = map[string]struct {
 type kindSet struct {
 	Available   map[string]bool
 	Unavailable []UnavailableOmissionKind
-}
-
-func (k kindSet) list() []string {
-	var out []string
-	for _, kind := range omissionKinds {
-		if k.Available[kind] {
-			out = append(out, kind)
-		}
-	}
-	return out
 }
 
 // loadKindSet reads the signals and the retrieval probe of the environment.
@@ -93,6 +81,25 @@ func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, v
 	if len(views) == 0 || len(kinds.Available) == 0 {
 		return out, nil
 	}
+	retrieving, err := agentsRetrieving(ctx, tx, env, views)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range views {
+		retrieves := v.AgentID == nil || retrieving[*v.AgentID]
+		var kept []Omission
+		for _, o := range omissionsOfTurn(v, retrieves) {
+			if kinds.Available[o.Kind] {
+				kept = append(kept, o)
+			}
+		}
+		out[v.Ref] = kept
+	}
+	return out, nil
+}
+
+// agentsRetrieving is, for each agent of the turns, whether it makes a retrieval call at all.
+func agentsRetrieving(ctx context.Context, tx db.TenantTx, env db.Environment, views []TurnView) (map[string]bool, error) {
 	retrieving := map[string]bool{}
 	for _, v := range views {
 		if v.AgentID == nil {
@@ -107,17 +114,7 @@ func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, v
 		}
 		retrieving[*v.AgentID] = ok
 	}
-	for _, v := range views {
-		retrieves := v.AgentID == nil || retrieving[*v.AgentID]
-		var kept []Omission
-		for _, o := range omissionsOfTurn(v, retrieves) {
-			if kinds.Available[o.Kind] {
-				kept = append(kept, o)
-			}
-		}
-		out[v.Ref] = kept
-	}
-	return out, nil
+	return retrieving, nil
 }
 
 // conversationFacts are the facts of a conversation that the list, the turn header and the neighbours share.
@@ -156,19 +153,7 @@ func loadConversationFacts(ctx context.Context, tx db.TenantTx, env db.Environme
 	turnsOf := map[string][]TurnView{}
 	var every []TurnView
 	for _, key := range keys {
-		var mine []TurnView
-		for _, id := range traceIDs[key] {
-			t, ok := traces[id]
-			if !ok {
-				continue
-			}
-			for _, v := range turnViewsOf(t) {
-				if v.ConversationKey != nil && *v.ConversationKey == key {
-					mine = append(mine, v)
-				}
-			}
-		}
-		sort.SliceStable(mine, func(i, j int) bool { return compareTurns(mine[i], mine[j]) < 0 })
+		mine := turnsOfConversation(key, traceIDs[key], traces)
 		turnsOf[key] = mine
 		every = append(every, mine...)
 	}
@@ -182,23 +167,48 @@ func loadConversationFacts(ctx context.Context, tx db.TenantTx, env db.Environme
 	}
 	out := make(map[string]conversationFacts, len(keys))
 	for _, key := range keys {
-		var title *string
-		var titleSeq int64 = -1
-		for _, id := range traceIDs[key] {
-			t, ok := traces[id]
-			if !ok {
-				continue
-			}
-			for i := range t.Spans {
-				s := &t.Spans[i]
-				if s.ConversationKey != nil && *s.ConversationKey == key && s.ConversationTitle != nil && s.Seq > titleSeq {
-					title, titleSeq = s.ConversationTitle, s.Seq
-				}
-			}
+		out[key] = conversationFacts{
+			Key: key, Turns: turnsOf[key], Title: titleOfConversation(key, traceIDs[key], traces), Topics: topics[key], Omissions: omissions,
 		}
-		out[key] = conversationFacts{Key: key, Turns: turnsOf[key], Title: title, Topics: topics[key], Omissions: omissions}
 	}
 	return out, nil
+}
+
+// turnsOfConversation is the turns of the conversation in the traces, in turn order.
+func turnsOfConversation(key string, traceIDs []string, traces map[string]*DetailTrace) []TurnView {
+	var mine []TurnView
+	for _, id := range traceIDs {
+		t, ok := traces[id]
+		if !ok {
+			continue
+		}
+		for _, v := range turnViewsOf(t) {
+			if v.ConversationKey != nil && *v.ConversationKey == key {
+				mine = append(mine, v)
+			}
+		}
+	}
+	sort.SliceStable(mine, func(i, j int) bool { return compareTurns(mine[i], mine[j]) < 0 })
+	return mine
+}
+
+// titleOfConversation is the title of the newest version of a span of the conversation that declares one.
+func titleOfConversation(key string, traceIDs []string, traces map[string]*DetailTrace) *string {
+	var title *string
+	var titleSeq int64 = -1
+	for _, id := range traceIDs {
+		t, ok := traces[id]
+		if !ok {
+			continue
+		}
+		for i := range t.Spans {
+			s := &t.Spans[i]
+			if s.ConversationKey != nil && *s.ConversationKey == key && s.ConversationTitle != nil && s.Seq > titleSeq {
+				title, titleSeq = s.ConversationTitle, s.Seq
+			}
+		}
+	}
+	return title
 }
 
 // loadTopics reads what each conversation was about: one read of the items for every retrieval call of the page.
@@ -259,8 +269,6 @@ func parsePGTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-var errInvalidCursor = func() error { return invalidCursor() }
-
 func decodePosition(cursor string) (position, error) {
 	parts := decodeCursor(cursor)
 	if len(parts) < 2 {
@@ -310,68 +318,88 @@ func listConversations(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if err != nil {
 		return ConversationPage{}, err
 	}
-	empty := ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}
 	// A kind the environment cannot compute lists nothing: its rows would be false.
 	if q.Kind != "" && !kinds.Available[q.Kind] {
-		return empty, nil
+		return ConversationPage{Items: []ConversationSummary{}, OmissionKindsUnavailable: kinds.Unavailable}, nil
 	}
-	var after *position
+	scan := &conversationScan{
+		tx: tx, env: env, q: q, kinds: kinds, firstText: map[string]string{}, items: []ConversationSummary{},
+		filters: candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document},
+	}
 	if q.Cursor != "" {
 		p, err := decodePosition(q.Cursor)
 		if err != nil {
 			return ConversationPage{}, err
 		}
-		after = &p
+		scan.after = &p
 	}
-	filters := candidateFilters{From: q.From, To: q.To, Active: q.Active, Agent: q.Agent, User: q.User, Document: q.Document}
-	items := []ConversationSummary{}
-	// The first start of each item as the database prints it: a cursor keeps its microseconds.
-	firstText := map[string]string{}
-	exhausted := false
-	for batch := 0; batch < 10 && len(items) <= q.Limit && !exhausted; batch++ {
-		cands, err := loadCandidates(ctx, tx, env, filters, after, q.Limit+1)
-		if err != nil {
+	for batch := 0; batch < 10 && len(scan.items) <= q.Limit && !scan.exhausted; batch++ {
+		if err := scan.next(ctx); err != nil {
 			return ConversationPage{}, err
 		}
-		exhausted = len(cands) < q.Limit+1
-		if len(cands) == 0 {
+	}
+	page := scan.items[:min(len(scan.items), q.Limit)]
+	var scanned *position
+	if !scan.exhausted {
+		scanned = scan.after
+	}
+	return ConversationPage{Items: page, NextCursor: nextConversationCursor(len(scan.items) > q.Limit, page, scan.firstText, scanned), OmissionKindsUnavailable: kinds.Unavailable}, nil
+}
+
+// conversationScan is the state of a list read: candidates come in batches, and the ones whose turns pass the filters are kept.
+type conversationScan struct {
+	tx      db.TenantTx
+	env     db.Environment
+	q       ConversationQuery
+	kinds   kindSet
+	filters candidateFilters
+	after   *position
+	items   []ConversationSummary
+	// firstText is the first start of each item as the database prints it: a cursor keeps its microseconds.
+	firstText map[string]string
+	exhausted bool
+}
+
+// next reads one batch of candidates and keeps those that pass the turn filters.
+func (c *conversationScan) next(ctx context.Context) error {
+	cands, err := loadCandidates(ctx, c.tx, c.env, c.filters, c.after, c.q.Limit+1)
+	if err != nil {
+		return err
+	}
+	c.exhausted = len(cands) < c.q.Limit+1
+	if len(cands) == 0 {
+		return nil
+	}
+	keys := make([]string, len(cands))
+	for i, cand := range cands {
+		keys[i] = cand.Key
+	}
+	facts, err := loadConversationFacts(ctx, c.tx, c.env, keys, c.kinds)
+	if err != nil {
+		return err
+	}
+	for _, cand := range cands {
+		c.keep(cand, facts[cand.Key])
+		if len(c.items) > c.q.Limit {
 			break
 		}
-		keys := make([]string, len(cands))
-		for i, cand := range cands {
-			keys[i] = cand.Key
-		}
-		facts, err := loadConversationFacts(ctx, tx, env, keys, kinds)
-		if err != nil {
-			return ConversationPage{}, err
-		}
-		for _, cand := range cands {
-			f := facts[cand.Key]
-			if cand.FirstSeen != nil {
-				after = &position{First: *cand.FirstSeen, Key: cand.Key}
-			}
-			counts := f.counts()
-			if !matchesTurnFilters(f, counts, q) {
-				continue
-			}
-			if cand.FirstSeen != nil {
-				firstText[f.Key] = pgTime(*cand.FirstSeen)
-			}
-			items = append(items, conversationSummaryOf(env, cand, f, counts, kinds))
-			if len(items) > q.Limit {
-				break
-			}
-		}
 	}
-	page := items
-	if len(page) > q.Limit {
-		page = page[:q.Limit]
+	return nil
+}
+
+// keep moves the scan past the candidate and adds it to the items when its turns pass the filters.
+func (c *conversationScan) keep(cand candidate, f conversationFacts) {
+	if cand.FirstSeen != nil {
+		c.after = &position{First: *cand.FirstSeen, Key: cand.Key}
 	}
-	var scanned *position
-	if !exhausted {
-		scanned = after
+	counts := f.counts()
+	if !matchesTurnFilters(f, counts, c.q) {
+		return
 	}
-	return ConversationPage{Items: page, NextCursor: nextConversationCursor(len(items) > q.Limit, page, firstText, scanned), OmissionKindsUnavailable: kinds.Unavailable}, nil
+	if cand.FirstSeen != nil {
+		c.firstText[f.Key] = pgTime(*cand.FirstSeen)
+	}
+	c.items = append(c.items, conversationSummaryOf(c.env, cand, f, counts, c.kinds))
 }
 
 // matchesTurnFilters is whether the turns of a candidate conversation satisfy the agent, user and kind filters.
@@ -490,53 +518,67 @@ func loadTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref strin
 // previous page.
 func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, environmentID, conversationRef string, limit int, cursor string) (out TurnPage, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		notFound := apierr.New(apierr.NotFound, "Conversation not found")
 		key, ok, err := findConversationKey(ctx, tx, env, conversationRef)
 		if err != nil {
 			return err
 		}
-		notFound := apierr.New(apierr.NotFound, "Conversation not found")
 		if !ok {
 			return notFound
 		}
-		kinds, err := loadKindSet(ctx, tx, env)
+		kinds, facts, err := conversationFactsOf(ctx, tx, env, key)
 		if err != nil {
 			return err
 		}
-		all, err := loadConversationFacts(ctx, tx, env, []string{key}, kinds)
-		if err != nil {
-			return err
-		}
-		facts := all[key]
 		if len(facts.Turns) == 0 {
 			return notFound
 		}
-		start := 0
-		if cursor != "" {
-			start = -1
-			for i, t := range facts.Turns {
-				if t.Ref == cursor {
-					start = i + 1
-					break
-				}
-			}
-			if start < 0 {
-				return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"cursor"}, Message: "Invalid cursor"}})
-			}
+		start, err := pageStart(facts.Turns, cursor)
+		if err != nil {
+			return err
 		}
-		end := min(start+limit, len(facts.Turns))
-		page := facts.Turns[start:end]
-		out = TurnPage{Items: make([]TurnSummary, len(page))}
-		for n, t := range page {
-			seq := start + n + 1
-			out.Items[n] = turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref])))
-		}
-		if len(page) > 0 && start+limit < len(facts.Turns) {
-			last := page[len(page)-1].Ref
-			out.NextCursor = &last
-		}
+		out = turnPage(facts, kinds, start, limit)
 		return nil
 	})
 	return out, err
+}
+
+// conversationFactsOf is the facts of one conversation with the kinds the environment computes.
+func conversationFactsOf(ctx context.Context, tx db.TenantTx, env db.Environment, key string) (kindSet, conversationFacts, error) {
+	kinds, err := loadKindSet(ctx, tx, env)
+	if err != nil {
+		return kindSet{}, conversationFacts{}, err
+	}
+	all, err := loadConversationFacts(ctx, tx, env, []string{key}, kinds)
+	return kinds, all[key], err
+}
+
+// pageStart is the index of the turn after the cursor turn; 0 without a cursor.
+func pageStart(turns []TurnView, cursor string) (int, error) {
+	if cursor == "" {
+		return 0, nil
+	}
+	for i, t := range turns {
+		if t.Ref == cursor {
+			return i + 1, nil
+		}
+	}
+	return 0, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"cursor"}, Message: "Invalid cursor"}})
+}
+
+// turnPage is the page of limit turns from start.
+func turnPage(facts conversationFacts, kinds kindSet, start, limit int) TurnPage {
+	page := facts.Turns[start:min(start+limit, len(facts.Turns))]
+	out := TurnPage{Items: make([]TurnSummary, len(page))}
+	for n, t := range page {
+		seq := start + n + 1
+		out.Items[n] = turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref])))
+	}
+	if len(page) > 0 && start+limit < len(facts.Turns) {
+		last := page[len(page)-1].Ref
+		out.NextCursor = &last
+	}
+	return out
 }
 
 // TurnNeighbours is up to radius turns before and after the turn, and the turn itself, in order, with their omissions by
@@ -554,35 +596,33 @@ func (s *Service) TurnNeighbours(ctx context.Context, c tenant.Context, environm
 		if open.ConversationKey == nil {
 			return nil
 		}
-		kinds, err := loadKindSet(ctx, tx, env)
+		kinds, facts, err := conversationFactsOf(ctx, tx, env, *open.ConversationKey)
 		if err != nil {
 			return err
 		}
-		all, err := loadConversationFacts(ctx, tx, env, []string{*open.ConversationKey}, kinds)
-		if err != nil {
-			return err
-		}
-		facts, ok := all[*open.ConversationKey]
-		if !ok {
-			return nil
-		}
-		at := -1
-		for i, t := range facts.Turns {
-			if t.Ref == open.Ref {
-				at = i
-				break
-			}
-		}
-		for n, t := range facts.Turns {
-			if abs(n-at) > radius {
-				continue
-			}
-			seq := n + 1
-			out = append(out, turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref]))))
-		}
+		out = neighbourTurns(facts, kinds, open.Ref, radius)
 		return nil
 	})
 	return out, err
+}
+
+// neighbourTurns is the turns within radius of the turn ref, and the turn itself, with their place in the conversation.
+func neighbourTurns(facts conversationFacts, kinds kindSet, ref string, radius int) []TurnSummary {
+	at := -1
+	for i, t := range facts.Turns {
+		if t.Ref == ref {
+			at = i
+			break
+		}
+	}
+	out := []TurnSummary{}
+	for n, t := range facts.Turns {
+		if abs(n-at) <= radius {
+			seq := n + 1
+			out = append(out, turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref]))))
+		}
+	}
+	return out
 }
 
 func abs(n int) int {
@@ -591,6 +631,3 @@ func abs(n int) int {
 	}
 	return n
 }
-
-var _ = fmt.Sprint
-var _ = strings.Join
