@@ -195,15 +195,47 @@ func findConversationKey(ctx context.Context, tx db.TenantTx, env db.Environment
 	return key, true, nil
 }
 
-// loadAgentRetrieves is whether the agent has a retrieval call in any of its turns.
+// retrievesBatch is the candidate turn spans of one round of the agentRetrieves probe.
+const retrievesBatch = 50
+
+// loadAgentRetrieves is whether the agent has a retrieval call in any of its turns: a probe that stops at the first.
+// The candidates (agent spans whose trace holds a retrieval call) are read in small keyset rounds and each round walks
+// the parent chain of its own spans only, so a hit in the first round costs a handful of probes, not a walk over every
+// turn of the agent. The answer is memoised for the read: the snapshot cannot change it.
 func loadAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment, agent string) (bool, error) {
-	ok, err := New(db.Q(tx)).AgentRetrieves(ctx, AgentRetrievesParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Agent: agent,
-	})
-	if err != nil {
-		return false, fmt.Errorf("agent retrieves: %w", err)
+	memo, _ := ctx.Value(retrievesMemoKey{}).(*retrievesMemo)
+	key := env.EnvironmentID + "\x00" + agent
+	if memo != nil {
+		if known, ok := memo.known[key]; ok {
+			return known, nil
+		}
 	}
-	return ok, nil
+	found, err := probeAgentRetrieves(ctx, tx, env, agent)
+	if err == nil && memo != nil {
+		memo.known[key] = found
+	}
+	return found, err
+}
+
+func probeAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment, agent string) (bool, error) {
+	after, afterAt := int64(0), time.Unix(0, 0).UTC()
+	for {
+		rows, err := New(db.Q(tx)).AgentRetrievesRound(ctx, AgentRetrievesRoundParams{ReceivedFloor: env.ReceivedFrom(),
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Agent: agent, AfterID: after, AfterAt: afterAt, BatchSize: retrievesBatch,
+		})
+		if err != nil {
+			return false, fmt.Errorf("agent retrieves: %w", err)
+		}
+		for _, r := range rows {
+			if r.IsTurn {
+				return true, nil
+			}
+		}
+		if len(rows) < retrievesBatch {
+			return false, nil
+		}
+		after, afterAt = rows[len(rows)-1].ID, rows[len(rows)-1].ReceivedAt
+	}
 }
 
 // loadAnyRetrieval is whether the environment has at least one retrieval call.

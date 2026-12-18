@@ -10,17 +10,22 @@ import (
 
 // The loaders of the health read: each is one narrowed statement over the chain key and the retention floor.
 
-// healthNestedLoopsOff runs a window aggregate with nested loops off, then puts them back on. With them on, the planner
-// can rescan a CTE per row; an aggregate reads many rows on purpose and has no use for a nested loop. A failed read
-// leaves the transaction aborted, so nothing is reset and the original error is kept.
-func healthNestedLoopsOff(ctx context.Context, tx db.TenantTx, read func() error) error {
-	if err := tx.SetLocal(ctx, db.NestedLoops(false)); err != nil {
+// withoutNestedLoops runs a read over CTEs that the planner cannot count with nested loops off (it picks a nested loop
+// that rescans a CTE per row), with the JIT off too (the planner prices the forbidden nested loop at a huge cost, which
+// would make it compile the statement for seconds), then puts both settings back as they were. A failed read leaves the
+// transaction aborted, so nothing is reset and the original error is kept. Reads are not nested inside one another.
+func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) error {
+	jit, err := tx.JITOn(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.SetLocal(ctx, db.NestedLoops(false), db.JIT(false)); err != nil {
 		return err
 	}
 	if err := read(); err != nil {
 		return err
 	}
-	return tx.SetLocal(ctx, db.NestedLoops(false).Reset())
+	return tx.SetLocal(ctx, db.NestedLoops(false).Reset(), db.JIT(jit))
 }
 
 // receivedDay is the spans or traces received on one UTC day.
@@ -191,7 +196,7 @@ func loadLastActivity(ctx context.Context, tx db.TenantTx, env db.Environment) (
 // loadTurnsByDay is the turns of the window turn set per UTC day of their start, over the days [from, to).
 func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (map[string]int, error) {
 	var rows []TurnsByDayRow
-	err := healthNestedLoopsOff(ctx, tx, func() (err error) {
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).TurnsByDay(ctx, TurnsByDayParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			FromAt: env.RaiseToFloor(from), ToAt: to, DayFrom: from, DayTo: to,
@@ -212,7 +217,7 @@ func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 // agent and the failed tool calls per tool.
 func loadWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]WindowFiguresRow, error) {
 	var rows []WindowFiguresRow
-	err := healthNestedLoopsOff(ctx, tx, func() (err error) {
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).WindowFigures(ctx, WindowFiguresParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
 		})
@@ -245,7 +250,7 @@ func loadTraceRoots(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 // loadAgents is the agents with a turn span received in the window, by id.
 func loadAgents(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]AgentRef, error) {
 	rows, err := New(db.Q(tx)).ListAgents(ctx, ListAgentsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)

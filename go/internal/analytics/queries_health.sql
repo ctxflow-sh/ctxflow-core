@@ -439,12 +439,13 @@ sub_up(id, trace_id, next, state, depth) as (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
     where p.tenant_id = @tenant_id and p.project_id = @project_id and p.environment_id = @environment_id
+      and p.received_at >= @floor_at::timestamptz
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
 sub_roots as (select distinct id from sub_up where state = 1)
-select coalesce(c.agent_name, c.agent_key)::text as id, min(c.service_name)::text as service_name, (count(c.service_name) = 0)::boolean as no_service,
-       min(c.agent_name)::text as name, (count(c.agent_name) = 0)::boolean as no_name
+select coalesce(c.agent_name, c.agent_key)::text as id, coalesce(min(c.service_name), '')::text as service_name, (count(c.service_name) = 0)::boolean as no_service,
+       coalesce(min(c.agent_name), '')::text as name, (count(c.agent_name) = 0)::boolean as no_name
 from cand c
 where not exists (select 1 from sub_roots r where r.id = c.id)
 group by 1

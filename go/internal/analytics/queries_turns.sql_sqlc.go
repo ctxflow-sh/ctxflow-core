@@ -60,17 +60,19 @@ func (q *Queries) AgentInWindow(ctx context.Context, arg AgentInWindowParams) (b
 	return found, err
 }
 
-const agentRetrieves = `-- name: AgentRetrieves :one
+const agentRetrievesRound = `-- name: AgentRetrievesRound :many
 WITH RECURSIVE cand AS (
-  SELECT t.trace_id, t.span_id, t.parent_span_id FROM span t
+  SELECT t.id, t.received_at, t.trace_id, t.span_id, t.parent_span_id FROM span t
   WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.received_at >= $4
     AND t.turn_kind = 'agent' AND coalesce(t.agent_name, t.agent_key) = $5::text
+    AND (t.received_at, t.id) > ($6::timestamptz, $7::bigint)
     AND (SELECT 1 FROM span r WHERE r.tenant_id = t.tenant_id AND r.project_id = t.project_id
-           AND r.environment_id = t.environment_id AND r.trace_id = t.trace_id AND r.received_at >= $4 AND r.tool_kind = 'retrieval' LIMIT 1) IS NOT NULL),
-sub_up(trace_id, span_id, next, state, depth) AS (
-  SELECT c.trace_id, c.span_id, c.parent_span_id, 0, 0 FROM cand c WHERE c.parent_span_id IS NOT NULL
+           AND r.environment_id = t.environment_id AND r.trace_id = t.trace_id AND r.received_at >= $4 AND r.tool_kind = 'retrieval' LIMIT 1) IS NOT NULL
+  ORDER BY t.received_at, t.id LIMIT $8::int),
+sub_up(id, trace_id, next, state, depth) AS (
+  SELECT c.id, c.trace_id, c.parent_span_id, 0, 0 FROM cand c WHERE c.parent_span_id IS NOT NULL
   UNION ALL
-  SELECT u.trace_id, u.span_id, p.parent_span_id,
+  SELECT u.id, u.trace_id, p.parent_span_id,
          CASE WHEN p.turn_kind = 'agent' OR p.tool_kind IS NOT NULL THEN 1 WHEN p.step_name IS NOT NULL THEN 2 ELSE 0 END,
          u.depth + 1
   FROM sub_up u CROSS JOIN LATERAL (
@@ -79,32 +81,58 @@ sub_up(trace_id, span_id, next, state, depth) AS (
       AND p.trace_id = u.trace_id AND p.span_id = u.next
     ORDER BY p.seq DESC NULLS LAST LIMIT 1) p
   WHERE u.state = 0 AND u.next IS NOT NULL AND u.depth < 32),
-sub_roots AS (SELECT DISTINCT trace_id, span_id FROM sub_up WHERE state = 1)
-SELECT EXISTS (
-  SELECT 1 FROM cand c WHERE NOT EXISTS (SELECT 1 FROM sub_roots s WHERE s.trace_id = c.trace_id AND s.span_id = c.span_id)) AS retrieves
+sub_roots AS (SELECT DISTINCT id FROM sub_up WHERE state = 1)
+SELECT c.id, c.received_at, NOT EXISTS (SELECT 1 FROM sub_roots s WHERE s.id = c.id) AS is_turn
+FROM cand c ORDER BY c.received_at, c.id
 `
 
-type AgentRetrievesParams struct {
+type AgentRetrievesRoundParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
 	ReceivedFloor time.Time
 	Agent         string
+	AfterAt       time.Time
+	AfterID       int64
+	BatchSize     int32
 }
 
-// Whether the agent has a retrieval call in any of its turns: the agent spans whose trace holds a retrieval call, minus
-// the sub-agents (walking up the parent chain, an agent or tool span comes before any step span).
-func (q *Queries) AgentRetrieves(ctx context.Context, arg AgentRetrievesParams) (bool, error) {
-	row := q.db.QueryRow(ctx, agentRetrieves,
+type AgentRetrievesRoundRow struct {
+	ID         int64
+	ReceivedAt time.Time
+	IsTurn     bool
+}
+
+// One round of the probe "does the agent have a retrieval call in any of its turns": the next batch of the agent spans
+// whose trace holds a retrieval call (keyset on received_at and the row id, the order of span_activity_received_idx), each marked as a turn when it is no sub-agent (walking up
+// the parent chain, an agent or tool span comes before any step span).
+func (q *Queries) AgentRetrievesRound(ctx context.Context, arg AgentRetrievesRoundParams) ([]AgentRetrievesRoundRow, error) {
+	rows, err := q.db.Query(ctx, agentRetrievesRound,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.ReceivedFloor,
 		arg.Agent,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.BatchSize,
 	)
-	var retrieves bool
-	err := row.Scan(&retrieves)
-	return retrieves, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AgentRetrievesRoundRow
+	for rows.Next() {
+		var i AgentRetrievesRoundRow
+		if err := rows.Scan(&i.ID, &i.ReceivedAt, &i.IsTurn); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const anyRetrievalCall = `-- name: AnyRetrievalCall :one

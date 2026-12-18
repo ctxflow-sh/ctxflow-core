@@ -7,7 +7,7 @@ func unavailableWhy(requires []Signal, needsRetrieval bool, present map[Signal]b
 		return &why{reason: missingSignalsReason(m), unlockedBy: strp(missingSignalsUnlockedBy(m))}
 	}
 	if needsRetrieval && !hasRetrieval {
-		return &why{reason: noRetrievalReason, unlockedBy: strp(s4Unlock)}
+		return &why{reason: noRetrievalReason, unlockedBy: strp(signalCatalog[S4].unlockedBy)}
 	}
 	return nil
 }

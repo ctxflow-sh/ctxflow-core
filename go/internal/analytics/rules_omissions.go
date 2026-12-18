@@ -54,13 +54,6 @@ var omissionLabels = map[string]struct{ label, definition string }{
 	},
 }
 
-// staleReasonText is the sentence of each reason a stale item can have (LINEAGE_REASON_TEXT of shared/lineage.ts).
-var staleReasonText = map[string]string{
-	"source_deleted": "The source was deleted when the chunk was retrieved",
-	"chunk_deleted":  "The chunk had been deleted from the index when it was retrieved",
-	"hash_mismatch":  "The hash of the chunk differs from the source hash published at that time",
-}
-
 // OmissionKindSummary is the count of one kind in a slice.
 type OmissionKindSummary struct {
 	Kind          string
@@ -337,10 +330,7 @@ type staleItem struct {
 func staleOmissionOf(v TurnView, s staleItem) Omission {
 	o := omissionBaseOf(v)
 	o.Kind, o.Subject, o.ReasonCode, o.Confidence = "stale_context", s.ItemRef, s.ReasonCode, "high"
-	o.Reason = staleReasonText[s.ReasonCode]
-	if o.Reason == "" {
-		o.Reason = s.ReasonCode
-	}
+	o.Reason = lineageReasonText[s.ReasonCode]
 	seqs := append([]int64{}, s.Seqs...)
 	if span := v.Trace.ByID[v.SpanID]; span != nil {
 		seqs = append(seqs, span.Seq)

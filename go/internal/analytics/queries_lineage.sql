@@ -153,7 +153,7 @@ SELECT jsonb_build_object(
   'declared', items.declared, 't', items.t, 'started_at', items.started_at,
   'calls_cut', (SELECT count(*) FROM newest) > @call_budget::bigint) AS body
 FROM items
-ORDER BY items.started_at DESC NULLS LAST, items.id DESC
+ORDER BY items.started_at DESC NULLS LAST, items.id DESC, items.trace_id, items.item_ref
 LIMIT @row_limit::bigint;
 
 -- name: LineageProbeItems :many

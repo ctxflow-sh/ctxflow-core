@@ -32,18 +32,6 @@ func (q OmissionQuery) window(env db.Environment) omissionWindow {
 	return w
 }
 
-// withoutNestedLoops runs a read over CTEs that the planner cannot count with nested loops off (it picks a nested loop
-// that rescans a CTE per row), then puts the setting back.
-func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) error {
-	if err := tx.SetLocal(ctx, db.NestedLoops(false), db.JIT(false)); err != nil {
-		return err
-	}
-	if err := read(); err != nil {
-		return err
-	}
-	return tx.SetLocal(ctx, db.NestedLoops(false).Reset(), db.JIT(false).Reset())
-}
-
 // scopeC6 is why C6 cannot be shown for `stale_context` in the scope: nil when it was not asked for, the signals are
 // missing, or some retrieved item has a known state.
 func scopeC6(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, present map[Signal]bool, wanted bool) (*why, error) {
