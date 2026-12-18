@@ -160,3 +160,17 @@ sql:
   #       <<: *gogen
   #       package: <module>
   #       out: internal/<module>
+  - <<: *module
+    queries: internal/export/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: export
+        out: internal/export
+  - <<: *module
+    queries: internal/demoagent/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: demoagent
+        out: internal/demoagent

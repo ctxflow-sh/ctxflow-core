@@ -17,9 +17,11 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/demoagent"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/erasure"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/export"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
@@ -143,11 +145,12 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	instance.Register(contract, instances)
 	license.Register(contract, licenses)
 	runner := jobs.New(pool, logger)
-	purger, err := registerTenancy(ctx, logger, contract, pool, runner, licenses)
+	tenancy, err := registerTenancy(ctx, logger, contract, pool, runner, licenses)
 	if err != nil {
 		return err
 	}
-	kicker, err := registerIngest(ctx, logger, contract, pool, runner, instances, purger)
+	purger := tenancy.purger
+	kicker, ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, purger)
 	if err != nil {
 		return err
 	}
@@ -164,7 +167,12 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
+	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
+	credentials.Register(contract, credentialService)
+	export.Register(contract, export.NewService(pool), meter, logger)
+	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv, cfg.BaseURL).Config, demoagent.Deps{
+		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
+	}, logger))
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:        func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle:     purger.WhenIdle,
@@ -194,22 +202,22 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The limits come from the environment.
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, purger *purge.Service) (*projection.Kicker, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, purger *purge.Service) (*projection.Kicker, *ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+		return nil, nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	projections := projection.NewService(pool, logger)
 	kicker, err := registerProjection(ctx, logger, instances, runner, projections)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
 	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
-	return kicker, registerRetention(logger, contract, pool, runner, projections, purger)
+	return kicker, service, registerRetention(logger, contract, pool, runner, projections, purger)
 }
 
 // registerRetention registers the sweeps of what has expired (text, ledger) and the end-user erasure, which the purge
@@ -316,8 +324,6 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	return errors.Join(errs...)
 }
 
-// registerTenancy declares the operations of projects, environments and their ingest keys. It returns the purge
-// service, which also runs the sweep.
 // startJobs starts the background jobs unless the instance turned them off.
 func startJobs(ctx context.Context, logger *slog.Logger, cfg config.Serve, runner *jobs.Runner) {
 	if cfg.JobsEnabled() {
@@ -339,19 +345,30 @@ func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner
 	return svc, svc.RegisterJob(runner)
 }
 
-func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service) (*purge.Service, error) {
+// tenancy is what registerTenancy built and other modules use: the purge service (which also runs the sweep), the
+// projects and the ingest keys of the environments.
+type tenancy struct {
+	purger   *purge.Service
+	projects *projects.Service
+	keys     *envkeys.Service
+}
+
+// registerTenancy declares the operations of projects, environments and their ingest keys.
+func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service) (tenancy, error) {
 	ledgerRetention, err := config.LedgerRetentionFromEnv(os.Getenv)
 	if err != nil {
-		return nil, err
+		return tenancy{}, err
 	}
 	purger, err := purge.NewService(ctx, pool, runner, logger)
 	if err != nil {
-		return nil, err
+		return tenancy{}, err
 	}
-	projects.Register(contract, projects.NewService(pool, ent, purger, ledgerRetention))
+	projectService := projects.NewService(pool, ent, purger, ledgerRetention)
+	keyService := envkeys.NewService(pool)
+	projects.Register(contract, projectService)
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
-	envkeys.Register(contract, envkeys.NewService(pool))
-	return purger, nil
+	envkeys.Register(contract, keyService)
+	return tenancy{purger: purger, projects: projectService, keys: keyService}, nil
 }
 
 // accountSettings reads the sign-in, sign-up and mail settings and refuses an invalid combination.

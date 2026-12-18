@@ -124,3 +124,11 @@ func (s *Service) Rotate(ctx context.Context, c tenant.Context, projectID, envir
 	})
 	return out, err
 }
+
+// Delete removes a key that was never handed out, only to undo a creation whose next step failed; no error when it is
+// gone. A key in use is revoked (Revoke), not deleted.
+func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, environmentID, keyID string) error {
+	return db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+		return removeKey(ctx, tx, scope{c.TenantID, projectID, environmentID}, keyID)
+	})
+}

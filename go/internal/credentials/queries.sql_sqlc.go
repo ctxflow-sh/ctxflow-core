@@ -20,6 +20,22 @@ func (q *Queries) DeleteExpiredKeys(ctx context.Context) error {
 	return err
 }
 
+const deleteOwnedKey = `-- name: DeleteOwnedKey :exec
+DELETE FROM apikey WHERE config_id = $1 AND reference_id = $2 AND id = $3
+`
+
+type DeleteOwnedKeyParams struct {
+	ConfigID    string
+	ReferenceID string
+	ID          string
+}
+
+// Deletes a credential of a reference (the compensation of a failed creation); no error when it is gone.
+func (q *Queries) DeleteOwnedKey(ctx context.Context, arg DeleteOwnedKeyParams) error {
+	_, err := q.db.Exec(ctx, deleteOwnedKey, arg.ConfigID, arg.ReferenceID, arg.ID)
+	return err
+}
+
 const disableOwnedKey = `-- name: DisableOwnedKey :one
 UPDATE apikey
 SET enabled = false,

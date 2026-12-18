@@ -107,3 +107,11 @@ func assertProject(ctx context.Context, tx db.TenantTx, tenantID, projectID stri
 	}
 	return nil
 }
+
+// deleteOwned removes a credential of kind owned by referenceID; no error when it is gone.
+func deleteOwned(ctx context.Context, tx db.Unscoped, kind Kind, referenceID, id string) error {
+	if err := New(db.Q(tx)).DeleteOwnedKey(ctx, DeleteOwnedKeyParams{ConfigID: string(kind), ReferenceID: referenceID, ID: id}); err != nil {
+		return fmt.Errorf("delete credential: %w", err)
+	}
+	return nil
+}

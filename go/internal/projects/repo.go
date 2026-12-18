@@ -69,9 +69,10 @@ func countProjects(ctx context.Context, tx db.TenantTx, tenantID string) (int, e
 	return int(n), nil
 }
 
-// The messages of the two conflicts of insert, by the constraint that failed.
+// The messages of the two conflicts of insert, by the constraint that failed. NameTakenMessage is exported so that a
+// caller that picks a free name can tell this conflict from the others.
 const (
-	nameTakenMessage  = "A project with this name already exists"
+	NameTakenMessage  = "A project with this name already exists"
 	demoExistsMessage = "The demo project already exists"
 )
 
@@ -83,7 +84,7 @@ func insert(ctx context.Context, tx db.TenantTx, p InsertProjectParams) (Project
 		case "project_tenant_demo_uq":
 			return Project{}, apierr.NewConflict(demoExistsMessage)
 		case "project_tenant_slug_uq":
-			return Project{}, apierr.NewConflict(nameTakenMessage)
+			return Project{}, apierr.NewConflict(NameTakenMessage)
 		}
 	}
 	if err != nil {
