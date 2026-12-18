@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/domainerr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // ErrClosed is returned by every use of a handle after its transaction (or savepoint) ended.
@@ -230,7 +230,7 @@ func (t TenantTx) InProject(ctx context.Context, projectID string) error {
 		return ErrClosed
 	}
 	if t.s.limitProjectID != "" && projectID != t.s.limitProjectID {
-		return domainerr.NotFound("Project not found")
+		return apierr.NewNotFound("Project not found")
 	}
 	if _, err := t.s.tx.Exec(ctx, `select set_config('app.project_id', $1, true)`, projectID); err != nil {
 		return fmt.Errorf("db: set project: %w", err)

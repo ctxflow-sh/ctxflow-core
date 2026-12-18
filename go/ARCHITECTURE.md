@@ -11,11 +11,12 @@ internal/<module>/           one package per domain module, like server/<module>
     repo.go                  all database I/O of the module
     rules.go                 pure functions (optional)
     http.go                  transport: reads the request, calls service or repo, writes the response
-internal/platform/<x>/       cross-cutting code: config, db, httpserver, logging
+internal/platform/<x>/       cross-cutting code: config, db, httpserver, logging, api (the HTTP contract layer),
+                             apierr (the error catalogue and the domain error)
 tools/quality/               the ratchet (see Gates)
 ```
 
-Dependencies go one way: `http -> service -> repo`. Rules are pure and any layer may call them. Reads may go `http -> repo`. A module never imports the internals of another module; it defines the small interface it needs (the consumer defines the interface). There is no `utils` package, no global state and no DI framework: `main` builds the objects and passes them down.
+Dependencies go one way: `http -> service -> repo`. Rules are pure and any layer may call them. Reads may go `http -> repo`. A module never imports the internals of another module; it defines the small interface it needs (the consumer defines the interface). There is no `utils` package, no global state and no DI framework: `main` builds the objects and passes them down. The one exception is the process-wide settings of huma, set once in `api.installGlobals` (see the contract layer).
 
 Conventions: errors are values (`errors.Is` / `errors.As`, wrapped with `%w`), `context.Context` is the first argument of every I/O call, and loggers are passed in (`log/slog`).
 
@@ -32,23 +33,50 @@ The layer of a file is its name. A custom `go/analysis` analyzer will enforce th
 
 ## Libraries
 
-| Need                       | Library                                   |
-| -------------------------- | ----------------------------------------- |
-| Postgres driver and pool   | `jackc/pgx` v5                            |
-| Static SQL                 | `sqlc` (`sqlc.yaml`, `make sqlc`)         |
-| Dynamic SQL                | `go-jet` (`make jet`)                     |
-| Migrations                 | `goose`                                   |
-| OAuth authorization server | `zitadel/oidc` v3 (`op`) and `go-jose` v4 |
-| MCP server                 | `modelcontextprotocol/go-sdk`             |
-| OTLP types                 | `go.opentelemetry.io/proto/otlp`          |
-| JSON Schema validation     | `santhosh-tekuri/jsonschema` v6           |
-| Email                      | `wneessen/go-mail`                        |
-| Configuration              | `caarlos0/env` v11                        |
-| Logging                    | `log/slog` (JSON handler)                 |
-| OAuth client               | `golang.org/x/oauth2`                     |
-| HTTP contract              | pending                                   |
+| Need                       | Library                                    |
+| -------------------------- | ------------------------------------------ |
+| Postgres driver and pool   | `jackc/pgx` v5                             |
+| Static SQL                 | `sqlc` (`sqlc.yaml`, `make sqlc`)          |
+| Dynamic SQL                | `go-jet` (`make jet`)                      |
+| Migrations                 | `goose`                                    |
+| OAuth authorization server | `zitadel/oidc` v3 (`op`) and `go-jose` v4  |
+| MCP server                 | `modelcontextprotocol/go-sdk`              |
+| OTLP types                 | `go.opentelemetry.io/proto/otlp`           |
+| JSON Schema validation     | `santhosh-tekuri/jsonschema` v6            |
+| Email                      | `wneessen/go-mail`                         |
+| Configuration              | `caarlos0/env` v11                         |
+| Logging                    | `log/slog` (JSON handler)                  |
+| OAuth client               | `golang.org/x/oauth2`                      |
+| HTTP contract              | `danielgtaylor/huma` v2 on `go-chi/chi` v5 |
 
 Only the libraries the code uses are in `go.mod`; the rest arrive with the work that needs them.
+
+## The HTTP contract layer
+
+`internal/platform/api` is the one place that declares, guards, validates, documents and answers an HTTP operation. It mirrors the oRPC contract of the TypeScript core. A module's `http.go` calls `api.Register`:
+
+```go
+api.Register(a, api.Operation{
+    ID: "getHealth", Method: http.MethodGet, Path: "/health", Tags: []string{"Health"}, Summary: "...",
+    Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeInstance,
+    MCP: &api.MCP{Expose: false}, Errors: []apierr.Code{apierr.Degraded},
+}, guard.None(), handler) // handler: func(ctx, principal, *Input) (*Output, error)
+```
+
+- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and four constructors: `None`, `Session`, `InstanceAdmin`, `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with (the auth module implements it; `guard.DenyAll` stands in until then). `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
+- **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
+- **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
+- **Errors.** `internal/platform/apierr` is the catalogue of `shared/contract/errors.ts` (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
+- **Input.** It answers like the TypeScript core (oRPC and zod). Extra body fields are stripped, not rejected; a repeated JSON key takes the last value. A query parameter with an empty value is a value and is validated (`?limit=` is a 400); a scalar given twice is a 400; a boolean is `true`, `false`, `on` or `off` in any case, never `1`. A required object body that is empty, `null` or not an object is one issue at the root (`expected object, received undefined`); an array is read as an empty object. Issues come in the order the fields are declared, with zod's texts for the common rules (type, missing, min and max length, bounds, enum, date-time). Malformed JSON, 413 and 404 use the texts of the Node server. A project-scoped operation may not take `projectId` in the body (`Register` panics): the key rule reads the path and the query.
+- **Output check.** `go build -tags testbuild` validates what each handler returns against its response schema and answers a logged 500 on a mismatch; `LargeRead` operations are checked too, as in the TypeScript test builds. A normal build checks nothing. A handler returns non-nil slices (`[]`, not `null`).
+- **OpenAPI 3.1.** Built from the same declarations: `API.Spec(view)` returns the `internal` view (every operation) or the `public` one (audience public and status done), and `GET /api/v1/openapi.json` serves the public view. Schema names are the Go type names, prefixed with the package for types of a domain module. Errors are components (`<Code>Error`, `UndefinedError`).
+- **Safety nets.** `Register` records every route in a private registry. `API.Handler()` walks every route of the router (`chi.Walk`) and refuses to build when one is not in the registry: a hidden operation, a HEAD or OPTIONS route, a route added straight on chi, a second huma API. A route that is not a contract operation (a stream, a protocol of its own) goes through `api.Raw`, which also needs a guard.
+- **Lint rule (for the analyzer task).** `huma.Register`, `huma.Get`/`Post`/`Put`/`Patch`/`Delete`, `humachi.New` and any route registration on a chi router (`Get`, `Post`, `Method`, `Handle`, `Mount`, `Route`, ...) are allowed only in `internal/platform/api`. The boot check catches a violation at start; the analyzer will catch it at build.
+- **Globals.** huma has process-wide settings (`huma.NewError`, `huma.DefaultArrayNullable`). They are set once, in `api.installGlobals`, and nowhere else.
+
+`HEAD` on a `GET` route is answered like the `GET` without a body (guard included); `OPTIONS` is a 405.
+
+Known differences from the Node server: the zod texts of rules not listed above (patterns, unions, custom refinements) keep huma's wording; numbers in a query follow Go's parsing (`1e3` is not an integer); form-urlencoded and multipart bodies are a 415 (oRPC accepts them, no contract route is called that way); when a query parameter is empty or repeated, only those issues are reported, not the ones huma finds in the same request.
 
 ## Gates
 

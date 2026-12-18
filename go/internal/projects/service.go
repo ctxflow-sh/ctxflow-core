@@ -3,8 +3,8 @@ package projects
 import (
 	"context"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/domainerr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -36,7 +36,7 @@ func (s *Service) List(ctx context.Context, c tenant.Context) (out []Project, er
 // NOT_FOUND for any other, the same answer as for a project that does not exist.
 func (s *Service) Get(ctx context.Context, c tenant.Context, projectID string) (out Project, err error) {
 	if !c.CanSee(projectID) {
-		return Project{}, domainerr.NotFound("Project not found")
+		return Project{}, apierr.NewNotFound("Project not found")
 	}
 	err = db.WithTenant(ctx, s.pool, c.TenantID, options(c), func(ctx context.Context, tx db.TenantTx) error {
 		out, err = find(ctx, tx, c.TenantID, projectID)

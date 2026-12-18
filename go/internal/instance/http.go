@@ -3,9 +3,12 @@ package instance
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // SemconvVersion is the version of the ctxflow semantic conventions this build understands.
@@ -18,55 +21,45 @@ type pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// Routes registers the instance routes on mux.
-func Routes(mux *http.ServeMux, db pinger) {
-	mux.HandleFunc("GET /api/v1/health", health(db))
-}
-
-type healthBody struct {
-	Status  string `json:"status"`
-	DB      string `json:"db"`
+// HealthBody is the 200 body of getHealth.
+type HealthBody struct {
+	Status  string `json:"status" enum:"ok"`
+	DB      string `json:"db" enum:"ok"`
 	Semconv string `json:"semconv"`
 }
 
-// errorBody is the error envelope of the API (a defined error of the contract).
-type errorBody struct {
-	Defined bool       `json:"defined"`
-	Code    string     `json:"code"`
-	Status  int        `json:"status"`
-	Message string     `json:"message"`
-	Data    healthBody `json:"data"`
+type healthOutput struct {
+	Body HealthBody
 }
 
-// health answers 200 while the database answers and 503 with the degraded
-// report when it does not.
-func health(db pinger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), pingTimeout)
+// Register declares the operations of the instance module on a.
+func Register(a *api.API, db pinger) {
+	api.Register(a, api.Operation{
+		ID:      "getHealth",
+		Method:  http.MethodGet,
+		Path:    "/health",
+		Tags:    []string{"Health"},
+		Summary: "Liveness and database reachability",
+		Description: "200 while the process and the database answer; 503 with the health report when the database is unreachable. " +
+			"Use it for the container healthcheck.",
+		Audience: api.AudiencePublic,
+		Status:   api.StatusDone,
+		Scope:    api.ScopeInstance,
+		MCP:      &api.MCP{Expose: false},
+		Errors:   []apierr.Code{apierr.Degraded},
+	}, guard.None(), health(db))
+}
+
+// health answers 200 while the database answers and 503 with the degraded report when it does not.
+func health(db pinger) func(context.Context, guard.Anonymous, *struct{}) (*healthOutput, error) {
+	return func(ctx context.Context, _ guard.Anonymous, _ *struct{}) (*healthOutput, error) {
+		ctx, cancel := context.WithTimeout(ctx, pingTimeout)
 		defer cancel()
 		if err := db.Ping(ctx); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, errorBody{
-				Defined: true,
-				Code:    "DEGRADED",
-				Status:  http.StatusServiceUnavailable,
-				Message: "Database unreachable",
-				Data:    healthBody{Status: "degraded", DB: "unreachable", Semconv: SemconvVersion},
+			return nil, apierr.Of(apierr.Degraded, "", apierr.DegradedData{
+				Status: "degraded", DB: "unreachable", Semconv: SemconvVersion,
 			})
-			return
 		}
-		writeJSON(w, http.StatusOK, healthBody{Status: "ok", DB: "ok", Semconv: SemconvVersion})
+		return &healthOutput{Body: HealthBody{Status: "ok", DB: "ok", Semconv: SemconvVersion}}, nil
 	}
-}
-
-// writeJSON writes body as compact JSON with no trailing newline, as the Node server does.
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	data, err := json.Marshal(body)
-	if err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.WriteHeader(status)
-	_, _ = w.Write(data) // the client is gone when this fails; nothing to do
 }
