@@ -108,7 +108,7 @@ func (h *Handler) unavailable(w http.ResponseWriter, route string, format WireFo
 
 // afterResponse runs a best-effort write after the response, detached from the request.
 func afterResponse(parent context.Context, bg *background.Group, fn func(ctx context.Context)) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), backgroundTimeout)
+	ctx, cancel := bg.Detached(parent, backgroundTimeout)
 	bg.Go(func() {
 		defer cancel()
 		fn(ctx)

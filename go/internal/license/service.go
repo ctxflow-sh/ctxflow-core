@@ -671,7 +671,7 @@ func (s *Service) StartEnvActivation(ctx context.Context) {
 		return
 	}
 	s.bg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
+		ctx, cancel := s.bg.Detached(ctx, syncTimeout)
 		defer cancel()
 		out, err := s.activateLicense(ctx, credential{key: strings.TrimSpace(s.cfg.Key)}, activateOptions{onlyIfNeeded: true})
 		switch {
@@ -698,7 +698,7 @@ func (s *Service) syncInBackground(ctx context.Context, snap Snapshot, payload *
 	s.syncAt = now
 	s.mu.Unlock()
 	s.bg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), syncTimeout)
+		ctx, cancel := s.bg.Detached(ctx, syncTimeout)
 		defer cancel()
 		defer func() {
 			s.mu.Lock()
