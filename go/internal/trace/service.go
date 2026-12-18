@@ -28,6 +28,11 @@ const (
 	walkMaxRows  = 256_000
 	walkGrowth   = 8
 	walkPerLimit = 100
+	// The walk of a scoped sort starts at the rows the scope usually takes (an estimate of the spans per trace) and
+	// doubles up to a budget of rows.
+	scopeRowsPerTrace = 24
+	scopeWalkGrowth   = 2
+	scopeWalkMaxRows  = 2_000_000
 )
 
 // Service holds the use cases of the trace reads.
@@ -190,11 +195,12 @@ func (s *Service) ListTraces(ctx context.Context, t tenant.Context, environmentI
 	q.Type = TypeTrace
 	var out Page
 	err := s.page(ctx, t, environmentID, q, func(ctx context.Context, tx db.TenantTx, env db.Environment, p prepared) error {
-		rows, err := s.traceRows(ctx, tx, env, q, p)
+		read, err := s.traceRows(ctx, tx, env, q, p)
 		if err != nil {
 			return err
 		}
-		out = Page{Items: []Summary{}, Indexing: p.indexing, Window: windowOut(p.plan.Window)}
+		rows := read.rows
+		out = Page{Items: []Summary{}, Indexing: p.indexing, Window: windowOut(p.plan.Window), SortScope: read.scope}
 		limit := int(q.Limit)
 		for i, r := range rows {
 			if i == limit {
@@ -202,8 +208,9 @@ func (s *Service) ListTraces(ctx context.Context, t tenant.Context, environmentI
 			}
 			out.Items = append(out.Items, r.Summary)
 		}
-		if len(rows) > limit {
-			last := rows[limit-1]
+		// A page cut short continues after its last item; a full one after the item that ends it.
+		if end := min(len(rows), limit); len(rows) > limit || (read.resume && end > 0) {
+			last := rows[end-1]
 			cursor := EncodeCursor(env.EnvironmentID, TypeTrace, p.plan, q.Sort, MakeKey(q.Sort, last.Sort), last.TraceRef, "")
 			out.NextCursor = &cursor
 		}
@@ -212,44 +219,108 @@ func (s *Service) ListTraces(ctx context.Context, t tenant.Context, environmentI
 	return out, err
 }
 
-// traceRows reads limit + 1 trace summaries. A page of the received-time sorts without filters is read from the
-// traces a walk of the received index meets; any other page from every trace of the window, or the traces with a
-// matching span.
-func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) ([]Candidate, error) {
-	if q.Filters().Unfiltered() && Indexed(q.Sort) {
-		rows, err := s.walkedTraces(ctx, tx, env, q, p)
-		if err != nil || rows != nil {
-			return rows, err
-		}
-	}
-	return tracePage(ctx, tx, env, p.plan, q, p.anchor)
+// traceRead is the rows of a trace page (limit + 1 at most) and how far its sort reached.
+type traceRead struct {
+	rows  []Candidate
+	scope SortScope
+	// resume says the page was cut short and continues after its last row.
+	resume bool
 }
 
-// walkedTraces is the page of newest or oldest over all spans, without reading the whole window: it walks the
-// received-time index from the sort end for a number of rows, summarizes only the traces it met and keeps the page
-// when no trace it did not meet can change it. A trace it did not meet has every receipt past the last walked time
-// (the edge), so its sort value is not before the edge either; the page is complete when its last row is strictly
-// before it. Otherwise the walk grows; nil when it reached its limit.
-func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) ([]Candidate, error) {
+// traceRows reads limit + 1 trace summaries.
+//
+// A newest or oldest page walks the received index from the sort end for a number of rows and summarizes only the
+// traces it met that match the filters (walkedTraces). A trace with a filter that the walk does not settle (few
+// matches) is read from the span rows that match the filter instead (the indexes of service, status and receipt), as
+// is a read of one trace id.
+//
+// Any other sort orders the newest SortScopeTraces traces of the window by their latest receipt: the first traces
+// of a walk when there is no filter, else the traces with a matching span.
+func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (traceRead, error) {
+	f := q.Filters()
+	if Indexed(q.Sort) {
+		if f.TraceID == nil {
+			read, settled, err := s.walkedTraces(ctx, tx, env, q, p)
+			if err != nil || settled {
+				return read, err
+			}
+		}
+		rows, err := tracePage(ctx, tx, env, p.plan, q, p.anchor, traceScan{})
+		return traceRead{rows: rows, scope: SortScope{Among: SortScopeTraces}}, err
+	}
+	if f.Unfiltered() {
+		return s.scopedTraces(ctx, tx, env, q, p)
+	}
+	rows, err := tracePage(ctx, tx, env, p.plan, q, p.anchor, traceScan{ScopeLimit: SortScopeTraces})
+	return traceRead{rows: rows, scope: scopeOf(rows)}, err
+}
+
+// scopeOf is the scope of a read of every candidate: limited when the sort chose from more traces than it orders.
+func scopeOf(rows []Candidate) SortScope {
+	scope := SortScope{Among: SortScopeTraces}
+	if len(rows) > 0 {
+		scope.Limited = rows[0].ScopeTotal > SortScopeTraces
+	}
+	return scope
+}
+
+// walkedTraces is the page of newest or oldest, without reading the whole window: it walks the received-time index
+// from the sort end for a number of rows, summarizes only the traces it met (that match the filters) and keeps the
+// page when no trace it did not meet can change it. A trace it did not meet has every receipt past the last walked
+// time (the edge), so its sort value is not before the edge either; the page is complete when its last row is strictly
+// before it. Otherwise the walk grows.
+//
+// When the walk reaches its row budget: a read with filters is not settled (the caller reads the matching spans, few
+// when the walk found so little); a read without filters answers the part of the page that is settled, truncated.
+func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (read traceRead, settled bool, err error) {
 	newest := q.Sort == "newest"
 	limit := int(q.Limit)
+	var page []Candidate
 	for rows := max(int64(walkRows), int64(limit)*walkPerLimit); rows <= walkMaxRows; rows *= walkGrowth {
 		edge, err := walkEdge(ctx, tx, env, p.plan, newest, p.anchor, rows-1)
 		if err != nil {
-			return nil, err
+			return traceRead{}, false, err
 		}
-		page, err := walkedPage(ctx, tx, env, p.plan, newest, p.anchor, edge)
-		if err != nil {
-			return nil, err
+		if page, err = tracePage(ctx, tx, env, p.plan, q, p.anchor, traceScan{Walk: true, WalkNewest: newest, Edge: edge}); err != nil {
+			return traceRead{}, false, err
 		}
 		if edge == nil || (len(page) > limit && page[limit].Beyond) {
-			if page == nil {
-				page = []Candidate{}
-			}
-			return page, nil
+			return traceRead{rows: page, scope: SortScope{Among: SortScopeTraces}}, true, nil
 		}
 	}
-	return nil, nil
+	if !q.Filters().Unfiltered() {
+		return traceRead{}, false, nil
+	}
+	cut := 0
+	for cut < len(page) && page[cut].Beyond {
+		cut++
+	}
+	return traceRead{rows: page[:cut], scope: SortScope{Among: SortScopeTraces, Truncated: true}, resume: true}, true, nil
+}
+
+// scopedTraces is the page of a sort other than newest and oldest without filters: it walks the received-time index
+// from the newest end until the traces past its edge are more than SortScopeTraces (or the window ends), and orders
+// the newest SortScopeTraces of them. A walk that reaches its row budget first orders the traces it settled, truncated.
+func (s *Service) scopedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (traceRead, error) {
+	var read []Candidate
+	for rows := int64(SortScopeTraces) * scopeRowsPerTrace; ; rows *= scopeWalkGrowth {
+		edge, err := walkEdge(ctx, tx, env, p.plan, true, Anchor{}, rows-1)
+		if err != nil {
+			return traceRead{}, err
+		}
+		if read, err = tracePage(ctx, tx, env, p.plan, q, p.anchor, traceScan{Walk: true, WalkNewest: true, Edge: edge, ScopeLimit: SortScopeTraces}); err != nil {
+			return traceRead{}, err
+		}
+		scope := scopeOf(read)
+		// An empty page with a cursor says nothing of the scope: the page after the last one is not a reason to walk on.
+		if edge == nil || scope.Limited || (len(read) == 0 && p.anchor.Has) {
+			return traceRead{rows: read, scope: scope}, nil
+		}
+		if rows*scopeWalkGrowth > scopeWalkMaxRows {
+			scope.Limited, scope.Truncated = true, true
+			return traceRead{rows: read, scope: scope}, nil
+		}
+	}
 }
 
 // GetTrace reads one trace with its bounded observed spans and its links. spanRef, when the trace has it, is always

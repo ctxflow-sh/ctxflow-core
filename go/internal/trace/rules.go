@@ -873,12 +873,30 @@ type SpanPage struct {
 	Window     WindowOut     `json:"window"`
 }
 
+// SortScopeTraces is the most traces a sort other than newest and oldest orders: the newest ones of the window, by
+// their latest receipt.
+const SortScopeTraces = 10_000
+
+// SortScope tells how much of the window the sort of a page of traces covered.
+type SortScope struct {
+	// Limited is true when the window holds more than Among traces and the sort ordered only the newest Among of them
+	// (by the latest receipt). It is false when the sort ordered every trace of the window, and always for the
+	// newest and oldest sorts.
+	Limited bool `json:"limited" doc:"The sort ordered only the newest 'among' traces of the window, because it holds more."`
+	// Among is the most traces a sort other than newest and oldest orders (SortScopeTraces).
+	Among int `json:"among" doc:"The most traces a sort other than newest and oldest orders."`
+	// Truncated is true when the read stopped at its row budget before it could fill the page: the items are correct
+	// and in order, but there may be more after them (the cursor, when there is one, continues).
+	Truncated bool `json:"truncated" doc:"The read hit its row budget: the page may be shorter than asked; nextCursor continues after the last item."`
+}
+
 // Page is a page of traces.
 type Page struct {
 	Items      []Summary `json:"items" nullable:"false"`
 	NextCursor *string   `json:"nextCursor" nullable:"true" minLength:"1"`
 	Indexing   Indexing  `json:"indexing"`
 	Window     WindowOut `json:"window"`
+	SortScope  SortScope `json:"sortScope"`
 }
 
 // TurnLink is a turn that came from a span of the trace, for the way back.
