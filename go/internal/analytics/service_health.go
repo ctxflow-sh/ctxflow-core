@@ -62,15 +62,8 @@ type failedTool struct {
 	TurnRef string
 }
 
-// readWindow reads every figure of health that reads the turns and calls of the range.
-func readWindow(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (healthWindow, error) {
-	rows, err := loadWindowFigures(ctx, tx, env, r.From, r.To)
-	if err != nil {
-		return healthWindow{}, err
-	}
-	var w healthWindow
-	var failed []WindowFiguresRow
-	var traces []string
+// tallyWindow sums the rows of the window statement by kind, and keeps the failed-tool rows and the traces of their turns.
+func tallyWindow(rows []WindowFiguresRow) (w healthWindow, failed []WindowFiguresRow, traces []string) {
 	for _, row := range rows {
 		n := int(row.N)
 		switch row.K {
@@ -83,12 +76,7 @@ func readWindow(ctx context.Context, tx db.TenantTx, env db.Environment, r Range
 		case "failed_other":
 			w.failedOtherCalls = n
 		case "no_retrieval":
-			var ref *AgentRef
-			if row.Agent != nil {
-				a := agentRefOf(*row.Agent, row.AgentService, row.AgentName)
-				ref = &a
-			}
-			w.noRetrieval = append(w.noRetrieval, noRetrievalTurns{agent: ref, turns: n})
+			w.noRetrieval = append(w.noRetrieval, noRetrievalTurns{agent: agentOfRow(row), turns: n})
 		case "failed_tool":
 			failed = append(failed, row)
 			if row.TraceTurn != nil && *row.TraceTurn && row.TraceID != nil {
@@ -96,6 +84,37 @@ func readWindow(ctx context.Context, tx db.TenantTx, env db.Environment, r Range
 			}
 		}
 	}
+	return w, failed, traces
+}
+
+func agentOfRow(row WindowFiguresRow) *AgentRef {
+	if row.Agent == nil {
+		return nil
+	}
+	a := agentRefOf(*row.Agent, row.AgentService, row.AgentName)
+	return &a
+}
+
+// failedToolsOf is the failed tools with the turn of their first failure; a trace turn is the trace's root span.
+func failedToolsOf(failed []WindowFiguresRow, roots map[string]string) []failedTool {
+	var out []failedTool
+	for _, row := range failed {
+		traceID, span := textOr(row.TraceID, ""), textOr(row.Span, "")
+		if root, ok := roots[traceID]; ok {
+			span = root
+		}
+		out = append(out, failedTool{Tool: textOr(row.Tool, ""), Calls: int(row.N), TurnRef: trace.TurnRefOf(traceID, span)})
+	}
+	return out
+}
+
+// readWindow reads every figure of health that reads the turns and calls of the range.
+func readWindow(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (healthWindow, error) {
+	rows, err := loadWindowFigures(ctx, tx, env, r.From, r.To)
+	if err != nil {
+		return healthWindow{}, err
+	}
+	w, failed, traces := tallyWindow(rows)
 	sort.SliceStable(w.noRetrieval, func(i, j int) bool { return w.noRetrieval[i].turns > w.noRetrieval[j].turns })
 	// The turn span of a trace turn is the trace's earliest parentless span, which need not be an activity span: it is
 	// looked up for the one row of each tool, after the narrowing.
@@ -103,13 +122,7 @@ func readWindow(ctx context.Context, tx db.TenantTx, env db.Environment, r Range
 	if err != nil {
 		return healthWindow{}, err
 	}
-	for _, row := range failed {
-		traceID, span := textOr(row.TraceID, ""), textOr(row.Span, "")
-		if root, ok := roots[traceID]; ok {
-			span = root
-		}
-		w.failedByTool = append(w.failedByTool, failedTool{Tool: textOr(row.Tool, ""), Calls: int(row.N), TurnRef: trace.TurnRefOf(traceID, span)})
-	}
+	w.failedByTool = failedToolsOf(failed, roots)
 	sort.SliceStable(w.failedByTool, func(i, j int) bool {
 		a, b := w.failedByTool[i], w.failedByTool[j]
 		if a.Calls != b.Calls {
@@ -221,6 +234,30 @@ func attentionRows(failed []failedTool, staleDocs []StaleSource, titles map[stri
 	return items
 }
 
+// readHealthC6 is the C6 aggregate of the range when its signals are present, else nil.
+func readHealthC6(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, known bool) (*C6Aggregate, error) {
+	if !known {
+		return nil, nil
+	}
+	agg, err := c6Aggregate(ctx, tx, env, C6Scope{From: &r.From, To: &r.To}, C6Options{StaleSources: intp(maxAttention), TurnCounts: true})
+	if err != nil {
+		return nil, err
+	}
+	return &agg, nil
+}
+
+// readHealthSources is the first sources of the range when the source signals are present.
+func readHealthSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, known bool) ([]SourceRow, error) {
+	if !known {
+		return nil, nil
+	}
+	page, err := readSources(ctx, tx, env, r, Page{Limit: maxAttention}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return page.Items, nil
+}
+
 // readHealth is the health of the environment over the snapshot of tx.
 func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role string, r Range) (HealthSummary, error) {
 	present, err := loadSignals(ctx, tx, env)
@@ -237,13 +274,9 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	sourcesKnown := present[S10] && present[S9]
 
 	// C6 is read once: the tile and the stale rows come from the same slice.
-	var c6 *C6Aggregate
-	if unavailableWhy([]Signal{S4, S10}, false, present, hasRetrieval) == nil {
-		agg, err := c6Aggregate(ctx, tx, env, C6Scope{From: &r.From, To: &r.To}, C6Options{StaleSources: intp(maxAttention), TurnCounts: true})
-		if err != nil {
-			return HealthSummary{}, err
-		}
-		c6 = &agg
+	c6, err := readHealthC6(ctx, tx, env, r, unavailableWhy([]Signal{S4, S10}, false, present, hasRetrieval) == nil)
+	if err != nil {
+		return HealthSummary{}, err
 	}
 	never, err := neverRetrievedIn(ctx, tx, env, r, "documents", nil, 1)
 	if err != nil {
@@ -262,13 +295,9 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	var sources []SourceRow
-	if sourcesKnown {
-		page, err := readSources(ctx, tx, env, r, Page{Limit: maxAttention}, nil)
-		if err != nil {
-			return HealthSummary{}, err
-		}
-		sources = page.Items
+	sources, err := readHealthSources(ctx, tx, env, r, sourcesKnown)
+	if err != nil {
+		return HealthSummary{}, err
 	}
 	delivered, err := deliveredIn(ctx, tx, env, r)
 	if err != nil {

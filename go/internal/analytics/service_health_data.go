@@ -130,19 +130,22 @@ func notThroughInputs(ctx context.Context, tx db.TenantTx, env db.Environment, s
 		if err != nil {
 			return 0, false, err
 		}
-		if !ok {
-			continue
-		}
-		for _, step := range detail.Steps {
-			if step.NotThroughCount > len(step.NotThrough) {
-				listCut = true
-			}
-			for _, i := range step.NotThrough {
-				keys[strings.Join([]string{i.Kind, i.Ref, i.VersionKey}, "\x00")] = true
-			}
+		if ok && collectNotThrough(detail, keys) {
+			listCut = true
 		}
 	}
 	return len(keys), listCut, nil
+}
+
+// collectNotThrough adds the inputs not through of a run to keys; true when a step lists fewer than it counts.
+func collectNotThrough(detail PipelineRunDetail, keys map[string]bool) (cut bool) {
+	for _, step := range detail.Steps {
+		cut = cut || step.NotThroughCount > len(step.NotThrough)
+		for _, i := range step.NotThrough {
+			keys[strings.Join([]string{i.Kind, i.Ref, i.VersionKey}, "\x00")] = true
+		}
+	}
+	return cut
 }
 
 // durationFigure is the duration of the closed runs of the sample, partial when it is a sample of the range.
@@ -222,6 +225,29 @@ func lastRunsOf(ctx context.Context, tx db.TenantTx, env db.Environment) (runs [
 	return runs, min(len(g.ordered), maxRunGroups), nil
 }
 
+// sampleRuns is the newest runs that started in the range, and how many failed ones there are.
+func sampleRuns(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (sample []PipelineRunSummary, failed int, failedCut bool, err error) {
+	all, _, err := pagedRuns(ctx, tx, env, r, "")
+	if err != nil {
+		return nil, 0, false, err
+	}
+	failedList, failedCut, err := pagedRuns(ctx, tx, env, r, "failed")
+	if err != nil {
+		return nil, 0, false, err
+	}
+	for _, run := range all {
+		if startsIn(run.StartedAt, r) {
+			sample = append(sample, run)
+		}
+	}
+	for _, run := range failedList {
+		if startsIn(run.StartedAt, r) {
+			failed++
+		}
+	}
+	return sample, failed, failedCut, nil
+}
+
 // pipelineFigures is the pipeline figures of the range, from the run readers of the pipelines page.
 func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, days []string) (HealthPipelines, error) {
 	instrumented, err := loadInstrumented(ctx, tx, env)
@@ -246,25 +272,9 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 	for _, n := range counts {
 		total += n
 	}
-	all, _, err := pagedRuns(ctx, tx, env, r, "")
+	sample, failed, failedCut, err := sampleRuns(ctx, tx, env, r)
 	if err != nil {
 		return HealthPipelines{}, err
-	}
-	var sample []PipelineRunSummary
-	for _, run := range all {
-		if startsIn(run.StartedAt, r) {
-			sample = append(sample, run)
-		}
-	}
-	failedList, failedCut, err := pagedRuns(ctx, tx, env, r, "failed")
-	if err != nil {
-		return HealthPipelines{}, err
-	}
-	failed := 0
-	for _, run := range failedList {
-		if startsIn(run.StartedAt, r) {
-			failed++
-		}
 	}
 	sampled := len(sample) < total
 	sampleNote := fmt.Sprintf("Read from %d of the %d runs of the range (the newest).", len(sample), total)
