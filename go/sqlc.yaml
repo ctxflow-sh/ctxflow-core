@@ -68,6 +68,20 @@ sql:
         <<: *gogen
         package: ingest
         out: internal/ingest
+  - <<: *module
+    queries: internal/auth/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: auth
+        out: internal/auth
+  - <<: *module
+    queries: internal/credentials/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: credentials
+        out: internal/credentials
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

@@ -23,6 +23,15 @@ Health answers 503 when the database ping does not finish in 5 s (the Node serve
 | `CTXFLOW_DATABASE_URL` | none    | Postgres URL of the application role. Required |
 | `PORT` / `NITRO_PORT`  | `3000`  | Listen port (`NITRO_PORT` wins)                |
 | `HOST` / `NITRO_HOST`  | all     | Listen interface (`NITRO_HOST` wins)           |
+| `BETTER_AUTH_SECRET`   | none    | Signs the session cookie, 32+ characters. Required |
+| `BETTER_AUTH_URL`      | none    | Public URL of the app: https, or http for localhost. Picks the cookie names and is the origin a mutating request must come from. Required |
+| `CTXFLOW_INSTANCE_ADMINS` | empty | Emails of the instance administrators, separated by commas (a verified email only) |
+| `CTXFLOW_AUTH_METHODS` | `password`, plus `magic-link` when mail is configured | Sign-in methods: `password`, `magic-link`, comma-separated |
+| `CTXFLOW_SIGNUP` | `closed` | `open`, or `closed` (new accounts only for an invited email or an instance admin) |
+| `CTXFLOW_MAIL_TRANSPORT` | none | `log` writes the emails to the server log (local trial) |
+| `CTXFLOW_SMTP_URL`, `CTXFLOW_MAIL_FROM` | none | SMTP transport (`smtps://` or `smtp://` with STARTTLS) and its sender; `CTXFLOW_SMTP_ALLOW_PLAINTEXT=1` allows no TLS |
+| `CTXFLOW_TRUSTED_IP_HEADER` | none | Header with the client address, set by your reverse proxy; else the socket address. The rate limit of `/api/auth/*` is in memory and per process: with several replicas it is multiplied |
+| `CTXFLOW_GOOGLE_CLIENT_ID` / `_SECRET`, `CTXFLOW_GITHUB_CLIENT_ID` / `_SECRET` | none | Enable a social sign-in provider, each with both values |
 
 Every configuration problem is reported at once, and the process exits with a non-zero status.
 
@@ -34,8 +43,8 @@ Every configuration problem is reported at once, and the process exits with a no
 
 The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema as the 104 drizzle migrations of `server/db/migrations` leave it (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes). New migrations are goose files after it (`00002_name.sql`, with `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`).
 
-| Command                  | Does                                                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Command                  | Does                                                                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `ctxflow migrate`        | Applies the pending migrations (`up`). Refuses a drizzle-migrated database that is not adopted.                                         |
 | `ctxflow migrate status` | Lists the migrations and whether they are applied. Changes nothing.                                                                     |
 | `ctxflow migrate adopt`  | Converts a database that drizzle migrated, without touching its data: checks `drizzle.__drizzle_migrations`, then records the baseline. |
@@ -67,3 +76,40 @@ go run ./cmd/baseline check      # writes nothing; exit 1 on any difference
 3. `adopt` on the TypeScript database succeeds, `migrate` then does nothing, the two databases still match, and `ctxflow_app` holds only `SELECT` on the version table.
 
 Dump normalization (in `cmd/baseline`): no `pg_dump` version lines, no `OWNER TO ctxflow` (the migrating role owns what it creates; the function owners are other roles and stay), and the ACL statements of objects that another role owns (the SECURITY DEFINER functions) run under `SET LOCAL ROLE <owner>`. Without that, a non-superuser migrator would only get "no privileges could be revoked" and the grants would be lost silently.
+
+## Parity with the TS core
+
+The TS integration suite (`tests/integration`) is the safety net of the rewrite. It runs black-box over
+HTTP against the Go binary, with the tests unchanged. `CTXFLOW_IT_SERVER` selects the server under test:
+`ts` (default, the Nitro build) or `go`; any other value is an error.
+
+```sh
+pnpm test:parity                              # the files of go/parity.toml; fails if any test fails
+pnpm test:parity --all                        # every integration file against Go: PASS/FAIL table, no gate
+pnpm test:parity --file tests/integration/instance.test.ts   # one file
+CTXFLOW_IT_SERVER=go pnpm test:integration    # the whole suite, plain vitest output
+```
+
+With `CTXFLOW_IT_SERVER=go` the global setup starts the Postgres stack as usual and migrates it with the TS
+migrator (`pnpm db:migrate`). It then builds the binary once with
+`go build -tags testbuild -o <path> ./cmd/ctxflow` (run from `go/`; `GOTMPDIR` and `GOCACHE` default to
+`~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs) and runs
+`ctxflow migrate adopt` as the owner role, since `serve` refuses a database that is not adopted. The binary
+goes to `go/bin/ctxflow` (override with `CTXFLOW_IT_GO_BIN`).
+
+Every test that starts a server runs `ctxflow serve` with the same environment as the Node server. The Go
+server must read these variables under the same names: `CTXFLOW_DATABASE_URL`, `BETTER_AUTH_SECRET`,
+`BETTER_AUTH_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other
+`CTXFLOW_*` variable the tests set.
+
+A file enters `go/parity.toml` when it passes fully; the manifest is the gate that CI runs. Today it lists
+only `end-user-keys-sql.test.ts`, which never starts a server: it proves the build, the migration and the
+adopt step, nothing more.
+
+`adopt` needs the baseline in `go/migrations` to match the TS migrations. A new TS migration breaks parity
+until the baseline is regenerated (`go run ./cmd/baseline generate`).
+
+### Test build
+
+`-tags testbuild` compiles in the test-only routes (`/api/_test/*`, the counterpart of
+`CTXFLOW_TEST_BUILD=1` in the Nitro build), mounted by `internal/testbuild`. A default build has none of them.

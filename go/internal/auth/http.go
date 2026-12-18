@@ -1,0 +1,185 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+)
+
+// Config is what the credential checks are built with.
+type Config struct {
+	// Secret signs the session cookie (BETTER_AUTH_SECRET).
+	Secret string
+	// BaseURL is the public URL of the app (BETTER_AUTH_URL): it picks the cookie names and is the
+	// origin a mutating request must come from.
+	BaseURL string
+	// TrustedIPHeader names the header that carries the client address (CTXFLOW_TRUSTED_IP_HEADER).
+	TrustedIPHeader string
+	// InstanceAdmins are the emails of the instance administrators (CTXFLOW_INSTANCE_ADMINS).
+	InstanceAdmins string
+}
+
+// Authenticator implements guard.Authenticator on the better-auth data. Build it with
+// NewAuthenticator and wrap the server with Middleware, which lets it set response headers (the
+// renewed session cookie, Retry-After, WWW-Authenticate).
+type Authenticator struct {
+	svc    *Service
+	secret string
+	cookie CookieNames
+	admins map[string]bool
+}
+
+var _ guard.Authenticator = (*Authenticator)(nil)
+
+// NewAuthenticator returns the Authenticator for cfg that checks through svc.
+func NewAuthenticator(svc *Service, cfg Config) *Authenticator {
+	return &Authenticator{svc: svc, secret: cfg.Secret, cookie: CookieNamesFor(cfg.BaseURL), admins: InstanceAdmins(cfg.InstanceAdmins)}
+}
+
+// Session returns the signed-in user, or UNAUTHORIZED.
+func (a *Authenticator) Session(r *http.Request) (guard.SessionUser, error) {
+	sess, err := a.session(r)
+	if err != nil {
+		return guard.SessionUser{}, err
+	}
+	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email}, nil
+}
+
+// InstanceAdmin returns the signed-in user when their verified email is listed in
+// CTXFLOW_INSTANCE_ADMINS: UNAUTHORIZED without a session, FORBIDDEN for any other user. With the
+// list empty nobody is an administrator.
+func (a *Authenticator) InstanceAdmin(r *http.Request) (guard.SessionUser, error) {
+	sess, err := a.session(r)
+	if err != nil {
+		return guard.SessionUser{}, err
+	}
+	if !sess.EmailVerified || !a.admins[strings.ToLower(sess.Email)] {
+		return guard.SessionUser{}, apierr.NewForbidden("")
+	}
+	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email}, nil
+}
+
+// Caller returns who calls and in which organization when the role holds want. A request with
+// `Authorization: Bearer ctxs_...` or `ctxp_...` is a key, checked on every request; anything else
+// takes the cookie path. A bearer key and a cookie together: the key wins.
+func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.Caller, error) {
+	var p Principal
+	var cred guard.Credential
+	var err error
+	kind, secret, isKey := presentedKey(r)
+	switch {
+	case isKey:
+		cred = guard.CredentialKey
+		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
+		a.keyFailure(r.Context(), err)
+	case presentedToken(r):
+		// An OAuth access token is valid on the MCP server only; there is none on a contract route.
+		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
+		err = apierr.NewUnauthorized()
+	default:
+		cred = guard.CredentialSession
+		var sess Session
+		if sess, err = a.session(r); err == nil {
+			p, err = a.svc.SessionPrincipal(r.Context(), sess)
+		}
+	}
+	if err != nil {
+		return guard.Caller{}, err
+	}
+	if !p.Role.Allows(Permissions(want)) {
+		return guard.Caller{}, apierr.NewForbidden("")
+	}
+	return guard.Caller{Credential: cred, Tenant: guard.Tenant{
+		Actor:     guard.Actor{Kind: guard.ActorKind(p.Actor), ID: p.ActorID},
+		TenantID:  p.TenantID,
+		Role:      string(p.Role),
+		ProjectID: p.ProjectID,
+	}}, nil
+}
+
+// keyFailure sets the response headers a refused key asks for.
+func (a *Authenticator) keyFailure(ctx context.Context, err error) {
+	var rl *RateLimitError
+	var de *apierr.Error
+	switch {
+	case errors.As(err, &rl):
+		setHeader(ctx, "Retry-After", strconv.Itoa(rl.RetryAfter))
+	case errors.As(err, &de) && de.Code == apierr.Unauthorized:
+		setHeader(ctx, "WWW-Authenticate", "Bearer")
+	}
+}
+
+// presentedKey is the key of `Authorization: Bearer <secret>`, when the secret has the prefix of one.
+func presentedKey(r *http.Request) (KeyKind, string, bool) {
+	secret, ok := BearerSecret(r.Header.Get("Authorization"))
+	if !ok {
+		return "", "", false
+	}
+	kind, ok := KindOfSecret(secret)
+	return kind, secret, ok
+}
+
+// presentedToken is true for a bearer secret shaped like a JWT, as the TypeScript server treats an
+// OAuth access token (OAuth is on there unless CTXFLOW_OAUTH=off, which is not read here).
+func presentedToken(r *http.Request) bool {
+	secret, ok := BearerSecret(r.Header.Get("Authorization"))
+	return ok && LooksLikeJWT(secret)
+}
+
+// session reads the session of the cookie: its signature, then the row. A session due for renewal
+// is renewed and the cookie is written again, unless the user did not ask to be remembered.
+func (a *Authenticator) session(r *http.Request) (Session, error) {
+	c, err := r.Cookie(a.cookie.Session)
+	if err != nil {
+		return Session{}, apierr.NewUnauthorized()
+	}
+	token, ok := verifyCookie(a.secret, c.Value)
+	if !ok {
+		return Session{}, apierr.NewUnauthorized()
+	}
+	renew := !a.dontRemember(r)
+	sess, err := a.svc.OpenSession(r.Context(), token, renew)
+	if err != nil {
+		return Session{}, err
+	}
+	if sess.Renewed {
+		a.setSessionCookie(r.Context(), token)
+	}
+	return sess, nil
+}
+
+// dontRemember is true when the user signed in without "remember me": the session is not renewed.
+func (a *Authenticator) dontRemember(r *http.Request) bool {
+	c, err := r.Cookie(a.cookie.DontRemember)
+	if err != nil {
+		return false
+	}
+	_, ok := verifyCookie(a.secret, c.Value)
+	return ok
+}
+
+// setSessionCookie writes the session cookie again with a new lifetime, as better-auth does on renewal.
+func (a *Authenticator) setSessionCookie(ctx context.Context, token string) {
+	line := fmt.Sprintf("%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Lax",
+		a.cookie.Session, url.QueryEscape(SignValue(a.secret, token)), int(SessionLifetime.Seconds()))
+	if a.cookie.Secure {
+		line += "; Secure"
+	}
+	addHeader(ctx, "Set-Cookie", line)
+}
+
+// verifyCookie returns the value of a signed cookie as it came on the wire (URL-encoded).
+func verifyCookie(secret, raw string) (string, bool) {
+	text, err := url.PathUnescape(raw)
+	if err != nil {
+		text = raw
+	}
+	return VerifyValue(secret, text)
+}

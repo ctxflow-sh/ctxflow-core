@@ -1,0 +1,9 @@
+# Parity manifest: the integration test files that MUST pass against the Go binary
+# (`CTXFLOW_IT_SERVER=go`), black-box over HTTP, with the tests unchanged. Run by `pnpm test:parity`
+# (CI, `integration` job). A slice of the Go core is done when its files are listed here.
+# One quoted path per line, relative to the repository root, `tests/integration/*.test.ts`; `#` starts
+# a comment. The runner rejects any other line, a file that does not exist and a duplicate.
+# `pnpm test:parity --all` prints the pass/fail table of every file, used to plan the slices.
+files = [
+  "tests/integration/end-user-keys-sql.test.ts",
+]

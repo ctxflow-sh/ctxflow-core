@@ -31,7 +31,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { builtServerEnv } from "../support/server.ts";
+import { builtServerEnv, serverCommand } from "../support/server.ts";
 import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
 import { ORG_ROLES } from "../../shared/access";
 import {
@@ -693,7 +693,7 @@ describe("license limits replace the configured ones, name by name", () => {
 
 describe("named limits at boot", () => {
   it("Node does not boot with an invalid named-limit value", async () => {
-    const child = spawn("node", [".output/server/index.mjs"], {
+    const child = spawn(...serverCommand(), {
       stdio: ["ignore", "ignore", "pipe"],
       env: builtServerEnv(inject("appUrl"), AUTH_SECRET, 0, {
         CTXFLOW_LIMITS_EXPORT_PER_DAY: "not-a-number",
