@@ -43,17 +43,6 @@ export function receivedAtOrAfterFloor(
     : gte(column, new Date(chain.floor));
 }
 
-/** The query with `from` raised to the floor; the same object when there is no floor or `from` is later. */
-export function raisedToFloor<Q extends { from: string }>(
-  query: Q,
-  chain: FloorChain,
-): Q {
-  if (chain.floor === undefined) return query;
-  return Date.parse(chain.floor) > Date.parse(query.from)
-    ? { ...query, from: chain.floor }
-    : query;
-}
-
 /** The floor filter of one environment read in the same statement, for reads with no chain (the export). */
 export function receivedAtOrAfterEnvironmentFloor(
   column: PgColumn,
@@ -61,11 +50,4 @@ export function receivedAtOrAfterEnvironmentFloor(
 ): SQL {
   const floor = sql`(select ${ledgerFloorSql(environment.ledgerRetentionDays)} from ${environment} where ${eq(environment.tenantId, key.tenantId)} and ${eq(environment.id, key.environmentId)})`;
   return sql`${column} >= coalesce(${floor}, '-infinity'::timestamptz)`;
-}
-
-/** Raw SQL over several environments: each row of `alias` is cut at the floor of its own environment. */
-export function atOrAfterOwnEnvironmentFloor(alias: string): SQL {
-  const a = sql.raw(alias);
-  const floor = sql`(select ${ledgerFloorSql(environment.ledgerRetentionDays)} from ${environment} where ${environment.tenantId} = ${a}.tenant_id and ${environment.projectId} = ${a}.project_id and ${environment.id} = ${a}.environment_id)`;
-  return sql`${a}.received_at >= coalesce(${floor}, '-infinity'::timestamptz)`;
 }

@@ -443,3 +443,14 @@ export function verifyRow(
   state.expectedSeq += 1;
   return null;
 }
+
+/** The query with `from` raised to the floor; the same object when there is no floor or `from` is later. */
+export function raisedToFloor<Q extends { from: string }>(
+  query: Q,
+  chain: Pick<LedgerContext, "floor">,
+): Q {
+  if (chain.floor === undefined) return query;
+  return Date.parse(chain.floor) > Date.parse(query.from)
+    ? { ...query, from: chain.floor }
+    : query;
+}

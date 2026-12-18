@@ -65,7 +65,8 @@ export async function chunkOrdinals(
         from (
           select distinct r.artifact_ref as source_id, c.chunk_id
           from span_artifact_ref r join span_chunk c on c.span_id = r.span_id
-          where ${chainFilter("r", chain)} and r.artifact_kind = 'document'
+            join span sk on sk.id = r.span_id
+          where ${chainFilter("r", chain)} and ${atOrAfterFloor("sk", chain)} and r.artifact_kind = 'document'
             and r.artifact_ref in ${inList(sources)}) k
         join span_document d on d.item_ref = k.chunk_id and ${chainFilter("d", chain)}
           and d.identified and d.kind = 'chunk'
@@ -87,6 +88,8 @@ export interface VersionScope {
   projectId: string;
   /** Null when the caller has no environment: there is no series, so no numbers (raw values). */
   environmentId: string | null;
+  /** The ledger retention floor of the environment (a `LedgerContext` carries it); rows before it are not read. */
+  floor?: string;
 }
 
 /**
@@ -114,6 +117,7 @@ function chainOfScope(scope: VersionScope): LedgerContext | null {
     tenantId: scope.tenantId,
     projectId: scope.projectId,
     environmentId: scope.environmentId,
+    ...(scope.floor === undefined ? {} : { floor: scope.floor }),
   };
 }
 
@@ -137,7 +141,8 @@ export async function sourceTitles(
     from (
       select distinct r.artifact_ref as source_id, c.chunk_id
       from span_artifact_ref r join span_chunk c on c.span_id = r.span_id
-      where ${chainFilter("r", chain)} and r.artifact_kind = 'document'
+        join span sk on sk.id = r.span_id
+      where ${chainFilter("r", chain)} and ${atOrAfterFloor("sk", chain)} and r.artifact_kind = 'document'
         and r.artifact_ref in ${inList(ids)}) k
     cross join lateral (
       select d.declared ->> 'ctxflow.source_title' as title, sp.started_at

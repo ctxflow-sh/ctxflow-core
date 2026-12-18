@@ -79,8 +79,11 @@ function probesOf(chain: LedgerContext): Partial<Record<SignalId, Probe[]>> {
     return { present: probe, timed: probe };
   };
   const onDocument = (where: SQL): Probe => ({
-    present: sql`select ${cols} from span_document d join span s on s.id = d.span_id
-      where ${inChainSql("d", chain)} and ${atOrAfterFloor("s", chain)} and ${where}`,
+    // The floor is a lateral lookup of the span: the documents drive the probe, as without a floor.
+    present: sql`select ${cols} from span_document d
+      cross join lateral (select s.received_at, s.trace_id, s.started_at from span s
+        where s.id = d.span_id and ${atOrAfterFloor("s", chain)} limit 1) s
+      where ${inChainSql("d", chain)} and ${where}`,
     timed: sql`select ${cols} from span s
       where ${inSpanChainSql("s", chain)} and (s.tool_name is not null or s.tool_kind is not null)
         and exists (select 1 from span_document d where d.span_id = s.id and ${where})`,

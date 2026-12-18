@@ -1,9 +1,9 @@
-import { sql, type SQL } from "drizzle-orm";
-import { atOrAfterOwnEnvironmentFloor } from "../db/ledger-floor";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { ledgerFloorTextSql } from "../db/ledger-floor";
+import { environment } from "../db/schema";
 import { z } from "zod";
 import type { catalogQuerySchema } from "#shared/catalog";
 import { sourceTitles, sourceVersions } from "../analytics/display-facts.repo";
-import { liveEnvironmentIds } from "../environments/environments.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 
 type CatalogQuery = z.infer<typeof catalogQuerySchema>;
@@ -97,6 +97,42 @@ function pageSql(
     order by ${tailFirst}p.retrieved desc, p.key_hash`;
 }
 
+/** An environment a catalog read covers and its retention floor (null without retention). */
+interface EnvironmentFloor {
+  id: string;
+  floor: string | null;
+}
+
+/**
+ * The environments a catalog read covers: the one asked for, else the live ones of the project (a
+ * deleted environment is hidden: RLS hides its row, not the rows under it).
+ */
+async function environmentFloors(
+  uow: Tx,
+  tenantId: string,
+  projectId: string,
+  asked: string | undefined,
+): Promise<EnvironmentFloor[]> {
+  const rows = await dbOf(uow)
+    .select({
+      id: environment.id,
+      floor: ledgerFloorTextSql(environment.ledgerRetentionDays),
+    })
+    .from(environment)
+    .where(
+      and(
+        eq(environment.tenantId, tenantId),
+        eq(environment.projectId, projectId),
+        asked === undefined
+          ? isNull(environment.deletedAt)
+          : eq(environment.id, asked),
+      ),
+    );
+  return asked !== undefined && rows.length === 0
+    ? [{ id: asked, floor: null }]
+    : rows;
+}
+
 /**
  * The retrieved chunks of the catalog: one row per chunk a tool or retrieval span returned
  * (`span_document`) in the live environments of the project (or the one asked for), in the window
@@ -109,6 +145,7 @@ function pageSql(
 function retrievedChunks(
   tenantId: string,
   projectId: string,
+  floors: readonly EnvironmentFloor[],
   query: CatalogQuery,
   asOf: number | null,
   /** Extra predicate over `span` and `d`, applied before the first-in-turn window (it must keep whole partitions). */
@@ -120,14 +157,19 @@ function retrievedChunks(
     sql`d.kind = 'chunk'`,
     sql`(span.tool_name is not null or span.tool_kind is not null)`,
   ];
-  if (query.environment === undefined) {
-    // Project-wide reads see live environments only: a deleted one is hidden.
-    parts.push(
-      sql`span.environment_id in ${liveEnvironmentIds(tenantId, projectId)}`,
-    );
-  } else {
-    parts.push(sql`span.environment_id = ${query.environment}`);
-  }
+  // One range per environment (its retention floor), so each narrows on the received index.
+  parts.push(
+    floors.length === 0
+      ? sql`false`
+      : sql`(${sql.join(
+          floors.map((e) =>
+            e.floor === null
+              ? sql`span.environment_id = ${e.id}`
+              : sql`(span.environment_id = ${e.id} and span.received_at >= ${e.floor}::timestamptz)`,
+          ),
+          sql` or `,
+        )})`,
+  );
   if (query.from !== undefined) {
     parts.push(
       sql`span.received_at >= ${new Date(query.from).toISOString()}::timestamptz`,
@@ -138,7 +180,6 @@ function retrievedChunks(
       sql`span.received_at < ${new Date(query.to).toISOString()}::timestamptz`,
     );
   }
-  parts.push(atOrAfterOwnEnvironmentFloor("span"));
   if (asOf !== null) parts.push(sql`d.id <= ${asOf}`);
   if (extra !== undefined) parts.push(extra);
   const where = sql.join(parts, sql` and `);
@@ -179,9 +220,16 @@ export async function documentsPage(
   after: CatalogCursor | null,
 ) {
   const tx = dbOf(uow);
+  const floors = await environmentFloors(
+    uow,
+    tenantId,
+    projectId,
+    query.environment,
+  );
   const items = retrievedChunks(
     tenantId,
     projectId,
+    floors,
     query,
     after?.asOf ?? null,
   );
@@ -209,6 +257,7 @@ export async function documentsPage(
     tenantId,
     projectId,
     environmentId: query.environment ?? null,
+    ...(floors[0]?.floor == null ? {} : { floor: floors[0].floor }),
   };
   const pageIds = rows
     .slice(0, query.limit)
@@ -227,9 +276,16 @@ export async function chunksPage(
   after: CatalogCursor | null,
 ) {
   // The source is one of the partition keys of the first-in-turn window, so it narrows the read.
+  const floors = await environmentFloors(
+    uow,
+    tenantId,
+    projectId,
+    query.environment,
+  );
   const items = retrievedChunks(
     tenantId,
     projectId,
+    floors,
     query,
     after?.asOf ?? null,
     sql`coalesce(nullif(d.declared ->> 'ctxflow.source_id', ''), '') = ${query.source ?? ""}`,
