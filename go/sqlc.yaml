@@ -82,6 +82,20 @@ sql:
         <<: *gogen
         package: credentials
         out: internal/credentials
+  - <<: *module
+    queries: internal/limits/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: limits
+        out: internal/limits
+  - <<: *module
+    queries: internal/license/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: license
+        out: internal/license
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

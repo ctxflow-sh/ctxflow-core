@@ -66,3 +66,15 @@ func (a *API) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
 	}
 	writeEnvelope(w, newEnvelope(apierr.MethodNotAllowed, false, "", nil))
 }
+
+// WriteError answers a raw route with the error envelope of err, as the contract routes do but never defined (a raw
+// route declares nothing): a domain error keeps its code, status, message and data; anything else is logged and
+// answered as a bare 500.
+func (a *API) WriteError(w http.ResponseWriter, err error) {
+	if de, ok := asDomain(err); ok {
+		writeEnvelope(w, fromDomain(de, nil))
+		return
+	}
+	a.log.Error("raw route failed", "error", err.Error())
+	writeEnvelope(w, newEnvelope(apierr.Internal, false, "", nil))
+}

@@ -19,6 +19,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -76,6 +78,21 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 
+	instanceCfg, err := instance.LoadConfig(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if instanceCfg.DemoAgentWarning != "" {
+		logger.Warn("demo-agent: " + instanceCfg.DemoAgentWarning)
+	}
+	licenseCfg, err := license.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	licenseCfg.TrustedIPHeader = cfg.TrustedIPHeader
+	licenseCfg.AuthSecret, licenseCfg.BaseURL, licenseCfg.Version = cfg.AuthSecret, cfg.BaseURL, version
+	licenseCfg.InstanceAdmins = auth.InstanceAdmins(cfg.InstanceAdmins)
+
 	acfg, mailer, err := accountSettings(cfg, logger)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
@@ -94,8 +111,15 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	accounts := auth.NewAccounts(pool, acfg, mailer, nil, logger)
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
-	instance.Register(contract, instance.NewRepo(pool))
-	limits, err := ingest.ParseLimits(os.Getenv)
+	licenses := license.NewService(pool, licenseCfg, logger)
+	meter := limits.NewService(pool, licenses, logger)
+	instances := instance.NewService(instance.NewRepo(pool), instanceCfg, licenses, meter, logger)
+	if err := instances.AssertAppRole(ctx); err != nil {
+		return err
+	}
+	instance.Register(contract, instances)
+	license.Register(contract, licenses)
+	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
 	}
@@ -103,19 +127,22 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger)
-	ingest.NewHandler(ingestService, apikeys.NewService(pool), limits, logger).Register(contract)
+	ingest.NewHandler(ingestService, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
-	testbuild.Register(contract)
+	testbuild.Register(contract, licenses)
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}
 	handler := auth.Middleware(authCfg, apiHandler)
+
+	licenses.InstallEnvCert(ctx)
+	licenses.StartEnvActivation(ctx)
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
 	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
