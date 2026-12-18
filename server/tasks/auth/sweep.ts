@@ -4,7 +4,7 @@ import { parseOAuthEnv } from "../../oauth/oauth.rules";
 import { sweepOAuth } from "../../oauth/oauth.service";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
-/** Scheduled sweep (see `nitro.scheduledTasks`): deletes the expired rows the auth layer leaves behind and the idle OAuth clients. */
+/** Sweep that activity starts, at most once an hour (see `server/jobs`): deletes the expired rows the auth layer leaves behind and the idle OAuth clients. */
 export default defineTask({
   meta: {
     description:
@@ -13,7 +13,7 @@ export default defineTask({
   async run() {
     try {
       const { clientIdleDays } = parseOAuthEnv(process.env);
-      // Own DB client on Workers (a cron invocation has no request scope).
+      // Own DB client on Workers (a task run has no request scope of its own on Workers).
       return { result: await runInScope(() => sweepOAuth(clientIdleDays)) };
     } catch (error) {
       log.error("auth.sweep_failed", {}, error);

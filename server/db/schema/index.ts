@@ -5,6 +5,7 @@ export * from "./ledger";
 export * from "./chain";
 export * from "./text";
 export * from "./erasure";
+export * from "./jobs";
 
 export * from "./trace";
 export * from "./license";

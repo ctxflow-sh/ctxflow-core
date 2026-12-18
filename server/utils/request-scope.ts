@@ -136,7 +136,7 @@ async function drain(scope: Scope): Promise<void> {
 /**
  * Runs `fn` in a fresh request scope on Workers (no-op wrapper on Node). When `waitUntil` is
  * given the scope is drained after `fn` through it, so the response is not delayed; without it
- * (scheduled tasks) the drain is awaited before returning.
+ * (task runs) the drain is awaited before returning.
  */
 export async function runInScope<T>(
   fn: () => Promise<T>,
@@ -153,7 +153,7 @@ export async function runInScope<T>(
     deadline: Date.now() + budgetMs,
   };
   try {
-    // Without `waitUntil` (scheduled tasks) the caller must always get its answer in time.
+    // Without `waitUntil` (task runs) the caller must always get its answer in time.
     return waitUntil
       ? await storage.run(scope, fn)
       : await withinLimit(scope, fn);

@@ -4,7 +4,7 @@ import { log } from "../../log";
 import { purgeDeleted } from "../../purge/purge.service";
 import { isWorkers, runInScope } from "../../utils/request-scope";
 
-/** Scheduled sweep (see `nitro.scheduledTasks`): purges what was deleted, and erases the end-user data requested, more than 7 days ago. */
+/** Sweep that activity starts, at most once an hour (see `server/jobs`): purges what was deleted, and erases the end-user data requested, more than 7 days ago. */
 export default defineTask({
   meta: {
     description:
@@ -12,7 +12,7 @@ export default defineTask({
   },
   async run() {
     try {
-      // Own DB client on Workers (a cron invocation has no request scope).
+      // Own DB client on Workers (a task run has no request scope of its own on Workers).
       return {
         result: await runInScope(async () => ({
           // The erasures first: they are short and the purge may use up the budget.
