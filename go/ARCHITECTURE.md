@@ -126,7 +126,9 @@ already hidden from every read.
   in this process, tracked by the background group so that shutdown waits for them (a claim does not wait for a run in
   progress: the job's own lock decides). Two requests, or two replicas, that race for a job cannot both claim it. A
   request that does not reach the database (static files, the web app shell, health) never claims. A failed claim or run
-  is logged, not returned; the job is claimed again after its interval.
+  is logged, not returned; the job is claimed again after its interval. The one job that also runs at start, without a
+  claim, is `span:rebuild` (`Trigger.RunAtStart`): an upgrade leaves chains to rebuild, and that work does not wait for
+  the first request (it is not registered when `CTXFLOW_UPGRADE_MODE` is `manual`).
 - Every run takes the transaction-level advisory lock `pg_try_advisory_xact_lock(hashtextextended('ctxflow:job:<name>', 0))`
   in a transaction on a dedicated pooled connection. That transaction stays open and idle for the whole run, while the
   job works on other connections, and ends (rollback) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer):

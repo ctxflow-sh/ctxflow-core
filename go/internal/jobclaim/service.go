@@ -7,6 +7,7 @@ package jobclaim
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -60,4 +61,24 @@ func (t *Trigger) claim() []string {
 		return nil
 	}
 	return claimed
+}
+
+// RunAtStart runs the named jobs once, now, off the caller's path, without a claim: the work a process owes at start
+// (the span rebuild after an upgrade) must not wait for the first request. A name that is not registered (a job the
+// instance turned off) is skipped.
+func (t *Trigger) RunAtStart(names ...string) {
+	if !t.enabled || t.base.Err() != nil {
+		return
+	}
+	registered := t.runner.Names()
+	for _, name := range names {
+		if !slices.Contains(registered, name) {
+			continue
+		}
+		t.bg.Go(func() {
+			if _, err := t.runner.Run(t.base, name); err != nil {
+				t.log.Error("job at start failed", "job", name, "error", err.Error())
+			}
+		})
+	}
 }

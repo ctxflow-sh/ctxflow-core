@@ -196,6 +196,7 @@ type assembly struct {
 	contract *api.API
 	handler  http.Handler
 	licenses *license.Service
+	trigger  *jobclaim.Trigger
 	purger   *purge.Service
 	ingester *ingest.Service
 	// bg tracks the work that outlives a request or a tick (activation, ignored tallies, kicked rebuilds and purges).
@@ -314,7 +315,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	if err != nil {
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
-	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, purger: purger, ingester: ingester, bg: bg}, nil
+	return &assembly{contract: contract, handler: webApp.Wrap(auth.Middleware(authCfg, apiHandler)), licenses: licenses, trigger: trigger, purger: purger, ingester: ingester, bg: bg}, nil
 }
 
 // listenAndServe serves the handler of a; activity starts the background jobs, so none runs before the listener is open
@@ -330,6 +331,8 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 		if !cfg.JobsEnabled() {
 			logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
 		}
+		// An upgrade leaves chains to rebuild: that work does not wait for the first request.
+		a.trigger.RunAtStart(projection.JobName)
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
 		var cut *httpserver.CutError
