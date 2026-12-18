@@ -3,7 +3,7 @@ package ingest
 import "math/big"
 
 // The decoded and validated model of an ExportTraceServiceRequest. Field names follow the OTLP JSON mapping.
-// A member of AnyValue is set when its pointer is not nil, as `!== undefined` reads it in the TypeScript core.
+// A member of AnyValue is set when its pointer is not nil.
 
 // AnyValue is one OTLP AnyValue: at most one member should be set.
 type AnyValue struct {

@@ -16,7 +16,7 @@ import (
 // Langfuse, OTel core) becomes a span in ours (`ctxflow.*`). Pure and per span: no other span, no state, no arrival
 // order. For one `ctxflow.*` attribute of one span, in order: ours always wins (when the span carries the attribute
 // with a value no row runs), then the dialect order, then the row order inside a dialect; the first row that gives a
-// value wins. The reference is server/trace/canonical.ts.
+// value wins.
 
 // canonical is a span in the `ctxflow.*` namespace, and which dialect gave each attribute that a row added.
 type canonical struct {

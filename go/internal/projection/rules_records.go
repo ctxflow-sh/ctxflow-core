@@ -8,8 +8,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
-// The reader of the C7 keys (`ctxflow.data.*`): the records a tool read, as `record` context items. A record is a
-// source, an id and a version, never its content. The reference is server/trace/data-records.ts.
+// The reader of the data record keys (`ctxflow.data.*`): the records a tool read, as `record` context items. A record is a
+// source, an id and a version, never its content.
 
 // recordID is an id the app declared: text as is, an integer in decimal; anything else is not an id.
 func recordID(value any) (string, bool) {
@@ -34,7 +34,7 @@ type declaredRecord struct {
 	version  *string
 }
 
-// declared is the records of a span by the C7 rules.
+// declared is the records of a span by the data record keys.
 type declared struct {
 	source  string
 	kind    *string
@@ -66,7 +66,7 @@ func declaredVersions(a *Attributes, count int) []*string {
 	return versions
 }
 
-// declaredRecords is the records of a span by the C7 rules, for readers and writers alike: one entry per valid id; a
+// declaredRecords is the records of a span by the data record keys, for readers and writers alike: one entry per valid id; a
 // repeated id keeps its first position; versions by position only when the lists match in length. Nil when the span
 // has no source or no list of ids.
 func declaredRecords(a *Attributes) *declared {

@@ -8,8 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// The rows of one span event: the `span` row and the rows of its child tables. Pure and per span. The reference is
-// server/trace/span-parts.ts and `projectEvents` of server/trace/trace.repo.ts.
+// The rows of one span event: the `span` row and the rows of its child tables. Pure and per span.
 
 // chain is the identity of a ledger chain.
 type chain struct {

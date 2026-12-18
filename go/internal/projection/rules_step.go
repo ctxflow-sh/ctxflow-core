@@ -10,8 +10,7 @@ import (
 // artifacts the step takes and gives, and the chunks it lists. Reads only `ctxflow.*` attributes and the status of the
 // span; never the span name. A step is a span with `ctxflow.step.name`. A lineage span is told by
 // `ctxflow.ingest.operation` or by `ctxflow.data.operation` of write, update or delete on a span that lists records;
-// its `step_kind` is that operation (`data-write` for the record write); a step with neither is `generic`. The
-// reference is server/trace/unpack-step.ts.
+// its `step_kind` is that operation (`data-write` for the record write); a step with neither is `generic`.
 
 // stepStatusError is the OTLP status code ERROR.
 const statusCodeError = 2
@@ -75,7 +74,7 @@ type stepUnpacked struct {
 	isRecordWrite bool
 }
 
-// documentOf is the document a span names by its C1 keys; its version is the label, else the hash.
+// documentOf is the document a span names by its source identity keys; its version is the label, else the hash.
 func documentOf(a *Attributes) *artifactRef {
 	sourceID, ok := a.text(semconv.SourceID)
 	if !ok {
@@ -176,7 +175,7 @@ func pipelineOf(a *Attributes) (ref, name, parent *string) {
 	return ref, name, parent
 }
 
-// refRowsOfShape are the artifact rows of a shape: its inputs, its outputs and the document the C1 keys of an upsert
+// refRowsOfShape are the artifact rows of a shape: its inputs, its outputs and the document the source identity keys of an upsert
 // name (the unobserved link).
 func refRowsOfShape(shape stepShape) []artifactRefRow {
 	rows := append(refRows("input", shape.inputs), refRows("output", shape.outputs)...)
@@ -258,7 +257,7 @@ func unpackStep(a *Attributes, statusCode int) stepUnpacked {
 		if failed {
 			c.StepStatus = ptrx.To("failed")
 		}
-		// The C1 keys are the step's own only when the span is a step or a lineage span.
+		// The source identity keys are the step's own only when the span is a step or a lineage span.
 		c.StepVersionLabel = a.textPtr(semconv.SourceVersion)
 		c.StepVersionHash = a.textPtr(semconv.SourceHash)
 		// As declared (raw): a reader bounds it where it joins other tables.

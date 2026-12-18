@@ -13,7 +13,7 @@ import (
 // `ctxflow.call.*` attributes (and `ctxflow.call.status`, which the compatibility table sets from `error.type`). A
 // span that is a model call (`ctxflow.llm.operation`) is not a call it makes. Nothing is read from the span name. A
 // database span is a call only with an operation or a target; an HTTP span with only a response status code has no
-// protocol, so it is not a call either. The reference is server/trace/app-call.ts and request.ts.
+// protocol, so it is not a call either.
 
 // appColumns are the `app_*` columns of `span`.
 type appColumns struct {

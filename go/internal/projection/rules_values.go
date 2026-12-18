@@ -12,13 +12,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
 // Value helpers shared by the unpackers: untrusted attribute values are checked here, so every dialect applies the
-// same bounds. The reference is server/trace/values.ts, keys.ts and refs.ts.
+// same bounds.
 
 // maxDocIndex bounds a document index: an index at or above it is ignored.
 const maxDocIndex = 10_000
@@ -193,10 +194,9 @@ func sliceUTF16(s string, n int) string {
 var maxMicros = big.NewInt(253_402_300_800_000_000)
 
 var (
-	bigThousand = big.NewInt(1000)
-	bigMillion  = big.NewInt(1_000_000)
-	// maxSafeInteger is Number.MAX_SAFE_INTEGER.
-	maxSafeInteger = big.NewInt(1<<53 - 1)
+	bigThousand    = big.NewInt(1000)
+	bigMillion     = big.NewInt(1_000_000)
+	maxSafeInteger = big.NewInt(jsnum.MaxSafeInteger)
 )
 
 // parseNano reads a nanosecond count: a text of digits of any length.

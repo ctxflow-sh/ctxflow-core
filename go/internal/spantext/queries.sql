@@ -1,9 +1,9 @@
 -- name: StoresText :one
--- «Store text» of a project.
+-- The "Store text" setting of a project.
 SELECT store_text FROM project WHERE tenant_id = @tenant_id AND id = @project_id;
 
 -- name: LockStoresText :one
--- «Store text» read FOR SHARE inside the append transaction: a PATCH that switches it off waits for the appends in
+-- The "Store text" setting read FOR SHARE inside the append transaction: a PATCH that switches it off waits for the appends in
 -- flight, and an append that comes after it sees off and stores nothing.
 SELECT store_text FROM project WHERE tenant_id = @tenant_id AND id = @project_id FOR SHARE;
 

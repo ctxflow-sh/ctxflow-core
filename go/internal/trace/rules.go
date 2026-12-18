@@ -18,8 +18,7 @@ import (
 )
 
 // Rules of the trace and span reads: the sort options, the cursor, the time window, the page shape and the refs. No
-// I/O: repo.go runs the SQL and service.go orchestrates. The reference is server/trace/trace.rules.ts and
-// shared/trace-read.ts.
+// I/O: repo.go runs the SQL and service.go orchestrates.
 
 // ErrInvalidQuery is a query or cursor that does not parse or does not match the request (a 400).
 var ErrInvalidQuery = errors.New("invalid trace query")
@@ -159,7 +158,7 @@ var (
 // IsRef is true for a hashed ref (22 base64url characters).
 func IsRef(s string) bool { return refPattern.MatchString(s) }
 
-// ParseDatetime reads an ISO 8601 date-time with an optional offset, as zod's datetime({ offset: true }) does.
+// ParseDatetime reads an ISO 8601 date-time with an optional offset, the way a JavaScript ISO date-time check does.
 func ParseDatetime(s string) (time.Time, bool) {
 	if !datetimeRE.MatchString(s) {
 		return time.Time{}, false
@@ -299,7 +298,7 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// binding is JSON.stringify of the query without the cursor, from, to and limit, in the order zod gives the keys.
+// binding is JSON.stringify of the query without the cursor, from, to and limit, in the key order clients already use in issued cursors.
 func binding(q Query) string {
 	var parts []string
 	add := func(present bool, key, value string) {

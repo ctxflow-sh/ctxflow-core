@@ -6,7 +6,7 @@ import (
 
 // artifactRef is an artifact version a step names: its identity `(kind, ref)` and what tells its version (label, else
 // hash). kind is `document`, `chunk`, `record`, a kind a client declared, or "" for a plain value, matched at read
-// time. The reference is server/trace/types.ts (`ArtifactRefDraft`) and keys.ts.
+// time.
 type artifactRef struct {
 	Kind string
 	// Ref is the id; boundRef bounds it, so it is the stored `artifact_ref`.

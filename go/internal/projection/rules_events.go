@@ -10,9 +10,8 @@ import (
 )
 
 // projectionVersion is the version of the code that writes `span` from the ledger: the compatibility table, the
-// canonical step and the unpacker. Bump it when any of them changes what a span row holds. It is the version of
-// server/trace/projection-tag.ts: both cores write the same rows, so they share the tag, and a chain written by one
-// is not rebuilt by the other.
+// canonical step and the unpacker. Bump it when any of them changes what a span row holds. Chains already written
+// carry this tag, so keep the value unless the rows change.
 const projectionVersion = "3"
 
 // ProjectionTag is `span_rebuild_cursor.projection_tag` of the running code. A chain written with another tag needs a

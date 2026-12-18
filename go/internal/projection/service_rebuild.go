@@ -13,7 +13,7 @@ import (
 // rebuild` and the background rebuild). It runs until no chain is pending: a chain can become pending again during the
 // run (a server of another projection version that appends to it drops its tag), so the chains are listed again after
 // each pass. Several runs can work on the same database at once: a chain is taken with a compare-and-set, and a run
-// that loses it leaves it to the winner. The reference is server/trace/rebuild.service.ts.
+// that loses it leaves it to the winner.
 
 const (
 	// chainLimit is the upper bound of the chains listed in one pass (the lister takes a limit).

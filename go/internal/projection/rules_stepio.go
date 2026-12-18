@@ -10,7 +10,7 @@ import (
 // artifacts and their derivation out. Position i of every list of a side describes the same artifact; the length of
 // `*_ids` decides, a list of another length is left out (ignored). A malformed derivation (counts of another length
 // than the outputs, a sum that is not the length of `output_derived_from`, an index outside the inputs) is left out
-// whole: no pair rows. The reference is server/trace/step-span.ts.
+// whole: no pair rows.
 
 // stepIO is what the wire of a generic step gives.
 type stepIO struct {

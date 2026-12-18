@@ -1,12 +1,13 @@
 package trace
 
 import (
+	"math"
 	"sort"
 	"time"
 )
 
 // Per-trace labelling: which conversation, run, step and turn each span of one trace belongs to. Pure: no I/O and no
-// clock. The reference is server/trace/label.ts, which holds the rules in full.
+// clock.
 
 // LabelSpan holds the columns of the latest version of a span that the per-trace rules read.
 type LabelSpan struct {
@@ -88,7 +89,8 @@ type mark struct {
 	end   *int64
 }
 
-type node struct {
+// spanTimes is the id and the time bounds of a span, in microseconds.
+type spanTimes struct {
 	id    string
 	start *int64
 	end   *int64
@@ -111,7 +113,7 @@ func microsOf(t *time.Time) *int64 {
 }
 
 // containersOf are the marks that contain s in time (a mark never contains itself). Null times contain nothing.
-func containersOf(s node, marks []mark) []mark {
+func containersOf(s spanTimes, marks []mark) []mark {
 	if s.start == nil || s.end == nil {
 		return nil
 	}
@@ -146,7 +148,7 @@ func innermost(containers []mark) *mark {
 // of all of them.
 func latestStart(containers []mark) (*mark, int64) {
 	var best *mark
-	minEnd := int64(1<<63 - 1)
+	minEnd := int64(math.MaxInt64)
 	for i := range containers {
 		m := &containers[i]
 		if *m.end < minEnd {
@@ -202,9 +204,9 @@ type resolved struct {
 	inherited bool
 }
 
-// resolve is rules 0-3 of one dimension for span s over its marks. Rule 0: s is a mark. Rule 1: all marks hold one
+// resolve applies the label rules to one dimension for span s over its marks. Rule 0: s is a mark. Rule 1: all marks hold one
 // distinct value. Rule 2: the innermost nesting container. Rule 3: none.
-func resolve(s node, set markSet) resolved {
+func resolve(s spanTimes, set markSet) resolved {
 	if own, ok := set.byID[s.id]; ok {
 		return resolved{mark: own, rule: 0}
 	}
@@ -223,7 +225,7 @@ func resolve(s node, set markSet) resolved {
 // inherit is the inheritance into a step: a step with no mark of a dimension of its own takes the mark from the outer
 // marks that contain it in time (labelled rule 2 and inherited).
 func inherit(step mark, outer markSet) *resolved {
-	m := innermost(containersOf(node{step.id, step.start, step.end}, outer.marks))
+	m := innermost(containersOf(spanTimes{step.id, step.start, step.end}, outer.marks))
 	if m == nil {
 		return nil
 	}
@@ -242,7 +244,7 @@ func labeled(r resolved) Labeled {
 type labeler struct {
 	spans   []*LabelSpan
 	byID    map[string]*LabelSpan
-	times   map[string]node
+	times   map[string]spanTimes
 	ordered []*LabelSpan
 }
 
@@ -258,7 +260,7 @@ func (l *labeler) before(a, b *LabelSpan) bool {
 	return a.SpanID < b.SpanID
 }
 
-func (l *labeler) node(s *LabelSpan) node { return l.times[s.SpanID] }
+func (l *labeler) timesOf(s *LabelSpan) spanTimes { return l.times[s.SpanID] }
 
 func (l *labeler) markOf(s *LabelSpan, value string) mark {
 	n := l.times[s.SpanID]
@@ -329,7 +331,7 @@ func (l *labeler) traceRoot() *LabelSpan {
 
 // LabelTrace labels one trace (spans: the latest versions of its spans).
 //
-// Value dimensions (conversation, run, end user) use rules 0-3 over the carriers (spans with the column set). Span
+// Value dimensions (conversation, run, end user) use the label rules over the spans that set the column. Span
 // dimensions (step, turn) use the same rules over the marking spans. Steps split the trace: with more than one step
 // span, the conversation and turn rules run inside each step (the spans in no step form one outside segment); the
 // run rules run over the whole trace.
@@ -368,12 +370,12 @@ func LabelTrace(spans []LabelSpan) Labels {
 }
 
 func newLabeler(spans []LabelSpan) *labeler {
-	l := &labeler{byID: map[string]*LabelSpan{}, times: map[string]node{}}
+	l := &labeler{byID: map[string]*LabelSpan{}, times: map[string]spanTimes{}}
 	for i := range spans {
 		s := &spans[i]
 		l.spans = append(l.spans, s)
 		l.byID[s.SpanID] = s
-		l.times[s.SpanID] = node{id: s.SpanID, start: microsOf(s.StartedAt), end: microsOf(s.EndedAt)}
+		l.times[s.SpanID] = spanTimes{id: s.SpanID, start: microsOf(s.StartedAt), end: microsOf(s.EndedAt)}
 	}
 	l.ordered = append([]*LabelSpan(nil), l.spans...)
 	sort.SliceStable(l.ordered, func(i, j int) bool { return l.before(l.ordered[i], l.ordered[j]) })
@@ -391,11 +393,11 @@ func (l *labeler) stepMarks() []mark {
 	return marks
 }
 
-// resolveAll is rules 0-3 of one dimension for every span.
+// resolveAll is the label rules for one dimension, for every span.
 func (l *labeler) resolveAll(set markSet) map[string]resolved {
 	out := make(map[string]resolved, len(l.spans))
 	for _, s := range l.spans {
-		out[s.SpanID] = resolve(l.node(s), set)
+		out[s.SpanID] = resolve(l.timesOf(s), set)
 	}
 	return out
 }
@@ -493,7 +495,7 @@ type segmentMarks struct {
 	outerTurns markSet
 }
 
-// labelSegment sets the conversation and turn of the spans of one segment (rules 0-3 inside it; a step with no mark of
+// labelSegment sets the conversation and turn of the spans of one segment (the label rules inside it; a step with no mark of
 // a dimension inherits from the outer marks that contain it). It returns true when the step of the segment is a turn
 // itself (a step with LLM or tool activity and no turn).
 func (l *labeler) labelSegment(key string, members []*LabelSpan, marks segmentMarks, conversation, turn map[string]resolved) bool {
@@ -522,7 +524,7 @@ func (l *labeler) labelSegment(key string, members []*LabelSpan, marks segmentMa
 		if convInherited != nil {
 			conversation[s.SpanID] = *convInherited
 		} else {
-			conversation[s.SpanID] = resolve(l.node(s), conv)
+			conversation[s.SpanID] = resolve(l.timesOf(s), conv)
 		}
 		switch {
 		case turnInherited != nil:
@@ -530,7 +532,7 @@ func (l *labeler) labelSegment(key string, members []*LabelSpan, marks segmentMa
 		case asStepTurn:
 			turn[s.SpanID] = stepTurnOf(s, key, stepMark)
 		default:
-			turn[s.SpanID] = resolve(l.node(s), turns)
+			turn[s.SpanID] = resolve(l.timesOf(s), turns)
 		}
 	}
 	return asStepTurn
@@ -642,7 +644,7 @@ func (l *labeler) turnOf(t *LabelSpan, stepTurn bool, labels map[string]SpanLabe
 		}
 	}
 	var endUser *string
-	if m := resolve(l.node(t), userSet).mark; m != nil {
+	if m := resolve(l.timesOf(t), userSet).mark; m != nil {
 		v := m.value
 		endUser = &v
 	}

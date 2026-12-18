@@ -60,7 +60,7 @@ FROM jsonb_array_elements(@rows::jsonb) AS e
 ON CONFLICT DO NOTHING;
 
 -- name: ChainFloor :one
--- The floor a retention cut stored for the chain.
+-- The retention floor a cut stored for the chain.
 SELECT seq, hash, received_at
 FROM evidence_chain_floor
 WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id;

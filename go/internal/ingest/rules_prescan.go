@@ -8,7 +8,7 @@ import (
 // Allocation-free scans of a request body, run before decoding. A message costs 2 bytes in protobuf and an object 2
 // in JSON, but decoding turns each into several objects, so the body size cap alone does not bound memory. The scans
 // count the elements, in total (MaxElements) and by kind (the caps below), and stop at the first one over; they do
-// not validate (the decoder does). The reference is server/ingest/prescan.ts.
+// not validate (the decoder does).
 
 // WireFormat is how a request body is encoded.
 type WireFormat string

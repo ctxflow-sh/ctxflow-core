@@ -18,9 +18,9 @@ type VerifyErrorBody struct {
 // VerifyBody is the result of verifying the evidence chain of an environment.
 type VerifyBody struct {
 	OK bool `json:"ok"`
-	// Checked is the events checked: those after the floor up to the head.
+	// Checked is the events checked: those after the retention floor up to the head.
 	Checked int64 `json:"checked" minimum:"0"`
-	// Floor is the seq of the floor a retention cut stored; absent for a chain never cut.
+	// Floor is the seq of the retention floor; absent for a chain never cut.
 	Floor *int64 `json:"floor,omitempty" minimum:"0"`
 	// Error is the first failure; absent when ok.
 	Error *VerifyErrorBody `json:"error,omitempty"`

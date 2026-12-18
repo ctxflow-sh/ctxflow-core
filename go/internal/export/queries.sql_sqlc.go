@@ -246,7 +246,7 @@ type TextAfterRow struct {
 	ExpiredAt     *time.Time
 }
 
-// The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the floor.
+// The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
 func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAfterRow, error) {
 	rows, err := q.db.Query(ctx, textAfter,
 		arg.TenantID,

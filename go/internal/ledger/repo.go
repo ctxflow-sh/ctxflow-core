@@ -149,7 +149,7 @@ func saveEndUserTraces(ctx context.Context, tx db.TenantTx, c Context, users []E
 // readPageSize is the rows a verification reads at once.
 const readPageSize = 1000
 
-// readFloor is the floor a retention cut stored for the chain, nil when it has none.
+// readFloor is the retention floor a cut stored for the chain, nil when it has none.
 func readFloor(ctx context.Context, tx db.TenantTx, c Context) (*Floor, error) {
 	row, err := New(db.Q(tx)).ChainFloor(ctx, ChainFloorParams(c))
 	if errors.Is(err, db.ErrNoRows) {

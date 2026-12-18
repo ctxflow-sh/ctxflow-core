@@ -1,5 +1,5 @@
 // Package records reads one record of an environment: its writes (the data.write spans that name it), the steps
-// around each write, the request it served and the turns that read it. The reference is server/analytics/record-detail.
+// around each write, the request it served and the turns that read it.
 package records
 
 import (

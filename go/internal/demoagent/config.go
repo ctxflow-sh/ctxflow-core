@@ -36,8 +36,7 @@ type Setting struct {
 	Warning string
 }
 
-// ReadSetting reads the demo agent setting through getenv: the one reader of these variables, as demoAgentConfig() in
-// the Node server. The demo is off when the URL is unset; a bad URL, secret or traces endpoint turns it off with a
+// ReadSetting reads the demo agent setting through getenv: the one reader of these variables. The demo is off when the URL is unset; a bad URL, secret or traces endpoint turns it off with a
 // warning. BETTER_AUTH_URL, the public URL of the app, is the default origin of the traces endpoint.
 func ReadSetting(getenv func(string) string) Setting {
 	env := func(name string) string { return operationaccess.JSTrim(getenv(name)) }

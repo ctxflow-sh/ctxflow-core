@@ -1,8 +1,8 @@
 package semconv
 
 // Tables of the external conventions the ingest gate knows: the content key patterns of every dialect (in
-// precedence order), the end-user attributes, the filter allow-list and the gated keys. Written from
-// server/semconv (dialects/*.ts, generated.ts) at semconv 0.6.0; change them there first.
+// precedence order), the end-user attributes, the filter allow-list and the gated keys. Taken from the semantic
+// conventions at semconv 0.6.0.
 
 // SemconvVersion is the version of the ctxflow semantic conventions the tables were taken from.
 const SemconvVersion = "0.6.0"

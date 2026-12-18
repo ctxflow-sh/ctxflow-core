@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 )
 
 // anyValue is an OTLP AnyValue as the ledger keeps it: an int is a decimal string, a double a number.
@@ -218,5 +220,5 @@ func jsNumber(text string) float64 {
 
 // isSafeInteger is Number.isSafeInteger.
 func isSafeInteger(f float64) bool {
-	return f == math.Trunc(f) && math.Abs(f) <= 1<<53-1
+	return f == math.Trunc(f) && math.Abs(f) <= jsnum.MaxSafeInteger
 }
