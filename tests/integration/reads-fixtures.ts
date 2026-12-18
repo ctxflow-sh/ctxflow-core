@@ -635,7 +635,7 @@ export const recordDrafts = (): Sp[] =>
   ]);
 
 // ---------------------------------------------------------------------------------------------
-// Index and source events of the chunk scenario (signals S9 and S10)
+// Index and source events of the chunk scenario (signals index writes and source reads)
 // ---------------------------------------------------------------------------------------------
 
 /** The chunks the index `kb-main` holds: id, document (null: declares none). */

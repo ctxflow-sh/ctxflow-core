@@ -92,7 +92,7 @@ export const envReadsContract = {
     path: "/environments/{environmentId}/metrics",
     operationId: "getEnvironmentMetrics",
     tags: ["Environments"],
-    summary: "Metrics M3, M4, M5 and C6 of an environment",
+    summary: "Metrics of an environment",
     description:
       "Each as numerator and denominator, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A metric whose signals are missing is `unavailable` with the reason.",
   })
@@ -128,7 +128,7 @@ export const envReadsContract = {
     path: "/environments/{environmentId}/capabilities",
     operationId: "getEnvironmentCapabilities",
     tags: ["Environments"],
-    summary: "Signals S1-S11 of an environment",
+    summary: "Signals of an environment",
     description:
       "Which ones the core has seen, when, with what coverage, their state (`active`, `stopped`, `never_seen`, `not_collected`), the integration that unlocks the ones that are not active, and what each one enables. Also the attributes the ingest left out in the last 7 days, and the derived rows (calls, record reads and record writes).",
   })
@@ -261,7 +261,7 @@ export const envReadsContract = {
       tags: ["Data"],
       summary: "Chunks given to the model in a range",
       description:
-        "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without S4 the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content.",
+        "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content.",
     })
       .meta({
         status: "done",
@@ -279,7 +279,7 @@ export const envReadsContract = {
       tags: ["Data"],
       summary: "Health of the index of an environment",
       description:
-        "C1 coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0.",
+        "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0.",
     })
       .meta({
         status: "done",
@@ -297,7 +297,7 @@ export const envReadsContract = {
       tags: ["Data"],
       summary: "Live chunks that no agent retrieved in a range",
       description:
-        "By document or by chunk (`level`), keyset-paged. Without S4 or S9, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.",
+        "By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.",
     })
       .meta({
         status: "done",

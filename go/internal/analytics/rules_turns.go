@@ -554,7 +554,7 @@ type docTopic struct {
 	first int
 }
 
-// documentTopics is the documents (C1 source ids of retrieved chunks) of the turns, with the turns that retrieved each.
+// documentTopics is the documents (declared source ids of retrieved chunks) of the turns, with the turns that retrieved each.
 func documentTopics(perTurn []turnCalls, items map[string][]ItemRow) map[string]*docTopic {
 	docs := map[string]*docTopic{}
 	for order, p := range perTurn {

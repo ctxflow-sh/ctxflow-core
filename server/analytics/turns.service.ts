@@ -187,7 +187,7 @@ function toTurnDetail(found: TurnFacts): TurnDetail {
       kind: row.kind,
       ref: row.itemRef,
       score: row.score,
-      declaredC1: row.declared,
+      declaredSource: row.declared,
       hasContentHash: row.contentHash !== null,
       chunkOrdinal:
         row.kind === "chunk" && row.identified

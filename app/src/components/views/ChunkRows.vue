@@ -101,7 +101,7 @@ watch(
         }}</span>
         <span
           class="min-w-0 truncate"
-          :title="r.item.declaredC1?.[DECLARED_SOURCE_ID] ?? undefined"
+          :title="r.item.declaredSource?.[DECLARED_SOURCE_ID] ?? undefined"
         >
           <span data-testid="chunk-document">{{ r.document }}</span>
           <template v-if="r.ordinal">
@@ -231,7 +231,7 @@ watch(
             >{{ r.versionRaw }}</code
           >
           <code class="font-mono text-xs text-muted-foreground">{{
-            hashLabel(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
+            hashLabel(r.item.declaredSource?.[DECLARED_SOURCE_HASH])
           }}</code>
           <ArrowRight
             class="size-3.5 text-muted-foreground"

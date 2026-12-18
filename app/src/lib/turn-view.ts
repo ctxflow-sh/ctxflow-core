@@ -132,7 +132,7 @@ export function sourceMoved(r: ChunkRow): boolean {
   if (l.latest === null) return false;
   if (l.sourceState === "stale" || l.latest.deleted) return true;
   // The same content hash is the same source: a new version label alone is no change.
-  const servedHash = r.item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  const servedHash = r.item.declaredSource?.[DECLARED_SOURCE_HASH] || null;
   if (servedHash !== null && servedHash === l.latest.hash) return false;
   return (
     declaredVersion(l.latest.version) !== null &&
@@ -177,9 +177,9 @@ function namesOf(item: ContextItemView): {
   ordinal: string | null;
   dataSource: string | null;
 } {
-  const sourceId = item.declaredC1?.[DECLARED_SOURCE_ID] || null;
+  const sourceId = item.declaredSource?.[DECLARED_SOURCE_ID] || null;
   if (item.kind === "record") {
-    const dataSource = item.declaredC1?.[DECLARED_DATA_SOURCE] || null;
+    const dataSource = item.declaredSource?.[DECLARED_DATA_SOURCE] || null;
     return {
       document: displayName({
         kind: "record",
@@ -203,9 +203,11 @@ function namesOf(item: ContextItemView): {
 /** The row of one chunk or record: its names come from `displayName`. */
 function chunkRowOf(item: ContextItemView): ChunkRow {
   const names = namesOf(item);
-  const declared = declaredVersion(item.declaredC1?.[DECLARED_SOURCE_VERSION]);
+  const declared = declaredVersion(
+    item.declaredSource?.[DECLARED_SOURCE_VERSION],
+  );
   const searched = item.lineage.versionsLookedUp;
-  const servedHash = item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  const servedHash = item.declaredSource?.[DECLARED_SOURCE_HASH] || null;
   return {
     item,
     kind: item.kind === "record" ? "record" : "chunk",

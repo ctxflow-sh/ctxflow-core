@@ -26,7 +26,7 @@ import {
   type UnavailableOmissionKind,
 } from "#shared/omissions";
 import type { SignalId } from "#shared/capabilities";
-import { c6Unavailable, LINEAGE_REASON_TEXT } from "#shared/lineage";
+import { staleContextUnavailable, LINEAGE_REASON_TEXT } from "#shared/lineage";
 import type { MetricsQuery, Unavailable } from "#shared/metrics";
 import { z } from "zod";
 import type { LedgerContext } from "../ledger";
@@ -34,12 +34,12 @@ import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import { dbOf, type Tx } from "../utils/tenant";
 import { MemoKey } from "../utils/tx-memo";
 import {
-  c6Aggregate,
-  C6_CAPPED_REASON,
-  c6Availability,
+  staleContextAggregate,
+  STALE_CONTEXT_CAPPED_REASON,
+  staleContextAvailability,
   evaluateItems,
   withoutJit,
-  type C6Scope,
+  type StaleContextScope,
   type LineageItem,
 } from "./lineage.repo";
 import {
@@ -94,22 +94,25 @@ async function kindReasons(
     OMISSION_KINDS.map((kind) => {
       const spec = OMISSION_CATALOG[kind];
       const base = unavailableWhy(spec, present, hasRetrieval);
-      return [kind, base ?? (spec.needsKnownC6 === true ? (c6 ?? null) : null)];
+      return [
+        kind,
+        base ?? (spec.needsKnownSourceState === true ? (c6 ?? null) : null),
+      ];
     }),
   );
 }
 
 /** Whether C6 can be shown for `stale_context` in the scope: undefined when not wanted or lacking signals. */
-async function scopeC6(
+async function scopeStaleContext(
   tx: Tx,
   chain: LedgerContext,
-  scope: C6Scope,
+  scope: StaleContextScope,
   present: ReadonlySet<SignalId>,
   wanted = true,
 ): Promise<Unavailable | null | undefined> {
   const spec = OMISSION_CATALOG.stale_context;
   if (!wanted || spec.requires.some((s) => !present.has(s))) return undefined;
-  return c6Availability(tx, chain, scope);
+  return staleContextAvailability(tx, chain, scope);
 }
 
 /** The kinds left out, each with its reason. */
@@ -515,7 +518,7 @@ export function conversationOmissionKinds(
       anyRetrievalCall(tx, chain),
     ]);
     // `stale_context` needs a known C6 item somewhere in the environment, not only its signals.
-    const c6 = await scopeC6(tx, chain, {}, present);
+    const c6 = await scopeStaleContext(tx, chain, {}, present);
     const reasons = await kindReasons(tx, chain, present, c6, hasRetrieval);
     return {
       available: availableKinds(reasons),
@@ -532,7 +535,7 @@ const countRow = z.object({ kind: z.string(), n: z.coerce.number() });
 
 /**
  * Omissions per kind (high confidence) over the turns of the slice, in SQL. `stale_context` is not
- * here: it needs the lineage of every item (`c6Aggregate`).
+ * here: it needs the lineage of every item (`staleContextAggregate`).
  */
 async function sliceCounts(
   tx: Tx,
@@ -575,9 +578,10 @@ export async function omissionSummary(
   const stale = OMISSION_CATALOG.stale_context.requires.every((s) =>
     present.has(s),
   )
-    ? await c6Aggregate(tx, chain, query)
+    ? await staleContextAggregate(tx, chain, query)
     : null;
-  const c6 = stale === null ? undefined : c6Unavailable(stale.coverage);
+  const c6 =
+    stale === null ? undefined : staleContextUnavailable(stale.coverage);
   const reasons = await kindReasons(tx, chain, present, c6);
   const counts = await sliceCounts(tx, chain, query, availableKinds(reasons));
   if (stale !== null) counts.set("stale_context", stale.stale);
@@ -598,7 +602,7 @@ export async function omissionSummary(
         unlockedBy: why?.unlockedBy ?? null,
         partialReason:
           why === null && kind === "stale_context" && stale?.coverage.truncated
-            ? C6_CAPPED_REASON
+            ? STALE_CONTEXT_CAPPED_REASON
             : null,
       };
     }),
@@ -939,7 +943,7 @@ export async function listOmissions(
 ): Promise<OmissionPage> {
   await withoutJit(tx);
   const present = await presentSignals(tx, chain);
-  const c6 = await scopeC6(
+  const c6 = await scopeStaleContext(
     tx,
     chain,
     query,

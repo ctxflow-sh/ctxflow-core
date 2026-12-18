@@ -50,7 +50,7 @@ const router = useRouter();
 
 const param = useQueryParam();
 /** The user filter needs end-user identity: without it the field is disabled and the URL drops it (known once the environment loaded). */
-const userEnabled = computed(() => !env.ready.value || env.has(["S2"]));
+const userEnabled = computed(() => !env.ready.value || env.has(["identity"]));
 const user = computed(() =>
   userEnabled.value && param("user") !== "" ? param("user") : null,
 );
@@ -286,7 +286,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
           v-else-if="callsPage?.unavailable"
           class="m-3"
           what="Actions per user"
-          :missing="env.missing(['S2', 'S3'])"
+          :missing="env.missing(['identity', 'tools'])"
           :reason="callsPage.unavailable"
           testid="unavailable-actions"
         />
@@ -303,7 +303,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
             v-if="usersPage.unavailable"
             class="m-3"
             what="Totals and the per-user list"
-            :missing="env.missing(['S2', 'S3'])"
+            :missing="env.missing(['identity', 'tools'])"
             :reason="usersPage.unavailable"
             testid="unavailable-actions-users"
           />

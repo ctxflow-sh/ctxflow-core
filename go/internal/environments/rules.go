@@ -22,13 +22,25 @@ const (
 	day          = 24 * time.Hour
 )
 
+// Signal ids, as the signals read and the API name them.
+const (
+	signalAgentTurns  = "agent-turns"
+	signalIdentity    = "identity"
+	signalTools       = "tools"
+	signalRetrievalID = "retrieval-ids"
+	signalItemMeta    = "item-metadata"
+	signalItemHash    = "item-hash"
+	signalIndexWrites = "index-writes"
+	signalSourceReads = "source-reads"
+)
+
 // stoppable are the agent-side signals that can be stopped, in order, with their names.
 var stoppable = []struct{ id, name string }{
-	{"S2", "Identity"},
-	{"S3", "Tools"},
-	{"S4", "Retrieval with IDs"},
-	{"S5", "Item metadata"},
-	{"S6", "Item content hash"},
+	{signalIdentity, "Identity"},
+	{signalTools, "Tools"},
+	{signalRetrievalID, "Retrieval with IDs"},
+	{signalItemMeta, "Item metadata"},
+	{signalItemHash, "Item content hash"},
 }
 
 // Kinds of environment.
@@ -136,9 +148,9 @@ func pendingRejection(k keySummary, now time.Time) *rejection {
 	return &rejection{at: at, reason: *k.rejectionWhy, keyID: k.id, keyName: k.name}
 }
 
-// stoppedSignals are the signals S2-S6 seen and then silent for over a week while turns keep arriving.
+// stoppedSignals are the signals identity to item content hash seen and then silent for over a week while turns keep arriving.
 func stoppedSignals(seen map[string]time.Time) []stoppedSignal {
-	turns, ok := seen["S1"]
+	turns, ok := seen[signalAgentTurns]
 	if !ok {
 		return nil
 	}
@@ -158,9 +170,9 @@ func stoppedSignals(seen map[string]time.Time) []stoppedSignal {
 // statusOf derives the ingest status of an environment from its keys and the signals seen in it, at now. A caller that
 // may not read keys is not told which key was rejected: the keys come with their rejections cleared.
 func statusOf(slug string, keys []keySummary, seen map[string]time.Time, canReadKeys bool, now time.Time) status {
-	agent := sideOf(newest(seen, "S1"), now)
+	agent := sideOf(newest(seen, signalAgentTurns), now)
 	var ingestion *side
-	if last := newest(seen, "S9", "S10"); last != nil {
+	if last := newest(seen, signalIndexWrites, signalSourceReads); last != nil {
 		s := sideOf(last, now)
 		ingestion = &s
 	}

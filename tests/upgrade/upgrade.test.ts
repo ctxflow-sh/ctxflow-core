@@ -457,7 +457,7 @@ describe("upgrade from the previous release image to the current one", () => {
     return items;
   }
 
-  /** M3-M5, C6 and the omission counts of the spike, as the integration spike test checks them. */
+  /** retrievals with ids to turns rebuilt, stale context and the omission counts of the spike, as the integration spike test checks them. */
   async function expectUsage(base: string, name: Case): Promise<void> {
     if (current === undefined) throw new Error("no server");
     const usage = expected.usage[name];
@@ -468,7 +468,7 @@ describe("upgrade from the previous release image to the current one", () => {
     );
     for (const [id, metric] of Object.entries(usage.metrics)) {
       const got = metrics.metrics.find((m) => m.id === id);
-      if (id === "C6") {
+      if (id === "stale-context") {
         // Only `ctxobs` carries source reads: its 71 retrieved items are all current, none stale.
         if (name === "ctxobs") {
           expect([id, got?.status, got?.numerator, got?.denominator]).toEqual([

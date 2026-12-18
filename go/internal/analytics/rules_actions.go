@@ -30,16 +30,16 @@ const (
 // actionsUnavailable is why the actions cannot be computed (tool calls not received; the per-user views also need
 // identity); nil when they can.
 func actionsUnavailable(present map[Signal]bool, byUser bool) *string {
-	requires := []Signal{S3}
+	requires := []Signal{SignalTools}
 	if byUser {
-		requires = []Signal{S2, S3}
+		requires = []Signal{SignalIdentity, SignalTools}
 	}
 	w := unavailableWithout(requires, present)
 	if w == nil {
 		return nil
 	}
 	reason := w.reason
-	if byUser && !present[S2] {
+	if byUser && !present[SignalIdentity] {
 		reason += identityNote
 	}
 	return &reason

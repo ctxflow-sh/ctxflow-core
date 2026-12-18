@@ -656,7 +656,7 @@ test("a user walks from the app entry to the timeline of a turn", async ({
   });
 
   // A tool that read two records of a data source (C7), on a tenant whose only retrieval is that
-  // read (S4 comes from records): the turn names them `<source> · <id>`, the graph draws their
+  // read (retrieval ids comes from records): the turn names them `<source> · <id>`, the graph draws their
   // nodes, and the turn is no `no_retrieval` omission. The same agent's turn with no read is one.
   await test.step("records of a tool in the turn and the graph", async () => {
     const source = "orders";

@@ -68,7 +68,7 @@ type RejectionBody struct {
 
 // StoppedBody is an agent-side signal that stopped while turns keep arriving.
 type StoppedBody struct {
-	Signal  string `json:"signal" enum:"S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11"`
+	Signal  string `json:"signal" enum:"agent-turns,identity,tools,retrieval-ids,item-metadata,item-hash,usage,ingestion,index-writes,source-reads,target-system"`
 	Name    string `json:"name"`
 	DaysAgo int    `json:"daysAgo"`
 }

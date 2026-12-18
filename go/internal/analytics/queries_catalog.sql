@@ -16,7 +16,7 @@ select exists (
       where e.tenant_id = p.tenant_id and e.project_id = p.id and e.id = sqlc.narg('environment_id')::text)))::boolean as visible;
 
 -- name: CatalogDocuments :many
--- One page of the documents (C1 source_id; '' is the unknown source, sorted last) most retrieved first, keyset after
+-- One page of the documents (declared source_id; '' is the unknown source, sorted last) most retrieved first, keyset after
 -- (after_count, after_key) when has_cursor, with the counters, the coverage of the whole consulted set and the latest
 -- 20 versions of each row of the page. A chunk counts once per turn however many calls returned it.
 with envs as (

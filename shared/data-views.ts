@@ -136,14 +136,14 @@ export function ratioOf(numerator: number, denominator: number): Ratio {
 
 /** Guide section of each ingestion signal (the `docsPath` of its unlock). */
 export const OBSERVER_DOCS = {
-  S9: signalGuidePath("S9"),
-  S10: signalGuidePath("S10"),
+  "index-writes": signalGuidePath("index-writes"),
+  "source-reads": signalGuidePath("source-reads"),
 } as const;
 
 const unlock = (id: SignalId): string =>
   `${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
-export const S4_UNLOCK = unlock("S4");
-export const N2_UNLOCK =
+export const RETRIEVAL_IDS_UNLOCK = unlock("retrieval-ids");
+export const CONTENT_HASHES_UNLOCK =
   "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";
 
 /** Wording of a data view in the catalog; `requires` feeds the "unlocks" of the signals page. */
@@ -162,25 +162,25 @@ export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
     label: "Index health",
     definition:
       "Source coverage of the live chunks, ID stability, adds and deletes per day, lag source to index.",
-    requires: ["S9"],
+    requires: ["index-writes"],
   },
   sources: {
     label: "Source freshness",
     definition:
       "Per source: the last version, when it changed, and whether the index has it.",
-    requires: ["S10"],
+    requires: ["source-reads"],
   },
   "never-retrieved": {
     label: "Never retrieved",
     definition:
       "Live chunks and documents that no agent retrieved in the range.",
-    requires: ["S4", "S9"],
+    requires: ["retrieval-ids", "index-writes"],
   },
   delivered: {
     label: "Context delivered",
     definition:
       "Chunks given to the model: the items a retrieval or tool call of the turn returned, counted once per turn. Says what the model was handed, not what it did with it.",
-    requires: ["S4"],
+    requires: ["retrieval-ids"],
   },
 };
 
@@ -237,7 +237,7 @@ export function unlocksOf(signal: SignalId): SignalUnlock[] {
 // Index health: GET /api/environments/:environmentId/data/index-health?from&to
 // ---------------------------------------------------------------------------------------------
 
-/** C1 coverage of one index: live chunks with `source_id` and `source_version`, over live chunks. */
+/** Declared-source coverage of one index: live chunks with `source_id` and `source_version`, over live chunks. */
 const indexCoverageSchema = z.object({
   indexName: z.string(),
   level: z.enum(OBSERVER_LEVELS),
@@ -249,7 +249,7 @@ export type IndexCoverage = z.infer<typeof indexCoverageSchema>;
 /** `id_mode` of an index event; any other value is `unknown`. */
 const idModeSchema = z.enum(["default", "deterministic", "unknown"]);
 
-/** M2 for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
+/** ID stability for one `id_mode`: chunks of re-ingested groups that kept their `chunk_id`. */
 const idStabilityRowSchema = z.object({
   idMode: idModeSchema,
   stability: figureSchema(ratioSchema),
@@ -282,8 +282,8 @@ export type DailyChanges = z.infer<typeof dailyChangesSchema>;
 
 export const lagStatsSchema = z.object({
   /** Null when no change was measured yet (all are pending). */
-  medianS: z.number().nullable(),
-  p95S: z.number().nullable(),
+  medianSeconds: z.number().nullable(),
+  p95Seconds: z.number().nullable(),
   maxS: z.number().nullable(),
   /** Changes whose lag was measured. */
   measured: z.number().int(),
@@ -324,11 +324,11 @@ const sourceRowSchema = z.object({
   sourceId: z.string(),
   /** Title the instrumentation declared for the document; null when none. */
   sourceTitle: z.string().nullable(),
-  /** sha256 at N2; ETag or `<mtime_ns>:<size>` at N1; null when the observer sent none. */
+  /** sha256 at `content-hashes`; ETag or `<mtime_ns>:<size>` at `versions-only`; null when the observer sent none. */
   version: z.string().nullable(),
   /** Facts of the version the observer read (by `version`, else by hash); null when the ingestion never read it. */
   versionFacts: versionFactsSchema.nullable(),
-  /** Null at N1. */
+  /** Null at `versions-only`. */
   hash: z.string().nullable(),
   level: z.enum(OBSERVER_LEVELS),
   op: z.enum(["insert", "update", "delete"]),
@@ -338,7 +338,7 @@ const sourceRowSchema = z.object({
   firstObservedAt: z.string(),
   /** From the index. */
   liveChunks: figureSchema(z.number()),
-  /** The index holds the current `source_hash`; at N1 it is unknown. */
+  /** The index holds the current `source_hash`; at `versions-only` it is unknown. */
   indexUpToDate: figureSchema(z.boolean()),
   /** Last source event is a delete and live chunks > 0. */
   deletedStillIndexed: figureSchema(z.boolean()),
@@ -370,7 +370,7 @@ export type SourceFreshness = z.infer<typeof sourceFreshnessSchema>;
 export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
 export type RecordsQuery = z.infer<typeof recordsQuerySchema>;
 
-/** A data source (C7 `ctxflow.data.source`) and the distinct records its tool reads returned. */
+/** A data source (`ctxflow.data.source`) and the distinct records its tool reads returned. */
 const recordSourceRowSchema = z.object({
   dataSource: z.string(),
   /** Distinct records (`item_ref`) read from the source in the range. */
@@ -450,10 +450,10 @@ const matchGuardSchema = z.object({
   /** Distinct retrieved `item_ref`s in the range that are chunk ids of the index, over all of them. Null when nothing was retrieved. */
   matchRate: ratioSchema.nullable(),
   /**
-   * S4 coverage of the newest retrieval calls of the environment, NOT of the range: retrievals with ids, over retrievals.
+   * Retrieval id coverage of the newest retrieval calls of the environment, NOT of the range: retrievals with ids, over retrievals.
    * Null when it has no denominator.
    */
-  s4Coverage: ratioSchema.nullable(),
+  retrievalIdCoverage: ratioSchema.nullable(),
   /** Both rates are 100 % (or null): the list is exact. The figure is `partial` otherwise. */
   complete: z.boolean(),
 });
@@ -530,7 +530,7 @@ const deliveredBucketSchema = z.object({
   turns: z.number().int(),
 });
 
-/** A document (C1 `source_id`) and how many times its chunks were delivered. */
+/** A document (declared `source_id`) and how many times its chunks were delivered. */
 const deliveredDocumentSchema = z.object({
   sourceId: z.string(),
   /** Title the instrumentation declared for the document; null when none. */

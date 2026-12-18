@@ -46,13 +46,13 @@ var healthFigureLabel = map[string]string{
 
 // figureRequires are the signals each figure needs: the first missing one that this version collects is its unlock.
 var figureRequires = map[string][]Signal{
-	figStale:            {S4, S10},
-	figMissingRetrieval: {S1, S3},
-	figNeverRetrieved:   {S4, S9},
-	figFailedTools:      {S3},
-	figFailedRetrievals: {S1},
-	figContextDelivered: {S4},
-	figIndexLag:         {S9},
+	figStale:            {SignalRetrievalIDs, SignalSourceReads},
+	figMissingRetrieval: {SignalAgentTurns, SignalTools},
+	figNeverRetrieved:   {SignalRetrievalIDs, SignalIndexWrites},
+	figFailedTools:      {SignalTools},
+	figFailedRetrievals: {SignalAgentTurns},
+	figContextDelivered: {SignalRetrievalIDs},
+	figIndexLag:         {SignalIndexWrites},
 }
 
 // ratioFigure is a ratio from a numerator and a denominator; nothing to count is unavailable, not 0 %.
@@ -82,8 +82,8 @@ type DeliveredSummary struct {
 
 // IndexLagSummary is the median and p95 of the source to index lag.
 type IndexLagSummary struct {
-	MedianS *float64 `json:"medianS" nullable:"true"`
-	P95S    *float64 `json:"p95S" nullable:"true"`
+	MedianSeconds *float64 `json:"medianSeconds" nullable:"true"`
+	P95Seconds    *float64 `json:"p95Seconds" nullable:"true"`
 }
 
 // contextDeliveredFigure is the delivered view as the headline; no turn is unavailable.
@@ -267,7 +267,7 @@ var attentionRank = map[string]int{"failed_tool": 0, "stale_document": 1, "no_re
 type NotMeasured struct {
 	Figure   string  `json:"figure"`
 	Label    string  `json:"label"`
-	Signal   string  `json:"signal" enum:"S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11"`
+	Signal   string  `json:"signal" enum:"agent-turns,identity,tools,retrieval-ids,item-metadata,item-hash,usage,ingestion,index-writes,source-reads,target-system"`
 	DocsPath *string `json:"docsPath" nullable:"true"`
 }
 
@@ -387,9 +387,9 @@ func hasSignal(list []Signal, s Signal) bool {
 	return false
 }
 
-// lastEventBySide is the newest event of each side: the agent (S1) and the ingestion (S9, S10).
+// lastEventBySide is the newest event of each side: the agent (agent turns) and the ingestion (index writes, source reads).
 func lastEventBySide(signals []SignalCapability) LastReceived {
-	return LastReceived{Agent: newestEvent(signals, S1), Ingestion: newestEvent(signals, S9, S10)}
+	return LastReceived{Agent: newestEvent(signals, SignalAgentTurns), Ingestion: newestEvent(signals, SignalIndexWrites, SignalSourceReads)}
 }
 
 // activeCollected is the signals active over the signals this version collects.
@@ -406,5 +406,5 @@ func activeCollected(signals []SignalCapability) DataReceived {
 	return out
 }
 
-// s9Unlock is the integration that unlocks the index writes.
-var s9Unlock = signalCatalog[S9].name + ": " + signalCatalog[S9].unlockedBy
+// indexWritesUnlock is the integration that unlocks the index writes.
+var indexWritesUnlock = signalCatalog[SignalIndexWrites].name + ": " + signalCatalog[SignalIndexWrites].unlockedBy

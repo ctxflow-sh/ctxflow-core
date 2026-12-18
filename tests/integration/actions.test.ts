@@ -473,7 +473,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect(other.unattributed?.calls).toBe(0);
   });
 
-  it("says unavailable, not 0, when identity is missing (S2), and still lists calls", async () => {
+  it("says unavailable, not 0, when identity is missing, and still lists calls", async () => {
     const users = await getJson<ActionUsersPage>(
       server,
       cookieA,
@@ -491,7 +491,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       );
       expect(calls.unavailable).toContain("Identity");
     }
-    // Without a user filter the calls only need S3.
+    // Without a user filter the calls only need tools.
     const all = await getJson<ActionCallPage>(
       server,
       cookieA,

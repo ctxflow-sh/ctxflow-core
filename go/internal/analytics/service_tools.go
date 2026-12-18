@@ -18,7 +18,7 @@ type ToolStatsQuery struct {
 
 // ToolStats is, per tool in the window: the logical calls (a client and server pair counts once) with what they did
 // (reads, writes, `unknown`), failures, median and p95 duration and the first endpoints and tables its operations reached.
-// The model transport is left out. The window is on the arrival of the tool spans. Without tool calls (S3) the page says
+// The model transport is left out. The window is on the arrival of the tool spans. Without tool calls (tools) the page says
 // why and holds no tool.
 func (s *Service) ToolStats(ctx context.Context, c tenant.Context, environmentID string, q ToolStatsQuery) (out ToolStatsPage, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
@@ -37,7 +37,7 @@ func readToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, q To
 	if err != nil {
 		return ToolStatsPage{}, err
 	}
-	if w := unavailableWithout([]Signal{S3}, present); w != nil {
+	if w := unavailableWithout([]Signal{SignalTools}, present); w != nil {
 		return ToolStatsPage{Window: window, Items: []ToolStat{}, Unavailable: &w.reason}, nil
 	}
 	w := omissionWindow{From: env.RaiseToFloor(q.From), To: q.To}

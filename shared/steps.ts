@@ -20,6 +20,6 @@ export const stepFactsSchema = z.object({
   runRef: z.string().nullable(),
   traceId: z.string(),
   spanId: z.string(),
-  /** The C1 and C2 keys the span declared, as received (text only). */
+  /** The source and chunking keys the span declared, as received (text only). */
   declared: z.record(z.string(), z.string()),
 });

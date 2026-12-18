@@ -12,7 +12,7 @@ import { spanLinkSchema } from "./trace-read";
 
 /**
  * Actions per end user: the tool calls of the agent (kind `tool`, not retrieval or
- * rerank) grouped by the user the turn names (`user.id`, identity C3). One action is one logical
+ * rerank) grouped by the user the turn names (`user.id`, identity). One action is one logical
  * call: the client and the server call of one pair count once. A call whose turn names no user is
  * in the explicit "unattributed" bucket, never dropped. No verification semantics: this is
  * who the agent says it acted for, as received.
@@ -75,7 +75,7 @@ const userActionsSchema = actionTotalsSchema.extend({
 /**
  * Both endpoints say `unavailable` (reason with the integration that unlocks it, never a 0) when
  * tool calls are missing; the per-user views (`/users`, `/calls?user=` and
- * `/calls?unattributed=true`) also need identity, like metric M4.
+ * `/calls?unattributed=true`) also need identity, like the tool calls linked metric.
  */
 
 /** Calls and failures of one tool in the slice. */

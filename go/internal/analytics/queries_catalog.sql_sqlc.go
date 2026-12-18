@@ -217,7 +217,7 @@ type CatalogDocumentsRow struct {
 	VersionsCount    int32
 }
 
-// One page of the documents (C1 source_id; ” is the unknown source, sorted last) most retrieved first, keyset after
+// One page of the documents (declared source_id; ” is the unknown source, sorted last) most retrieved first, keyset after
 // (after_count, after_key) when has_cursor, with the counters, the coverage of the whole consulted set and the latest
 // 20 versions of each row of the page. A chunk counts once per turn however many calls returned it.
 func (q *Queries) CatalogDocuments(ctx context.Context, arg CatalogDocumentsParams) ([]CatalogDocumentsRow, error) {

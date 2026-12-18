@@ -77,7 +77,7 @@ interface Expected {
 
 type Unavailable = { unavailable: string };
 
-/** Spike figures of M3-M5, C6 and the omissions of one database (see `usage.note`). */
+/** Spike figures of the metrics and the omissions of one database (see `usage.note`). */
 interface Usage {
   metrics: Record<
     string,
@@ -86,8 +86,8 @@ interface Usage {
   omissions: Record<string, number | Unavailable>;
   /** Omission counts per conversation key and kind. */
   byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
-  /** Spike split of the retrieved chunks by C6 state; absent when the DB has none. */
-  c6Coverage?: {
+  /** Spike split of the retrieved chunks by stale context state; absent when the DB has none. */
+  staleContextCoverage?: {
     status: string;
     total: number;
     known: number;
@@ -160,7 +160,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
 
-    it(`${name}: M3-M5 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
+    it(`${name}: retrievals with ids to turns rebuilt and the omissions match the spike (HTTP API, signed-in user)`, async () => {
       const t = tenantOf();
       const cookie = await seedSession(admin, t);
       const base = `/api/v1/environments/${t.environmentId}`;
@@ -169,13 +169,13 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
         cookie,
         `${base}/metrics?${WINDOW}`,
       );
-      // The spike pinned C6 from index and source events. C6 is
-      // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (S10), and
-      // its 71 retrieved items all have a known source state (current, N2) with none stale. The other
-      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it.
+      // The spike pinned stale context from index and source events. It is
+      // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (source reads), and
+      // its 71 retrieved items all have a known source state (current, content-hashes) with none stale. The other
+      // fixtures carry no source reads, so stale context is unavailable and says what unlocks it.
       for (const [id, metric] of Object.entries(usage.metrics)) {
         const got = metrics.metrics.find((m) => m.id === id);
-        if (id === "C6" && name === "ctxobs") {
+        if (id === "stale-context" && name === "ctxobs") {
           expect([id, got?.status, got?.numerator, got?.denominator]).toEqual([
             id,
             "available",
@@ -184,7 +184,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
           ]);
           continue;
         }
-        if (id === "C6") {
+        if (id === "stale-context") {
           expect([id, got?.status, got?.numerator]).toEqual([
             id,
             "unavailable",
@@ -212,7 +212,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
         if (kind === "stale_context") {
-          // The same as C6: `ctxobs` has source reads, so the kind is available and finds none
+          // The same as stale context: `ctxobs` has source reads, so the kind is available and finds none
           // stale; the other fixtures have none, so it is unavailable and counts nothing.
           const stale = summary.kinds.find((k) => k.kind === kind);
           if (name === "ctxobs") {
@@ -550,8 +550,8 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
 });
 
 /**
- * The ingestion spans that make S9 (index writes) and S10 (source reads): a chunk written and
- * deleted, and a document read. They are the only source of S9 and S10 (there are no `index.change` or `source.version` spans).
+ * The ingestion spans that make the index writes and source reads signals: a chunk written and
+ * deleted, and a document read. They are the only source of index writes and source reads (there are no `index.change` or `source.version` spans).
  */
 const ingestSpans: PipelineSpan[] = [
   {
@@ -584,7 +584,7 @@ const ingestSpans: PipelineSpan[] = [
 ];
 
 describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST /v1/traces)", () => {
-  it("shows S9 and S10 with first and last seen, once per span, and isolates tenants", async () => {
+  it("shows index writes and source reads with first and last seen, once per span, and isolates tenants", async () => {
     const a = await seedTenant(admin, "ingest-events");
     const b = await seedEnvironment(admin, a, "ingest-events-other");
     const cookie = await seedSession(admin, a);
@@ -608,7 +608,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
       { step_kind: "parse", source_id: "doc-1", chunks: [] },
     ]);
 
-    // S9 and S10 are present in the capabilities, with first and last seen (the spans start one
+    // Index writes and source reads are present in the capabilities, with first and last seen (the spans start one
     // second before they end).
     const capabilitiesOf = (environmentId: string) =>
       getJson<EnvironmentCapabilities>(
@@ -622,12 +622,12 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
       );
       return [signal?.present, signal?.firstSeen, signal?.lastSeen];
     };
-    expect(await seen(a.environmentId, "S9")).toEqual([
+    expect(await seen(a.environmentId, "index-writes")).toEqual([
       true,
       "2027-01-15T07:59:59.123Z",
       "2027-01-15T08:04:59.000Z",
     ]);
-    expect(await seen(a.environmentId, "S10")).toEqual([
+    expect(await seen(a.environmentId, "source-reads")).toEqual([
       true,
       "2027-01-15T08:09:59.000Z",
       "2027-01-15T08:09:59.000Z",
@@ -637,7 +637,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
     expect(
       (await postTraces(server, a.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
-    expect(await seen(a.environmentId, "S9")).toEqual([
+    expect(await seen(a.environmentId, "index-writes")).toEqual([
       true,
       "2027-01-15T07:59:59.123Z",
       "2027-01-15T08:04:59.000Z",
@@ -650,12 +650,16 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
 
     // The same spans in another environment of the project are events of that environment, and the
     // first one is not signalled by them.
-    expect(await seen(b.environmentId, "S9")).toEqual([false, null, null]);
+    expect(await seen(b.environmentId, "index-writes")).toEqual([
+      false,
+      null,
+      null,
+    ]);
     expect(
       (await postTraces(server, b.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
     expect((await distinct(b.environmentId))[0]?.n).toBe(3);
-    expect((await seen(b.environmentId, "S10"))[0]).toBe(true);
+    expect((await seen(b.environmentId, "source-reads"))[0]).toBe(true);
 
     // Another tenant sees none of it (RLS, as the app role): not its own context's rows only,
     // and nothing without a context.

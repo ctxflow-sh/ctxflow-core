@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	// maxC6Items is the most items of a slice a C6 aggregate evaluates; the coverage says when the slice has more.
-	maxC6Items = 20_000
+	// maxStaleContextItems is the most items of a slice a stale context aggregate evaluates; the coverage says when the slice has more.
+	maxStaleContextItems = 20_000
 	// callsPerItemBudget is the tool spans one evaluated item may cost: the read looks at this many times the item cap,
 	// newest first.
 	callsPerItemBudget = 4
@@ -17,16 +17,16 @@ const (
 	probeItems = 500
 )
 
-// lineageSignals is the signals of the environment that the verdicts depend on: S9 (index writes) and S10 (source reads).
-type lineageSignals struct{ hasS9, hasS10 bool }
+// lineageSignals is the signals of the environment that the verdicts depend on: index writes and source reads.
+type lineageSignals struct{ hasIndexWrites, hasSourceReads bool }
 
-// signalsOfLineage reads the signals S9 and S10 of the environment.
+// signalsOfLineage reads the index writes and source reads signals of the environment.
 func signalsOfLineage(ctx context.Context, tx db.TenantTx, env db.Environment) (lineageSignals, error) {
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
 		return lineageSignals{}, err
 	}
-	return lineageSignals{hasS9: present[S9], hasS10: present[S10]}, nil
+	return lineageSignals{hasIndexWrites: present[SignalIndexWrites], hasSourceReads: present[SignalSourceReads]}, nil
 }
 
 // evaluateWith is evaluateItems with the signals of the environment when the caller already has them (nil: read them).
@@ -45,7 +45,7 @@ func evaluateWith(ctx context.Context, tx db.TenantTx, env db.Environment, items
 		}
 		sig = &read
 	}
-	chunkEvents, err := indexEventsOfItems(ctx, tx, env, items, sig.hasS9)
+	chunkEvents, err := indexEventsOfItems(ctx, tx, env, items, sig.hasIndexWrites)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func evaluateWith(ctx context.Context, tx db.TenantTx, env db.Environment, items
 	}
 	sourcesOf := map[string]map[string]*sourceGroups{}
 	for _, kind := range []string{"document", "record"} {
-		if sourcesOf[kind], err = loadSourceGroups(ctx, tx, env, kind, sig.hasS10, sourceKeysOf(subjects, items, kind)); err != nil {
+		if sourcesOf[kind], err = loadSourceGroups(ctx, tx, env, kind, sig.hasSourceReads, sourceKeysOf(subjects, items, kind)); err != nil {
 			return nil, err
 		}
 	}
@@ -68,9 +68,9 @@ func evaluateWith(ctx context.Context, tx db.TenantTx, env db.Environment, items
 
 // lineageEnvOf is the facts of the environment a verdict needs: the signals and the first event time of each index.
 func lineageEnvOf(ctx context.Context, tx db.TenantTx, env db.Environment, sig lineageSignals, chunkEvents map[string][]indexEvt) (lineageEnv, error) {
-	lenv := lineageEnv{hasS9: sig.hasS9, hasS10: sig.hasS10, firstObs: map[string]int64{}}
+	lenv := lineageEnv{hasIndexWrites: sig.hasIndexWrites, hasSourceReads: sig.hasSourceReads, firstObs: map[string]int64{}}
 	names := indexNamesOfEvents(chunkEvents)
-	if !sig.hasS9 || len(names) == 0 {
+	if !sig.hasIndexWrites || len(names) == 0 {
 		return lenv, nil
 	}
 	var err error
@@ -87,7 +87,7 @@ func verdictsOf(lenv lineageEnv, items []LineageItem, subjects []evalSubject, ch
 			sources = sourcesOf[eventKindOf(items[n].Kind)][*s.sourceKey]
 		}
 		v := lineageVerdict(s, lenv, chunkEvents[s.itemRef], sources)
-		if c6ReasonState[v.SourceReasonCode] != v.SourceState {
+		if sourceReasonState[v.SourceReasonCode] != v.SourceState {
 			return nil, fmt.Errorf("lineage: reason %s does not give state %s", v.SourceReasonCode, v.SourceState)
 		}
 		out[n] = EvaluatedItem{Subject: itemSubjectOf(s), Verdict: v, Latest: latestSourceEvent(lenv, s, sources)}
@@ -95,8 +95,8 @@ func verdictsOf(lenv lineageEnv, items []LineageItem, subjects []evalSubject, ch
 	return out, nil
 }
 
-// indexEventsOfItems is the index events of the chunks among the items, by chunk id; none without S9.
-func indexEventsOfItems(ctx context.Context, tx db.TenantTx, env db.Environment, items []LineageItem, hasS9 bool) (map[string][]indexEvt, error) {
+// indexEventsOfItems is the index events of the chunks among the items, by chunk id; none without index writes.
+func indexEventsOfItems(ctx context.Context, tx db.TenantTx, env db.Environment, items []LineageItem, hasIndexWrites bool) (map[string][]indexEvt, error) {
 	seen := map[string]bool{}
 	var ids []string
 	for _, item := range items {
@@ -105,7 +105,7 @@ func indexEventsOfItems(ctx context.Context, tx db.TenantTx, env db.Environment,
 			ids = append(ids, item.ItemRef)
 		}
 	}
-	if !hasS9 || len(ids) == 0 {
+	if !hasIndexWrites || len(ids) == 0 {
 		return map[string][]indexEvt{}, nil
 	}
 	writes, err := loadLineageChunkWrites(ctx, tx, env, ids)
@@ -130,9 +130,9 @@ func indexNamesOfEvents(events map[string][]indexEvt) []string {
 	return names
 }
 
-// loadSourceGroups is the source events of these keys and event kind, by source id; none without S10.
-func loadSourceGroups(ctx context.Context, tx db.TenantTx, env db.Environment, kind string, hasS10 bool, keys []string) (map[string]*sourceGroups, error) {
-	if !hasS10 || len(keys) == 0 {
+// loadSourceGroups is the source events of these keys and event kind, by source id; none without source reads.
+func loadSourceGroups(ctx context.Context, tx db.TenantTx, env db.Environment, kind string, hasSourceReads bool, keys []string) (map[string]*sourceGroups, error) {
+	if !hasSourceReads || len(keys) == 0 {
 		return map[string]*sourceGroups{}, nil
 	}
 	if kind == "record" {
@@ -143,17 +143,17 @@ func loadSourceGroups(ctx context.Context, tx db.TenantTx, env db.Environment, k
 	return documentEventsOf(reads), err
 }
 
-// aggregateC6 is C6 of the retrieved items of the scope, one per (turn, item); sig is the signals when the caller has them.
-func aggregateC6(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, opts C6Options, sig *lineageSignals) (C6Aggregate, error) {
-	items, truncated, err := loadSliceItems(ctx, tx, env, scope, maxC6Items, callsPerItemBudget)
+// aggregateStaleContext is the stale context of the retrieved items of the scope, one per (turn, item); sig is the signals when the caller has them.
+func aggregateStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, opts StaleContextOptions, sig *lineageSignals) (StaleContextAggregate, error) {
+	items, truncated, err := loadSliceItems(ctx, tx, env, scope, maxStaleContextItems, callsPerItemBudget)
 	if err != nil {
-		return C6Aggregate{}, err
+		return StaleContextAggregate{}, err
 	}
 	evaluated, err := evaluateWith(ctx, tx, env, lineageItemsOf(items), sig)
 	if err != nil {
-		return C6Aggregate{}, err
+		return StaleContextAggregate{}, err
 	}
-	fold := newC6Fold()
+	fold := newStaleContextFold()
 	for n, e := range evaluated {
 		fold.add(items[n], e)
 	}
@@ -169,9 +169,9 @@ func lineageItemsOf(items []sliceItem) []LineageItem {
 	return out
 }
 
-// availabilityOfC6 probes the newest items of the scope for one with a known state and only when none has one reads the full
+// availabilityOfStaleContext probes the newest items of the scope for one with a known state and only when none has one reads the full
 // aggregate, which gives the reason (and may find an older item).
-func availabilityOfC6(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope) (*why, error) {
+func availabilityOfStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope) (*why, error) {
 	sig, err := signalsOfLineage(ctx, tx, env)
 	if err != nil {
 		return nil, err
@@ -189,9 +189,9 @@ func availabilityOfC6(ctx context.Context, tx db.TenantTx, env db.Environment, s
 			return nil, nil
 		}
 	}
-	agg, err := aggregateC6(ctx, tx, env, scope, C6Options{}, &sig)
+	agg, err := aggregateStaleContext(ctx, tx, env, scope, StaleContextOptions{}, &sig)
 	if err != nil {
 		return nil, err
 	}
-	return c6Unavailable(agg.Coverage), nil
+	return staleContextUnavailable(agg.Coverage), nil
 }

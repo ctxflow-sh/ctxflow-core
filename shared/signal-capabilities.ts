@@ -1,5 +1,5 @@
 /**
- * Capabilities of an environment: S1-S11 with what the core has seen,
+ * Capabilities of an environment: every signal with what the core has seen,
  * the state of each signal (`active`, `stopped`, `never_seen`, `not_collected`) and what it
  * unlocks, derived from the metric, omission and data view catalogs (one source, nothing written
  * by hand per signal). Pure function of the signals the core has seen; the web mockups build
@@ -33,11 +33,11 @@ export interface SignalSeen {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Signals that send events only when something changes: a quiet period is not a stop. */
-const ON_CHANGE: readonly SignalId[] = ["S9", "S10"];
+const ON_CHANGE: readonly SignalId[] = ["index-writes", "source-reads"];
 
 /**
  * Whole days a signal has been silent while turns keep arriving, when that is over
- * `STOPPED_AFTER_DAYS` (S2-S6 only: S9 and S10 have no heartbeat, so a quiet observer and a dead
+ * `STOPPED_AFTER_DAYS` (the agent-side signals only: index writes and source reads have no heartbeat, so a quiet observer and a dead
  * one look the same); null otherwise.
  */
 function stoppedDays(
@@ -77,7 +77,7 @@ export function buildCapabilities(
   derived: DerivedCapability[],
 ): EnvironmentCapabilities {
   const seen = new Map(rows.map((r) => [r.signal, r]));
-  const turnsLastSeen = seen.get("S1")?.lastSeen ?? null;
+  const turnsLastSeen = seen.get("agent-turns")?.lastSeen ?? null;
   return {
     environmentId,
     ignoredAttributes,

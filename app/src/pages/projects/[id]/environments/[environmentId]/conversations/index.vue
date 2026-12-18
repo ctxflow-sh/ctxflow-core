@@ -84,7 +84,9 @@ function stringParams(): Record<string, string> {
   );
 }
 /** The user filter needs end-user identity: without it the field is disabled, cleared and never sent (known once the environment loaded). */
-const userDisabled = computed(() => view.ready.value && !view.has(["S2"]));
+const userDisabled = computed(
+  () => view.ready.value && !view.has(["identity"]),
+);
 /** Filters and cursor live in the URL query, so Back from a turn restores the list. */
 const filters = ref<Filters>(fromQuery());
 const sameFilters = (a: Filters, b: Filters): boolean =>
@@ -215,11 +217,13 @@ const issueUnavailable = computed(() => {
 const missingParts = computed(() => {
   const signals = missing.value.map((m) => m.signal);
   return [
-    signals.includes("S2") ? "user" : null,
-    signals.some((s) => s !== "S2") ? "some issues" : null,
+    signals.includes("identity") ? "user" : null,
+    signals.some((s) => s !== "identity") ? "some issues" : null,
   ].filter((p) => p !== null);
 });
-const missing = computed(() => view.missing(["S2", "S3", "S4"]));
+const missing = computed(() =>
+  view.missing(["identity", "tools", "retrieval-ids"]),
+);
 /** The count line says "0 conversations" only for a list that loaded and was filtered: not under an error, a not-measured state or an empty environment. */
 const showPagination = computed(
   () =>
@@ -231,7 +235,7 @@ const showPagination = computed(
       ((filtered.value || pager.hasNewer.value) &&
         missingIdentity.value.length === 0)),
 );
-const missingIdentity = computed(() => view.missing(["S2"]));
+const missingIdentity = computed(() => view.missing(["identity"]));
 /** Filters in use, the issue chip included: the number on the Filters button below `md`. */
 const activeFilters = computed(() => activeFilterKeys(filters.value).length);
 </script>

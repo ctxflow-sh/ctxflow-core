@@ -9,7 +9,7 @@
  */
 import { DECLARED_SOURCE_ID } from "#shared/agent-read";
 import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
-import type { C6State } from "#shared/lineage";
+import type { SourceState } from "#shared/lineage";
 import type { CanvasLayout, Orientation, PlacedNode } from "@/lib/graph-canvas";
 import { makeBase, measureEpoch, routedLayout } from "@/lib/graph-layout";
 import { formatMs, plural, statusHint, statusLabel } from "@/lib/format";
@@ -18,7 +18,7 @@ import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
 type NodeKind =
   "source" | "version" | "chunk" | "record" | "retrieval" | "answer" | "group";
-export type NodeState = C6State | "not_measured" | "failed";
+export type NodeState = SourceState | "not_measured" | "failed";
 
 /** Columns from the source to the answer. */
 const COLUMNS = ["source", "version", "chunk", "retrieval", "answer"] as const;
@@ -89,7 +89,7 @@ interface GraphOptions {
   expanded: ReadonlySet<string>;
 }
 
-const SEVERITY: Record<C6State, number> = {
+const SEVERITY: Record<SourceState, number> = {
   current: 0,
   unknown: 1,
   ambiguous: 2,
@@ -97,8 +97,8 @@ const SEVERITY: Record<C6State, number> = {
 };
 
 /** The worst state of a set: stale > ambiguous > unknown > current. */
-function worstState(states: readonly C6State[]): C6State {
-  return states.reduce<C6State>(
+function worstState(states: readonly SourceState[]): SourceState {
+  return states.reduce<SourceState>(
     (w, s) => (SEVERITY[s] > SEVERITY[w] ? s : w),
     "current",
   );
@@ -110,7 +110,7 @@ function cut(text: string): string {
 }
 
 /** One word for a chunk state, as the node says it. */
-function stateWord(state: C6State, deleted: boolean): string {
+function stateWord(state: SourceState, deleted: boolean): string {
   if (state === "stale") return deleted ? "deleted" : "stale";
   if (state === "ambiguous") return "unclear";
   return state;
@@ -143,7 +143,7 @@ function sourceKeyOf(r: ChunkRow): string {
   if (r.kind === "record") {
     return `record:${r.dataSource ?? ""}`;
   }
-  return r.item.declaredC1?.[DECLARED_SOURCE_ID] || "";
+  return r.item.declaredSource?.[DECLARED_SOURCE_ID] || "";
 }
 
 /** The source holds records (the `record:` prefix of the key keeps it apart from documents, also without a data source). */
@@ -225,8 +225,8 @@ function sourcesOf(entries: ChunkEntry[]): SourceEntry[] {
   return [...sources.values()];
 }
 
-function counts(states: readonly C6State[]): string {
-  const n = new Map<C6State, number>();
+function counts(states: readonly SourceState[]): string {
+  const n = new Map<SourceState, number>();
   for (const s of states) n.set(s, (n.get(s) ?? 0) + 1);
   return (["stale", "ambiguous", "unknown", "current"] as const)
     .filter((s) => n.has(s))
@@ -352,7 +352,7 @@ class Collector {
 function versionState(
   v: VersionEntry,
   unknownDoc: boolean,
-  states: C6State[],
+  states: SourceState[],
 ): NodeState {
   if (unknownDoc) return "unknown";
   return v.chunks.some((c) => c.moved) ? "stale" : worstState(states);

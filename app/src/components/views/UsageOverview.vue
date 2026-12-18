@@ -62,7 +62,12 @@ const props = defineProps<{
 /** At or above this share a trace-quality figure is ok (green); below it needs attention (amber). */
 const OK_FROM = 0.95;
 
-const SHOWN: MetricId[] = ["M3", "M4", "M5", "C6"];
+const SHOWN: MetricId[] = [
+  "retrievals-with-ids",
+  "tool-calls-linked",
+  "turns-rebuilt",
+  "stale-context",
+];
 const byId = computed(
   () => new Map(props.metrics.metrics.map((m) => [m.id, m])),
 );
@@ -124,7 +129,7 @@ const hiddenKinds = computed(() => groupedCodes(omissionGroups.value));
 function cardOf(id: MetricId): MetricResult | null {
   return hiddenMetrics.value.has(id) ? null : (byId.value.get(id) ?? null);
 }
-const stale = computed(() => cardOf("C6"));
+const stale = computed(() => cardOf("stale-context"));
 const content = computed(() => props.delivered.result.value);
 const noDelivered = computed(() =>
   props.delivered.result.status === "unavailable"
@@ -143,17 +148,17 @@ const widest = computed(() =>
 );
 const QUALITY = [
   {
-    id: "M3",
-    title: METRIC_NAME.M3,
+    id: "retrievals-with-ids",
+    title: METRIC_NAME["retrievals-with-ids"],
     unit: "retrieval calls and record reads",
   },
   {
-    id: "M4",
+    id: "tool-calls-linked",
     // The Tools page counts every call; this one only those the server saw.
-    title: `Server ${METRIC_NAME.M4.toLowerCase()}`,
+    title: `Server ${METRIC_NAME["tool-calls-linked"].toLowerCase()}`,
     unit: "server tool calls",
   },
-  { id: "M5", title: METRIC_NAME.M5, unit: "turns" },
+  { id: "turns-rebuilt", title: METRIC_NAME["turns-rebuilt"], unit: "turns" },
 ] as const;
 const quality = computed(() =>
   QUALITY.flatMap((q) => {
@@ -258,7 +263,7 @@ const toDocumentConversations = (sourceId: string): RouteLocationRaw => ({
         <KpiStrip v-if="stale || delivered" :cols="2" data-testid="usage-cards">
           <KpiTile
             v-if="stale"
-            :title="METRIC_NAME.C6"
+            :title="METRIC_NAME['stale-context']"
             :value="pct(stale)"
             :tone="(stale.numerator ?? 0) > 0 ? 'attention' : 'ok'"
             :sub="of(stale, 'items with a known source state')"

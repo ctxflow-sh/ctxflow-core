@@ -26,10 +26,10 @@ func figureBody[T any](f Figure[T]) FigureBody[T] {
 	return FigureBody[T]{Status: f.Status, Value: nullableOf(f.Value), Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
 }
 
-// IndexCoverageBody is the C1 coverage of one index.
+// IndexCoverageBody is the declared-source coverage of one index.
 type IndexCoverageBody struct {
 	IndexName  string            `json:"indexName"`
-	Level      string            `json:"level" enum:"N1,N2"`
+	Level      string            `json:"level" enum:"versions-only,content-hashes"`
 	LiveChunks int               `json:"liveChunks"`
 	Coverage   FigureBody[Ratio] `json:"coverage"`
 }
@@ -40,7 +40,7 @@ type CoverageSectionBody struct {
 	Total   FigureBody[Ratio]   `json:"total"`
 }
 
-// IDStabilityRowBody is M2 for one id mode.
+// IDStabilityRowBody is the ID stability of one id mode.
 type IDStabilityRowBody struct {
 	IDMode    string            `json:"idMode" enum:"default,deterministic,unknown"`
 	Stability FigureBody[Ratio] `json:"stability"`
@@ -89,7 +89,7 @@ type SourceRowBody struct {
 	Version        *string                    `json:"version" nullable:"true"`
 	VersionFacts   api.Nullable[VersionFacts] `json:"versionFacts"`
 	Hash           *string                    `json:"hash" nullable:"true"`
-	Level          string                     `json:"level" enum:"N1,N2"`
+	Level          string                     `json:"level" enum:"versions-only,content-hashes"`
 	Op             string                     `json:"op" enum:"insert,update,delete"`
 	LastChangedAt  *string                    `json:"lastChangedAt" nullable:"true"`
 	FirstObserved  string                     `json:"firstObservedAt"`
@@ -145,9 +145,9 @@ type DeliveredBody struct {
 
 // MatchGuardBody is the guard against a false 0.
 type MatchGuardBody struct {
-	MatchRate  api.Nullable[Ratio] `json:"matchRate"`
-	S4Coverage api.Nullable[Ratio] `json:"s4Coverage"`
-	Complete   bool                `json:"complete"`
+	MatchRate           api.Nullable[Ratio] `json:"matchRate"`
+	RetrievalIDCoverage api.Nullable[Ratio] `json:"retrievalIdCoverage"`
+	Complete            bool                `json:"complete"`
 }
 
 // NeverItemsBody is the rows of a never retrieved page: a list of documents or a list of chunks.
@@ -190,7 +190,7 @@ func neverRetrievedBody(n NeverRetrieved) NeverRetrievedBody {
 			items = NeverItemsBody{B: &p.Chunks}
 		}
 		body := NeverRetrievedContentBody{
-			Guard: MatchGuardBody{MatchRate: nullableOf(c.Guard.MatchRate), S4Coverage: nullableOf(c.Guard.S4Coverage), Complete: c.Guard.Complete},
+			Guard: MatchGuardBody{MatchRate: nullableOf(c.Guard.MatchRate), RetrievalIDCoverage: nullableOf(c.Guard.RetrievalIDCoverage), Complete: c.Guard.Complete},
 			Total: c.Total, Page: NeverRetrievedPageBody{Level: p.Level, Items: items, NextCursor: p.NextCursor},
 		}
 		out.Result.Value = nullableOf(&body)
@@ -198,9 +198,9 @@ func neverRetrievedBody(n NeverRetrieved) NeverRetrievedBody {
 	return out
 }
 
-// SignalCapabilityBody is one signal S1 to S11 of an environment.
+// SignalCapabilityBody is one signal of an environment.
 type SignalCapabilityBody struct {
-	Signal         string                       `json:"signal" enum:"S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11"`
+	Signal         string                       `json:"signal" enum:"agent-turns,identity,tools,retrieval-ids,item-metadata,item-hash,usage,ingestion,index-writes,source-reads,target-system"`
 	Name           string                       `json:"name"`
 	Present        bool                         `json:"present"`
 	FirstSeen      *string                      `json:"firstSeen" nullable:"true"`

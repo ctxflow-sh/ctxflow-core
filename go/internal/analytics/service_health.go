@@ -178,24 +178,24 @@ func metricFigure(metrics []MetricResult, id string) Figure[Ratio] {
 }
 
 // freshnessFigure is the freshness of the context by turn: the turns of the range that got an item of a version
-// already replaced when it was read, over the turns with an item of known state, and per day. It reads the C6
+// already replaced when it was read, over the turns with an item of known state, and per day. It reads the stale context
 // aggregate the stale tile already evaluated, not the chain rule.
-func freshnessFigure(c6 *C6Aggregate, stale Figure[Ratio], days []string) Figure[FreshnessTrend] {
-	if c6 == nil || !c6.HasTurnCounts {
+func freshnessFigure(agg *StaleContextAggregate, stale Figure[Ratio], days []string) Figure[FreshnessTrend] {
+	if agg == nil || !agg.HasTurnCounts {
 		reason := "The freshness of the context is not measured here"
 		if stale.Reason != nil {
 			reason = *stale.Reason
 		}
 		return unavailable[FreshnessTrend](reason, stale.UnlockedBy, stale.DocsPath)
 	}
-	if c6.TurnsKnown == 0 {
+	if agg.TurnsKnown == 0 {
 		return unavailable[FreshnessTrend]("No turn in this range received an item whose version could be compared with its source", stale.UnlockedBy, stale.DocsPath)
 	}
-	byDay := map[string]C6TurnDay{}
-	for _, d := range c6.TurnDays {
+	byDay := map[string]StaleContextTurnDay{}
+	for _, d := range agg.TurnDays {
 		byDay[d.Day] = d
 	}
-	out := FreshnessTrend{Turns: ratioOf(c6.TurnsStale, c6.TurnsKnown), ByDay: []FreshnessDay{}}
+	out := FreshnessTrend{Turns: ratioOf(agg.TurnsStale, agg.TurnsKnown), ByDay: []FreshnessDay{}}
 	for _, day := range days {
 		d := byDay[day]
 		out.ByDay = append(out.ByDay, FreshnessDay{Day: day, Known: d.Known, Stale: d.Stale})
@@ -235,12 +235,12 @@ func attentionRows(failed []failedTool, staleDocs []StaleSource, titles map[stri
 	return items
 }
 
-// readHealthC6 is the C6 aggregate of the range when its signals are present, else nil.
-func readHealthC6(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, known bool) (*C6Aggregate, error) {
+// readHealthStaleContext is the stale context aggregate of the range when its signals are present, else nil.
+func readHealthStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, known bool) (*StaleContextAggregate, error) {
 	if !known {
 		return nil, nil
 	}
-	agg, err := c6Aggregate(ctx, tx, env, C6Scope{From: &r.From, To: &r.To}, C6Options{StaleSources: intp(maxAttention), TurnCounts: true})
+	agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &r.From, To: &r.To}, StaleContextOptions{StaleSources: intp(maxAttention), TurnCounts: true})
 	if err != nil {
 		return nil, err
 	}
@@ -270,13 +270,13 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	noRetrievalWhy := unavailableWhy([]Signal{S1, S3}, true, present, hasRetrieval)
-	failedWhy := unavailableWhy([]Signal{S3}, false, present, hasRetrieval)
-	retrievalFailedWhy := unavailableWhy([]Signal{S1}, false, present, hasRetrieval)
-	sourcesKnown := present[S10] && present[S9]
+	noRetrievalWhy := unavailableWhy([]Signal{SignalAgentTurns, SignalTools}, true, present, hasRetrieval)
+	failedWhy := unavailableWhy([]Signal{SignalTools}, false, present, hasRetrieval)
+	retrievalFailedWhy := unavailableWhy([]Signal{SignalAgentTurns}, false, present, hasRetrieval)
+	sourcesKnown := present[SignalSourceReads] && present[SignalIndexWrites]
 
-	// C6 is read once: the tile and the stale rows come from the same slice.
-	c6, err := readHealthC6(ctx, tx, env, r, unavailableWhy([]Signal{S4, S10}, false, present, hasRetrieval) == nil)
+	// Stale context is read once: the tile and the stale rows come from the same slice.
+	staleContext, err := readHealthStaleContext(ctx, tx, env, r, unavailableWhy([]Signal{SignalRetrievalIDs, SignalSourceReads}, false, present, hasRetrieval) == nil)
 	if err != nil {
 		return HealthSummary{}, err
 	}
@@ -292,7 +292,9 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	indexLag := mapFigure(lagFigure(docPresent, pipelineWins), func(v LagStats) IndexLagSummary { return IndexLagSummary{MedianS: v.MedianS, P95S: v.P95S} })
+	indexLag := mapFigure(lagFigure(docPresent, pipelineWins), func(v LagStats) IndexLagSummary {
+		return IndexLagSummary{MedianSeconds: v.MedianSeconds, P95Seconds: v.P95Seconds}
+	})
 	caps, err := readCapabilitySignals(ctx, tx, env, arms)
 	if err != nil {
 		return HealthSummary{}, err
@@ -310,7 +312,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	if err != nil {
 		return HealthSummary{}, err
 	}
-	metrics, err := environmentMetricsIn(ctx, tx, env, MetricsQuery{Range: r}, c6, []string{"C6"})
+	metrics, err := environmentMetricsIn(ctx, tx, env, MetricsQuery{Range: r}, staleContext, []string{metricStaleContext})
 	if err != nil {
 		return HealthSummary{}, err
 	}
@@ -324,7 +326,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 	}
 	return assembleHealth(ctx, tx, env, healthInputs{
 		r: r, present: present, whyNoRetrieval: noRetrievalWhy, whyFailed: failedWhy, whyRetrievalFailed: retrievalFailedWhy,
-		c6: c6, metrics: metrics, never: never, indexLag: indexLag, signals: caps, sources: sources, delivered: delivered,
+		staleContext: staleContext, metrics: metrics, never: never, indexLag: indexLag, signals: caps, sources: sources, delivered: delivered,
 		data: data, window: w, turnsByDay: byDay, lastTurn: lastTurn, days: days,
 	})
 }
@@ -334,7 +336,7 @@ type healthInputs struct {
 	r                                             Range
 	present                                       map[Signal]bool
 	whyNoRetrieval, whyFailed, whyRetrievalFailed *why
-	c6                                            *C6Aggregate
+	staleContext                                  *StaleContextAggregate
 	metrics                                       []MetricResult
 	never                                         NeverRetrieved
 	indexLag                                      Figure[IndexLagSummary]
@@ -368,7 +370,7 @@ func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in 
 	if in.whyFailed == nil {
 		failed = w.failedByTool
 	}
-	stale := metricFigure(in.metrics, "C6")
+	stale := metricFigure(in.metrics, metricStaleContext)
 	noRetrievalTurnsTotal, failedCalls := 0, 0
 	for _, n := range noRetrieval {
 		noRetrievalTurnsTotal += n.turns
@@ -387,8 +389,8 @@ func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in 
 
 	var staleDocs []StaleSource
 	staleTotal := 0
-	if in.c6 != nil {
-		staleDocs, staleTotal = in.c6.StaleSources, in.c6.StaleSourcesTotal
+	if in.staleContext != nil {
+		staleDocs, staleTotal = in.staleContext.StaleSources, in.staleContext.StaleSourcesTotal
 	}
 	ids := make([]string, len(staleDocs))
 	for i, d := range staleDocs {
@@ -418,7 +420,7 @@ func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in 
 		Data: in.data,
 	}
 	out.Data.Ingest.LastReceived = lastEventBySide(in.signals)
-	out.Data.Freshness = freshnessFigure(in.c6, stale, in.days)
+	out.Data.Freshness = freshnessFigure(in.staleContext, stale, in.days)
 	return out, nil
 }
 
@@ -430,7 +432,7 @@ func whyOr(w *why, build func() Figure[Ratio]) Figure[Ratio] {
 	return build()
 }
 
-// readCapabilitySignals is S1 to S11 as the capabilities read gives them, with no ignored attributes and no derived rows.
+// readCapabilitySignals is every signal as the capabilities read gives them, with no ignored attributes and no derived rows.
 // The arms are the ones of the same snapshot, already probed by the caller.
 func readCapabilitySignals(ctx context.Context, tx db.TenantTx, env db.Environment, arms signalArms) ([]SignalCapability, error) {
 	times, err := loadSignalTimes(ctx, tx, env, arms)

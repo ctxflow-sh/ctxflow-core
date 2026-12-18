@@ -39,8 +39,15 @@ const props = defineProps<{
   kind?: EnvironmentKind;
 }>();
 
-const AGENT: readonly SignalId[] = ["S1", "S2", "S3", "S4", "S5", "S6"];
-const INGESTION: readonly SignalId[] = ["S9", "S10"];
+const AGENT: readonly SignalId[] = [
+  "agent-turns",
+  "identity",
+  "tools",
+  "retrieval-ids",
+  "item-metadata",
+  "item-hash",
+];
+const INGESTION: readonly SignalId[] = ["index-writes", "source-reads"];
 
 const groups = computed(() =>
   [

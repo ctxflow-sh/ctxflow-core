@@ -21,7 +21,7 @@ type metricsOutput struct{ Body EnvironmentMetricsBody }
 func registerMetrics(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "getEnvironmentMetrics", Method: http.MethodGet, Path: "/environments/{environmentId}/metrics",
-		Tags: []string{"Environments"}, Summary: "Metrics M3, M4, M5 and C6 of an environment",
+		Tags: []string{"Environments"}, Summary: "Metrics of an environment",
 		Description: "Each as numerator and denominator, filtered by `from` (inclusive), `to` (exclusive) and `agent`. " +
 			"A metric whose signals are missing is `unavailable` with the reason.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true},

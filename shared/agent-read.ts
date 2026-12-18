@@ -38,7 +38,7 @@ export const pageQuerySchema = z.object({
 
 /**
  * Filters of the conversation list and of its issue counts: `agent` (id), `user` (the user id as
- * received, `principalRef`), `document` (the C1 `source_id` of a document the conversation
+ * received, `principalRef`), `document` (the declared `source_id` of a document the conversation
  * retrieved) and `from` (inclusive) / `to` (exclusive). With `dateMode` `started` (default) the
  * range bounds the first time the conversation was seen; with `active` the conversation matches
  * when `last_seen >= from` and `first_seen < to` (any activity in the range). Same names and
@@ -123,7 +123,7 @@ export type AgentRef = z.infer<typeof agentRefSchema>;
 
 /**
  * What a conversation was about, as raw facts for its name (`displayName`, kind `conversation`).
- * Documents are C1 `source_id`s of the chunks it retrieved, ordered by the turns that retrieved
+ * Documents are declared `source_id`s of the chunks it retrieved, ordered by the turns that retrieved
  * them (most first), then by first retrieval, then by `source_id`. Tools are the tools it called
  * (a logical call with a tool row counts once, even when the tool retrieves; a bare retrieval
  * with no tool is left out), most calls first, then by name. Each list holds at
@@ -208,24 +208,24 @@ export const turnSummarySchema = z.object({
 });
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
 
-/** Keys of `ContextItemView.declaredC1` the UI shows (the C1 semconv keys, namespaced as sent). */
+/** Keys of `ContextItemView.declaredSource` the UI shows (the source semconv keys, namespaced as sent). */
 export const DECLARED_SOURCE_ID = "ctxflow.source_id";
 export const DECLARED_SOURCE_VERSION = "ctxflow.source_version";
 export const DECLARED_SOURCE_HASH = "ctxflow.source_hash";
-/** C7 key of a record item: the data source the tool read from (the group of Records). */
+/** Key of a record item: the data source the tool read from (the group of Records). */
 export const DECLARED_DATA_SOURCE = "ctxflow.data.source";
 
 const contextItemViewSchema = z.object({
   rank: z.number(),
-  /** `chunk`, or `record` (a row read by a tool: `declaredC1` then has `ctxflow.data.source` and, when the app declared it, `ctxflow.data.kind` (optional), and the item `ref` and `ctxflow.source_id` are `<source>/<id>`). */
+  /** `chunk`, or `record` (a row read by a tool: `declaredSource` then has `ctxflow.data.source` and, when the app declared it, `ctxflow.data.kind` (optional), and the item `ref` and `ctxflow.source_id` are `<source>/<id>`). */
   kind: z.string(),
   ref: z.string(),
   score: z.number().nullable(),
-  declaredC1: z.record(z.string(), z.string()).nullable(),
+  declaredSource: z.record(z.string(), z.string()).nullable(),
   /** True when the edge sent a content hash (the hash itself is not exposed). */
   hasContentHash: z.boolean(),
   /**
-   * 1-based position of the item among the distinct `item_ref`s of its document (the C1
+   * 1-based position of the item among the distinct `item_ref`s of its document (the declared
    * `source_id`, or the items without one) in the environment, by first retrieval then `item_ref`:
    * order of appearance, not position in the original. Null for an item with no id of its own and
    * for a record (it is no chunk).
@@ -236,7 +236,7 @@ const contextItemViewSchema = z.object({
   /** Title the instrumentation declared for the item's document or record; null when none. */
   sourceTitle: z.string().nullable(),
   /**
-   * State of the chunk in the index (C4) and of its source (C6) when it was retrieved. Read at
+   * State of the chunk in the index and of its source when it was retrieved. Read at
    * request time: a late observer event changes it on the next call. Never a default value: an
    * unknown state says why and what unlocks it.
    */

@@ -28,7 +28,7 @@ func missingWhy(signals []Signal, present map[Signal]bool) *why {
 		return nil
 	}
 	var docs *string
-	if m[0] == S9 || m[0] == S10 {
+	if m[0] == SignalIndexWrites || m[0] == SignalSourceReads {
 		docs = signalGuidePath(m[0])
 	}
 	return &why{reason: missingSignalsReason(m), unlockedBy: strp(missingSignalsUnlockedBy(m)), docsPath: docs}
@@ -37,14 +37,14 @@ func missingWhy(signals []Signal, present map[Signal]bool) *why {
 // na is the unavailable figure of a why.
 func na[T any](w why) Figure[T] { return unavailable[T](w.reason, w.unlockedBy, w.docsPath) }
 
-// documentSignals are the signals as the document views read them: S10 counts only when a document event exists (a
-// source read or a document delete), or when S10 is there and no record write is.
+// documentSignals are the signals as the document views read them: the source reads signal counts only when a document
+// event exists (a source read or a document delete), or when it is there and no record write is.
 func documentSignals(present map[Signal]bool, hasDocument, hasRecord bool) map[Signal]bool {
 	out := make(map[Signal]bool, len(present))
 	for s, ok := range present {
 		out[s] = ok
 	}
-	out[S10] = hasDocument || (present[S10] && !hasRecord)
+	out[SignalSourceReads] = hasDocument || (present[SignalSourceReads] && !hasRecord)
 	return out
 }
 
@@ -53,29 +53,29 @@ const (
 	pipelineLag     = "Not measured from the pipeline: it reads a source when it runs, not when the source changed, so a lag would only show the run time. Never approximated."
 )
 
-// lagFigure is the lag figure of the signals present: it needs S9 and S10 and is never measured from spans.
+// lagFigure is the lag figure of the signals present: it needs index writes and source reads and is never measured from spans.
 func lagFigure(present map[Signal]bool, pipeline bool) Figure[LagStats] {
-	if noIndex := missingWhy([]Signal{S9}, present); noIndex != nil {
-		if both := missingWhy([]Signal{S9, S10}, present); both != nil {
+	if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
+		if both := missingWhy([]Signal{SignalIndexWrites, SignalSourceReads}, present); both != nil {
 			return na[LagStats](*both)
 		}
 		return na[LagStats](*noIndex)
 	}
-	if noSource := missingWhy([]Signal{S10}, present); noSource != nil {
+	if noSource := missingWhy([]Signal{SignalSourceReads}, present); noSource != nil {
 		return na[LagStats](*noSource)
 	}
 	if pipeline {
 		return unavailable[LagStats](pipelineLag, nil, nil)
 	}
-	return unavailable[LagStats](observerNotRead, &n2Unlock, signalGuidePath(S10))
+	return unavailable[LagStats](observerNotRead, &contentHashUnlock, signalGuidePath(SignalSourceReads))
 }
 
-// idStabilityFigure is M2: it needs the history of each chunk of an observer, which is not read from the spans.
+// idStabilityFigure is the ID stability: it needs the history of each chunk of an observer, which is not read from the spans.
 func idStabilityFigure() Figure[[]IDStabilityRow] {
-	return unavailable[[]IDStabilityRow](observerNotRead, &n2Unlock, signalGuidePath(S9))
+	return unavailable[[]IDStabilityRow](observerNotRead, &contentHashUnlock, signalGuidePath(SignalIndexWrites))
 }
 
-// coverageSection is the C1 coverage per index and in total.
+// coverageSection is the declared-source coverage per index and in total.
 func coverageSection(rows []coverageRow) CoverageSection {
 	indexes := make([]IndexCoverage, len(rows))
 	live, covered := 0, 0
@@ -126,13 +126,13 @@ func dailyFigure(rows []dailyRow, from, to time.Time, capped bool) Figure[DailyC
 }
 
 const (
-	needsN2UpToDate = "Needs a hash of the source: a version alone (an ETag or mtime) cannot be compared with the content the index has."
-	noHashUpToDate  = "The ingestion sent neither a source hash nor an explicit source version: the chunks and the source carry nothing to compare."
-	hashUnlock      = "ctxflow.source_hash on the source reads and the chunks of the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)"
-	indexNoHash     = "Needs ctxflow.source_hash on the chunks: the chunks of this source carry no hash to compare with the source."
+	needsContentHashUpToDate = "Needs a hash of the source: a version alone (an ETag or mtime) cannot be compared with the content the index has."
+	noHashUpToDate           = "The ingestion sent neither a source hash nor an explicit source version: the chunks and the source carry nothing to compare."
+	hashUnlock               = "ctxflow.source_hash on the source reads and the chunks of the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)"
+	indexNoHash              = "Needs ctxflow.source_hash on the chunks: the chunks of this source carry no hash to compare with the source."
 )
 
-// upToDateFigure is "index up to date" of a row: n/a without S9, n/a when a hash is missing on either side.
+// upToDateFigure is "index up to date" of a row: n/a without index writes, n/a when a hash is missing on either side.
 func upToDateFigure(upToDate *bool, whyUnknown *string, noIndex *why) Figure[bool] {
 	if noIndex != nil {
 		return na[bool](*noIndex)
@@ -144,12 +144,12 @@ func upToDateFigure(upToDate *bool, whyUnknown *string, noIndex *why) Figure[boo
 		switch *whyUnknown {
 		case "pipeline_no_hash":
 			h := hashUnlock
-			return unavailable[bool](noHashUpToDate, &h, signalGuidePath(S10))
+			return unavailable[bool](noHashUpToDate, &h, signalGuidePath(SignalSourceReads))
 		case "index_no_hash":
-			return unavailable[bool](indexNoHash, &n2Unlock, signalGuidePath(S9))
+			return unavailable[bool](indexNoHash, &contentHashUnlock, signalGuidePath(SignalIndexWrites))
 		}
 	}
-	return unavailable[bool](needsN2UpToDate, &n2Unlock, signalGuidePath(S10))
+	return unavailable[bool](needsContentHashUpToDate, &contentHashUnlock, signalGuidePath(SignalSourceReads))
 }
 
 // versionKey is the key of the version an event names: its declared version, else its hash; nil when neither.
@@ -276,7 +276,7 @@ func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, tit
 	return items
 }
 
-// sourcesTotalsOf are the totals of the sources list: the index ones are n/a without S9.
+// sourcesTotalsOf are the totals of the sources list: the index ones are n/a without index writes.
 func sourcesTotalsOf(t sourcesTotals, noIndex *why) SourcesTotals {
 	out := SourcesTotals{Observed: available(t.Observed), ChangedInRange: available(t.Changed)}
 	if noIndex != nil {

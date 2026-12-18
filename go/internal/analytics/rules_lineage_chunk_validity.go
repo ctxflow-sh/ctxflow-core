@@ -5,30 +5,30 @@ import (
 	"slices"
 )
 
-// C4: was the chunk in the index when it was retrieved.
+// Chunk validity: was the chunk in the index when it was retrieved.
 
-// indexVerdict is C4 of one index and the candidates it gives to C6.
+// indexVerdict is the chunk validity of one index and the candidates it gives to the source state.
 type indexVerdict struct {
-	indexName  string
-	validity   string // valid, not_valid, unknown, ambiguous
-	reason     string
-	cur, nxt   *indexEvt
-	nxtDecides bool
-	curCand    bool
-	nxtCand    bool
-	c1Agree    bool
-	c1Conflict bool
+	indexName      string
+	validity       string // valid, not_valid, unknown, ambiguous
+	reason         string
+	cur, nxt       *indexEvt
+	nxtDecides     bool
+	curCand        bool
+	nxtCand        bool
+	indexAgrees    bool
+	indexConflicts bool
 }
 
-// c4Result is the validity of the item over every index that holds the chunk.
-type c4Result struct {
+// chunkValidityResult is the validity of the item over every index that holds the chunk.
+type chunkValidityResult struct {
 	validity string
 	reason   string
 	perIndex []indexVerdict
 }
 
-// c4Fixed is the validity fixed before any index event is read; ok is false when the events decide.
-func c4Fixed(s evalSubject, env lineageEnv, tq *int64) (validity, reason string, ok bool) {
+// chunkValidityFixed is the validity fixed before any index event is read; ok is false when the events decide.
+func chunkValidityFixed(s evalSubject, env lineageEnv, tq *int64) (validity, reason string, ok bool) {
 	switch {
 	case s.kind == "unverifiable":
 		return "unknown", "not_verifiable", true
@@ -38,7 +38,7 @@ func c4Fixed(s evalSubject, env lineageEnv, tq *int64) (validity, reason string,
 		return "unknown", "not_a_chunk", true
 	case tq == nil:
 		return "unknown", "no_retrieval_time", true
-	case !env.hasS9:
+	case !env.hasIndexWrites:
 		return "unknown", "no_index_signal", true
 	}
 	return "", "", false
@@ -67,15 +67,15 @@ func indexValidityOf(cur, nxt *indexEvt, nxtPlay bool, tq int64, firstObs int64)
 	return "valid", "in_interval"
 }
 
-// c1AgreeOf is whether a live index event agrees with the subject: hash, source key and version all match.
-func c1AgreeOf(s evalSubject, cur indexEvt) bool {
+// indexAgreesOf is whether a live index event agrees with the subject: hash, source key and version all match.
+func indexAgreesOf(s evalSubject, cur indexEvt) bool {
 	return s.spanHash != nil && eq(cur.sourceHash, s.spanHash) &&
 		(s.sourceKey == nil || eq(cur.sourceID, s.sourceKey)) &&
 		(s.spanVer == nil || eq(cur.version, s.spanVer))
 }
 
-// c1ConflictOf is whether a live index event conflicts with the subject: any known field differs.
-func c1ConflictOf(s evalSubject, cur indexEvt) bool {
+// indexConflictsOf is whether a live index event conflicts with the subject: any known field differs.
+func indexConflictsOf(s evalSubject, cur indexEvt) bool {
 	return differs(s.spanHash, cur.sourceHash) || differs(s.sourceKey, cur.sourceID) || differs(s.spanVer, cur.version)
 }
 
@@ -90,7 +90,7 @@ func sourceOk(s evalSubject, e indexEvt) bool {
 	return s.sourceKey == nil || e.sourceID == nil || *e.sourceID == *s.sourceKey
 }
 
-// indexVerdictOf is C4 of one index (the rules of one index, over the events of that index).
+// indexVerdictOf is the chunk validity of one index (the rules of one index, over the events of that index).
 func indexVerdictOf(s evalSubject, env lineageEnv, indexName string, events []indexEvt, tq int64) indexVerdict {
 	ci, ni := around(events, tq)
 	var cur, nxt *indexEvt
@@ -114,15 +114,15 @@ func indexVerdictOf(s evalSubject, env lineageEnv, indexName string, events []in
 		nxtCand:    nxtPlay && live && nxt.op != "delete" && sourceOk(s, *nxt),
 	}
 	if live {
-		v.c1Agree, v.c1Conflict = c1AgreeOf(s, *cur), c1ConflictOf(s, *cur)
+		v.indexAgrees, v.indexConflicts = indexAgreesOf(s, *cur), indexConflictsOf(s, *cur)
 	}
 	return v
 }
 
-// c4Of is C4 of the item over every index that holds the chunk.
-func c4Of(s evalSubject, env lineageEnv, events []indexEvt, tq *int64) c4Result {
-	if validity, reason, ok := c4Fixed(s, env, tq); ok {
-		return c4Result{validity: validity, reason: reason}
+// chunkValidityOf is the chunk validity of the item over every index that holds the chunk.
+func chunkValidityOf(s evalSubject, env lineageEnv, events []indexEvt, tq *int64) chunkValidityResult {
+	if validity, reason, ok := chunkValidityFixed(s, env, tq); ok {
+		return chunkValidityResult{validity: validity, reason: reason}
 	}
 	var names []string
 	byIndex := map[string][]indexEvt{}
@@ -136,12 +136,12 @@ func c4Of(s evalSubject, env lineageEnv, events []indexEvt, tq *int64) c4Result 
 	for i, n := range names {
 		perIndex[i] = indexVerdictOf(s, env, n, byIndex[n], *tq)
 	}
-	validity, reason := c4Combine(perIndex)
-	return c4Result{validity: validity, reason: reason, perIndex: perIndex}
+	validity, reason := chunkValidityCombine(perIndex)
+	return chunkValidityResult{validity: validity, reason: reason, perIndex: perIndex}
 }
 
-// c4Combine is the validity and reason of the indexes together.
-func c4Combine(perIndex []indexVerdict) (validity, reason string) {
+// chunkValidityCombine is the validity and reason of the indexes together.
+func chunkValidityCombine(perIndex []indexVerdict) (validity, reason string) {
 	has := func(v string) bool {
 		return slices.ContainsFunc(perIndex, func(p indexVerdict) bool { return p.validity == v })
 	}

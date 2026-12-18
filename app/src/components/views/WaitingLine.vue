@@ -20,7 +20,7 @@ defineEmits<{ check: [] }>();
 const endpoint = otlpEndpoint(location.origin);
 
 /** The signals a first trace usually carries, in the order they show up. */
-const AWAITED = ["S1", "S2", "S3", "S4"] as const;
+const AWAITED = ["agent-turns", "identity", "tools", "retrieval-ids"] as const;
 const rows = computed(() =>
   props.caps.signals.filter((s) => AWAITED.some((a) => a === s.signal)),
 );

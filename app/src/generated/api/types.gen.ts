@@ -206,33 +206,6 @@ export type AnalyticsAtRead = {
     state: 'current' | 'stale' | 'unknown';
 };
 
-export type AnalyticsC6CoverageBody = {
-    ambiguous: number;
-    known: number;
-    knownByLevel: AnalyticsC6LevelsBody;
-    sources: AnalyticsC6SourcesBody;
-    total: number;
-    truncated: boolean;
-    unknown: Array<AnalyticsC6UnknownBody>;
-};
-
-export type AnalyticsC6LevelsBody = {
-    N1: number;
-    N2: number;
-};
-
-export type AnalyticsC6SourcesBody = {
-    known: number;
-    retrieved: number;
-};
-
-export type AnalyticsC6UnknownBody = {
-    count: number;
-    reason: string;
-    reasonCode: 'source_deleted' | 'chunk_deleted' | 'hash_mismatch' | 'hash_match' | 'version_mismatch' | 'version_match' | 'not_verifiable' | 'content_mismatch' | 'hash_ambiguous' | 'within_poll_window' | 'resync_gap' | 'multiple_sources' | 'multiple_indexes' | 'no_source_id' | 'no_item_hash' | 'source_not_observed' | 'source_level_n1' | 'no_published_hash' | 'no_source_signal' | 'no_retrieval_time';
-    unlockedBy: string | null;
-};
-
 export type AnalyticsCallActivityBody = {
     operations: Array<AnalyticsOperationView>;
     transport: Array<AnalyticsOperationView>;
@@ -300,7 +273,7 @@ export type AnalyticsChunkWrites = {
 
 export type AnalyticsContextItemBody = {
     chunkOrdinal: number | null;
-    declaredC1: {
+    declaredSource: {
         [key: string]: string;
     } | null;
     hasContentHash: boolean;
@@ -1029,7 +1002,7 @@ export type AnalyticsIgnoredByReason = {
 export type AnalyticsIndexCoverageBody = {
     coverage: AnalyticsFigureBodyRatio;
     indexName: string;
-    level: 'N1' | 'N2';
+    level: 'versions-only' | 'content-hashes';
     liveChunks: number;
 };
 
@@ -1044,8 +1017,8 @@ export type AnalyticsIndexHealthBody = {
 };
 
 export type AnalyticsIndexLagSummary = {
-    medianS: number | null;
-    p95S: number | null;
+    medianSeconds: number | null;
+    p95Seconds: number | null;
 };
 
 export type AnalyticsIngestReceived = {
@@ -1064,14 +1037,14 @@ export type AnalyticsIssueCounts = {
 export type AnalyticsItemLineageBody = {
     confidence: 'verified' | 'observed' | 'unresolved';
     evidenceIds: Array<number>;
-    hashOrigin: 'span' | 'index-c1' | null;
+    hashOrigin: 'span' | 'index' | null;
     indexEventIds: Array<number>;
     indexNames: Array<string>;
     latest: AnalyticsLatestSourceBody | null;
     published: AnalyticsPublishedBody;
     sourceEventIds: Array<number>;
     sourceReason: string;
-    sourceReasonCode: 'source_deleted' | 'chunk_deleted' | 'hash_mismatch' | 'hash_match' | 'version_mismatch' | 'version_match' | 'not_verifiable' | 'content_mismatch' | 'hash_ambiguous' | 'within_poll_window' | 'resync_gap' | 'multiple_sources' | 'multiple_indexes' | 'no_source_id' | 'no_item_hash' | 'source_not_observed' | 'source_level_n1' | 'no_published_hash' | 'no_source_signal' | 'no_retrieval_time';
+    sourceReasonCode: 'source_deleted' | 'chunk_deleted' | 'hash_mismatch' | 'hash_match' | 'version_mismatch' | 'version_match' | 'not_verifiable' | 'content_mismatch' | 'hash_ambiguous' | 'within_poll_window' | 'resync_gap' | 'multiple_sources' | 'multiple_indexes' | 'no_source_id' | 'no_item_hash' | 'source_not_observed' | 'source_level_versions_only' | 'no_published_hash' | 'no_source_signal' | 'no_retrieval_time';
     sourceState: 'current' | 'stale' | 'unknown' | 'ambiguous';
     sourceUnlockedBy: string | null;
     t: string | null;
@@ -1103,8 +1076,8 @@ export type AnalyticsLagPending = {
 export type AnalyticsLagStats = {
     maxS: number | null;
     measured: number;
-    medianS: number | null;
-    p95S: number | null;
+    medianSeconds: number | null;
+    p95Seconds: number | null;
     pending: AnalyticsLagPending;
     uncertaintyS: number;
 };
@@ -1122,7 +1095,7 @@ export type AnalyticsLastRuns = {
 export type AnalyticsLatestSourceBody = {
     deleted: boolean;
     hash: string | null;
-    level: 'N1' | 'N2';
+    level: 'versions-only' | 'content-hashes';
     observedAt: string;
     version: string | null;
     versionFacts: AnalyticsVersionFacts | null;
@@ -1131,14 +1104,14 @@ export type AnalyticsLatestSourceBody = {
 export type AnalyticsMatchGuardBody = {
     complete: boolean;
     matchRate: AnalyticsRatio | null;
-    s4Coverage: AnalyticsRatio | null;
+    retrievalIdCoverage: AnalyticsRatio | null;
 };
 
 export type AnalyticsMetricResultBody = {
-    coverage: AnalyticsC6CoverageBody | null;
+    coverage: AnalyticsStaleContextCoverageBody | null;
     definition: string;
     denominator: number | null;
-    id: 'M3' | 'M4' | 'M5' | 'C6';
+    id: 'retrievals-with-ids' | 'tool-calls-linked' | 'turns-rebuilt' | 'stale-context';
     label: string;
     numerator: number | null;
     ratio: number | null;
@@ -1214,7 +1187,7 @@ export type AnalyticsNotMeasured = {
     docsPath: string | null;
     figure: string;
     label: string;
-    signal: 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8' | 'S9' | 'S10' | 'S11';
+    signal: 'agent-turns' | 'identity' | 'tools' | 'retrieval-ids' | 'item-metadata' | 'item-hash' | 'usage' | 'ingestion' | 'index-writes' | 'source-reads' | 'target-system';
 };
 
 export type AnalyticsNotThroughInput = {
@@ -1440,7 +1413,7 @@ export type AnalyticsProvenanceStart = {
 
 export type AnalyticsPublishedBody = {
     hash: string | null;
-    level: 'N1' | 'N2' | null;
+    level: 'versions-only' | 'content-hashes' | null;
     sourceName: string | null;
     version: string | null;
     versionFacts: AnalyticsVersionFacts | null;
@@ -1581,7 +1554,7 @@ export type AnalyticsSignalCapabilityBody = {
     lastSeen: string | null;
     name: string;
     present: boolean;
-    signal: 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8' | 'S9' | 'S10' | 'S11';
+    signal: 'agent-turns' | 'identity' | 'tools' | 'retrieval-ids' | 'item-metadata' | 'item-hash' | 'usage' | 'ingestion' | 'index-writes' | 'source-reads' | 'target-system';
     state: 'active' | 'stopped' | 'never_seen' | 'not_collected';
     stoppedDaysAgo: number | null;
     unlockedBy: string | null;
@@ -1614,7 +1587,7 @@ export type AnalyticsSourceRowBody = {
     hash: string | null;
     indexUpToDate: AnalyticsFigureBodyBool;
     lastChangedAt: string | null;
-    level: 'N1' | 'N2';
+    level: 'versions-only' | 'content-hashes';
     liveChunks: AnalyticsFigureBodyInt;
     op: 'insert' | 'update' | 'delete';
     sourceId: string;
@@ -1629,6 +1602,33 @@ export type AnalyticsSourcesTotalsBody = {
     deletedStillIndexed: AnalyticsFigureBodyInt;
     indexBehind: AnalyticsFigureBodyInt;
     observed: AnalyticsFigureBodyInt;
+};
+
+export type AnalyticsStaleContextCoverageBody = {
+    ambiguous: number;
+    known: number;
+    knownByLevel: AnalyticsStaleContextLevelsBody;
+    sources: AnalyticsStaleContextSourcesBody;
+    total: number;
+    truncated: boolean;
+    unknown: Array<AnalyticsStaleContextUnknownBody>;
+};
+
+export type AnalyticsStaleContextLevelsBody = {
+    contentHashes: number;
+    versionsOnly: number;
+};
+
+export type AnalyticsStaleContextSourcesBody = {
+    known: number;
+    retrieved: number;
+};
+
+export type AnalyticsStaleContextUnknownBody = {
+    count: number;
+    reason: string;
+    reasonCode: 'source_deleted' | 'chunk_deleted' | 'hash_mismatch' | 'hash_match' | 'version_mismatch' | 'version_match' | 'not_verifiable' | 'content_mismatch' | 'hash_ambiguous' | 'within_poll_window' | 'resync_gap' | 'multiple_sources' | 'multiple_indexes' | 'no_source_id' | 'no_item_hash' | 'source_not_observed' | 'source_level_versions_only' | 'no_published_hash' | 'no_source_signal' | 'no_retrieval_time';
+    unlockedBy: string | null;
 };
 
 export type AnalyticsStaleDocumentItem = {
@@ -1711,7 +1711,7 @@ export type AnalyticsStoppedSignalItem = {
     daysAgo: number;
     kind: 'stopped_signal';
     name: string;
-    signal: 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8' | 'S9' | 'S10' | 'S11';
+    signal: 'agent-turns' | 'identity' | 'tools' | 'retrieval-ids' | 'item-metadata' | 'item-hash' | 'usage' | 'ingestion' | 'index-writes' | 'source-reads' | 'target-system';
 };
 
 export type AnalyticsTextValue = {
@@ -2109,7 +2109,7 @@ export type EnvironmentsStatusBody = {
 export type EnvironmentsStoppedBody = {
     daysAgo: number;
     name: string;
-    signal: 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8' | 'S9' | 'S10' | 'S11';
+    signal: 'agent-turns' | 'identity' | 'tools' | 'retrieval-ids' | 'item-metadata' | 'item-hash' | 'usage' | 'ingestion' | 'index-writes' | 'source-reads' | 'target-system';
 };
 
 export type EnvkeysCreatedKeyBody = {

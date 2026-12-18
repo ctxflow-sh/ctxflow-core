@@ -62,7 +62,7 @@ func registerCatalog(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "listCatalogDocuments", Method: http.MethodGet, Path: "/projects/{projectId}/catalog/documents", Tags: []string{catalogTag},
 		Summary: "Documents the agents retrieved in a project",
-		Description: "Grouped by C1 `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the " +
+		Description: "Grouped by declared `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the " +
 			"last page. Only ids, versions and counts: never content.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true},
 		Errors: []apierr.Code{apierr.NotFound, apierr.Validation},
@@ -73,7 +73,7 @@ func registerCatalog(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "listCatalogChunks", Method: http.MethodGet, Path: "/projects/{projectId}/catalog/chunks", Tags: []string{catalogTag},
 		Summary: "Chunks of one document of the catalog",
-		Description: "Most retrieved first. The document is `source` (a C1 `source_id`) or `unknownSource=true` for the items that declared none. " +
+		Description: "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. " +
 			"Never content.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP:    &api.MCP{Expose: true, Description: "Takes a `source` id from listCatalogDocuments."},

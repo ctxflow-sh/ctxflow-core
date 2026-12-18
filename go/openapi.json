@@ -1032,122 +1032,6 @@
         ],
         "type": "object"
       },
-      "AnalyticsC6CoverageBody": {
-        "properties": {
-          "ambiguous": {
-            "type": "integer"
-          },
-          "known": {
-            "type": "integer"
-          },
-          "knownByLevel": {
-            "$ref": "#/components/schemas/AnalyticsC6LevelsBody"
-          },
-          "sources": {
-            "$ref": "#/components/schemas/AnalyticsC6SourcesBody"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "truncated": {
-            "type": "boolean"
-          },
-          "unknown": {
-            "items": {
-              "$ref": "#/components/schemas/AnalyticsC6UnknownBody"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "total",
-          "known",
-          "ambiguous",
-          "unknown",
-          "knownByLevel",
-          "sources",
-          "truncated"
-        ],
-        "type": "object"
-      },
-      "AnalyticsC6LevelsBody": {
-        "properties": {
-          "N1": {
-            "type": "integer"
-          },
-          "N2": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "N1",
-          "N2"
-        ],
-        "type": "object"
-      },
-      "AnalyticsC6SourcesBody": {
-        "properties": {
-          "known": {
-            "type": "integer"
-          },
-          "retrieved": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "known",
-          "retrieved"
-        ],
-        "type": "object"
-      },
-      "AnalyticsC6UnknownBody": {
-        "properties": {
-          "count": {
-            "type": "integer"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "reasonCode": {
-            "enum": [
-              "source_deleted",
-              "chunk_deleted",
-              "hash_mismatch",
-              "hash_match",
-              "version_mismatch",
-              "version_match",
-              "not_verifiable",
-              "content_mismatch",
-              "hash_ambiguous",
-              "within_poll_window",
-              "resync_gap",
-              "multiple_sources",
-              "multiple_indexes",
-              "no_source_id",
-              "no_item_hash",
-              "source_not_observed",
-              "source_level_n1",
-              "no_published_hash",
-              "no_source_signal",
-              "no_retrieval_time"
-            ],
-            "type": "string"
-          },
-          "unlockedBy": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "reasonCode",
-          "reason",
-          "count",
-          "unlockedBy"
-        ],
-        "type": "object"
-      },
       "AnalyticsCallActivityBody": {
         "properties": {
           "operations": {
@@ -1440,7 +1324,7 @@
               "null"
             ]
           },
-          "declaredC1": {
+          "declaredSource": {
             "additionalProperties": {
               "type": "string"
             },
@@ -1493,7 +1377,7 @@
           "kind",
           "ref",
           "score",
-          "declaredC1",
+          "declaredSource",
           "hasContentHash",
           "chunkOrdinal",
           "version",
@@ -4758,8 +4642,8 @@
           },
           "level": {
             "enum": [
-              "N1",
-              "N2"
+              "versions-only",
+              "content-hashes"
             ],
             "type": "string"
           },
@@ -4812,14 +4696,14 @@
       },
       "AnalyticsIndexLagSummary": {
         "properties": {
-          "medianS": {
+          "medianSeconds": {
             "format": "double",
             "type": [
               "number",
               "null"
             ]
           },
-          "p95S": {
+          "p95Seconds": {
             "format": "double",
             "type": [
               "number",
@@ -4828,8 +4712,8 @@
           }
         },
         "required": [
-          "medianS",
-          "p95S"
+          "medianSeconds",
+          "p95Seconds"
         ],
         "type": "object"
       },
@@ -4903,7 +4787,7 @@
           "hashOrigin": {
             "enum": [
               "span",
-              "index-c1",
+              "index",
               null
             ],
             "type": [
@@ -4963,7 +4847,7 @@
               "no_source_id",
               "no_item_hash",
               "source_not_observed",
-              "source_level_n1",
+              "source_level_versions_only",
               "no_published_hash",
               "no_source_signal",
               "no_retrieval_time"
@@ -5139,14 +5023,14 @@
           "measured": {
             "type": "integer"
           },
-          "medianS": {
+          "medianSeconds": {
             "format": "double",
             "type": [
               "number",
               "null"
             ]
           },
-          "p95S": {
+          "p95Seconds": {
             "format": "double",
             "type": [
               "number",
@@ -5162,8 +5046,8 @@
           }
         },
         "required": [
-          "medianS",
-          "p95S",
+          "medianSeconds",
+          "p95Seconds",
           "maxS",
           "measured",
           "pending",
@@ -5223,8 +5107,8 @@
           },
           "level": {
             "enum": [
-              "N1",
-              "N2"
+              "versions-only",
+              "content-hashes"
             ],
             "type": "string"
           },
@@ -5273,7 +5157,7 @@
               }
             ]
           },
-          "s4Coverage": {
+          "retrievalIdCoverage": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AnalyticsRatio"
@@ -5286,7 +5170,7 @@
         },
         "required": [
           "matchRate",
-          "s4Coverage",
+          "retrievalIdCoverage",
           "complete"
         ],
         "type": "object"
@@ -5296,13 +5180,13 @@
           "coverage": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/AnalyticsC6CoverageBody"
+                "$ref": "#/components/schemas/AnalyticsStaleContextCoverageBody"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "What is known and what is not (C6 only); null for the metrics that count every unit."
+            "description": "What is known and what is not (stale context only); null for the metrics that count every unit."
           },
           "definition": {
             "type": "string"
@@ -5315,10 +5199,10 @@
           },
           "id": {
             "enum": [
-              "M3",
-              "M4",
-              "M5",
-              "C6"
+              "retrievals-with-ids",
+              "tool-calls-linked",
+              "turns-rebuilt",
+              "stale-context"
             ],
             "type": "string"
           },
@@ -5643,17 +5527,17 @@
           },
           "signal": {
             "enum": [
-              "S1",
-              "S2",
-              "S3",
-              "S4",
-              "S5",
-              "S6",
-              "S7",
-              "S8",
-              "S9",
-              "S10",
-              "S11"
+              "agent-turns",
+              "identity",
+              "tools",
+              "retrieval-ids",
+              "item-metadata",
+              "item-hash",
+              "usage",
+              "ingestion",
+              "index-writes",
+              "source-reads",
+              "target-system"
             ],
             "type": "string"
           }
@@ -6783,8 +6667,8 @@
           },
           "level": {
             "enum": [
-              "N1",
-              "N2",
+              "versions-only",
+              "content-hashes",
               null
             ],
             "type": [
@@ -7392,17 +7276,17 @@
           },
           "signal": {
             "enum": [
-              "S1",
-              "S2",
-              "S3",
-              "S4",
-              "S5",
-              "S6",
-              "S7",
-              "S8",
-              "S9",
-              "S10",
-              "S11"
+              "agent-turns",
+              "identity",
+              "tools",
+              "retrieval-ids",
+              "item-metadata",
+              "item-hash",
+              "usage",
+              "ingestion",
+              "index-writes",
+              "source-reads",
+              "target-system"
             ],
             "type": "string"
           },
@@ -7553,8 +7437,8 @@
           },
           "level": {
             "enum": [
-              "N1",
-              "N2"
+              "versions-only",
+              "content-hashes"
             ],
             "type": "string"
           },
@@ -7635,6 +7519,122 @@
           "changedInRange",
           "deletedStillIndexed",
           "indexBehind"
+        ],
+        "type": "object"
+      },
+      "AnalyticsStaleContextCoverageBody": {
+        "properties": {
+          "ambiguous": {
+            "type": "integer"
+          },
+          "known": {
+            "type": "integer"
+          },
+          "knownByLevel": {
+            "$ref": "#/components/schemas/AnalyticsStaleContextLevelsBody"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/AnalyticsStaleContextSourcesBody"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "unknown": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsStaleContextUnknownBody"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "total",
+          "known",
+          "ambiguous",
+          "unknown",
+          "knownByLevel",
+          "sources",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "AnalyticsStaleContextLevelsBody": {
+        "properties": {
+          "contentHashes": {
+            "type": "integer"
+          },
+          "versionsOnly": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "versionsOnly",
+          "contentHashes"
+        ],
+        "type": "object"
+      },
+      "AnalyticsStaleContextSourcesBody": {
+        "properties": {
+          "known": {
+            "type": "integer"
+          },
+          "retrieved": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "known",
+          "retrieved"
+        ],
+        "type": "object"
+      },
+      "AnalyticsStaleContextUnknownBody": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reasonCode": {
+            "enum": [
+              "source_deleted",
+              "chunk_deleted",
+              "hash_mismatch",
+              "hash_match",
+              "version_mismatch",
+              "version_match",
+              "not_verifiable",
+              "content_mismatch",
+              "hash_ambiguous",
+              "within_poll_window",
+              "resync_gap",
+              "multiple_sources",
+              "multiple_indexes",
+              "no_source_id",
+              "no_item_hash",
+              "source_not_observed",
+              "source_level_versions_only",
+              "no_published_hash",
+              "no_source_signal",
+              "no_retrieval_time"
+            ],
+            "type": "string"
+          },
+          "unlockedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reasonCode",
+          "reason",
+          "count",
+          "unlockedBy"
         ],
         "type": "object"
       },
@@ -8000,17 +8000,17 @@
           },
           "signal": {
             "enum": [
-              "S1",
-              "S2",
-              "S3",
-              "S4",
-              "S5",
-              "S6",
-              "S7",
-              "S8",
-              "S9",
-              "S10",
-              "S11"
+              "agent-turns",
+              "identity",
+              "tools",
+              "retrieval-ids",
+              "item-metadata",
+              "item-hash",
+              "usage",
+              "ingestion",
+              "index-writes",
+              "source-reads",
+              "target-system"
             ],
             "type": "string"
           }
@@ -9840,17 +9840,17 @@
           },
           "signal": {
             "enum": [
-              "S1",
-              "S2",
-              "S3",
-              "S4",
-              "S5",
-              "S6",
-              "S7",
-              "S8",
-              "S9",
-              "S10",
-              "S11"
+              "agent-turns",
+              "identity",
+              "tools",
+              "retrieval-ids",
+              "item-metadata",
+              "item-hash",
+              "usage",
+              "ingestion",
+              "index-writes",
+              "source-reads",
+              "target-system"
             ],
             "type": "string"
           }
@@ -15341,7 +15341,7 @@
             "description": "503"
           }
         },
-        "summary": "Signals S1-S11 of an environment",
+        "summary": "Signals of an environment",
         "tags": [
           "Environments"
         ],
@@ -16715,7 +16715,7 @@
     },
     "/environments/{environmentId}/data/delivered": {
       "get": {
-        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without S4 the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content.",
+        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content.",
         "operationId": "getDeliveredContext",
         "parameters": [
           {
@@ -16906,7 +16906,7 @@
     },
     "/environments/{environmentId}/data/index-health": {
       "get": {
-        "description": "C1 coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0.",
+        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0.",
         "operationId": "getIndexHealth",
         "parameters": [
           {
@@ -17097,7 +17097,7 @@
     },
     "/environments/{environmentId}/data/never-retrieved": {
       "get": {
-        "description": "By document or by chunk (`level`), keyset-paged. Without S4 or S9, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.",
+        "description": "By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.",
         "operationId": "getNeverRetrieved",
         "parameters": [
           {
@@ -18547,7 +18547,7 @@
             "description": "503"
           }
         },
-        "summary": "Metrics M3, M4, M5 and C6 of an environment",
+        "summary": "Metrics of an environment",
         "tags": [
           "Environments"
         ],
@@ -25351,7 +25351,7 @@
     },
     "/projects/{projectId}/catalog/chunks": {
       "get": {
-        "description": "Most retrieved first. The document is `source` (a C1 `source_id`) or `unknownSource=true` for the items that declared none. Never content.",
+        "description": "Most retrieved first. The document is `source` (a declared `source_id`) or `unknownSource=true` for the items that declared none. Never content.",
         "operationId": "listCatalogChunks",
         "parameters": [
           {
@@ -25589,7 +25589,7 @@
     },
     "/projects/{projectId}/catalog/documents": {
       "get": {
-        "description": "Grouped by C1 `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
+        "description": "Grouped by declared `source_id`, most retrieved first. Items with no `source_id` form one row with `sourceId: null`, sorted last on the last page. Only ids, versions and counts: never content.",
         "operationId": "listCatalogDocuments",
         "parameters": [
           {

@@ -238,7 +238,7 @@ export function deriveAccess(input: AccessInput): AccessResult {
  * Access of a tool, from what its child calls did (`children`: the access of each child
  * operation, with `write` for every `data.write` under it). The declared operation of the tool is
  * checked, not obeyed: it counts only when there is nothing observed. `write` if any child writes;
- * else `read` if all read; with no child, `read` when the tool returned C7 records (it read them:
+ * else `read` if all read; with no child, `read` when the tool returned records (it read them:
  * observed), else the declared one; else `unknown`.
  */
 export function deriveToolAccess(

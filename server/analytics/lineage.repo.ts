@@ -9,15 +9,15 @@
  */
 import { sql, type SQL } from "drizzle-orm";
 import {
-  C6_REASON_STATE,
-  c6Unavailable,
+  SOURCE_REASON_STATE,
+  staleContextUnavailable,
   LINEAGE_REASON_TEXT,
   LINEAGE_UNLOCKED_BY,
   OBSERVER_LEVELS,
-  type C4ReasonCode,
-  type C6Coverage,
-  type C6ReasonCode,
-  type C6State,
+  type ChunkValidityReasonCode,
+  type StaleContextCoverage,
+  type SourceStateReasonCode,
+  type SourceState,
   type ItemLineage,
   type LatestSource,
   type ObserverLevel,
@@ -100,8 +100,8 @@ interface LineageSubject {
 
 /** What the environment has: whether it records index events and source reads, and a pipeline. */
 interface LineageEnv {
-  hasS9: boolean;
-  hasS10: boolean;
+  hasIndexWrites: boolean;
+  hasSourceReads: boolean;
   /** The environment has pipeline-origin index events: they win over the observer's. */
   pipe: boolean;
   /** First event time of each index name, in microseconds. */
@@ -111,9 +111,9 @@ interface LineageEnv {
 /** The result of `lineageVerdict`, before the facts the caller adds (versions, latest). */
 interface Verdict {
   validity: ItemLineage["validity"];
-  validityReasonCode: C4ReasonCode;
-  sourceState: C6State;
-  sourceReasonCode: C6ReasonCode;
+  validityReasonCode: ChunkValidityReasonCode;
+  sourceState: SourceState;
+  sourceReasonCode: SourceStateReasonCode;
   publishedHash: string | null;
   publishedVersion: string | null;
   publishedLevel: ObserverLevel | null;
@@ -145,7 +145,7 @@ type SourceCode =
   | "source_deleted"
   | "version_match"
   | "version_mismatch"
-  | "source_level_n1"
+  | "source_level_versions_only"
   | "no_published_hash"
   | "no_item_hash"
   | "hash_match"
@@ -160,7 +160,7 @@ const CODE_RANK: Record<SourceCode, number> = {
   version_match: 2,
   no_item_hash: 3,
   no_published_hash: 4,
-  source_level_n1: 4,
+  source_level_versions_only: 4,
   source_not_observed: 5,
 };
 
@@ -168,7 +168,7 @@ const CODE_RANK: Record<SourceCode, number> = {
 interface IndexVerdict {
   indexName: string;
   validity: "valid" | "not_valid" | "unknown" | "ambiguous";
-  reason: C4ReasonCode;
+  reason: ChunkValidityReasonCode;
   cur: IndexEvt | null;
   nxt: IndexEvt | null;
   nxtDecides: boolean;
@@ -316,10 +316,10 @@ function c4Of(
   tq: number | null,
 ): {
   validity: Verdict["validity"];
-  reason: C4ReasonCode;
+  reason: ChunkValidityReasonCode;
   perIndex: IndexVerdict[];
 } {
-  const fixed = ((): [Verdict["validity"], C4ReasonCode] | null => {
+  const fixed = ((): [Verdict["validity"], ChunkValidityReasonCode] | null => {
     if (subject.kind === "unverifiable") return ["unknown", "not_verifiable"];
     if (
       subject.kind === "content_mismatch" ||
@@ -329,7 +329,7 @@ function c4Of(
     }
     if (subject.kind !== "chunk") return ["unknown", "not_a_chunk"];
     if (tq === null) return ["unknown", "no_retrieval_time"];
-    if (!env.hasS9) return ["unknown", "no_index_signal"];
+    if (!env.hasIndexWrites) return ["unknown", "no_index_signal"];
     return null;
   })();
   if (fixed !== null)
@@ -350,7 +350,7 @@ function c4Of(
       .filter((p) => p.validity === "valid" || p.validity === "not_valid")
       .map((p) => p.validity),
   );
-  const firstOf = (v: IndexVerdict["validity"]): C4ReasonCode =>
+  const firstOf = (v: IndexVerdict["validity"]): ChunkValidityReasonCode =>
     perIndex
       .filter((p) => p.validity === v)
       .map((p) => p.reason)
@@ -379,9 +379,9 @@ interface SourceRow {
   nxtPlay: boolean;
 }
 
-interface C6Out {
-  state: C6State;
-  reason: C6ReasonCode;
+interface SourceStateOutcome {
+  state: SourceState;
+  reason: SourceStateReasonCode;
   hash: string | null;
   version: string | null;
   level: ObserverLevel | null;
@@ -390,7 +390,10 @@ interface C6Out {
 }
 
 /** A C6 outcome with no published hash, version, level, writer or seqs. */
-function c6None(state: C6State, reason: C6ReasonCode): C6Out {
+function emptySourceOutcome(
+  state: SourceState,
+  reason: SourceStateReasonCode,
+): SourceStateOutcome {
   return {
     state,
     reason,
@@ -403,25 +406,28 @@ function c6None(state: C6State, reason: C6ReasonCode): C6Out {
 }
 
 /** The C6 outcome fixed before any source is read, or null when the sources decide. */
-function c6Gate(
+function sourceStateGate(
   subject: LineageSubject,
   env: LineageEnv,
   rows: readonly SourceRow[],
   tq: number | null,
-): C6Out | null {
+): SourceStateOutcome | null {
   if (subject.kind === "unverifiable") {
-    return c6None("unknown", "not_verifiable");
+    return emptySourceOutcome("unknown", "not_verifiable");
   }
   if (
     subject.kind === "content_mismatch" ||
     subject.kind === "hash_ambiguous"
   ) {
-    return c6None("ambiguous", subject.kind);
+    return emptySourceOutcome("ambiguous", subject.kind);
   }
-  if (subject.sourceId === null) return c6None("unknown", "no_source_id");
-  if (tq === null) return c6None("unknown", "no_retrieval_time");
-  if (!env.hasS10) return c6None("unknown", "no_source_signal");
-  if (rows.length === 0) return c6None("unknown", "source_not_observed");
+  if (subject.sourceId === null)
+    return emptySourceOutcome("unknown", "no_source_id");
+  if (tq === null) return emptySourceOutcome("unknown", "no_retrieval_time");
+  if (!env.hasSourceReads)
+    return emptySourceOutcome("unknown", "no_source_signal");
+  if (rows.length === 0)
+    return emptySourceOutcome("unknown", "source_not_observed");
   return null;
 }
 
@@ -432,11 +438,11 @@ function compareStrings(a: string, b: string): number {
 }
 
 /** The reason of an `unknown` C6 outcome, by priority among the codes of the sources. */
-function unknownReasonOf(codes: ReadonlySet<string>): C6ReasonCode {
-  const priority: C6ReasonCode[] = [
+function unknownReasonOf(codes: ReadonlySet<string>): SourceStateReasonCode {
+  const priority: SourceStateReasonCode[] = [
     "no_item_hash",
     "no_published_hash",
-    "source_level_n1",
+    "source_level_versions_only",
   ];
   return priority.find((r) => codes.has(r)) ?? "source_not_observed";
 }
@@ -448,8 +454,8 @@ function combine(
   rows: readonly SourceRow[],
   flip: string | null,
   tq: number | null,
-): C6Out {
-  const gated = c6Gate(subject, env, rows, tq);
+): SourceStateOutcome {
+  const gated = sourceStateGate(subject, env, rows, tq);
   if (gated !== null) return gated;
   const picked = rows.map((r) => {
     const atNxt = r.name === flip && r.nxt !== null && r.nxtCode !== null;
@@ -489,7 +495,10 @@ function combine(
     writer: first.row.writer,
   };
   const seqs = picked.flatMap((p) => (p.evt === null ? [] : [p.evt.seq]));
-  const done = (state: C6State, reason: C6ReasonCode): C6Out => ({
+  const done = (
+    state: SourceState,
+    reason: SourceStateReasonCode,
+  ): SourceStateOutcome => ({
     state,
     reason,
     ...published,
@@ -521,7 +530,8 @@ function sourceCodeOf(
   ) {
     return e.version === effVersion ? "version_match" : "version_mismatch";
   }
-  if (e.level === "N1" && e.origin === "observer") return "source_level_n1";
+  if (e.level === "versions-only" && e.origin === "observer")
+    return "source_level_versions_only";
   if (e.sourceHash === null) return "no_published_hash";
   if (h === null) return "no_item_hash";
   return e.sourceHash === h ? "hash_match" : "hash_mismatch";
@@ -553,18 +563,18 @@ function sourceRowOf(
 }
 
 /** C6 of the item for one candidate hash `h`, over every source with its scenarios. */
-function c6OfHash(
+function sourceStateOfHash(
   subject: LineageSubject,
   env: LineageEnv,
   sources: ReadonlyMap<string, readonly SourceEvt[]>,
   h: string | null,
   effVersion: string | null,
   tq: number | null,
-): C6Out {
+): SourceStateOutcome {
   const active =
     subject.sourceId !== null &&
     tq !== null &&
-    env.hasS10 &&
+    env.hasSourceReads &&
     !["unverifiable", "content_mismatch", "hash_ambiguous"].includes(
       subject.kind,
     );
@@ -644,8 +654,11 @@ function candidatesOf(
 
 /** The merged C6 state and reason of the per-candidate outcomes: the first candidate's, or ambiguous when they disagree. */
 function mergeCandidateOutcomes(
-  outs: readonly { cand: Candidate & { ord: number }; out: C6Out }[],
-): { state: C6State; reason: C6ReasonCode } {
+  outs: readonly {
+    cand: Candidate & { ord: number };
+    out: SourceStateOutcome;
+  }[],
+): { state: SourceState; reason: SourceStateReasonCode } {
   const states = new Set(outs.map((o) => o.out.state));
   if (states.size <= 1) {
     const first = [...outs].sort((a, b) => a.cand.ord - b.cand.ord)[0]!;
@@ -671,7 +684,7 @@ function mergeCandidateOutcomes(
 
 /** The confidence of the verdict: unresolved when unknown, verified when an index agrees with C1 and none conflicts. */
 function confidenceOf(
-  state: C6State,
+  state: SourceState,
   perIndex: readonly IndexVerdict[],
 ): Verdict["confidence"] {
   if (state === "unknown") return "unresolved";
@@ -691,7 +704,7 @@ function hashOriginOf(
       (p.curCand && p.cur?.sourceHash != null) ||
       (p.nxtCand && p.nxt?.sourceHash != null),
   );
-  return hasCandHash ? "index-c1" : null;
+  return hasCandHash ? "index" : null;
 }
 
 /**
@@ -711,7 +724,7 @@ function lineageVerdict(
   const cands = candidatesOf(subject, c4.perIndex);
   const outs = cands.map((c) => ({
     cand: c,
-    out: c6OfHash(subject, env, sources, c.hash, effVersion, tq),
+    out: sourceStateOfHash(subject, env, sources, c.hash, effVersion, tq),
   }));
   const multiState = new Set(outs.map((o) => o.out.state)).size > 1;
   const first = [...outs].sort((a, b) => a.cand.ord - b.cand.ord)[0]!;
@@ -721,8 +734,10 @@ function lineageVerdict(
     c4.validity === "not_valid" &&
     c4.reason === "deleted_before_t" &&
     merged.state !== "stale";
-  const state: C6State = chunkDeleted ? "stale" : merged.state;
-  const reason: C6ReasonCode = chunkDeleted ? "chunk_deleted" : merged.reason;
+  const state: SourceState = chunkDeleted ? "stale" : merged.state;
+  const reason: SourceStateReasonCode = chunkDeleted
+    ? "chunk_deleted"
+    : merged.reason;
   const indexSeqs = uniqSorted(
     c4.perIndex.flatMap((p) => [
       ...(p.cur ? [p.cur.seq, ...p.cur.extraSeqs] : []),
@@ -785,7 +800,7 @@ async function loadIndexEvents(
   tx: Tx,
   chain: LedgerContext,
   chunkIds: readonly string[],
-  hasS9: boolean,
+  hasIndexWrites: boolean,
 ): Promise<Map<string, IndexEvt[]>> {
   const out = new Map<string, IndexEvt[]>();
   if (chunkIds.length === 0) return out;
@@ -795,7 +810,7 @@ async function loadIndexEvents(
     if (list) list.push(e);
     else out.set(e.chunkId, [e]);
   };
-  if (!hasS9) return out;
+  if (!hasIndexWrites) return out;
   // The same rule as every reader of the index events: `chunkEvents` completes the C1 keys of a
   // write from the chunk span that named the chunk.
   const rows = await dbOf(tx).execute<IndexWriteRow>(sql`
@@ -832,7 +847,7 @@ async function loadFirstObserved(
   tx: Tx,
   chain: LedgerContext,
   indexNames: readonly string[],
-  hasS9: boolean,
+  hasIndexWrites: boolean,
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (indexNames.length === 0) return out;
@@ -841,7 +856,7 @@ async function loadFirstObserved(
     names.map((n) => sql`${n}`),
     sql`, `,
   );
-  if (!hasS9) return out;
+  if (!hasIndexWrites) return out;
   const rows = await dbOf(tx).execute<{ name: string; first: number }>(sql`
     select s.service_name as name, min(extract(epoch from s.ended_at) * 1000000)::float8 as first
     from span s
@@ -890,7 +905,7 @@ async function loadDocumentSourceEvents(
       op: del ? "delete" : "update",
       resync: false,
       origin: "pipeline",
-      level: !del && r.hash !== null ? "N2" : "N1",
+      level: !del && r.hash !== null ? "content-hashes" : "versions-only",
       observedAt: r.at,
       windowStart: r.at,
       sourceHash: del ? null : r.hash,
@@ -930,7 +945,7 @@ async function loadRecordSourceEvents(
     op: "update",
     resync: false,
     origin: "pipeline",
-    level: "N1",
+    level: "versions-only",
     observedAt: r.at,
     windowStart: r.at,
     sourceHash: null,
@@ -948,7 +963,7 @@ async function loadSourceEvents(
   chain: LedgerContext,
   sourceKeys: readonly string[],
   kind: "document" | "record",
-  hasS10: boolean,
+  hasSourceReads: boolean,
 ): Promise<Map<string, Map<string, SourceEvt[]>>> {
   const out = new Map<string, Map<string, SourceEvt[]>>();
   if (sourceKeys.length === 0) return out;
@@ -965,7 +980,7 @@ async function loadSourceEvents(
     bySource.set(name, events);
     out.set(e.sourceId, bySource);
   };
-  if (!hasS10) return out;
+  if (!hasSourceReads) return out;
   const events =
     kind === "document"
       ? await loadDocumentSourceEvents(tx, chain, list)
@@ -1011,7 +1026,7 @@ async function lineageEnv(
   tx: Tx,
   chain: LedgerContext,
   chunkEvents: ReadonlyMap<string, readonly IndexEvt[]>,
-  signals: { hasS9: boolean; hasS10: boolean },
+  signals: { hasIndexWrites: boolean; hasSourceReads: boolean },
 ): Promise<LineageEnv> {
   // Observer events are not read: the signals are the pipeline's own events.
   const names = [...chunkEvents.values()].flatMap((l) =>
@@ -1019,8 +1034,8 @@ async function lineageEnv(
   );
   return {
     ...signals,
-    pipe: signals.hasS9 || signals.hasS10,
-    firstObs: await loadFirstObserved(tx, chain, names, signals.hasS9),
+    pipe: signals.hasIndexWrites || signals.hasSourceReads,
+    firstObs: await loadFirstObserved(tx, chain, names, signals.hasIndexWrites),
   };
 }
 
@@ -1046,13 +1061,18 @@ export async function evaluateItems(
   // S9 (index writes) and S10 (source reads) are read from `span`, each on its own.
   const present = await presentSignals(tx, chain);
   const signals = {
-    hasS9: present.has("S9"),
-    hasS10: present.has("S10"),
+    hasIndexWrites: present.has("index-writes"),
+    hasSourceReads: present.has("source-reads"),
   };
   const chunkIds = items
     .filter((i) => i.kind === "chunk")
     .map((i) => i.itemRef);
-  const chunkEvents = await loadIndexEvents(tx, chain, chunkIds, signals.hasS9);
+  const chunkEvents = await loadIndexEvents(
+    tx,
+    chain,
+    chunkIds,
+    signals.hasIndexWrites,
+  );
   const env = await lineageEnv(tx, chain, chunkEvents, signals);
   // Source key: the declared id, else the one an index event of the chunk gave before t.
   const subjects: LineageSubject[] = items.map((i) => {
@@ -1094,7 +1114,7 @@ export async function evaluateItems(
     );
     sourcesOf.set(
       kind,
-      await loadSourceEvents(tx, chain, keys, kind, signals.hasS10),
+      await loadSourceEvents(tx, chain, keys, kind, signals.hasSourceReads),
     );
   }
   return subjects.map((subject, n) => {
@@ -1111,7 +1131,7 @@ export async function evaluateItems(
       sources,
     );
     const latest =
-      env.hasS10 && subject.sourceKey !== null
+      env.hasSourceReads && subject.sourceKey !== null
         ? ([...sources.values()]
             .flat()
             .sort((a, b) => b.observedAt - a.observedAt || b.seq - a.seq)[0] ??
@@ -1124,7 +1144,7 @@ export async function evaluateItems(
 /** The unlock text of an `unknown` verdict; null for any other state. */
 function unlockedBy(
   state: string,
-  code: C4ReasonCode | C6ReasonCode,
+  code: ChunkValidityReasonCode | SourceStateReasonCode,
 ): string | null {
   return state === "unknown" ? (LINEAGE_UNLOCKED_BY[code] ?? null) : null;
 }
@@ -1140,7 +1160,7 @@ function publishedOf(e: SourceEvt): {
   const deleted = e.op === "delete";
   return {
     version: deleted ? null : e.version,
-    hash: deleted || e.level === "N1" ? null : e.sourceHash,
+    hash: deleted || e.level === "versions-only" ? null : e.sourceHash,
   };
 }
 
@@ -1171,7 +1191,7 @@ export function toItemLineage(
 ): ItemLineage {
   const v = ev.verdict;
   const latestPublished = ev.latest === null ? null : publishedOf(ev.latest);
-  if (C6_REASON_STATE[v.sourceReasonCode] !== v.sourceState) {
+  if (SOURCE_REASON_STATE[v.sourceReasonCode] !== v.sourceState) {
     throw new Error(
       `lineage: reason ${v.sourceReasonCode} does not give state ${v.sourceState}`,
     );
@@ -1219,32 +1239,32 @@ export function toItemLineage(
 // ---------------------------------------------------------------------------------------------
 
 /** Scope of a C6 availability check: a slice (window, agent) of the environment; no window means the whole environment. */
-export type C6Scope = Partial<Pick<MetricsQuery, "from" | "to">> &
+export type StaleContextScope = Partial<Pick<MetricsQuery, "from" | "to">> &
   Pick<MetricsQuery, "agent">;
 
 /** Row of the grouped C6 aggregate. */
-interface C6Tally {
+interface StaleContextTally {
   stale: number;
   current: number;
   ambiguous: number;
   total: number;
   knownByLevel: Record<ObserverLevel, number>;
-  unknown: Map<C6ReasonCode, number>;
+  unknown: Map<SourceStateReasonCode, number>;
 }
 
-function emptyTally(): C6Tally {
+function emptyTally(): StaleContextTally {
   return {
     stale: 0,
     current: 0,
     ambiguous: 0,
     total: 0,
-    knownByLevel: { N1: 0, N2: 0 },
+    knownByLevel: { "versions-only": 0, "content-hashes": 0 },
     unknown: new Map(),
   };
 }
 
 /** Adds one item of state `state` and reason `reason` to the tally. */
-function tally(t: C6Tally, ev: EvaluatedItem): void {
+function tally(t: StaleContextTally, ev: EvaluatedItem): void {
   const { sourceState, sourceReasonCode, publishedLevel } = ev.verdict;
   t.total += 1;
   if (sourceState === "unknown") {
@@ -1259,8 +1279,8 @@ function tally(t: C6Tally, ev: EvaluatedItem): void {
 
 /** The unknown items by reason, most frequent first, with the text and what unlocks each. */
 function toUnknown(
-  unknown: ReadonlyMap<C6ReasonCode, number>,
-): C6Coverage["unknown"] {
+  unknown: ReadonlyMap<SourceStateReasonCode, number>,
+): StaleContextCoverage["unknown"] {
   return [...unknown]
     .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
     .map(([reasonCode, count]) => ({
@@ -1279,12 +1299,12 @@ interface StaleSource {
 }
 
 /** C6 of a slice: the figures of the metric and what is known. */
-export interface C6Aggregate {
+export interface StaleContextAggregate {
   /** Items with state `stale`. */
   stale: number;
   /** Items with state `current`. */
   current: number;
-  coverage: C6Coverage;
+  coverage: StaleContextCoverage;
   /** With `staleSources`: the sources served stale, most turns first, at most that many, and how many there are. Null when not asked for. */
   staleSources: { rows: StaleSource[]; total: number } | null;
   /** With `turnCounts`: the turns with an item of known state, those with a stale one, and both per UTC day. Null when not asked for. */
@@ -1304,10 +1324,10 @@ interface SliceItem extends LineageItem {
 }
 
 /** The most items of a slice a C6 aggregate evaluates; the coverage says when the slice has more. */
-const MAX_C6_ITEMS = 20_000;
+const MAX_STALE_CONTEXT_ITEMS = 20_000;
 
 /** Why a stale count is an undercount when C6 hit its item cap (one text for every reader). */
-export const C6_CAPPED_REASON = `Counted on the newest ${MAX_C6_ITEMS.toLocaleString("en-US")} retrieved items of the range`;
+export const STALE_CONTEXT_CAPPED_REASON = `Counted on the newest ${MAX_STALE_CONTEXT_ITEMS.toLocaleString("en-US")} retrieved items of the range`;
 
 /** A document item of a tool span, as the slice and probe queries return it. */
 type ItemRow = {
@@ -1335,7 +1355,7 @@ function itemOf(r: ItemRow): SliceItem {
 }
 
 /** Narrows the span alias `s` to the tool spans of the scope: window, tool carrier and agent. */
-function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
+function toolSpansOf(chain: LedgerContext, query: StaleContextScope): SQL {
   const from = query.from ?? null;
   const to = query.to ?? null;
   const { agent } = query;
@@ -1360,7 +1380,7 @@ function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
 async function sliceItems(
   tx: Tx,
   chain: LedgerContext,
-  query: C6Scope,
+  query: StaleContextScope,
   limit: number,
 ): Promise<{ items: SliceItem[]; truncated: boolean }> {
   const rows = await dbOf(tx).execute<ItemRow & { calls_cut: boolean }>(sql`
@@ -1395,17 +1415,22 @@ const CALLS_PER_ITEM_BUDGET = 4;
  * C6 of the retrieved items of the environment in the slice (`from` inclusive, `to` exclusive on
  * the arrival of the tool spans, agent): one item per (turn, chunk), the turn being the trace.
  */
-export async function c6Aggregate(
+export async function staleContextAggregate(
   tx: Tx,
   chain: LedgerContext,
-  query: C6Scope,
+  query: StaleContextScope,
   options: {
     staleSources?: number;
     turnCounts?: boolean;
     staleTurns?: boolean;
   } = {},
-): Promise<C6Aggregate> {
-  const { items, truncated } = await sliceItems(tx, chain, query, MAX_C6_ITEMS);
+): Promise<StaleContextAggregate> {
+  const { items, truncated } = await sliceItems(
+    tx,
+    chain,
+    query,
+    MAX_STALE_CONTEXT_ITEMS,
+  );
   const evaluated = await evaluateItems(tx, chain, items);
   const t = emptyTally();
   const sources = new Set<string>();
@@ -1466,7 +1491,10 @@ export async function c6Aggregate(
       known: t.stale + t.current,
       ambiguous: t.ambiguous,
       unknown: toUnknown(t.unknown),
-      knownByLevel: t.knownByLevel,
+      knownByLevel: {
+        versionsOnly: t.knownByLevel["versions-only"],
+        contentHashes: t.knownByLevel["content-hashes"],
+      },
       sources: { known: knownSources.size, retrieved: sources.size },
       truncated,
     },
@@ -1504,7 +1532,7 @@ const PROBE_ITEMS = 500;
 async function probeItems(
   tx: Tx,
   chain: LedgerContext,
-  query: C6Scope,
+  query: StaleContextScope,
   limit: number,
 ): Promise<SliceItem[]> {
   const rows = await dbOf(tx).execute<ItemRow>(sql`
@@ -1525,10 +1553,10 @@ async function probeItems(
  * existence probe: it evaluates the newest {@link PROBE_ITEMS} items and answers at the first known
  * one. Only when none of them is known and the scope holds more does it read the full aggregate.
  */
-export async function c6Availability(
+export async function staleContextAvailability(
   tx: Tx,
   chain: LedgerContext,
-  scope: C6Scope,
+  scope: StaleContextScope,
 ): Promise<Unavailable | null> {
   const items = await probeItems(tx, chain, scope, PROBE_ITEMS);
   const evaluated = await evaluateItems(tx, chain, items);
@@ -1541,6 +1569,6 @@ export async function c6Availability(
   )
     return null;
   // Nothing known among the newest: the full aggregate gives the reason (and may find an older one).
-  const agg = await c6Aggregate(tx, chain, scope);
-  return c6Unavailable(agg.coverage);
+  const agg = await staleContextAggregate(tx, chain, scope);
+  return staleContextUnavailable(agg.coverage);
 }

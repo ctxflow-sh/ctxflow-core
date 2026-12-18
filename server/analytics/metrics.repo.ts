@@ -19,7 +19,7 @@ import {
   type MetricsQuery,
   type Unavailable,
 } from "#shared/metrics";
-import { c6Unavailable } from "#shared/lineage";
+import { staleContextUnavailable } from "#shared/lineage";
 import { SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
 import type { SignalSeen } from "#shared/signal-capabilities";
 import {
@@ -28,7 +28,10 @@ import {
   chainFilter,
 } from "../trace/trace.repo";
 import { callKeySql, callTwinsSql, isToolRowSql } from "./call-pairing.repo";
-import { c6Aggregate, type C6Aggregate } from "./lineage.repo";
+import {
+  staleContextAggregate,
+  type StaleContextAggregate,
+} from "./lineage.repo";
 import {
   probeArms,
   signalsOf,
@@ -215,9 +218,15 @@ async function sums(
            (select count(*) filter (where ok) from m5) as m5_n, (select count(*) from m5) as m5_d`),
   );
   const row = sumsRow.parse(rows[0]);
-  result.set("M3", { numerator: row.m3_n, denominator: row.m3_d });
-  result.set("M4", { numerator: row.m4_n, denominator: row.m4_d });
-  result.set("M5", { numerator: row.m5_n, denominator: row.m5_d });
+  result.set("retrievals-with-ids", {
+    numerator: row.m3_n,
+    denominator: row.m3_d,
+  });
+  result.set("tool-calls-linked", {
+    numerator: row.m4_n,
+    denominator: row.m4_d,
+  });
+  result.set("turns-rebuilt", { numerator: row.m5_n, denominator: row.m5_d });
   return result;
 }
 
@@ -244,16 +253,16 @@ function unavailableResult(
  * unknown or ambiguous (they are in `coverage`, never in the figures); `unavailable` when none is
  * known.
  */
-async function c6Result(
+async function staleContextResult(
   tx: Tx,
   chain: LedgerContext,
   query: MetricsQuery,
   base: Pick<MetricResult, "id" | "label" | "unit" | "definition">,
-  given?: C6Aggregate,
+  given?: StaleContextAggregate,
 ): Promise<MetricResult> {
   const { stale, current, coverage } =
-    given ?? (await c6Aggregate(tx, chain, query));
-  const why = c6Unavailable(coverage);
+    given ?? (await staleContextAggregate(tx, chain, query));
+  const why = staleContextUnavailable(coverage);
   if (why !== null) return unavailableResult(base, why, coverage);
   const denominator = stale + current;
   const left = coverage.total - coverage.known;
@@ -290,13 +299,13 @@ export async function environmentMetrics(
   chain: LedgerContext,
   query: MetricsQuery,
   /** C6 of the same slice when the caller already has it (it is not read again). */
-  c6?: C6Aggregate,
+  c6?: StaleContextAggregate,
   /** The metrics to compute (all by default): the sums of M3-M5 are read only when one of them is asked for. */
   only: readonly MetricId[] = METRIC_IDS,
 ): Promise<EnvironmentMetrics> {
   const present = await presentSignals(tx, chain);
   const hasRetrieval = await anyRetrievalCall(tx, chain);
-  const totals = only.some((id) => id !== "C6")
+  const totals = only.some((id) => id !== "stale-context")
     ? await sums(tx, chain, query)
     : new Map<string, Sum>();
   const metrics: MetricResult[] = [];
@@ -313,8 +322,8 @@ export async function environmentMetrics(
       metrics.push(unavailableResult(base, why));
       continue;
     }
-    if (id === "C6") {
-      metrics.push(await c6Result(tx, chain, query, base, c6));
+    if (id === "stale-context") {
+      metrics.push(await staleContextResult(tx, chain, query, base, c6));
       continue;
     }
     const { numerator, denominator } = totals.get(id) ?? {
@@ -412,7 +421,7 @@ export function unavailableWhy(
   return spec.needsRetrieval === true && !hasRetrieval
     ? {
         reason: NO_RETRIEVAL_REASON,
-        unlockedBy: SIGNAL_CATALOG.S4.unlockedBy,
+        unlockedBy: SIGNAL_CATALOG["retrieval-ids"].unlockedBy,
       }
     : null;
 }

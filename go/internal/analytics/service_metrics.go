@@ -7,7 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
-// EnvironmentMetrics is M3, M4, M5 and C6 of the environment, filtered by the arrival of the spans (`from` inclusive,
+// EnvironmentMetrics is the metrics of the environment, filtered by the arrival of the spans (`from` inclusive,
 // `to` exclusive) and by agent, in one snapshot. NOT_FOUND for an agent with no turn span in the window.
 func (s *Service) EnvironmentMetrics(ctx context.Context, c tenant.Context, environmentID string, q MetricsQuery) (out EnvironmentMetrics, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
@@ -21,10 +21,10 @@ func (s *Service) EnvironmentMetrics(ctx context.Context, c tenant.Context, envi
 	return out, err
 }
 
-// environmentMetricsIn is the metrics of the environment inside an open transaction. c6 is C6 of the same slice when the
-// caller already has it (it is not read again); only is the metrics to compute (all when empty): the sums of M3 to M5 are
+// environmentMetricsIn is the metrics of the environment inside an open transaction. staleContext is the stale context of the same slice when the
+// caller already has it (it is not read again); only is the metrics to compute (all when empty): the sums of retrievals with ids to turns rebuilt are
 // read only when one of them is asked for.
-func environmentMetricsIn(ctx context.Context, tx db.TenantTx, env db.Environment, q MetricsQuery, c6 *C6Aggregate, only []string) ([]MetricResult, error) {
+func environmentMetricsIn(ctx context.Context, tx db.TenantTx, env db.Environment, q MetricsQuery, staleContext *StaleContextAggregate, only []string) ([]MetricResult, error) {
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
 		return nil, err
@@ -49,8 +49,8 @@ func environmentMetricsIn(ctx context.Context, tx db.TenantTx, env db.Environmen
 		switch w := unavailableWhy(spec.requires, spec.needsRetrieval, present, hasRetrieval); {
 		case w != nil:
 			result = unavailableMetric(base, *w, nil)
-		case id == "C6":
-			result, err = c6Result(ctx, tx, env, q, base, c6)
+		case id == metricStaleContext:
+			result, err = staleContextResult(ctx, tx, env, q, base, staleContext)
 		default:
 			result, err = countedMetric(base, sums[id])
 		}
@@ -62,7 +62,7 @@ func environmentMetricsIn(ctx context.Context, tx db.TenantTx, env db.Environmen
 	return out, nil
 }
 
-// readMetricSums reads the sums of M3, M4 and M5 with nested loops off: an aggregate reads many rows on purpose, and with an
+// readMetricSums reads the sums of retrievals with ids, tool calls linked and turns rebuilt with nested loops off: an aggregate reads many rows on purpose, and with an
 // agent the planner would estimate about one row and rescan the turn CTE per row.
 func readMetricSums(ctx context.Context, tx db.TenantTx, env db.Environment, q MetricsQuery) (map[string]metricSum, error) {
 	// The JIT stays off for the rest of the transaction: compiling costs more than these statements run.
@@ -76,15 +76,15 @@ func readMetricSums(ctx context.Context, tx db.TenantTx, env db.Environment, q M
 	return sums, tx.SetLocal(ctx, db.NestedLoops(false).Reset())
 }
 
-// c6Result is C6 of the slice, from the aggregate the caller gave or read here.
-func c6Result(ctx context.Context, tx db.TenantTx, env db.Environment, q MetricsQuery, base MetricResult, given *C6Aggregate) (MetricResult, error) {
+// staleContextResult is the stale context of the slice, from the aggregate the caller gave or read here.
+func staleContextResult(ctx context.Context, tx db.TenantTx, env db.Environment, q MetricsQuery, base MetricResult, given *StaleContextAggregate) (MetricResult, error) {
 	if given != nil {
-		return c6Metric(base, *given), nil
+		return staleContextMetric(base, *given), nil
 	}
-	scope := C6Scope{From: &q.From, To: &q.To, Agent: q.Agent}
-	agg, err := c6Aggregate(ctx, tx, env, scope, C6Options{})
+	scope := StaleContextScope{From: &q.From, To: &q.To, Agent: q.Agent}
+	agg, err := staleContextAggregate(ctx, tx, env, scope, StaleContextOptions{})
 	if err != nil {
 		return MetricResult{}, err
 	}
-	return c6Metric(base, agg), nil
+	return staleContextMetric(base, agg), nil
 }

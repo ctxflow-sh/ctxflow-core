@@ -59,7 +59,11 @@ import { indexLag as readIndexLag, sourceFreshness } from "./data-views.repo";
 import { readNeverRetrieved } from "./data-views-retrieval.repo";
 import { readDelivered } from "./delivered.repo";
 import { healthData, seriesDays } from "./health-data.repo";
-import { c6Aggregate, withoutJit, type C6Aggregate } from "./lineage.repo";
+import {
+  staleContextAggregate,
+  withoutJit,
+  type StaleContextAggregate,
+} from "./lineage.repo";
 import {
   anyRetrievalCall,
   environmentMetrics,
@@ -78,7 +82,7 @@ const DAY_MS = 86_400_000;
 
 /** Signals each figure needs: the first missing one that this version collects is its unlock. */
 const FIGURE_REQUIRES: Record<HealthFigureId, readonly SignalId[]> = {
-  stale: METRIC_CATALOG.C6.requires,
+  stale: METRIC_CATALOG["stale-context"].requires,
   "missing-retrieval": OMISSION_CATALOG.no_retrieval.requires,
   "never-retrieved": DATA_VIEW_CATALOG["never-retrieved"].requires,
   "failed-tools": OMISSION_CATALOG.tool_failed.requires,
@@ -359,7 +363,7 @@ function notMeasuredOf(
  * for the same verdict (UC20: the two agree).
  */
 function freshnessFigure(
-  c6: C6Aggregate | undefined,
+  c6: StaleContextAggregate | undefined,
   stale: Figure<Ratio>,
   days: readonly string[],
 ): Figure<FreshnessTrend> {
@@ -427,8 +431,9 @@ export async function environmentHealth(
 
   // C6 is read once: the tile and the stale rows come from the same `c6_slice`.
   const c6 =
-    unavailableWhy(METRIC_CATALOG.C6, present, hasRetrieval) === null
-      ? c6Aggregate(tx, chain, query, {
+    unavailableWhy(METRIC_CATALOG["stale-context"], present, hasRetrieval) ===
+    null
+      ? staleContextAggregate(tx, chain, query, {
           staleSources: MAX_ATTENTION,
           turnCounts: true,
         })
@@ -450,7 +455,7 @@ export async function environmentHealth(
       c6,
     ]);
   const [metrics, windowed] = await Promise.all([
-    environmentMetrics(tx, chain, query, c6Slice, ["C6"]),
+    environmentMetrics(tx, chain, query, c6Slice, ["stale-context"]),
     windowFigures(tx, chain, query).then(async (w) => ({
       ...w,
       sparkline: await turnsOf(tx, chain, query, w.turns),
@@ -463,7 +468,7 @@ export async function environmentHealth(
     retrievalFailedWhy === null ? windowed.failedOtherCalls : 0;
   const noRetrieval = noRetrievalWhy === null ? windowed.noRetrieval : [];
   const failed = failedWhy === null ? windowed.failedByTool : [];
-  const stale = metricFigure(metrics.metrics, "C6");
+  const stale = metricFigure(metrics.metrics, "stale-context");
   const staleDocs = c6Slice?.staleSources ?? { rows: [], total: 0 };
 
   const noRetrievalTurns = noRetrieval.reduce((n, r) => n + r.turns, 0);
@@ -488,10 +493,11 @@ export async function environmentHealth(
           "No generic retrieval or rerank calls were seen in this range",
         )
       : unavailable(retrievalFailedWhy.reason, retrievalFailedWhy.unlockedBy);
-  const indexLag: Figure<Pick<LagStats, "medianS" | "p95S">> = mapFigure(
-    indexLagFigure,
-    (v) => ({ medianS: v.medianS, p95S: v.p95S }),
-  );
+  const indexLag: Figure<Pick<LagStats, "medianSeconds" | "p95Seconds">> =
+    mapFigure(indexLagFigure, (v) => ({
+      medianSeconds: v.medianSeconds,
+      p95Seconds: v.p95Seconds,
+    }));
   const deliveredFigure = delivered.result;
   const contextDelivered: Figure<DeliveredSummary> =
     deliveredFigure.status !== "unavailable" &&

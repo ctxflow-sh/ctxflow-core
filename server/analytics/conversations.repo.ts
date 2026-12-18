@@ -26,7 +26,11 @@ import {
 import type { LedgerContext } from "../ledger";
 import { decodeJsonCursor, validCursorTime } from "../utils/page";
 import { dbOf, type Tx } from "../utils/tenant";
-import { c6Aggregate, C6_CAPPED_REASON, withoutJit } from "./lineage.repo";
+import {
+  staleContextAggregate,
+  STALE_CONTEXT_CAPPED_REASON,
+  withoutJit,
+} from "./lineage.repo";
 import { conversationRefOf } from "./refs.repo";
 import {
   conversationOmissionKinds,
@@ -548,7 +552,9 @@ async function staleConversations(
   query: ConversationListFilters,
 ): Promise<{ conversations: number; truncated: boolean }> {
   await withoutJit(tx);
-  const agg = await c6Aggregate(tx, chain, query, { staleTurns: true });
+  const agg = await staleContextAggregate(tx, chain, query, {
+    staleTurns: true,
+  });
   const truncated = agg.coverage.truncated;
   const traces = agg.staleTurns ?? [];
   if (traces.length === 0) return { conversations: 0, truncated };
@@ -618,7 +624,7 @@ export async function conversationIssueCounts(
     if (stale.truncated)
       partial.push({
         kind: "stale_context",
-        reason: C6_CAPPED_REASON,
+        reason: STALE_CONTEXT_CAPPED_REASON,
       });
   }
   return {

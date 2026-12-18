@@ -32,22 +32,22 @@ func (q OmissionQuery) window(env db.Environment) omissionWindow {
 	return w
 }
 
-// scopeC6 is why C6 cannot be shown for `stale_context` in the scope: nil when it was not asked for, the signals are
+// scopeStaleContext is why stale context cannot be shown for `stale_context` in the scope: nil when it was not asked for, the signals are
 // missing, or some retrieved item has a known state.
-func scopeC6(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, present map[Signal]bool, wanted bool) (*why, error) {
+func scopeStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, present map[Signal]bool, wanted bool) (*why, error) {
 	if !wanted || !staleRequirementsMet(present) {
 		return nil, nil
 	}
-	return c6Availability(ctx, tx, env, scope)
+	return staleContextAvailability(ctx, tx, env, scope)
 }
 
 // loadKindReasons is why each kind is unavailable, from the signals and the retrieval probe of the environment.
-func loadKindReasons(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, c6 *why) (map[string]*why, error) {
+func loadKindReasons(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, staleWhy *why) (map[string]*why, error) {
 	hasRetrieval, err := loadAnyRetrieval(ctx, tx, env)
 	if err != nil {
 		return nil, err
 	}
-	return kindReasons(present, hasRetrieval, c6), nil
+	return kindReasons(present, hasRetrieval, staleWhy), nil
 }
 
 // OmissionSummary is the count per kind in the slice; every kind is listed, an unavailable one with its reason.
@@ -71,16 +71,16 @@ func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 	if err != nil {
 		return OmissionSummary{}, err
 	}
-	var stale *C6Aggregate
-	var c6 *why
+	var stale *StaleContextAggregate
+	var staleWhy *why
 	if staleRequirementsMet(present) {
-		agg, err := c6Aggregate(ctx, tx, env, C6Scope{From: &w.From, To: &w.To, Agent: w.Agent}, C6Options{})
+		agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &w.From, To: &w.To, Agent: w.Agent}, StaleContextOptions{})
 		if err != nil {
 			return OmissionSummary{}, err
 		}
-		stale, c6 = &agg, c6UnavailableOf(agg.Coverage)
+		stale, staleWhy = &agg, staleContextUnavailableOf(agg.Coverage)
 	}
-	reasons, err := loadKindReasons(ctx, tx, env, present, c6)
+	reasons, err := loadKindReasons(ctx, tx, env, present, staleWhy)
 	if err != nil {
 		return OmissionSummary{}, err
 	}
@@ -150,11 +150,11 @@ func listOmissions(ctx context.Context, tx db.TenantTx, env db.Environment, q Om
 	if err != nil {
 		return OmissionPage{}, err
 	}
-	c6, err := scopeC6(ctx, tx, env, C6Scope{From: &w.From, To: &w.To, Agent: w.Agent}, present, q.Kind == "" || q.Kind == "stale_context")
+	staleWhy, err := scopeStaleContext(ctx, tx, env, StaleContextScope{From: &w.From, To: &w.To, Agent: w.Agent}, present, q.Kind == "" || q.Kind == "stale_context")
 	if err != nil {
 		return OmissionPage{}, err
 	}
-	reasons, err := loadKindReasons(ctx, tx, env, present, c6)
+	reasons, err := loadKindReasons(ctx, tx, env, present, staleWhy)
 	if err != nil {
 		return OmissionPage{}, err
 	}

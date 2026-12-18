@@ -29,7 +29,7 @@ func canReadKeys(role string) bool {
 	return ok && r.Allows(auth.Permissions{"apiKey": {"read"}})
 }
 
-// readHealthData is the data figures that need no C6 (ingestion, pipelines, artifacts and chunks).
+// readHealthData is the data figures that need no stale context (ingestion, pipelines, artifacts and chunks).
 func readHealthData(ctx context.Context, tx db.TenantTx, env db.Environment, role string, r Range, days []string) (HealthData, error) {
 	var out HealthData
 	var err error
@@ -258,7 +258,7 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 	if !instrumented {
 		const noSteps = "No pipeline step was received in this environment"
 		const unlock = "Pipeline steps: ctxflow.step.name on the ingestion spans (the ctxflow SDK sends them)"
-		docs := signalGuidePath(S9)
+		docs := signalGuidePath(SignalIndexWrites)
 		return HealthPipelines{
 			Runs: unavailable[PipelineRunCounts](noSteps, strp(unlock), docs), FailedRuns: unavailable[Ratio](noSteps, strp(unlock), docs),
 			NotThrough: unavailable[int](noSteps, strp(unlock), docs), Duration: unavailable[RunDuration](noSteps, strp(unlock), docs),
@@ -331,13 +331,13 @@ func artifactFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 		return none, Figure[int]{}, err
 	}
 	docsUpdated := unavailable[int]("No document was declared in this environment",
-		strp("Pipeline steps that declare documents (kind document)"), signalGuidePath(S9))
+		strp("Pipeline steps that declare documents (kind document)"), signalGuidePath(SignalIndexWrites))
 	if documents {
 		docsUpdated = available(len(updated))
 	}
 	if !found {
 		return unavailable[ArtifactsCreated]("No artifact was declared in this environment",
-			strp("Pipeline steps or data.write spans that declare documents, chunks or records"), signalGuidePath(S9)), docsUpdated, nil
+			strp("Pipeline steps or data.write spans that declare documents, chunks or records"), signalGuidePath(SignalIndexWrites)), docsUpdated, nil
 	}
 	kind := func(k kindDay) string { return k.Kind }
 	day := func(k kindDay) string { return k.Day }
@@ -382,7 +382,7 @@ func chunkWritesFigure(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if ever {
 		return available(ChunkWrites{}), nil
 	}
-	return unavailable[ChunkWrites]("No index write was seen in this environment", strp(s9Unlock), signalGuidePath(S9)), nil
+	return unavailable[ChunkWrites]("No index write was seen in this environment", strp(indexWritesUnlock), signalGuidePath(SignalIndexWrites)), nil
 }
 
 // turnDays are the UTC days of the turns sparkline, oldest first, ending at the last instant of the range.
