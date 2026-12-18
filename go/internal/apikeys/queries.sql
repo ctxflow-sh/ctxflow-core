@@ -3,7 +3,7 @@
 -- revoked. It runs before the tenant is known (ingestion), so it calls the SECURITY DEFINER function that bypasses
 -- row-level security instead of reading api_key.
 SELECT r.key_id::text AS key_id, r.tenant_id::text AS tenant_id, r.project_id::text AS project_id, r.environment_id::text AS environment_id
-FROM ctxflow_resolve_api_key(@hash::text) AS r(key_id text, tenant_id text, project_id text, environment_id text);
+FROM ctxflow_resolve_api_key(@hash::text) AS r(key_id, tenant_id, project_id, environment_id);
 
 -- name: RecordAPIKeyRejection :exec
 -- Records a rejection through the SECURITY DEFINER function: it only updates existing rows, at most once a minute per
