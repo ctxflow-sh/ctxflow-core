@@ -28,6 +28,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
 
@@ -126,6 +127,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
 	projection.Register(contract, projections, kick)
+	trace.Register(contract, trace.NewService(pool))
 	testbuild.Register(contract)
 	apiHandler, err := contract.Handler()
 	if err != nil {
