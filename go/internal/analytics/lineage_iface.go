@@ -72,12 +72,12 @@ type C6Aggregate struct {
 
 // c6Aggregate is C6 of the retrieved items of the slice, one per (turn, item), the turn being the trace.
 func c6Aggregate(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, opts C6Options) (C6Aggregate, error) {
-	panic("lineage engine: not implemented in this branch")
+	return aggregateC6(ctx, tx, env, scope, opts, nil)
 }
 
 // c6Availability is why C6 cannot be shown in the scope, or nil when some retrieved item has a known state.
 func c6Availability(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope) (*why, error) {
-	panic("lineage engine: not implemented in this branch")
+	return availabilityOfC6(ctx, tx, env, scope)
 }
 
 // LineageItem is a retrieved item as the engine judges it.
@@ -91,20 +91,71 @@ type LineageItem struct {
 	TOrigin *string
 }
 
-// Verdict is the part of the lineage verdict the readers use.
+// Verdict is the lineage verdict of an item: C4 validity of the chunk in the index and C6 state of its source, each with
+// its reason, and the events behind them.
 type Verdict struct {
-	SourceState      string // current, stale, unknown, ambiguous
-	SourceReasonCode string
+	// Validity is the C4 validity: valid, not_valid, unknown or ambiguous.
+	Validity           string
+	ValidityReasonCode string
+	SourceState        string // current, stale, unknown, ambiguous
+	SourceReasonCode   string
+	// PublishedHash, PublishedVersion and PublishedLevel are what the source that decides published at the retrieval; nil
+	// when none.
+	PublishedHash, PublishedVersion, PublishedLevel *string
+	// SourceName is the writer of the source that decides.
+	SourceName *string
+	// HashOrigin is `span` when the item declared its hash, `index-c1` when an index gave it, else nil.
+	HashOrigin *string
+	Confidence string // verified, observed, unresolved
+	IndexNames []string
+	// IndexEventSeqs and SourceEventSeqs are the ledger seqs of the index and source events that decide.
+	IndexEventSeqs, SourceEventSeqs []int64
+	// IndexEvidenceSeqs and SourceEvidenceSeqs are the ledger seqs of the spans behind the verdict.
+	IndexEvidenceSeqs, SourceEvidenceSeqs []int64
 	// EvidenceSeqs are the ledger seqs of the index and source events behind the verdict (index first, then source).
 	EvidenceSeqs []int64
 }
 
+// ItemSubject is what the verdict read about an item.
+type ItemSubject struct {
+	// Kind is chunk, record, resource, unverifiable, content_mismatch or hash_ambiguous.
+	Kind    string
+	ItemRef string
+	// SourceID is the source as the item declares it, else the one an index event of the chunk gave; SourceKey its bounded
+	// key (the id the source events carry).
+	SourceID, SourceKey *string
+	// SpanHash and SpanVersion are `ctxflow.source_hash` and `ctxflow.source_version` as the item declares them.
+	SpanHash, SpanVersion *string
+	T                     *int64
+}
+
+// SourceEvent is the newest event of the source of an item, any time.
+type SourceEvent struct {
+	Seq        int64
+	SourceName string
+	Op         string // update, delete
+	Level      string // N1, N2
+	// ObservedAt is in microseconds.
+	ObservedAt int64
+	SourceHash *string
+	Version    *string
+}
+
 // EvaluatedItem is one judged item.
 type EvaluatedItem struct {
+	Subject ItemSubject
 	Verdict Verdict
+	// Latest is the newest source event of its source (context, not a verdict); nil when the source was never observed.
+	Latest *SourceEvent
 }
 
 // evaluateItems is the verdicts of the items, with the events read once for all of them.
 func evaluateItems(ctx context.Context, tx db.TenantTx, env db.Environment, items []LineageItem) ([]EvaluatedItem, error) {
-	panic("lineage engine: not implemented in this branch")
+	return evaluateWith(ctx, tx, env, items, nil)
 }
+
+// The entry points the omissions and health readers call. The compiler pins their signatures here.
+var (
+	_ = evaluateItems
+	_ = c6Availability
+)
