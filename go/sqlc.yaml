@@ -130,6 +130,13 @@ sql:
             nullable: true
             go_type: { import: "time", type: "Time", pointer: true }
   - <<: *module
+    queries: internal/organizations/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: organizations
+        out: internal/organizations
+  - <<: *module
     queries: internal/limits/queries.sql
     gen:
       go:

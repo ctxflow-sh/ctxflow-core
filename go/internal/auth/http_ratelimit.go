@@ -20,6 +20,8 @@ type rateRule struct {
 // minute for the magic link.
 func ruleFor(path string) rateRule {
 	switch {
+	case path == "/organization/invite-member":
+		return rateRule{60 * time.Second, 10}
 	case strings.HasPrefix(path, "/sign-in/magic-link"), strings.HasPrefix(path, "/magic-link/verify"):
 		return rateRule{60 * time.Second, 5}
 	case strings.HasPrefix(path, "/sign-in"), strings.HasPrefix(path, "/sign-up"),

@@ -150,6 +150,10 @@ func presentedToken(r *http.Request) bool {
 	return ok && LooksLikeJWT(secret)
 }
 
+// OpenSession returns the session of the request cookie, for the routes of another module that act on it:
+// UNAUTHORIZED when there is none.
+func (a *Authenticator) OpenSession(r *http.Request) (Session, error) { return a.session(r) }
+
 // session reads the session of the cookie: its signature, then the row. A session due for renewal
 // is renewed and the cookie is written again, unless the user did not ask to be remembered.
 func (a *Authenticator) session(r *http.Request) (Session, error) {
