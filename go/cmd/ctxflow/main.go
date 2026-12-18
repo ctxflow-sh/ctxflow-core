@@ -35,8 +35,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // shutdownGrace is how long in-flight requests get to finish after a stop signal.
@@ -151,6 +151,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
 	trace.Register(contract, trace.NewService(pool))
+	ledger.Register(contract, ledger.NewService(pool))
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
 		PurgeIdle: purger.WhenIdle,

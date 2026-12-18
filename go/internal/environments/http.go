@@ -153,6 +153,10 @@ type environmentPath struct {
 }
 
 type (
+	statusInput struct {
+		EnvironmentID string `path:"environmentId" minLength:"1"`
+	}
+	statusOutput      struct{ Body StatusBody }
 	listOutput        struct{ Body []RowBody }
 	environmentOutput struct{ Body EnvironmentBody }
 	createInput       struct {
@@ -209,6 +213,15 @@ func Register(a *api.API, s *Service) {
 }
 
 func registerCrud(a *api.API, s *Service) {
+	statusOp := public("getEnvironmentStatus", http.MethodGet, "/environments/{environmentId}/status", "Ingest status of an environment",
+		"The agent and the ingestion apart, or rejected / no key from the keys. Another organization's environment is a 404.", apierr.NotFound)
+	api.Register(a, statusOp, perm("read"), func(ctx context.Context, t guard.Tenant, in *statusInput) (*statusOutput, error) {
+		row, err := s.Status(ctx, tenant.From(t), in.EnvironmentID)
+		if err != nil {
+			return nil, err
+		}
+		return &statusOutput{Body: toRowBody(row).Status}, nil
+	})
 	list := public("listEnvironments", http.MethodGet, base, "Environments of a project with their ingest status", "", apierr.NotFound)
 	list.MCP = &api.MCP{Expose: true, Description: "Takes a project id from listProjects. Returns the environment ids that every environment read needs."}
 	api.Register(a, list, perm("read"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*listOutput, error) {

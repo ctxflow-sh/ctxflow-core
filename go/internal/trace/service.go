@@ -131,32 +131,9 @@ func (s *Service) ListSpans(ctx context.Context, t tenant.Context, environmentID
 // round the cursor continues after the last candidate read.
 func (s *Service) spanPage(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (SpanPage, error) {
 	limit := int(q.Limit)
-	candidates := (q.Limit + 1) * 2
-	var kept []SpanCandidate
-	var resume *SpanCandidate
-	for round := 0; ; round++ {
-		rows, err := spanCandidates(ctx, tx, env, p.plan, q, p.anchor, candidates+1)
-		if err != nil {
-			return SpanPage{}, err
-		}
-		more := len(rows) > int(candidates)
-		if more {
-			rows = rows[:candidates]
-		}
-		kept = kept[:0]
-		for _, r := range rows {
-			if !r.Superseded {
-				kept = append(kept, r)
-			}
-		}
-		if len(kept) > limit || !more {
-			break
-		}
-		if round >= maxRounds {
-			resume = &rows[len(rows)-1]
-			break
-		}
-		candidates *= roundGrowth
+	kept, resume, err := s.keptCandidates(ctx, tx, env, q, p)
+	if err != nil {
+		return SpanPage{}, err
 	}
 	cursorAt := func(c SpanCandidate) *string {
 		cursor := EncodeCursor(env.EnvironmentID, TypeSpan, p.plan, q.Sort, MakeKey(q.Sort, c.Sort), c.TraceRef, c.SpanRef)
@@ -178,22 +155,52 @@ func (s *Service) spanPage(ctx context.Context, tx db.TenantTx, env db.Environme
 	return page, nil
 }
 
+// keptCandidates reads rounds of candidates until the page is full or the rows run out. resume is the last candidate
+// read when the rounds ran out first.
+func (s *Service) keptCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (kept []SpanCandidate, resume *SpanCandidate, err error) {
+	limit := int(q.Limit)
+	candidates := (q.Limit + 1) * 2
+	for round := 0; ; round++ {
+		rows, err := spanCandidates(ctx, tx, env, p.plan, q, p.anchor, candidates+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		more := len(rows) > int(candidates)
+		if more {
+			rows = rows[:candidates]
+		}
+		kept = kept[:0]
+		for _, r := range rows {
+			if !r.Superseded {
+				kept = append(kept, r)
+			}
+		}
+		if len(kept) > limit || !more {
+			return kept, nil, nil
+		}
+		if round >= maxRounds {
+			return kept, &rows[len(rows)-1], nil
+		}
+		candidates *= roundGrowth
+	}
+}
+
 // ListTraces reads a page of the trace summaries of an environment.
-func (s *Service) ListTraces(ctx context.Context, t tenant.Context, environmentID string, q Query) (TracePage, error) {
+func (s *Service) ListTraces(ctx context.Context, t tenant.Context, environmentID string, q Query) (Page, error) {
 	q.Type = TypeTrace
-	var out TracePage
+	var out Page
 	err := s.page(ctx, t, environmentID, q, func(ctx context.Context, tx db.TenantTx, env db.Environment, p prepared) error {
 		rows, err := s.traceRows(ctx, tx, env, q, p)
 		if err != nil {
 			return err
 		}
-		out = TracePage{Items: []TraceSummary{}, Indexing: p.indexing, Window: windowOut(p.plan.Window)}
+		out = Page{Items: []Summary{}, Indexing: p.indexing, Window: windowOut(p.plan.Window)}
 		limit := int(q.Limit)
 		for i, r := range rows {
 			if i == limit {
 				break
 			}
-			out.Items = append(out.Items, r.TraceSummary)
+			out.Items = append(out.Items, r.Summary)
 		}
 		if len(rows) > limit {
 			last := rows[limit-1]
@@ -208,7 +215,7 @@ func (s *Service) ListTraces(ctx context.Context, t tenant.Context, environmentI
 // traceRows reads limit + 1 trace summaries. A page of the received-time sorts without filters is read from the
 // traces a walk of the received index meets; any other page from every trace of the window, or the traces with a
 // matching span.
-func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) ([]TraceCandidate, error) {
+func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) ([]Candidate, error) {
 	if q.Filters().Unfiltered() && Indexed(q.Sort) {
 		rows, err := s.walkedTraces(ctx, tx, env, q, p)
 		if err != nil || rows != nil {
@@ -223,7 +230,7 @@ func (s *Service) traceRows(ctx context.Context, tx db.TenantTx, env db.Environm
 // when no trace it did not meet can change it. A trace it did not meet has every receipt past the last walked time
 // (the edge), so its sort value is not before the edge either; the page is complete when its last row is strictly
 // before it. Otherwise the walk grows; nil when it reached its limit.
-func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) ([]TraceCandidate, error) {
+func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) ([]Candidate, error) {
 	newest := q.Sort == "newest"
 	limit := int(q.Limit)
 	for rows := max(int64(walkRows), int64(limit)*walkPerLimit); rows <= walkMaxRows; rows *= walkGrowth {
@@ -237,7 +244,7 @@ func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 		}
 		if edge == nil || (len(page) > limit && page[limit].Beyond) {
 			if page == nil {
-				page = []TraceCandidate{}
+				page = []Candidate{}
 			}
 			return page, nil
 		}
@@ -247,8 +254,8 @@ func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 
 // GetTrace reads one trace with its bounded observed spans and its links. spanRef, when the trace has it, is always
 // among the spans, even when the trace has more than maxDetailSpans.
-func (s *Service) GetTrace(ctx context.Context, t tenant.Context, environmentID, traceRef, spanRef string) (TraceDetail, error) {
-	var out TraceDetail
+func (s *Service) GetTrace(ctx context.Context, t tenant.Context, environmentID, traceRef, spanRef string) (Detail, error) {
+	var out Detail
 	err := s.read(ctx, t, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		summary, ok, err := readTraceSummary(ctx, tx, env, traceRef)
 		if err != nil {
@@ -257,22 +264,10 @@ func (s *Service) GetTrace(ctx context.Context, t tenant.Context, environmentID,
 		if !ok {
 			return apierr.NewNotFound("Trace not found")
 		}
-		var wanted []SpanSummary
-		if spanRef != "" {
-			if wanted, err = readTraceSpans(ctx, tx, env, traceRef, spanRef, true, false, 1); err != nil {
-				return err
-			}
-		}
-		room := int32(maxDetailSpans)
-		if len(wanted) > 0 {
-			room--
-		}
-		rest, err := readTraceSpans(ctx, tx, env, traceRef, spanRef, false, spanRef != "", room+1)
+		spans, truncated, err := detailSpans(ctx, tx, env, traceRef, spanRef)
 		if err != nil {
 			return err
 		}
-		spans := append(wanted, rest[:min(len(rest), int(room))]...)
-		sort.Slice(spans, func(i, j int) bool { return spans[i].SpanID < spans[j].SpanID })
 		missing, err := s.missingParents(ctx, tx, env, traceRef, spans)
 		if err != nil {
 			return err
@@ -281,13 +276,35 @@ func (s *Service) GetTrace(ctx context.Context, t tenant.Context, environmentID,
 		if err != nil {
 			return err
 		}
-		out = TraceDetail{
-			Summary: summary, Spans: spans, Truncated: len(rest) > int(room), MissingParentCount: missing,
+		out = Detail{
+			Summary: summary, Spans: spans, Truncated: truncated, MissingParentCount: missing,
 			Observation: "observed", Links: links,
 		}
 		return nil
 	})
 	return out, err
+}
+
+// detailSpans reads the bounded spans of a trace, ordered by id; truncated when the trace has more. spanRef, when the
+// trace has it, is always among them.
+func detailSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef, spanRef string) (spans []SpanSummary, truncated bool, err error) {
+	var wanted []SpanSummary
+	if spanRef != "" {
+		if wanted, err = readTraceSpans(ctx, tx, env, traceRef, spanRef, true, false, 1); err != nil {
+			return nil, false, err
+		}
+	}
+	room := int32(maxDetailSpans)
+	if len(wanted) > 0 {
+		room--
+	}
+	rest, err := readTraceSpans(ctx, tx, env, traceRef, spanRef, false, spanRef != "", room+1)
+	if err != nil {
+		return nil, false, err
+	}
+	spans = append(wanted, rest[:min(len(rest), int(room))]...)
+	sort.Slice(spans, func(i, j int) bool { return spans[i].SpanID < spans[j].SpanID })
+	return spans, len(rest) > int(room), nil
 }
 
 // missingParents counts the spans whose parent span the trace has no version of.
@@ -331,8 +348,8 @@ func startedBefore(a, b *time.Time, aID, bID string) bool {
 // traceLinks are the turns and pipeline steps of the trace traceID (raw id): the turns, and the run of each step, as
 // the labelling gives them over the latest versions of its spans. Seq is null: the order of a turn in its
 // conversation is not a fact of one trace.
-func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (TraceLinks, error) {
-	links := TraceLinks{Turns: []TraceTurnLink{}, Steps: []TraceStepLink{}}
+func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (Links, error) {
+	links := Links{Turns: []TurnLink{}, Steps: []StepLink{}}
 	loaded, err := loadTraceSpans(ctx, tx, env, []string{traceID})
 	if err != nil {
 		return links, err
@@ -347,7 +364,7 @@ func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID
 		return startedBefore(turns[i].StartedAt, turns[j].StartedAt, turns[i].TurnSpanID, turns[j].TurnSpanID)
 	})
 	for _, t := range turns[:min(len(turns), maxLinks)] {
-		link := TraceTurnLink{
+		link := TurnLink{
 			Ref: TurnRefOf(traceID, t.TurnSpanID), SpanRef: SpanLinkOf(env.EnvironmentID, traceID, t.TurnSpanID).SpanRef,
 		}
 		if t.Conversation.Value != nil {
@@ -374,7 +391,7 @@ func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID
 		if run == nil {
 			continue
 		}
-		link := TraceStepLink{SpanRef: SpanLinkOf(env.EnvironmentID, traceID, sp.SpanID).SpanRef, RunRef: *run}
+		link := StepLink{SpanRef: SpanLinkOf(env.EnvironmentID, traceID, sp.SpanID).SpanRef, RunRef: *run}
 		if name, ok := names[*run]; ok {
 			link.RunName = &name
 		}

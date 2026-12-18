@@ -306,27 +306,11 @@ func PlanQuery(environmentID string, q Query, now time.Time) (Plan, error) {
 		return Plan{}, err
 	}
 	var w Window
-	if q.From != "" {
-		t, ok := ParseDatetime(q.From)
-		if !ok {
-			return Plan{}, bad()
-		}
-		w.From = t.UTC().Truncate(time.Millisecond)
-	} else if parsed != nil {
-		w.From = mustTime(parsed.window[0])
-	} else {
-		w.From = now.Add(-DefaultWindow).UTC().Truncate(time.Millisecond)
+	if w.From, err = windowEdge(q.From, parsed, 0, now.Add(-DefaultWindow)); err != nil {
+		return Plan{}, err
 	}
-	if q.To != "" {
-		t, ok := ParseDatetime(q.To)
-		if !ok {
-			return Plan{}, bad()
-		}
-		w.To = t.UTC().Truncate(time.Millisecond)
-	} else if parsed != nil {
-		w.To = mustTime(parsed.window[1])
-	} else {
-		w.To = now.UTC().Truncate(time.Millisecond)
+	if w.To, err = windowEdge(q.To, parsed, 1, now); err != nil {
+		return Plan{}, err
 	}
 	if parsed != nil {
 		from, to := w.Strings()
@@ -342,6 +326,21 @@ func PlanQuery(environmentID string, q Query, now time.Time) (Plan, error) {
 		return Plan{}, ErrSortWindowTooLong
 	}
 	return Plan{Type: q.Type, Window: w, Limit: q.Limit, FilterDigest: Digest(q), cursor: parsed}, nil
+}
+
+// windowEdge is one edge of the window: the query's own, else the cursor's (edge is 0 for from, 1 for to), else fallback.
+func windowEdge(text string, parsed *cursorFields, edge int, fallback time.Time) (time.Time, error) {
+	switch {
+	case text != "":
+		t, ok := ParseDatetime(text)
+		if !ok {
+			return time.Time{}, bad()
+		}
+		return t.UTC().Truncate(time.Millisecond), nil
+	case parsed != nil:
+		return mustTime(parsed.window[edge]), nil
+	}
+	return fallback.UTC().Truncate(time.Millisecond), nil
 }
 
 func mustTime(s string) time.Time {
@@ -558,57 +557,75 @@ func readKey(raw json.RawMessage) (Key, bool) {
 	k := Key{Kind: KeyKind(kind)}
 	switch k.Kind {
 	case KeyTimestamp:
-		if !strictKeys(obj, []string{"kind", "value"}) {
-			return Key{}, false
-		}
-		if k.Timestamp, ok = str(obj["value"]); !ok {
-			return Key{}, false
-		}
-		_, ok = ParseDatetime(k.Timestamp)
-		return k, ok
+		return readTimestampKey(obj, k)
 	case KeyNumber:
-		if !strictKeys(obj, []string{"kind", "value"}) {
-			return Key{}, false
-		}
-		var v any
-		if err := json.Unmarshal(obj["value"], &v); err != nil {
-			return Key{}, false
-		}
-		switch x := v.(type) {
-		case nil:
-			k.NumberNull = true
-		case float64:
-			if math.IsInf(x, 0) || math.IsNaN(x) {
-				return Key{}, false
-			}
-			k.Number = x
-		default:
-			return Key{}, false
-		}
-		return k, true
+		return readNumberKey(obj, k)
 	case KeyStatus:
-		if !strictKeys(obj, []string{"kind", "value"}) {
-			return Key{}, false
-		}
-		if k.Status, ok = str(obj["value"]); !ok || (k.Status != "error" && k.Status != "ok" && k.Status != "unset") {
-			return Key{}, false
-		}
-		return k, true
+		return readStatusKey(obj, k)
 	case KeyText:
-		if !strictKeys(obj, []string{"kind", "fingerprint"}) {
-			return Key{}, false
-		}
-		if string(obj["fingerprint"]) == "null" {
-			return k, true
-		}
-		fp, ok := str(obj["fingerprint"])
-		if !ok || !hexDigest.MatchString(fp) {
-			return Key{}, false
-		}
-		k.Fingerprint = &fp
-		return k, true
+		return readTextKey(obj, k)
 	}
 	return Key{}, false
+}
+
+func readTimestampKey(obj map[string]json.RawMessage, k Key) (Key, bool) {
+	if !strictKeys(obj, []string{"kind", "value"}) {
+		return Key{}, false
+	}
+	var ok bool
+	if k.Timestamp, ok = str(obj["value"]); !ok {
+		return Key{}, false
+	}
+	_, ok = ParseDatetime(k.Timestamp)
+	return k, ok
+}
+
+func readNumberKey(obj map[string]json.RawMessage, k Key) (Key, bool) {
+	if !strictKeys(obj, []string{"kind", "value"}) {
+		return Key{}, false
+	}
+	var v any
+	if err := json.Unmarshal(obj["value"], &v); err != nil {
+		return Key{}, false
+	}
+	switch x := v.(type) {
+	case nil:
+		k.NumberNull = true
+	case float64:
+		if math.IsInf(x, 0) || math.IsNaN(x) {
+			return Key{}, false
+		}
+		k.Number = x
+	default:
+		return Key{}, false
+	}
+	return k, true
+}
+
+func readStatusKey(obj map[string]json.RawMessage, k Key) (Key, bool) {
+	if !strictKeys(obj, []string{"kind", "value"}) {
+		return Key{}, false
+	}
+	var ok bool
+	if k.Status, ok = str(obj["value"]); !ok || (k.Status != "error" && k.Status != "ok" && k.Status != "unset") {
+		return Key{}, false
+	}
+	return k, true
+}
+
+func readTextKey(obj map[string]json.RawMessage, k Key) (Key, bool) {
+	if !strictKeys(obj, []string{"kind", "fingerprint"}) {
+		return Key{}, false
+	}
+	if string(obj["fingerprint"]) == "null" {
+		return k, true
+	}
+	fp, ok := str(obj["fingerprint"])
+	if !ok || !hexDigest.MatchString(fp) {
+		return Key{}, false
+	}
+	k.Fingerprint = &fp
+	return k, true
 }
 
 // TextCursor is a cursor that anchors on a text sort value, which is read from the database.
@@ -634,17 +651,7 @@ func (p Plan) AnchorOf(text []*string) (Anchor, error) {
 		return Anchor{}, nil
 	}
 	if c.version == 1 {
-		a := Anchor{Has: true, Ref: c.ref}
-		switch v := c.value.(type) {
-		case nil:
-			a.Null = true
-		case float64:
-			a.Num = v
-		case string:
-			t, _ := parseDate(v)
-			a.At, a.IsTime = t.UTC(), true
-		}
-		return a, nil
+		return legacyAnchor(c), nil
 	}
 	a := Anchor{Has: true, Ref: c.traceRef}
 	if p.Type == TypeSpan {
@@ -659,25 +666,48 @@ func (p Plan) AnchorOf(text []*string) (Anchor, error) {
 	case KeyStatus:
 		a.Txt = c.key.Status
 	case KeyText:
-		if len(text) != 1 {
-			return Anchor{}, bad()
-		}
-		stored := text[0]
-		var fp *string
-		if stored != nil {
-			h := sha256Hex(*stored)
-			fp = &h
-		}
-		if (fp == nil) != (c.key.Fingerprint == nil) || (fp != nil && *fp != *c.key.Fingerprint) {
-			return Anchor{}, bad()
-		}
-		if stored == nil {
-			a.Null = true
-		} else {
-			a.Txt = *stored
+		if err := anchorText(&a, c.key.Fingerprint, text); err != nil {
+			return Anchor{}, err
 		}
 	}
 	return a, nil
+}
+
+// legacyAnchor is the anchor of a version 1 cursor, which holds the sort value itself.
+func legacyAnchor(c *cursorFields) Anchor {
+	a := Anchor{Has: true, Ref: c.ref}
+	switch v := c.value.(type) {
+	case nil:
+		a.Null = true
+	case float64:
+		a.Num = v
+	case string:
+		t, _ := parseDate(v)
+		a.At, a.IsTime = t.UTC(), true
+	}
+	return a
+}
+
+// anchorText sets the text sort value of a on the stored one, after it checks the fingerprint of the cursor.
+func anchorText(a *Anchor, want *string, text []*string) error {
+	if len(text) != 1 {
+		return bad()
+	}
+	stored := text[0]
+	var fp *string
+	if stored != nil {
+		h := sha256Hex(*stored)
+		fp = &h
+	}
+	if (fp == nil) != (want == nil) || (fp != nil && *fp != *want) {
+		return bad()
+	}
+	if stored == nil {
+		a.Null = true
+	} else {
+		a.Txt = *stored
+	}
+	return nil
 }
 
 // EncodeCursor is the cursor of the page after the row of the page's type that ends it: its sort key and its refs.
@@ -794,8 +824,8 @@ type SpanSummary struct {
 	Status       string   `json:"status"`
 }
 
-// TraceSummary is a trace as the lists show it.
-type TraceSummary struct {
+// Summary is a trace as the lists show it.
+type Summary struct {
 	TraceRef       string   `json:"traceRef"`
 	TraceID        string   `json:"traceId"`
 	FirstStartedAt *string  `json:"firstStartedAt" nullable:"true" format:"date-time"`
@@ -831,41 +861,41 @@ type SpanPage struct {
 	Window     WindowOut     `json:"window"`
 }
 
-// TracePage is a page of traces.
-type TracePage struct {
-	Items      []TraceSummary `json:"items" nullable:"false"`
-	NextCursor *string        `json:"nextCursor" nullable:"true" minLength:"1"`
-	Indexing   Indexing       `json:"indexing"`
-	Window     WindowOut      `json:"window"`
+// Page is a page of traces.
+type Page struct {
+	Items      []Summary `json:"items" nullable:"false"`
+	NextCursor *string   `json:"nextCursor" nullable:"true" minLength:"1"`
+	Indexing   Indexing  `json:"indexing"`
+	Window     WindowOut `json:"window"`
 }
 
-// TraceTurnLink is a turn that came from a span of the trace, for the way back.
-type TraceTurnLink struct {
+// TurnLink is a turn that came from a span of the trace, for the way back.
+type TurnLink struct {
 	Ref             string  `json:"ref"`
 	SpanRef         string  `json:"spanRef"`
 	ConversationRef *string `json:"conversationRef" nullable:"true"`
 	Seq             *int    `json:"seq" nullable:"true"`
 }
 
-// TraceStepLink is a pipeline step that came from a span of the trace.
-type TraceStepLink struct {
+// StepLink is a pipeline step that came from a span of the trace.
+type StepLink struct {
 	SpanRef string  `json:"spanRef"`
 	RunRef  string  `json:"runRef"`
 	RunName *string `json:"runName" nullable:"true"`
 }
 
-// TraceLinks are the turns and pipeline steps that came from spans of one trace.
-type TraceLinks struct {
-	Turns []TraceTurnLink `json:"turns" nullable:"false"`
-	Steps []TraceStepLink `json:"steps" nullable:"false"`
+// Links are the turns and pipeline steps that came from spans of one trace.
+type Links struct {
+	Turns []TurnLink `json:"turns" nullable:"false"`
+	Steps []StepLink `json:"steps" nullable:"false"`
 }
 
-// TraceDetail is one trace with its bounded spans.
-type TraceDetail struct {
-	Summary            TraceSummary  `json:"summary"`
+// Detail is one trace with its bounded spans.
+type Detail struct {
+	Summary            Summary       `json:"summary"`
 	Spans              []SpanSummary `json:"spans" nullable:"false"`
 	Truncated          bool          `json:"truncated"`
 	MissingParentCount int           `json:"missingParentCount"`
 	Observation        string        `json:"observation" enum:"observed"`
-	Links              TraceLinks    `json:"links"`
+	Links              Links         `json:"links"`
 }

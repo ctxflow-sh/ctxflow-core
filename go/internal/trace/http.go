@@ -3,9 +3,6 @@ package trace
 import (
 	"context"
 	"net/http"
-	"net/url"
-
-	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
@@ -18,8 +15,8 @@ const tracesTag = "Traces"
 // Reader is what the HTTP layer needs from the trace service.
 type Reader interface {
 	ListSpans(ctx context.Context, t tenant.Context, environmentID string, q Query) (SpanPage, error)
-	ListTraces(ctx context.Context, t tenant.Context, environmentID string, q Query) (TracePage, error)
-	GetTrace(ctx context.Context, t tenant.Context, environmentID, traceRef, spanRef string) (TraceDetail, error)
+	ListTraces(ctx context.Context, t tenant.Context, environmentID string, q Query) (Page, error)
+	GetTrace(ctx context.Context, t tenant.Context, environmentID, traceRef, spanRef string) (Detail, error)
 }
 
 // PageParams are the query parameters the spans and traces lists share.
@@ -32,15 +29,6 @@ type PageParams struct {
 	TraceID string `query:"traceId" pattern:"^[0-9a-f]{32}$"`
 	Cursor  string `query:"cursor" minLength:"1" maxLength:"2000"`
 	Limit   int32  `query:"limit" default:"25" minimum:"1" maximum:"100"`
-}
-
-// Resolve rejects a query string that does not parse: the router drops a malformed pair silently, and a read must not
-// answer as if the parameter were absent.
-func (p *PageParams) Resolve(ctx huma.Context) []error {
-	if _, err := url.ParseQuery(ctx.URL().RawQuery); err != nil {
-		return []error{&huma.ErrorDetail{Message: "malformed query string", Location: "query"}}
-	}
-	return nil
 }
 
 type spansInput struct {
@@ -64,8 +52,8 @@ type traceInput struct {
 
 type (
 	spanPageOutput  struct{ Body SpanPage }
-	tracePageOutput struct{ Body TracePage }
-	traceOutput     struct{ Body TraceDetail }
+	tracePageOutput struct{ Body Page }
+	traceOutput     struct{ Body Detail }
 )
 
 // queryOf is the Query of the shared parameters of a list. An optional parameter is present when it is not empty.

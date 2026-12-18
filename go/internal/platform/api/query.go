@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -24,6 +25,7 @@ func queryParamsOf(doc *huma.Operation) []queryParam {
 }
 
 // checkQuery restores what huma does differently from the TypeScript core:
+//   - a malformed query string is a 400;
 //   - a query parameter that is present with an empty value is a value, not an absent one, and
 //     has to pass its schema (`?limit=` is a 400, `?environment=` fails min length 1);
 //   - a scalar parameter given twice is a 400, not the first value;
@@ -32,7 +34,11 @@ func queryParamsOf(doc *huma.Operation) []queryParam {
 //
 // A boolean that is accepted is rewritten to `true` or `false` for huma.
 func (oc *opContext) checkQuery(r *http.Request) []error {
-	query := r.URL.Query()
+	// A malformed pair (a bad percent escape) is dropped by Query: the read would answer as if it were absent.
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return []error{detail("query", "Invalid query string", r.URL.RawQuery)}
+	}
 	var errs []error
 	rewritten := false
 	for _, p := range oc.queryParams {

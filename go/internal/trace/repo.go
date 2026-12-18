@@ -200,12 +200,12 @@ type traceCols struct {
 	Name           string
 }
 
-func (c traceCols) summary() TraceSummary {
+func (c traceCols) summary() Summary {
 	received := time.Time{}
 	if t := timeOf(c.LastReceivedAt); t != nil {
 		received = *t
 	}
-	return TraceSummary{
+	return Summary{
 		TraceRef: c.TraceRef, TraceID: c.TraceID, FirstStartedAt: isoOf(timeOf(c.FirstStartedAt)),
 		LastEndedAt: isoOf(timeOf(c.LastEndedAt)), LastReceivedAt: ISOMicros(received), DurationMs: floatOf(c.DurationMs),
 		SpanCount: int(c.SpanCount), ErrorCount: int(c.ErrorCount), RootCount: int(c.RootCount),
@@ -220,21 +220,21 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// TraceCandidate is a trace summary of a page with its sort value.
-type TraceCandidate struct {
-	TraceSummary
+// Candidate is a trace summary of a page with its sort value.
+type Candidate struct {
+	Summary
 	Sort SortValue
 	// Beyond says (for a walked page) that the summary is past the edge of the walk.
 	Beyond bool
 }
 
-func candidateOf(r ListTracesAllRow) TraceCandidate {
+func candidateOf(r ListTracesAllRow) Candidate {
 	c := traceCols{
 		TraceRef: r.TraceRef, TraceID: r.TraceID, FirstStartedAt: r.FirstStartedAt, LastEndedAt: r.LastEndedAt,
 		LastReceivedAt: r.LastReceivedAt, DurationMs: r.DurationMs, SpanCount: r.SpanCount, ErrorCount: r.ErrorCount,
 		RootCount: r.RootCount, ServiceNames: r.ServiceNames, SpanNames: r.SpanNames, Name: r.Name,
 	}
-	out := TraceCandidate{TraceSummary: c.summary()}
+	out := Candidate{Summary: c.summary()}
 	if t := timeOf(r.LastReceivedAt); t != nil {
 		out.Sort.Time = *t
 	}
@@ -243,8 +243,8 @@ func candidateOf(r ListTracesAllRow) TraceCandidate {
 	return out
 }
 
-func candidatesOf[R any](rows []R, convert func(R) ListTracesAllRow) []TraceCandidate {
-	out := make([]TraceCandidate, len(rows))
+func candidatesOf[R any](rows []R, convert func(R) ListTracesAllRow) []Candidate {
+	out := make([]Candidate, len(rows))
 	for i, r := range rows {
 		out[i] = candidateOf(convert(r))
 	}
@@ -256,7 +256,7 @@ func micros(t time.Time) int64 { return t.UnixMicro() }
 
 // tracePage reads one page (limit + 1 rows) of trace summaries with the generic query: every trace of the window
 // when there is no filter, else the traces with a matching span.
-func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, q Query, a Anchor) ([]TraceCandidate, error) {
+func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, q Query, a Anchor) ([]Candidate, error) {
 	qs := New(db.Q(tx))
 	f := q.Filters()
 	kind := "txt"
@@ -318,7 +318,7 @@ func walkEdge(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 
 // walkedPage reads one page of the received-time sorts from the traces a walk met (those received before the edge
 // when newest, after it when oldest; every trace without an edge).
-func walkedPage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, newest bool, a Anchor, edge *time.Time) ([]TraceCandidate, error) {
+func walkedPage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, newest bool, a Anchor, edge *time.Time) ([]Candidate, error) {
 	var edgeUs int64
 	if edge != nil {
 		edgeUs = micros(*edge)
@@ -335,15 +335,15 @@ func walkedPage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pl
 }
 
 // traceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.
-func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef string) (TraceSummary, bool, error) {
+func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef string) (Summary, bool, error) {
 	r, err := New(db.Q(tx)).TraceSummary(ctx, TraceSummaryParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
 	})
 	if errors.Is(err, db.ErrNoRows) {
-		return TraceSummary{}, false, nil
+		return Summary{}, false, nil
 	}
 	if err != nil {
-		return TraceSummary{}, false, readError("trace: summary", err)
+		return Summary{}, false, readError("trace: summary", err)
 	}
 	return traceCols(r).summary(), true, nil
 }
@@ -397,12 +397,7 @@ func loadTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 	}
 	out := LabelledTraces{}
 	for _, r := range rows {
-		out[r.TraceID] = append(out[r.TraceID], LabelSpan{
-			TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID, StartedAt: r.StartedAt, EndedAt: r.EndedAt,
-			Status: r.Status, ConversationKey: r.ConversationKey, EndUserRef: r.EndUserRef, PipelineRef: r.PipelineRef,
-			StepName: r.StepName, TurnKind: r.TurnKind, ToolKind: r.ToolKind, AgentName: r.AgentName, AgentKey: r.AgentKey,
-			LlmOperation: r.LlmOperation, LlmModel: r.LlmModel, LlmTokensIn: r.LlmTokensIn, LlmTokensOut: r.LlmTokensOut,
-		})
+		out[r.TraceID] = append(out[r.TraceID], LabelSpan(r))
 	}
 	return out, nil
 }

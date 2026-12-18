@@ -69,6 +69,26 @@ func (s *Service) List(ctx context.Context, c tenant.Context, projectID string) 
 	return out, err
 }
 
+// Status returns the ingest status of one environment; NOT_FOUND when the tenant has none with that id.
+func (s *Service) Status(ctx context.Context, c tenant.Context, environmentID string) (out StatusRow, err error) {
+	now := s.now()
+	err = db.WithEnvironment(ctx, s.pool, c.TenantID, c.ProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
+		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+			rows, err := readStatuses(ctx, tx, env.TenantID, env.ProjectID, c.Role, now)
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				if r.ID == env.EnvironmentID {
+					out = r
+					return nil
+				}
+			}
+			return apierr.NewNotFound("Environment not found")
+		})
+	return out, err
+}
+
 // Create makes an environment in a live project (the project row is locked FOR SHARE, so a concurrent delete cannot
 // miss it). Its ledger retention is the default, capped by the plan.
 func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, name string) (out Environment, err error) {
