@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check jet check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check jet check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -8,6 +8,14 @@ spa:
 	rm -rf internal/spa/web/*
 	cp -r ../dist/app/. internal/spa/web/
 	cp -r ../public/. internal/spa/web/
+
+# notices writes ../dist/THIRD_PARTY_NOTICES.txt (the file the image serves at /third-party-notices.txt): the Go modules of the
+# binary and the npm packages of the web app (a separate build with hidden source maps, which list them). Needs `pnpm install`.
+notices:
+	cd .. && pnpm exec vite build --sourcemap hidden --outDir dist/notices-web
+	mkdir -p bin
+	CGO_ENABLED=0 go build -trimpath -o bin/ctxflow-notices ./cmd/ctxflow
+	cd tools/notices && go run . -binary ../../bin/ctxflow-notices -maps ../../../dist/notices-web -npm-root ../../.. -licenses ../../../licenses -out ../../../dist/THIRD_PARTY_NOTICES.txt
 
 build:
 	go build ./...

@@ -9,7 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Queryer is what the DBTX interface of sqlc's pgx/v5 output expects. Q returns it; nothing else in the module implements it.
+// Queryer runs statements: a pgx transaction, or the pool (autocommit). It is the DBTX interface that the output of
+// sqlc (pgx/v5) expects; Q returns it.
 type Queryer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)

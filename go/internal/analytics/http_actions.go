@@ -38,7 +38,7 @@ type actionCallsOutput struct{ Body ActionCallPageBody }
 
 // registerActions declares listActionCalls, listToolTargets and listActionUsers. listToolStats is with the omissions.
 func registerActions(a *api.API, svc *Service) {
-	registerTagged(a, actionsTag, "listActionCalls", "actions/calls", "Tool calls of an environment",
+	registerRead(a, actionsTag, "listActionCalls", "actions/calls", "Tool calls of an environment",
 		"Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, "+
 			"`unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads.", true,
 		func(ctx context.Context, t guard.Tenant, in *actionCallsInput) (*actionCallsOutput, error) {
@@ -53,7 +53,7 @@ func registerActions(a *api.API, svc *Service) {
 			})
 			return &actionCallsOutput{Body: actionCallPageBody(out)}, err
 		})
-	registerTagged(a, actionsTag, "listToolTargets", "actions/tools/targets", "Destinations of one tool in a window",
+	registerRead(a, actionsTag, "listToolTargets", "actions/tools/targets", "Destinations of one tool in a window",
 		"Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. `from` and `to` are required (at most 30 days). "+
 			"The per-tool view embeds the first ones; this reads the rest.", false,
 		func(ctx context.Context, t guard.Tenant, in *toolTargetsInput) (*toolTargetsOutput, error) {
@@ -65,7 +65,7 @@ func registerActions(a *api.API, svc *Service) {
 			})
 			return &toolTargetsOutput{Body: toolTargetsPageBody(out)}, err
 		})
-	registerTagged(a, actionsTag, "listActionUsers", "actions/users", "Tool calls per end user",
+	registerRead(a, actionsTag, "listActionUsers", "actions/users", "Tool calls per end user",
 		"Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. "+
 			"Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified.", false,
 		func(ctx context.Context, t guard.Tenant, in *actionUsersInput) (*actionUsersOutput, error) {

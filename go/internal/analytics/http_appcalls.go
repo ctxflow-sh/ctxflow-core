@@ -40,7 +40,7 @@ func (in *appCallRowsInput) key() appCallGroupKey {
 }
 
 func registerAppCalls(a *api.API, svc *Service) {
-	registerRead(a, "listAppCallGroups", "data/app-calls", "App calls grouped by service, protocol, host and route",
+	registerRead(a, dataTag, "listAppCallGroups", "data/app-calls", "App calls grouped by service, protocol, host and route",
 		"The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, "+
 			"median and p95. `from` and `to` are required (at most 30 days apart). Never content: no query, SQL, arguments or results.", true,
 		func(ctx context.Context, t guard.Tenant, in *appCallsInput) (*appCallsOutput, error) {
@@ -50,7 +50,7 @@ func registerAppCalls(a *api.API, svc *Service) {
 			out, err := svc.AppCalls(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.Offset)
 			return &appCallsOutput{Body: out}, err
 		})
-	registerRead(a, "listAppCalls", "data/app-calls/calls", "The calls of one app-call group",
+	registerRead(a, dataTag, "listAppCalls", "data/app-calls/calls", "The calls of one app-call group",
 		"The group is named by service, protocol, host and template (an absent key is null), newest first, paginated with a cursor. "+
 			"`from` and `to` are required.", false,
 		func(ctx context.Context, t guard.Tenant, in *appCallRowsInput) (*appCallRowsOutput, error) {

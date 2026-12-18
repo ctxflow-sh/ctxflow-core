@@ -51,15 +51,10 @@ func loadKindReasons(ctx context.Context, tx db.TenantTx, env db.Environment, pr
 }
 
 // OmissionSummary is the count per kind in the slice; every kind is listed, an unavailable one with its reason.
-func (s *Service) OmissionSummary(ctx context.Context, c tenant.Context, environmentID string, q OmissionQuery) (out OmissionSummary, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = omissionSummary(ctx, tx, env, q)
-		return err
+func (s *Service) OmissionSummary(ctx context.Context, c tenant.Context, environmentID string, q OmissionQuery) (OmissionSummary, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (OmissionSummary, error) {
+		return omissionSummary(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q OmissionQuery) (OmissionSummary, error) {
@@ -130,15 +125,10 @@ func sliceCounts(ctx context.Context, tx db.TenantTx, env db.Environment, w omis
 // ListOmissions is the omissions of the environment, newest turn first, filtered by kind, window and agent. Unavailable
 // kinds are left out and listed apart. One call reads at most maxScans candidate batches; when they run out it returns the
 // items found with the cursor of where it stopped (a short page, never a lost one).
-func (s *Service) ListOmissions(ctx context.Context, c tenant.Context, environmentID string, q OmissionQuery) (out OmissionPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = listOmissions(ctx, tx, env, q)
-		return err
+func (s *Service) ListOmissions(ctx context.Context, c tenant.Context, environmentID string, q OmissionQuery) (OmissionPage, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (OmissionPage, error) {
+		return listOmissions(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 func listOmissions(ctx context.Context, tx db.TenantTx, env db.Environment, q OmissionQuery) (OmissionPage, error) {

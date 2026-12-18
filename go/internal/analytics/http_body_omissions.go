@@ -1,5 +1,7 @@
 package analytics
 
+import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+
 // The bodies of the omissions and tool stats responses.
 
 // OmissionKindSummaryBody is the count of one kind in the summary.
@@ -31,10 +33,7 @@ type OmissionSummaryBody struct {
 func omissionSummaryBody(s OmissionSummary) OmissionSummaryBody {
 	out := OmissionSummaryBody{
 		EnvironmentID: s.EnvironmentID, Range: OmissionRangeBody{From: s.From, To: s.To}, AgentID: s.AgentID,
-		Kinds: make([]OmissionKindSummaryBody, len(s.Kinds)),
-	}
-	for i, k := range s.Kinds {
-		out.Kinds[i] = OmissionKindSummaryBody(k)
+		Kinds: slicesx.Map(s.Kinds, func(k OmissionKindSummary) OmissionKindSummaryBody { return OmissionKindSummaryBody(k) }),
 	}
 	return out
 }
@@ -101,10 +100,7 @@ func toolStatsPageBody(p ToolStatsPage) ToolStatsPageBody {
 	for i, t := range p.Items {
 		item := ToolStatBody{
 			ToolName: t.ToolName, Calls: t.Calls, Failures: t.Failures, Reads: t.Reads, Writes: t.Writes, Unknown: t.Unknown,
-			Duration: ToolDurationBody(t.Duration), Targets: make([]ToolTargetBody, len(t.Targets)), TargetCount: t.TargetCount,
-		}
-		for j, g := range t.Targets {
-			item.Targets[j] = ToolTargetBody(g)
+			Duration: ToolDurationBody(t.Duration), Targets: slicesx.Map(t.Targets, func(g ToolTarget) ToolTargetBody { return ToolTargetBody(g) }), TargetCount: t.TargetCount,
 		}
 		out.Items[i] = item
 	}

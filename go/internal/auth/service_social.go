@@ -9,6 +9,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 )
 
 // oauthState is what a sign-in with a provider remembers between the redirect and the callback.
@@ -32,7 +33,7 @@ func (s *Accounts) SocialStart(ctx context.Context, in SocialStartInput) (authUR
 	if !ok {
 		return "", "", failure(404, "PROVIDER_NOT_FOUND", "Provider not found")
 	}
-	if state, err = randomString(32, alphaID); err != nil {
+	if state, err = randx.String(32, alphaID); err != nil {
 		return "", "", err
 	}
 	verifier := oauth2.GenerateVerifier()

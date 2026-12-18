@@ -40,13 +40,9 @@ func loadToolTargets(ctx context.Context, tx db.TenantTx, env db.Environment, w 
 
 // loadArrivalHead is the latest arrival of the environment, in milliseconds.
 func loadArrivalHead(ctx context.Context, tx db.TenantTx, env db.Environment) (int64, error) {
-	head, err := New(db.Q(tx)).ActionArrivalHead(ctx, ActionArrivalHeadParams{
+	return db.Queried(ctx, "action arrival head", New(db.Q(tx)).ActionArrivalHead, ActionArrivalHeadParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 	})
-	if err != nil {
-		return 0, fmt.Errorf("action arrival head: %w", err)
-	}
-	return head, nil
 }
 
 // userPage is the position of a page of users and its size.

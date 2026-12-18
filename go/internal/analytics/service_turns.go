@@ -2,7 +2,6 @@ package analytics
 
 import (
 	"context"
-	"regexp"
 	"sort"
 	"time"
 
@@ -280,6 +279,21 @@ func decodePosition(cursor string) (position, error) {
 	return position{First: t, Key: key}, nil
 }
 
+// readAgentScoped runs fn in a read of the environment after checking that the agent (when set) has a turn span in the window.
+func readAgentScoped[T any](ctx context.Context, s *Service, c tenant.Context, environmentID, agent string, from, to time.Time,
+	fn func(ctx context.Context, tx db.TenantTx, env db.Environment) (T, error)) (T, error) {
+	var out T
+	err := s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		if err := s.requireAgent(ctx, tx, env, agent, from, to); err != nil {
+			return err
+		}
+		var err error
+		out, err = fn(ctx, tx, env)
+		return err
+	})
+	return out, err
+}
+
 func (s *Service) requireAgent(ctx context.Context, tx db.TenantTx, env db.Environment, agent string, from, to time.Time) error {
 	if agent == "" {
 		return nil
@@ -295,15 +309,10 @@ func (s *Service) requireAgent(ctx context.Context, tx db.TenantTx, env db.Envir
 }
 
 // ListConversations is the conversations of the environment that match q.
-func (s *Service) ListConversations(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (out ConversationPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = listConversations(ctx, tx, env, q)
-		return err
+func (s *Service) ListConversations(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (ConversationPage, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ConversationPage, error) {
+		return listConversations(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 // listConversations reads candidate batches of the filters and keeps the conversations whose turns pass them.
@@ -473,155 +482,4 @@ func turnSummaryOf(v TurnView, seq *int, counts OmissionCounts) TurnSummary {
 		StartedAt: isoPtr(v.Turn.StartedAt), EndedAt: isoPtr(v.Turn.EndedAt), TokensIn: v.Turn.TokensIn, TokensOut: v.Turn.TokensOut,
 		Model: v.Turn.Model, Status: shownStatus(&v.Turn.Status, v.Turn.EndedAt), OmissionsByKind: counts,
 	}
-}
-
-var turnRefPattern = regexp.MustCompile(`^([0-9a-fA-F]+)-([0-9a-fA-F]+)$`)
-
-// parseTurnRef is the trace and span a turn ref names, or ok false when the text is no turn ref.
-func parseTurnRef(ref string) (traceID, spanID string, ok bool) {
-	m := turnRefPattern.FindStringSubmatch(ref)
-	if m == nil {
-		return "", "", false
-	}
-	return m[1], m[2], true
-}
-
-// loadTurn is the turn of a ref and its trace, labelled; nil when the ref is no turn of the environment.
-func loadTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref string) (*TurnView, error) {
-	traceID, spanID, ok := parseTurnRef(ref)
-	if !ok {
-		return nil, nil
-	}
-	traces, err := loadDetailTraces(ctx, tx, env, []string{traceID})
-	if err != nil {
-		return nil, err
-	}
-	t, ok := traces[traceID]
-	if !ok {
-		return nil, nil
-	}
-	for _, v := range turnViewsOf(t) {
-		if v.SpanID == spanID {
-			return &v, nil
-		}
-	}
-	return nil, nil
-}
-
-// ListConversationTurns is the turns of a conversation in time order. The cursor is the ref of the last turn of the
-// previous page.
-func (s *Service) ListConversationTurns(ctx context.Context, c tenant.Context, environmentID, conversationRef string, limit int, cursor string) (out TurnPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		notFound := apierr.New(apierr.NotFound, "Conversation not found")
-		key, ok, err := findConversationKey(ctx, tx, env, conversationRef)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return notFound
-		}
-		kinds, facts, err := conversationFactsOf(ctx, tx, env, key)
-		if err != nil {
-			return err
-		}
-		if len(facts.Turns) == 0 {
-			return notFound
-		}
-		start, err := pageStart(facts.Turns, cursor)
-		if err != nil {
-			return err
-		}
-		out = turnPage(facts, kinds, start, limit)
-		return nil
-	})
-	return out, err
-}
-
-// conversationFactsOf is the facts of one conversation with the kinds the environment computes.
-func conversationFactsOf(ctx context.Context, tx db.TenantTx, env db.Environment, key string) (kindSet, conversationFacts, error) {
-	kinds, err := loadKindSet(ctx, tx, env)
-	if err != nil {
-		return kindSet{}, conversationFacts{}, err
-	}
-	all, err := loadConversationFacts(ctx, tx, env, []string{key}, kinds)
-	return kinds, all[key], err
-}
-
-// pageStart is the index of the turn after the cursor turn; 0 without a cursor.
-func pageStart(turns []TurnView, cursor string) (int, error) {
-	if cursor == "" {
-		return 0, nil
-	}
-	for i, t := range turns {
-		if t.Ref == cursor {
-			return i + 1, nil
-		}
-	}
-	return 0, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"cursor"}, Message: "Invalid cursor"}})
-}
-
-// turnPage is the page of limit turns from start.
-func turnPage(facts conversationFacts, kinds kindSet, start, limit int) TurnPage {
-	page := facts.Turns[start:min(start+limit, len(facts.Turns))]
-	out := TurnPage{Items: make([]TurnSummary, len(page))}
-	for n, t := range page {
-		seq := start + n + 1
-		out.Items[n] = turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref])))
-	}
-	if len(page) > 0 && start+limit < len(facts.Turns) {
-		last := page[len(page)-1].Ref
-		out.NextCursor = &last
-	}
-	return out
-}
-
-// TurnNeighbours is up to radius turns before and after the turn, and the turn itself, in order, with their omissions by
-// kind; NOT_FOUND when the environment has no such turn.
-func (s *Service) TurnNeighbours(ctx context.Context, c tenant.Context, environmentID, turnRef string, radius int) (out []TurnSummary, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		open, err := loadTurn(ctx, tx, env, turnRef)
-		if err != nil {
-			return err
-		}
-		if open == nil {
-			return apierr.New(apierr.NotFound, "Turn not found")
-		}
-		out = []TurnSummary{}
-		if open.ConversationKey == nil {
-			return nil
-		}
-		kinds, facts, err := conversationFactsOf(ctx, tx, env, *open.ConversationKey)
-		if err != nil {
-			return err
-		}
-		out = neighbourTurns(facts, kinds, open.Ref, radius)
-		return nil
-	})
-	return out, err
-}
-
-// neighbourTurns is the turns within radius of the turn ref, and the turn itself, with their place in the conversation.
-func neighbourTurns(facts conversationFacts, kinds kindSet, ref string, radius int) []TurnSummary {
-	at := -1
-	for i, t := range facts.Turns {
-		if t.Ref == ref {
-			at = i
-			break
-		}
-	}
-	out := []TurnSummary{}
-	for n, t := range facts.Turns {
-		if abs(n-at) <= radius {
-			seq := n + 1
-			out = append(out, turnSummaryOf(t, &seq, omissionCountsOf(kinds.Available, countsByKind(facts.Omissions[t.Ref]))))
-		}
-	}
-	return out
-}
-
-func abs(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
 }

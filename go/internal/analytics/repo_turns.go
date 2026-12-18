@@ -239,24 +239,16 @@ func probeAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment
 
 // loadAnyRetrieval is whether the environment has at least one retrieval call.
 func loadAnyRetrieval(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	ok, err := New(db.Q(tx)).AnyRetrievalCall(ctx, AnyRetrievalCallParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "any retrieval", New(db.Q(tx)).AnyRetrievalCall, AnyRetrievalCallParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
-	if err != nil {
-		return false, fmt.Errorf("any retrieval: %w", err)
-	}
-	return ok, nil
 }
 
 // loadAgentInWindow is whether the environment has a turn span of the agent received in the window.
 func loadAgentInWindow(ctx context.Context, tx db.TenantTx, env db.Environment, agent string, from, to time.Time) (bool, error) {
-	ok, err := New(db.Q(tx)).AgentInWindow(ctx, AgentInWindowParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "agent in window", New(db.Q(tx)).AgentInWindow, AgentInWindowParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, Agent: agent,
 	})
-	if err != nil {
-		return false, fmt.Errorf("agent in window: %w", err)
-	}
-	return ok, nil
 }
 
 func labelSpanOf(r DetailSpansRow) trace.LabelSpan {

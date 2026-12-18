@@ -1,10 +1,10 @@
 package analytics
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -199,11 +199,8 @@ func newest[E timed](events []E, keep func(E) bool) *E {
 // seen an update, else an insert; a delete is a delete.
 func indexEventsOf(writes []chunkWrite) map[string][]indexEvt {
 	sorted := slices.Clone(writes)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		if sorted[i].At != sorted[j].At {
-			return sorted[i].At < sorted[j].At
-		}
-		return sorted[i].Seq < sorted[j].Seq
+	slices.SortStableFunc(sorted, func(a, b chunkWrite) int {
+		return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.Seq, b.Seq))
 	})
 	out := map[string][]indexEvt{}
 	seen := map[string]bool{}

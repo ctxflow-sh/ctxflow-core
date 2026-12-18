@@ -111,27 +111,8 @@ func kvListText(entries []KeyValue) string {
 		}
 		values[e.Key] = e.Value
 	}
-	var indexed, named []string
-	for _, k := range order {
-		if _, isIndex := arrayIndex(k); isIndex {
-			indexed = append(indexed, k)
-		} else {
-			named = append(named, k)
-		}
-	}
-	slices.SortFunc(indexed, func(a, b string) int {
-		x, _ := arrayIndex(a)
-		y, _ := arrayIndex(b)
-		switch {
-		case x < y:
-			return -1
-		case x > y:
-			return 1
-		}
-		return 0
-	})
 	parts := make([]string, 0, len(order))
-	for _, k := range append(indexed, named...) {
+	for _, k := range propertyOrder(order) {
 		parts = append(parts, jsQuote(k)+":"+jsonText(values[k]))
 	}
 	return "{" + strings.Join(parts, ",") + "}"

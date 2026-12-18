@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // The reads of the lineage engine. Every one shows only what was received at or after the retention floor.
@@ -47,11 +48,7 @@ func loadLineageDocumentReads(ctx context.Context, tx db.TenantTx, env db.Enviro
 	if err != nil {
 		return nil, fmt.Errorf("lineage document source events: %w", err)
 	}
-	out := make([]documentRead, len(rows))
-	for i, r := range rows {
-		out[i] = documentRead(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r LineageDocumentSourceEventsRow) documentRead { return documentRead(r) }), nil
 }
 
 // loadLineageRecordWrites is the writes of the records with these refs.
@@ -62,11 +59,7 @@ func loadLineageRecordWrites(ctx context.Context, tx db.TenantTx, env db.Environ
 	if err != nil {
 		return nil, fmt.Errorf("lineage record source events: %w", err)
 	}
-	out := make([]lineageRecordWrite, len(rows))
-	for i, r := range rows {
-		out[i] = lineageRecordWrite(r)
-	}
-	return out, nil
+	return slicesx.Map(rows, func(r LineageRecordSourceEventsRow) lineageRecordWrite { return lineageRecordWrite(r) }), nil
 }
 
 // itemBody is a retrieved item as the slice and probe queries return it.

@@ -174,10 +174,6 @@ type (
 		EnvironmentID string `path:"environmentId" minLength:"1"`
 		Body          SettingsPatchBody
 	}
-	deleteOutput  struct{ Body purge.DeleteResultBody }
-	impactOutput  struct{ Body purge.DeleteImpactBody }
-	purgeOutput   struct{ Body purge.NowResultBody }
-	restoreOutput struct{ Body purge.RestoreResultBody }
 )
 
 const (
@@ -277,47 +273,47 @@ func registerSettings(a *api.API, s *Service) {
 func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("deleteEnvironment", http.MethodDelete, one, "Deletes an environment",
 		"It disappears at once and its API keys stop working; its data is purged after the grace period.", apierr.NotFound),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*deleteOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.DeleteOutput, error) {
 			m, err := s.Delete(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
 			}
-			return &deleteOutput{Body: purge.ToDeleteResult(m)}, nil
+			return &purge.DeleteOutput{Body: purge.ToDeleteResult(m)}, nil
 		})
 	api.Register(a, internal("getEnvironmentDeleteImpact", http.MethodGet, one+"/delete-impact", "What deleting the environment removes", "",
 		apierr.NotFound),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*impactOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.ImpactOutput, error) {
 			i, err := s.DeleteImpact(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
 			}
-			return &impactOutput{Body: purge.ToDeleteImpact(i)}, nil
+			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
 		})
 	api.Register(a, internal("getEnvironmentPendingImpact", http.MethodGet, one+"/pending-impact",
 		"What \"Delete now\" removes for an environment pending deletion", "", apierr.NotFound),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*impactOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.ImpactOutput, error) {
 			i, err := s.PendingImpact(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
 			}
-			return &impactOutput{Body: purge.ToDeleteImpact(i)}, nil
+			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
 		})
 	api.Register(a, internal("purgeEnvironment", http.MethodPost, one+"/purge", "Deletes a pending environment now",
 		"Marks it to be purged without waiting for the grace period. It cannot be undone. 404 when it is not marked deleted; "+
 			"409 when its project is deleted too.", apierr.NotFound, apierr.Conflict),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purgeOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.NowOutput, error) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID); err != nil {
 				return nil, err
 			}
-			return &purgeOutput{Body: purge.NowResultBody{Purging: true}}, nil
+			return &purge.NowOutput{Body: purge.NowResultBody{Purging: true}}, nil
 		})
 	api.Register(a, internal("restoreEnvironment", http.MethodPost, one+"/restore", "Undoes the delete of an environment inside its grace period",
 		"It and the API keys that the delete revoked come back. 404 when it is not marked deleted; 409 when its project is deleted "+
 			"or once its purge has started.", apierr.NotFound, apierr.Conflict),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*restoreOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.RestoreOutput, error) {
 			if err := s.Restore(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID); err != nil {
 				return nil, err
 			}
-			return &restoreOutput{Body: purge.RestoreResultBody{Restored: true}}, nil
+			return &purge.RestoreOutput{Body: purge.RestoreResultBody{Restored: true}}, nil
 		})
 }

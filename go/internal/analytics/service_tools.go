@@ -20,15 +20,10 @@ type ToolStatsQuery struct {
 // (reads, writes, `unknown`), failures, median and p95 duration and the first endpoints and tables its operations reached.
 // The model transport is left out. The window is on the arrival of the tool spans. Without tool calls (tools) the page says
 // why and holds no tool.
-func (s *Service) ToolStats(ctx context.Context, c tenant.Context, environmentID string, q ToolStatsQuery) (out ToolStatsPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = readToolStats(ctx, tx, env, q)
-		return err
+func (s *Service) ToolStats(ctx context.Context, c tenant.Context, environmentID string, q ToolStatsQuery) (ToolStatsPage, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ToolStatsPage, error) {
+		return readToolStats(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 func readToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, q ToolStatsQuery) (ToolStatsPage, error) {

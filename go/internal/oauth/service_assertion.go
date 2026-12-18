@@ -15,6 +15,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
 // private_key_jwt client authentication (RFC 7523), following @better-auth/oauth-provider (authorize.ts
@@ -280,7 +281,7 @@ func (s *Service) clientKeys(ctx context.Context, client *GetClientRow, force bo
 	if err := s.checkKeysURI(client); err != nil {
 		return set, err
 	}
-	cacheKey := ptrOr(client.ClientDiscoveryID) + ":" + *client.JwksUri
+	cacheKey := ptrx.Or(client.ClientDiscoveryID) + ":" + *client.JwksUri
 	s.keySets.mu.Lock()
 	cached, ok := s.keySets.sets[cacheKey]
 	s.keySets.mu.Unlock()
@@ -305,13 +306,6 @@ func (s *Service) clientKeys(ctx context.Context, client *GetClientRow, force bo
 	s.keySets.sets[cacheKey] = cachedKeys{set: set, fetched: s.now()}
 	s.keySets.mu.Unlock()
 	return set, nil
-}
-
-func ptrOr(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }
 
 // checkKeysURI is validateJwksUri: https, no credentials or fragment, a public host, and the origin of the client id (a

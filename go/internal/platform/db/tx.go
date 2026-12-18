@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
@@ -23,16 +22,9 @@ var ErrScopeChanged = errors.New("db: app.tenant_id changed inside the transacti
 // rollbackTimeout bounds the rollback of a transaction whose context is already canceled.
 const rollbackTimeout = 5 * time.Second
 
-// executor is what runs statements: a pgx transaction, or the pool (autocommit).
-type executor interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
 // scope is the state shared by a handle and the DBTX derived from it. pgx types live only here, in package db.
 type scope struct {
-	x         executor
+	x         Queryer
 	tx        pgx.Tx // nil for the autocommit handle
 	tenantID  string
 	projectID string

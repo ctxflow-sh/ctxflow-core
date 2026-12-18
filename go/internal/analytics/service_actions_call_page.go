@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // The head rows of a page of calls. A head row is the row a call is listed by: the latest version of a tool row that is
@@ -92,7 +93,7 @@ func (r *headReader) agentHeads(ctx context.Context, n int, heads headsFunc, max
 			return headsRead{rows: found}, nil
 		}
 		last := candidates[len(candidates)-1]
-		more, err := heads(ctx, headScope{TraceIDs: candidateTraces(candidates), RecvGE: &last.ReceivedAt, RecvLT: lt}, n-len(found), r.after)
+		more, err := heads(ctx, headScope{TraceIDs: slicesx.Distinct(candidates, func(c agentCandidate) string { return c.TraceID }), RecvGE: &last.ReceivedAt, RecvLT: lt}, n-len(found), r.after)
 		if err != nil {
 			return headsRead{}, err
 		}
@@ -117,22 +118,9 @@ func (r *headReader) candidates(ctx context.Context, le, lt *string, batch int) 
 	return found, err
 }
 
-// candidateTraces is the distinct traces of the candidate rows, in order.
-func candidateTraces(candidates []agentCandidate) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, c := range candidates {
-		if !seen[c.TraceID] {
-			seen[c.TraceID] = true
-			out = append(out, c.TraceID)
-		}
-	}
-	return out
-}
-
 // keepAsked is the head rows whose call has the asked user.
 func (r *headReader) keepAsked(ctx context.Context, rows []headRow) ([]headRow, error) {
-	users, err := r.callUsers(ctx, distinctTraces(rows))
+	users, err := r.callUsers(ctx, slicesx.Distinct(rows, func(h headRow) string { return h.TraceID }))
 	if err != nil {
 		return nil, err
 	}

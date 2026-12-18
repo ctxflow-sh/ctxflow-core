@@ -14,6 +14,14 @@ type Nullable[T any] struct {
 	Value *T
 }
 
+// NullableOf is a Nullable holding what v points to, or null for nil.
+func NullableOf[T any](v *T) Nullable[T] {
+	if v == nil {
+		return Nullable[T]{}
+	}
+	return Some(*v)
+}
+
 // Some is a Nullable holding v.
 func Some[T any](v T) Nullable[T] { return Nullable[T]{Value: &v} }
 

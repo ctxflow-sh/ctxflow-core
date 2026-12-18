@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
-	"math/big"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +12,8 @@ import (
 
 	"golang.org/x/crypto/scrypt"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 )
 
 // Method is a way to sign in that CTXFLOW_AUTH_METHODS enables (Google and GitHub are enabled by
@@ -180,22 +181,8 @@ const (
 	alphaMagic = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
 
-// randomString returns n characters of alphabet chosen with crypto/rand.
-func randomString(n int, alphabet string) (string, error) {
-	out := make([]byte, n)
-	size := big.NewInt(int64(len(alphabet)))
-	for i := range out {
-		v, err := rand.Int(rand.Reader, size)
-		if err != nil {
-			return "", fmt.Errorf("random: %w", err)
-		}
-		out[i] = alphabet[v.Int64()]
-	}
-	return string(out), nil
-}
-
 // NewID returns an id as better-auth makes them: 32 letters and digits.
-func NewID() (string, error) { return randomString(32, alphaID) }
+func NewID() (string, error) { return randx.String(32, alphaID) }
 
 // Lifetimes of the account flows.
 const (

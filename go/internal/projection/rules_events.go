@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -54,7 +55,7 @@ func traceIDsOf(events []eventRecord) []string {
 func withoutErased(events []eventRecord, erased map[string]struct{}) []eventRecord {
 	kept := events[:0:0]
 	for _, e := range events {
-		if _, hidden := erased[valueOf(e.TraceID)]; e.TraceID == nil || !hidden {
+		if _, hidden := erased[ptrx.Or(e.TraceID)]; e.TraceID == nil || !hidden {
 			kept = append(kept, e)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
@@ -371,11 +372,11 @@ func (s *Service) issueCode(ctx context.Context, q url.Values, scopes, resources
 	if !IsAbsoluteRedirectURI(redirect) {
 		return s.errorPage("invalid_redirect", "invalid redirect uri"), nil
 	}
-	code, err := Random(32, Alphanumeric)
+	code, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return "", err
 	}
-	id, err := Random(32, Alphanumeric)
+	id, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return "", err
 	}
@@ -478,7 +479,7 @@ func (s *Service) Consent(ctx context.Context, in ConsentRequest) (string, error
 // saveConsent records the approval of a client for an organization, or widens the one that exists.
 func (s *Service) saveConsent(ctx context.Context, userID, clientID, ref string, resources, scopes []string) error {
 	now := s.now()
-	id, err := Random(32, Alphanumeric)
+	id, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return err
 	}

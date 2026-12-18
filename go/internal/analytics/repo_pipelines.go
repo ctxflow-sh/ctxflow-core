@@ -137,13 +137,9 @@ func loadStepArtifacts(ctx context.Context, tx db.TenantTx, env db.Environment, 
 }
 
 func loadTracesOfRuns(ctx context.Context, tx db.TenantTx, env db.Environment, runs []string) ([]string, error) {
-	ids, err := New(db.Q(tx)).PipelineTracesOfRuns(ctx, PipelineTracesOfRunsParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "traces of runs", New(db.Q(tx)).PipelineTracesOfRuns, PipelineTracesOfRunsParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Runs: runs,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("traces of runs: %w", err)
-	}
-	return ids, nil
 }
 
 // labeledTrace is a trace with its latest span versions and the labels the per-trace rules give them.
@@ -295,34 +291,22 @@ func loadRunNames(ctx context.Context, tx db.TenantTx, env db.Environment, runs 
 
 // loadRunChildren are the child runs of the parents that are not in exclude, oldest first.
 func loadRunChildren(ctx context.Context, tx db.TenantTx, env db.Environment, parents, exclude []string, limit int) ([]string, error) {
-	refs, err := New(db.Q(tx)).PipelineRunChildren(ctx, PipelineRunChildrenParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "run children", New(db.Q(tx)).PipelineRunChildren, PipelineRunChildrenParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		Parents: parents, Exclude: exclude, RowLimit: int64(limit),
 	})
-	if err != nil {
-		return nil, fmt.Errorf("run children: %w", err)
-	}
-	return refs, nil
 }
 
 func loadRunKnown(ctx context.Context, tx db.TenantTx, env db.Environment, run string) (bool, error) {
-	known, err := New(db.Q(tx)).PipelineRunKnown(ctx, PipelineRunKnownParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "run known", New(db.Q(tx)).PipelineRunKnown, PipelineRunKnownParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RunRef: run,
 	})
-	if err != nil {
-		return false, fmt.Errorf("run known: %w", err)
-	}
-	return known, nil
 }
 
 func loadInstrumented(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	found, err := New(db.Q(tx)).PipelineInstrumented(ctx, PipelineInstrumentedParams{
+	return db.Queried(ctx, "instrumented", New(db.Q(tx)).PipelineInstrumented, PipelineInstrumentedParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ReceivedFloor: env.ReceivedFrom(),
 	})
-	if err != nil {
-		return false, fmt.Errorf("instrumented: %w", err)
-	}
-	return found, nil
 }
 
 // runPageFilter is the filters of a page of runs that SQL can decide.
@@ -409,17 +393,19 @@ func loadUnmarkedFailedRuns(ctx context.Context, tx db.TenantTx, env db.Environm
 // loadFacets are the distinct values the filter pickers offer, one past the cap.
 func loadFacets(ctx context.Context, tx db.TenantTx, env db.Environment, limit int) (names, workers, steps, kinds []string, err error) {
 	q := New(db.Q(tx))
-	lim := int64(limit)
-	if names, err = q.PipelineFacetNames(ctx, PipelineFacetNamesParams{ReceivedFloor: env.ReceivedFrom(), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RowLimit: lim}); err != nil {
+	p := PipelineFacetNamesParams{TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		ReceivedFloor: env.ReceivedFrom(), RowLimit: int64(limit)}
+	if names, err = q.PipelineFacetNames(ctx, p); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("facet names: %w", err)
 	}
-	if workers, err = q.PipelineFacetWorkers(ctx, PipelineFacetWorkersParams{ReceivedFloor: env.ReceivedFrom(), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RowLimit: lim}); err != nil {
+	if workers, err = q.PipelineFacetWorkers(ctx, PipelineFacetWorkersParams(p)); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("facet workers: %w", err)
 	}
-	if steps, err = q.PipelineFacetSteps(ctx, PipelineFacetStepsParams{ReceivedFloor: env.ReceivedFrom(), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RowLimit: lim}); err != nil {
+	if steps, err = q.PipelineFacetSteps(ctx, PipelineFacetStepsParams(p)); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("facet steps: %w", err)
 	}
-	if kinds, err = q.PipelineFacetKinds(ctx, PipelineFacetKindsParams{ReceivedFloor: env.ReceivedFrom(), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RowLimit: lim}); err != nil {
+	if kinds, err = q.PipelineFacetKinds(ctx, PipelineFacetKindsParams{ReceivedFloor: p.ReceivedFloor, TenantID: p.TenantID,
+		ProjectID: p.ProjectID, EnvironmentID: p.EnvironmentID, RowLimit: p.RowLimit}); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("facet kinds: %w", err)
 	}
 	return names, workers, steps, kinds, nil

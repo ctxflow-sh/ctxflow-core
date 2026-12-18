@@ -154,16 +154,9 @@ func mcpToolServer(a *Attributes, s structure) *string {
 
 // declaredOf is the declared operation and the own GraphQL type of the span, valid values only.
 func declaredOf(a *Attributes) (declaredOp, graphqlType string) {
-	declaredOp = operationaccess.ParseDeclaredOperation(valueOf(first(a, semconv.DataOperation)))
-	graphqlType = operationaccess.ParseGraphQLType(valueOf(first(a, semconv.CallGraphqlType)))
+	declaredOp = operationaccess.ParseDeclaredOperation(ptrx.Or(first(a, semconv.DataOperation)))
+	graphqlType = operationaccess.ParseGraphQLType(ptrx.Or(first(a, semconv.CallGraphqlType)))
 	return declaredOp, graphqlType
-}
-
-func valueOf(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 func nilIfEmpty(s string) *string {
@@ -214,7 +207,7 @@ func httpCall(a *Attributes, failed bool) call {
 	}
 	declaredOp, graphqlType := declaredOf(a)
 	access, basis := operationaccess.Derive(operationaccess.Input{
-		Protocol: operationaccess.HTTP, Declared: declaredOp, GraphQLType: graphqlType, Method: valueOf(method),
+		Protocol: operationaccess.HTTP, Declared: declaredOp, GraphQLType: graphqlType, Method: ptrx.Or(method),
 	})
 	return call{
 		protocol: "http", side: "client", operation: method, scheme: first(a, semconv.CallScheme),
@@ -225,11 +218,11 @@ func httpCall(a *Attributes, failed bool) call {
 }
 
 func dbCall(a *Attributes, failed bool) call {
-	verb := nilIfEmpty(operationaccess.DBVerb(valueOf(first(a, semconv.CallOperation))))
+	verb := nilIfEmpty(operationaccess.DBVerb(ptrx.Or(first(a, semconv.CallOperation))))
 	target := first(a, semconv.CallTarget)
 	declaredOp, graphqlType := declaredOf(a)
 	access, basis := operationaccess.Derive(operationaccess.Input{
-		Protocol: operationaccess.DB, Declared: declaredOp, GraphQLType: graphqlType, Method: valueOf(verb),
+		Protocol: operationaccess.DB, Declared: declaredOp, GraphQLType: graphqlType, Method: ptrx.Or(verb),
 	})
 	return call{
 		protocol: "db", side: "client", operation: verb, system: first(a, semconv.CallSystem), host: first(a, semconv.CallHost),
@@ -397,7 +390,7 @@ func appColumnsOf(a *Attributes, s structure) (columns appColumns, pairID *strin
 		}
 	}
 	if columns.AppGraphqlType == nil {
-		columns.AppGraphqlType = nilIfEmpty(operationaccess.ParseGraphQLType(valueOf(first(a, semconv.CallGraphqlType))))
+		columns.AppGraphqlType = nilIfEmpty(operationaccess.ParseGraphQLType(ptrx.Or(first(a, semconv.CallGraphqlType))))
 	}
 	return columns, pairID
 }

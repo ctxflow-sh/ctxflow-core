@@ -24,15 +24,10 @@ type IssueCounts struct {
 // ConversationIssueCounts counts the conversations that match q (its Kind and page are ignored) and, per kind, those
 // with at least one omission of it. The counts of no_retrieval, tool_failed and retrieval_failed come from the turns of
 // the window in SQL; stale_context comes from the lineage of the window (see staleConversations).
-func (s *Service) ConversationIssueCounts(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (out IssueCounts, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = issueCountsOf(ctx, tx, env, q)
-		return err
+func (s *Service) ConversationIssueCounts(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (IssueCounts, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (IssueCounts, error) {
+		return issueCountsOf(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (IssueCounts, error) {
