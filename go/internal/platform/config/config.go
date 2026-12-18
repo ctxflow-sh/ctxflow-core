@@ -37,6 +37,8 @@ type Serve struct {
 	GoogleClientSecret string `env:"CTXFLOW_GOOGLE_CLIENT_SECRET"`
 	GitHubClientID     string `env:"CTXFLOW_GITHUB_CLIENT_ID"`
 	GitHubClientSecret string `env:"CTXFLOW_GITHUB_CLIENT_SECRET"`
+	// ServiceKeyMaxDays is the longest life of a service key, in days; empty means the default of 90.
+	ServiceKeyMaxDays string `env:"CTXFLOW_SERVICE_KEY_MAX_DAYS"`
 	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST, as in the Node server.
 	Host string `env:"HOST"`
 	// Port is the listen port. NITRO_PORT wins over PORT, as in the Node server.
