@@ -18,6 +18,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/erasure"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
@@ -34,6 +35,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
@@ -150,7 +152,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
 	testbuild.Register(contract, testbuild.Hooks{
-		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
+		RunJob:    func(ctx context.Context, name string) (any, error) { return runTask(ctx, runner, name) },
 		PurgeIdle: purger.WhenIdle,
 		Entitler:  licenses,
 	})
@@ -178,8 +180,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	return nil
 }
 
-// registerIngest declares the ingest operations, with the span projection in the append transaction, and the rebuild
-// status. The limits come from the environment.
+// registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
+// status and the retention and erasure operations (they need the projection). The limits come from the environment.
 func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service) (*projection.Kicker, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
@@ -195,7 +197,43 @@ func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API,
 	}
 	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
 	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
-	return kicker, nil
+	return kicker, registerRetention(logger, contract, pool, runner, projections)
+}
+
+// registerRetention registers the sweeps of what has expired (text, ledger) and the end-user erasure. The search of the
+// erasure needs a TurnLabeler from the trace reader; until one is wired it answers with an error.
+func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, projections *projection.Service) error {
+	if _, err := retention.NewService(pool, runner, logger); err != nil {
+		return err
+	}
+	erasures, err := erasure.NewService(pool, runner, projections, nil, logger)
+	if err != nil {
+		return err
+	}
+	erasure.Register(contract, erasures)
+	return nil
+}
+
+// runTask runs a job now and returns what it reported. The `purge:sweep` task of the Node server also erased the end
+// users past their grace period, first, and answered with both: `{erasures, ...purge}`.
+func runTask(ctx context.Context, runner *jobs.Runner, name string) (any, error) {
+	if name != purge.SweepJob {
+		_, report, err := runner.RunReport(ctx, name)
+		return report, err
+	}
+	_, erasures, err := runner.RunReport(ctx, erasure.SweepJob)
+	if err != nil {
+		return nil, err
+	}
+	_, purged, err := runner.RunReport(ctx, purge.SweepJob)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"erasures": erasures}
+	if res, ok := purged.(purge.SweepResult); ok {
+		out["due"], out["steps"], out["rows"], out["finished"], out["failed"] = res.Due, res.Steps, res.Rows, res.Finished, res.Failed
+	}
+	return out, nil
 }
 
 // drainJobs waits for the runs in progress. The jobs and a purge that "delete now" started share the process context,
@@ -249,7 +287,14 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if _, err := purge.NewService(ctx, pool, runner, logger); err != nil {
 		return err
 	}
-	if err := projection.NewService(pool, logger).RegisterJob(runner); err != nil {
+	projections := projection.NewService(pool, logger)
+	if err := projections.RegisterJob(runner); err != nil {
+		return err
+	}
+	if _, err := retention.NewService(pool, runner, logger); err != nil {
+		return err
+	}
+	if _, err := erasure.NewService(pool, runner, projections, nil, logger); err != nil {
 		return err
 	}
 	if len(names) == 0 {

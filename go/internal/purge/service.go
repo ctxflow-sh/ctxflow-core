@@ -31,7 +31,7 @@ func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, log *s
 	s := &Service{pool: pool, log: log}
 	err := runner.Register(jobs.Job{
 		Name: SweepJob, Interval: sweepInterval,
-		Run: func(ctx context.Context) error { _, err := s.sweep(ctx); return err },
+		Report: func(ctx context.Context) (any, error) { return s.sweep(ctx) },
 	})
 	if err != nil {
 		return nil, err
@@ -138,11 +138,11 @@ const (
 
 // SweepResult is what one sweep run did.
 type SweepResult struct {
-	Due      int
-	Steps    int
-	Rows     int64
-	Finished int
-	Failed   int
+	Due      int   `json:"due"`
+	Steps    int   `json:"steps"`
+	Rows     int64 `json:"rows"`
+	Finished int   `json:"finished"`
+	Failed   int   `json:"failed"`
 }
 
 // sweep is the physical purge of what was deleted more than the grace period ago. The database lists what is due and

@@ -40,8 +40,9 @@ func registerJobRoutes(a *api.API, h Hooks) {
 				writeJSON(w, http.StatusNotFound, `{"message":"unknown task"}`)
 				return
 			}
+			var result any
 			for range 2 {
-				err := h.RunJob(r.Context(), name)
+				result, err = h.RunJob(r.Context(), name)
 				if errors.Is(err, jobs.ErrUnknown) {
 					writeJSON(w, http.StatusNotFound, `{"message":"unknown task"}`)
 					return
@@ -51,7 +52,8 @@ func registerJobRoutes(a *api.API, h Hooks) {
 					return
 				}
 			}
-			writeJSON(w, http.StatusOK, `{"ok":true}`)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": result}) // the client is gone when this fails; nothing to do
 		})
 	// Answers once the kicked purge sweep has finished.
 	api.Raw(a, http.MethodPost, "/api/_test/purge/idle", guard.None(),

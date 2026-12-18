@@ -1,0 +1,209 @@
+// Package retention is the physical clean-up of what has expired: the text past the retention of its project and the
+// ledger past the retention of its environment. Both are hidden at read time first (see the floor of db.Environment
+// and the text rule in ARCHITECTURE.md), so a sweep that runs late, or never, only delays the removal of data nobody
+// can read.
+package retention
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+)
+
+// Job names and interval: the cron of the Node server ran both every minute.
+const (
+	TextSweepJob   = "text:sweep"
+	LedgerSweepJob = "ledger:sweep"
+	sweepInterval  = time.Minute
+)
+
+// TextSweepResult is what one text sweep run did.
+type TextSweepResult struct {
+	Tenants  int   `json:"tenants"`
+	Projects int   `json:"projects"`
+	Expired  int64 `json:"expired"`
+	Failed   int   `json:"failed"`
+}
+
+// LedgerSweepResult is what one ledger sweep run did.
+type LedgerSweepResult struct {
+	Tenants      int   `json:"tenants"`
+	Environments int   `json:"environments"`
+	Trimmed      int64 `json:"trimmed"`
+	Failed       int   `json:"failed"`
+}
+
+// Service holds the sweeps.
+type Service struct {
+	pool *db.Pool
+	log  *slog.Logger
+	now  func() time.Time
+}
+
+// NewService returns a Service on pool and registers its two sweeps as jobs of runner.
+func NewService(pool *db.Pool, runner *jobs.Runner, log *slog.Logger) (*Service, error) {
+	s := &Service{pool: pool, log: log, now: time.Now}
+	for _, j := range []jobs.Job{
+		{Name: TextSweepJob, Interval: sweepInterval, Report: func(ctx context.Context) (any, error) { return s.SweepText(ctx) }},
+		{Name: LedgerSweepJob, Interval: sweepInterval, Report: func(ctx context.Context) (any, error) { return s.SweepLedger(ctx) }},
+	} {
+		if err := runner.Register(j); err != nil {
+			return nil, fmt.Errorf("register %s: %w", j.Name, err)
+		}
+	}
+	return s, nil
+}
+
+// tenantIDs lists every organization, rotated to start at one that changes every minute.
+func (s *Service) tenantIDs(ctx context.Context) ([]string, error) {
+	var ids []string
+	err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) (err error) {
+		ids, err = readTenantIDs(ctx, tx)
+		return err
+	})
+	return rotate(ids, s.now().Unix()/60), err
+}
+
+// SweepText expires the text past its retention, in every project of every organization: per organization one
+// read-only transaction finds the projects with due text, then each one is expired in batches of one short transaction.
+// The text row stays with its key and size, `value` null and `expired_at` set. Nothing else is touched.
+func (s *Service) SweepText(ctx context.Context) (TextSweepResult, error) {
+	var res TextSweepResult
+	ids, err := s.tenantIDs(ctx)
+	if err != nil {
+		return res, err
+	}
+	for _, tenantID := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.sweepTenantText(ctx, tenantID, &res); err != nil {
+			res.Failed++
+			s.log.Error("text sweep failed for an organization", "tenantId", tenantID, "error", err.Error())
+		}
+	}
+	return res, nil
+}
+
+func (s *Service) sweepTenantText(ctx context.Context, tenantID string, res *TextSweepResult) error {
+	var due []project
+	err := db.WithTenant(ctx, s.pool, tenantID, db.Options{Snapshot: true}, func(ctx context.Context, tx db.TenantTx) (err error) {
+		due, err = readDueProjects(ctx, tx, tenantID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	res.Tenants++
+	b := budget{left: textBatchesPerTenant}
+	for _, p := range due {
+		res.Projects++
+		for ctx.Err() == nil && b.take() {
+			var n int64
+			err := db.WithTenant(ctx, s.pool, tenantID, db.Options{ProjectID: p.id}, func(ctx context.Context, tx db.TenantTx) (err error) {
+				n, err = expireBatch(ctx, tx, tenantID, p, textBatch)
+				return err
+			})
+			if err != nil {
+				return err
+			}
+			res.Expired += n
+			if n < textBatch {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// SweepLedger applies the ledger retention of every environment that has one, in every organization. For each it
+// deletes, in bounded batches (one short transaction each, so a cut run resumes at the next one), the span_text and span
+// rows at or below the cut, then the ledger events through ctxflow_ledger_trim with the end-user lookup rows of the
+// traces the cut removed. The ledger stays a chain: the function stores the floor (seq, hash) of the last deleted event.
+func (s *Service) SweepLedger(ctx context.Context) (LedgerSweepResult, error) {
+	var res LedgerSweepResult
+	ids, err := s.tenantIDs(ctx)
+	if err != nil {
+		return res, err
+	}
+	for _, tenantID := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.sweepTenantLedger(ctx, tenantID, &res); err != nil {
+			res.Failed++
+			s.log.Error("ledger sweep failed for an organization", "tenantId", tenantID, "error", err.Error())
+		}
+	}
+	return res, nil
+}
+
+func (s *Service) sweepTenantLedger(ctx context.Context, tenantID string, res *LedgerSweepResult) error {
+	var cuts []cut
+	err := db.WithTenant(ctx, s.pool, tenantID, db.Options{Snapshot: true}, func(ctx context.Context, tx db.TenantTx) (err error) {
+		cuts, err = readDueCuts(ctx, tx, tenantID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	res.Tenants++
+	b := budget{left: ledgerBatchesPerTenant}
+	for _, c := range rotate(cuts, s.now().Unix()/60) {
+		res.Environments++
+		trimmed, err := s.trimEnvironment(ctx, tenantID, c, &b)
+		res.Trimmed += trimmed
+		if err != nil {
+			return err
+		}
+		if trimmed > 0 {
+			s.log.Info("ledger trimmed", "tenantId", tenantID, "environmentId", c.environmentID, "trimmed", trimmed)
+		}
+	}
+	return nil
+}
+
+// trimEnvironment applies one cut and returns the ledger events deleted. The rows that come from the events go first,
+// so a run that stops half way never leaves a span without its event.
+func (s *Service) trimEnvironment(ctx context.Context, tenantID string, c cut, b *budget) (int64, error) {
+	for _, t := range []seqTable{tableSpanText, tableSpan} {
+		drained, err := s.drain(ctx, tenantID, c, b, seqBatch, func(ctx context.Context, tx db.TenantTx) (int64, error) {
+			return deleteSeqBatch(ctx, tx, tenantID, c, t, seqBatch)
+		})
+		if err != nil || !drained {
+			return 0, err
+		}
+	}
+	var trimmed int64
+	_, err := s.drain(ctx, tenantID, c, b, ledgerBatch, func(ctx context.Context, tx db.TenantTx) (int64, error) {
+		n, err := trimBatch(ctx, tx, tenantID, c, ledgerBatch)
+		trimmed += int64(n)
+		return int64(n), err
+	})
+	return trimmed, err
+}
+
+// drain runs batch, one transaction scoped to the project of the cut each time, until it returns fewer rows than size.
+// False when the budget or the context ended first.
+func (s *Service) drain(ctx context.Context, tenantID string, c cut, b *budget, size int64, batch func(context.Context, db.TenantTx) (int64, error)) (bool, error) {
+	for {
+		if ctx.Err() != nil || !b.take() {
+			return false, nil
+		}
+		var n int64
+		err := db.WithTenant(ctx, s.pool, tenantID, db.Options{ProjectID: c.projectID}, func(ctx context.Context, tx db.TenantTx) (err error) {
+			n, err = batch(ctx, tx)
+			return err
+		})
+		if err != nil {
+			return false, err
+		}
+		if n < size {
+			return true, nil
+		}
+	}
+}

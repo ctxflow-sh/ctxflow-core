@@ -1,0 +1,204 @@
+package erasure
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+)
+
+// SQLSTATEs the erasure functions raise on purpose.
+const (
+	stateNotFound   = "P0002" // no_data_found: nothing found, or no pending request
+	stateDuplicate  = "23505" // unique_violation: a request for the user is already pending
+	stateNotAllowed = "55000" // object_not_in_prerequisite_state: the grace period is over or the erase started
+)
+
+// assertProject is a 404 unless the project is a live project of the caller's tenant.
+func assertProject(ctx context.Context, tx db.TenantTx, scope Scope) error {
+	_, err := New(db.Q(tx)).FindProject(ctx, FindProjectParams{TenantID: scope.TenantID, ID: scope.ProjectID})
+	if errors.Is(err, db.ErrNoRows) {
+		return apierr.NewNotFound("Project not found")
+	}
+	if err != nil {
+		return fmt.Errorf("find project: %w", err)
+	}
+	return nil
+}
+
+// pendingRow is the pending erasure of a user.
+type pendingRow struct {
+	id          string
+	requestedAt time.Time
+}
+
+// readPending is the pending erasure of the user, nil when there is none.
+func readPending(ctx context.Context, tx db.TenantTx, scope Scope, userID string) (*pendingRow, error) {
+	row, err := New(db.Q(tx)).PendingOf(ctx, PendingOfParams{TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: &userID})
+	if errors.Is(err, db.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read pending erasure: %w", err)
+	}
+	return &pendingRow{id: row.ID, requestedAt: row.RequestedAt}, nil
+}
+
+// readPendingList is the pending erasures of the project, oldest first, without the rows that lost their user ref.
+func readPendingList(ctx context.Context, tx db.TenantTx, scope Scope) ([]PendingErasure, error) {
+	rows, err := New(db.Q(tx)).ListPending(ctx, ListPendingParams(scope))
+	if err != nil {
+		return nil, fmt.Errorf("list pending erasures: %w", err)
+	}
+	out := make([]PendingErasure, 0, len(rows))
+	for _, r := range rows {
+		if r.UserRef == nil {
+			continue
+		}
+		out = append(out, PendingErasure{
+			UserID: *r.UserRef, RequestedBy: requesterName(r.RequesterName, r.RequesterEmail),
+			RequestedAt: r.RequestedAt,
+		})
+	}
+	return out, nil
+}
+
+// foundEnvironment is the traces found of one environment.
+type foundEnvironment struct {
+	id       string
+	name     string
+	traceIDs []string
+}
+
+// readFoundTraces is the traces of the user per environment: the ones the pending erasure hides when there is one, else
+// the ones the lookup finds.
+func readFoundTraces(ctx context.Context, tx db.TenantTx, scope Scope, userID string, pending bool) ([]foundEnvironment, error) {
+	q := New(db.Q(tx))
+	var out []foundEnvironment
+	if pending {
+		rows, err := q.FoundTracesPending(ctx, FoundTracesPendingParams{TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID})
+		if err != nil {
+			return nil, fmt.Errorf("read the traces of the pending erasure: %w", err)
+		}
+		for _, r := range rows {
+			out = append(out, foundEnvironment{id: r.EnvID, name: r.Environment, traceIDs: r.TraceIds})
+		}
+		return out, nil
+	}
+	rows, err := q.FoundTraces(ctx, FoundTracesParams{TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID})
+	if err != nil {
+		return nil, fmt.Errorf("find the traces of the user: %w", err)
+	}
+	for _, r := range rows {
+		out = append(out, foundEnvironment{id: r.EnvID, name: r.Environment, traceIDs: r.TraceIds})
+	}
+	return out, nil
+}
+
+// translate gives the SQLSTATEs the erasure functions raise their domain errors; anything else is returned as it is.
+func translate(err error, notFoundMessage string) error {
+	switch db.ErrorCode(err) {
+	case stateNotFound:
+		return apierr.NewNotFound(notFoundMessage)
+	case stateDuplicate:
+		return apierr.NewConflict("An erasure for this user.id is already pending")
+	case stateNotAllowed:
+		return apierr.NewConflict("The grace period is over or the erase started: the erasure cannot be cancelled")
+	default:
+		return err
+	}
+}
+
+// callRequest calls ctxflow_erasure_request: it records the request, lists the traces and deletes their span rows. It
+// returns the environments it covered and when the request was made. 404 when nothing was found, 409 when a request for
+// the user is already pending.
+func callRequest(ctx context.Context, tx db.TenantTx, scope Scope, userID, requestedBy string) (environments []string, requestedAt time.Time, err error) {
+	q := New(db.Q(tx))
+	rows, err := q.RequestErasure(ctx, RequestErasureParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID, RequestedBy: requestedBy,
+	})
+	if err != nil {
+		return nil, time.Time{}, translate(err, "Nothing found for this user.id")
+	}
+	requestedAt = time.Now()
+	if len(rows) > 0 {
+		if requestedAt, err = q.RequestedAt(ctx, rows[0].ErasureID); err != nil {
+			return nil, time.Time{}, fmt.Errorf("read the request time: %w", err)
+		}
+	}
+	for _, r := range rows {
+		environments = append(environments, r.EnvironmentID)
+	}
+	return environments, requestedAt, nil
+}
+
+// erasureTraces is the traces of an erasure, per environment.
+func readErasureTraces(ctx context.Context, tx db.TenantTx, erasureID string) (map[string][]string, error) {
+	rows, err := New(db.Q(tx)).ListErasureTraces(ctx, erasureID)
+	if err != nil {
+		return nil, fmt.Errorf("list the traces of the erasure: %w", err)
+	}
+	out := map[string][]string{}
+	for _, r := range rows {
+		out[r.EnvironmentID] = append(out[r.EnvironmentID], r.TraceID)
+	}
+	return out, nil
+}
+
+// callCancel calls ctxflow_erasure_cancel and returns the environments it covered. 404 without a pending request,
+// 409 once the grace period is over or the erase started.
+func callCancel(ctx context.Context, tx db.TenantTx, scope Scope, userID, cancelledBy string) ([]string, error) {
+	ids, err := New(db.Q(tx)).CancelErasure(ctx, CancelErasureParams{
+		TenantID: scope.TenantID, ProjectID: scope.ProjectID, UserRef: userID, CancelledBy: cancelledBy,
+	})
+	if err != nil {
+		return nil, translate(err, "No pending erasure for this user.id")
+	}
+	return ids, nil
+}
+
+// due is a request past its grace period.
+type due struct {
+	id        string
+	tenantID  string
+	projectID string
+}
+
+func readDue(ctx context.Context, tx db.Unscoped, limit int32) ([]due, error) {
+	rows, err := New(db.Q(tx)).ListDueErasures(ctx, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list due erasures: %w", err)
+	}
+	out := make([]due, len(rows))
+	for i, r := range rows {
+		out[i] = due{id: r.ID, tenantID: r.TenantID, projectID: r.ProjectID}
+	}
+	return out, nil
+}
+
+// runStep does one bounded step of an erasure: complete once nothing is left.
+func runStep(ctx context.Context, tx db.Unscoped, id string, batch int32) (rows int64, complete bool, err error) {
+	row, err := New(db.Q(tx)).ErasureStep(ctx, ErasureStepParams{ID: id, Batch: batch})
+	if err != nil {
+		return 0, false, fmt.Errorf("erasure step: %w", err)
+	}
+	return row.RowsDone, row.Complete, nil
+}
+
+// finish closes the request; false when a span arrived since the last step.
+func finish(ctx context.Context, tx db.Unscoped, id string) (bool, error) {
+	done, err := New(db.Q(tx)).FinishErasure(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("finish erasure: %w", err)
+	}
+	return done, nil
+}
+
+// chainOf is the chain of one environment of the scope.
+func chainOf(scope Scope, environmentID string) ledger.Context {
+	return ledger.Context{TenantID: scope.TenantID, ProjectID: scope.ProjectID, EnvironmentID: environmentID}
+}
