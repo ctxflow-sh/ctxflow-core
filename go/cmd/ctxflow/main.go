@@ -26,6 +26,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
@@ -36,7 +37,7 @@ const shutdownGrace = 25 * time.Second
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt]"
+const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt] | ctxflow span rebuild [options]"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -44,7 +45,8 @@ func main() {
 
 func run(args []string) int {
 	logger := logging.New(os.Stdout, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate") || (args[0] == "serve" && len(args) != 1) {
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate" && args[0] != "span") || (args[0] == "serve" && len(args) != 1) ||
+		(args[0] == "span" && (len(args) < 2 || args[1] != "rebuild")) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
@@ -58,9 +60,12 @@ func run(args []string) int {
 	})
 
 	var err error
-	if args[0] == "migrate" {
+	switch args[0] {
+	case "migrate":
 		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
-	} else {
+	case "span":
+		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
+	default:
 		err = serve(ctx, logger)
 	}
 	if err != nil {
@@ -102,7 +107,17 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger)
+	upgradeMode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	projections := projection.NewService(pool, logger)
+	background := projection.NewBackground(projections, logger)
+	kick := func() {}
+	if upgradeMode != projection.UpgradeManual {
+		kick = func() { background.Kick(ctx) }
+	}
+	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
 	ingest.NewHandler(ingestService, apikeys.NewService(pool), limits, logger).Register(contract)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
@@ -110,12 +125,16 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
+	projection.Register(contract, projections, kick)
 	testbuild.Register(contract)
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}
 	handler := auth.Middleware(authCfg, apiHandler)
+
+	kick()
+	defer background.Wait()
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
 	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {

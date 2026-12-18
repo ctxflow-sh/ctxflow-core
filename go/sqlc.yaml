@@ -82,6 +82,13 @@ sql:
         <<: *gogen
         package: credentials
         out: internal/credentials
+  - <<: *module
+    queries: internal/projection/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: projection
+        out: internal/projection
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
