@@ -176,6 +176,7 @@ sub_up(id, trace_id, next, state, depth) as (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
     where p.tenant_id = @tenant_id and p.project_id = @project_id and p.environment_id = @environment_id
+      and p.received_at >= @floor_at::timestamptz
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
@@ -293,6 +294,7 @@ sub_up(id, trace_id, next, state, depth) as (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
     where p.tenant_id = @tenant_id and p.project_id = @project_id and p.environment_id = @environment_id
+      and p.received_at >= @floor_at::timestamptz
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),

@@ -1313,7 +1313,8 @@ WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
 ORDER BY CASE WHEN $9::bool THEN t.started_at END ASC NULLS LAST,
          CASE WHEN NOT $9::bool THEN t.started_at END DESC NULLS LAST,
          CASE WHEN $9::bool THEN t.seq END ASC,
-         CASE WHEN NOT $9::bool THEN t.seq END DESC
+         CASE WHEN NOT $9::bool THEN t.seq END DESC,
+         t.id
 LIMIT $10
 `
 

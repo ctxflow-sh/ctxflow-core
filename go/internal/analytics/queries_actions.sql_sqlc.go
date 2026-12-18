@@ -389,6 +389,7 @@ func (q *Queries) ActionCallsOfTraces(ctx context.Context, arg ActionCallsOfTrac
 const actionConversationTitle = `-- name: ActionConversationTitle :one
 SELECT conversation_title FROM span
 WHERE span.tenant_id = $1 AND span.project_id = $2 AND span.environment_id = $3 AND span.received_at >= $4 AND conversation_key = $5::text AND conversation_title IS NOT NULL
+ORDER BY seq DESC, id DESC
 LIMIT 1
 `
 
@@ -400,7 +401,8 @@ type ActionConversationTitleParams struct {
 	ConversationKey string
 }
 
-// The title a conversation declared (one probe of the conversation index); null when it declared none.
+// The title a conversation declared, from the newest version (highest seq) that declares one, as the conversations
+// screen takes it; null when it declared none.
 func (q *Queries) ActionConversationTitle(ctx context.Context, arg ActionConversationTitleParams) (*string, error) {
 	row := q.db.QueryRow(ctx, actionConversationTitle,
 		arg.TenantID,

@@ -200,7 +200,7 @@ func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).TurnsByDay(ctx, TurnsByDayParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-			FromAt: env.RaiseToFloor(from), ToAt: to, DayFrom: from, DayTo: to,
+			FromAt: env.RaiseToFloor(from), ToAt: to, DayFrom: from, DayTo: to, FloorAt: env.ReceivedFrom(),
 		})
 		return err
 	})
@@ -220,7 +220,7 @@ func loadWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	var rows []WindowFiguresRow
 	err := withoutNestedLoops(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).WindowFigures(ctx, WindowFiguresParams{
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
 		})
 		return err
 	})

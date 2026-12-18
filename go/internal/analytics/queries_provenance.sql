@@ -67,14 +67,16 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
       AND l.environment_id = @environment_id AND l.received_at >= @received_floor AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)) x;
 
 -- name: ProvenanceConsumers :many
--- The retrieved items that name one of the items (span_document by item id) and their spans' latest versions. One row
--- more than the cap tells the cut.
+-- The retrieved items that name one of the items (span_document by item id), one row per (trace, span, item) from the
+-- newest version of the span that names it. The dedup comes before the cap, so the cap counts consumed items, not
+-- versions; one row more than the cap tells the cut.
 SELECT to_jsonb(x)::jsonb AS body FROM (
-  SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_id, n.span_id, n.item_ref, n.doc_kind AS kind, n.content_hash, n.text_hash
-  FROM (SELECT s.*, d.item_ref, d.kind AS doc_kind, d.content_hash, d.text_hash
+  SELECT n.trace_id, n.span_id, n.item_ref, n.doc_kind AS kind, n.content_hash, n.text_hash
+  FROM (SELECT DISTINCT ON (s.trace_id, s.span_id, d.item_ref)
+               s.trace_id, s.span_id, d.item_ref, d.kind AS doc_kind, d.content_hash, d.text_hash
       FROM span_document d JOIN span s ON s.id = d.span_id
       WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
         AND s.received_at >= @received_floor AND d.item_ref = ANY(@item_refs::text[])
-      ORDER BY s.trace_id, s.span_id, d.rank
-      LIMIT @row_limit::bigint) n
-  ORDER BY n.trace_id, n.span_id, n.seq DESC) x;
+      ORDER BY s.trace_id, s.span_id, d.item_ref, s.seq DESC, d.rank) n
+  ORDER BY n.trace_id, n.span_id, n.item_ref
+  LIMIT @row_limit::bigint) x;

@@ -652,7 +652,9 @@ ORDER BY s.received_at DESC
 FETCH FIRST (@batch::int) ROWS WITH TIES;
 
 -- name: ActionConversationTitle :one
--- The title a conversation declared (one probe of the conversation index); null when it declared none.
+-- The title a conversation declared, from the newest version (highest seq) that declares one, as the conversations
+-- screen takes it; null when it declared none.
 SELECT conversation_title FROM span
 WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @floor_at AND conversation_key = @conversation_key::text AND conversation_title IS NOT NULL
+ORDER BY seq DESC, id DESC
 LIMIT 1;

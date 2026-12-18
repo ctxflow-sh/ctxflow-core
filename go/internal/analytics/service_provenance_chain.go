@@ -215,11 +215,11 @@ func consumptionsOfRows(environmentID string, nodes *ordered[*versionNode], raw 
 		}
 		node := turnNodeOf(environmentID, r.TraceID, *turn)
 		if key := id + "|" + node.ID; !seen[key] {
+			if len(out) >= maxConsumers {
+				return out, true
+			}
 			seen[key] = true
 			out = append(out, consumption{nodeID: id, turn: node, match: consumerMatch(hit, hash)})
-		}
-		if len(out) >= maxConsumers {
-			return out, true
 		}
 	}
 	return out, false

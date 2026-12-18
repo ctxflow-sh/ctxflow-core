@@ -146,8 +146,9 @@ type LineageDocumentSourceEventsRow struct {
 	Version     *string
 }
 
-// The pipeline source events of documents: their parses and deletes (ingest steps with step_source_id), latest version of
-// each span; a delete that names chunk ids deletes those chunks only.
+// The pipeline source events of documents: their parses and deletes (ingest steps with step_source_id), the latest version of
+// each span that did not fail (a failed version is skipped, so an older version that did not fail stands in);
+// a delete that names chunk ids deletes those chunks only.
 func (q *Queries) LineageDocumentSourceEvents(ctx context.Context, arg LineageDocumentSourceEventsParams) ([]LineageDocumentSourceEventsRow, error) {
 	rows, err := q.db.Query(ctx, lineageDocumentSourceEvents,
 		arg.TenantID,
@@ -346,7 +347,8 @@ type LineageRecordSourceEventsRow struct {
 	Version     *string
 }
 
-// The pipeline source events of records: their writes (record_write spans with an output record ref), latest version.
+// The pipeline source events of records: their writes (record_write spans with an output record ref), the latest version of
+// each span that did not fail (a failed version is skipped, so an older version that did not fail stands in).
 func (q *Queries) LineageRecordSourceEvents(ctx context.Context, arg LineageRecordSourceEventsParams) ([]LineageRecordSourceEventsRow, error) {
 	rows, err := q.db.Query(ctx, lineageRecordSourceEvents,
 		arg.TenantID,
