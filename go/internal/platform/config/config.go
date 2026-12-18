@@ -139,3 +139,21 @@ func (c Serve) validateAuth() []error {
 func isLocalHost(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
+
+// maxLedgerRetentionDays is the longest ledger retention of an environment.
+const maxLedgerRetentionDays = 3650
+
+// LedgerRetentionFromEnv is the ledger retention of a new environment, in days: CTXFLOW_LEDGER_RETENTION_DAYS, nil
+// (keep forever) when unset or empty. A value that is not an integer from 1 to 3650 is an error, so that data is not
+// kept forever by mistake.
+func LedgerRetentionFromEnv(getenv func(string) string) (*int, error) {
+	raw := strings.TrimSpace(getenv("CTXFLOW_LEDGER_RETENTION_DAYS"))
+	if raw == "" {
+		return nil, nil
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days < 1 || days > maxLedgerRetentionDays {
+		return nil, fmt.Errorf("CTXFLOW_LEDGER_RETENTION_DAYS must be an integer from 1 to %d", maxLedgerRetentionDays)
+	}
+	return &days, nil
+}

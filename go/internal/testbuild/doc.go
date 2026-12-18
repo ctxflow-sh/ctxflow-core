@@ -14,4 +14,6 @@ type Hooks struct {
 	RunJob func(ctx context.Context, name string) error
 	// PurgeIdle returns when no purge sweep kicked by a delete is running or queued.
 	PurgeIdle func(context.Context) error
+	// Entitler gives the entitlements of an organization, for the paid-feature and limit routes.
+	Entitler Entitler
 }
