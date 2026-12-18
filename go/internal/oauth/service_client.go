@@ -22,6 +22,31 @@ func clientInsert(id, clientID string, discovery *string, c NewClient, now time.
 	}
 }
 
+// hasRoom is true when the registration limits (per hour and in total) allow one more client.
+func (s *Service) hasRoom(ctx context.Context, now time.Time) (bool, error) {
+	var room bool
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		recent, err := countDynamicClientsTx(ctx, tx, now.Add(-time.Hour), now)
+		if err != nil {
+			return err
+		}
+		total, err := countDynamicClientsTx(ctx, tx, time.Time{}, now)
+		room = recent < DCRMaxPerHour && total < DCRMaxClients
+		return err
+	})
+	return room, err
+}
+
+// twoIDs returns the row ids of a new client and of its link to the resource.
+func twoIDs() (string, string, error) {
+	a, err := Random(32, Alphanumeric)
+	if err != nil {
+		return "", "", err
+	}
+	b, err := Random(32, Alphanumeric)
+	return a, b, err
+}
+
 // RegisterClient registers a public client (RFC 7591) after the limits of LimitDynamicRegistration and the room check
 // (counted in the database, so it holds on every instance). It returns the body of the 201 response.
 func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[string]any, error) {
@@ -30,16 +55,8 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 		return nil, refusal
 	}
 	now := s.now()
-	var room bool
-	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		recent, err := countDynamicClientsTx(ctx, tx, ptr(now.Add(-time.Hour)))
-		if err != nil {
-			return err
-		}
-		total, err := countDynamicClientsTx(ctx, tx, nil)
-		room = recent < DCRMaxPerHour && total < DCRMaxClients
-		return err
-	}); err != nil {
+	room, err := s.hasRoom(ctx, now)
+	if err != nil {
 		return nil, err
 	}
 	if !room {
@@ -49,11 +66,7 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
-	rowID, err := Random(32, Alphanumeric)
-	if err != nil {
-		return nil, err
-	}
-	linkID, err := Random(32, Alphanumeric)
+	rowID, linkID, err := twoIDs()
 	if err != nil {
 		return nil, err
 	}
@@ -82,8 +95,6 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 	}
 	return out, nil
 }
-
-func ptr[T any](v T) *T { return &v }
 
 // document reads the metadata document of a client: the one a test registered, or the one the fetcher reads.
 func (s *Service) document(ctx context.Context, clientID string) ([]byte, error) {
@@ -117,66 +128,69 @@ func (s *Service) fetchDocument(ctx context.Context, clientID string) (CIMDDocum
 	return ParseCIMDDocument(clientID, doc)
 }
 
-// clientFor returns the client of an authorization request. A client id that is an https address and has no row yet
-// is registered from its metadata document when CIMD is on; a row of such a client older than the cache time is
-// refreshed from its document (a failed refresh keeps the row). A nil row means there is no such client; a *Refusal
-// means the document could not be used.
-func (s *Service) clientFor(ctx context.Context, clientID string) (*GetClientRow, error) {
+// storedClient reads the client row; missing is true when there is none.
+func (s *Service) storedClient(ctx context.Context, clientID string) (GetClientRow, bool, error) {
 	var row GetClientRow
 	var missing bool
-	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
 		row, err = clientByIDTx(ctx, tx, clientID)
 		if errors.Is(err, errGone) {
 			missing, err = true, nil
 		}
 		return err
-	}); err != nil {
+	})
+	return row, missing, err
+}
+
+// clientFor returns the client of an authorization request. A client id that is an https address and has no row yet
+// is registered from its metadata document when CIMD is on; a row of such a client older than the cache time is
+// refreshed from its document (a failed refresh keeps the row). A nil row means there is no such client; a *Refusal
+// means the document could not be used.
+func (s *Service) clientFor(ctx context.Context, clientID string) (*GetClientRow, error) {
+	row, missing, err := s.storedClient(ctx, clientID)
+	if err != nil {
 		return nil, err
 	}
-	cimd := strings.HasPrefix(clientID, "https://")
 	if !missing {
 		if row.ClientDiscoveryID != nil && row.UpdatedAt != nil && s.now().Sub(*row.UpdatedAt) > CIMDDefaultTTL && s.cimdAllowed(clientID) {
 			s.refreshClient(ctx, clientID)
-			_ = s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
-				row, err = clientByIDTx(ctx, tx, clientID)
-				return err
-			})
+			if again, _, err := s.storedClient(ctx, clientID); err == nil {
+				row = again
+			}
 		}
 		return &row, nil
 	}
-	if !cimd || !s.cfg.CIMD {
+	if !strings.HasPrefix(clientID, "https://") || !s.cfg.CIMD {
 		return nil, nil
 	}
+	if err := s.registerFromDocument(ctx, clientID); err != nil {
+		return nil, err
+	}
+	row, _, err = s.storedClient(ctx, clientID)
+	return &row, err
+}
+
+// registerFromDocument fetches the metadata document of a client id and stores the client it describes.
+func (s *Service) registerFromDocument(ctx context.Context, clientID string) error {
 	if !s.cimdAllowed(clientID) {
-		return nil, refuse("invalid_client", "client metadata documents are not accepted from this address")
+		return refuse("invalid_client", "client metadata documents are not accepted from this address")
 	}
 	doc, err := s.fetchDocument(ctx, clientID)
 	if err != nil {
-		return nil, refuse("invalid_client", err.Error())
+		return refuse("invalid_client", err.Error())
 	}
-	rowID, err := Random(32, Alphanumeric)
+	rowID, linkID, err := twoIDs()
 	if err != nil {
-		return nil, err
-	}
-	linkID, err := Random(32, Alphanumeric)
-	if err != nil {
-		return nil, err
+		return err
 	}
 	id := "cimd"
-	if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		if err := insertClientTx(ctx, tx, clientInsert(rowID, clientID, &id, doc.NewClient, s.now())); err != nil {
 			return err
 		}
 		return linkClientResourceTx(ctx, tx, linkID, clientID, s.id.MCPResource)
-	}); err != nil {
-		return nil, err
-	}
-	err = s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
-		row, err = clientByIDTx(ctx, tx, clientID)
-		return err
 	})
-	return &row, err
 }
 
 // refreshClient reloads a document client from its document; it keeps the stored client when the document fails.

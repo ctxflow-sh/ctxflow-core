@@ -285,7 +285,7 @@ func (s *Service) signJWT(ctx context.Context, claims map[string]any) (string, e
 // type at+jwt, this issuer, addressed to the MCP resource, not expired, with an authorized party, a subject and an
 // organization. UNAUTHORIZED for any token that fails; UNAVAILABLE when the keys cannot be read.
 func (s *Service) VerifyAccessToken(ctx context.Context, token string) (Claims, error) {
-	jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.EdDSA})
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.EdDSA})
 	if err != nil || len(jws.Signatures) != 1 {
 		return Claims{}, apierr.NewUnauthorized()
 	}
@@ -366,31 +366,42 @@ func (s *Service) ResolveOAuthBearer(ctx context.Context, token string) (auth.Pr
 	}
 	var p auth.Principal
 	err = s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		scopes, err := liveConsentScopesTx(ctx, tx, claims.UserID, claims.ClientID, claims.OrganizationID)
-		if errors.Is(err, errGone) || (err == nil && !slices.Contains(scopes, ScopeMCP)) {
-			return apierr.NewUnauthorized()
-		}
-		if err != nil {
+		if err := requireLiveConsent(ctx, tx, claims); err != nil {
 			return err
 		}
-		m, err := membershipOfTx(ctx, tx, claims.UserID, claims.OrganizationID)
-		if errors.Is(err, errGone) {
-			return apierr.NewForbidden("Not a member of the organization of this token")
-		}
-		if err != nil {
-			return err
-		}
-		if m.Deleted {
-			return apierr.NewForbidden("This organization was deleted")
-		}
-		role, ok := auth.ParseRole(m.Role)
-		if !ok {
-			return apierr.NewForbidden("")
-		}
-		p = auth.Principal{Actor: auth.ActorUser, ActorID: claims.UserID, TenantID: claims.OrganizationID, Role: role}
-		return nil
+		var err error
+		p, err = principalOf(ctx, tx, claims)
+		return err
 	})
 	return p, err
+}
+
+// requireLiveConsent is UNAUTHORIZED when the consent behind the token no longer covers the API scope.
+func requireLiveConsent(ctx context.Context, tx db.Unscoped, c Claims) error {
+	scopes, err := liveConsentScopesTx(ctx, tx, c.UserID, c.ClientID, c.OrganizationID)
+	if errors.Is(err, errGone) || (err == nil && !slices.Contains(scopes, ScopeMCP)) {
+		return apierr.NewUnauthorized()
+	}
+	return err
+}
+
+// principalOf builds the caller from the membership of the user in the organization of the token, now.
+func principalOf(ctx context.Context, tx db.Unscoped, c Claims) (auth.Principal, error) {
+	m, err := membershipOfTx(ctx, tx, c.UserID, c.OrganizationID)
+	if errors.Is(err, errGone) {
+		return auth.Principal{}, apierr.NewForbidden("Not a member of the organization of this token")
+	}
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if m.Deleted {
+		return auth.Principal{}, apierr.NewForbidden("This organization was deleted")
+	}
+	role, ok := auth.ParseRole(m.Role)
+	if !ok {
+		return auth.Principal{}, apierr.NewForbidden("")
+	}
+	return auth.Principal{Actor: auth.ActorUser, ActorID: c.UserID, TenantID: c.OrganizationID, Role: role}, nil
 }
 
 // ---- consents ----------------------------------------------------------------------------------------------------
@@ -458,7 +469,7 @@ func (s *Service) ConsentClientOf(ctx context.Context, userID, clientID string, 
 			Organizations:         make([]Organization, len(orgs)),
 		}
 		for i, o := range orgs {
-			out.Organizations[i] = Organization{ID: o.ID, Name: o.Name, Role: o.Role}
+			out.Organizations[i] = Organization(o)
 		}
 		return nil
 	})

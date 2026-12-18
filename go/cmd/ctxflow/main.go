@@ -23,6 +23,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/oauth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
@@ -145,6 +146,10 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	accounts := auth.NewAccounts(pool, acfg, mailer, purger, logger)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
+	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, authenticator, logger)
+	if err != nil {
+		return err
+	}
 	orgs := organizations.NewService(pool, licenses, mailer, cfg.BaseURL, logger)
 	organizations.RegisterAuth(contract, orgs, authenticator, logger)
 	organizations.Register(contract, orgs, purger)
@@ -154,9 +159,11 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
 	testbuild.Register(contract, testbuild.Hooks{
-		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
-		PurgeIdle: purger.WhenIdle,
-		Entitler:  licenses,
+		RunJob:        func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
+		PurgeIdle:     purger.WhenIdle,
+		CIMDDocument:  oauthSvc.RegisterTestDocument,
+		RevokeConsent: oauthSvc.RevokeConsent,
+		Entitler:      licenses,
 	})
 	apiHandler, err := contract.Handler()
 	if err != nil {
@@ -167,11 +174,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	licenses.InstallEnvCert(ctx)
 	licenses.StartEnvActivation(ctx)
 
-	if cfg.JobsEnabled() {
-		runner.Start(ctx)
-	} else {
-		logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
-	}
+	startJobs(ctx, logger, cfg, runner)
 	defer drainJobs(ctx, logger, runner, purger, kicker)
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
@@ -256,6 +259,13 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	if err := projection.NewService(pool, logger).RegisterJob(runner); err != nil {
 		return err
 	}
+	oauthCfg, err := oauth.ParseEnv(os.LookupEnv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if err := oauth.NewService(pool, oauthCfg, oauth.Identity{}, "", nil, logger).RegisterJob(runner); err != nil {
+		return err
+	}
 	if len(names) == 0 {
 		names = runner.Names()
 	}
@@ -270,6 +280,31 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 
 // registerTenancy declares the operations of projects, environments and their ingest keys. It returns the purge
 // service, which also runs the sweep.
+// startJobs starts the background jobs unless the instance turned them off.
+func startJobs(ctx context.Context, logger *slog.Logger, cfg config.Serve, runner *jobs.Runner) {
+	if cfg.JobsEnabled() {
+		runner.Start(ctx)
+		return
+	}
+	logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
+}
+
+// registerOAuth builds the OAuth server, mounts its routes and registers its sweep job.
+func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg config.Serve, sessions oauth.Sessions, logger *slog.Logger) (*oauth.Service, error) {
+	oauthCfg, err := oauth.ParseEnv(os.LookupEnv)
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	svc := oauth.NewService(pool, oauthCfg, oauth.NewIdentity(cfg.BaseURL), cfg.AuthSecret, oauth.NewFetcher(), logger)
+	if oauthCfg.Enabled {
+		if err := svc.Prepare(ctx); err != nil {
+			return nil, err
+		}
+	}
+	oauth.Register(contract, svc, sessions, logger)
+	return svc, svc.RegisterJob(runner)
+}
+
 func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service) (*purge.Service, error) {
 	ledgerRetention, err := config.LedgerRetentionFromEnv(os.Getenv)
 	if err != nil {

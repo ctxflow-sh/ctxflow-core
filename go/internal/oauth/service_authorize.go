@@ -57,38 +57,62 @@ func scopesWithin(have, allowed []string) bool {
 	return true
 }
 
+// authRequest is an authorization request after its parameters were checked.
+type authRequest struct {
+	q         url.Values
+	clientID  string
+	scopes    []string
+	resources []string
+}
+
 // Authorize runs the authorization request and returns where to send the browser: the client with a code or an
 // error, the login page, the consent page, or the error page. A *Refusal is an answer with no redirect.
 func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (string, error) {
 	q := cloneValues(in.Params)
+	client, early, err := s.requestClient(ctx, q)
+	if err != nil || early != "" {
+		return early, err
+	}
+	req, early, err := s.requestParams(ctx, q, client)
+	if err != nil || early != "" {
+		return early, err
+	}
+	return s.afterChecks(ctx, in, req)
+}
+
+// requestClient checks the client and the redirect address of a request; a non-empty address is the answer.
+func (s *Service) requestClient(ctx context.Context, q url.Values) (*GetClientRow, string, error) {
 	switch rt := q.Get("response_type"); {
 	case rt == "":
-		return s.errorPage("invalid_request", "response_type is required"), nil
+		return nil, s.errorPage("invalid_request", "response_type is required"), nil
 	case rt != "code":
-		return s.errorPage("unsupported_response_type", "unsupported response type"), nil
+		return nil, s.errorPage("unsupported_response_type", "unsupported response type"), nil
+	case q.Get("client_id") == "":
+		return nil, s.errorPage("invalid_request", "client_id is required"), nil
 	}
-	clientID := q.Get("client_id")
-	if clientID == "" {
-		return s.errorPage("invalid_request", "client_id is required"), nil
-	}
-	client, err := s.clientFor(ctx, clientID)
+	client, err := s.clientFor(ctx, q.Get("client_id"))
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	switch {
 	case client == nil:
-		return s.errorPage("invalid_client", "client not found"), nil
+		return nil, s.errorPage("invalid_client", "client not found"), nil
 	case client.Disabled:
-		return s.errorPage("client_disabled", "client is disabled"), nil
+		return nil, s.errorPage("client_disabled", "client is disabled"), nil
 	case !clientGrants(client.GrantTypes, "authorization_code"):
-		return s.errorPage("unauthorized_client", "client is not authorized to use the authorization_code grant"), nil
+		return nil, s.errorPage("unauthorized_client", "client is not authorized to use the authorization_code grant"), nil
+	case q.Get("redirect_uri") == "" || !RedirectRegistered(client.RedirectUris, q.Get("redirect_uri")):
+		return nil, s.errorPage("invalid_redirect", "invalid redirect uri"), nil
 	}
-	redirect, state := q.Get("redirect_uri"), q.Get("state")
-	if redirect == "" || !RedirectRegistered(client.RedirectUris, redirect) {
-		return s.errorPage("invalid_redirect", "invalid redirect uri"), nil
-	}
-	fail := func(code, text string) (string, error) { return s.clientError(redirect, state, code, text), nil }
+	return client, "", nil
+}
 
+// requestParams checks the scopes, the resource and the PKCE of a request, with the redirect address already
+// trusted: a failure goes back to the client. It sets the defaults of scope and resource on q.
+func (s *Service) requestParams(ctx context.Context, q url.Values, client *GetClientRow) (authRequest, string, error) {
+	fail := func(code, text string) (authRequest, string, error) {
+		return authRequest{}, s.clientError(q.Get("redirect_uri"), q.Get("state"), code, text), nil
+	}
 	allowed := client.Scopes
 	if allowed == nil {
 		allowed = supportedScopes
@@ -106,31 +130,32 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (string, e
 		resources = []string{s.id.MCPResource}
 	}
 	q["resource"] = resources
-	for _, r := range resources {
-		if r != s.id.MCPResource {
-			return fail("invalid_target", "requested resource "+r+" is not configured")
-		}
+	if bad := slices.IndexFunc(resources, func(r string) bool { return r != s.id.MCPResource }); bad >= 0 {
+		return fail("invalid_target", "requested resource "+resources[bad]+" is not configured")
 	}
 	var linked bool
 	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
-		linked, err = clientLinkedTx(ctx, tx, clientID, s.id.MCPResource)
+		linked, err = clientLinkedTx(ctx, tx, client.ClientID, s.id.MCPResource)
 		return err
 	}); err != nil {
-		return "", err
+		return authRequest{}, "", err
 	}
-	if !linked {
-		return fail("invalid_target", "client "+clientID+" is not linked to resource(s) "+s.id.MCPResource)
-	}
-	if q.Get("code_challenge") == "" || q.Get("code_challenge_method") == "" {
+	switch {
+	case !linked:
+		return fail("invalid_target", "client "+client.ClientID+" is not linked to resource(s) "+s.id.MCPResource)
+	case q.Get("code_challenge") == "" || q.Get("code_challenge_method") == "":
 		return fail("invalid_request", "pkce is required for this client")
-	}
-	if q.Get("code_challenge_method") != "S256" {
+	case q.Get("code_challenge_method") != "S256":
 		return fail("invalid_request", "invalid code_challenge method, only S256 is supported")
 	}
+	return authRequest{q: q, clientID: client.ClientID, scopes: scopes, resources: resources}, "", nil
+}
 
+// afterChecks goes on with a valid request: login, the organization step, the consent, and the code.
+func (s *Service) afterChecks(ctx context.Context, in AuthorizeRequest, req authRequest) (string, error) {
 	sess := in.Session
 	if sess == nil {
-		return s.page(loginPath, q, ""), nil
+		return s.page(loginPath, req.q, ""), nil
 	}
 	if !in.PostDone && !in.Continuation {
 		var orgs int64
@@ -141,7 +166,7 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (string, e
 			return "", err
 		}
 		if orgs > 1 {
-			return s.page(ConsentPath, q, ""), nil
+			return s.page(ConsentPath, req.q, ""), nil
 		}
 	}
 	ref, err := s.consentOrganization(ctx, sess)
@@ -152,7 +177,7 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (string, e
 	var none bool
 	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
-		consent, err = consentOfTx(ctx, tx, sess.UserID, clientID, &ref)
+		consent, err = consentOfTx(ctx, tx, sess.UserID, req.clientID, &ref)
 		if errors.Is(err, errGone) {
 			none, err = true, nil
 		}
@@ -160,10 +185,10 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (string, e
 	}); err != nil {
 		return "", err
 	}
-	if none || !scopesWithin(scopes, consent.Scopes) || !scopesWithin(resources, consent.Resources) {
-		return s.page(ConsentPath, q, sess.ID), nil
+	if none || !scopesWithin(req.scopes, consent.Scopes) || !scopesWithin(req.resources, consent.Resources) {
+		return s.page(ConsentPath, req.q, sess.ID), nil
 	}
-	return s.issueCode(ctx, q, scopes, resources, *sess, ref)
+	return s.issueCode(ctx, req.q, req.scopes, req.resources, *sess, ref)
 }
 
 func clientGrants(grants []string, want string) bool {

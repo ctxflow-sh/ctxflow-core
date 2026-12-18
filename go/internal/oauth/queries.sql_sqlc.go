@@ -55,12 +55,18 @@ const countDynamicClients = `-- name: CountDynamicClients :one
 SELECT count(*) FROM oauth_client
 WHERE client_discovery_id IS NULL
   AND (metadata->>'registration') IS DISTINCT FROM 'cli'
-  AND ($1::timestamptz IS NULL OR created_at > $1::timestamptz)
+  AND created_at > $1 AND created_at <= $2
 `
 
-// The clients that registered themselves through the registration endpoint (not by document, not by the CLI).
-func (q *Queries) CountDynamicClients(ctx context.Context, since pgtype.Timestamptz) (int64, error) {
-	row := q.db.QueryRow(ctx, countDynamicClients, since)
+type CountDynamicClientsParams struct {
+	Since *time.Time
+	Until *time.Time
+}
+
+// The clients that registered themselves through the registration endpoint (not by document, not by the CLI)
+// in the window (since, until].
+func (q *Queries) CountDynamicClients(ctx context.Context, arg CountDynamicClientsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countDynamicClients, arg.Since, arg.Until)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

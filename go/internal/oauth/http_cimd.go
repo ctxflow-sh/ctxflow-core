@@ -33,49 +33,63 @@ func NewFetcher() Fetcher {
 		if err != nil {
 			return nil, 0, err
 		}
-		port := u.Port()
-		if port == "" {
-			port = "443"
-		}
-		pinned := net.JoinHostPort(addr.String(), port)
-		client := &http.Client{
-			Timeout: fetchTimeout,
-			Transport: &http.Transport{
-				Proxy: nil,
-				DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-					return (&net.Dialer{}).DialContext(ctx, network, pinned)
-				},
-				TLSClientConfig:   &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12},
-				DisableKeepAlives: true,
-			},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+		res, err := pinnedGet(ctx, u, addr)
 		if err != nil {
 			return nil, 0, err
 		}
-		req.Header.Set("Accept", "application/json")
-		res, err := client.Do(req)
-		if err != nil {
-			return nil, 0, fmt.Errorf("fetch: %w", err)
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return nil, 0, fmt.Errorf("the metadata document answered %d", res.StatusCode)
-		}
-		media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-		if media != "application/json" && !strings.HasSuffix(media, "+json") {
-			return nil, 0, errors.New("the metadata document is not JSON")
-		}
-		body, err := io.ReadAll(io.LimitReader(res.Body, CIMDMaxBytes+1))
-		if err != nil {
-			return nil, 0, fmt.Errorf("read: %w", err)
-		}
-		if len(body) > CIMDMaxBytes {
-			return nil, 0, errors.New("the metadata document is too large")
-		}
-		return body, MaxAge(res.Header.Get("Cache-Control"), CIMDDefaultTTL), nil
+		defer func() { _ = res.Body.Close() }()
+		body, err := documentBody(res)
+		return body, MaxAge(res.Header.Get("Cache-Control"), CIMDDefaultTTL), err
 	}
+}
+
+// pinnedGet sends the GET request to the address that was checked, with the name of the URL for TLS and no redirect.
+func pinnedGet(ctx context.Context, u *url.URL, addr netip.Addr) (*http.Response, error) {
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	pinned := net.JoinHostPort(addr.String(), port)
+	client := &http.Client{
+		Timeout: fetchTimeout,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, pinned)
+			},
+			TLSClientConfig:   &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12},
+			DisableKeepAlives: true,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch: %w", err)
+	}
+	return res, nil
+}
+
+// documentBody reads the body of a response that must be a 200 JSON document of at most CIMDMaxBytes.
+func documentBody(res *http.Response) ([]byte, error) {
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the metadata document answered %d", res.StatusCode)
+	}
+	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if media != "application/json" && !strings.HasSuffix(media, "+json") {
+		return nil, errors.New("the metadata document is not JSON")
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, CIMDMaxBytes+1))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("read: %w", err)
+	case len(body) > CIMDMaxBytes:
+		return nil, errors.New("the metadata document is too large")
+	}
+	return body, nil
 }
 
 // publicAddress resolves the host once and returns an address, refusing the host when any answer is not public.

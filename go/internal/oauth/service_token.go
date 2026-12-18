@@ -136,23 +136,8 @@ func resourceList(v any) []string {
 	return nil
 }
 
-func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]any, error) {
-	clientID, secret, _ := in.credentials()
-	code, verifier, redirect := in.Form.Get("code"), in.Form.Get("code_verifier"), in.Form.Get("redirect_uri")
-	if clientID == "" {
-		return nil, refuse("invalid_request", "client_id is required")
-	}
-	if code == "" {
-		return nil, refuse("invalid_request", "code is required")
-	}
-	if secret == "" && verifier == "" {
-		return nil, refuse("invalid_request", "Either code_verifier or client_secret is required")
-	}
-	client, err := s.authenticate(ctx, in, "authorization_code")
-	if err != nil {
-		return nil, err
-	}
-	codeID := Hash(code)
+// codeFor reads the authorization code row; a missing or expired one revokes what the code issued.
+func (s *Service) codeFor(ctx context.Context, codeID string) (storedCode, error) {
 	var ver FindVerificationRow
 	var missing bool
 	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
@@ -163,19 +148,24 @@ func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]an
 		}
 		return err
 	}); err != nil {
-		return nil, err
+		return storedCode{}, err
 	}
 	if missing || ver.ExpiresAt.Before(s.now()) {
-		return nil, s.rejectCode(ctx, codeID)
+		return storedCode{}, s.rejectCode(ctx, codeID)
 	}
 	var v storedCode
 	if json.Unmarshal([]byte(ver.Value), &v) != nil {
-		return nil, refuse("invalid_grant", "malformed verification value")
+		return storedCode{}, refuse("invalid_grant", "malformed verification value")
 	}
-	if v.Query.ClientID != clientID {
-		return nil, refuse("invalid_grant", "invalid client_id")
-	}
+	return v, nil
+}
+
+// checkBinding checks the code against the request: the client, the redirect address and the resources. It returns
+// the resources of the grant.
+func checkBinding(v storedCode, clientID, redirect string, requested []string) ([]string, error) {
 	switch {
+	case v.Query.ClientID != clientID:
+		return nil, refuse("invalid_grant", "invalid client_id")
 	case v.Query.RedirectURI != "" && redirect == "":
 		return nil, refuse("invalid_request", "redirect_uri is required")
 	case v.Query.RedirectURI != redirect:
@@ -185,29 +175,34 @@ func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]an
 	if stored == nil {
 		stored = resourceList(v.Query.Resource)
 	}
-	requested := slices.DeleteFunc(slices.Clone(in.Form["resource"]), func(r string) bool { return r == "" })
 	if stored != nil && !scopesWithin(requested, stored) {
 		return nil, refuse("invalid_target", "requested resource not authorized")
 	}
-	resources := requested
-	if len(resources) == 0 {
-		resources = stored
+	if len(requested) == 0 {
+		return stored, nil
 	}
-	scopes := splitScopes(v.Query.Scope)
-	if client.Scopes != nil && !scopesWithin(scopes, client.Scopes) {
-		return nil, refuse("invalid_scope", "scope is not allowed for this client")
-	}
+	return requested, nil
+}
+
+// checkPKCE compares the code verifier with the challenge of the authorization request.
+func checkPKCE(v storedCode, verifier string) error {
 	switch {
 	case v.Query.CodeChallenge != "" && verifier == "":
-		return nil, refuse("invalid_request", "code_verifier required because PKCE was used in authorization")
+		return refuse("invalid_request", "code_verifier required because PKCE was used in authorization")
 	case v.Query.CodeChallenge == "" && verifier != "":
-		return nil, refuse("invalid_request", "code_verifier provided but PKCE was not used in authorization")
-	case v.Query.CodeChallenge != "":
-		sum := sha256.Sum256([]byte(verifier))
-		if v.Query.Method != "S256" || base64.RawURLEncoding.EncodeToString(sum[:]) != v.Query.CodeChallenge {
-			return nil, refuse("invalid_grant", "code verification failed")
-		}
+		return refuse("invalid_request", "code_verifier provided but PKCE was not used in authorization")
+	case v.Query.CodeChallenge == "":
+		return nil
 	}
+	sum := sha256.Sum256([]byte(verifier))
+	if v.Query.Method != "S256" || base64.RawURLEncoding.EncodeToString(sum[:]) != v.Query.CodeChallenge {
+		return refuse("invalid_grant", "code verification failed")
+	}
+	return nil
+}
+
+// claimCode checks that the user and the session of the code are alive and consumes the code, once.
+func (s *Service) claimCode(ctx context.Context, v storedCode, codeID string) error {
 	var live, userOK bool
 	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
 		if userOK, err = userPresentTx(ctx, tx, v.UserID); err != nil || !userOK {
@@ -216,23 +211,61 @@ func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]an
 		live, err = sessionActiveTx(ctx, tx, v.SessionID)
 		return err
 	}); err != nil {
-		return nil, err
+		return err
 	}
-	if !userOK {
-		return nil, refuse("invalid_user", "missing user, user may have been deleted")
-	}
-	if !live {
-		return nil, refuse("invalid_request", "session no longer exists")
+	switch {
+	case !userOK:
+		return refuse("invalid_user", "missing user, user may have been deleted")
+	case !live:
+		return refuse("invalid_request", "session no longer exists")
 	}
 	var claimed bool
 	if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
 		claimed, err = claimVerificationTx(ctx, tx, codeID)
 		return err
 	}); err != nil {
-		return nil, err
+		return err
 	}
 	if !claimed {
-		return nil, s.rejectCode(ctx, codeID)
+		return s.rejectCode(ctx, codeID)
+	}
+	return nil
+}
+
+func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]any, error) {
+	clientID, secret, _ := in.credentials()
+	code, verifier := in.Form.Get("code"), in.Form.Get("code_verifier")
+	switch {
+	case clientID == "":
+		return nil, refuse("invalid_request", "client_id is required")
+	case code == "":
+		return nil, refuse("invalid_request", "code is required")
+	case secret == "" && verifier == "":
+		return nil, refuse("invalid_request", "Either code_verifier or client_secret is required")
+	}
+	client, err := s.authenticate(ctx, in, "authorization_code")
+	if err != nil {
+		return nil, err
+	}
+	codeID := Hash(code)
+	v, err := s.codeFor(ctx, codeID)
+	if err != nil {
+		return nil, err
+	}
+	requested := slices.DeleteFunc(slices.Clone(in.Form["resource"]), func(r string) bool { return r == "" })
+	resources, err := checkBinding(v, clientID, in.Form.Get("redirect_uri"), requested)
+	if err != nil {
+		return nil, err
+	}
+	scopes := splitScopes(v.Query.Scope)
+	if client.Scopes != nil && !scopesWithin(scopes, client.Scopes) {
+		return nil, refuse("invalid_scope", "scope is not allowed for this client")
+	}
+	if err := checkPKCE(v, verifier); err != nil {
+		return nil, err
+	}
+	if err := s.claimCode(ctx, v, codeID); err != nil {
+		return nil, err
 	}
 	sid, ref := v.SessionID, v.ReferenceID
 	return s.issue(ctx, issueParams{client: client, userID: v.UserID, scopes: scopes, resources: resources, sessionID: &sid, referenceID: &ref,
@@ -251,60 +284,43 @@ type issueParams struct {
 	old         *FindRefreshRow
 }
 
-// issue builds the access token (a JWT) and, for a client that may refresh and a grant with offline_access, the
-// refresh token; on a refresh it rotates the old row in the same transaction.
-func (s *Service) issue(ctx context.Context, p issueParams) (map[string]any, error) {
-	if len(p.resources) == 0 {
-		return nil, refuse("invalid_target", "a resource is required")
+// issueRefresh stores a new refresh token and, on a refresh, rotates the old row in the same transaction.
+func (s *Service) issueRefresh(ctx context.Context, p issueParams, now time.Time) (string, error) {
+	raw, err := Random(32, Letters)
+	if err != nil {
+		return "", err
 	}
-	for _, r := range p.resources {
-		if r != s.id.MCPResource {
-			return nil, refuse("invalid_target", "requested resource "+r+" is not configured")
-		}
+	id, err := Random(32, Alphanumeric)
+	if err != nil {
+		return "", err
 	}
-	now := s.now()
-	iat := now.Unix()
-	exp := iat + int64(AccessTokenTTL.Seconds())
-	offline := slices.Contains(p.scopes, ScopeOffline) || (p.old != nil && slices.Contains(p.old.Scopes, ScopeOffline))
-	var refresh string
-	if offline && clientGrants(p.client.GrantTypes, "refresh_token") {
-		raw, err := Random(32, Letters)
-		if err != nil {
-			return nil, err
-		}
-		id, err := Random(32, Alphanumeric)
-		if err != nil {
-			return nil, err
-		}
-		authTime := p.authTime
-		err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-			if p.old != nil {
-				ok, err := rotateRefreshTx(ctx, tx, p.old.ID, now, now.Add(ReuseInterval))
-				if err != nil {
-					return err
-				}
-				if !ok {
-					return refuse("invalid_grant", "invalid refresh token")
-				}
+	authTime := p.authTime
+	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		if p.old != nil {
+			ok, err := rotateRefreshTx(ctx, tx, p.old.ID, now, now.Add(ReuseInterval))
+			if err != nil {
+				return err
 			}
-			return insertRefreshTx(ctx, tx, InsertRefreshParams{ID: id, Token: Hash(raw), ClientID: p.client.ClientID, SessionID: p.sessionID,
-				UserID: p.userID, ReferenceID: p.referenceID, AuthorizationCodeID: p.codeID, Resources: p.resources, Scopes: p.scopes,
-				AuthTime: &authTime, Now: now, ExpiresAt: now.Add(RefreshTokenTTL)})
-		})
-		if err != nil {
-			return nil, err
+			if !ok {
+				return refuse("invalid_grant", "invalid refresh token")
+			}
 		}
-		refresh = raw
-	}
+		return insertRefreshTx(ctx, tx, InsertRefreshParams{ID: id, Token: Hash(raw), ClientID: p.client.ClientID, SessionID: p.sessionID,
+			UserID: p.userID, ReferenceID: p.referenceID, AuthorizationCodeID: p.codeID, Resources: p.resources, Scopes: p.scopes,
+			AuthTime: &authTime, Now: now, ExpiresAt: now.Add(RefreshTokenTTL)})
+	})
+	return raw, err
+}
+
+// accessClaims are the claims of an access token (RFC 9068), with the organization of the grant.
+func (s *Service) accessClaims(p issueParams, iat, exp int64) (map[string]any, error) {
 	jti, err := Random(32, Alphanumeric)
 	if err != nil {
 		return nil, err
 	}
 	claims := map[string]any{"sub": p.userID, "client_id": p.client.ClientID, "azp": p.client.ClientID, "scope": strings.Join(p.scopes, " "),
-		"iss": s.id.Issuer, "iat": iat, "exp": exp, "jti": jti}
-	if len(p.resources) == 1 {
-		claims["aud"] = p.resources[0]
-	} else {
+		"iss": s.id.Issuer, "iat": iat, "exp": exp, "jti": jti, "aud": p.resources[0]}
+	if len(p.resources) > 1 {
 		claims["aud"] = p.resources
 	}
 	if p.sessionID != nil && *p.sessionID != "" {
@@ -312,6 +328,33 @@ func (s *Service) issue(ctx context.Context, p issueParams) (map[string]any, err
 	}
 	if p.referenceID != nil && *p.referenceID != "" {
 		claims["org"] = *p.referenceID
+	}
+	return claims, nil
+}
+
+// issue builds the access token (a JWT) and, for a client that may refresh and a grant with offline_access, the
+// refresh token.
+func (s *Service) issue(ctx context.Context, p issueParams) (map[string]any, error) {
+	if len(p.resources) == 0 {
+		return nil, refuse("invalid_target", "a resource is required")
+	}
+	if bad := slices.IndexFunc(p.resources, func(r string) bool { return r != s.id.MCPResource }); bad >= 0 {
+		return nil, refuse("invalid_target", "requested resource "+p.resources[bad]+" is not configured")
+	}
+	now := s.now()
+	iat := now.Unix()
+	exp := iat + int64(AccessTokenTTL.Seconds())
+	var refresh string
+	offline := slices.Contains(p.scopes, ScopeOffline) || (p.old != nil && slices.Contains(p.old.Scopes, ScopeOffline))
+	if offline && clientGrants(p.client.GrantTypes, "refresh_token") {
+		var err error
+		if refresh, err = s.issueRefresh(ctx, p, now); err != nil {
+			return nil, err
+		}
+	}
+	claims, err := s.accessClaims(p, iat, exp)
+	if err != nil {
+		return nil, err
 	}
 	token, err := s.signJWT(ctx, claims)
 	if err != nil {
@@ -376,22 +419,11 @@ func (s *Service) replay(old FindRefreshRow, scopes, resources []string) (map[st
 	return stored.Response, true
 }
 
-func (s *Service) refreshGrant(ctx context.Context, in TokenRequest) (map[string]any, error) {
-	clientID, _, _ := in.credentials()
-	token := in.Form.Get("refresh_token")
-	if clientID == "" {
-		return nil, refuse("invalid_request", "Missing required client_id")
-	}
-	if token == "" {
-		return nil, refuse("invalid_request", "Missing a required refresh_token for refresh_token grant")
-	}
-	client, err := s.authenticate(ctx, in, "refresh_token")
-	if err != nil {
-		return nil, err
-	}
+// loadRefresh reads the refresh token row and whether its session is alive; a missing row is invalid_grant.
+func (s *Service) loadRefresh(ctx context.Context, token string) (FindRefreshRow, bool, error) {
 	var old FindRefreshRow
-	var missing, sessionLive bool
-	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+	var missing, live bool
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
 		old, err = refreshByHashTx(ctx, tx, Hash(token))
 		if errors.Is(err, errGone) {
@@ -400,23 +432,19 @@ func (s *Service) refreshGrant(ctx context.Context, in TokenRequest) (map[string
 		if err != nil || missing || old.SessionID == nil {
 			return err
 		}
-		sessionLive, err = sessionActiveTx(ctx, tx, *old.SessionID)
+		live, err = sessionActiveTx(ctx, tx, *old.SessionID)
 		return err
-	}); err != nil {
-		return nil, err
+	})
+	if err == nil && missing {
+		err = refuse("invalid_grant", "session not found")
 	}
-	switch {
-	case missing:
-		return nil, refuse("invalid_grant", "session not found")
-	case old.ClientID != clientID, old.ExpiresAt.Before(s.now()):
-		return nil, refuse("invalid_grant", "invalid refresh token")
-	}
-	requestedResources := slices.DeleteFunc(slices.Clone(in.Form["resource"]), func(r string) bool { return r == "" })
-	if len(requestedResources) > 0 && old.Resources != nil && !scopesWithin(requestedResources, old.Resources) {
-		return nil, refuse("invalid_target", "requested resource invalid")
-	}
+	return old, live, err
+}
+
+// refreshScopes returns the scopes of the new tokens: those asked for, which may not exceed the grant.
+func refreshScopes(old FindRefreshRow, client *GetClientRow, asked string) ([]string, error) {
 	scopes := old.Scopes
-	if requested := splitScopes(in.Form.Get("scope")); len(requested) > 0 {
+	if requested := splitScopes(asked); len(requested) > 0 {
 		for _, sc := range requested {
 			if !slices.Contains(old.Scopes, sc) {
 				return nil, refuse("invalid_scope", "unable to issue scope "+sc)
@@ -427,43 +455,105 @@ func (s *Service) refreshGrant(ctx context.Context, in TokenRequest) (map[string
 	if client.Scopes != nil && !scopesWithin(scopes, client.Scopes) {
 		return nil, refuse("invalid_scope", "scope is not allowed for this client")
 	}
-	resources := requestedResources
+	return scopes, nil
+}
+
+// reused answers a refresh token that was already revoked: inside the window a retry gets the stored response;
+// otherwise the grant is refused and, past the window, every refresh token of the client and user ends.
+func (s *Service) reused(ctx context.Context, old FindRefreshRow, scopes, resources []string) (map[string]any, error) {
+	if body, ok := s.replay(old, scopes, resources); ok {
+		return body, nil
+	}
+	if old.RotationReplayExpiresAt == nil || old.RotationReplayExpiresAt.Before(s.now()) {
+		if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+			return deleteFamilyTx(ctx, tx, old.ClientID, old.UserID)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return nil, refuse("invalid_grant", "invalid refresh token")
+}
+
+func (s *Service) refreshGrant(ctx context.Context, in TokenRequest) (map[string]any, error) {
+	clientID, _, _ := in.credentials()
+	token := in.Form.Get("refresh_token")
+	switch {
+	case clientID == "":
+		return nil, refuse("invalid_request", "Missing required client_id")
+	case token == "":
+		return nil, refuse("invalid_request", "Missing a required refresh_token for refresh_token grant")
+	}
+	client, err := s.authenticate(ctx, in, "refresh_token")
+	if err != nil {
+		return nil, err
+	}
+	old, sessionLive, err := s.loadRefresh(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if old.ClientID != clientID || old.ExpiresAt.Before(s.now()) {
+		return nil, refuse("invalid_grant", "invalid refresh token")
+	}
+	resources := slices.DeleteFunc(slices.Clone(in.Form["resource"]), func(r string) bool { return r == "" })
+	if len(resources) > 0 && old.Resources != nil && !scopesWithin(resources, old.Resources) {
+		return nil, refuse("invalid_target", "requested resource invalid")
+	}
 	if len(resources) == 0 {
 		resources = old.Resources
+	}
+	scopes, err := refreshScopes(old, client, in.Form.Get("scope"))
+	if err != nil {
+		return nil, err
 	}
 	// A grant without offline_access ends with its session.
 	if !sessionLive && !slices.Contains(old.Scopes, ScopeOffline) && (old.SessionID != nil || old.AuthorizationCodeID != nil) {
 		return nil, refuse("invalid_grant", "invalid refresh token")
 	}
 	if old.Revoked != nil {
-		if body, ok := s.replay(old, scopes, resources); ok {
-			return body, nil
-		}
-		if old.RotationReplayExpiresAt == nil || old.RotationReplayExpiresAt.Before(s.now()) {
-			if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error { return deleteFamilyTx(ctx, tx, clientID, old.UserID) }); err != nil {
-				return nil, err
-			}
-		}
-		return nil, refuse("invalid_grant", "invalid refresh token")
+		return s.reused(ctx, old, scopes, resources)
 	}
-	var sid *string
+	p := issueParams{client: client, userID: old.UserID, scopes: scopes, resources: resources, referenceID: old.ReferenceID,
+		codeID: old.AuthorizationCodeID, authTime: old.CreatedAt, old: &old}
 	if sessionLive {
-		sid = old.SessionID
+		p.sessionID = old.SessionID
 	}
-	authTime := old.CreatedAt
 	if old.AuthTime != nil {
-		authTime = *old.AuthTime
+		p.authTime = *old.AuthTime
 	}
-	return s.issue(ctx, issueParams{client: client, userID: old.UserID, scopes: scopes, resources: resources, sessionID: sid,
-		referenceID: old.ReferenceID, codeID: old.AuthorizationCodeID, authTime: authTime, old: &old})
+	return s.issue(ctx, p)
+}
+
+// revokeRow revokes the refresh token row for the client. The refusal to answer is returned apart, so that the
+// deletion of a family it may cause is committed.
+func (s *Service) revokeRow(ctx context.Context, tx db.Unscoped, clientID, token string) (after error, err error) {
+	row, err := refreshByHashTx(ctx, tx, Hash(token))
+	if errors.Is(err, errGone) {
+		return refuse("invalid_request", "token not found"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if row.Revoked != nil {
+		if row.ClientID == clientID {
+			err = deleteFamilyTx(ctx, tx, clientID, row.UserID)
+		}
+		return refuse("invalid_request", "refresh token revoked"), err
+	}
+	if row.ClientID != clientID {
+		return nil, nil
+	}
+	ok, err := revokeRefreshTx(ctx, tx, row.ID, s.now())
+	if err == nil && !ok {
+		return refuse("invalid_request", "refresh token revoked"), nil
+	}
+	return nil, err
 }
 
 // Revoke serves the revocation endpoint (RFC 7009) for refresh tokens. A JWT access token cannot be revoked (it is
 // checked against the consent on every request instead); an unknown token is invalid_request; a token that was
 // already revoked ends the family of the client and user.
 func (s *Service) Revoke(ctx context.Context, in TokenRequest) error {
-	clientID, _, _ := in.credentials()
-	if clientID == "" {
+	if id, _, _ := in.credentials(); id == "" {
 		return refuse("invalid_request", "Missing required client_id")
 	}
 	client, err := s.authenticate(ctx, in, "")
@@ -474,40 +564,14 @@ func (s *Service) Revoke(ctx context.Context, in TokenRequest) error {
 	if token == "" {
 		return refuse("invalid_request", "token is required")
 	}
-	if hint := in.Form.Get("token_type_hint"); hint != "refresh_token" && strings.Count(token, ".") == 2 {
+	if in.Form.Get("token_type_hint") != "refresh_token" && strings.Count(token, ".") == 2 {
 		return refuse("unsupported_token_type", "JWT access tokens are self-contained and cannot be revoked server-side")
 	}
-	var after error // the refusal to answer once the family deletion is committed
-	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		row, err := refreshByHashTx(ctx, tx, Hash(token))
-		if errors.Is(err, errGone) {
-			return refuse("invalid_request", "token not found")
-		}
-		if err != nil {
-			return err
-		}
-		if row.Revoked != nil {
-			if row.ClientID == client.ClientID {
-				if err := deleteFamilyTx(ctx, tx, client.ClientID, row.UserID); err != nil {
-					return err
-				}
-			}
-			after = refuse("invalid_request", "refresh token revoked")
-			return nil
-		}
-		if row.ClientID != client.ClientID {
-			return nil
-		}
-		ok, err := revokeRefreshTx(ctx, tx, row.ID, s.now())
-		if err != nil {
-			return err
-		}
-		if !ok {
-			after = refuse("invalid_request", "refresh token revoked")
-		}
-		return nil
-	})
-	if err != nil {
+	var after error
+	if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
+		after, err = s.revokeRow(ctx, tx, client.ClientID, token)
+		return err
+	}); err != nil {
 		return err
 	}
 	return after

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
@@ -59,12 +57,8 @@ func clientLinkedTx(ctx context.Context, tx db.Unscoped, clientID, resource stri
 	return ok, wrap(err, "check client resource")
 }
 
-func countDynamicClientsTx(ctx context.Context, tx db.Unscoped, since *time.Time) (int64, error) {
-	var arg pgtype.Timestamptz
-	if since != nil {
-		arg = pgtype.Timestamptz{Time: *since, Valid: true}
-	}
-	n, err := queries(tx).CountDynamicClients(ctx, arg)
+func countDynamicClientsTx(ctx context.Context, tx db.Unscoped, since, until time.Time) (int64, error) {
+	n, err := queries(tx).CountDynamicClients(ctx, CountDynamicClientsParams{Since: &since, Until: &until})
 	return n, wrap(err, "count clients")
 }
 

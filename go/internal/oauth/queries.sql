@@ -39,11 +39,12 @@ ON CONFLICT (client_id, resource_id) DO NOTHING;
 SELECT EXISTS (SELECT 1 FROM oauth_client_resource WHERE client_id = @client_id AND resource_id = @resource_id) AS linked;
 
 -- name: CountDynamicClients :one
--- The clients that registered themselves through the registration endpoint (not by document, not by the CLI).
+-- The clients that registered themselves through the registration endpoint (not by document, not by the CLI)
+-- in the window (since, until].
 SELECT count(*) FROM oauth_client
 WHERE client_discovery_id IS NULL
   AND (metadata->>'registration') IS DISTINCT FROM 'cli'
-  AND (sqlc.narg('since')::timestamptz IS NULL OR created_at > sqlc.narg('since')::timestamptz);
+  AND created_at > @since AND created_at <= @until;
 
 -- name: FindConsent :one
 SELECT id, scopes, resources FROM oauth_consent
