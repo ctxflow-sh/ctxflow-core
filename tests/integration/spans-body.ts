@@ -3,7 +3,7 @@ import type postgres from "postgres";
 import { expect } from "vitest";
 import type { TurnDetail } from "../../shared/agent-read";
 import type { TraceDetail } from "../../shared/trace-read";
-import { stableRef } from "../../server/utils/ref";
+import { stableRef } from "../support/ref.ts";
 import { getJson, postTraces, type RunningServer } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 

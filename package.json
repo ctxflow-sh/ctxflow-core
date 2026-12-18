@@ -30,7 +30,6 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/db-migrate.ts",
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:parity": "node scripts/parity.ts",
     "test:upgrade": "vitest run --config vitest.upgrade.config.ts",
     "test:e2e": "playwright test",
     "quality": "node scripts/quality.ts",

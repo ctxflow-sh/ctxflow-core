@@ -56,25 +56,14 @@ jobs:
           POSTGRES_DB: ctxflow
           PGHOST: localhost
           PGPASSWORD: postgres
-      # Builds the app once (global setup), then starts .output/server/index.mjs.
-      - run: pnpm test:integration
-      # Parity gate of the Go rewrite: the files of go/parity.toml, unchanged, against the Go binary
-      # (global setup runs `go build -tags testbuild ./cmd/ctxflow`). Same Postgres service and database
-      # URLs as above. Prints "0 files" and runs nothing while the manifest is empty.
+      # The global setup builds the Go binary (web app embedded, `-tags testbuild`), migrates the empty database
+      # with `ctxflow migrate` and starts `ctxflow serve` for every test.
       - uses: actions/setup-go@v6
         with:
           go-version-file: go/go.mod
           cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
           cache-dependency-path: go/go.sum
-      # The consent page and the other pages come from the web app embedded in the binary (`make spa`).
-      - name: Bundle the web app into the Go binary
-        run: |
-          node scripts/client-contract.ts
-          pnpm exec vite build
-          make -C go spa
-      - run: pnpm test:parity
-        env:
-          CTXFLOW_IT_SERVER: go
+      - run: pnpm test:integration
 
   gates:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -301,7 +290,12 @@ jobs:
         if: steps.browsers.outputs.cache-hit != 'true'
       - run: pnpm exec playwright install-deps chromium
         if: steps.browsers.outputs.cache-hit == 'true'
-      # Builds the app once (global setup), then starts .output/server/index.mjs.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/go.sum
+      # The global setup builds the Go binary (web app embedded), migrates with `ctxflow migrate` and starts it.
       - run: pnpm test:e2e
 
   # After every job above is green on main, sends one deploy signal: a POST to the URL held in the secret

@@ -30,7 +30,7 @@ export const E2E_LEGAL_ENV = {
 
 /**
  * Real Postgres (compose project `ctxflow-e2e-<pid>`, or the `CTXFLOW_E2E_*_URL` database in CI),
- * migrated, the app built, and the built server started with a generated auth secret. Returns the
+ * migrated, the Go server built, and started with a generated auth secret. Returns the
  * teardown: stops the server and removes the databases. It also makes a copy of the migrated database
  * with no user, before the server connects to the original (a copy needs an idle template), for the
  * specs that start their own server on a fresh instance.
