@@ -9,9 +9,11 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/migrations"
 )
 
-// Adopt records the baseline as applied on a database that drizzle migrated, without running it. It first checks
-// that drizzle.__drizzle_migrations holds exactly the migrations the baseline contains (nothing missing, changed or
-// unknown). It leaves the drizzle bookkeeping in place. Running it twice is harmless.
+// Adopt records the goose migrations that a database migrated by drizzle already has, without running them. The
+// goose version is the one that matches the last applied drizzle migration (a 0.6.0 database is adopted at the
+// baseline, the later goose files are left for `migrate`). It first checks that drizzle.__drizzle_migrations holds
+// exactly the migrations of that version (nothing missing, changed or unknown). It leaves the drizzle bookkeeping in
+// place. Running it twice is harmless.
 func (m *Migrator) Adopt(ctx context.Context) error {
 	return m.locked(ctx, m.adopt)
 }
@@ -32,28 +34,32 @@ func (m *Migrator) adopt(ctx context.Context) error {
 	if !st.drizzle {
 		return errors.New("nothing to adopt: the database has no drizzle bookkeeping; use `ctxflow migrate` on an empty database")
 	}
-	if err := m.checkDrizzle(ctx); err != nil {
-		return err
-	}
-	return m.record(ctx)
-}
-
-// checkDrizzle refuses a database whose drizzle migrations are not exactly the ones of the baseline.
-func (m *Migrator) checkDrizzle(ctx context.Context) error {
-	applied, err := readDrizzle(ctx, m.db)
+	version, err := m.checkDrizzle(ctx)
 	if err != nil {
 		return err
 	}
-	if problems := compare(m.manifest, applied); len(problems) > 0 {
-		return fmt.Errorf("refusing to adopt: the drizzle migrations of the database are not the ones of the baseline (%d expected, %d found):\n%s",
-			len(m.manifest), len(applied), joinProblems(problems))
-	}
-	return nil
+	return m.record(ctx, version)
 }
 
-// record creates the version table, then records the baseline and takes the app role's write access away in one
-// transaction: a failure leaves the baseline unrecorded.
-func (m *Migrator) record(ctx context.Context) error {
+// checkDrizzle refuses a database whose drizzle migrations are not exactly the ones of a goose version, and returns
+// that version.
+func (m *Migrator) checkDrizzle(ctx context.Context) (int64, error) {
+	applied, err := readDrizzle(ctx, m.db)
+	if err != nil {
+		return 0, err
+	}
+	version := target(m.manifest, applied)
+	want := upTo(m.manifest, version)
+	if problems := compare(want, applied); len(problems) > 0 {
+		return 0, fmt.Errorf("refusing to adopt: the drizzle migrations of the database are not the ones of goose version %d (%d expected, %d found):\n%s",
+			version, len(want), len(applied), joinProblems(problems))
+	}
+	return version, nil
+}
+
+// record creates the version table, then records the goose versions up to version and takes the app role's write
+// access away in one transaction: a failure leaves nothing recorded.
+func (m *Migrator) record(ctx context.Context, version int64) error {
 	p, err := m.provider()
 	if err != nil {
 		return err
@@ -66,8 +72,10 @@ func (m *Migrator) record(ctx context.Context) error {
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "INSERT INTO goose_db_version (version_id, is_applied) VALUES ($1, true)", migrations.BaselineVersion); err != nil {
-		return fmt.Errorf("record the baseline: %w", err)
+	for _, v := range versionsUpTo(m.manifest, version) {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO goose_db_version (version_id, is_applied) VALUES ($1, true)", v); err != nil {
+			return fmt.Errorf("record version %d: %w", v, err)
+		}
 	}
 	if err := restrictVersionTable(ctx, tx); err != nil {
 		return err
@@ -75,7 +83,7 @@ func (m *Migrator) record(ctx context.Context) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
-	m.say("migrate: adopted: %d drizzle migrations verified, baseline %05d recorded.\n", len(m.manifest), migrations.BaselineVersion)
+	m.say("migrate: adopted: %d drizzle migrations verified, goose version %05d recorded.\n", len(upTo(m.manifest, version)), version)
 	return nil
 }
 

@@ -48,19 +48,19 @@ Every configuration problem is reported at once, and the process exits with a no
 
 ## Migrations
 
-The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema as the 104 drizzle migrations of `server/db/migrations` leave it (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes).
+The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema as the first 102 drizzle migrations of `server/db/migrations` leave it, the 0.6.0 state (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes).
 **Go owns the schema.** `go/migrations` is the source of truth. Every schema change is a new goose file after the baseline (`00002_name.sql`, with `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`). Do not add drizzle migrations: `server/db/migrations` is frozen and is removed with the TypeScript server. The integration and e2e suites build the database from empty with `ctxflow migrate`, so a goose file is exercised by every run.
 
-| Command                  | Does                                                                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `ctxflow migrate`        | Applies the pending migrations (`up`). Refuses a drizzle-migrated database that is not adopted.                                         |
-| `ctxflow migrate status` | Lists the migrations and whether they are applied. Changes nothing.                                                                     |
-| `ctxflow migrate adopt`  | Converts a database that drizzle migrated, without touching its data: checks `drizzle.__drizzle_migrations`, then records the baseline. |
+| Command                  | Does                                                                                                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctxflow migrate`        | Applies the pending migrations (`up`). Refuses a drizzle-migrated database that is not adopted.                                                             |
+| `ctxflow migrate status` | Lists the migrations and whether they are applied. Changes nothing.                                                                                         |
+| `ctxflow migrate adopt`  | Converts a database that drizzle migrated, without touching its data: checks `drizzle.__drizzle_migrations`, then records the goose versions that match it. |
 
 All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `ctxflow`.
 
 - **New database.** Create the roles first (`docker/initdb/01-roles.sh`, or `bootstrap-roles` in the image), then `ctxflow migrate`. The baseline stops with a clear message when it does not run as `ctxflow` or a role is missing.
-- **Adopt a drizzle database.** `ctxflow migrate adopt` needs the database to hold exactly the 104 drizzle migrations of the baseline (`migrations/drizzle_manifest.json`: tag, `created_at`, sha256). It refuses and lists what is missing (the database is behind), changed (same `created_at`, other hash) or unknown (the database is ahead). It leaves the drizzle bookkeeping in place, so the TypeScript server still runs against the database. Run it once; a second run does nothing.
+- **Adopt a drizzle database.** `ctxflow migrate adopt` maps the database to the goose version that matches its last applied drizzle migration (`migrations/drizzle_manifest.json`: tag, `created_at`, the sha256 of the source file and of the file as the release image applied it without its comment lines, and the goose version that contains it). A 0.6.0 database (102 migrations) is adopted at `00001`, and `migrate` then applies `00002_project_kind.sql`; a database with all 104 is adopted at `00002`. It needs exactly the migrations of that version. It refuses and lists what is missing (the database is behind), changed (same `created_at`, other hash) or unknown (the database is ahead). It leaves the drizzle bookkeeping in place, so the TypeScript server still runs against the database. Run it once; a second run does nothing.
 - **Direct connection.** Use a direct Postgres connection, not a transaction-mode pooler (pgbouncer, Neon pooled URL): the advisory lock that serializes migrators is a session lock and has to live for the whole run. It uses the key of `scripts/db-migrate.ts`, so the two migrators wait for each other. A second `ctxflow migrate up` waits (up to 5 minutes) and then finds nothing to do.
 - **Timeouts.** Every migration connection has `lock_timeout = 10s`, like the drizzle migrator. A `NO TRANSACTION` file that has to wait longer starts with `SET lock_timeout = 0;`.
 - **Version table.** `goose_db_version` is readable by `ctxflow_app` and nothing else (`migrate` and `adopt` revoke the default privileges of the owner on it).
@@ -69,7 +69,7 @@ All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `c
 
 ### Baseline tool (frozen)
 
-`cmd/baseline` produced `00001_baseline.sql` from the drizzle migrations and proves that `ctxflow migrate` and `ctxflow migrate adopt` give the same schema as the drizzle migrator. It is not part of CI. The comparison holds only while `go/migrations` has no goose file after the baseline: the first one makes `check` report a difference by design. Do not regenerate the baseline.
+`cmd/baseline` produced `00001_baseline.sql` from the first 102 drizzle migrations, and the manifest from all 104. `00002_project_kind.sql` is the SQL of the last two, written by hand. The tool proves that a database that goose creates, one adopted at 102 and then migrated, and one adopted at 104 have the same schema as the drizzle migrator gives. It is not part of CI. A goose file after `00002` makes `check` report a difference by design. Do not regenerate the baseline.
 
 ```sh
 cd go
@@ -78,9 +78,9 @@ go run ./cmd/baseline check      # writes nothing; exit 1 on any difference
 
 `check` needs a Postgres superuser (`CTXFLOW_BASELINE_ADMIN_URL`, default `postgres://postgres@localhost:5432/postgres`; the password comes from the URL or `PGPASSWORD`), `psql`, `pg_dump` (same major version as the server or newer), `node` with the repository dependencies installed, and `diff`. It creates and drops its own scratch databases and checks that:
 
-1. the committed baseline and manifest are what the current drizzle migrations produce;
+1. the committed baseline (the first 102 drizzle migrations) and manifest (all 104) are what the drizzle migrations produce;
 2. a database migrated by `ctxflow migrate` has the same normalized `pg_dump --schema-only` and `--data-only`, and the same owners, ACLs, RLS flags and default privileges read from the catalog, as one migrated by the drizzle migrator;
-3. `adopt` on the drizzle database succeeds, `migrate` then does nothing, the two databases still match, and `ctxflow_app` holds only `SELECT` on the version table.
+3. `adopt` on the drizzle database at 102 and at 104 succeeds (at `00001` and at `00002`), `migrate` then applies `00002` or does nothing, the databases still match, and `ctxflow_app` holds only `SELECT` on the version table.
 
 Dump normalization (in `cmd/baseline`): no `pg_dump` version lines, no `OWNER TO ctxflow` (the migrating role owns what it creates; the function owners are other roles and stay), and the ACL statements of objects that another role owns (the SECURITY DEFINER functions) run under `SET LOCAL ROLE <owner>`. Without that, a non-superuser migrator would only get "no privileges could be revoked" and the grants would be lost silently.
 

@@ -362,16 +362,23 @@ describe("upgrade from the previous release image to the current one", () => {
     const drizzleBefore = migrationCount();
     const adopt = stack.run(TO_IMAGE ?? "", ["migrate", "adopt"], owner);
     expect(adopt.status, adopt.output).toBe(0);
-    expect(adopt.output).toContain("migrate: adopted:");
+    expect(adopt.output).toContain("migrate: adopted: 102 drizzle migrations");
     const again = stack.run(TO_IMAGE ?? "", ["migrate", "adopt"], owner);
     expect(again.status, again.output).toBe(0);
     expect(again.output).toContain("already adopted");
-    // `migrate` has nothing left to apply; the drizzle bookkeeping stays as the old server left it.
+    expect(adopt.output).toContain("goose version 00001");
+    // The 0.6.0 database is at the baseline: `migrate` applies the goose file after it, then has nothing left.
     const up = stack.run(TO_IMAGE ?? "", ["migrate"], owner);
     expect(up.status, up.output).toBe(0);
-    expect(up.output).toContain("migrate: nothing to apply.");
+    expect(up.output).toContain("migrate: applied 00002_project_kind.sql");
+    const next = stack.run(TO_IMAGE ?? "", ["migrate"], owner);
+    expect(next.status, next.output).toBe(0);
+    expect(next.output).toContain("migrate: nothing to apply.");
+    // The drizzle bookkeeping stays as the old server left it; the seeded project got the new column.
     expect(migrationCount()).toBe(drizzleBefore);
-    expect(stack.psql("select count(*) from goose_db_version")).toBe("2\n");
+    expect(stack.psql("select distinct kind from project").trim()).toBe(
+      "standard",
+    );
   });
 
   it("the current image starts healthy on the adopted database", async () => {
