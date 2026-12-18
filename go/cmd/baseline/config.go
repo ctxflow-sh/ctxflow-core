@@ -43,10 +43,6 @@ func loadConfig(getenv func(string) string) (config, error) {
 
 const (
 	baselineFile = "00001_baseline.sql"
-	manifestFile = "drizzle_manifest.json"
-	// baselineLastTag is the last drizzle migration the baseline contains: the 0.6.0 state. The later drizzle migrations
-	// are the goose file of version 2 (00002_project_kind.sql, written by hand).
-	baselineLastTag = "0101_oauth_provider"
 )
 
 // withLogin returns the admin URL with another database and, when user is not empty, another login.

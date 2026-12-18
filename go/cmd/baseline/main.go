@@ -4,7 +4,7 @@
 // goose files after it.
 //
 //	go run ./cmd/baseline generate   migrate a scratch database with scripts/db-migrate.ts, dump it, write the
-//	                                 baseline and the drizzle manifest
+//	                                 baseline
 //	go run ./cmd/baseline check      write nothing; exit 1 when the committed files are stale or when a database
 //	                                 migrated by `ctxflow migrate` differs from one migrated by the drizzle migrator
 //

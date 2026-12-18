@@ -1,4 +1,4 @@
-// Package migrate applies the goose migrations of the core, adopts a database that drizzle migrated, and checks
+// Package migrate applies the goose migrations of the core and checks
 // at boot that the schema is not behind the build.
 //
 // The migrator needs a direct connection to Postgres (not a transaction-mode pooler): the advisory lock that
@@ -25,7 +25,7 @@ import (
 
 const (
 	// lockKey is the key of the session advisory lock. scripts/db-migrate.ts takes the same key, so the drizzle migrator
-	// and this one exclude each other.
+	// and this one exclude each other while the TypeScript server exists.
 	lockKey = "ctxflow:db-migrate"
 	// lockPoll is how often a run that waits for the lock tries again.
 	lockPoll = 500 * time.Millisecond
@@ -47,11 +47,8 @@ type schemaError string
 func (e schemaError) Error() string      { return string(e) }
 func (schemaError) Is(target error) bool { return target == ErrSchema }
 
-// ErrNotMigrated means the database has no goose bookkeeping and no drizzle bookkeeping: it was never migrated.
+// ErrNotMigrated means the database has no goose bookkeeping: it was never migrated.
 var ErrNotMigrated error = schemaError("the database is not migrated: run `ctxflow migrate`")
-
-// ErrNotAdopted means a drizzle-migrated database that goose does not know yet.
-var ErrNotAdopted error = schemaError("the database was migrated by drizzle and is not adopted: run `ctxflow migrate adopt`")
 
 // Open returns a database handle for the migrator. url must be a direct connection of the owner role. Statements go
 // over the simple protocol, so that a migration file may hold several statements.
@@ -67,23 +64,14 @@ func Open(url string) (*sql.DB, error) {
 
 // Migrator runs the migrations of an embedded filesystem on one database.
 type Migrator struct {
-	db       *sql.DB
-	fsys     fs.FS
-	manifest []Entry
-	out      io.Writer
+	db   *sql.DB
+	fsys fs.FS
+	out  io.Writer
 }
 
 // New returns a migrator over the embedded migrations. Progress is written to out.
-func New(db *sql.DB, out io.Writer) (*Migrator, error) {
-	data, err := migrations.Manifest()
-	if err != nil {
-		return nil, fmt.Errorf("read drizzle manifest: %w", err)
-	}
-	manifest, err := parseManifest(data)
-	if err != nil {
-		return nil, err
-	}
-	return &Migrator{db: db, fsys: migrations.FS(), manifest: manifest, out: out}, nil
+func New(db *sql.DB, out io.Writer) *Migrator {
+	return &Migrator{db: db, fsys: migrations.FS(), out: out}
 }
 
 func (m *Migrator) provider() (*goose.Provider, error) {
@@ -138,16 +126,12 @@ func (m *Migrator) locked(ctx context.Context, fn func(context.Context) error) (
 // state is what the database says about its migrations.
 type state struct {
 	goose   bool  // the goose version table exists
-	drizzle bool  // the drizzle bookkeeping table exists
 	current int64 // highest applied goose version, 0 when none
 }
 
 func readState(ctx context.Context, db *sql.DB) (state, error) {
 	var s state
-	// pg_class, not to_regclass('drizzle...'): it needs no USAGE on the drizzle schema.
-	err := db.QueryRowContext(ctx, `SELECT to_regclass('goose_db_version') IS NOT NULL,
-		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		        WHERE n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations')`).Scan(&s.goose, &s.drizzle)
+	err := db.QueryRowContext(ctx, `SELECT to_regclass('goose_db_version') IS NOT NULL`).Scan(&s.goose)
 	if err != nil {
 		return s, fmt.Errorf("read the migration state: %w", err)
 	}
@@ -161,7 +145,7 @@ func readState(ctx context.Context, db *sql.DB) (state, error) {
 	return s, nil
 }
 
-// Up applies the pending migrations. A drizzle-migrated database that is not adopted is refused.
+// Up applies the pending migrations.
 func (m *Migrator) Up(ctx context.Context) error {
 	return m.locked(ctx, m.up)
 }
@@ -186,16 +170,8 @@ func (m *Migrator) up(ctx context.Context) error {
 	return nil
 }
 
-// prepare refuses an unadopted drizzle database, then creates the version table and takes its privileges away from
-// the app role before any migration runs.
+// prepare creates the version table and takes its privileges away from the app role before any migration runs.
 func (m *Migrator) prepare(ctx context.Context) (*goose.Provider, error) {
-	st, err := readState(ctx, m.db)
-	if err != nil {
-		return nil, err
-	}
-	if st.drizzle && st.current == 0 {
-		return nil, ErrNotAdopted
-	}
 	p, err := m.provider()
 	if err != nil {
 		return nil, err
@@ -255,9 +231,6 @@ func (m *Migrator) Status(ctx context.Context) error {
 		return err
 	}
 	if !st.goose {
-		if st.drizzle {
-			return ErrNotAdopted
-		}
 		return ErrNotMigrated
 	}
 	p, err := m.provider()
@@ -278,18 +251,15 @@ func (m *Migrator) Status(ctx context.Context) error {
 	return nil
 }
 
-// Verify is the boot guard: it returns an error matching ErrSchema when the schema is behind the embedded migrations,
-// or when the database was migrated by drizzle and is not adopted. ahead is true when the database has migrations this
-// build does not know (an older build started after an upgrade, or a drizzle migration was applied after the adoption): the caller should log a warning and go on. It only reads, as the app role.
+// Verify is the boot guard: it returns an error matching ErrSchema when the schema is behind the embedded migrations.
+// ahead is true when the database has migrations this build does not know (an older build started after an upgrade):
+// the caller should log a warning and go on. It only reads, as the app role.
 func Verify(ctx context.Context, db *sql.DB) (ahead bool, err error) {
 	st, err := readState(ctx, db)
 	if err != nil {
 		return false, err
 	}
 	if !st.goose || st.current == 0 {
-		if st.drizzle {
-			return false, ErrNotAdopted
-		}
 		return false, ErrNotMigrated
 	}
 	latest, err := latestVersion(migrations.FS())
@@ -299,27 +269,7 @@ func Verify(ctx context.Context, db *sql.DB) (ahead bool, err error) {
 	if st.current < latest {
 		return false, schemaError(fmt.Sprintf("the database schema (version %d) is older than this build (version %d): run `ctxflow migrate`", st.current, latest))
 	}
-	if st.current > latest || !st.drizzle {
-		return st.current > latest, nil
-	}
-	return drizzleAhead(ctx, db)
-}
-
-// drizzleAhead is true when drizzle.__drizzle_migrations holds a migration the baseline does not contain.
-func drizzleAhead(ctx context.Context, db *sql.DB) (bool, error) {
-	data, err := migrations.Manifest()
-	if err != nil {
-		return false, fmt.Errorf("read drizzle manifest: %w", err)
-	}
-	manifest, err := parseManifest(data)
-	if err != nil {
-		return false, err
-	}
-	applied, err := readDrizzle(ctx, db)
-	if err != nil {
-		return false, err
-	}
-	return len(unknown(manifest, applied)) > 0, nil
+	return st.current > latest, nil
 }
 
 // latestVersion is the highest version among the migration files of fsys (named NNNNN_name.sql).

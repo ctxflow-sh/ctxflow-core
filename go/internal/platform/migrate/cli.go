@@ -11,7 +11,7 @@ import (
 // URLVar is the environment variable with the URL of the owner role (direct connection).
 const URLVar = "CTXFLOW_DATABASE_MIGRATION_URL"
 
-const usage = "usage: ctxflow migrate [up|status|adopt]"
+const usage = "usage: ctxflow migrate [up|status]"
 
 // Run is the `ctxflow migrate` subcommand. args are the arguments after `migrate`; the default is `up`.
 func Run(ctx context.Context, args []string, getenv func(string) string, out io.Writer) error {
@@ -31,18 +31,13 @@ func Run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	m, err := New(db, out)
-	if err != nil {
-		return err
-	}
+	m := New(db, out)
 	var run func(context.Context) error
 	switch cmd {
 	case "up":
 		run = m.Up
 	case "status":
 		run = m.Status
-	case "adopt":
-		run = m.Adopt
 	default:
 		return fmt.Errorf("unknown migrate command %q; %s", cmd, usage)
 	}
