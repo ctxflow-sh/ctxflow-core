@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * B1 "Needs attention" as a panel: at most 5 linked rows, red first, each one line: icon · subject · what
+ * "Needs attention" as a panel: at most 5 linked rows, red first, each one line: icon · subject · what
  * happened · count → the list or turn behind it. Empty: one green line.
  */
 import { RouterLink } from "vue-router";

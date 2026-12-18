@@ -35,7 +35,7 @@ import type {
 const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
 const queryClient = useQueryClient();
 
-/** The destinations of a tool read past the ones the page embeds (D1: none is out of reach). */
+/** The destinations of a tool read past the ones the page embeds (none is out of reach). */
 const more = ref(
   new Map<string, { items: ToolTarget[]; failed: boolean; loading: boolean }>(),
 );

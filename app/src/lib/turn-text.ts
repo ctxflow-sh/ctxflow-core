@@ -8,7 +8,7 @@ import type {
   AnalyticsTurnText as TurnText,
 } from "@/generated/api/types.gen";
 
-/** «Store text» and retention, for the line that says why a text is missing. */
+/** "Store text" and retention, for the line that says why a text is missing. */
 interface TextSettings {
   storeText: boolean;
   retentionDays: number;

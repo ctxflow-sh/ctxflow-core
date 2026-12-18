@@ -49,7 +49,7 @@ const route = useRoute();
 const router = useRouter();
 
 const param = useQueryParam();
-/** The user filter needs S2: without it the field is disabled and the URL drops it (known once the environment loaded). */
+/** The user filter needs end-user identity: without it the field is disabled and the URL drops it (known once the environment loaded). */
 const userEnabled = computed(() => !env.ready.value || env.has(["S2"]));
 const user = computed(() =>
   userEnabled.value && param("user") !== "" ? param("user") : null,
@@ -81,7 +81,7 @@ function setFilter(next: { user?: string; unattributed?: boolean }): void {
   if (next.unattributed) query.unattributed = "1";
   void router.replace({ query });
 }
-// Without S2 a `?user=` or `?unattributed=` of the URL is dropped from it too.
+// Without end-user identity a `?user=` or `?unattributed=` of the URL is dropped from it too.
 watch(
   userEnabled,
   (enabled) => {
@@ -134,7 +134,7 @@ const {
 });
 const loading = useViewLoading(reads);
 
-/** Tools read after the first page ("more", D1: none is out of reach); a new response starts again. */
+/** Tools read after the first page ("more": none is out of reach); a new response starts again. */
 const furtherTools = ref<ToolStatsPage["items"]>([]);
 const toolsNextOffset = ref<number | null>(null);
 const loadingTools = ref(false);

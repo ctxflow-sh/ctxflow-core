@@ -37,8 +37,8 @@ const look = computed(() => LOOK[props.freshness.state]);
 /** Names of the stale links the graph shows. */
 const staleNames = computed(() =>
   props.freshness.staleNodeIds.flatMap((id) => {
-    const n = props.nodes.find((x) => x.id === id);
-    return n?.type === "artifact" ? [artifactName(n)] : [];
+    const node = props.nodes.find((candidate) => candidate.id === id);
+    return node?.type === "artifact" ? [artifactName(node)] : [];
   }),
 );
 const gapText = computed(() =>

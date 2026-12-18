@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Health, the landing view of an environment (B1): four primary tiles in state colour with their
+ * Health, the landing view of an environment: four primary tiles in state colour with their
  * drill-down, a secondary row, "Needs attention" (at most 5 linked rows) and one folded "Not
  * measured" line. At most one alert: a rejected key, else a silent agent outside Development.
  * Before the first data the gate shows the empty or waiting state instead.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Conversation header (M3): the conversation name, then who, which agent, when, how long, how many
+ * Conversation header: the conversation name, then who, which agent, when, how long, how many
  * turns and the issue icons of the whole conversation. The conversation and trace ids are behind one popover with
  * copy buttons: never inline.
  */

@@ -14,7 +14,7 @@ export interface ConversationFilters {
   dateMode: "started" | "active";
   /** The Issues chip on (`?issue=`); null for all conversations. */
   issue: IssueSlug | null;
-  /** Document (C1 `source_id`) the conversations retrieved, from Documents (`?document=`); empty for any. */
+  /** Document (by declared `source_id`) the conversations retrieved, from Documents (`?document=`); empty for any. */
   document: string;
 }
 
