@@ -1,2 +1,0 @@
-ALTER TABLE "tool_call" ADD COLUMN "remote" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-CREATE INDEX "turn_occurred_idx" ON "turn" USING btree ("tenant_id","project_id","environment_id",coalesce("started_at", "ended_at", "created_at"));

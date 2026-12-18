@@ -1,12 +1,12 @@
 # Architecture of the Go core
 
-This file covers how the Go code is laid out. The layers it follows are in [AGENTS.md](../AGENTS.md).
+This file covers how the Go code is laid out and which rules the linters enforce. The rules for contributors are in [AGENTS.md](../AGENTS.md).
 
 ## Structure
 
 ```
 cmd/ctxflow/                 the binary (subcommands `serve`, `migrate`)
-internal/<module>/           one package per domain module, like server/<module>/
+internal/<module>/           one package per domain module
     service.go               use case: business rules, unit of work
     repo.go                  all database I/O of the module
     rules.go                 pure functions (optional)
@@ -188,6 +188,10 @@ Points to know:
 - A body field with the name of a path or query parameter makes the boot fail: the flat input could not tell them apart.
 - **401 in a tool call:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response.
 
+## Schema changes
+
+`migrations/00001_baseline.sql` is the source of truth of the schema at the 0.6 release; no tool generates or checks it. A schema change is a new goose file after it (`00002_name.sql`, `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`), written by hand. sqlc replays the files in order, so run `make sqlc` after a change, and `make jet` for the go-jet tables. See [README.md](README.md) (Migrations).
+
 ## Gates
 
 Run from `go/` with `make check` (CI runs the same):
@@ -206,7 +210,7 @@ Run from `go/` with `make check` (CI runs the same):
 
 - **SQL doors.**
   - `db.Q`, `db.Collect` and `db.CollectOne` (and the `db.Queryer` type) only in `repo*.go` and `*_sqlc.go`.
-  - Every selector that resolves to a method `Exec`, `Query` or `QueryRow` shaped `(context.Context, string, ...)` (`db.Queryer`, sqlc's `DBTX`, the pgx types, a type parameter constrained by such an interface) is checked: calls, method values (`f := q.Exec`) and method expressions alike. Only `*_sqlc.go` may use one, and only as a call whose query is a package-level constant (the shape sqlc emits), so a repo never writes a SQL string. `platform/db`, `platform/migrate` and `cmd/baseline` are the low-level exceptions.
+  - Every selector that resolves to a method `Exec`, `Query` or `QueryRow` shaped `(context.Context, string, ...)` (`db.Queryer`, sqlc's `DBTX`, the pgx types, a type parameter constrained by such an interface) is checked: calls, method values (`f := q.Exec`) and method expressions alike. Only `*_sqlc.go` may use one, and only as a call whose query is a package-level constant (the shape sqlc emits), so a repo never writes a SQL string. `platform/db` and `platform/migrate` are the low-level exceptions.
   - The statement of `Collect` must be jet's own `SelectStatement`, and no struct outside `platform/db` may embed a jet type: embedding it and overriding `Sql()` would pass the sealed interface with free text.
 - **Sqlc output.** A `*_sqlc.go` file gets the same checks as any file, and may import only `context`, `time` and `pgx`. `tools/quality` accepts a `*_sqlc.go` file only in an output directory listed in `sqlc.yaml`, and only as db, models or one file per listed query file. `make sqlc-check` (`tools/sqlccheck`) regenerates into a scratch directory and compares the full file set: a stale, missing or extra file fails. A generated-code header is valid only there and in the jet output; it exempts nothing.
 - **Jet.** Only the `postgres` package of `go-jet` may be imported (the other dialects, such as `mysql`, have their own free-text doors), and only from `repo*.go` and `internal/platform/db`; the same for the generated `internal/platform/db/jet`. Outside `internal/platform/db` these identifiers of `postgres` are banned, because they open free text or inline a value:
@@ -220,7 +224,7 @@ Run from `go/` with `make check` (CI runs the same):
   - `rules*.go` may not import `platform/db`, `os`, `net`, `io/fs`, `database/sql` or `syscall`, and may not use a function declared in a `repo*.go`, `service*.go` or `*_sqlc.go` file, of its package or of another.
   - `repo*.go`, `service*.go` and `rules*.go` may not import `net/http` or `internal/platform/api`.
   - In a domain module (`internal/<module>`), a file that is not `repo*.go` uses only `db.WithTenant`, `WithEnvironment`, `WithoutTenant`, `Options`, `EnvironmentOptions`, `Environment`, `TenantTx`, `Unscoped`, `Handle`, `Pool`, the errors, `UniqueViolation` and the planner settings from `platform/db`.
-- **Imports.** `pgx`, `database/sql` and `lib/pq` only in `internal/platform/db`, `internal/platform/migrate`, `cmd/baseline` and sqlc output. `unsafe` only in `internal/platform/db`; `reflect` also in the contract layer (`internal/platform/api`, `apierr`), which builds schemas from Go types, but `reflect` `Method`, `MethodByName`, `Call` and `CallSlice` only in `internal/platform/db`. Dot imports nowhere. `huma` and `chi` only in `internal/platform/api`. `db.WithTenantSwitch` only from `internal/purge`. cgo (`import "C"`) nowhere.
+- **Imports.** `pgx`, `database/sql` and `lib/pq` only in `internal/platform/db`, `internal/platform/migrate` and sqlc output. `unsafe` only in `internal/platform/db`; `reflect` also in the contract layer (`internal/platform/api`, `apierr`), which builds schemas from Go types, but `reflect` `Method`, `MethodByName`, `Call` and `CallSlice` only in `internal/platform/db`. Dot imports nowhere. `huma` and `chi` only in `internal/platform/api`. `db.WithTenantSwitch` only from `internal/purge`. cgo (`import "C"`) nowhere.
 - **Enterprise code.** The root `LICENSE` puts under `ee/LICENSE` the content under any `ee/` directory and every file whose name contains `.ee.`; the rest is under the Elastic License 2.0. In Go, enterprise code goes in `*.ee.go` files inside the package of its module (like `x.ee.service.ts` in the TypeScript core), or in an `ee/` subpackage. Such a file must start with `// SPDX-License-Identifier: LicenseRef-ctxflow-SUL`, and that header is not allowed in any other file. Today the only enterprise code is the paid and count-limit routes of the test build (`internal/testbuild/routes.ee.go`).
 - **General utilities live in `internal/platform`.** A top-level generic function declared outside `internal/platform` whose parameters, results and type-parameter constraints mention only type parameters, predeclared types and standard-library types is a general utility, and the analyzer reports it: move it to `internal/platform`. Methods, functions without type parameters and generic functions that use a type of this module or of a third-party package (`*api.API`, `db.TenantTx`, a domain type) are allowed. The rule is the narrow, checkable part of a wider one: a helper that does not know the domain belongs in `internal/platform`, written general (`encrypt(value, key)`, not `encryptPhone(value)`), in a package of its own concern (`slicesx` for slices and maps, `jsonx` for bulk JSON, `ptrx`, `lookup` for single-row results), and reused by every module. A non-generic helper copied across modules is the same smell, even though the analyzer cannot see it; the `dupl` ratchet is what notices it.
 - **Files the linter cannot see.** `tools/quality` fails on a build constraint other than `testbuild`, a GOOS or GOARCH file name, and cgo; `make lint` runs golangci-lint a second time with `--build-tags testbuild`, so the `testbuild` files are analyzed too.

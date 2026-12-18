@@ -1,2 +1,0 @@
-ALTER TABLE "span" ADD COLUMN "conversation_ref" text;--> statement-breakpoint
-CREATE INDEX "span_conversation_ref_idx" ON "span" USING btree ("tenant_id","project_id","environment_id","conversation_ref") WHERE "span"."conversation_ref" is not null;

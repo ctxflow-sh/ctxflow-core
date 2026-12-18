@@ -24,8 +24,7 @@ import (
 )
 
 const (
-	// lockKey is the key of the session advisory lock. scripts/db-migrate.ts takes the same key, so the drizzle migrator
-	// and this one exclude each other.
+	// lockKey is the key of the session advisory lock that serializes migrators.
 	lockKey = "ctxflow:db-migrate"
 	// lockPoll is how often a run that waits for the lock tries again.
 	lockPoll = 500 * time.Millisecond

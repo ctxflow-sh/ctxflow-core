@@ -48,8 +48,8 @@ Every configuration problem is reported at once, and the process exits with a no
 
 ## Migrations
 
-The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema as the 104 drizzle migrations of `server/db/migrations` leave it (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes).
-**Go owns the schema.** `go/migrations` is the source of truth. Every schema change is a new goose file after the baseline (`00002_name.sql`, with `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`). Do not add drizzle migrations: `server/db/migrations` is frozen and is removed with the TypeScript server. The integration and e2e suites build the database from empty with `ctxflow migrate`, so a goose file is exercised by every run.
+The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema at the 0.6 release (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes). It is the source of truth: nothing generates it, so do not regenerate it.
+**Go owns the schema.** `go/migrations` is the source of truth. Every schema change is a new goose file after the baseline (`00002_name.sql`, with `-- +goose NO TRANSACTION` for `CREATE INDEX CONCURRENTLY`). The integration and e2e suites build the database from empty with `ctxflow migrate`, so a goose file is exercised by every run.
 
 | Command                  | Does                                                                |
 | ------------------------ | ------------------------------------------------------------------- |
@@ -59,29 +59,12 @@ The schema is managed with [goose](https://github.com/pressly/goose), embedded i
 All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `ctxflow`.
 
 - **New database.** Create the roles first (`docker/initdb/01-roles.sh`, or `bootstrap-roles` in the image), then `ctxflow migrate`. The baseline stops with a clear message when it does not run as `ctxflow` or a role is missing.
-- **Drizzle databases.** The Go core only knows goose. It does not read the `drizzle` schema, and `ctxflow migrate` does not convert a database that the TypeScript server migrated. The one such database that exists (our own deployment) is converted once, with a script outside this repository.
-- **Direct connection.** Use a direct Postgres connection, not a transaction-mode pooler (pgbouncer, Neon pooled URL): the advisory lock that serializes migrators is a session lock and has to live for the whole run. It uses the key of `scripts/db-migrate.ts`, so the two migrators wait for each other. A second `ctxflow migrate up` waits (up to 5 minutes) and then finds nothing to do.
-- **Timeouts.** Every migration connection has `lock_timeout = 10s`, like the drizzle migrator. A `NO TRANSACTION` file that has to wait longer starts with `SET lock_timeout = 0;`.
+- **Drizzle databases.** The Go core only knows goose. It does not read the `drizzle` schema, and `ctxflow migrate` does not convert a database that the retired TypeScript server migrated: convert it once, with a script outside this repository.
+- **Direct connection.** Use a direct Postgres connection, not a transaction-mode pooler (pgbouncer, Neon pooled URL): the advisory lock that serializes migrators is a session lock and has to live for the whole run. A second `ctxflow migrate up` waits (up to 5 minutes) and then finds nothing to do.
+- **Timeouts.** Every migration connection has `lock_timeout = 10s`, A `NO TRANSACTION` file that has to wait longer starts with `SET lock_timeout = 0;`.
 - **Version table.** `goose_db_version` is readable by `ctxflow_app` and nothing else (`migrate` revokes the default privileges of the owner on it).
 - **Owner role.** `migrate` refuses to run as a superuser or any role but `ctxflow`: the version table would belong to someone else.
 - **Boot guard.** `ctxflow serve` calls `migrate.Verify` at start. It refuses to start when the schema is behind the embedded migrations, or when the database was never migrated. It only warns when the database is ahead (a newer build ran on it). A database that cannot be reached does not stop the start. It reads as the app role.
-
-### Baseline tool (frozen)
-
-`cmd/baseline` produced `00001_baseline.sql` from the drizzle migrations and proves that `ctxflow migrate` gives the same schema as the drizzle migrator. It is not part of CI. The comparison holds only while `go/migrations` has no goose file after the baseline: the first one makes `check` report a difference by design. Do not regenerate the baseline.
-
-```sh
-cd go
-go run ./cmd/baseline check      # writes nothing; exit 1 on any difference
-```
-
-`check` needs a Postgres superuser (`CTXFLOW_BASELINE_ADMIN_URL`, default `postgres://postgres@localhost:5432/postgres`; the password comes from the URL or `PGPASSWORD`), `psql`, `pg_dump` (same major version as the server or newer), `node` with the repository dependencies installed, and `diff`. It creates and drops its own scratch databases and checks that:
-
-1. the committed baseline is what the current drizzle migrations produce;
-2. a database migrated by `ctxflow migrate` has the same normalized `pg_dump --schema-only` and `--data-only`, and the same owners, ACLs, RLS flags and default privileges read from the catalog, as one migrated by the drizzle migrator;
-3. `ctxflow_app` holds only `SELECT` on the version table.
-
-Dump normalization (in `cmd/baseline`): no `pg_dump` version lines, no `OWNER TO ctxflow` (the migrating role owns what it creates; the function owners are other roles and stay), and the ACL statements of objects that another role owns (the SECURITY DEFINER functions) run under `SET LOCAL ROLE <owner>`. Without that, a non-superuser migrator would only get "no privileges could be revoked" and the grants would be lost silently.
 
 ## Integration and e2e tests
 
