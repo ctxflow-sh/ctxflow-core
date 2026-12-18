@@ -78,9 +78,9 @@ type demoAgentOutput struct {
 }
 
 type exportsBody struct {
-	Used     int64    `json:"used" minimum:"0"`
-	Limit    *float64 `json:"limit" nullable:"true" exclusiveMinimum:"0"`
-	ResetsAt string   `json:"resetsAt" format:"date-time"`
+	Used     int64  `json:"used" minimum:"0"`
+	Limit    *int64 `json:"limit" nullable:"true" exclusiveMinimum:"0"`
+	ResetsAt string `json:"resetsAt" format:"date-time"`
 }
 
 type usageBody struct {
@@ -88,7 +88,7 @@ type usageBody struct {
 	Month string `json:"month" pattern:"^\\d{4}-\\d{2}$"`
 	Spans int64  `json:"spans" minimum:"0"`
 	// Quota is spans.per_month; null when unset.
-	Quota *float64 `json:"quota" nullable:"true" exclusiveMinimum:"0"`
+	Quota *int64 `json:"quota" nullable:"true" exclusiveMinimum:"0"`
 	// HardCap is spans.per_month times spans.hard_cap_factor; null when either is unset.
 	HardCap *int64 `json:"hardCap" nullable:"true" exclusiveMinimum:"0"`
 	// ResetsAt is the start of the next UTC month: when the counter resets.

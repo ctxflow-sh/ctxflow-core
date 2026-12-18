@@ -5461,6 +5461,7 @@
           "nextCursor": {
             "anyOf": [
               {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -5491,6 +5492,7 @@
           "nextCursor": {
             "anyOf": [
               {
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -6211,6 +6213,7 @@
             "type": "array"
           },
           "startedAt": {
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z)?$",
             "type": "string"
           },
           "status": {
@@ -6425,6 +6428,7 @@
             "type": "integer"
           },
           "startedAt": {
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z)?$",
             "type": "string"
           },
           "status": {
@@ -7967,6 +7971,7 @@
             "type": "string"
           },
           "startedAt": {
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z)?$",
             "type": "string"
           },
           "status": {
@@ -10447,9 +10452,8 @@
         "properties": {
           "limit": {
             "exclusiveMinimum": 0,
-            "format": "double",
             "type": [
-              "number",
+              "integer",
               "null"
             ]
           },
@@ -10580,9 +10584,8 @@
           },
           "quota": {
             "exclusiveMinimum": 0,
-            "format": "double",
             "type": [
-              "number",
+              "integer",
               "null"
             ]
           },
@@ -11432,8 +11435,23 @@
             "type": "string"
           },
           "others": {
-            "additionalProperties": {
-              "type": "integer"
+            "properties": {
+              "admin": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "member": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "owner": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "viewer": {
+                "minimum": 0,
+                "type": "integer"
+              }
             },
             "type": "object"
           }
@@ -11526,8 +11544,23 @@
             ]
           },
           "membersLosingAccess": {
-            "additionalProperties": {
-              "type": "integer"
+            "properties": {
+              "admin": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "member": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "owner": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "viewer": {
+                "minimum": 0,
+                "type": "integer"
+              }
             },
             "type": "object"
           },

@@ -766,13 +766,13 @@ export const zAnalyticsNeverDocumentRow = z.object({
 export const zAnalyticsNeverRetrievedPageBodyChunks = z.object({
     items: z.array(zAnalyticsNeverChunkRow),
     level: z.literal('chunks'),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().min(1).nullable()
 });
 
 export const zAnalyticsNeverRetrievedPageBodyDocuments = z.object({
     items: z.array(zAnalyticsNeverDocumentRow),
     level: z.literal('documents'),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().min(1).nullable()
 });
 
 export const zAnalyticsNeverRetrievedPageBody = z.union([
@@ -961,7 +961,7 @@ export const zAnalyticsPipelineRunSummary = z.object({
     parentRef: z.string().nullable(),
     ref: z.string(),
     retriedSteps: z.int(),
-    startedAt: z.string(),
+    startedAt: z.string().regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z)?$/),
     status: z.enum(['ok', 'failed']),
     stepCount: z.int(),
     stepNameCount: z.int(),
@@ -2320,7 +2320,7 @@ export const zInstanceEntitlementLicenseBody = z.object({
 });
 
 export const zInstanceExportsBody = z.object({
-    limit: z.number().gt(0).nullable(),
+    limit: z.int().gt(0).nullable(),
     resetsAt: z.iso.datetime(),
     used: z.int().gte(0)
 });
@@ -2366,7 +2366,7 @@ export const zInstanceUsageBody = z.object({
     exports: zInstanceExportsBody,
     hardCap: z.int().gt(0).nullable(),
     month: z.string().regex(/^\d{4}-\d{2}$/),
-    quota: z.number().gt(0).nullable(),
+    quota: z.int().gt(0).nullable(),
     resetsAt: z.iso.datetime(),
     spans: z.int().gte(0)
 });
@@ -2605,7 +2605,12 @@ export const zOrganizationsBlockingBody = z.object({
     id: z.string(),
     members: z.int(),
     organization: z.string(),
-    others: z.record(z.string(), z.int())
+    others: z.object({
+        admin: z.int().gte(0).optional(),
+        member: z.int().gte(0).optional(),
+        owner: z.int().gte(0).optional(),
+        viewer: z.int().gte(0).optional()
+    })
 });
 
 export const zOrganizationsAccountDeleteImpactBody = z.object({
@@ -2635,7 +2640,12 @@ export const zOrganizationsOrganizationImpactBody = z.object({
     activeApiKeys: z.int(),
     environments: z.int().nullable(),
     lastIngestAt: z.string().nullable(),
-    membersLosingAccess: z.record(z.string(), z.int()),
+    membersLosingAccess: z.object({
+        admin: z.int().gte(0).optional(),
+        member: z.int().gte(0).optional(),
+        owner: z.int().gte(0).optional(),
+        viewer: z.int().gte(0).optional()
+    }),
     pendingInvitations: z.int().optional(),
     projects: z.int().nullable(),
     spans: z.int()
@@ -2979,7 +2989,7 @@ export const zAnalyticsStepView = z.object({
     serviceName: z.string().nullable(),
     span: zTraceSpanLink,
     spanId: z.string(),
-    startedAt: z.string(),
+    startedAt: z.string().regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z)?$/),
     status: z.enum(['ok', 'failed']),
     superseded: z.boolean(),
     traceId: z.string(),
@@ -2998,7 +3008,7 @@ export const zAnalyticsPipelineRunDetail = z.object({
     ref: z.string(),
     retriedSteps: z.int(),
     runErrors: z.array(zAnalyticsPipelineRunError),
-    startedAt: z.string(),
+    startedAt: z.string().regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z)?$/),
     status: z.enum(['ok', 'failed']),
     stepCount: z.int(),
     stepNameCount: z.int(),

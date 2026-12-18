@@ -91,7 +91,7 @@ func (s *Service) DemoAgentStatus(ctx context.Context) (enabled, chat bool) {
 type Usage struct {
 	Month    string
 	Spans    int64
-	Quota    *float64
+	Quota    *int64
 	HardCap  *int64
 	ResetsAt time.Time
 	Exports  ExportUsage
@@ -100,7 +100,7 @@ type Usage struct {
 // ExportUsage is the exports of today (UTC) against export.per_day.
 type ExportUsage struct {
 	Used     int64
-	Limit    *float64
+	Limit    *int64
 	ResetsAt time.Time
 }
 
@@ -126,13 +126,15 @@ func (s *Service) Usage(ctx context.Context, tenantID string) (Usage, error) {
 		Exports:  ExportUsage{Used: exported, ResetsAt: limits.NextUTCDayStart(now)},
 	}
 	if v, ok := ent.Limits[string(limits.SpansPerMonth)]; ok {
-		u.Quota = &v
+		q := int64(v) // a limit is a positive whole number by rule (limits.positiveInteger)
+		u.Quota = &q
 	}
 	if v, ok := limits.HardCapOf(ent.Limits); ok {
 		u.HardCap = &v
 	}
 	if v, ok := ent.Limits[string(limits.ExportPerDay)]; ok {
-		u.Exports.Limit = &v
+		l := int64(v)
+		u.Exports.Limit = &l
 	}
 	return u, nil
 }

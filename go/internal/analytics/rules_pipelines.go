@@ -43,7 +43,7 @@ type PipelineRunSummary struct {
 	Name          *string  `json:"name" nullable:"true"`
 	ParentRef     *string  `json:"parentRef" nullable:"true"`
 	ParentName    *string  `json:"parentName" nullable:"true"`
-	StartedAt     string   `json:"startedAt"`
+	StartedAt     string   `json:"startedAt" pattern:"^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z)?$"`
 	EndedAt       *string  `json:"endedAt" nullable:"true" format:"date-time"`
 	Open          bool     `json:"open"`
 	Status        string   `json:"status" enum:"ok,failed"`
@@ -110,7 +110,7 @@ type StepView struct {
 	Status          string            `json:"status" enum:"ok,failed"`
 	Superseded      bool              `json:"superseded"`
 	Attempt         *int              `json:"attempt" nullable:"true"`
-	StartedAt       string            `json:"startedAt"`
+	StartedAt       string            `json:"startedAt" pattern:"^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z)?$"`
 	EndedAt         *string           `json:"endedAt" nullable:"true"`
 	ServiceName     *string           `json:"serviceName" nullable:"true"`
 	RunRef          *string           `json:"runRef" nullable:"true"`

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { DOCS } from "../../shared/docs.ts";
-import { LINEAGE_REASON_TEXT } from "../../shared/lineage.ts";
+import { LINEAGE_REASON_TEXT } from "./lineage-reason-text.ts";
 import { shiftFixtureToNow, WINDOW } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
 import { expect, test } from "./fixtures.ts";

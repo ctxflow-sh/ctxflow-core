@@ -2467,7 +2467,10 @@ export type OrganizationsBlockingBody = {
     members: number;
     organization: string;
     others: {
-        [key: string]: number;
+        admin?: number;
+        member?: number;
+        owner?: number;
+        viewer?: number;
     };
 };
 
@@ -2494,7 +2497,10 @@ export type OrganizationsOrganizationImpactBody = {
     environments: number | null;
     lastIngestAt: string | null;
     membersLosingAccess: {
-        [key: string]: number;
+        admin?: number;
+        member?: number;
+        owner?: number;
+        viewer?: number;
     };
     pendingInvitations?: number;
     projects: number | null;

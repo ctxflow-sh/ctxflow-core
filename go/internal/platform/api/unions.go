@@ -71,6 +71,7 @@ func FigureSchema[T any](r huma.Registry, prefix string) *huma.Schema {
 // two shapes are named components (name, and name plus the level in Pascal case).
 func TaggedPageSchema[A, B Tagged](r huma.Registry, name string) *huma.Schema {
 	return register(r, name, func() *huma.Schema {
+		one := 1
 		shape := func(tag string, rows reflect.Type) *huma.Schema {
 			return register(r, name+pascal(tag), func() *huma.Schema {
 				return &huma.Schema{
@@ -78,7 +79,7 @@ func TaggedPageSchema[A, B Tagged](r huma.Registry, name string) *huma.Schema {
 					Properties: map[string]*huma.Schema{
 						"level":      {Type: huma.TypeString, Const: tag},
 						"items":      {Type: huma.TypeArray, Items: r.Schema(rows, true, "")},
-						"nextCursor": {AnyOf: []*huma.Schema{{Type: huma.TypeString}, {Type: huma.TypeNull}}},
+						"nextCursor": {AnyOf: []*huma.Schema{{Type: huma.TypeString, MinLength: &one}, {Type: huma.TypeNull}}},
 					},
 					Required: []string{"level", "items", "nextCursor"},
 				}

@@ -3,7 +3,12 @@
  * signal ids and lineage reason codes to guide URLs.
  */
 import { DOCS, signalGuidePath } from "#shared/docs";
-import type { LineageReasonCode } from "#shared/lineage";
+import type { AnalyticsItemLineageBody } from "@/generated/api/types.gen";
+
+/** A reason code of a lineage verdict: chunk validity or source state. */
+type LineageReasonCode =
+  | AnalyticsItemLineageBody["validityReasonCode"]
+  | AnalyticsItemLineageBody["sourceReasonCode"];
 
 /** Guide URL by lineage reason code. */
 const REASON_GUIDE: Partial<Record<LineageReasonCode, string>> = {

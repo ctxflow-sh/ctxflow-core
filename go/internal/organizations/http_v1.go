@@ -39,7 +39,7 @@ type InvitationPreviewBody struct {
 type OrganizationImpactBody struct {
 	purge.DeleteImpactBody
 	// MembersLosingAccess counts the members by role.
-	MembersLosingAccess map[string]int64 `json:"membersLosingAccess"`
+	MembersLosingAccess RoleCounts `json:"membersLosingAccess"`
 	// PendingInvitations is the number of invitations the delete cancels.
 	PendingInvitations *int64 `json:"pendingInvitations,omitempty"`
 }
@@ -57,7 +57,7 @@ type BlockingBody struct {
 	Organization string `json:"organization"`
 	Members      int64  `json:"members"`
 	// Others are the other members by role: who stays without an owner.
-	Others map[string]int64 `json:"others"`
+	Others RoleCounts `json:"others"`
 }
 
 // AccountDeleteImpactBody is the answer of the account delete impact: the impact and what blocks the delete.
@@ -127,9 +127,9 @@ func internal(id, method, path, summary, description string, errs ...apierr.Code
 	}
 }
 
-func rolesBody(m map[string]int64) map[string]int64 {
+func rolesBody(m map[string]int64) RoleCounts {
 	if m == nil {
-		return map[string]int64{}
+		return RoleCounts{}
 	}
 	return m
 }

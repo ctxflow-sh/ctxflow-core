@@ -1,11 +1,11 @@
-/**
- * Lineage of a retrieved context item: was the chunk in the index at the time of the retrieval
- * (chunk validity) and was its source still the published one (source state). The reader
- * (`go/internal/analytics`) returns the codes; the words for them live here. A code the API adds
- * and this table lacks fails the type check where the app indexes the table.
- */
+import type { AnalyticsItemLineageBody } from "../../app/src/generated/api/types.gen";
 
-/** One sentence per reason code, in the words the UI and the omissions show. */
+/** A reason code of a lineage verdict: chunk validity or source state. */
+type LineageReasonCode =
+  | AnalyticsItemLineageBody["validityReasonCode"]
+  | AnalyticsItemLineageBody["sourceReasonCode"];
+
+/** One sentence per reason code, in the words the UI and the omissions show; the type fails when the API adds a code. */
 export const LINEAGE_REASON_TEXT = {
   in_interval: "The chunk was in the index when it was retrieved",
   deleted_before_t:
@@ -48,7 +48,4 @@ export const LINEAGE_REASON_TEXT = {
     "The source read carries a version but no hash of the original",
   no_published_hash: "The source read carries no source hash to compare",
   no_source_signal: "The environment has no source reads",
-} as const satisfies Record<string, string>;
-
-/** A reason code of a lineage verdict (chunk validity or source state). */
-export type LineageReasonCode = keyof typeof LINEAGE_REASON_TEXT;
+} satisfies Record<LineageReasonCode, string>;
