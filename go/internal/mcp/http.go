@@ -40,7 +40,16 @@ func Register(a *api.API, cfg Config) {
 	tools := sync.OnceValue(a.Tools)
 	handler := gosdk.NewStreamableHTTPHandler(func(r *http.Request) *gosdk.Server {
 		return newServer(a, cfg.Version, tools(), r)
-	}, &gosdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}, &gosdk.StreamableHTTPOptions{
+		Stateless:    true,
+		JSONResponse: true,
+		// The SDK refuses a request that arrives on a loopback connection with a Host that is not localhost, as a
+		// defence against DNS rebinding of a server that trusts the network. This one trusts nothing about the
+		// network: every request needs an Authorization bearer, which a browser never adds on its own, and the
+		// cookie is never read. A reverse proxy or a tunnel sidecar on the same host reaches it over loopback with
+		// the public Host, so the check would refuse real traffic. The TypeScript server has no such check.
+		DisableLocalhostProtection: true,
+	})
 	api.Raw(a, http.MethodPost, Path, guard.Bearer(), func(w http.ResponseWriter, r *http.Request, _ guard.Tenant) {
 		handler.ServeHTTP(w, r)
 	}, api.Answer405(), api.Challenge(cfg.Challenge))
@@ -49,7 +58,9 @@ func Register(a *api.API, cfg Config) {
 // newServer builds the server of one request: stateless, so there is nothing to keep between requests.
 func newServer(a *api.API, version string, tools []api.Tool, r *http.Request) *gosdk.Server {
 	server := gosdk.NewServer(&gosdk.Implementation{Name: "ctxflow", Version: version}, &gosdk.ServerOptions{Instructions: instructions})
+	known := map[string]bool{}
 	for _, t := range tools {
+		known[t.Info.ID] = true
 		info := t.Info
 		server.AddTool(&gosdk.Tool{
 			Name:        info.ID,
@@ -60,7 +71,21 @@ func newServer(a *api.API, version string, tools []api.Tool, r *http.Request) *g
 			return call(a, r, info.ID, req.Params.Arguments), nil
 		})
 	}
+	server.AddReceivingMiddleware(unknownTool(known))
 	return server
+}
+
+// unknownTool answers a call to a tool the server does not have as a NOT_FOUND tool error, as the TypeScript server
+// does, instead of the protocol error the SDK would send.
+func unknownTool(known map[string]bool) gosdk.Middleware {
+	return func(next gosdk.MethodHandler) gosdk.MethodHandler {
+		return func(ctx context.Context, method string, req gosdk.Request) (gosdk.Result, error) {
+			if call, ok := req.(*gosdk.CallToolRequest); ok && method == "tools/call" && call.Params != nil && !known[call.Params.Name] {
+				return textResult(failureText(toolFailure{Code: string(apierr.NotFound), Message: "Unknown tool " + call.Params.Name}), true), nil
+			}
+			return next(ctx, method, req)
+		}
+	}
 }
 
 // call runs one tool and returns its result: the output as JSON text, or the error as a tool error, never as a
@@ -72,10 +97,7 @@ func call(a *api.API, r *http.Request, id string, raw json.RawMessage) *gosdk.Ca
 			return textResult(failureText(toolFailure{Code: string(apierr.Validation), Message: "Invalid input: expected object"}), true)
 		}
 	}
-	reply, known := a.Invoke(r, id, args)
-	if !known {
-		return textResult(failureText(toolFailure{Code: string(apierr.NotFound), Message: "Unknown tool " + id}), true)
-	}
+	reply := a.Invoke(r, id, args)
 	text, failed := resultText(reply.Status, reply.Body)
 	return textResult(text, failed)
 }

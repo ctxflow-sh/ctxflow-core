@@ -172,6 +172,13 @@ Stateless Streamable HTTP (go-sdk), POST only (GET and DELETE are 405), mounted 
 
 An OAuth access token is accepted only when `guard.IsMCP(ctx)`: `Authenticator.Caller` resolves it with the function set by `SetBearerResolver` (`oauth.Service.ResolveOAuthBearer`). On a contract route it stays a 401. The 401 challenge of the endpoint is `oauth.Challenge`.
 
+Points to know:
+
+- The SDK's DNS-rebinding check (403 for a non-localhost `Host` on a loopback connection) is off: the endpoint takes only a bearer, never the cookie, and a reverse proxy on the same host would be refused by it.
+- A call to an unknown tool is a tool error `NOT_FOUND`, as in TypeScript. A request over the size limit of the operation is `PAYLOAD_TOO_LARGE`. The outer MCP request has no size cap of its own, as in TypeScript.
+- A body field with the name of a path or query parameter makes the boot fail: the flat input could not tell them apart.
+- **Divergence:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response, as in TypeScript.
+
 ## Gates
 
 Run from `go/` with `make check` (CI runs the same):

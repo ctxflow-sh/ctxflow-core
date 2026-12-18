@@ -47,7 +47,8 @@ func resultText(status int, body []byte) (text string, failed bool) {
 		Data    json.RawMessage `json:"data"`
 	}
 	failure := toolFailure{Code: "INTERNAL", Message: "Internal error"}
-	if json.Unmarshal(body, &env) == nil && env.Defined {
+	if json.Unmarshal(body, &env) == nil && (env.Defined || status == 413) {
+		// A request over the size limit is a 413 the operation does not declare, but its code is known to the client.
 		failure = toolFailure{Code: env.Code, Message: env.Message, Data: env.Data}
 	}
 	return failureText(failure), true

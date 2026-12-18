@@ -99,9 +99,11 @@ func (a *API) addParams(plan *toolPlan, params []*huma.Param) (map[string]any, [
 func (a *API) addBody(props map[string]any, body *huma.Schema, required bool) []string {
 	fields, names := flattenObject(a.jsonSchema(body))
 	for name, s := range fields {
-		if _, taken := props[name]; !taken {
-			props[name] = s
+		if _, taken := props[name]; taken {
+			// One flat object cannot tell the two apart; it is a mistake of the declaration, found at boot.
+			panic(fmt.Sprintf("api: tool input: the body field %q has the name of a path or query parameter", name))
 		}
+		props[name] = s
 	}
 	if !required {
 		return nil
@@ -122,19 +124,20 @@ func (a *API) Tools() []Tool {
 // Invoke runs the operation with this id in process, through the router, as a request of its own that carries the
 // Authorization header of outer and nothing else of it: no cookie, so a session can never act through it. The request
 // goes through the guard and the input validation of the operation like an HTTP call. args are the flat arguments of the
-// tool. The second result is false when no tool has that id.
-func (a *API) Invoke(outer *http.Request, id string, args map[string]json.RawMessage) (Reply, bool) {
+// tool. An id that is no tool is a 404 envelope.
+func (a *API) Invoke(outer *http.Request, id string, args map[string]json.RawMessage) Reply {
 	plan := a.tools[id]
 	if plan == nil {
-		return Reply{}, false
+		env := newEnvelope(apierr.NotFound, true, "Unknown tool "+id, nil)
+		return Reply{Status: env.Status, Body: marshalEnvelope(env)}
 	}
 	req, env := plan.request(outer, args)
 	if env != nil {
-		return Reply{Status: env.Status, Body: marshalEnvelope(env)}, true
+		return Reply{Status: env.Status, Body: marshalEnvelope(env)}
 	}
 	rec := &recorder{header: http.Header{}, status: http.StatusOK}
 	a.router.ServeHTTP(rec, req)
-	return Reply{Status: rec.status, Body: rec.body.Bytes()}, true
+	return Reply{Status: rec.status, Body: rec.body.Bytes()}
 }
 
 // request builds the request of a tool call, or the VALIDATION envelope of a missing path parameter.
@@ -145,7 +148,7 @@ func (p *toolPlan) request(outer *http.Request, args map[string]json.RawMessage)
 	for name := range p.path {
 		text, ok := scalarText(args[name])
 		if !ok {
-			missing = append(missing, detail("path."+name, "Invalid input: expected string, received undefined", nil))
+			missing = append(missing, detail("path."+name, "Invalid input: expected string, received "+receivedType(args[name]), nil))
 			continue
 		}
 		target = strings.ReplaceAll(target, "{"+name+"}", url.PathEscape(text))
@@ -195,6 +198,15 @@ func (p *toolPlan) split(args map[string]json.RawMessage) (url.Values, map[strin
 		}
 	}
 	return query, body
+}
+
+// receivedType names the JSON type of an argument the way a zod message does ("undefined" when there is none).
+func receivedType(raw json.RawMessage) string {
+	var v any
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
+		return "undefined"
+	}
+	return jsType(v)
 }
 
 // scalarText is a JSON string, number or boolean as the text of a path or query value.
