@@ -150,6 +150,13 @@ sql:
         <<: *gogen
         package: license
         out: internal/license
+  - <<: *module
+    queries: internal/trace/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: trace
+        out: internal/trace
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

@@ -58,3 +58,23 @@ INSERT INTO end_user_trace (tenant_id, project_id, environment_id, user_ref, tra
 SELECT @tenant_id, @project_id, @environment_id, e.value->>'user_ref', e.value->>'trace_id', (e.value->>'first_seq')::bigint
 FROM jsonb_array_elements(@rows::jsonb) AS e
 ON CONFLICT DO NOTHING;
+
+-- name: ChainFloor :one
+-- The floor a retention cut stored for the chain.
+SELECT seq, hash, received_at
+FROM evidence_chain_floor
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id;
+
+-- name: ChainPage :many
+-- The next page of ledger rows after a seq, by seq.
+SELECT seq, kind, received_at, event_time, trace_id, span_id, content_hash, payload, hash, prev_hash, redacted_at
+FROM evidence_event
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND seq > @after_seq::bigint
+ORDER BY seq
+LIMIT @page_size::int;
+
+-- name: ChainHead :one
+-- The stored head of the chain.
+SELECT seq, hash
+FROM evidence_chain_head
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id;
