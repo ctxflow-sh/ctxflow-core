@@ -90,7 +90,7 @@ func (s *Service) ListPending(ctx context.Context, scope Scope, tenantID, projec
 // PendingImpact is what "delete now" takes for a target pending deletion: counts only.
 func (s *Service) PendingImpact(ctx context.Context, scope Scope, t Target) (out Impact, err error) {
 	err = db.WithTenant(ctx, s.pool, t.TenantID, db.Options{ProjectID: t.ProjectID, Snapshot: true}, func(ctx context.Context, tx db.TenantTx) error {
-		out, err = readPendingImpact(ctx, tx, scope, t)
+		out, err = readPendingImpact(ctx, tx, scope, t, "")
 		return err
 	})
 	return out, err

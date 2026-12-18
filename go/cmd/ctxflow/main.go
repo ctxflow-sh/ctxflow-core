@@ -19,6 +19,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/organizations"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -92,15 +93,20 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins}
-	accounts := auth.NewAccounts(pool, acfg, mailer, nil, logger)
+	ent, ledgerRetention, err := entitlementsFromEnv()
+	if err != nil {
+		return err
+	}
+	purger := purge.NewService(ctx, pool, logger)
+	accounts := auth.NewAccounts(pool, acfg, mailer, purger, logger)
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
-	purger, err := registerTenancy(ctx, logger, contract, pool)
-	if err != nil {
-		return err
-	}
+	registerTenancy(contract, pool, ent, purger, ledgerRetention)
+	orgs := organizations.NewService(pool, ent, mailer, cfg.BaseURL, logger)
+	organizations.RegisterAuth(contract, orgs, authenticator, logger)
+	organizations.Register(contract, orgs, purger)
 	testbuild.Register(contract, testbuild.Hooks{
 		Tasks: map[string]func(context.Context) error{
 			"purge:sweep": func(ctx context.Context) error { _, err := purger.Sweep(ctx); return err },
@@ -151,23 +157,24 @@ func accountSettings(cfg config.Serve, logger *slog.Logger) (auth.AccountsConfig
 	return auth.AccountsConfig{BaseURL: cfg.BaseURL, Methods: methods, Signup: signup, Admins: auth.InstanceAdmins(cfg.InstanceAdmins), Social: social}, mailer, nil
 }
 
-// registerTenancy declares the operations of projects, environments and their ingest keys. It returns the purge
-// service, which also runs the sweep.
-func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool) (*purge.Service, error) {
+// entitlementsFromEnv reads the limits and the default ledger retention from the environment.
+func entitlementsFromEnv() (*entitlements.Service, *int, error) {
 	limits, err := entitlements.LimitsFromEnv(os.Getenv)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ledgerRetention, err := entitlements.LedgerRetentionFromEnv(os.Getenv)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ent := entitlements.NewService(limits)
-	purger := purge.NewService(ctx, pool, logger)
+	return entitlements.NewService(limits), ledgerRetention, nil
+}
+
+// registerTenancy declares the operations of projects, environments and their ingest keys.
+func registerTenancy(contract *api.API, pool *db.Pool, ent *entitlements.Service, purger *purge.Service, ledgerRetention *int) {
 	projects.Register(contract, projects.NewService(pool, ent, purger, ledgerRetention))
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
 	envkeys.Register(contract, envkeys.NewService(pool))
-	return purger, nil
 }
 
 // verifySchema refuses to start on a database behind the build. A database that cannot be reached does not stop the
