@@ -122,11 +122,11 @@ type ItemLineageBody struct {
 	T                  *string                        `json:"t" nullable:"true"`
 	TOrigin            *string                        `json:"tOrigin" nullable:"true" enum:"tool_call,turn"`
 	Validity           string                         `json:"validity" enum:"valid,not_valid,unknown,ambiguous"`
-	ValidityReasonCode string                         `json:"validityReasonCode"`
+	ValidityReasonCode string                         `json:"validityReasonCode" enum:"in_interval,deleted_before_t,not_indexed_yet,never_observed,no_index_signal,not_a_chunk,no_retrieval_time,within_poll_window,resync_gap,multiple_indexes,not_verifiable,content_mismatch,hash_ambiguous"`
 	ValidityReason     string                         `json:"validityReason"`
 	ValidityUnlockedBy *string                        `json:"validityUnlockedBy" nullable:"true"`
 	SourceState        string                         `json:"sourceState" enum:"current,stale,unknown,ambiguous"`
-	SourceReasonCode   string                         `json:"sourceReasonCode"`
+	SourceReasonCode   string                         `json:"sourceReasonCode" enum:"source_deleted,chunk_deleted,hash_mismatch,hash_match,version_mismatch,version_match,not_verifiable,content_mismatch,hash_ambiguous,within_poll_window,resync_gap,multiple_sources,multiple_indexes,no_source_id,no_item_hash,source_not_observed,source_level_n1,no_published_hash,no_source_signal,no_retrieval_time"`
 	SourceReason       string                         `json:"sourceReason"`
 	SourceUnlockedBy   *string                        `json:"sourceUnlockedBy" nullable:"true"`
 	Published          PublishedBody                  `json:"published"`

@@ -5,14 +5,8 @@ import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 // The bodies of the responses: the wire shape of the figures and of the objects that may be null. The domain types
 // hold plain pointers; the contract needs api.Nullable for an object, so a body copies a domain value into it.
 
-// FigureBody is a Figure on the wire: the value is T or null.
-type FigureBody[T any] struct {
-	Status     string          `json:"status" enum:"available,partial,unavailable"`
-	Value      api.Nullable[T] `json:"value"`
-	Reason     *string         `json:"reason" nullable:"true"`
-	UnlockedBy *string         `json:"unlockedBy" nullable:"true"`
-	DocsPath   *string         `json:"docsPath" nullable:"true"`
-}
+// FigureBody is a Figure on the wire: the value is T or null, by status.
+type FigureBody[T any] = api.Figure[T]
 
 func nullableOf[T any](v *T) api.Nullable[T] { return api.Nullable[T]{Value: v} }
 
@@ -148,11 +142,7 @@ type MatchGuardBody struct {
 type NeverItemsBody = api.Either[[]NeverDocumentRow, []NeverChunkRow]
 
 // NeverRetrievedPageBody is a page of documents or of chunks; Level tells which list holds the rows.
-type NeverRetrievedPageBody struct {
-	Level      string         `json:"level" enum:"documents,chunks"`
-	Items      NeverItemsBody `json:"items"`
-	NextCursor *string        `json:"nextCursor" nullable:"true"`
-}
+type NeverRetrievedPageBody = api.TaggedPage[NeverDocumentRow, NeverChunkRow]
 
 // NeverRetrievedContentBody is the figure of the never retrieved view.
 type NeverRetrievedContentBody struct {
@@ -189,7 +179,7 @@ func neverRetrievedBody(n NeverRetrieved) NeverRetrievedBody {
 
 // SignalCapabilityBody is one signal S1 to S11 of an environment.
 type SignalCapabilityBody struct {
-	Signal         string                       `json:"signal"`
+	Signal         string                       `json:"signal" enum:"S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11"`
 	Name           string                       `json:"name"`
 	Present        bool                         `json:"present"`
 	FirstSeen      *string                      `json:"firstSeen" nullable:"true"`

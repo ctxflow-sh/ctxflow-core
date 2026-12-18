@@ -296,18 +296,13 @@ func (a *API) buildSpecs() error {
 	return nil
 }
 
-// constify turns an enum with a single value into a const, and drops the integer sizes huma adds.
+// constify turns an enum with a single value into a const, and drops the integer sizes huma adds. An enum of a
+// nullable type also lists null: the values are those of the wire, and a client generated from the document reads
+// the field as nullable.
 func constify(v any) {
 	switch t := v.(type) {
 	case map[string]any:
-		if values, ok := t["enum"].([]any); ok && len(values) == 1 {
-			t["const"] = values[0]
-			delete(t, "enum")
-		}
-		// The wire has JSON numbers (zod's number().int()), not sized integers.
-		if f, ok := t["format"].(string); ok && (f == "int32" || f == "int64") {
-			delete(t, "format")
-		}
+		constifySchema(t)
 		for _, c := range t {
 			constify(c)
 		}
@@ -316,6 +311,29 @@ func constify(v any) {
 			constify(c)
 		}
 	}
+}
+
+// constifySchema rewrites the keywords of one schema object.
+func constifySchema(t map[string]any) {
+	if values, ok := t["enum"].([]any); ok && slices.Contains(typeNames(t["type"]), "null") && !slices.Contains(values, nil) {
+		t["enum"] = append(values, nil)
+	}
+	if values, ok := t["enum"].([]any); ok && len(values) == 1 {
+		t["const"] = values[0]
+		delete(t, "enum")
+	}
+	// The wire has JSON numbers (zod's number().int()), not sized integers.
+	if f, ok := t["format"].(string); ok && (f == "int32" || f == "int64") {
+		delete(t, "format")
+	}
+}
+
+// typeNames is the type of a schema as a list: `type` is a string or a list of strings.
+func typeNames(v any) []any {
+	if list, ok := v.([]any); ok {
+		return list
+	}
+	return []any{v}
 }
 
 // filterPublic keeps the operations of audience public that are done.

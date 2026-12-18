@@ -19,7 +19,7 @@ type OperationView struct {
 	ID                int64           `json:"id"`
 	Span              trace.SpanLink  `json:"span"`
 	Protocol          string          `json:"protocol" enum:"http,db,mcp"`
-	Sides             []string        `json:"sides"`
+	Sides             []string        `json:"sides" enum:"client,server"`
 	Paired            bool            `json:"paired"`
 	Method            *string         `json:"method" nullable:"true"`
 	Scheme            *string         `json:"scheme" nullable:"true"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -22,7 +23,7 @@ type detailInput struct {
 
 // OperationView is the nearest HTTP, database or MCP call above a write. It is always null for now: it needs the
 // operation views of the tool reads.
-type OperationView struct{}
+type OperationView = analytics.OperationView
 
 // WriteBody is a write of the record on the wire.
 type WriteBody struct {

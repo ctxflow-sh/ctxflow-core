@@ -267,7 +267,7 @@ var attentionRank = map[string]int{"failed_tool": 0, "stale_document": 1, "no_re
 type NotMeasured struct {
 	Figure   string  `json:"figure"`
 	Label    string  `json:"label"`
-	Signal   string  `json:"signal"`
+	Signal   string  `json:"signal" enum:"S1,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11"`
 	DocsPath *string `json:"docsPath" nullable:"true"`
 }
 

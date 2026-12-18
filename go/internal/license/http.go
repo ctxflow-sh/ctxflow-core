@@ -19,8 +19,8 @@ import (
 
 const licenseTag = "License"
 
-// statusBody is the license status of the instance (licenseStatusSchema).
-type statusBody struct {
+// StatusBody is the license status of the instance (licenseStatusSchema).
+type StatusBody struct {
 	State         string   `json:"state" enum:"unlicensed,active,grace,expired"`
 	InstanceID    string   `json:"instanceId"`
 	Plan          *string  `json:"plan" nullable:"true"`
@@ -39,7 +39,7 @@ type statusBody struct {
 
 // adminStatusBody is the full status an instance admin gets.
 type adminStatusBody struct {
-	statusBody
+	StatusBody
 	CanManage bool `json:"canManage" enum:"true"`
 }
 
@@ -55,8 +55,8 @@ type reducedStatusBody struct {
 	CanManage        bool     `json:"canManage" enum:"false"`
 }
 
-func statusBodyOf(s Status) statusBody {
-	return statusBody{
+func statusBodyOf(s Status) StatusBody {
+	return StatusBody{
 		State: string(s.State), InstanceID: s.InstanceID, Plan: s.Plan, Features: s.Features, Exp: s.Exp, SubEnd: s.SubEnd,
 		SubEndWarning: s.SubEndWarning, LastRenewedAt: s.LastRenewedAt, ClockSkewSeconds: s.ClockSkewSeconds,
 		ClockSkewWarning: s.ClockSkewWarning, KeyFromEnv: s.KeyFromEnvironment,
@@ -73,9 +73,9 @@ func reducedStatusBodyOf(s Status) reducedStatusBody {
 type (
 	statusResponse struct {
 		// Body is the admin shape for an instance admin and the reduced one for everyone else.
-		Body any
+		Body api.Either[adminStatusBody, reducedStatusBody]
 	}
-	statusOutput struct{ Body statusBody }
+	statusOutput struct{ Body StatusBody }
 	orgOutput    struct {
 		Body struct {
 			OrgID string `json:"orgId"`
@@ -138,7 +138,8 @@ func registerStatus(a *api.API, svc *Service) {
 			return nil, err
 		}
 		if !auth.IsInstanceAdmin(svc.cfg.InstanceAdmins, u.Email, u.EmailVerified) {
-			return &statusResponse{Body: reducedStatusBodyOf(status)}, nil
+			reduced := reducedStatusBodyOf(status)
+			return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{B: &reduced}}, nil
 		}
 		// An instance that never stored a license has no id yet: an admin looking at the page creates it.
 		if status.InstanceID == "" {
@@ -146,7 +147,7 @@ func registerStatus(a *api.API, svc *Service) {
 				return nil, err
 			}
 		}
-		return &statusResponse{Body: adminStatusBody{statusBody: statusBodyOf(status), CanManage: true}}, nil
+		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status), CanManage: true}}}, nil
 	})
 
 }

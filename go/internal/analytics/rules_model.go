@@ -291,3 +291,9 @@ type EnvironmentCapabilities struct {
 	Derived           []DerivedCapability      `json:"derived"`
 	IgnoredAttributes IgnoredAttributesSummary `json:"ignoredAttributes"`
 }
+
+// Tag is the level of a page of documents.
+func (NeverDocumentRow) Tag() string { return "documents" }
+
+// Tag is the level of a page of chunks.
+func (NeverChunkRow) Tag() string { return "chunks" }

@@ -19,8 +19,8 @@ const (
 	serviceKeysTag    = "Service keys"
 )
 
-// summary holds the fields every credential shows; never the hash or the secret.
-type summary struct {
+// Summary holds the fields every credential shows; never the hash or the secret.
+type Summary struct {
 	ID   string `json:"id" minLength:"1"`
 	Name string `json:"name"`
 	// Start is the first characters of the secret (prefix included), to recognise a key in a list.
@@ -33,7 +33,7 @@ type summary struct {
 
 // ServiceKey is a service key as listed.
 type ServiceKey struct {
-	summary
+	Summary
 	Role string `json:"role" enum:"viewer,member,admin"`
 	// ProjectID is the only project the key may reach; null for the whole organization.
 	ProjectID *string `json:"projectId" nullable:"true" minLength:"1"`
@@ -49,7 +49,7 @@ type CreatedServiceKey struct {
 
 // PersonalToken is a personal access token as listed.
 type PersonalToken struct {
-	summary
+	Summary
 	// OrganizationID is the organization the token is fixed to.
 	OrganizationID string `json:"organizationId" minLength:"1"`
 }
@@ -60,12 +60,12 @@ type CreatedPersonalToken struct {
 	Secret string `json:"secret"`
 }
 
-func summaryOf(c Credential) summary {
+func summaryOf(c Credential) Summary {
 	name := ""
 	if c.Name != nil {
 		name = *c.Name
 	}
-	s := summary{
+	s := Summary{
 		ID: c.ID, Name: name, Start: c.Start,
 		CreatedAt: wire.ISO(c.CreatedAt), ExpiresAt: wire.ISOPtr(c.ExpiresAt), LastUsedAt: wire.ISOPtr(c.LastRequest),
 	}
@@ -82,7 +82,7 @@ func serviceKeyOf(c Credential) (ServiceKey, error) {
 	if err != nil {
 		return ServiceKey{}, err
 	}
-	out := ServiceKey{summary: summaryOf(c), Role: m.Role}
+	out := ServiceKey{Summary: summaryOf(c), Role: m.Role}
 	if m.ProjectID != "" {
 		out.ProjectID = &m.ProjectID
 	}
@@ -97,7 +97,7 @@ func personalTokenOf(c Credential) (PersonalToken, error) {
 	if err != nil {
 		return PersonalToken{}, err
 	}
-	return PersonalToken{summary: summaryOf(c), OrganizationID: m.OrganizationID}, nil
+	return PersonalToken{Summary: summaryOf(c), OrganizationID: m.OrganizationID}, nil
 }
 
 func mapAll[T any](rows []Credential, to func(Credential) (T, error)) ([]T, error) {
