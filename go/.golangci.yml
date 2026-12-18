@@ -3,6 +3,10 @@ version: "2"
 run:
   timeout: 5m
 
+issues:
+  # Two rules can fire on one line (db.Q(tx).Exec(...)); report each.
+  uniq-by-line: false
+
 linters:
   default: none
   enable:
@@ -17,8 +21,25 @@ linters:
     - misspell
     - depguard
     - nolintlint
+    - layers
   exclusions:
-    generated: strict
+    # `layers` must see every file: a hand-written file with a "Code generated" header would escape a
+    # generated exclusion. The generated output (sqlc, jet) is excluded for the other linters by path.
+    generated: disable
+    rules:
+      - path: (_sqlc\.go|internal/platform/db/jet/.*)$
+        linters:
+          - staticcheck
+          - govet
+          - errcheck
+          - gosec
+          - unused
+          - gocognit
+          - revive
+          - dupl
+          - misspell
+          - depguard
+          - nolintlint
   settings:
     gocognit:
       min-complexity: 15
@@ -29,7 +50,11 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
-    # Skeleton: the rules by layer come with the layer analyzer.
+    # The layers, the SQL doors and the import boundaries are the `layers` analyzer (tools/layers), custom-gcl.
+    custom:
+      layers:
+        type: module
+        description: file roles, SQL doors and import boundaries of the Go core
     depguard:
       rules:
         main:

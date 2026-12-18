@@ -1,17 +1,25 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build fmt lint vuln quality test sqlc sqlc-check jet check
+.PHONY: build fmt lint lint-bin vuln quality test sqlc sqlc-check jet check
 
 build:
 	go build ./...
 
-fmt:
-	go tool -modfile=tools.mod golangci-lint fmt ./...
+# golangci-lint with the `layers` analyzer (tools/layers) built in as a module plugin (.custom-gcl.yml). It is rebuilt
+# only when the analyzer, the plugin file or the pinned version changes (CI caches bin/).
+LINT := ./bin/custom-gcl
+lint-bin: $(LINT)
+$(LINT): .custom-gcl.yml tools.mod $(wildcard tools/layers/*.go) tools/layers/go.mod tools/layers/go.sum
+	go tool -modfile=tools.mod golangci-lint custom
 
-lint:
+fmt: $(LINT)
+	$(LINT) fmt ./...
+
+lint: $(LINT)
 	go vet ./...
-	go tool -modfile=tools.mod golangci-lint fmt --diff ./...
-	go tool -modfile=tools.mod golangci-lint run ./...
+	(cd tools/layers && go vet ./...)
+	$(LINT) fmt --diff ./...
+	$(LINT) run ./...
 
 vuln:
 	go tool -modfile=tools.mod govulncheck ./...
