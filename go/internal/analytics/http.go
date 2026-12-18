@@ -117,7 +117,10 @@ func Register(a *api.API, svc *Service) {
 	registerMetrics(a, svc)
 	registerOmissions(a, svc)
 	registerHealth(a, svc)
+	registerPipelines(a, svc)
+	registerProvenance(a, svc)
 	registerTurns(a, svc)
+	registerAppCalls(a, svc)
 }
 
 type capabilitiesOutput struct{ Body EnvironmentCapabilitiesBody }

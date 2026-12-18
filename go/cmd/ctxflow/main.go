@@ -177,6 +177,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
+	analytics.Register(contract, analytics.NewService(pool))
 	trace.Register(contract, trace.NewService(pool))
 	ledger.Register(contract, ledger.NewService(pool))
 	records.Register(contract, records.NewService(pool))

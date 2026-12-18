@@ -113,6 +113,9 @@ sql:
   - <<: *module
     queries:
       - internal/analytics/queries.sql
+      - internal/analytics/queries_pipelines.sql
+      - internal/analytics/queries_provenance.sql
+      - internal/analytics/queries_appcalls.sql
       - internal/analytics/queries_turns.sql
       - internal/analytics/queries_lineage.sql
       - internal/analytics/queries_metrics.sql

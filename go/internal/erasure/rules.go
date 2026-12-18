@@ -5,8 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 )
 
 // The pure rules of the end-user erasure: what a user owns inside candidate traces, per turn, and how the search result
@@ -192,11 +191,8 @@ type SearchResult struct {
 	Pending *Pending
 }
 
-// collator orders text like JavaScript's localeCompare with the default locale.
-var collator = collate.New(language.Und)
-
 // compareText orders two strings the way localeCompare does.
-func compareText(a, b string) int { return collator.CompareString(a, b) }
+func compareText(a, b string) int { return collation.Compare(a, b) }
 
 // searchResult puts the per-environment rows and the shared users together: the users that share the traces, most
 // turns first.
