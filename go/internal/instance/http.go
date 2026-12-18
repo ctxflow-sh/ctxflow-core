@@ -13,6 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // SemconvVersion is the version of the ctxflow semantic conventions this build understands.
@@ -22,7 +23,6 @@ const (
 	pingTimeout   = 5 * time.Second
 	instanceTag   = "Instance"
 	healthTag     = "Health"
-	isoMillis     = "2006-01-02T15:04:05.000Z"
 	noticesPath   = "/third-party-notices.txt"
 	noticesType   = "text/plain; charset=utf-8"
 	maxNoticesLen = 16 << 20
@@ -243,8 +243,8 @@ func registerOrganization(a *api.API, svc *Service) {
 				return nil, err
 			}
 			return &usageOutput{Body: usageBody{
-				Month: u.Month, Spans: u.Spans, Quota: u.Quota, HardCap: u.HardCap, ResetsAt: u.ResetsAt.Format(isoMillis),
-				Exports: exportsBody{Used: u.Exports.Used, Limit: u.Exports.Limit, ResetsAt: u.Exports.ResetsAt.Format(isoMillis)},
+				Month: u.Month, Spans: u.Spans, Quota: u.Quota, HardCap: u.HardCap, ResetsAt: wire.ISO(u.ResetsAt),
+				Exports: exportsBody{Used: u.Exports.Used, Limit: u.Exports.Limit, ResetsAt: wire.ISO(u.Exports.ResetsAt)},
 			}}, nil
 		})
 
