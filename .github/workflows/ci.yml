@@ -66,6 +66,12 @@ jobs:
           go-version-file: go/go.mod
           cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
           cache-dependency-path: go/go.sum
+      # The consent page and the other pages come from the web app embedded in the binary (`make spa`).
+      - name: Bundle the web app into the Go binary
+        run: |
+          node scripts/client-contract.ts
+          pnpm exec vite build
+          make -C go spa
       - run: pnpm test:parity
         env:
           CTXFLOW_IT_SERVER: go
