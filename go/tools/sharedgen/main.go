@@ -167,5 +167,84 @@ func errorCodesTS() []byte {
 		fmt.Fprintf(&b, "  %s: {\n    status: %d,\n    message: %s,\n    declarable: %t,\n  },\n", e.Code, e.Status, strconv.Quote(e.Message), e.Declarable)
 	}
 	b.WriteString("} as const;\n\nexport type ErrorCode = keyof typeof ERROR_CODES;\n")
+	b.WriteString(errorDataTS())
 	return []byte(b.String())
+}
+
+// errorDataTS declares the data payload of each error code that carries one: one interface per payload type, then the
+// map from code to payload.
+func errorDataTS() string {
+	var b strings.Builder
+	declared := map[string]bool{}
+	var codes []string
+	for _, e := range apierr.Entries() {
+		sh := apierr.DataShape(e.Code)
+		if sh == nil {
+			continue
+		}
+		if !declared[sh.Name] {
+			declared[sh.Name] = true
+			fmt.Fprintf(&b, "\ninterface %s %s\n", sh.Name, tsType(*sh, "", 0))
+		}
+		codes = append(codes, fmt.Sprintf("  %s: %s;\n", e.Code, sh.Name))
+	}
+	b.WriteString("\n/** The `data` of each error code that carries one. */\nexport interface ErrorData {\n")
+	b.WriteString(strings.Join(codes, ""))
+	b.WriteString("}\n")
+	return b.String()
+}
+
+// tsType renders the wire shape of an error payload as a TypeScript type: an enum as a union of literals, a nullable value
+// as `| null`. indent is the indentation of the line the type starts on, lead the width of what precedes the type on it.
+func tsType(sh apierr.Shape, indent string, lead int) string {
+	typ := "string | number"
+	switch sh.Kind {
+	case apierr.KindString:
+		typ = tsString(sh.Enum, indent, lead)
+	case apierr.KindNumber:
+		typ = "number"
+	case apierr.KindBoolean:
+		typ = "boolean"
+	case apierr.KindArray:
+		typ = "Array<" + tsType(*sh.Elem, indent, lead+len("Array<")) + ">"
+	case apierr.KindObject:
+		typ = tsObject(sh.Fields, indent)
+	case apierr.KindAny:
+	}
+	if sh.Nullable {
+		typ += " | null"
+	}
+	return typ
+}
+
+// tsString renders a string, or a union of literals when it has an enum (broken over lines the way prettier does when long).
+func tsString(enum []string, indent string, lead int) string {
+	if len(enum) == 0 {
+		return "string"
+	}
+	literals := make([]string, len(enum))
+	for i, l := range enum {
+		literals[i] = strconv.Quote(l)
+	}
+	typ := strings.Join(literals, " | ")
+	if len(indent)+lead+len(typ)+1 <= lineWidth {
+		return typ
+	}
+	return "\n" + indent + "  | " + strings.Join(literals, "\n"+indent+"  | ")
+}
+
+// tsObject renders the fields of an object type, one per line.
+func tsObject(fields []apierr.Field, indent string) string {
+	var b strings.Builder
+	b.WriteString("{\n")
+	for _, f := range fields {
+		ft := tsType(f.Shape, indent+"  ", len(f.Name)+2)
+		sep := " "
+		if strings.HasPrefix(ft, "\n") {
+			sep = ""
+		}
+		fmt.Fprintf(&b, "%s  %s:%s%s;\n", indent, f.Name, sep, ft)
+	}
+	b.WriteString(indent + "}")
+	return b.String()
 }

@@ -9,6 +9,7 @@ import { Gauge, Lock } from "@lucide/vue";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
 import type { LimitData } from "@/generated/api/types.gen";
+import type { ErrorData } from "#shared/generated/error-codes";
 
 const props = defineProps<{
   /** The error of a failed API call. */
@@ -21,11 +22,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [] }>();
 
-/** `data` of the 403 `LICENSE_REQUIRED`; no operation declares that error yet, so the OpenAPI document has no type for it. */
-interface FeatureData {
-  code: "feature_not_licensed";
-  feature: string;
-}
+/** `data` of the 403 `LICENSE_REQUIRED`; no operation declares that error yet, so the OpenAPI document has no type for it and the error catalogue supplies it. */
+type FeatureData = ErrorData["LICENSE_REQUIRED"];
 
 /** The `data` of a refused request when it is a gate error, narrowed field by field. */
 function gateOf(data: unknown): FeatureData | LimitData | null {

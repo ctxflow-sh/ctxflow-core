@@ -82,7 +82,6 @@ var codeByStatus = map[int]apierr.Code{
 	http.StatusMethodNotAllowed:      apierr.MethodNotAllowed,
 	http.StatusRequestTimeout:        apierr.RequestTimeout,
 	http.StatusConflict:              apierr.Conflict,
-	http.StatusGone:                  apierr.Gone,
 	http.StatusRequestEntityTooLarge: apierr.PayloadTooLarge,
 	http.StatusUnsupportedMediaType:  apierr.UnsupportedMediaType,
 	http.StatusTooManyRequests:       apierr.RateLimited,

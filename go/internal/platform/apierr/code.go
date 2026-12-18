@@ -36,7 +36,6 @@ const (
 	AlreadySetUp             Code = "ALREADY_SET_UP"
 	RateLimited              Code = "RATE_LIMITED"
 	PayloadTooLarge          Code = "PAYLOAD_TOO_LARGE"
-	Gone                     Code = "GONE"
 	Degraded                 Code = "DEGRADED"
 	IngestStale              Code = "INGEST_STALE"
 	Unavailable              Code = "UNAVAILABLE"
@@ -80,7 +79,6 @@ var catalogue = map[Code]spec{
 	AlreadySetUp:             {http.StatusConflict, "This instance is already set up.", typeOf[AlreadySetUpData]()},
 	RateLimited:              {http.StatusTooManyRequests, "Too many requests", nil},
 	PayloadTooLarge:          {http.StatusRequestEntityTooLarge, "Payload too large", nil},
-	Gone:                     {http.StatusGone, "Gone", nil},
 	Degraded:                 {http.StatusServiceUnavailable, "Database unreachable", typeOf[DegradedData]()},
 	IngestStale:              {http.StatusServiceUnavailable, "Ingestion is stale", typeOf[IngestHealthData]()},
 	Unavailable:              {http.StatusServiceUnavailable, "Service unavailable", nil},
