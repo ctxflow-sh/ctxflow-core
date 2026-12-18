@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Tool calls of a turn in the chunk-row language (M2): `name · duration`, a failed call
+ * Tool calls of a turn in the chunk-row language: `name · duration`, a failed call
  * marked `Failed` in red; a call that went well carries no mark. Where it ran, the error message and the span ids live in the expandable detail.
  */
 

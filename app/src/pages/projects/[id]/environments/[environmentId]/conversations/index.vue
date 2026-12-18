@@ -46,7 +46,7 @@ const router = useRouter();
 const listQuery = useConversationsListQuery(view.environmentId);
 
 const param = useQueryParam();
-/** Filters of the URL query. Without S2 the user filter is dropped. */
+/** Filters of the URL query. Without end-user identity the user filter is dropped. */
 function fromQuery(): Filters {
   return {
     principalRef: userDisabled.value ? "" : param("user"),
@@ -83,7 +83,7 @@ function stringParams(): Record<string, string> {
     ),
   );
 }
-/** The user filter needs S2: without it the field is disabled, cleared and never sent (known once the environment loaded). */
+/** The user filter needs end-user identity: without it the field is disabled, cleared and never sent (known once the environment loaded). */
 const userDisabled = computed(() => view.ready.value && !view.has(["S2"]));
 /** Filters and cursor live in the URL query, so Back from a turn restores the list. */
 const filters = ref<Filters>(fromQuery());
@@ -107,7 +107,7 @@ watch(
   },
   { deep: true },
 );
-// Without S2 a `?user=` of the URL is dropped from it too.
+// Without end-user identity a `?user=` of the URL is dropped from it too.
 watch(
   userDisabled,
   (disabled) => {

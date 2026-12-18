@@ -18,7 +18,8 @@ const LABELS: Record<string, string> = {
 };
 const FEATURES = Object.keys(LABELS);
 const DAY = 86_400;
-const T0 = 1_798_000_000;
+/** Fixed instant (Unix seconds) the fixture dates are relative to. */
+const FIXTURE_EPOCH = 1_798_000_000;
 
 const base: LicenseStatus = {
   state: "unlicensed",
@@ -38,9 +39,9 @@ const licensed: LicenseStatus = {
   state: "active",
   plan: "plan_a",
   features: FEATURES,
-  exp: T0 + 20 * DAY,
-  subEnd: T0 + 300 * DAY,
-  lastRenewedAt: T0 - 2 * DAY,
+  exp: FIXTURE_EPOCH + 20 * DAY,
+  subEnd: FIXTURE_EPOCH + 300 * DAY,
+  lastRenewedAt: FIXTURE_EPOCH - 2 * DAY,
 };
 
 const panels: { label: string; status: LicenseStatus }[] = [
@@ -48,15 +49,19 @@ const panels: { label: string; status: LicenseStatus }[] = [
   { label: "Active", status: licensed },
   {
     label: "Active · subscription ends in under 30 days",
-    status: { ...licensed, subEnd: T0 + 25 * DAY, subEndWarning: true },
+    status: {
+      ...licensed,
+      subEnd: FIXTURE_EPOCH + 25 * DAY,
+      subEndWarning: true,
+    },
   },
   {
     label: "Grace",
-    status: { ...licensed, state: "grace", exp: T0 - 3 * DAY },
+    status: { ...licensed, state: "grace", exp: FIXTURE_EPOCH - 3 * DAY },
   },
   {
     label: "Expired",
-    status: { ...licensed, state: "expired", exp: T0 - 30 * DAY },
+    status: { ...licensed, state: "expired", exp: FIXTURE_EPOCH - 30 * DAY },
   },
   {
     label: "Key set by the environment",
@@ -137,8 +142,8 @@ const orgPlans: {
         scope: "org",
         plan: "plan_a",
         state: "active",
-        exp: T0 + 20 * DAY,
-        subEnd: T0 + 300 * DAY,
+        exp: FIXTURE_EPOCH + 20 * DAY,
+        subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
     },
@@ -154,8 +159,8 @@ const orgPlans: {
         scope: "org",
         plan: "plan_a",
         state: "active",
-        exp: T0 + 20 * DAY,
-        subEnd: T0 + 300 * DAY,
+        exp: FIXTURE_EPOCH + 20 * DAY,
+        subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
     },
@@ -171,8 +176,8 @@ const orgPlans: {
         scope: "org",
         plan: "plan_a",
         state: "grace",
-        exp: T0 - 3 * DAY,
-        subEnd: T0 + 300 * DAY,
+        exp: FIXTURE_EPOCH - 3 * DAY,
+        subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
     },
@@ -188,8 +193,8 @@ const orgPlans: {
         scope: "org",
         plan: "plan_a",
         state: "expired",
-        exp: T0 - 30 * DAY,
-        subEnd: T0 + 300 * DAY,
+        exp: FIXTURE_EPOCH - 30 * DAY,
+        subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
     },
@@ -205,8 +210,8 @@ const orgPlans: {
         scope: "instance",
         plan: "plan_a",
         state: "active",
-        exp: T0 + 20 * DAY,
-        subEnd: T0 + 300 * DAY,
+        exp: FIXTURE_EPOCH + 20 * DAY,
+        subEnd: FIXTURE_EPOCH + 300 * DAY,
       },
       licenseSource: true,
     },

@@ -58,7 +58,7 @@ const {
 const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
 
-/** Groups read after the first page ("more", D1: none is out of reach); a new page of the first starts again. */
+/** Groups read after the first page ("more": none is out of reach); a new page of the first starts again. */
 const further = ref<AppCallGroup[]>([]);
 const nextOffset = ref<number | null>(null);
 const loadingMore = ref(false);

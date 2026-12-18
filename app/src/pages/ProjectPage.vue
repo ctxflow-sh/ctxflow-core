@@ -75,7 +75,7 @@ const { data: environments, reload: reloadEnvironments } =
   useProjectEnvironments(id);
 useTitle(() => `${project.value?.name ?? "Project"} · ctxflow`);
 
-/** Text settings: «Store text» and how many days the text is kept. */
+/** Text settings: "Store text" and how many days the text is kept. */
 const settings = ref<ProjectSettings | null>(null);
 const days = ref<number | null>(DEFAULT_TEXT_RETENTION_DAYS);
 watch(

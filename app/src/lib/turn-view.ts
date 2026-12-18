@@ -49,7 +49,7 @@ export interface ChunkRow {
    * `source_id`); for a record `<data.source> · <id>` or its declared title. Never empty.
    */
   document: string;
-  /** The data source of a record (C7); null for a chunk. */
+  /** The data source of a record; null for a chunk. */
   dataSource: string | null;
   /** `chunk N` (order of appearance in its document); null for a record and for an item with no id of its own. */
   ordinal: string | null;

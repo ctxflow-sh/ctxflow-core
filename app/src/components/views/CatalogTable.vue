@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Consulted catalog: documents (C1 `source_id`) with their retrieved counts. A row
+ * Consulted catalog: documents (by declared `source_id`) with their retrieved counts. A row
  * is selectable: the page opens its chunks and versions in a panel. Retrievals with no declared source form one "Unattributed" group, which
  * the server lists after the attributed documents (last row of the last page); on the other pages
  * a one-line summary from `coverage` tells how many there are. "Retrieved" opens the conversations that

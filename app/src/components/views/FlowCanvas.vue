@@ -245,13 +245,13 @@ const sizeKey = computed(
 const wholeVisible = computed(() => {
   const l = layout.value;
   if (l === null) return true;
-  const v = current.value;
+  const view = current.value;
   const slack = 2;
   return (
-    v.x >= -slack &&
-    v.y >= -slack &&
-    v.x + l.width * v.zoom <= room.value + slack &&
-    v.y + l.height * v.zoom <= roomHeight.value + slack
+    view.x >= -slack &&
+    view.y >= -slack &&
+    view.x + l.width * view.zoom <= room.value + slack &&
+    view.y + l.height * view.zoom <= roomHeight.value + slack
   );
 });
 const showMinimap = computed(() => props.minimap && !wholeVisible.value);
@@ -284,15 +284,15 @@ const depthOf = computed(() => {
   const all = layout.value?.nodes ?? [];
   const parent = new Map(all.map((p) => [p.node.id, p.parent]));
   const rank = (id: string): number => {
-    let n = 0;
+    let depth = 0;
     // A hand-made layout with a parent cycle ends at the size of the graph.
     for (
       let c = parent.get(id);
-      c !== undefined && n <= all.length;
+      c !== undefined && depth <= all.length;
       c = parent.get(c)
     )
-      n++;
-    return n;
+      depth++;
+    return depth;
   };
   return new Map(all.map((p) => [p.node.id, rank(p.node.id)]));
 });
@@ -582,10 +582,12 @@ const stops = computed<Stop[]>(() => {
     edgePressable(e.edge),
   );
   for (const e of pressable) {
-    const a = centre.get(e.edge.from);
-    const b = centre.get(e.edge.to);
-    const x = e.mx ?? (a && b ? (a.x + b.x) / 2 : undefined);
-    const y = e.my ?? (a && b ? (a.y + b.y) / 2 : undefined);
+    const source = centre.get(e.edge.from);
+    const target = centre.get(e.edge.to);
+    const x =
+      e.mx ?? (source && target ? (source.x + target.x) / 2 : undefined);
+    const y =
+      e.my ?? (source && target ? (source.y + target.y) / 2 : undefined);
     if (x !== undefined && y !== undefined) {
       out.push({
         key: edgeKeyOf(e.edge.id),
@@ -757,18 +759,18 @@ interface Spot {
 }
 /** Area of the cards of the graph (at screen scale) that a box of `w` x `h` at `at` covers. */
 function coveredBy(at: Spot, w: number, h: number): number {
-  const v = current.value;
+  const view = current.value;
   const hh = Math.min(h, at.maxHeight);
   let area = 0;
   for (const p of sorted.value) {
     const abs = absoluteById.value.get(p.node.id);
     if (p.container || abs === undefined) continue;
-    const x = v.x + abs.x * v.zoom;
-    const y = v.y + abs.y * v.zoom;
+    const x = view.x + abs.x * view.zoom;
+    const y = view.y + abs.y * view.zoom;
     const dx =
-      Math.min(at.left + w, x + p.width * v.zoom) - Math.max(at.left, x);
+      Math.min(at.left + w, x + p.width * view.zoom) - Math.max(at.left, x);
     const dy =
-      Math.min(at.top + hh, y + p.height * v.zoom) - Math.max(at.top, y);
+      Math.min(at.top + hh, y + p.height * view.zoom) - Math.max(at.top, y);
     if (dx > 0 && dy > 0) area += dx * dy;
   }
   return area;
@@ -812,11 +814,11 @@ function overlaySpots(sx: number, sy: number, w: number, h: number): Spot[] {
 }
 /** The overlay takes the side of its anchor where it covers the fewest cards; it never covers its anchor, and scrolls when the room is short. */
 const overlayStyle = computed(() => {
-  const a = overlayAnchor.value;
-  if (a === null) return {};
-  const v = current.value;
-  const sx = v.x + a.x * v.zoom;
-  const sy = v.y + a.y * v.zoom;
+  const anchor = overlayAnchor.value;
+  if (anchor === null) return {};
+  const view = current.value;
+  const sx = view.x + anchor.x * view.zoom;
+  const sy = view.y + anchor.y * view.zoom;
   const w = overlayW.value;
   const h = overlayH.value;
   const cost = (c: Spot): number =>
