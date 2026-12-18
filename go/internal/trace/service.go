@@ -314,12 +314,12 @@ func (s *Service) walkedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 func (s *Service) scopedTraces(ctx context.Context, tx db.TenantTx, env db.Environment, q Query, p prepared) (traceRead, error) {
 	f := q.Filters()
 	filtered := !f.Unfiltered()
-	start, err := s.scopeStart(ctx, tx, env, p, f)
+	start, exhausted, err := s.scopeStart(ctx, tx, env, p, f)
 	if err != nil {
 		return traceRead{}, err
 	}
 	for rows := start; ; rows *= scopeWalkGrowth {
-		edge, err := scopeEdge(ctx, tx, env, p.plan, rows, f)
+		edge, err := scopeEdge(ctx, tx, env, p.plan, rows, f, exhausted)
 		if err != nil {
 			return traceRead{}, err
 		}
@@ -343,7 +343,11 @@ func (s *Service) scopedTraces(ctx context.Context, tx db.TenantTx, env db.Envir
 }
 
 // scopeEdge is the edge of a scoped walk of rows rows: over the spans that match f, or over all of them without filters.
-func scopeEdge(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, rows int64, f Filters) (*time.Time, error) {
+func scopeEdge(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, rows int64, f Filters, exhausted bool) (*time.Time, error) {
+	if exhausted {
+		// The sample of a filtered walk reached the end of the range: there is no edge.
+		return nil, nil
+	}
 	if f.Unfiltered() {
 		return walkEdge(ctx, tx, env, plan, true, Anchor{}, rows-1)
 	}
@@ -351,23 +355,30 @@ func scopeEdge(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 	return edge, err
 }
 
-// scopeStart is the rows a scoped walk starts with: a fixed estimate without filters, else matchedWalkStart.
-func (s *Service) scopeStart(ctx context.Context, tx db.TenantTx, env db.Environment, p prepared, f Filters) (int64, error) {
+// scopeStart is the rows a scoped walk starts with: a fixed estimate without filters, else matchedWalkStart. exhausted
+// says the sample of that estimate already reached the end of the range, so the walk has no edge.
+func (s *Service) scopeStart(ctx context.Context, tx db.TenantTx, env db.Environment, p prepared, f Filters) (start int64, exhausted bool, err error) {
 	if f.Unfiltered() {
-		return int64(SortScopeTraces) * scopeRowsPerTrace, nil
+		return int64(SortScopeTraces) * scopeRowsPerTrace, false, nil
 	}
 	return s.matchedWalkStart(ctx, tx, env, p, f)
 }
 
 // matchedWalkStart is the rows of matching spans a scoped walk starts with: a sample of SortScopeTraces rows tells how
-// many rows a trace takes, and the start is what that needs for the scope (with a margin), so the walk usually settles
-// in its first round.
-func (s *Service) matchedWalkStart(ctx context.Context, tx db.TenantTx, env db.Environment, p prepared, f Filters) (int64, error) {
+// many rows a trace takes, and the start is what that needs for the scope (with a margin, up to the walk budget), so
+// the walk usually settles in its first round. A sample that finds fewer rows than it asked for has read the whole range.
+func (s *Service) matchedWalkStart(ctx context.Context, tx db.TenantTx, env db.Environment, p prepared, f Filters) (start int64, exhausted bool, err error) {
 	edge, traces, err := walkMatched(ctx, tx, env, p.plan, SortScopeTraces, f)
-	if err != nil || edge == nil || traces == 0 {
-		return SortScopeTraces, err
+	switch {
+	case err != nil:
+		return 0, false, err
+	case edge == nil:
+		return SortScopeTraces, true, nil
+	case traces == 0:
+		return SortScopeTraces, false, nil
 	}
-	return int64(float64(SortScopeTraces+1) * float64(SortScopeTraces) / float64(traces) * scopeWalkMargin), nil
+	estimate := float64(SortScopeTraces+1) * float64(SortScopeTraces) / float64(traces) * scopeWalkMargin
+	return int64(min(estimate, scopeWalkMaxRows)), false, nil
 }
 
 // scopeAt is the scope of a scoped read. A page with no rows (the one after the last) holds no scope total, so the
