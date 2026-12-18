@@ -21,6 +21,9 @@ type AuthorizeRequest struct {
 	PostDone bool
 	// Continuation is true when the request comes from the organization step itself.
 	Continuation bool
+	// IssuedAt is when the signed query of the request was issued (zero for a request that came with none). A session
+	// that started after it satisfies prompt=login and max_age: that is how a request resumes after the sign-in.
+	IssuedAt time.Time
 }
 
 func (s *Service) errorPage(code, description string) string {
@@ -30,7 +33,7 @@ func (s *Service) errorPage(code, description string) string {
 // clientError redirects to the client with an authorization error (RFC 6749 4.1.2.1, RFC 9207 iss).
 func (s *Service) clientError(redirect, state, code, description string) string {
 	u, err := url.Parse(redirect)
-	if err != nil {
+	if err != nil || !IsAbsoluteRedirectURI(redirect) {
 		return s.errorPage(code, description)
 	}
 	q := u.Query()
@@ -63,6 +66,27 @@ type authRequest struct {
 	clientID  string
 	scopes    []string
 	resources []string
+	prompts   map[string]bool
+	// maxAge is the max_age asked for, or -1.
+	maxAge int
+}
+
+// RequestOf builds the authorization request of a browser that came to the authorize address with a query. When the
+// query is one this server signed (the login page resumes it) and the signature holds, the request carries what the
+// signature proves: when it was issued and the organization step. The parameters of the signature never reach the
+// request, signed or not.
+func (s *Service) RequestOf(rawQuery string, sess *Session) AuthorizeRequest {
+	in := AuthorizeRequest{Session: sess}
+	if sq, ok := VerifyQuery(s.secret, rawQuery, s.now()); ok {
+		in.Params, in.IssuedAt = sq.Params, sq.IssuedAt
+		in.PostDone = sess != nil && sq.PostDoneFor != "" && sq.PostDoneFor == sess.ID
+		return in
+	}
+	in.Params, _ = url.ParseQuery(rawQuery)
+	for _, k := range []string{paramSig, paramExp, paramIssued, paramPostDone} {
+		in.Params.Del(k)
+	}
+	return in
 }
 
 // Authorize runs the authorization request and returns where to send the browser: the client with a code or an
@@ -73,10 +97,15 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (string, e
 	if err != nil || early != "" {
 		return early, err
 	}
+	prompts, maxAge, early := s.requestInteraction(q)
+	if early != "" {
+		return early, nil
+	}
 	req, early, err := s.requestParams(ctx, q, client)
 	if err != nil || early != "" {
 		return early, err
 	}
+	req.prompts, req.maxAge = prompts, maxAge
 	return s.afterChecks(ctx, in, req)
 }
 
@@ -101,7 +130,7 @@ func (s *Service) requestClient(ctx context.Context, q url.Values) (*GetClientRo
 		return nil, s.errorPage("client_disabled", "client is disabled"), nil
 	case !clientGrants(client.GrantTypes, "authorization_code"):
 		return nil, s.errorPage("unauthorized_client", "client is not authorized to use the authorization_code grant"), nil
-	case q.Get("redirect_uri") == "" || !RedirectRegistered(client.RedirectUris, q.Get("redirect_uri")):
+	case q.Get("redirect_uri") == "" || !IsAbsoluteRedirectURI(q.Get("redirect_uri")) || !RedirectRegistered(client.RedirectUris, q.Get("redirect_uri")):
 		return nil, s.errorPage("invalid_redirect", "invalid redirect uri"), nil
 	}
 	return client, "", nil
@@ -164,28 +193,91 @@ func (s *Service) unlinkedResources(ctx context.Context, clientID string, resour
 	return out, err
 }
 
-// afterChecks goes on with a valid request: login, the organization step, the consent, and the code.
-func (s *Service) afterChecks(ctx context.Context, in AuthorizeRequest, req authRequest) (string, error) {
+// requestInteraction reads prompt and max_age. A bad value goes back to the client, as the query schema of the plugin
+// does; select_account is not supported (there is no account picker).
+func (s *Service) requestInteraction(q url.Values) (map[string]bool, int, string) {
+	redirect, state := q.Get("redirect_uri"), q.Get("state")
+	prompts := map[string]bool{}
+	if q.Has("prompt") {
+		var err error
+		if prompts, err = ParsePrompt(q.Get("prompt")); err != nil {
+			return nil, 0, s.clientError(redirect, state, "invalid_request", err.Error())
+		}
+	}
+	maxAge := -1
+	if q.Has("max_age") {
+		var err error
+		if maxAge, err = ParseMaxAge(q.Get("max_age")); err != nil {
+			return nil, 0, s.clientError(redirect, state, "invalid_request", err.Error())
+		}
+	}
+	if prompts["select_account"] {
+		return nil, 0, s.errorPage("unsupported_prompt_select_account", "unsupported prompt type")
+	}
+	return prompts, maxAge, ""
+}
+
+// loginStep decides whether the user must sign in (again): there is no session, the session is older than max_age, or
+// the request asks for login or create. A session that started after the signed query was issued has just signed in
+// for this request, so its login prompt and max_age are done and leave the query. A non-empty answer ends the request.
+func (s *Service) loginStep(in AuthorizeRequest, req *authRequest) string {
 	sess := in.Session
-	if sess == nil {
-		return s.page(loginPath, req.q, ""), nil
+	fresh := sess != nil && !in.IssuedAt.IsZero() && !sess.CreatedAt.Before(in.IssuedAt)
+	if fresh {
+		removePrompt(req.q, "login")
+		removePrompt(req.q, "create")
+		delete(req.prompts, "login")
+		delete(req.prompts, "create")
+		req.q.Del("max_age")
+		req.maxAge = -1
 	}
-	if !in.PostDone && !in.Continuation {
-		var orgs int64
-		if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
-			orgs, err = countLiveOrganizationsTx(ctx, tx, sess.UserID)
-			return err
-		}); err != nil {
-			return "", err
-		}
-		if orgs > 1 {
-			return s.page(ConsentPath, req.q, ""), nil
+	aged := sess != nil && req.maxAge >= 0 && !WithinMaxAge(sess.CreatedAt, req.maxAge, s.now())
+	if sess != nil && !aged && !req.prompts["login"] && !req.prompts["create"] {
+		req.q.Del("max_age")
+		return ""
+	}
+	if req.prompts["none"] {
+		return s.clientError(req.q.Get("redirect_uri"), req.q.Get("state"), "login_required", "authentication required")
+	}
+	return s.page(loginPath, req.q, "")
+}
+
+// removePrompt takes one value out of the prompt parameter (removePromptFromQuery of the plugin).
+func removePrompt(q url.Values, prompt string) {
+	var keep []string
+	for _, p := range strings.Split(q.Get("prompt"), " ") {
+		if p != prompt && p != "" {
+			keep = append(keep, p)
 		}
 	}
-	ref, err := s.consentOrganization(ctx, sess)
-	if err != nil {
+	if len(keep) == 0 {
+		q.Del("prompt")
+		return
+	}
+	q.Set("prompt", strings.Join(keep, " "))
+}
+
+// organizationStep sends a user with several organizations to the page that picks one. A non-empty answer ends the
+// request.
+func (s *Service) organizationStep(ctx context.Context, in AuthorizeRequest, req authRequest) (string, error) {
+	if in.PostDone || in.Continuation {
+		return "", nil
+	}
+	var orgs int64
+	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
+		orgs, err = countLiveOrganizationsTx(ctx, tx, in.Session.UserID)
+		return err
+	}); err != nil || orgs <= 1 {
 		return "", err
 	}
+	if req.prompts["none"] {
+		return s.clientError(req.q.Get("redirect_uri"), req.q.Get("state"), "interaction_required", "End-User interaction is required"), nil
+	}
+	return s.page(ConsentPath, req.q, ""), nil
+}
+
+// consentCovers is true when the user approved this client in this organization for all the scopes and resources.
+func (s *Service) consentCovers(ctx context.Context, sess *Session, ref string, req authRequest) (bool, error) {
 	var consent FindConsentRow
 	var none bool
 	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
@@ -196,12 +288,37 @@ func (s *Service) afterChecks(ctx context.Context, in AuthorizeRequest, req auth
 		}
 		return err
 	}); err != nil {
+		return false, err
+	}
+	return !none && scopesWithin(req.scopes, consent.Scopes) && scopesWithin(req.resources, consent.Resources), nil
+}
+
+// afterChecks goes on with a valid request: login, the organization step, the consent, and the code.
+func (s *Service) afterChecks(ctx context.Context, in AuthorizeRequest, req authRequest) (string, error) {
+	if early := s.loginStep(in, &req); early != "" {
+		return early, nil
+	}
+	sess := in.Session
+	if early, err := s.organizationStep(ctx, in, req); err != nil || early != "" {
+		return early, err
+	}
+	ref, err := s.consentOrganization(ctx, sess)
+	if err != nil {
 		return "", err
 	}
-	if none || !scopesWithin(req.scopes, consent.Scopes) || !scopesWithin(req.resources, consent.Resources) {
-		return s.page(ConsentPath, req.q, sess.ID), nil
+	covered := false
+	if !req.prompts["consent"] {
+		if covered, err = s.consentCovers(ctx, sess, ref, req); err != nil {
+			return "", err
+		}
 	}
-	return s.issueCode(ctx, req.q, req.scopes, req.resources, *sess, ref)
+	switch {
+	case covered:
+		return s.issueCode(ctx, req.q, req.scopes, req.resources, *sess, ref)
+	case req.prompts["none"]:
+		return s.clientError(req.q.Get("redirect_uri"), req.q.Get("state"), "consent_required", "End-User consent is required"), nil
+	}
+	return s.page(ConsentPath, req.q, sess.ID), nil
 }
 
 func clientGrants(grants []string, want string) bool {
@@ -249,6 +366,10 @@ type codeValue struct {
 }
 
 func (s *Service) issueCode(ctx context.Context, q url.Values, scopes, resources []string, sess Session, ref string) (string, error) {
+	redirect := q.Get("redirect_uri")
+	if !IsAbsoluteRedirectURI(redirect) {
+		return s.errorPage("invalid_redirect", "invalid redirect uri"), nil
+	}
 	code, err := Random(32, Alphanumeric)
 	if err != nil {
 		return "", err
@@ -276,7 +397,7 @@ func (s *Service) issueCode(ctx context.Context, q url.Values, scopes, resources
 	}); err != nil {
 		return "", err
 	}
-	u, err := url.Parse(q.Get("redirect_uri"))
+	u, err := url.Parse(redirect)
 	if err != nil {
 		return "", err
 	}
@@ -330,6 +451,11 @@ func (s *Service) Consent(ctx context.Context, in ConsentRequest) (string, error
 	if sess == nil {
 		return "", errUnauthorized
 	}
+	again := AuthorizeRequest{Params: q, Session: sess, PostDone: sq.PostDoneFor != "" && sq.PostDoneFor == sess.ID, IssuedAt: sq.IssuedAt}
+	// A login prompt the session has not satisfied sends the request back through the sign-in, not to a consent.
+	if prompts, err := ParsePrompt(q.Get("prompt")); err == nil && prompts["login"] && (sq.IssuedAt.IsZero() || sess.CreatedAt.Before(sq.IssuedAt)) {
+		return s.Authorize(ctx, again)
+	}
 	ref, err := s.consentOrganization(ctx, sess)
 	if err != nil {
 		return "", err
@@ -338,30 +464,34 @@ func (s *Service) Consent(ctx context.Context, in ConsentRequest) (string, error
 	if in.Scope != "" {
 		granted = requested
 	}
-	resources := q["resource"]
-	clientID := q.Get("client_id")
-	now := s.now()
-	id, err := Random(32, Alphanumeric)
-	if err != nil {
-		return "", err
-	}
-	if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		existing, err := consentOfTx(ctx, tx, sess.UserID, clientID, &ref)
-		if errors.Is(err, errGone) {
-			return insertConsentTx(ctx, tx, InsertConsentParams{ID: id, ClientID: clientID, UserID: &sess.UserID, ReferenceID: &ref,
-				Resources: resources, Scopes: granted, Now: now})
-		}
-		if err != nil {
-			return err
-		}
-		return updateConsentTx(ctx, tx, UpdateConsentParams{ID: existing.ID, Resources: resources, Scopes: granted, Now: now})
-	}); err != nil {
+	if err := s.saveConsent(ctx, sess.UserID, q.Get("client_id"), ref, q["resource"], granted); err != nil {
 		return "", err
 	}
 	if in.Scope != "" {
 		q.Set("scope", strings.Join(granted, " "))
 	}
-	return s.Authorize(ctx, AuthorizeRequest{Params: q, Session: sess, PostDone: sq.PostDoneFor != "" && sq.PostDoneFor == sess.ID})
+	removePrompt(q, "consent")
+	return s.Authorize(ctx, again)
+}
+
+// saveConsent records the approval of a client for an organization, or widens the one that exists.
+func (s *Service) saveConsent(ctx context.Context, userID, clientID, ref string, resources, scopes []string) error {
+	now := s.now()
+	id, err := Random(32, Alphanumeric)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		existing, err := consentOfTx(ctx, tx, userID, clientID, &ref)
+		if errors.Is(err, errGone) {
+			return insertConsentTx(ctx, tx, InsertConsentParams{ID: id, ClientID: clientID, UserID: &userID, ReferenceID: &ref,
+				Resources: resources, Scopes: scopes, Now: now})
+		}
+		if err != nil {
+			return err
+		}
+		return updateConsentTx(ctx, tx, UpdateConsentParams{ID: existing.ID, Resources: resources, Scopes: scopes, Now: now})
+	})
 }
 
 // deniedURL answers a refused consent: the client gets access_denied when the redirect address is one it registered.
@@ -393,7 +523,5 @@ func (s *Service) Continue(ctx context.Context, oauthQuery string, sess *Session
 	if sess == nil {
 		return "", errUnauthorized
 	}
-	return s.Authorize(ctx, AuthorizeRequest{Params: sq.Params, Session: sess, PostDone: sq.PostDoneFor != "" && sq.PostDoneFor == sess.ID, Continuation: true})
+	return s.Authorize(ctx, AuthorizeRequest{Params: sq.Params, Session: sess, PostDone: sq.PostDoneFor != "" && sq.PostDoneFor == sess.ID, Continuation: true, IssuedAt: sq.IssuedAt})
 }
-
-var _ = time.Second

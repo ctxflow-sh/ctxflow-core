@@ -72,6 +72,8 @@ func SignQuery(secret string, params url.Values, postDoneFor string, now time.Ti
 type SignedQuery struct {
 	Params      url.Values
 	PostDoneFor string
+	// IssuedAt is when the query was signed (zero when it says none).
+	IssuedAt time.Time
 }
 
 // VerifyQuery checks the signature and the expiry of a signed query.
@@ -89,6 +91,9 @@ func VerifyQuery(secret, raw string, now time.Time) (SignedQuery, bool) {
 		return SignedQuery{}, false
 	}
 	out := SignedQuery{Params: url.Values{}, PostDoneFor: v.Get(paramPostDone)}
+	if ms, err := strconv.ParseInt(v.Get(paramIssued), 10, 64); err == nil {
+		out.IssuedAt = time.UnixMilli(ms)
+	}
 	for k, items := range v {
 		if k != paramSig && k != paramExp && k != paramIssued && k != paramPostDone {
 			out.Params[k] = items
@@ -258,25 +263,54 @@ var nonPublic = func() []netip.Prefix {
 	return out
 }()
 
-// CIMDClientURL checks the client id of a metadata document client: https, no credentials, no fragment, an explicit
-// path without dot segments and a public host (never a name of the local network, nor a private address).
-func CIMDClientURL(raw string) (*url.URL, bool) {
+var dotSegment = regexp.MustCompile(`(?i)/(?:\.|%2e)(?:\.|%2e)?(?:/|$|#|\?)`)
+
+// ValidateClientIDURL is validateClientIdUrl of @better-auth/cimd: the client id of a metadata document client must be an
+// https address with an explicit authority and path, no dot segments, fragment or credentials, on a public host. The
+// text of the error is the one of the plugin.
+func ValidateClientIDURL(raw string) (*url.URL, error) {
+	if dotSegment.MatchString(raw) {
+		return nil, errors.New("client_id URL MUST NOT contain dot segments")
+	}
+	if strings.Contains(raw, "#") {
+		return nil, errors.New("client_id URL MUST NOT contain a fragment")
+	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || strings.Contains(raw, "#") || u.Host == "" {
-		return nil, false
+	if err != nil || u.Scheme == "" {
+		return nil, errors.New("client_id is not a valid URL")
 	}
-	if u.Path == "" || u.Path == "/" {
-		return nil, false
+	if u.Scheme != "https" {
+		return nil, errors.New("client_id URL must use HTTPS")
 	}
-	for _, seg := range strings.Split(u.EscapedPath(), "/") {
-		if seg == "." || seg == ".." || strings.EqualFold(seg, "%2e") || strings.EqualFold(seg, "%2e%2e") {
-			return nil, false
-		}
+	rest, ok := cutPrefixFold(raw, "https://")
+	if !ok || strings.Contains(raw, `\`) {
+		return nil, errors.New("client_id URL MUST use an explicit HTTPS authority form")
 	}
-	if !publicHostName(u.Hostname()) {
-		return nil, false
+	at := strings.IndexAny(rest, "/?#")
+	switch {
+	case at == 0:
+		return nil, errors.New("client_id URL MUST use an explicit HTTPS authority form")
+	case at < 0 || rest[at] != '/':
+		return nil, errors.New("client_id URL MUST contain an explicit path component")
+	case u.User != nil:
+		return nil, errors.New("client_id URL MUST NOT contain credentials")
+	case !publicHostName(u.Hostname()):
+		return nil, errors.New("client_id URL must not target a private or reserved address")
 	}
-	return u, true
+	return u, nil
+}
+
+func cutPrefixFold(s, prefix string) (string, bool) {
+	if len(s) < len(prefix) || !strings.EqualFold(s[:len(prefix)], prefix) {
+		return "", false
+	}
+	return s[len(prefix):], true
+}
+
+// CIMDClientURL is ValidateClientIDURL as a yes or no.
+func CIMDClientURL(raw string) (*url.URL, bool) {
+	u, err := ValidateClientIDURL(raw)
+	return u, err == nil
 }
 
 func publicHostName(host string) bool {
@@ -294,6 +328,8 @@ func publicHostName(host string) bool {
 // CIMDDocument is the metadata document of a client, validated.
 type CIMDDocument struct {
 	NewClient
+	// TTL is how long the document may be kept, from the Cache-Control of its response.
+	TTL time.Duration
 }
 
 // checkDCRMethods refuses the grants, the auth method and the key material a dynamic client may not use.
@@ -416,7 +452,8 @@ func LimitDynamicRegistration(body map[string]any, httpsHosts []string) (NewClie
 	}, nil
 }
 
-// cimdLinks reads the links of a document; each must be an http or https address on a public host.
+// cimdLinks reads the link fields of a document as validateCimdMetadata of @better-auth/cimd does: a string, http or
+// https, no credentials, a public host.
 func cimdLinks(body map[string]any) (map[string]*string, error) {
 	links := map[string]*string{}
 	for _, key := range []string{"client_uri", "logo_uri", "tos_uri", "policy_uri"} {
@@ -424,15 +461,34 @@ func cimdLinks(body map[string]any) (map[string]*string, error) {
 		if !ok {
 			continue
 		}
-		s, _ := v.(string)
+		s, isText := v.(string)
+		if !isText {
+			return nil, errors.New(key + " must be a string")
+		}
 		u, err := url.Parse(s)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !publicHostName(u.Hostname()) {
-			return nil, errors.New(key + " must be an http or https address on a public host")
+		switch {
+		case err != nil || u.Scheme == "":
+			return nil, errors.New(key + " is not a valid URL")
+		case u.Scheme != "https" && u.Scheme != "http":
+			return nil, errors.New(key + " must use HTTP(S)")
+		case u.User != nil:
+			return nil, errors.New(key + " must not contain credentials")
+		case !publicHostName(u.Hostname()):
+			return nil, errors.New(key + " must not point to a private or reserved address")
 		}
 		links[key] = &s
 	}
 	return links, nil
 }
+
+// cimdForbidden are the fields a metadata document must not carry (CIMD_FORBIDDEN_SERVER_FIELD_NAMES of
+// @better-auth/oauth-provider, plus the back-channel logout fields of validateCimdMetadata).
+var cimdForbidden = []string{"disabled", "client_secret", "client_secret_expires_at", "client_id_issued_at", "skip_consent",
+	"enable_end_session", "require_pkce", "reference_id", "user_id", "resources", "clientSecret", "clientDiscoveryId", "skipConsent",
+	"enableEndSession", "requirePKCE", "referenceId", "userId", "clientId", "applicationType", "tokenEndpointAuthMethod", "redirectUris",
+	"postLogoutRedirectUris", "grantTypes", "responseTypes", "scopes", "expiresAt", "createdAt", "updatedAt", "softwareId",
+	"softwareVersion", "softwareStatement", "backchannelLogoutUri", "backchannelLogoutSessionRequired", "jwksUri", "dpopBoundAccessTokens",
+	"subjectType", "backchannel_logout_uri", "backchannel_logout_session_required"}
 
 // cimdScopes keeps the scopes of the document that the server supports; a document with none gets all of them.
 func cimdScopes(body map[string]any) []string {
@@ -449,53 +505,65 @@ func cimdScopes(body map[string]any) []string {
 	return keep
 }
 
-// cimdMethod reads the token endpoint auth method: none or private_key_jwt, never a shared secret.
-func cimdMethod(body map[string]any) (string, error) {
-	m, ok := body["token_endpoint_auth_method"]
+// checkCIMDMethod refuses what validateCimdMetadata refuses for token_endpoint_auth_method, and private_key_jwt too
+// because this server does not read client assertions (the TypeScript server does).
+func checkCIMDMethod(body map[string]any) error {
+	m, ok := body["token_endpoint_auth_method"].(string)
 	if !ok {
-		return "none", nil
+		return nil
 	}
-	method, _ := m.(string)
-	if method != "none" && method != "private_key_jwt" {
-		return "", errors.New("token_endpoint_auth_method must be none or private_key_jwt")
+	switch m {
+	case "none":
+		return nil
+	case "client_secret_post", "client_secret_basic", "client_secret_jwt":
+		return fmt.Errorf("symmetric auth method %q is prohibited for Client ID Metadata Document clients", m)
+	case "private_key_jwt":
+		return refuse("invalid_client_metadata", "token_endpoint_auth_method private_key_jwt is not supported by this server")
 	}
-	return method, nil
+	return errors.New(`token_endpoint_auth_method must be "none" or "private_key_jwt" for Client ID Metadata Document clients`)
 }
 
-// ParseCIMDDocument validates the document published at clientID (profile mcp-2026-07-28): the same client id, a
-// name, redirects, a method that needs no shared secret, and public addresses for its links.
+// ParseCIMDDocument validates the document published at clientID the way validateCimdMetadata of @better-auth/cimd does
+// with the profile mcp-2026-07-28, in the same order and with the same messages, and then the redirect addresses the way
+// the plugin registers them (a native client). The shared-secret methods are refused as there; private_key_jwt is refused
+// too, because this server does not read client assertions (the TypeScript server does).
 func ParseCIMDDocument(clientID string, body map[string]any) (CIMDDocument, error) {
+	for field := range body {
+		if slices.Contains(cimdForbidden, field) {
+			return CIMDDocument{}, fmt.Errorf("metadata document MUST NOT contain %q", field)
+		}
+	}
 	if id, _ := body["client_id"].(string); id != clientID {
-		return CIMDDocument{}, errors.New("client_id of the document differs from its URL")
+		return CIMDDocument{}, fmt.Errorf("client_id %q does not match the metadata document URL", fmt.Sprint(body["client_id"]))
 	}
 	name, _ := body["client_name"].(string)
 	if strings.TrimSpace(name) == "" {
-		return CIMDDocument{}, errors.New("client_name is required")
+		return CIMDDocument{}, errors.New("client_name must be a non-empty string")
 	}
-	redirects, ok := stringList(body["redirect_uris"])
-	if !ok || len(redirects) == 0 {
-		return CIMDDocument{}, errors.New("redirect_uris is required")
-	}
-	method, err := cimdMethod(body)
-	if err != nil {
+	if err := checkCIMDMethod(body); err != nil {
 		return CIMDDocument{}, err
 	}
-	for _, key := range []string{"client_secret", "client_secret_expires_at"} {
-		if _, found := body[key]; found {
-			return CIMDDocument{}, errors.New(key + " is not allowed in a metadata document")
-		}
+	const redirectsMessage = "redirect_uris must be a non-empty array of absolute HTTP(S) or private-use URIs"
+	redirects, ok := stringList(body["redirect_uris"])
+	if !ok || len(redirects) == 0 || slices.ContainsFunc(redirects, func(r string) bool { return !IsAbsoluteRedirectURI(r) }) {
+		return CIMDDocument{}, errors.New(redirectsMessage)
 	}
 	links, err := cimdLinks(body)
 	if err != nil {
 		return CIMDDocument{}, err
+	}
+	for _, r := range redirects {
+		if err := ValidateNativeRedirect(r); err != nil {
+			return CIMDDocument{}, refuse("invalid_redirect_uri", err.Error())
+		}
 	}
 	grants := []string{"authorization_code"}
 	if g, found := stringList(body["grant_types"]); found && len(g) > 0 {
 		grants = g
 	}
 	contacts, _ := stringList(body["contacts"])
-	return CIMDDocument{NewClient{
+	return CIMDDocument{NewClient: NewClient{
 		Name: &name, URI: links["client_uri"], Icon: links["logo_uri"], TOS: links["tos_uri"], Policy: links["policy_uri"],
-		Contacts: contacts, RedirectURIs: redirects, GrantTypes: grants, ResponseTypes: []string{"code"}, Scopes: cimdScopes(body), AuthMethod: method,
+		Contacts: contacts, RedirectURIs: redirects, GrantTypes: grants, ResponseTypes: []string{"code"}, Scopes: cimdScopes(body), AuthMethod: "none",
 	}}, nil
 }

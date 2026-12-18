@@ -110,7 +110,7 @@ func (rt *routes) redirect(w http.ResponseWriter, r *http.Request, to string, as
 }
 
 func (rt *routes) authorize(w http.ResponseWriter, r *http.Request) {
-	to, err := rt.svc.Authorize(r.Context(), AuthorizeRequest{Params: r.URL.Query(), Session: rt.session(r)})
+	to, err := rt.svc.Authorize(r.Context(), rt.svc.RequestOf(r.URL.RawQuery, rt.session(r)))
 	if err != nil {
 		rt.fail(w, err)
 		return

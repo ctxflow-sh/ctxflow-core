@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -246,12 +247,13 @@ func refuse(code, description string) *Refusal {
 	return &Refusal{Status: 400, Code: code, Description: description}
 }
 
-// AuthServerMetadata is the RFC 8414 document of the server.
+// AuthServerMetadata is the RFC 8414 document of the server: the document of @better-auth/oauth-provider
+// (metadata.ts authServerMetadata) without what this server does not serve (see trimAuthServerMetadata in the
+// TypeScript server).
 func AuthServerMetadata(id Identity, cfg Config) map[string]any {
+	// private_key_jwt is not advertised: this server does not read client assertions (the TypeScript server does, for
+	// CIMD clients that publish keys), and a CIMD document that asks for it is refused.
 	methods := []string{"none", "client_secret_basic", "client_secret_post"}
-	if cfg.CIMD {
-		methods = append(methods, "private_key_jwt")
-	}
 	doc := map[string]any{
 		"scopes_supported":                               supportedScopes,
 		"issuer":                                         id.Issuer,
@@ -309,4 +311,59 @@ func MaxAge(cacheControl string, def time.Duration) time.Duration {
 		}
 	}
 	return def
+}
+
+// CIMDMetadata is the `metadata` of a document client: how long its document may be kept (Cache-Control max-age of the
+// response, at most CIMDDefaultTTL), in seconds.
+func CIMDMetadata(ttl time.Duration) []byte {
+	return []byte(`{"cimd_ttl":` + strconv.Itoa(int(min(ttl, CIMDDefaultTTL).Seconds())) + `}`)
+}
+
+// CIMDTTL reads the lifetime a document client was stored with; CIMDDefaultTTL when it names none.
+func CIMDTTL(metadata []byte) time.Duration {
+	var m struct {
+		TTL *int `json:"cimd_ttl"`
+	}
+	if json.Unmarshal(metadata, &m) != nil || m.TTL == nil || *m.TTL < 0 {
+		return CIMDDefaultTTL
+	}
+	return min(time.Duration(*m.TTL)*time.Second, CIMDDefaultTTL)
+}
+
+// ParsePrompt reads the `prompt` parameter as the authorization query schema of @better-auth/oauth-provider does
+// (authorizationPromptSchema): space separated values from none, consent, login, create and select_account, at least
+// one, and none alone. The error text is the one of the plugin.
+func ParsePrompt(raw string) (map[string]bool, error) {
+	set := map[string]bool{}
+	for _, token := range strings.Split(raw, " ") {
+		token = strings.TrimSpace(token)
+		switch token {
+		case "":
+		case "none", "consent", "login", "create", "select_account":
+			set[token] = true
+		default:
+			return nil, fmt.Errorf("prompt: unsupported prompt value: %s", token)
+		}
+	}
+	switch {
+	case len(set) == 0:
+		return nil, errors.New("prompt: prompt must include at least one value")
+	case set["none"] && len(set) > 1:
+		return nil, errors.New("prompt: prompt=none cannot be combined with other prompt values")
+	}
+	return set, nil
+}
+
+// ParseMaxAge reads `max_age` (maxAgeSchema): a non-negative whole number of seconds.
+func ParseMaxAge(raw string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n < 0 {
+		return 0, errors.New("max_age: max_age must be a non-negative integer")
+	}
+	return n, nil
+}
+
+// WithinMaxAge is isWithinMaxAge of the plugin: true when no more than maxAge seconds passed since the user signed in.
+func WithinMaxAge(signedIn time.Time, maxAge int, now time.Time) bool {
+	return maxAge != 0 && now.Sub(signedIn) <= time.Duration(maxAge)*time.Second
 }

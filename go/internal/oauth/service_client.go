@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,12 +12,12 @@ import (
 )
 
 // clientInsert turns a client to store into the parameters of its row.
-func clientInsert(id, clientID string, discovery *string, c NewClient, now time.Time) InsertClientParams {
+func clientInsert(id, clientID string, discovery *string, c NewClient, metadata []byte, now time.Time) InsertClientParams {
 	return InsertClientParams{
 		ID: id, ClientID: clientID, ClientDiscoveryID: discovery, Name: c.Name, Uri: c.URI, Icon: c.Icon, Contacts: c.Contacts,
 		Tos: c.TOS, Policy: c.Policy, SoftwareID: c.SoftwareID, SoftwareVersion: c.SoftwareVersion, RedirectUris: c.RedirectURIs,
 		TokenEndpointAuthMethod: &c.AuthMethod, ApplicationType: c.AppType, GrantTypes: c.GrantTypes, ResponseTypes: c.ResponseTypes,
-		Scopes: c.Scopes, Now: &now,
+		Scopes: c.Scopes, Metadata: metadata, Now: &now,
 	}
 }
 
@@ -71,7 +70,7 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 		return nil, err
 	}
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		if err := insertClientTx(ctx, tx, clientInsert(rowID, clientID, nil, c, now)); err != nil {
+		if err := insertClientTx(ctx, tx, clientInsert(rowID, clientID, nil, c, nil, now)); err != nil {
 			return err
 		}
 		return linkClientResourceTx(ctx, tx, linkID, clientID, s.id.MCPResource)
@@ -97,17 +96,16 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 }
 
 // document reads the metadata document of a client: the one a test registered, or the one the fetcher reads.
-func (s *Service) document(ctx context.Context, clientID string) ([]byte, error) {
+func (s *Service) document(ctx context.Context, clientID string) ([]byte, time.Duration, error) {
 	if v, ok := s.docs.Load(clientID); ok {
 		if b, ok := v.([]byte); ok {
-			return b, nil
+			return b, CIMDDefaultTTL, nil
 		}
 	}
 	if s.fetch == nil {
-		return nil, errors.New("no transport")
+		return nil, 0, fetchError(fetchFailure)
 	}
-	body, _, err := s.fetch(ctx, clientID)
-	return body, err
+	return s.fetch(ctx, clientID)
 }
 
 func (s *Service) cimdAllowed(raw string) bool {
@@ -117,15 +115,24 @@ func (s *Service) cimdAllowed(raw string) bool {
 
 // fetchDocument reads and validates the document of a client id.
 func (s *Service) fetchDocument(ctx context.Context, clientID string) (CIMDDocument, error) {
-	body, err := s.document(ctx, clientID)
+	body, ttl, err := s.document(ctx, clientID)
 	if err != nil {
-		return CIMDDocument{}, fmt.Errorf("the metadata document cannot be read: %w", err)
+		return CIMDDocument{}, refuse("invalid_client", err.Error())
 	}
 	var doc map[string]any
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return CIMDDocument{}, errors.New("the metadata document is not a JSON object")
+	if json.Unmarshal(body, &doc) != nil || doc == nil {
+		return CIMDDocument{}, refuse("invalid_client", "Metadata document is not valid JSON")
 	}
-	return ParseCIMDDocument(clientID, doc)
+	out, err := ParseCIMDDocument(clientID, doc)
+	var ref *Refusal
+	switch {
+	case errors.As(err, &ref):
+		return CIMDDocument{}, ref
+	case err != nil:
+		return CIMDDocument{}, refuse("invalid_client", err.Error())
+	}
+	out.TTL = ttl
+	return out, nil
 }
 
 // storedClient reads the client row; missing is true when there is none.
@@ -153,7 +160,7 @@ func (s *Service) clientFor(ctx context.Context, clientID string) (*GetClientRow
 		return nil, err
 	}
 	if !missing {
-		if row.ClientDiscoveryID != nil && row.UpdatedAt != nil && s.now().Sub(*row.UpdatedAt) > CIMDDefaultTTL && s.cimdAllowed(clientID) {
+		if row.ClientDiscoveryID != nil && row.UpdatedAt != nil && s.now().Sub(*row.UpdatedAt) >= CIMDTTL(row.Metadata) && s.cimdAllowed(clientID) {
 			s.refreshClient(ctx, clientID)
 			if again, _, err := s.storedClient(ctx, clientID); err == nil {
 				row = again
@@ -173,12 +180,15 @@ func (s *Service) clientFor(ctx context.Context, clientID string) (*GetClientRow
 
 // registerFromDocument fetches the metadata document of a client id and stores the client it describes.
 func (s *Service) registerFromDocument(ctx context.Context, clientID string) error {
+	if _, err := ValidateClientIDURL(clientID); err != nil {
+		return refuse("invalid_client", err.Error())
+	}
 	if !s.cimdAllowed(clientID) {
-		return refuse("invalid_client", "client metadata documents are not accepted from this address")
+		return refuse("invalid_client", "client_id URL is not permitted by the server's fetch policy")
 	}
 	doc, err := s.fetchDocument(ctx, clientID)
 	if err != nil {
-		return refuse("invalid_client", err.Error())
+		return err
 	}
 	rowID, linkID, err := twoIDs()
 	if err != nil {
@@ -186,7 +196,7 @@ func (s *Service) registerFromDocument(ctx context.Context, clientID string) err
 	}
 	id := "cimd"
 	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		if err := insertClientTx(ctx, tx, clientInsert(rowID, clientID, &id, doc.NewClient, s.now())); err != nil {
+		if err := insertClientTx(ctx, tx, clientInsert(rowID, clientID, &id, doc.NewClient, CIMDMetadata(doc.TTL), s.now())); err != nil {
 			return err
 		}
 		return linkClientResourceTx(ctx, tx, linkID, clientID, s.id.MCPResource)
@@ -206,7 +216,7 @@ func (s *Service) refreshClient(ctx context.Context, clientID string) {
 		return updateClientDocumentTx(ctx, tx, UpdateClientFromDocumentParams{
 			ClientID: clientID, Name: c.Name, Uri: c.URI, Icon: c.Icon, Contacts: c.Contacts, Tos: c.TOS, Policy: c.Policy,
 			RedirectUris: c.RedirectURIs, TokenEndpointAuthMethod: &c.AuthMethod, GrantTypes: c.GrantTypes,
-			ResponseTypes: c.ResponseTypes, Scopes: c.Scopes, Now: &now,
+			ResponseTypes: c.ResponseTypes, Scopes: c.Scopes, Metadata: CIMDMetadata(doc.TTL), Now: &now,
 		})
 	})
 	if err != nil {

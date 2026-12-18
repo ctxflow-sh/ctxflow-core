@@ -116,17 +116,6 @@ func deleteConsentWithTokensTx(ctx context.Context, tx db.Unscoped, userID, cons
 	return true, wrap(err, "delete grant tokens")
 }
 
-func deleteOrganizationGrantsTx(ctx context.Context, tx db.Unscoped, userID, organizationID string) error {
-	q := queries(tx)
-	if err := q.DeleteOrganizationConsents(ctx, DeleteOrganizationConsentsParams{UserID: &userID, OrganizationID: &organizationID}); err != nil {
-		return fmt.Errorf("delete consents: %w", err)
-	}
-	if err := q.DeleteOrganizationRefresh(ctx, DeleteOrganizationRefreshParams{UserID: userID, OrganizationID: &organizationID}); err != nil {
-		return fmt.Errorf("delete refresh tokens: %w", err)
-	}
-	return wrap(q.DeleteOrganizationAccess(ctx, DeleteOrganizationAccessParams{UserID: &userID, OrganizationID: &organizationID}), "delete access tokens")
-}
-
 func refreshByHashTx(ctx context.Context, tx db.Unscoped, hash string) (FindRefreshRow, error) {
 	row, err := queries(tx).FindRefresh(ctx, hash)
 	return found(row, err, "find refresh token")

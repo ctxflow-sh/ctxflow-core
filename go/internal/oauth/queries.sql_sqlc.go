@@ -137,48 +137,6 @@ func (q *Queries) DeleteConsent(ctx context.Context, arg DeleteConsentParams) (D
 	return i, err
 }
 
-const deleteOrganizationAccess = `-- name: DeleteOrganizationAccess :exec
-DELETE FROM oauth_access_token WHERE user_id = $1 AND reference_id = $2
-`
-
-type DeleteOrganizationAccessParams struct {
-	UserID         *string
-	OrganizationID *string
-}
-
-func (q *Queries) DeleteOrganizationAccess(ctx context.Context, arg DeleteOrganizationAccessParams) error {
-	_, err := q.db.Exec(ctx, deleteOrganizationAccess, arg.UserID, arg.OrganizationID)
-	return err
-}
-
-const deleteOrganizationConsents = `-- name: DeleteOrganizationConsents :exec
-DELETE FROM oauth_consent WHERE user_id = $1 AND reference_id = $2
-`
-
-type DeleteOrganizationConsentsParams struct {
-	UserID         *string
-	OrganizationID *string
-}
-
-func (q *Queries) DeleteOrganizationConsents(ctx context.Context, arg DeleteOrganizationConsentsParams) error {
-	_, err := q.db.Exec(ctx, deleteOrganizationConsents, arg.UserID, arg.OrganizationID)
-	return err
-}
-
-const deleteOrganizationRefresh = `-- name: DeleteOrganizationRefresh :exec
-DELETE FROM oauth_refresh_token WHERE user_id = $1 AND reference_id = $2
-`
-
-type DeleteOrganizationRefreshParams struct {
-	UserID         string
-	OrganizationID *string
-}
-
-func (q *Queries) DeleteOrganizationRefresh(ctx context.Context, arg DeleteOrganizationRefreshParams) error {
-	_, err := q.db.Exec(ctx, deleteOrganizationRefresh, arg.UserID, arg.OrganizationID)
-	return err
-}
-
 const deleteRefreshFamily = `-- name: DeleteRefreshFamily :exec
 DELETE FROM oauth_refresh_token WHERE client_id = $1 AND user_id = $2
 `
@@ -416,10 +374,10 @@ func (q *Queries) GetClient(ctx context.Context, clientID string) (GetClientRow,
 const insertClient = `-- name: InsertClient :exec
 INSERT INTO oauth_client (
   id, client_id, client_secret, client_discovery_id, disabled, name, uri, icon, contacts, tos, policy, software_id, software_version,
-  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, created_at, updated_at
+  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, metadata, created_at, updated_at
 ) VALUES (
   $1, $2, NULL, $3, false, $4, $5, $6, $7, $8, $9, $10, $11,
-  $12, $13, $14, $15, $16, $17, $18, $18
+  $12, $13, $14, $15, $16, $17, $18::jsonb, $19, $19
 )
 ON CONFLICT (client_id) DO NOTHING
 `
@@ -442,6 +400,7 @@ type InsertClientParams struct {
 	GrantTypes              []string
 	ResponseTypes           []string
 	Scopes                  []string
+	Metadata                []byte
 	Now                     *time.Time
 }
 
@@ -465,6 +424,7 @@ func (q *Queries) InsertClient(ctx context.Context, arg InsertClientParams) erro
 		arg.GrantTypes,
 		arg.ResponseTypes,
 		arg.Scopes,
+		arg.Metadata,
 		arg.Now,
 	)
 	return err
@@ -870,8 +830,8 @@ const updateClientFromDocument = `-- name: UpdateClientFromDocument :exec
 UPDATE oauth_client
 SET name = $1, uri = $2, icon = $3, contacts = $4, tos = $5, policy = $6,
     redirect_uris = $7, token_endpoint_auth_method = $8, grant_types = $9,
-    response_types = $10, scopes = $11, updated_at = $12
-WHERE client_id = $13
+    response_types = $10, scopes = $11, metadata = $12::jsonb, updated_at = $13
+WHERE client_id = $14
 `
 
 type UpdateClientFromDocumentParams struct {
@@ -886,6 +846,7 @@ type UpdateClientFromDocumentParams struct {
 	GrantTypes              []string
 	ResponseTypes           []string
 	Scopes                  []string
+	Metadata                []byte
 	Now                     *time.Time
 	ClientID                string
 }
@@ -904,6 +865,7 @@ func (q *Queries) UpdateClientFromDocument(ctx context.Context, arg UpdateClient
 		arg.GrantTypes,
 		arg.ResponseTypes,
 		arg.Scopes,
+		arg.Metadata,
 		arg.Now,
 		arg.ClientID,
 	)

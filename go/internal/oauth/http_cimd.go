@@ -6,16 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"strings"
+	"regexp"
 	"time"
 )
 
 const fetchTimeout = 5 * time.Second
+
+// fetchFailure is what a client sees when its document cannot be fetched, whatever the cause (a refused address, a
+// network error): the text of @better-auth/cimd. It tells nothing about the local network.
+const fetchFailure = "Failed to fetch metadata document (network error or redirect blocked)"
 
 // NewFetcher returns the Fetcher that reads a client metadata document safely: https only, GET, a five second
 // limit, no redirect, at most CIMDMaxBytes of JSON, and a connection to an address that was resolved once and checked
@@ -23,25 +26,36 @@ const fetchTimeout = 5 * time.Second
 // and the connection cannot reach the local network.
 func NewFetcher() Fetcher {
 	return func(ctx context.Context, rawURL string) ([]byte, time.Duration, error) {
-		u, ok := CIMDClientURL(rawURL)
-		if !ok {
-			return nil, 0, errors.New("not a valid metadata document address")
+		u, err := ValidateClientIDURL(rawURL)
+		if err != nil {
+			return nil, 0, err
 		}
 		ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 		defer cancel()
 		addr, err := publicAddress(ctx, u)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, fetchError(fetchFailure)
 		}
 		res, err := pinnedGet(ctx, u, addr)
 		if err != nil {
-			return nil, 0, err
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, 0, fetchError(fmt.Sprintf("Metadata document fetch timed out after %dms", fetchTimeout.Milliseconds()))
+			}
+			return nil, 0, fetchError(fetchFailure)
 		}
 		defer func() { _ = res.Body.Close() }()
 		body, err := documentBody(res)
 		return body, MaxAge(res.Header.Get("Cache-Control"), CIMDDefaultTTL), err
 	}
 }
+
+// fetchError is a failure to read a metadata document, worded as @better-auth/cimd words it (the client sees it).
+type fetchError string
+
+func (e fetchError) Error() string { return string(e) }
+
+// jsonContentType is JSON_CONTENT_TYPE_RE of @better-auth/cimd.
+var jsonContentType = regexp.MustCompile(`(?i)^application/(?:[-\w.]+\+)?json\s*(?:;|$)`)
 
 // pinnedGet sends the GET request to the address that was checked, with the name of the URL for TLS and no redirect.
 func pinnedGet(ctx context.Context, u *url.URL, addr netip.Addr) (*http.Response, error) {
@@ -66,28 +80,30 @@ func pinnedGet(ctx context.Context, u *url.URL, addr netip.Addr) (*http.Response
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("fetch: %w", err)
-	}
-	return res, nil
+	return client.Do(req)
 }
 
 // documentBody reads the body of a response that must be a 200 JSON document of at most CIMDMaxBytes.
 func documentBody(res *http.Response) ([]byte, error) {
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the metadata document answered %d", res.StatusCode)
+	switch {
+	case res.StatusCode >= 300 && res.StatusCode < 400:
+		return nil, fetchError("Metadata document fetch must not follow redirects")
+	case res.StatusCode != http.StatusOK:
+		return nil, fetchError(fmt.Sprintf("Metadata document fetch returned HTTP %d", res.StatusCode))
 	}
-	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if media != "application/json" && !strings.HasSuffix(media, "+json") {
-		return nil, errors.New("the metadata document is not JSON")
+	contentType := res.Header.Get("Content-Type")
+	if !jsonContentType.MatchString(contentType) {
+		if contentType == "" {
+			contentType = "(none)"
+		}
+		return nil, fetchError(fmt.Sprintf("Metadata document must be JSON (got Content-Type %q)", contentType))
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, CIMDMaxBytes+1))
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("read: %w", err)
+		return nil, fetchError(fetchFailure)
 	case len(body) > CIMDMaxBytes:
-		return nil, errors.New("the metadata document is too large")
+		return nil, fetchError(fmt.Sprintf("Metadata document exceeds %dKB size limit", CIMDMaxBytes/1024))
 	}
 	return body, nil
 }

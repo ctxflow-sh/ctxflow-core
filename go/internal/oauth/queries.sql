@@ -9,10 +9,10 @@ WHERE client_id = @client_id;
 -- Stores a client the way the oauth-provider plugin does (public clients have no secret).
 INSERT INTO oauth_client (
   id, client_id, client_secret, client_discovery_id, disabled, name, uri, icon, contacts, tos, policy, software_id, software_version,
-  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, created_at, updated_at
+  redirect_uris, token_endpoint_auth_method, application_type, grant_types, response_types, scopes, metadata, created_at, updated_at
 ) VALUES (
   @id, @client_id, NULL, @client_discovery_id, false, @name, @uri, @icon, @contacts, @tos, @policy, @software_id, @software_version,
-  @redirect_uris, @token_endpoint_auth_method, @application_type, @grant_types, @response_types, @scopes, @now, @now
+  @redirect_uris, @token_endpoint_auth_method, @application_type, @grant_types, @response_types, @scopes, sqlc.narg('metadata')::jsonb, @now, @now
 )
 ON CONFLICT (client_id) DO NOTHING;
 
@@ -21,7 +21,7 @@ ON CONFLICT (client_id) DO NOTHING;
 UPDATE oauth_client
 SET name = @name, uri = @uri, icon = @icon, contacts = @contacts, tos = @tos, policy = @policy,
     redirect_uris = @redirect_uris, token_endpoint_auth_method = @token_endpoint_auth_method, grant_types = @grant_types,
-    response_types = @response_types, scopes = @scopes, updated_at = @now
+    response_types = @response_types, scopes = @scopes, metadata = sqlc.narg('metadata')::jsonb, updated_at = @now
 WHERE client_id = @client_id;
 
 -- name: EnsureResource :exec
@@ -82,15 +82,6 @@ DELETE FROM oauth_consent WHERE id = @id AND user_id = @user_id RETURNING client
 -- name: DeleteRefreshOfGrant :exec
 DELETE FROM oauth_refresh_token
 WHERE user_id = @user_id AND client_id = @client_id AND reference_id IS NOT DISTINCT FROM @reference_id;
-
--- name: DeleteOrganizationConsents :exec
-DELETE FROM oauth_consent WHERE user_id = @user_id AND reference_id = @organization_id;
-
--- name: DeleteOrganizationRefresh :exec
-DELETE FROM oauth_refresh_token WHERE user_id = @user_id AND reference_id = @organization_id;
-
--- name: DeleteOrganizationAccess :exec
-DELETE FROM oauth_access_token WHERE user_id = @user_id AND reference_id = @organization_id;
 
 -- name: FindRefresh :one
 SELECT id, client_id, session_id, user_id, reference_id, authorization_code_id, resources, scopes, auth_time, created_at,

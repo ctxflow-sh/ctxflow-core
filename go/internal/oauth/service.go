@@ -201,18 +201,16 @@ func (s *Service) signingKey(ctx context.Context) (signKey, error) {
 	return signKey{}, errors.New("no signing key")
 }
 
-func b64(b []byte) string { return base64URL(b) }
-
 func (s *Service) createKey(ctx context.Context) error {
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		return fmt.Errorf("generate key: %w", err)
 	}
-	pubJWK, err := json.Marshal(map[string]string{"crv": "Ed25519", "x": b64(pub), "kty": "OKP"})
+	pubJWK, err := json.Marshal(map[string]string{"crv": "Ed25519", "x": base64URL(pub), "kty": "OKP"})
 	if err != nil {
 		return fmt.Errorf("encode key: %w", err)
 	}
-	privJWK, err := json.Marshal(map[string]string{"crv": "Ed25519", "d": b64(priv.Seed()), "x": b64(pub), "kty": "OKP"})
+	privJWK, err := json.Marshal(map[string]string{"crv": "Ed25519", "d": base64URL(priv.Seed()), "x": base64URL(pub), "kty": "OKP"})
 	if err != nil {
 		return fmt.Errorf("encode key: %w", err)
 	}
@@ -418,13 +416,6 @@ func (s *Service) RevokeConsent(ctx context.Context, userID, consentID string) e
 			return apierr.NewNotFound("")
 		}
 		return nil
-	})
-}
-
-// RevokeOrganizationGrants ends every OAuth grant (consents and tokens) of the user in an organization they left.
-func (s *Service) RevokeOrganizationGrants(ctx context.Context, userID, organizationID string) error {
-	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		return deleteOrganizationGrantsTx(ctx, tx, userID, organizationID)
 	})
 }
 
