@@ -203,6 +203,6 @@ func (m *runModel) itemPath(start pathStart, limit int) *runItemPath {
 		executions[i] = RunPathExecution{Node: m.nodeOf[e], TraceID: m.steps[e].TraceID, SpanID: m.steps[e].SpanID}
 	}
 	ends := slicesx.NonNil(slices.Collect(maps.Values(st.ends)))
-	slices.SortFunc(ends, func(a, b RunPathEnd) int { return cmp.Or(cmp.Compare(a.Node, b.Node), cmp.Compare(a.Kind, b.Kind)) })
+	slices.SortStableFunc(ends, func(a, b RunPathEnd) int { return cmp.Or(cmp.Compare(a.Node, b.Node), cmp.Compare(a.Kind, b.Kind)) })
 	return &runItemPath{Nodes: m.nodesOf(st.execs), Edges: m.pathEdges(st), Items: views, Executions: executions, Ends: ends, Truncated: st.truncated}
 }

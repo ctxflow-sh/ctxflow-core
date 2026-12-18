@@ -134,7 +134,6 @@ func scopeOf(t guard.Tenant, projectID string) Scope {
 	return Scope{TenantID: t.TenantID, ProjectID: projectID}
 }
 
-// requireUser is the id of the signed-in user: an erasure records who asked, so a service key cannot.
 // userAction is the handler of an action on one end user, taken by the signed-in caller.
 func userAction(act func(ctx context.Context, scope Scope, userID, by string) (Result, error)) func(context.Context, guard.Tenant, *userInput) (*resultOutput, error) {
 	return func(ctx context.Context, t guard.Tenant, in *userInput) (*resultOutput, error) {
@@ -150,6 +149,7 @@ func userAction(act func(ctx context.Context, scope Scope, userID, by string) (R
 	}
 }
 
+// requireUser is the id of the signed-in user: an erasure records who asked, so a service key cannot.
 func requireUser(t guard.Tenant) (string, error) {
 	id := tenant.From(t).UserID
 	if id == "" {

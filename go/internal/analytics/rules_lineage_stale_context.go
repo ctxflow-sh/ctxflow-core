@@ -60,7 +60,7 @@ func (t *sourceStateTally) unknownGroups() []StaleContextUnknown {
 	for code, n := range t.unknown {
 		out = append(out, StaleContextUnknown{ReasonCode: code, Reason: lineageReasonText[code], Count: n, UnlockedBy: unlockedByOf(code)})
 	}
-	slices.SortFunc(out, func(a, b StaleContextUnknown) int {
+	slices.SortStableFunc(out, func(a, b StaleContextUnknown) int {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.ReasonCode, b.ReasonCode))
 	})
 	return out
@@ -181,7 +181,7 @@ func (f *staleContextFold) staleSources() []StaleSource {
 	for id, acc := range f.staleBy {
 		out = append(out, StaleSource{SourceID: id, Turns: len(acc.turns), Deleted: acc.deleted})
 	}
-	slices.SortFunc(out, func(a, b StaleSource) int {
+	slices.SortStableFunc(out, func(a, b StaleSource) int {
 		return cmp.Or(cmp.Compare(b.Turns, a.Turns), cmp.Compare(a.SourceID, b.SourceID))
 	})
 	return out
@@ -193,7 +193,7 @@ func (f *staleContextFold) turnDays() []StaleContextTurnDay {
 	for day, d := range f.days {
 		out = append(out, StaleContextTurnDay{Day: day, Known: len(d.known), Stale: len(d.stale)})
 	}
-	slices.SortFunc(out, func(a, b StaleContextTurnDay) int { return cmp.Compare(a.Day, b.Day) })
+	slices.SortStableFunc(out, func(a, b StaleContextTurnDay) int { return cmp.Compare(a.Day, b.Day) })
 	return out
 }
 

@@ -18,7 +18,7 @@ func pairRowsOf(calls []*DetailSpan, timeOf func(*time.Time) *int64) []pairRow {
 	})
 }
 
-// pairRow is a tool row as the pairing rule sees it. Times are epoch microseconds.
+// pairRow is a tool row as the pairing rule sees it. Times are epoch values in one unit per call: microseconds or milliseconds, as the caller reads them.
 type pairRow struct {
 	SpanID       string
 	ParentSpanID *string

@@ -454,7 +454,7 @@ func collectDataEdges(items []*modelItem, nodeOf []string) []*dataEdge {
 		addItemFlows(found, item, nodeOf)
 	}
 	list := slices.Collect(maps.Values(found))
-	slices.SortFunc(list, func(a, b *dataEdge) int { return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to)) })
+	slices.SortStableFunc(list, func(a, b *dataEdge) int { return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to)) })
 	return list
 }
 
