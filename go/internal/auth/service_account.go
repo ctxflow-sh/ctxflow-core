@@ -417,8 +417,9 @@ func (s *Accounts) DeleteRequest(ctx context.Context, user User, callbackURL str
 	if !s.mailer.Configured() {
 		return errDeleteNoMail
 	}
-	// No link is mailed that could not be used. When the deleter is wired, the callback must consume the token,
-	// prepare the organizations and drop the user in one transaction (the token must not outlive a failed delete).
+	// No link is mailed that could not be used. The callback reads the token and prepares the organizations, then
+	// consumes the token and drops the user in one transaction: a refusal leaves the token valid, and a failed drop
+	// does not burn it (see DeleteWithToken).
 	if s.deleter == nil {
 		return errDeleteUnavailable
 	}
@@ -501,15 +502,19 @@ func (s *Accounts) DeleteTokenOwnedBy(ctx context.Context, userID, token string)
 	return errInvalidToken
 }
 
-// DeleteWithToken deletes the account of user when the token was issued to them.
+// DeleteWithToken deletes the account of user when the token was issued to them. The token is read first, without
+// consuming it, and the organizations are prepared; the token is consumed in the same transaction that drops the user
+// and their sessions. So a refusal of the preparation (the only owner of an organization with members) leaves the link
+// usable, and a failure of the delete rolls the consumption back with it.
 func (s *Accounts) DeleteWithToken(ctx context.Context, user User, token string) error {
 	if s.deleter == nil {
 		return failure(501, "", "Deleting an account by link is not available yet.")
 	}
+	identifier := "delete-account-" + token
 	var owner string
-	err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
-		owner, err = takeVerification(ctx, tx, "delete-account-"+token)
+		owner, err = verificationValue(ctx, tx, identifier)
 		return err
 	})
 	if errors.Is(err, errGone) || (err == nil && owner != user.ID) {
@@ -522,6 +527,13 @@ func (s *Accounts) DeleteWithToken(ctx context.Context, user User, token string)
 		return err
 	}
 	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		owner, err := takeVerification(ctx, tx, identifier)
+		if errors.Is(err, errGone) || (err == nil && owner != user.ID) {
+			return errInvalidToken // used meanwhile, or expired
+		}
+		if err != nil {
+			return err
+		}
 		if err := dropUser(ctx, tx, user.ID); err != nil {
 			return err
 		}
