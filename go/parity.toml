@@ -46,4 +46,5 @@ files = [
   "tests/integration/span-read.test.ts",
   "tests/integration/text-retention.test.ts",
   "tests/integration/mcp.test.ts",
+  "tests/integration/reads-access.test.ts",
 ]
