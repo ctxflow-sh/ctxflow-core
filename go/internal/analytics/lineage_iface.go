@@ -51,7 +51,7 @@ type StaleSource struct {
 
 // C6TurnDay is the turns of one UTC day with an item of known state, and those with a stale one.
 type C6TurnDay struct {
-	Day         string
+	Day          string
 	Known, Stale int
 }
 
