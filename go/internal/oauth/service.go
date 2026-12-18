@@ -1,0 +1,558 @@
+package oauth
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+)
+
+// Fetcher reads the metadata document of a client from its address: the body (at most CIMDMaxBytes) and how long
+// the response lets it be kept. The transport (HTTP) is the caller's, so the service stays free of it.
+type Fetcher func(ctx context.Context, rawURL string) (body []byte, maxAge time.Duration, err error)
+
+// Session is the signed-in user of an authorization request.
+type Session struct {
+	ID                   string
+	UserID               string
+	ActiveOrganizationID string
+	CreatedAt            time.Time
+}
+
+// Service holds the use cases of the OAuth module.
+type Service struct {
+	pool   *db.Pool
+	cfg    Config
+	id     Identity
+	secret string
+	log    *slog.Logger
+	now    func() time.Time
+	fetch  Fetcher
+	// docs are the metadata documents a test registered (the test build route), by client id.
+	docs sync.Map
+
+	mu       sync.Mutex
+	keys     []signKey
+	keysRead time.Time
+}
+
+// NewService returns a Service for the instance identified by id; secret is BETTER_AUTH_SECRET.
+func NewService(pool *db.Pool, cfg Config, id Identity, secret string, fetch Fetcher, log *slog.Logger) *Service {
+	return &Service{pool: pool, cfg: cfg, id: id, secret: secret, fetch: fetch, log: log, now: time.Now}
+}
+
+// Enabled tells whether the OAuth server is on.
+func (s *Service) Enabled() bool { return s.cfg.Enabled }
+
+// Config returns the switches the service runs with.
+func (s *Service) Config() Config { return s.cfg }
+
+// Identity returns the issuer and resource of the instance.
+func (s *Service) Identity() Identity { return s.id }
+
+// RegisterTestDocument makes the metadata document of a client id answer from memory (the test build route).
+func (s *Service) RegisterTestDocument(clientID string, document []byte) {
+	s.docs.Store(clientID, document)
+}
+
+func (s *Service) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
+	return db.WithoutTenant(ctx, s.pool, true, fn)
+}
+
+func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
+	return db.WithoutTenant(ctx, s.pool, false, fn)
+}
+
+// Prepare stores what the plugin stores when it starts: the protected resource.
+func (s *Service) Prepare(ctx context.Context) error {
+	id, err := Random(32, Alphanumeric)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		return ensureResourceTx(ctx, tx, id, s.id.MCPResource)
+	})
+}
+
+// ---- signing keys ----------------------------------------------------------------------------------------------
+
+// keyGrace is how long a rotated key stays published (the default of the jwt plugin).
+const keyGrace = 30 * 24 * time.Hour
+
+type signKey struct {
+	id        string
+	alg       string
+	createdAt time.Time
+	expiresAt *time.Time
+	publicJWK map[string]any
+	pub       ed25519.PublicKey
+	priv      ed25519.PrivateKey
+}
+
+func (k signKey) published(now time.Time) bool {
+	return k.expiresAt == nil || k.expiresAt.Add(keyGrace).After(now)
+}
+
+func (k signKey) usable(now time.Time) bool {
+	return k.alg == "EdDSA" && (k.expiresAt == nil || k.expiresAt.After(now))
+}
+
+func (s *Service) parseKey(row ListKeysRow) (signKey, error) {
+	k := signKey{id: row.ID, alg: "EdDSA", createdAt: row.CreatedAt, expiresAt: row.ExpiresAt}
+	if row.Alg != nil {
+		k.alg = *row.Alg
+	}
+	if err := json.Unmarshal([]byte(row.PublicKey), &k.publicJWK); err != nil {
+		return k, fmt.Errorf("public key %s: %w", row.ID, err)
+	}
+	var pub jose.JSONWebKey
+	if err := pub.UnmarshalJSON([]byte(row.PublicKey)); err != nil {
+		return k, fmt.Errorf("public key %s: %w", row.ID, err)
+	}
+	if p, ok := pub.Key.(ed25519.PublicKey); ok {
+		k.pub = p
+	}
+	var hexText string
+	if err := json.Unmarshal([]byte(row.PrivateKey), &hexText); err != nil {
+		return k, fmt.Errorf("private key %s: %w", row.ID, err)
+	}
+	plain, err := Decrypt(s.secret, hexText)
+	if err != nil {
+		return k, fmt.Errorf("private key %s: %w", row.ID, err)
+	}
+	var priv jose.JSONWebKey
+	if err := priv.UnmarshalJSON([]byte(plain)); err != nil {
+		return k, fmt.Errorf("private key %s: %w", row.ID, err)
+	}
+	p, ok := priv.Key.(ed25519.PrivateKey)
+	if !ok {
+		return k, fmt.Errorf("key %s is not an Ed25519 key", row.ID)
+	}
+	k.priv = p
+	if k.pub == nil {
+		k.pub, _ = p.Public().(ed25519.PublicKey)
+	}
+	return k, nil
+}
+
+// loadKeys returns the keys of the jwks table, newest first, read at most every 20 seconds unless force is set.
+func (s *Service) loadKeys(ctx context.Context, force bool) ([]signKey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !force && s.keys != nil && s.now().Sub(s.keysRead) < 20*time.Second {
+		return s.keys, nil
+	}
+	var rows []ListKeysRow
+	if err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
+		rows, err = listKeysTx(ctx, tx)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	keys := make([]signKey, 0, len(rows))
+	for _, r := range rows {
+		k, err := s.parseKey(r)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	s.keys, s.keysRead = keys, s.now()
+	return keys, nil
+}
+
+// signingKey returns the newest usable key, creating the first one when the table has none (as the jwt plugin does).
+func (s *Service) signingKey(ctx context.Context) (signKey, error) {
+	keys, err := s.loadKeys(ctx, false)
+	if err != nil {
+		return signKey{}, err
+	}
+	for _, k := range keys {
+		if k.usable(s.now()) {
+			return k, nil
+		}
+	}
+	if err := s.createKey(ctx); err != nil {
+		return signKey{}, err
+	}
+	keys, err = s.loadKeys(ctx, true)
+	if err != nil {
+		return signKey{}, err
+	}
+	for _, k := range keys {
+		if k.usable(s.now()) {
+			return k, nil
+		}
+	}
+	return signKey{}, errors.New("no signing key")
+}
+
+func b64(b []byte) string { return base64URL(b) }
+
+func (s *Service) createKey(ctx context.Context) error {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return fmt.Errorf("generate key: %w", err)
+	}
+	pubJWK, err := json.Marshal(map[string]string{"crv": "Ed25519", "x": b64(pub), "kty": "OKP"})
+	if err != nil {
+		return fmt.Errorf("encode key: %w", err)
+	}
+	privJWK, err := json.Marshal(map[string]string{"crv": "Ed25519", "d": b64(priv.Seed()), "x": b64(pub), "kty": "OKP"})
+	if err != nil {
+		return fmt.Errorf("encode key: %w", err)
+	}
+	enc, err := Encrypt(s.secret, string(privJWK))
+	if err != nil {
+		return err
+	}
+	stored, err := json.Marshal(enc) // better-auth stores JSON.stringify(<hex>)
+	if err != nil {
+		return fmt.Errorf("encode key: %w", err)
+	}
+	id, err := Random(32, Alphanumeric)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		return insertKeyTx(ctx, tx, InsertKeyParams{ID: id, PublicKey: string(pubJWK), PrivateKey: string(stored)})
+	})
+}
+
+// JWKS is the body of GET /api/auth/jwks, in the shape the jwt plugin writes it.
+func (s *Service) JWKS(ctx context.Context) (map[string]any, error) {
+	if _, err := s.signingKey(ctx); err != nil {
+		return nil, err
+	}
+	keys, err := s.loadKeys(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	out := []map[string]any{}
+	for i := len(keys) - 1; i >= 0; i-- {
+		if !keys[i].published(s.now()) {
+			continue
+		}
+		doc := map[string]any{}
+		for k, v := range keys[i].publicJWK {
+			doc[k] = v
+		}
+		doc["alg"], doc["kid"] = keys[i].alg, keys[i].id
+		out = append(out, doc)
+	}
+	return map[string]any{"keys": out}, nil
+}
+
+func (s *Service) signJWT(ctx context.Context, claims map[string]any) (string, error) {
+	key, err := s.signingKey(ctx)
+	if err != nil {
+		return "", err
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", fmt.Errorf("encode token: %w", err)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: jose.JSONWebKey{Key: key.priv, KeyID: key.id}},
+		(&jose.SignerOptions{}).WithType(JWTType))
+	if err != nil {
+		return "", fmt.Errorf("sign token: %w", err)
+	}
+	signed, err := signer.Sign(payload)
+	if err != nil {
+		return "", fmt.Errorf("sign token: %w", err)
+	}
+	out, err := signed.CompactSerialize()
+	return out, wrap(err, "sign token")
+}
+
+// ---- access tokens on the MCP endpoint ---------------------------------------------------------------------------
+
+// VerifyAccessToken returns the claims of an access token this server issued: signed with one of its keys, EdDSA,
+// type at+jwt, this issuer, addressed to the MCP resource, not expired, with an authorized party, a subject and an
+// organization. UNAUTHORIZED for any token that fails; UNAVAILABLE when the keys cannot be read.
+func (s *Service) VerifyAccessToken(ctx context.Context, token string) (Claims, error) {
+	jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.EdDSA})
+	if err != nil || len(jws.Signatures) != 1 {
+		return Claims{}, apierr.NewUnauthorized()
+	}
+	header := jws.Signatures[0].Header
+	if typ, _ := header.ExtraHeaders[jose.HeaderType].(string); typ != JWTType {
+		return Claims{}, apierr.NewUnauthorized()
+	}
+	payload, err := s.verifySignature(ctx, jws, header.KeyID)
+	if err != nil {
+		return Claims{}, err
+	}
+	var c struct {
+		Iss   string `json:"iss"`
+		Aud   any    `json:"aud"`
+		Sub   string `json:"sub"`
+		Azp   string `json:"azp"`
+		Org   string `json:"org"`
+		Scope string `json:"scope"`
+		Exp   *int64 `json:"exp"`
+		Nbf   *int64 `json:"nbf"`
+	}
+	if json.Unmarshal(payload, &c) != nil || c.Iss != s.id.Issuer || c.Sub == "" || c.Azp == "" || c.Exp == nil {
+		return Claims{}, apierr.NewUnauthorized()
+	}
+	now := s.now().Unix()
+	if *c.Exp <= now || (c.Nbf != nil && *c.Nbf > now) || !audienceHas(c.Aud, s.id.MCPResource) || c.Org == "" {
+		return Claims{}, apierr.NewUnauthorized()
+	}
+	return Claims{UserID: c.Sub, ClientID: c.Azp, OrganizationID: c.Org, Scopes: splitScopes(c.Scope)}, nil
+}
+
+func audienceHas(aud any, want string) bool {
+	switch v := aud.(type) {
+	case string:
+		return v == want
+	case []any:
+		return slices.Contains(v, any(want))
+	}
+	return false
+}
+
+func (s *Service) verifySignature(ctx context.Context, jws *jose.JSONWebSignature, kid string) ([]byte, error) {
+	unavailable := func(err error) error {
+		s.log.Error("oauth: signing keys unreadable", "error", err.Error())
+		return apierr.New(apierr.Unavailable, "The signing keys cannot be read")
+	}
+	for attempt := range 2 {
+		keys, err := s.loadKeys(ctx, attempt == 1)
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		for _, k := range keys {
+			if k.id != kid || !k.published(s.now()) || k.pub == nil {
+				continue
+			}
+			payload, err := jws.Verify(k.pub)
+			if err != nil {
+				return nil, apierr.NewUnauthorized()
+			}
+			return payload, nil
+		}
+	}
+	return nil, apierr.NewUnauthorized()
+}
+
+// ResolveOAuthBearer returns the caller an OAuth access token stands for, checked against the database now, on every
+// request (the token is only a signed claim that lives 15 minutes): it carries the scope of the API (FORBIDDEN
+// otherwise); the consent of the user for this client in this organization still exists and its client is not
+// disabled (UNAUTHORIZED otherwise: revoking the consent ends the access at once); the user is still a member of the
+// organization, which is not deleted (FORBIDDEN otherwise). The role is the one of the membership now.
+func (s *Service) ResolveOAuthBearer(ctx context.Context, token string) (auth.Principal, error) {
+	claims, err := s.VerifyAccessToken(ctx, token)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if !slices.Contains(claims.Scopes, ScopeMCP) {
+		return auth.Principal{}, apierr.NewForbidden("The token does not carry the scope of the API")
+	}
+	var p auth.Principal
+	err = s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		scopes, err := liveConsentScopesTx(ctx, tx, claims.UserID, claims.ClientID, claims.OrganizationID)
+		if errors.Is(err, errGone) || (err == nil && !slices.Contains(scopes, ScopeMCP)) {
+			return apierr.NewUnauthorized()
+		}
+		if err != nil {
+			return err
+		}
+		m, err := membershipOfTx(ctx, tx, claims.UserID, claims.OrganizationID)
+		if errors.Is(err, errGone) {
+			return apierr.NewForbidden("Not a member of the organization of this token")
+		}
+		if err != nil {
+			return err
+		}
+		if m.Deleted {
+			return apierr.NewForbidden("This organization was deleted")
+		}
+		role, ok := auth.ParseRole(m.Role)
+		if !ok {
+			return apierr.NewForbidden("")
+		}
+		p = auth.Principal{Actor: auth.ActorUser, ActorID: claims.UserID, TenantID: claims.OrganizationID, Role: role}
+		return nil
+	})
+	return p, err
+}
+
+// ---- consents ----------------------------------------------------------------------------------------------------
+
+// RevokeConsent revokes a consent of the user: the access ends at the next request and the refresh tokens of that
+// client and organization are deleted. NOT_FOUND when the user has no such consent.
+func (s *Service) RevokeConsent(ctx context.Context, userID, consentID string) error {
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		ok, err := deleteConsentWithTokensTx(ctx, tx, userID, consentID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apierr.NewNotFound("")
+		}
+		return nil
+	})
+}
+
+// RevokeOrganizationGrants ends every OAuth grant (consents and tokens) of the user in an organization they left.
+func (s *Service) RevokeOrganizationGrants(ctx context.Context, userID, organizationID string) error {
+	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		return deleteOrganizationGrantsTx(ctx, tx, userID, organizationID)
+	})
+}
+
+// Organization is an organization of the user, with their role there.
+type Organization struct{ ID, Name, Role string }
+
+// ConsentClient is what the consent page shows about the client of a request.
+type ConsentClient struct {
+	ClientID, Name        string
+	Origin                Origin
+	Host                  *string
+	RedirectsBound        bool
+	RedirectURIRegistered bool
+	Organizations         []Organization
+}
+
+// ConsentClientOf reads the client of an authorization request for the consent page. NOT_FOUND when the client does
+// not exist or is disabled.
+func (s *Service) ConsentClientOf(ctx context.Context, userID, clientID string, redirectURI *string) (ConsentClient, error) {
+	var out ConsentClient
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		c, err := clientByIDTx(ctx, tx, clientID)
+		if errors.Is(err, errGone) || (err == nil && c.Disabled) {
+			return apierr.NewNotFound("")
+		}
+		if err != nil {
+			return err
+		}
+		origin := OriginOf(c.ClientDiscoveryID, c.Metadata)
+		name := c.ClientID
+		if c.Name != nil {
+			name = *c.Name
+		}
+		orgs, err := liveMembershipsTx(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		out = ConsentClient{
+			ClientID: c.ClientID, Name: name, Origin: origin, Host: ClientIDHost(c.ClientID, origin),
+			RedirectsBound:        RedirectsBound(c.ClientID, origin, c.RedirectUris),
+			RedirectURIRegistered: redirectURI == nil || RedirectRegistered(c.RedirectUris, *redirectURI),
+			Organizations:         make([]Organization, len(orgs)),
+		}
+		for i, o := range orgs {
+			out.Organizations[i] = Organization{ID: o.ID, Name: o.Name, Role: o.Role}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ConnectedApp is an app the user approved for an organization.
+type ConnectedApp struct {
+	ID, ClientName   string
+	Origin           Origin
+	Host             *string
+	RedirectsBound   bool
+	OrganizationID   *string
+	OrganizationName *string
+	ApprovedAt       time.Time
+	LastUsedAt       *time.Time
+}
+
+// ListConnectedApps returns the apps the user approved, newest first.
+func (s *Service) ListConnectedApps(ctx context.Context, userID string) ([]ConnectedApp, error) {
+	var rows []consentListing
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
+		rows, err = listConsentsTx(ctx, tx, userID)
+		return err
+	})
+	out := make([]ConnectedApp, len(rows))
+	for i, r := range rows {
+		origin := OriginOf(r.ClientDiscoveryID, r.Metadata)
+		name := r.ClientID
+		if r.Name != nil {
+			name = *r.Name
+		}
+		out[i] = ConnectedApp{
+			ID: r.ID, ClientName: name, Origin: origin, Host: ClientIDHost(r.ClientID, origin),
+			RedirectsBound: RedirectsBound(r.ClientID, origin, r.RedirectUris),
+			OrganizationID: r.OrganizationID, OrganizationName: r.OrganizationName, ApprovedAt: r.CreatedAt, LastUsedAt: r.LastUsed,
+		}
+	}
+	return out, err
+}
+
+// ---- sweep -------------------------------------------------------------------------------------------------------
+
+// SweepJob is the name of the job that deletes what the OAuth server leaves behind.
+const SweepJob = "auth:sweep"
+
+const (
+	sweepBatchSize = 500
+	sweepMaxBatch  = 20
+	refreshGrace   = 7 * 24 * time.Hour
+)
+
+// SweepResult is what one run of the sweep deleted.
+type SweepResult struct{ Verifications, RefreshTokens, AccessTokens, Assertions, Clients int64 }
+
+// Sweep deletes, in batches, expired codes, expired access tokens, refresh tokens expired for over a week, spent
+// client assertions, and the clients that registered themselves and went unused for the idle period.
+func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
+	var total SweepResult
+	now := s.now()
+	idle := now.Add(-time.Duration(s.cfg.ClientIdleDays) * 24 * time.Hour)
+	for range sweepMaxBatch {
+		var b sweepBatch
+		err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) (err error) {
+			b, err = sweepOnceTx(ctx, tx, now, now.Add(-refreshGrace), idle, sweepBatchSize)
+			return err
+		})
+		if err != nil {
+			return total, err
+		}
+		total.Verifications += b.verifications
+		total.RefreshTokens += b.refresh
+		total.AccessTokens += b.access
+		total.Assertions += b.assertions
+		total.Clients += b.clients
+		if max(b.verifications, b.refresh, b.access, b.assertions, b.clients) < sweepBatchSize {
+			break
+		}
+	}
+	if total != (SweepResult{}) {
+		s.log.Info("oauth.sweep", "verifications", total.Verifications, "refreshTokens", total.RefreshTokens,
+			"accessTokens", total.AccessTokens, "assertions", total.Assertions, "clients", total.Clients)
+	}
+	return total, nil
+}
+
+// RegisterJob adds the sweep to runner, to run every minute as the cron of the Node server did.
+func (s *Service) RegisterJob(runner *jobs.Runner) error {
+	return runner.Register(jobs.Job{Name: SweepJob, Interval: time.Minute, Run: func(ctx context.Context) error {
+		_, err := s.Sweep(ctx)
+		return err
+	}})
+}
+
+func splitScopes(s string) []string { return strings.Fields(s) }
+
+func base64URL(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

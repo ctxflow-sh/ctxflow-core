@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -49,6 +50,23 @@ func (a *Authenticator) Session(r *http.Request) (guard.SessionUser, error) {
 		return guard.SessionUser{}, err
 	}
 	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email, EmailVerified: sess.EmailVerified}, nil
+}
+
+// SessionInfo is the session of a request as the OAuth server reads it.
+type SessionInfo struct {
+	ID                   string
+	UserID               string
+	ActiveOrganizationID string
+	CreatedAt            time.Time
+}
+
+// SessionInfo returns the session of the cookie of the request, or UNAUTHORIZED.
+func (a *Authenticator) SessionInfo(r *http.Request) (SessionInfo, error) {
+	sess, err := a.session(r)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	return SessionInfo{ID: sess.ID, UserID: sess.UserID, ActiveOrganizationID: sess.ActiveOrganizationID, CreatedAt: sess.CreatedAt}, nil
 }
 
 // InstanceAdmin returns the signed-in user when their verified email is listed in

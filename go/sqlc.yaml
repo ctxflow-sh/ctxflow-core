@@ -124,6 +124,13 @@ sql:
         <<: *gogen
         package: license
         out: internal/license
+  - <<: *module
+    queries: internal/oauth/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: oauth
+        out: internal/oauth
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
