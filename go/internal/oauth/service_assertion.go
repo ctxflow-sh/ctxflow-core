@@ -18,8 +18,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
-// private_key_jwt client authentication (RFC 7523), following @better-auth/oauth-provider (authorize.ts
-// verifyClientAssertion, consumeClientAssertion, fetchClientJwks, validateJwksUri). The error text is the one of the plugin.
+// private_key_jwt client authentication (RFC 7523): the assertion is verified against the client's key set and used once.
+// The error text is part of the wire clients see.
 
 const (
 	clientAssertionType  = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"

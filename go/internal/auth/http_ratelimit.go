@@ -20,7 +20,7 @@ type rateRule struct {
 // minute for the magic link, and the OAuth server routes.
 func ruleFor(path string) rateRule {
 	switch {
-	// The rules of @better-auth/oauth-provider (rateLimit in index.ts), a minute each.
+	// The OAuth endpoints, a minute window each.
 	case path == "/oauth2/token":
 		return rateRule{60 * time.Second, 20}
 	case path == "/oauth2/authorize", path == "/oauth2/revoke":

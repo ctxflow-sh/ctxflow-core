@@ -1,5 +1,5 @@
 // Package background tracks goroutines that outlive the request that started them, so shutdown can wait for them
-// with a bound. It is the Go counterpart of a tracked waitUntil.
+// with a bound.
 package background
 
 import (

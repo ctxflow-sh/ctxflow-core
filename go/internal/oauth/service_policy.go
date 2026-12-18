@@ -268,9 +268,9 @@ var nonPublic = func() []netip.Prefix {
 
 var dotSegment = regexp.MustCompile(`(?i)/(?:\.|%2e)(?:\.|%2e)?(?:/|$|#|\?)`)
 
-// ValidateClientIDURL is validateClientIdUrl of @better-auth/cimd: the client id of a metadata document client must be an
-// https address with an explicit authority and path, no dot segments, fragment or credentials, on a public host. The
-// text of the error is the one of the plugin.
+// ValidateClientIDURL checks the client id of a metadata document client (CIMD): an https address with an explicit
+// authority and path, no dot segments, fragment or credentials, on a public host. The text of the error is part of the
+// wire clients see.
 func ValidateClientIDURL(raw string) (*url.URL, error) {
 	if dotSegment.MatchString(raw) {
 		return nil, errors.New("client_id URL MUST NOT contain dot segments")
@@ -455,8 +455,7 @@ func LimitDynamicRegistration(body map[string]any, httpsHosts []string) (NewClie
 	}, nil
 }
 
-// cimdLinks reads the link fields of a document as validateCimdMetadata of @better-auth/cimd does: a string, http or
-// https, no credentials, a public host.
+// cimdLinks reads the link fields of a client metadata document: a string, http or https, no credentials, a public host.
 func cimdLinks(body map[string]any) (map[string]*string, error) {
 	links := map[string]*string{}
 	for _, key := range []string{"client_uri", "logo_uri", "tos_uri", "policy_uri"} {
@@ -484,8 +483,8 @@ func cimdLinks(body map[string]any) (map[string]*string, error) {
 	return links, nil
 }
 
-// cimdForbidden are the fields a metadata document must not carry (CIMD_FORBIDDEN_SERVER_FIELD_NAMES of
-// @better-auth/oauth-provider, plus the back-channel logout fields of validateCimdMetadata).
+// cimdForbidden are the fields a metadata document must not carry: server-side client settings, and the back-channel
+// logout fields.
 var cimdForbidden = []string{"disabled", "client_secret", "client_secret_expires_at", "client_id_issued_at", "skip_consent",
 	"enable_end_session", "require_pkce", "reference_id", "user_id", "resources", "clientSecret", "clientDiscoveryId", "skipConsent",
 	"enableEndSession", "requirePKCE", "referenceId", "userId", "clientId", "applicationType", "tokenEndpointAuthMethod", "redirectUris",
@@ -601,9 +600,9 @@ func originOf(u *url.URL) string {
 	return u.Scheme + "://" + host + ":" + port
 }
 
-// ParseCIMDDocument validates the document published at clientID the way validateCimdMetadata of @better-auth/cimd does
-// with the profile mcp-2026-07-28, in the same order and with the same messages, and then the redirect addresses and the
-// keys the way the plugin registers a client. private_key_jwt is accepted with a key set or its address.
+// ParseCIMDDocument validates the client metadata document published at clientID with the profile mcp-2026-07-28, in a
+// fixed order and with fixed messages, and then the redirect addresses and the keys as a client is registered.
+// private_key_jwt is accepted with a key set or its address.
 func ParseCIMDDocument(clientID, trustedOrigin string, body map[string]any) (CIMDDocument, error) {
 	for field := range body {
 		if slices.Contains(cimdForbidden, field) {

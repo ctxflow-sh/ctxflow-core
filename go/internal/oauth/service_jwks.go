@@ -7,12 +7,11 @@ import (
 	"strings"
 )
 
-// Client key sets, following @better-auth/oauth-provider (client-jwks.ts: validatePublicClientJwks) and
-// @better-auth/core (oauth2/client-assertion.ts: PRIVATE_KEY_JWT_SIGNING_ALGORITHMS).
+// Client key sets: public keys only, signing algorithms limited to the ones below.
 
 const jwksMaxBytes = 64 * 1024
 
-// assertionAlgorithms is PRIVATE_KEY_JWT_SIGNING_ALGORITHMS: the algorithms a client assertion may be signed with.
+// assertionAlgorithms are the algorithms a client assertion may be signed with.
 var assertionAlgorithms = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
 
 // ecAlgorithmByCurve is EC_PRIVATE_KEY_JWT_ALGORITHM_BY_CURVE.
