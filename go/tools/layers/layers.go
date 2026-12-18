@@ -156,6 +156,7 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 		c := &checker{pass: pass, rel: rel, role: roleOf(name), calls: map[ast.Expr]*ast.CallExpr{}}
 		c.checkGenerated(f)
+		c.checkLicense(f, name)
 		c.checkImports(f)
 		c.checkBody(f)
 	}
@@ -178,6 +179,41 @@ func (c *checker) checkGenerated(f *ast.File) {
 	case c.role == roleSQLC:
 		c.reportf(f.Package, "a *_sqlc.go file must be sqlc output (it has no generated-code header); name hand-written files repo*.go")
 	}
+}
+
+// enterpriseSPDX is the license header of the enterprise code (ee/LICENSE).
+const enterpriseSPDX = "SPDX-License-Identifier: LicenseRef-ctxflow-SUL"
+
+// checkLicense keeps the enterprise header and the enterprise paths together. The root LICENSE puts under ee/LICENSE
+// the content under any ee/ directory and the files whose name contains ".ee."; every such file must say so in its
+// header, and the header is not allowed anywhere else (that code would be under the Elastic License instead).
+func (c *checker) checkLicense(f *ast.File, filename string) {
+	enterprisePath := strings.Contains(path.Base(filename), ".ee.") || hasSegment(c.rel, "ee")
+	header := false
+	for _, g := range f.Comments {
+		if g.Pos() >= f.Package {
+			break
+		}
+		if strings.Contains(g.Text(), enterpriseSPDX) {
+			header = true
+		}
+	}
+	switch {
+	case enterprisePath && !header:
+		c.reportf(f.Package, "enterprise file (*.ee.go or under an ee/ directory) must start with // %s", enterpriseSPDX)
+	case header && !enterprisePath:
+		c.reportf(f.Package, "the enterprise header %q is only allowed in *.ee.go files or under an ee/ directory", enterpriseSPDX)
+	}
+}
+
+// hasSegment reports whether the slash-separated path p has seg as one of its elements.
+func hasSegment(p, seg string) bool {
+	for _, part := range strings.Split(p, "/") {
+		if part == seg {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *checker) isDomain() bool {
