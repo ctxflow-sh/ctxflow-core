@@ -114,21 +114,29 @@ already hidden from every read.
   | `text:sweep`   | `retention`  | 1 hour   | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
   | `ledger:sweep` | `retention`  | 1 hour   | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
   | `auth:sweep`   | `oauth`      | 1 hour   | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
-  | `span:rebuild` | `projection` | 1 minute | The background rebuild of the span projection (see its package).                                                                                  |
+  | `span:rebuild` | `projection` | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                     |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 
 - **Activity starts the jobs.** The table `job_run` (`name`, `started_at`) has one row per job, seeded far in the past,
-  so the first activity runs each of them. It is global (no tenant, no row-level security), and `ctxflow_app` may only
-  read and update it. A request whose session or credential resolves (`auth.Authenticator`) and an OTLP ingest request
-  whose key resolves call `jobclaim.Trigger.Kick`. Off the response path, one statement sets `started_at = now()` for
+  so the first activity runs each of them (four rows, the claimed jobs; the on-demand `span:rebuild` has none). It is global (no tenant, no row-level security), and `ctxflow_app` may only
+  read and update it. The trigger rule: `Trigger.Kick` is called when (1) a request carries a session cookie that opens
+  (any `/api` route, `/api/auth/get-session` included, but not a request without a valid cookie), (2) a key, personal
+  token or OAuth bearer resolves on a contract route, and (3) an OTLP ingest request's key resolves. Static files, the
+  app shell and health never reach it. A Kick during a claim in flight is dropped (an atomic flag, no time throttle), so
+  one busy client opens at most one claim transaction at a time. Off the response path, one statement sets `started_at = now()` for
   each registered job whose `started_at` is older than its interval and returns the names it claimed; only those run,
   in this process, tracked by the background group so that shutdown waits for them (a claim does not wait for a run in
   progress: the job's own lock decides). Two requests, or two replicas, that race for a job cannot both claim it. A
   request that does not reach the database (static files, the web app shell, health) never claims. A failed claim or run
-  is logged, not returned; the job is claimed again after its interval. The one job that also runs at start, without a
-  claim, is `span:rebuild` (`Trigger.RunAtStart`): an upgrade leaves chains to rebuild, and that work does not wait for
-  the first request (it is not registered when `CTXFLOW_UPGRADE_MODE` is `manual`).
+  is logged, not returned; the job is claimed again after its interval. At start the process warns about a claimed job
+  that has no `job_run` row (it would never run).
+- **The span rebuild is not claimed.** Ingest projects inline and advances the cursor, so a chain falls behind only when
+  the projection version changes (a deploy) or a cursor update loses a race while an old and a new version overlap. The job
+  is `OnDemand`: it runs once in the background at start (`Trigger.RunAtStart`, so the work does not wait for the first
+  request), when the instance rebuild status finds chains pending (the `Kicker`: it catches what an older instance
+  appended after the start run), by `ctxflow span rebuild` and by `ctxflow sweep span:rebuild`. It is not registered when
+  `CTXFLOW_UPGRADE_MODE` is `manual`, and `CTXFLOW_JOBS=off` skips the run at start (the status kick still works).
 - Every run takes the transaction-level advisory lock `pg_try_advisory_xact_lock(hashtextextended('ctxflow:job:<name>', 0))`
   in a transaction on a dedicated pooled connection. That transaction stays open and idle for the whole run, while the
   job works on other connections, and ends (rollback) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer):
@@ -144,7 +152,7 @@ already hidden from every read.
 - `ctxflow sweep [job...]` runs the named jobs (all by default) once, with the same lock, and exits non-zero when one
   fails (2 for an unknown name). A job another process is running is skipped, which is not a failure. It does not touch
   `job_run`. Use it from an external scheduler (a Kubernetes CronJob) with `CTXFLOW_JOBS=off` on the servers.
-- `CTXFLOW_JOBS=off` stops `serve` from claiming jobs on activity; any other value than `on` or `off` is refused.
+- `CTXFLOW_JOBS=off` stops `serve` from claiming jobs on activity and from the run at start; any other value than `on` or `off` is refused.
 
 ## Retention and erasure: hidden at read time
 

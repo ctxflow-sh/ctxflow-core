@@ -1,5 +1,5 @@
 // Package jobs holds the named background jobs of the process and runs them, without a cron. Activity starts them (see
-// package jobclaim), a kick or `ctxflow sweep` starts one by hand.
+// package jobclaim), a kick or `ctxflow sweep` starts one by hand; an on-demand job is started only by those.
 //
 // A job is a function that does physical clean-up (the purge sweep). Correctness never depends on it: what a job does
 // late or not at all only delays the removal of data that is already hidden. Each run takes a database-wide lock named
@@ -25,10 +25,12 @@ type Locker interface {
 	TryLock(ctx context.Context, key string) (release func(), ok bool, err error)
 }
 
-// Job is a named job. Interval is the least time between two runs that activity starts.
+// Job is a named job. Interval is the least time between two runs that activity starts. A job with OnDemand set has no
+// interval and activity never starts it: the process (at start, on a status check) or `ctxflow sweep` runs it by name.
 type Job struct {
 	Name     string
 	Interval time.Duration
+	OnDemand bool
 	// Run does the work. A job that has something to report sets Report instead.
 	Run func(ctx context.Context) error
 	// Report is Run that also returns what the run did (counts), for the test build; the runner logs nothing of it.
@@ -66,10 +68,10 @@ func New(locker Locker, log *slog.Logger) *Runner {
 	return &Runner{locker: locker, log: log}
 }
 
-// Register adds a job. Register every job before Start.
+// Register adds a job. Register every job before the first run (activity or `sweep`).
 func (r *Runner) Register(j Job) error {
-	if j.Name == "" || j.Interval <= 0 || (j.Run == nil) == (j.Report == nil) {
-		return fmt.Errorf("job %q needs a name, an interval and one function", j.Name)
+	if j.Name == "" || (j.Interval <= 0) == !j.OnDemand || (j.Run == nil) == (j.Report == nil) {
+		return fmt.Errorf("job %q needs a name, an interval (none when on demand) and one function", j.Name)
 	}
 	for _, e := range r.jobs {
 		if e.job.Name == j.Name {
@@ -80,11 +82,14 @@ func (r *Runner) Register(j Job) error {
 	return nil
 }
 
-// Schedule lists the registered jobs with their intervals, in registration order.
+// Schedule lists the registered jobs that activity starts (not the on-demand ones) with their intervals, in registration
+// order.
 func (r *Runner) Schedule() []Job {
-	out := make([]Job, len(r.jobs))
-	for i, e := range r.jobs {
-		out[i] = e.job
+	out := make([]Job, 0, len(r.jobs))
+	for _, e := range r.jobs {
+		if !e.job.OnDemand {
+			out = append(out, e.job)
+		}
 	}
 	return out
 }

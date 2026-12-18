@@ -44,3 +44,28 @@ func (q *Queries) ClaimDue(ctx context.Context, arg ClaimDueParams) ([]string, e
 	}
 	return items, nil
 }
+
+const listNames = `-- name: ListNames :many
+SELECT name FROM job_run ORDER BY name
+`
+
+// The jobs that have a row: a registered job without one is never claimed.
+func (q *Queries) ListNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

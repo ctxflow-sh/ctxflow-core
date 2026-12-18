@@ -219,7 +219,7 @@ WITH retention AS (
 )
 SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
        t.truncated, t.received_at, t.expired_at,
-       (t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)))::bool AS expiring,
+       coalesce(t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)), false)::bool AS expiring,
        now()::timestamptz AS read_at
 FROM span_text t
 WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
@@ -258,7 +258,8 @@ type TextAfterRow struct {
 
 // The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
 // expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
-// caller shows it as expired at read_at, before the sweep has run.
+// caller shows it as expired at read_at, before the sweep has run. A project with no retention (NULL) never expires:
+// the coalesce keeps the row and the scan from breaking.
 func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAfterRow, error) {
 	rows, err := q.db.Query(ctx, textAfter,
 		arg.TenantID,

@@ -8,6 +8,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -23,6 +24,9 @@ type Trigger struct {
 	base    context.Context
 	log     *slog.Logger
 	enabled bool
+	// claiming is set while a claim is in flight: a Kick during it is dropped, so one busy client does not open a
+	// read-write transaction per request.
+	claiming atomic.Bool
 }
 
 // NewTrigger returns a Trigger for the jobs registered on runner at the time of each Kick. base is the context of the
@@ -32,14 +36,17 @@ func NewTrigger(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *ba
 	return &Trigger{pool: pool, runner: runner, bg: bg, base: base, log: log, enabled: enabled}
 }
 
-// Kick claims the due jobs and runs each one claimed, off the response path. It returns at once. A failure is logged,
-// not returned: what a job leaves undone is picked up by the next claimed run.
+// Kick claims the due jobs and runs each one claimed, off the response path. It returns at once. A Kick while a claim
+// is in flight does nothing (single flight, no time throttle: the claim in flight sees the same due jobs). A failure is
+// logged, not returned: what a job leaves undone is picked up by the next claimed run.
 func (t *Trigger) Kick() {
-	if !t.enabled || t.base.Err() != nil {
+	if !t.enabled || t.base.Err() != nil || !t.claiming.CompareAndSwap(false, true) {
 		return
 	}
 	t.bg.Go(func() {
-		for _, name := range t.claim() {
+		claimed := t.claim()
+		t.claiming.Store(false)
+		for _, name := range claimed {
 			t.bg.Go(func() {
 				if _, err := t.runner.Run(t.base, name); err != nil {
 					t.log.Error("claimed job failed", "job", name, "error", err.Error())
@@ -80,5 +87,27 @@ func (t *Trigger) RunAtStart(names ...string) {
 				t.log.Error("job at start failed", "job", name, "error", err.Error())
 			}
 		})
+	}
+}
+
+// WarnMissingRows logs a warning for each job activity starts that has no row in `job_run`: the claim only updates rows,
+// so such a job would never run. It reads once, at start; a failure is logged, not returned.
+func (t *Trigger) WarnMissingRows(ctx context.Context) {
+	if !t.enabled {
+		return
+	}
+	var have []string
+	err := db.WithoutTenant(ctx, t.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
+		have, err = listJobNames(ctx, tx)
+		return err
+	})
+	if err != nil {
+		t.log.Error("job_run check failed", "error", err.Error())
+		return
+	}
+	for _, j := range t.runner.Schedule() {
+		if !slices.Contains(have, j.Name) {
+			t.log.Warn("job has no job_run row, so activity never starts it", "job", j.Name)
+		}
 	}
 }

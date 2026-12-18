@@ -7,3 +7,7 @@ SET started_at = now()
 FROM unnest(@names::text[]) WITH ORDINALITY AS due(name, pos)
 WHERE j.name = due.name AND j.started_at < now() - make_interval(secs => (@interval_seconds::float8[])[due.pos::int])
 RETURNING j.name;
+
+-- name: ListNames :many
+-- The jobs that have a row: a registered job without one is never claimed.
+SELECT name FROM job_run ORDER BY name;

@@ -333,6 +333,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 		}
 		// An upgrade leaves chains to rebuild: that work does not wait for the first request.
 		a.trigger.RunAtStart(projection.JobName)
+		a.bg.Go(func() { a.trigger.WarnMissingRows(runCtx) })
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
 		var cut *httpserver.CutError
@@ -411,9 +412,11 @@ func drain(logger *slog.Logger, a *assembly, deadline time.Time) {
 	a.ingester.Flush(flushCtx)
 }
 
-// registerProjection plugs the rebuild into the instance status. The background rebuild is a job of the runner,
-// unless CTXFLOW_UPGRADE_MODE is manual (then `ctxflow sweep span:rebuild` or `ctxflow span rebuild` does it). The
-// status request kicks it when chains are pending.
+// registerProjection plugs the rebuild into the instance status. The background rebuild is an on-demand job of the runner
+// (activity does not claim it), unless CTXFLOW_UPGRADE_MODE is manual (then `ctxflow sweep span:rebuild` or `ctxflow span
+// rebuild` does it). The process runs it once at start (Trigger.RunAtStart, skipped by CTXFLOW_JOBS=off). The status
+// request kicks it when chains are pending: that catches chains an older instance appended after the start run, while
+// old and new versions overlap in a rolling deploy.
 func registerProjection(ctx context.Context, logger *slog.Logger, instances *instance.Service, runner *jobs.Runner, projections *projection.Service, bg *background.Group) error {
 	mode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
 	if err != nil {

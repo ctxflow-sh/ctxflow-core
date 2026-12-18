@@ -50,8 +50,9 @@ func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *ba
 	return s, nil
 }
 
-// BeforeSweep sets what the purge sweep runs first, in the same locked run: the end-user erasure (erasures first: they are short, and the purge may use up the budget). Its report is the "erasures" field of
-// the sweep's report. Call it before the runner starts.
+// BeforeSweep sets what the purge sweep runs first, in the same locked run: the end-user erasure (first, because it is
+// short and the purge may use up the budget). Its report is the "erasures" field of the sweep's report. Call it before
+// the first job run (before the first request, or before `sweep` runs the job).
 func (s *Service) BeforeSweep(fn func(context.Context) (json.RawMessage, error)) { s.before = fn }
 
 // sweepReport is the sweep job: the work before it, then the purge. The report is `{"erasures": ..., "due": ...}`.

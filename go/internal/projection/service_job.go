@@ -14,10 +14,6 @@ import (
 // JobName is the name of the background rebuild in the job runner (and of `ctxflow sweep <name>`).
 const JobName = "span:rebuild"
 
-// jobInterval is the time between two runs of the job: a run that finds nothing pending is one cheap query. A chain
-// another process holds, or one that failed, is tried again at the next run.
-const jobInterval = time.Minute
-
 // PendingStatus is how many chains wait for a rebuild, up to a cap.
 type PendingStatus struct {
 	Pending int
@@ -33,11 +29,13 @@ func (s *Service) Pending(ctx context.Context) (PendingStatus, error) {
 	return PendingStatus{Pending: min(len(chains), pendingCap), Capped: len(chains) > pendingCap}, nil
 }
 
-// RegisterJob adds the background rebuild to the runner: it keeps the `span` rows of the chains a new version left
-// behind up to date while the server runs, so an upgrade needs no command. The runner's lock keeps two processes from
-// rebuilding at once; the run ends at the end of ctx, after the current batch.
+// RegisterJob adds the background rebuild to the runner as an on-demand job (no `job_run` row, activity never starts
+// it): ingest projects inline, so a chain falls behind only when the projection version changes (a deploy) or while an
+// old and a new version overlap. The process runs it once at start and the instance status kicks it when chains are
+// pending, so an upgrade needs no command. The runner's lock keeps two processes from rebuilding at once; the run ends
+// at the end of ctx, after the current batch.
 func (s *Service) RegisterJob(runner *jobs.Runner) error {
-	return runner.Register(jobs.Job{Name: JobName, Interval: jobInterval, Run: s.runJob})
+	return runner.Register(jobs.Job{Name: JobName, OnDemand: true, Run: s.runJob})
 }
 
 // runJob is one run: nothing when nothing is pending, else a rebuild of the pending chains.
