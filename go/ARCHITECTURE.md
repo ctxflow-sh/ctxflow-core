@@ -35,8 +35,8 @@ The layer of a file is its name. A custom `go/analysis` analyzer will enforce th
 | Need                       | Library                                   |
 | -------------------------- | ----------------------------------------- |
 | Postgres driver and pool   | `jackc/pgx` v5                            |
-| Static SQL                 | `sqlc`                                    |
-| Dynamic SQL                | `go-jet`                                  |
+| Static SQL                 | `sqlc` (`sqlc.yaml`, `make sqlc`)         |
+| Dynamic SQL                | `go-jet` (`make jet`)                     |
 | Migrations                 | `goose`                                   |
 | OAuth authorization server | `zitadel/oidc` v3 (`op`) and `go-jose` v4 |
 | MCP server                 | `modelcontextprotocol/go-sdk`             |
@@ -55,8 +55,11 @@ Only the libraries the code uses are in `go.mod`; the rest arrive with the work 
 Run from `go/` with `make check` (CI runs the same):
 
 - `go build ./...`, `go vet ./...`, `go test ./...`.
+- `sqlc diff` and `sqlc vet`: the generated `*_sqlc.go` is current and no query touches the tenant scope. No database needed.
 - `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, gocognit (max 15), revive (exported symbols documented), dupl, misspell, depguard, nolintlint, with gofmt and goimports as formatters. `make fmt` formats.
 - `govulncheck ./...`.
 - The ratchet: `go run ./tools/quality` counts the suppression directives (nolint, nosec, lint:ignore) and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. Do not edit the baseline by hand.
 
-The linters and govulncheck are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, the ratchet or the baseline to make code pass; fix the code.
+The database access is described in [internal/platform/db/README.md](internal/platform/db/README.md): the tenant transaction, the opaque handle, `db.Q` and `db.Collect`, PgBouncer, sqlc and go-jet.
+
+The linters, govulncheck, sqlc and the go-jet generator are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, the ratchet or the baseline to make code pass; fix the code.
