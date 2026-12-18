@@ -10,7 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"math"
-	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -140,6 +140,11 @@ func BearerSecret(header string) (string, bool) {
 	return secret, true
 }
 
+var jwtShape = regexp.MustCompile(`^[\w-]+\.[\w-]+\.[\w-]+$`)
+
+// LooksLikeJWT reports whether a bearer secret has the shape of an OAuth access token.
+func LooksLikeJWT(secret string) bool { return jwtShape.MatchString(secret) }
+
 // HashKey is the stored form of a key: SHA-256, base64url without padding.
 func HashKey(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
@@ -195,7 +200,7 @@ func ParseKeyMetadata(kind KeyKind, raw *string) (KeyContext, bool) {
 		return KeyContext{}, false
 	}
 	project, ok := nonEmpty(obj, "projectId", false)
-	if !ok {
+	if _, creatorOK := nonEmpty(obj, "createdBy", false); !ok || !creatorOK {
 		return KeyContext{}, false
 	}
 	return KeyContext{Role: Role(role), ProjectID: project}, true
@@ -267,18 +272,14 @@ func signature(secret, value string) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// SignCookieValue returns the cookie value better-auth writes: value.signature, URL-encoded.
-func SignCookieValue(secret, value string) string {
-	return url.QueryEscape(value + "." + signature(secret, value))
+// SignValue returns value.signature, the form better-auth writes in a signed cookie (before URL-encoding it).
+func SignValue(secret, value string) string {
+	return value + "." + signature(secret, value)
 }
 
-// VerifyCookieValue returns the value of a signed cookie, or false when the cookie is not of the form
+// VerifyValue returns the value of a decoded signed cookie, or false when it is not of the form
 // value.signature or the signature is not the one of secret.
-func VerifyCookieValue(secret, raw string) (string, bool) {
-	text, err := url.PathUnescape(raw)
-	if err != nil {
-		text = raw
-	}
+func VerifyValue(secret, text string) (string, bool) {
 	i := strings.LastIndex(text, ".")
 	if i < 1 {
 		return "", false
@@ -288,21 +289,4 @@ func VerifyCookieValue(secret, raw string) (string, bool) {
 		return "", false
 	}
 	return value, hmac.Equal([]byte(sig), []byte(signature(secret, value)))
-}
-
-// OriginOf returns the origin of an absolute http(s) URL, or false when it is not one.
-func OriginOf(raw string) (string, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return "", false
-	}
-	host := strings.ToLower(u.Hostname())
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	port := u.Port()
-	if port == "" || (port == "80" && u.Scheme == "http") || (port == "443" && u.Scheme == "https") {
-		return u.Scheme + "://" + host, true
-	}
-	return u.Scheme + "://" + host + ":" + port, true
 }

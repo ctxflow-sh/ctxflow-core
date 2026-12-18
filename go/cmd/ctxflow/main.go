@@ -79,7 +79,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, InstanceAdmins: cfg.InstanceAdmins}
-	authenticator := auth.NewAuthenticator(auth.NewService(pool, logger), authCfg)
+	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
 	testbuild.Register(contract)

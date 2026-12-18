@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -70,11 +71,17 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 	var p Principal
 	var cred guard.Credential
 	var err error
-	if kind, secret, ok := presentedKey(r); ok {
+	kind, secret, isKey := presentedKey(r)
+	switch {
+	case isKey:
 		cred = guard.CredentialKey
 		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
 		a.keyFailure(r.Context(), err)
-	} else {
+	case presentedToken(r):
+		// An OAuth access token is valid on the MCP server only; there is none on a contract route.
+		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
+		err = apierr.NewUnauthorized()
+	default:
 		cred = guard.CredentialSession
 		var sess Session
 		if sess, err = a.session(r); err == nil {
@@ -117,6 +124,13 @@ func presentedKey(r *http.Request) (KeyKind, string, bool) {
 	return kind, secret, ok
 }
 
+// presentedToken is true for a bearer secret shaped like a JWT, as the TypeScript server treats an
+// OAuth access token (OAuth is on there unless CTXFLOW_OAUTH=off, which is not read here).
+func presentedToken(r *http.Request) bool {
+	secret, ok := BearerSecret(r.Header.Get("Authorization"))
+	return ok && LooksLikeJWT(secret)
+}
+
 // session reads the session of the cookie: its signature, then the row. A session due for renewal
 // is renewed and the cookie is written again, unless the user did not ask to be remembered.
 func (a *Authenticator) session(r *http.Request) (Session, error) {
@@ -124,7 +138,7 @@ func (a *Authenticator) session(r *http.Request) (Session, error) {
 	if err != nil {
 		return Session{}, apierr.NewUnauthorized()
 	}
-	token, ok := VerifyCookieValue(a.secret, c.Value)
+	token, ok := verifyCookie(a.secret, c.Value)
 	if !ok {
 		return Session{}, apierr.NewUnauthorized()
 	}
@@ -145,16 +159,25 @@ func (a *Authenticator) dontRemember(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	_, ok := VerifyCookieValue(a.secret, c.Value)
+	_, ok := verifyCookie(a.secret, c.Value)
 	return ok
 }
 
 // setSessionCookie writes the session cookie again with a new lifetime, as better-auth does on renewal.
 func (a *Authenticator) setSessionCookie(ctx context.Context, token string) {
 	line := fmt.Sprintf("%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Lax",
-		a.cookie.Session, SignCookieValue(a.secret, token), int(SessionLifetime.Seconds()))
+		a.cookie.Session, url.QueryEscape(SignValue(a.secret, token)), int(SessionLifetime.Seconds()))
 	if a.cookie.Secure {
 		line += "; Secure"
 	}
 	addHeader(ctx, "Set-Cookie", line)
+}
+
+// verifyCookie returns the value of a signed cookie as it came on the wire (URL-encoded).
+func verifyCookie(secret, raw string) (string, bool) {
+	text, err := url.PathUnescape(raw)
+	if err != nil {
+		text = raw
+	}
+	return VerifyValue(secret, text)
 }

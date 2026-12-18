@@ -3,7 +3,9 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -64,6 +66,21 @@ func (w *extrasWriter) WriteHeader(status int) {
 func (w *extrasWriter) Write(b []byte) (int, error) {
 	w.start()
 	return w.ResponseWriter.Write(b)
+}
+
+// Flush starts the response, so the extras go out before the first byte, and flushes it.
+func (w *extrasWriter) Flush() {
+	w.start()
+	_ = http.NewResponseController(w.ResponseWriter).Flush() // a writer that cannot flush is not an error here
+}
+
+// ReadFrom lets io.Copy use the sendfile path of the real writer.
+func (w *extrasWriter) ReadFrom(r io.Reader) (int64, error) {
+	w.start()
+	if rf, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+		return rf.ReadFrom(r)
+	}
+	return io.Copy(struct{ io.Writer }{w.ResponseWriter}, r)
 }
 
 // Unwrap lets http.ResponseController reach the real writer.
@@ -143,4 +160,21 @@ func refuse(w http.ResponseWriter, status int, code, message string) {
 		Status  int    `json:"status"`
 		Message string `json:"message"`
 	}{false, code, status, message}) // the client is gone when this fails; nothing to do
+}
+
+// OriginOf returns the origin of an absolute http(s) URL, or false when it is not one.
+func OriginOf(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	if port == "" || (port == "80" && u.Scheme == "http") || (port == "443" && u.Scheme == "https") {
+		return u.Scheme + "://" + host, true
+	}
+	return u.Scheme + "://" + host + ":" + port, true
 }

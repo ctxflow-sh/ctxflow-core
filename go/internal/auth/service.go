@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -13,13 +12,12 @@ import (
 // Service holds the credential checks of the auth module.
 type Service struct {
 	pool *db.Pool
-	log  *slog.Logger
 	now  func() time.Time
 }
 
 // NewService returns a Service that works on pool.
-func NewService(pool *db.Pool, log *slog.Logger) *Service {
-	return &Service{pool: pool, log: log, now: time.Now}
+func NewService(pool *db.Pool) *Service {
+	return &Service{pool: pool, now: time.Now}
 }
 
 // Session is a signed-in user's session.
@@ -70,33 +68,45 @@ func (e *RateLimitError) Unwrap() error {
 
 // OpenSession returns the session of a cookie token, like better-auth's getSession: it is
 // UNAUTHORIZED when there is none or it expired (an expired one is deleted). With renew, a session
-// that is due is renewed.
+// that is due is renewed. A session that needs neither is read in a read-only transaction.
 func (s *Service) OpenSession(ctx context.Context, token string, renew bool) (Session, error) {
-	var out Session
-	var live bool
-	err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) error {
-		row, err := sessionByToken(ctx, tx, token)
-		if err != nil {
-			return err
-		}
-		now := s.now()
-		if row.ExpiresAt.Before(now) {
-			return dropSession(ctx, tx, token)
-		}
-		out = sessionOf(row)
-		live = true
-		if renew && NeedsRefresh(row.ExpiresAt, now) {
-			out.ExpiresAt = now.Add(SessionLifetime)
-			out.Renewed = true
-			// A session deleted meanwhile cannot be renewed.
-			live, err = renewSessionRow(ctx, tx, token, out.ExpiresAt, now)
-		}
+	var row FindSessionRow
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		var err error
+		row, err = sessionByToken(ctx, tx, token)
 		return err
 	})
-	if errors.Is(err, errGone) || (err == nil && !live) {
+	if errors.Is(err, errGone) {
 		return Session{}, apierr.NewUnauthorized()
 	}
-	return out, err
+	if err != nil {
+		return Session{}, err
+	}
+	now := s.now()
+	out := sessionOf(row)
+	switch {
+	case row.ExpiresAt.Before(now):
+		if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error { return dropSession(ctx, tx, token) }); err != nil {
+			return Session{}, err
+		}
+		return Session{}, apierr.NewUnauthorized()
+	case renew && NeedsRefresh(row.ExpiresAt, now):
+		next := now.Add(SessionLifetime)
+		var live bool
+		err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+			var err error
+			live, err = renewSessionRow(ctx, tx, token, next, now)
+			return err
+		})
+		if err != nil {
+			return Session{}, err
+		}
+		if !live { // deleted meanwhile
+			return Session{}, apierr.NewUnauthorized()
+		}
+		out.ExpiresAt, out.Renewed = next, true
+	}
+	return out, nil
 }
 
 func sessionOf(row FindSessionRow) Session {
@@ -151,139 +161,142 @@ func (s *Service) SessionPrincipal(ctx context.Context, sess Session) (Principal
 // request: the key is known, of that kind, enabled and not expired (an expired one is deleted); it
 // is within its rate limit (*RateLimitError); and what it points to still allows access.
 // UNAUTHORIZED for a key that is not usable (its owner or organization is gone), FORBIDDEN when it is
-// valid but the project or the membership no longer allows access, UNAVAILABLE when the database
-// fails.
+// valid but the project or the membership no longer allows access. A database failure is returned as
+// is (a 500, as in the TypeScript server).
+//
+// The checks run in short transactions, and the one statement that writes the key (the rate window and
+// its use) is a transaction of its own, so concurrent requests of one key wait for each other only for
+// that statement and not for the reads.
 func (s *Service) KeyPrincipal(ctx context.Context, kind KeyKind, secret string) (Principal, error) {
-	p, err := s.keyPrincipal(ctx, kind, secret)
-	var de *apierr.Error
-	if err != nil && !errors.As(err, &de) {
-		s.log.ErrorContext(ctx, "verify key", "error", err.Error())
-		return Principal{}, apierr.New(apierr.Unavailable, "")
+	row, err := s.usableKey(ctx, kind, secret)
+	if err != nil {
+		return Principal{}, err
 	}
-	return p, err
-}
-
-// keyOutcome is what the transaction of a key check decided.
-type keyOutcome struct {
-	principal Principal
-	// err is a refusal: the transaction commits anyway (the use is recorded, an expired key deleted).
-	err error
-}
-
-func (s *Service) keyPrincipal(ctx context.Context, kind KeyKind, secret string) (Principal, error) {
-	var out keyOutcome
-	err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) error {
+	if err := s.countRequest(ctx, row.ID); err != nil {
+		return Principal{}, err
+	}
+	meta, ok := ParseKeyMetadata(kind, row.Metadata)
+	if !ok {
+		return Principal{}, apierr.NewUnauthorized()
+	}
+	var p Principal
+	err = s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
-		out, err = s.checkKey(ctx, tx, kind, secret)
+		if kind == KeyService {
+			p, err = s.serviceKey(ctx, tx, row, meta)
+		} else {
+			p, err = s.personalToken(ctx, tx, row, meta)
+		}
 		return err
 	})
 	if err != nil {
 		return Principal{}, err
 	}
-	if out.err != nil {
-		return Principal{}, out.err
-	}
-	return s.checkProject(ctx, out.principal)
+	return s.checkProject(ctx, p)
 }
 
-// checkKey runs the checks that read and write the key and what it points to.
-func (s *Service) checkKey(ctx context.Context, tx db.Unscoped, kind KeyKind, secret string) (keyOutcome, error) {
-	refuse := func(err error) (keyOutcome, error) { return keyOutcome{err: err}, nil }
-	row, err := findKey(ctx, tx, HashKey(secret))
+// usableKey finds the key by its hash and refuses one that cannot be used. An expired or exhausted
+// key is deleted, as the api-key plugin does.
+func (s *Service) usableKey(ctx context.Context, kind KeyKind, secret string) (FindKeyByHashRow, error) {
+	var row FindKeyByHashRow
+	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		var err error
+		row, err = findKey(ctx, tx, HashKey(secret))
+		return err
+	})
 	if errors.Is(err, errGone) {
-		return refuse(apierr.NewUnauthorized())
+		return row, apierr.NewUnauthorized()
 	}
 	if err != nil {
-		return keyOutcome{}, err
+		return row, err
 	}
-	if refusal := s.unusable(row, kind); refusal {
-		// An expired or exhausted key is deleted, as the api-key plugin does.
-		if row.Enabled && row.ConfigID == string(kind) {
-			return refuse2(dropKey(ctx, tx, row.ID), apierr.NewUnauthorized())
-		}
-		return refuse(apierr.NewUnauthorized())
+	if row.ConfigID != string(kind) || !row.Enabled {
+		return row, apierr.NewUnauthorized()
 	}
-	if ok, err := recordKeyUse(ctx, tx, row.ID); err != nil || !ok {
+	if s.spent(row) {
+		err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error { return dropKey(ctx, tx, row.ID) })
 		if err != nil {
-			return keyOutcome{}, err
+			return row, err
 		}
-		return refuse(apierr.NewUnauthorized())
+		return row, apierr.NewUnauthorized()
 	}
-	allowed, err := countKeyRequest(ctx, tx, row.ID, KeyRateWindow, KeyRateMax)
-	if err != nil {
-		return keyOutcome{}, err
-	}
-	if !allowed {
-		return refuse(&RateLimitError{RetryAfter: RetryAfterSeconds(s.now(), KeyRateWindow)})
-	}
-	meta, ok := ParseKeyMetadata(kind, row.Metadata)
-	if !ok {
-		return refuse(apierr.NewUnauthorized())
-	}
-	if kind == KeyService {
-		return s.serviceKey(ctx, tx, row, meta)
-	}
-	return s.personalToken(ctx, tx, row, meta)
+	return row, nil
 }
 
-// unusable is true when a key found by its hash cannot be used: another kind, disabled, expired or out of uses.
-func (s *Service) unusable(row FindKeyByHashRow, kind KeyKind) bool {
-	switch {
-	case row.ConfigID != string(kind), !row.Enabled:
-		return true
-	case row.ExpiresAt != nil && s.now().After(*row.ExpiresAt):
+// spent is true when a key is expired or out of uses.
+func (s *Service) spent(row FindKeyByHashRow) bool {
+	if row.ExpiresAt != nil && s.now().After(*row.ExpiresAt) {
 		return true
 	}
 	return row.Remaining != nil && *row.Remaining == 0 && row.RefillAmount == nil
 }
 
-// refuse2 is a refusal that first needs a write to succeed.
-func refuse2(writeErr, refusal error) (keyOutcome, error) {
-	if writeErr != nil {
-		return keyOutcome{}, writeErr
+// countRequest counts the request against the rate limit and records the use of the key, in one UPDATE.
+func (s *Service) countRequest(ctx context.Context, id string) error {
+	var allowed, exists bool
+	err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		var err error
+		allowed, err = countKeyRequest(ctx, tx, id, KeyRateWindow, KeyRateMax)
+		return err
+	})
+	if err != nil || allowed {
+		return err
 	}
-	return keyOutcome{err: refusal}, nil
+	// No row was updated: the limit is reached, or the key was deleted meanwhile.
+	err = s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
+		_, err := hasKey(ctx, tx, id)
+		exists = err == nil
+		if errors.Is(err, errGone) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return apierr.NewUnauthorized()
+	}
+	return &RateLimitError{RetryAfter: RetryAfterSeconds(s.now(), KeyRateWindow)}
 }
 
 // serviceKey: the organization exists and is not deleted; the role is the one fixed in the key.
-func (s *Service) serviceKey(ctx context.Context, tx db.Unscoped, row FindKeyByHashRow, meta KeyContext) (keyOutcome, error) {
+func (s *Service) serviceKey(ctx context.Context, tx db.Unscoped, row FindKeyByHashRow, meta KeyContext) (Principal, error) {
 	deleted, err := organizationDeleted(ctx, tx, row.ReferenceID)
 	if errors.Is(err, errGone) || (err == nil && deleted) {
-		return keyOutcome{err: apierr.NewUnauthorized()}, nil
+		return Principal{}, apierr.NewUnauthorized()
 	}
 	if err != nil {
-		return keyOutcome{}, err
+		return Principal{}, err
 	}
-	return keyOutcome{principal: Principal{
-		Actor: ActorService, ActorID: row.ID, TenantID: row.ReferenceID, Role: meta.Role, ProjectID: meta.ProjectID,
-	}}, nil
+	return Principal{Actor: ActorService, ActorID: row.ID, TenantID: row.ReferenceID, Role: meta.Role, ProjectID: meta.ProjectID}, nil
 }
 
 // personalToken: the organization of the token exists and is not deleted, and the user still is a
 // member of it; the role is read from the membership now, never from the token.
-func (s *Service) personalToken(ctx context.Context, tx db.Unscoped, row FindKeyByHashRow, meta KeyContext) (keyOutcome, error) {
+func (s *Service) personalToken(ctx context.Context, tx db.Unscoped, row FindKeyByHashRow, meta KeyContext) (Principal, error) {
 	deleted, err := organizationDeleted(ctx, tx, meta.OrganizationID)
 	if errors.Is(err, errGone) || (err == nil && deleted) {
-		return keyOutcome{err: apierr.NewUnauthorized()}, nil
+		return Principal{}, apierr.NewUnauthorized()
 	}
 	if err != nil {
-		return keyOutcome{}, err
+		return Principal{}, err
 	}
 	m, err := membershipOf(ctx, tx, row.ReferenceID, meta.OrganizationID)
 	if errors.Is(err, errGone) {
-		return keyOutcome{err: apierr.NewForbidden("Not a member of the organization of this token")}, nil
+		return Principal{}, apierr.NewForbidden("Not a member of the organization of this token")
 	}
 	if err != nil {
-		return keyOutcome{}, err
+		return Principal{}, err
 	}
 	if m.Deleted {
-		return keyOutcome{err: apierr.NewForbidden("This organization was deleted")}, nil
+		return Principal{}, apierr.NewForbidden("This organization was deleted")
 	}
 	role, ok := ParseRole(m.Role)
 	if !ok {
-		return keyOutcome{err: apierr.NewForbidden("")}, nil
+		return Principal{}, apierr.NewForbidden("")
 	}
-	return keyOutcome{principal: Principal{Actor: ActorUser, ActorID: row.ReferenceID, TenantID: meta.OrganizationID, Role: role}}, nil
+	return Principal{Actor: ActorUser, ActorID: row.ReferenceID, TenantID: meta.OrganizationID, Role: role}, nil
 }
 
 // checkProject refuses a key limited to a project that no longer exists in its organization.

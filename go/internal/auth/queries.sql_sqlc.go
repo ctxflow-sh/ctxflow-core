@@ -40,7 +40,9 @@ SET rate_prev_count = CASE
       ELSE 1 END,
     rate_window_start = CASE
       WHEN apikey.rate_window_start > t.current_window THEN apikey.rate_window_start
-      ELSE t.current_window END
+      ELSE t.current_window END,
+    last_request = now(),
+    updated_at = now()
 FROM (
   SELECT to_timestamp(floor(e.epoch / w.secs) * w.secs) AS current_window,
          to_timestamp((floor(e.epoch / w.secs) - 1) * w.secs) AS previous_window,
@@ -65,7 +67,8 @@ type ConsumeKeyRateParams struct {
 	WindowSeconds float64
 }
 
-// Counts one request of a key against its rate limit, in one atomic UPDATE; no row is updated when the
+// Counts one request of a key against its rate limit and records its use (last_request, updated_at, as the
+// api-key plugin does when it verifies one), in one atomic UPDATE; no row is updated when the
 // estimate would pass the maximum. Approximate sliding window over fixed windows aligned to the epoch
 // (database clock, so every worker agrees):
 //
@@ -203,6 +206,17 @@ func (q *Queries) FindSession(ctx context.Context, token string) (FindSessionRow
 	return i, err
 }
 
+const keyExists = `-- name: KeyExists :one
+SELECT id FROM apikey WHERE id = $1
+`
+
+func (q *Queries) KeyExists(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, keyExists, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const projectExists = `-- name: ProjectExists :one
 SELECT id FROM project WHERE tenant_id = $1 AND id = $2
 `
@@ -235,19 +249,6 @@ type RenewSessionParams struct {
 // Renews a session on read, like better-auth: a new expiry and the update time.
 func (q *Queries) RenewSession(ctx context.Context, arg RenewSessionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renewSession, arg.ExpiresAt, arg.UpdatedAt, arg.Token)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const touchKey = `-- name: TouchKey :execrows
-UPDATE apikey SET last_request = now(), updated_at = now() WHERE id = $1
-`
-
-// Records the use of a key, as the api-key plugin does when it verifies one.
-func (q *Queries) TouchKey(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.Exec(ctx, touchKey, id)
 	if err != nil {
 		return 0, err
 	}

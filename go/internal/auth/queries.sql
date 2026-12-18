@@ -42,12 +42,9 @@ WHERE key = @key_hash;
 -- name: DeleteKey :exec
 DELETE FROM apikey WHERE id = @id;
 
--- name: TouchKey :execrows
--- Records the use of a key, as the api-key plugin does when it verifies one.
-UPDATE apikey SET last_request = now(), updated_at = now() WHERE id = @id;
-
 -- name: ConsumeKeyRate :execrows
--- Counts one request of a key against its rate limit, in one atomic UPDATE; no row is updated when the
+-- Counts one request of a key against its rate limit and records its use (last_request, updated_at, as the
+-- api-key plugin does when it verifies one), in one atomic UPDATE; no row is updated when the
 -- estimate would pass the maximum. Approximate sliding window over fixed windows aligned to the epoch
 -- (database clock, so every worker agrees):
 --   estimated = prev_count * (1 - elapsed_in_window / window) + current_count
@@ -65,7 +62,9 @@ SET rate_prev_count = CASE
       ELSE 1 END,
     rate_window_start = CASE
       WHEN apikey.rate_window_start > t.current_window THEN apikey.rate_window_start
-      ELSE t.current_window END
+      ELSE t.current_window END,
+    last_request = now(),
+    updated_at = now()
 FROM (
   SELECT to_timestamp(floor(e.epoch / w.secs) * w.secs) AS current_window,
          to_timestamp((floor(e.epoch / w.secs) - 1) * w.secs) AS previous_window,
@@ -86,3 +85,6 @@ WHERE apikey.id = @id
 -- name: ProjectExists :one
 -- Whether the tenant has the project (the row-level security policy of the transaction applies too).
 SELECT id FROM project WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: KeyExists :one
+SELECT id FROM apikey WHERE id = @id;

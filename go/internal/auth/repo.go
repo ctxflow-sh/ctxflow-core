@@ -73,16 +73,7 @@ func dropKey(ctx context.Context, tx db.Unscoped, id string) error {
 	return nil
 }
 
-// touchKey records the use of a key; false when the key is gone.
-func recordKeyUse(ctx context.Context, tx db.Unscoped, id string) (bool, error) {
-	n, err := New(db.Q(tx)).TouchKey(ctx, id)
-	if err != nil {
-		return false, fmt.Errorf("touch key: %w", err)
-	}
-	return n > 0, nil
-}
-
-// consumeKeyRate counts one request of the key; false when the limit is reached.
+// countKeyRequest counts one request of the key and records its use; false when the limit is reached.
 func countKeyRequest(ctx context.Context, tx db.Unscoped, id string, window time.Duration, maxRequests int) (bool, error) {
 	n, err := New(db.Q(tx)).ConsumeKeyRate(ctx, ConsumeKeyRateParams{ID: id, WindowSeconds: window.Seconds(), MaxRequests: float64(maxRequests)})
 	if err != nil {
@@ -101,4 +92,10 @@ func hasProject(ctx context.Context, tx db.TenantTx, tenantID, projectID string)
 		return false, fmt.Errorf("find project: %w", err)
 	}
 	return true, nil
+}
+
+// hasKey is nil when the key row exists, and errGone when it does not.
+func hasKey(ctx context.Context, tx db.Unscoped, id string) (string, error) {
+	got, err := New(db.Q(tx)).KeyExists(ctx, id)
+	return found(got, err, "find key")
 }
