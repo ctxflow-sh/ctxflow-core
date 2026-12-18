@@ -30,7 +30,7 @@ func registerMetrics(a *api.API, svc *Service) {
 		if err := in.checkOrder(); err != nil {
 			return nil, err
 		}
-		out, err := svc.EnvironmentMetrics(ctx, ctxOf(t), in.EnvironmentID, MetricsQuery{From: in.From, To: in.To, Agent: in.Agent})
+		out, err := svc.EnvironmentMetrics(ctx, ctxOf(t), in.EnvironmentID, MetricsQuery{Range: in.window(), Agent: nonEmpty(in.Agent)})
 		return &metricsOutput{Body: environmentMetricsBody(out)}, err
 	})
 }

@@ -3,7 +3,6 @@ package analytics
 import (
 	"fmt"
 	"strings"
-	"time"
 )
 
 // The metrics of an environment: M3, M4, M5 and C6 as numerator and denominator. Port of shared/metrics.ts.
@@ -57,10 +56,11 @@ var metricCatalog = map[string]metricSpec{
 const emptyMetricReason = "Nothing to count for these filters"
 
 // MetricsQuery is the slice of an environment the metrics read: `from` inclusive and `to` exclusive on the arrival of the
-// spans, and the agent ("" for every agent).
+// spans, and the agent (nil for every agent).
 type MetricsQuery struct {
-	From, To time.Time
-	Agent    string
+	Range
+	// Agent is the agent id; nil for every agent.
+	Agent *string
 }
 
 // MetricResult is one metric as a numerator and a denominator; the ratio is a convenience, never the only figure.
@@ -83,6 +83,14 @@ type EnvironmentMetrics struct {
 	EnvironmentID string
 	Query         MetricsQuery
 	Metrics       []MetricResult
+}
+
+// agentOf is the agent of the query, "" for none.
+func (q MetricsQuery) agentOf() string {
+	if q.Agent == nil {
+		return ""
+	}
+	return *q.Agent
 }
 
 // metricSum is a numerator and a denominator.

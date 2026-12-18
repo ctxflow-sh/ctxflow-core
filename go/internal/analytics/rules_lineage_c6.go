@@ -20,9 +20,6 @@ const (
 	codeHashMatch      = "hash_match"
 	codeHashMismatch   = "hash_mismatch"
 	stateAmbiguous     = "ambiguous"
-	stateStale         = "stale"
-	stateCurrent       = "current"
-	stateUnknown       = "unknown"
 	reasonPollWindow   = "within_poll_window"
 	reasonResyncGap    = "resync_gap"
 	reasonMultipleIdx  = "multiple_indexes"
@@ -313,9 +310,9 @@ type hashCandidate struct {
 	ord    int
 }
 
-// candidatesOf is the candidate hashes of the item: its span hash, else those of the indexes at cur then nxt, else a
+// hashCandidatesOf is the candidate hashes of the item: its span hash, else those of the indexes at cur then nxt, else a
 // null one.
-func candidatesOf(s evalSubject, perIndex []indexVerdict) []hashCandidate {
+func hashCandidatesOf(s evalSubject, perIndex []indexVerdict) []hashCandidate {
 	if s.spanHash != nil {
 		return []hashCandidate{{hash: s.spanHash, grp: "cur"}}
 	}

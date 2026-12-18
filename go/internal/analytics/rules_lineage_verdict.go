@@ -15,7 +15,7 @@ func lineageVerdict(s evalSubject, env lineageEnv, index []indexEvt, sources *so
 	}
 	c4 := c4Of(s, env, index, tq)
 	eff := effectiveVersionOf(s, index, tq)
-	cands := candidatesOf(s, c4.perIndex)
+	cands := hashCandidatesOf(s, c4.perIndex)
 	outs := make([]candidateOutcome, len(cands))
 	states := map[string]bool{}
 	for i, c := range cands {

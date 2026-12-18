@@ -97,9 +97,7 @@ func environmentMetricsBody(e EnvironmentMetrics) EnvironmentMetricsBody {
 		EnvironmentID: e.EnvironmentID, Range: MetricsRangeBody{From: isoMillis(e.Query.From), To: isoMillis(e.Query.To)},
 		Metrics: make([]MetricResultBody, len(e.Metrics)),
 	}
-	if e.Query.Agent != "" {
-		b.AgentID = &e.Query.Agent
-	}
+	b.AgentID = e.Query.Agent
 	for i, m := range e.Metrics {
 		b.Metrics[i] = metricResultBody(m)
 	}
