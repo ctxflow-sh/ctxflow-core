@@ -5,6 +5,9 @@ A rewrite of the core in Go. Structure, layers, libraries and gates: [ARCHITECTU
 ## Build and run
 
 ```sh
+# from the repository root: build the web app, then copy it into the binary
+node scripts/client-contract.ts && pnpm exec vite build
+make -C go spa
 cd go
 go build -o ctxflow ./cmd/ctxflow
 CTXFLOW_DATABASE_URL=postgres://user:pass@localhost:5432/ctxflow ./ctxflow serve
@@ -13,6 +16,8 @@ curl localhost:3000/api/v1/openapi.json   # the public OpenAPI 3.1 document
 ```
 
 `SIGINT` or `SIGTERM` stops the server: it stops accepting connections, lets in-flight requests finish (up to 25 s) and exits 0. The grace is 25 s, so the container stop grace must be longer; a second signal kills the process at once.
+
+Without the two web-app steps the binary still builds and serves the API, but every page answers 404 and `serve` logs a warning at start. `CTXFLOW_SPA_DIR` serves the app from a directory instead. A port already in use stops `serve` at start with exit code 1, before any background job runs.
 
 Health answers 503 when the database ping does not finish in 5 s (the Node server waits without limit).
 

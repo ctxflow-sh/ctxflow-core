@@ -49,6 +49,12 @@ type fileTag struct {
 // New returns the handler of the web app files (see Files).
 func New(files fs.FS) *Handler { return &Handler{files: files} }
 
+// HasApp reports whether the files hold the web app (an index.html). A binary built without `make spa` has none.
+func (h *Handler) HasApp() bool {
+	_, err := fs.Stat(h.files, indexFile)
+	return err == nil
+}
+
 // WithTurns sets the resolver of the trace id URLs; without one they load the app like any other page.
 func (h *Handler) WithTurns(t Turns) *Handler {
 	h.turns = t

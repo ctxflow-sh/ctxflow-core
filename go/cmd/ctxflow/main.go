@@ -142,6 +142,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !oauthCfg.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	webApp := spa.New(spa.Files(cfg.SPADir))
+	if !webApp.HasApp() {
+		logger.Warn("no web app: the binary was built without `make spa` and CTXFLOW_SPA_DIR is not set; every page answers 404, the API works")
+	}
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version, Fallback: webApp})
 	licenses := license.NewService(pool, licenseCfg, logger)
 	meter := limits.NewService(pool, licenses, logger)
@@ -204,11 +207,22 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	licenses.InstallEnvCert(ctx)
 	licenses.StartEnvActivation(ctx)
 
-	startJobs(ctx, logger, cfg, runner)
-	defer drainJobs(ctx, logger, runner, purger, kicker)
+	return listenAndServe(ctx, logger, cfg, handler, runner, purger, kicker)
+}
 
-	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
-	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
+// listenAndServe serves handler and runs the background jobs. The jobs start only once the listener is open: a port
+// in use stops the process before any sweep runs. On any return, runCtx ends first (deferred last), so drainJobs
+// does not wait on a runner that is still looping.
+func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, handler http.Handler, runner *jobs.Runner, purger *purge.Service, kicker *projection.Kicker) error {
+	runCtx, stop := context.WithCancel(ctx)
+	defer drainJobs(ctx, logger, runner, purger, kicker)
+	defer stop()
+
+	ready := func(a net.Addr) {
+		logger.Info("server listening", "addr", a.String())
+		startJobs(runCtx, logger, cfg, runner)
+	}
+	if err := httpserver.Run(runCtx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
 		return err
 	}
 	logger.Info("server stopped")
