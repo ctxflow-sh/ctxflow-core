@@ -1,5 +1,10 @@
 package analytics
 
+import (
+	"sort"
+	"time"
+)
+
 // The lineage verdict of a retrieved item: the state of its chunk in the index and of its source when it was retrieved.
 // This port decides the verdicts that need no observer event: an item that cannot be checked, a record, an item with no
 // retrieval time or no source id, and an environment with no index or source signal. An item that needs the events of
@@ -18,6 +23,7 @@ type ItemLineage struct {
 	SourceReason       string
 	SourceUnlockedBy   *string
 	Published          PublishedSource
+	Latest             *LatestSource
 	HashOrigin         *string
 	VersionsLookedUp   bool
 	Confidence         string
@@ -34,14 +40,6 @@ type PublishedSource struct {
 	Version      *string
 	VersionFacts *VersionFacts
 	Level        *string
-}
-
-// lineageSubject is what the verdict reads of an item.
-type lineageSubject struct {
-	verifiable bool
-	kind       string
-	sourceID   *string
-	hasTime    bool
 }
 
 // lineageReasonText is the sentence of each reason code of C4 and C6.
@@ -95,41 +93,96 @@ func unlockedByOf(code string) *string {
 	return nil
 }
 
-// c4Gate is the validity of a chunk before any index event is read.
-func c4Gate(s lineageSubject, present map[Signal]bool) string {
-	switch {
-	case !s.verifiable:
-		return "not_verifiable"
-	case s.kind != "chunk":
-		return "not_a_chunk"
-	case !s.hasTime:
-		return "no_retrieval_time"
-	case !present[S9]:
-		return "no_index_signal"
-	}
-	return "never_observed"
+// LatestSource is the newest read of the source of an item, at any time.
+type LatestSource struct {
+	Version      *string
+	VersionFacts *VersionFacts
+	Hash         *string
+	ObservedAt   string
+	Deleted      bool
+	Level        string
 }
 
-// c6Gate is the state of the source before any source read is read.
-func c6Gate(s lineageSubject, present map[Signal]bool) string {
-	switch {
-	case !s.verifiable:
-		return "not_verifiable"
-	case s.sourceID == nil:
-		return "no_source_id"
-	case !s.hasTime:
-		return "no_retrieval_time"
-	case !present[S10]:
-		return "no_source_signal"
+func isoOfMicros(us int64) string { return isoMillis(time.UnixMicro(us)) }
+
+// publishedOfEvent is the version and hash that a source event publishes (none for a delete, no hash at level N1).
+func publishedOfEvent(e SourceEvent) (version, hash *string) {
+	if e.Op == "delete" {
+		return nil, nil
 	}
-	return "source_not_observed"
+	if e.Level == "N1" {
+		return e.Version, nil
+	}
+	return e.Version, e.SourceHash
 }
 
-func lineageOf(s lineageSubject, present map[Signal]bool) ItemLineage {
-	c4, c6 := c4Gate(s, present), c6Gate(s, present)
+func latestOfEvent(facts *VersionFacts, e *SourceEvent) *LatestSource {
+	if e == nil {
+		return nil
+	}
+	version, hash := publishedOfEvent(*e)
+	return &LatestSource{Version: version, VersionFacts: facts, Hash: hash, ObservedAt: isoOfMicros(e.ObservedAt), Deleted: e.Op == "delete", Level: e.Level}
+}
+
+func uniqSortedSeqs(lists ...[]int64) []int64 {
+	seen := map[int64]bool{}
+	out := []int64{}
+	for _, l := range lists {
+		for _, n := range l {
+			if !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
+	return out
+}
+
+func nonNilSeqs(l []int64) []int64 {
+	if l == nil {
+		return []int64{}
+	}
+	return l
+}
+
+func nonNilStrings(l []string) []string {
+	if l == nil {
+		return []string{}
+	}
+	return l
+}
+
+// itemLineageOf is the wire lineage of an evaluated item. versionFacts gives the facts of a version key in the series
+// of the item's source.
+func itemLineageOf(item LineageItem, ev EvaluatedItem, versionFacts func(key *string) *VersionFacts, looksUp bool) ItemLineage {
+	v := ev.Verdict
+	var t *string
+	if item.T != nil {
+		t = strp(isoOfMicros(*item.T))
+	}
+	var latest *LatestSource
+	if ev.Latest != nil {
+		version, hash := publishedOfEvent(*ev.Latest)
+		latest = latestOfEvent(versionFacts(versionKey(version, hash)), ev.Latest)
+	}
+	validityUnlock, sourceUnlock := (*string)(nil), (*string)(nil)
+	if v.Validity == "unknown" {
+		validityUnlock = unlockedByOf(v.ValidityReasonCode)
+	}
+	if v.SourceState == "unknown" {
+		sourceUnlock = unlockedByOf(v.SourceReasonCode)
+	}
 	return ItemLineage{
-		Validity: "unknown", ValidityReasonCode: c4, ValidityReason: lineageReasonText[c4], ValidityUnlockedBy: unlockedByOf(c4),
-		SourceState: "unknown", SourceReasonCode: c6, SourceReason: lineageReasonText[c6], SourceUnlockedBy: unlockedByOf(c6),
-		Confidence: "unresolved", IndexNames: []string{}, IndexEventIDs: []int64{}, SourceEventIDs: []int64{}, EvidenceIDs: []int64{},
+		T: t, TOrigin: item.TOrigin,
+		Validity: v.Validity, ValidityReasonCode: v.ValidityReasonCode, ValidityReason: lineageReasonText[v.ValidityReasonCode], ValidityUnlockedBy: validityUnlock,
+		SourceState: v.SourceState, SourceReasonCode: v.SourceReasonCode, SourceReason: lineageReasonText[v.SourceReasonCode], SourceUnlockedBy: sourceUnlock,
+		Published: PublishedSource{
+			SourceName: v.SourceName, Hash: v.PublishedHash, Version: v.PublishedVersion,
+			VersionFacts: versionFacts(versionKey(v.PublishedVersion, v.PublishedHash)), Level: v.PublishedLevel,
+		},
+		HashOrigin: v.HashOrigin, VersionsLookedUp: looksUp, Latest: latest, Confidence: v.Confidence,
+		IndexNames: nonNilStrings(v.IndexNames), IndexEventIDs: nonNilSeqs(v.IndexEventSeqs), SourceEventIDs: nonNilSeqs(v.SourceEventSeqs),
+		EvidenceIDs: uniqSortedSeqs(v.IndexEvidenceSeqs, v.SourceEvidenceSeqs),
 	}
 }

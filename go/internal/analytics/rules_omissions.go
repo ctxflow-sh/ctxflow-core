@@ -12,11 +12,6 @@ import (
 // stale-context omissions of a turn and the per-tool stats as pure functions of what the repo reads. The reference is
 // server/analytics/omissions.repo.ts, shared/omissions.ts and the tool part of server/analytics/actions.repo.ts.
 
-// staleContextComputed says whether the omissions readers compute `stale_context`. It needs the lineage engine
-// (c6Aggregate, c6Availability, evaluateItems): until it lands the kind is unavailable with staleNotComputed, as in the
-// turns code (kindsOf in service_turns.go). Only the readers of this file consult it.
-const staleContextComputed = false
-
 // c6CappedReason is why a count of `stale_context` is an undercount: the engine reads the newest items only.
 const c6CappedReason = "Counted on the newest 20,000 retrieved items of the range"
 
@@ -105,8 +100,6 @@ func kindReasons(present map[Signal]bool, hasRetrieval bool, c6 *why) map[string
 		w := unavailableWhy(spec.requires, spec.needsRetrieval, present, hasRetrieval)
 		switch {
 		case w != nil:
-		case needsKnownC6(kind) && !staleContextComputed:
-			w = &why{reason: staleNotComputed}
 		case needsKnownC6(kind):
 			w = c6
 		}

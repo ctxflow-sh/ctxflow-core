@@ -257,7 +257,7 @@ func lineageBodyOf(l ItemLineage) ItemLineageBody {
 			SourceName: l.Published.SourceName, Hash: l.Published.Hash, Version: l.Published.Version,
 			VersionFacts: nullableOf(l.Published.VersionFacts), Level: l.Published.Level,
 		},
-		HashOrigin: l.HashOrigin, VersionsLookedUp: l.VersionsLookedUp, Confidence: l.Confidence, IndexNames: l.IndexNames,
+		HashOrigin: l.HashOrigin, VersionsLookedUp: l.VersionsLookedUp, Latest: latestBodyOf(l.Latest), Confidence: l.Confidence, IndexNames: l.IndexNames,
 		IndexEventIDs: l.IndexEventIDs, SourceEventIDs: l.SourceEventIDs, EvidenceIDs: l.EvidenceIDs,
 	}
 }
@@ -316,4 +316,11 @@ func turnDetailBody(d TurnDetail) TurnDetailBody {
 		})
 	}
 	return out
+}
+
+func latestBodyOf(l *LatestSource) api.Nullable[LatestSourceBody] {
+	if l == nil {
+		return api.Nullable[LatestSourceBody]{}
+	}
+	return api.Some(LatestSourceBody{Version: l.Version, VersionFacts: nullableOf(l.VersionFacts), Hash: l.Hash, ObservedAt: l.ObservedAt, Deleted: l.Deleted, Level: l.Level})
 }

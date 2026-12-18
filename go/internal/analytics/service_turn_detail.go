@@ -85,10 +85,6 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	present, err := loadSignals(ctx, tx, env)
-	if err != nil {
-		return TurnDetail{}, err
-	}
 	in := turnCallInput{envID: env.EnvironmentID, trace: view.Trace, turnSpanID: view.SpanID, stepSpanRef: view.Turn.Step.Value}
 	writeIDs := []int64{}
 	for _, w := range in.recordWriteSpans() {
@@ -118,7 +114,7 @@ func readTurnDetail(ctx context.Context, tx db.TenantTx, env db.Environment, vie
 	if err != nil {
 		return TurnDetail{}, err
 	}
-	views, err := itemViews(ctx, tx, env, view, read.Calls, items, present)
+	views, err := itemViews(ctx, tx, env, view, read.Calls, items)
 	if err != nil {
 		return TurnDetail{}, err
 	}
@@ -294,46 +290,67 @@ func loadItemFacts(ctx context.Context, tx db.TenantTx, env db.Environment, flat
 	return out, err
 }
 
+// shownLineageItem is a shown item as the lineage engine takes it: its retrieval time is the call start, else the turn start.
+func shownLineageItem(view TurnView, f flatItem) LineageItem {
+	row := f.row
+	item := LineageItem{Kind: row.Kind, ItemRef: row.ItemRef, Verifiable: row.Verifiable, Declared: row.Declared}
+	if t := itemTime(view, f.call); t != nil {
+		us := t.UnixMicro()
+		item.T = &us
+	}
+	_, item.TOrigin = lineageTime(view, f.call)
+	return item
+}
+
 // itemViewOf is one item with its title, version, number and lineage.
-func itemViewOf(view TurnView, f flatItem, facts itemFacts, present map[Signal]bool) ContextItemView {
+func itemViewOf(view TurnView, f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem) ContextItemView {
 	row := f.row
 	id := row.Declared[declaredSourceID]
 	series := facts.docVersions[id]
 	if row.Kind == "record" {
 		series = facts.recVersions[id]
 	}
+	versionOf := func(key *string) *VersionFacts {
+		if key == nil || id == "" {
+			return nil
+		}
+		if vf, ok := series[*key]; ok {
+			return &vf
+		}
+		return nil
+	}
 	v := ContextItemView{
 		Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredC1: row.Declared, HasContentHash: row.ContentHash != nil,
 	}
-	if key := versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash])); key != nil && id != "" {
-		if facts, ok := series[*key]; ok {
-			v.Version = &facts
-		}
-	}
+	v.Version = versionOf(versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash])))
 	if t, ok := facts.titles[id]; ok && id != "" {
 		v.SourceTitle = &t
 	}
 	if n, ok := facts.ordinals[chunkKey(id, row.ItemRef)]; ok && row.Kind == "chunk" && row.Identified {
 		v.ChunkOrdinal = &n
 	}
-	v.Lineage = lineageOf(lineageSubject{
-		verifiable: row.Verifiable, kind: row.Kind, sourceID: nonEmpty(id), hasTime: itemTime(view, f.call) != nil,
-	}, present)
-	v.Lineage.VersionsLookedUp = id != ""
-	v.Lineage.T, v.Lineage.TOrigin = lineageTime(view, f.call)
+	v.Lineage = itemLineageOf(item, ev, versionOf, id != "")
 	return v
 }
 
 // itemViews are the items of each call (the first maxItemsPerCall) with their titles, versions, numbers and lineage.
-func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow, present map[Signal]bool) (map[string][]ContextItemView, error) {
+func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view TurnView, calls []ToolCall, items map[string][]ItemRow) (map[string][]ContextItemView, error) {
 	flat := shownItems(calls, items)
 	facts, err := loadItemFacts(ctx, tx, env, flat)
 	if err != nil {
 		return nil, err
 	}
+	lineage := make([]LineageItem, len(flat))
+	for i, f := range flat {
+		lineage[i] = shownLineageItem(view, f)
+	}
+	evaluated, err := evaluateItems(ctx, tx, env, lineage)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string][]ContextItemView{}
-	for _, f := range flat {
-		out[f.call.ID] = append(out[f.call.ID], itemViewOf(view, f, facts, present))
+	for i, f := range flat {
+		out[f.call.ID] = append(out[f.call.ID], itemViewOf(view, f, facts, lineage[i], evaluated[i]))
 	}
 	return out, nil
 }

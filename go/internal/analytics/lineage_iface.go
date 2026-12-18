@@ -153,9 +153,3 @@ type EvaluatedItem struct {
 func evaluateItems(ctx context.Context, tx db.TenantTx, env db.Environment, items []LineageItem) ([]EvaluatedItem, error) {
 	return evaluateWith(ctx, tx, env, items, nil)
 }
-
-// The entry points the omissions and health readers call. The compiler pins their signatures here.
-var (
-	_ = evaluateItems
-	_ = c6Availability
-)

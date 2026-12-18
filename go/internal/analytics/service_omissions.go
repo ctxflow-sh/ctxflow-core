@@ -47,7 +47,7 @@ func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) 
 // scopeC6 is why C6 cannot be shown for `stale_context` in the scope: nil when it was not asked for, the signals are
 // missing, or some retrieved item has a known state.
 func scopeC6(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, present map[Signal]bool, wanted bool) (*why, error) {
-	if !staleContextComputed || !wanted || !staleRequirementsMet(present) {
+	if !wanted || !staleRequirementsMet(present) {
 		return nil, nil
 	}
 	return c6Availability(ctx, tx, env, scope)
@@ -85,7 +85,7 @@ func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 	}
 	var stale *C6Aggregate
 	var c6 *why
-	if staleContextComputed && staleRequirementsMet(present) {
+	if staleRequirementsMet(present) {
 		agg, err := c6Aggregate(ctx, tx, env, C6Scope{From: &w.From, To: &w.To, Agent: w.Agent}, C6Options{})
 		if err != nil {
 			return OmissionSummary{}, err
@@ -448,7 +448,7 @@ func omissionsOfViews(ctx context.Context, tx db.TenantTx, env db.Environment, v
 	if err != nil {
 		return nil, err
 	}
-	if !staleContextComputed || !hasString(kinds, "stale_context") {
+	if !hasString(kinds, "stale_context") {
 		return out, nil
 	}
 	stale, err := staleOmissionsOf(ctx, tx, env, views)

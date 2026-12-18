@@ -18,10 +18,6 @@ import (
 // noRetrievalReason is why a kind that needs retrieval calls is unavailable when the environment has none.
 const noRetrievalReason = "Needs retrieval calls: none recorded in this environment"
 
-// staleNotComputed is why the stale-context kind is unavailable even when its signals are present: the lineage of the
-// items (C4 and C6) is not computed by this server yet.
-const staleNotComputed = "Stale context needs the lineage of the retrieved items, which this server does not compute yet"
-
 // omissionSpec is what a kind needs: the signals, and whether it needs a retrieval call in the environment.
 var omissionSpecs = map[string]struct {
 	requires       []Signal
@@ -39,7 +35,8 @@ type kindSet struct {
 	Unavailable []UnavailableOmissionKind
 }
 
-// loadKindSet reads the signals and the retrieval probe of the environment.
+// loadKindSet reads the signals, the retrieval probe and, for stale context, whether some item of the environment has a
+// known C6 state.
 func loadKindSet(ctx context.Context, tx db.TenantTx, env db.Environment) (kindSet, error) {
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
@@ -49,30 +46,16 @@ func loadKindSet(ctx context.Context, tx db.TenantTx, env db.Environment) (kindS
 	if err != nil {
 		return kindSet{}, err
 	}
-	return kindsOf(present, hasRetrieval), nil
-}
-
-// kindsOf is a pure function of the signals present and of whether the environment has a retrieval call.
-func kindsOf(present map[Signal]bool, hasRetrieval bool) kindSet {
-	out := kindSet{Available: map[string]bool{}, Unavailable: []UnavailableOmissionKind{}}
-	for _, kind := range omissionKinds {
-		spec := omissionSpecs[kind]
-		var reason string
-		var unlockedBy *string
-		switch missing := missing(spec.requires, present); {
-		case len(missing) > 0:
-			reason, unlockedBy = missingSignalsReason(missing), strp(missingSignalsUnlockedBy(missing))
-		case spec.needsRetrieval && !hasRetrieval:
-			reason, unlockedBy = noRetrievalReason, strp(signalCatalog[S4].name+": "+signalCatalog[S4].unlockedBy)
-		case kind == "stale_context":
-			reason = staleNotComputed
-		default:
-			out.Available[kind] = true
-			continue
-		}
-		out.Unavailable = append(out.Unavailable, UnavailableOmissionKind{Kind: kind, Reason: reason, UnlockedBy: unlockedBy})
+	c6, err := scopeC6(ctx, tx, env, C6Scope{}, present, true)
+	if err != nil {
+		return kindSet{}, err
 	}
-	return out
+	available, unavailable := splitKinds(kindReasons(present, hasRetrieval, c6), "")
+	out := kindSet{Available: map[string]bool{}, Unavailable: unavailable}
+	for _, k := range available {
+		out.Available[k] = true
+	}
+	return out, nil
 }
 
 // omissionsOfTurns is the omissions of these turns by turn ref, only of the available kinds.
@@ -94,6 +77,16 @@ func omissionsOfTurns(ctx context.Context, tx db.TenantTx, env db.Environment, v
 			}
 		}
 		out[v.Ref] = kept
+	}
+	if !kinds.Available["stale_context"] {
+		return out, nil
+	}
+	stale, err := staleOmissionsOf(ctx, tx, env, views)
+	if err != nil {
+		return nil, err
+	}
+	for ref, rows := range stale {
+		out[ref] = append(out[ref], rows...)
 	}
 	return out, nil
 }
