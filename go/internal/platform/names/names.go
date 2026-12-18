@@ -15,13 +15,12 @@ import (
 // maxSlugLength is the longest slug.
 const maxSlugLength = 48
 
-// Issue is a VALIDATION error on the field "name", worded like zod.
+// Issue is a VALIDATION error on the field "name", for a name that is empty or too long.
 func Issue(message string) *apierr.Error {
 	return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"name"}, Message: message}})
 }
 
-// Trim trims a name and checks its length: 1 to max characters after trimming, as the contract schemas do
-// (z.string().trim().min(1).max(max)). Like zod, it counts UTF-16 code units, so a character outside the basic plane
+// Trim trims a name and checks its length: 1 to max characters after trimming, as the contract schemas do. It counts UTF-16 code units (the length of a JavaScript string, which clients check), so a character outside the basic plane
 // counts twice. The error is VALIDATION on the field "name".
 func Trim(name string, max int) (string, error) {
 	name = strings.TrimSpace(name)

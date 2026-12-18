@@ -222,7 +222,7 @@ func schemaName(t reflect.Type, hint string) string {
 }
 
 // finalize makes the registry ready to serve and to document: extra body fields are stripped, not
-// rejected (the contract is validated like zod, which strips), and the schema of an
+// rejected (a client may send fields a newer contract adds), and the schema of an
 // issue path is a string or a number.
 func (a *API) finalize() {
 	seen := map[*huma.Schema]bool{}

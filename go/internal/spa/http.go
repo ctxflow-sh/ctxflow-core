@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 const (
@@ -101,11 +103,11 @@ func (h *Handler) redirectTrace(w http.ResponseWriter, r *http.Request, p string
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 	case perr != nil || eerr != nil:
 		// A malformed percent escape names no environment.
-		writeNotFound(w, r, "Not found")
+		writeNotFound(w, "Not found")
 	case !session:
 		return false
 	case notFound != "":
-		writeNotFound(w, r, notFound)
+		writeNotFound(w, notFound)
 	default:
 		target := "/projects/" + m[1] + "/environments/" + m[2] + "/turns/" + url.PathEscape(ref) + m[4]
 		if r.URL.RawQuery != "" {
@@ -120,7 +122,7 @@ func (h *Handler) redirectTrace(w http.ResponseWriter, r *http.Request, p string
 // It is the fallback of the router (api.Config.Fallback) and never sees a path under /api or /v1.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || serverDocuments.MatchString(r.URL.Path) {
-		writeNotFound(w, r, "Not Found")
+		writeNotFound(w, "Not Found")
 		return
 	}
 	if name := cleanAssetPath(r.URL.Path); name != "" && name != indexFile {
@@ -129,18 +131,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasPrefix(r.URL.Path, assetsPrefix) {
 			// A missing build asset is a 404, never the app shell (a stale page asks for old hashes).
-			writeNotFound(w, r, "Not Found")
+			writeNotFound(w, "Not Found")
 			return
 		}
 	}
 	accept := r.Header.Values("Accept")
 	if !acceptsHTML(strings.Join(accept, ", "), len(accept) > 0) {
-		writeNotFound(w, r, "Not Found")
+		writeNotFound(w, "Not Found")
 		return
 	}
 	index, err := fs.ReadFile(h.files, indexFile)
 	if err != nil {
-		writeNotFound(w, r, "Not Found")
+		writeNotFound(w, "Not Found")
 		return
 	}
 	hd := w.Header()
@@ -208,30 +210,16 @@ func (h *Handler) etagOf(name string, info fs.FileInfo, rs io.ReadSeeker) (strin
 	return etag, true
 }
 
-// writeNotFound answers the 404 of a page request, with a JSON error body.
-func writeNotFound(w http.ResponseWriter, r *http.Request, message string) {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
+// writeNotFound answers the 404 of a page request, with the standard error envelope as JSON.
+func writeNotFound(w http.ResponseWriter, message string) {
 	hd := w.Header()
 	hd.Set("Content-Type", "application/json")
 	hd.Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusNotFound)
-	// The shape and the indentation of the error page that clients of the app already parse.
-	body, _ := json.MarshalIndent(notFoundBody{
-		Error: true, URL: scheme + "://" + r.Host + r.URL.RequestURI(),
-		StatusCode: http.StatusNotFound, StatusMessage: message, Message: message,
-	}, "", "  ") // a struct of plain fields always marshals
+	body, _ := json.Marshal(map[string]any{
+		"defined": false, "code": apierr.NotFound, "status": http.StatusNotFound, "message": message,
+	}) // plain fields always marshal
 	_, _ = w.Write(body)
-}
-
-type notFoundBody struct {
-	Error         bool   `json:"error"`
-	URL           string `json:"url"`
-	StatusCode    int    `json:"statusCode"`
-	StatusMessage string `json:"statusMessage"`
-	Message       string `json:"message"`
 }
 
 func redirect(w http.ResponseWriter, target string, code int) {
