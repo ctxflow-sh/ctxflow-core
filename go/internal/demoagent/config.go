@@ -2,14 +2,18 @@ package demoagent
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
+
+	whatwg "github.com/nationallibraryofnorway/whatwg-url/url"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
 )
 
 const (
 	urlVar         = "CTXFLOW_DEMO_AGENT_URL"
 	sharedKeyVar   = "CTXFLOW_DEMO_AGENT_SECRET"
 	otlpVar        = "CTXFLOW_DEMO_AGENT_OTLP_ENDPOINT"
+	baseURLVar     = "BETTER_AUTH_URL"
 	minSecretBytes = 32
 )
 
@@ -32,10 +36,11 @@ type Setting struct {
 	Warning string
 }
 
-// ReadSetting reads the demo agent setting through getenv. The demo is off when the URL is unset; a bad URL or secret
-// turns it off with a warning. baseURL is the public URL of the app, the default origin of the traces endpoint.
-func ReadSetting(getenv func(string) string, baseURL string) Setting {
-	env := func(name string) string { return strings.TrimSpace(getenv(name)) }
+// ReadSetting reads the demo agent setting through getenv: the one reader of these variables, as demoAgentConfig() in
+// the Node server. The demo is off when the URL is unset; a bad URL, secret or traces endpoint turns it off with a
+// warning. BETTER_AUTH_URL, the public URL of the app, is the default origin of the traces endpoint.
+func ReadSetting(getenv func(string) string) Setting {
+	env := func(name string) string { return operationaccess.JSTrim(getenv(name)) }
 	raw := env(urlVar)
 	if raw == "" {
 		return Setting{}
@@ -50,22 +55,22 @@ func ReadSetting(getenv func(string) string, baseURL string) Setting {
 	}
 	otlp := env(otlpVar)
 	if otlp == "" {
-		otlp = strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/v1/traces"
+		otlp = strings.TrimRight(env(baseURLVar), "/") + "/v1/traces"
 	}
-	if parsed, err := url.Parse(otlp); err != nil || parsed.Scheme == "" || parsed.Host == "" {
+	if _, err := whatwg.Parse(otlp); err != nil {
 		return Setting{Warning: otlpVar + " (or BETTER_AUTH_URL) must give a valid URL: the demo agent is off"}
 	}
-	return Setting{Config: &Config{URL: strings.TrimRight(raw, "/"), Origin: u.Scheme + "://" + u.Host, Secret: secret, OTLPEndpoint: otlp}}
+	return Setting{Config: &Config{URL: strings.TrimRight(raw, "/"), Origin: u.Scheme() + "://" + u.Host(), Secret: secret, OTLPEndpoint: otlp}}
 }
 
 // serviceURL parses value as an https URL, or http on localhost; nil when it is neither.
-func serviceURL(value string) *url.URL {
-	u, err := url.Parse(value)
-	if err != nil || u.Host == "" {
+func serviceURL(value string) *whatwg.Url {
+	u, err := whatwg.Parse(value)
+	if err != nil {
 		return nil
 	}
 	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
-	if u.Scheme == "https" || (u.Scheme == "http" && local) {
+	if u.Scheme() == "https" || (u.Scheme() == "http" && local) {
 		return u
 	}
 	return nil

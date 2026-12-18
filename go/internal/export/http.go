@@ -1,8 +1,10 @@
 package export
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"math"
 	"net/http"
@@ -79,7 +81,11 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request, t guard.Tenant)
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	if err := s.run(ctx, query); err != nil {
-		h.log.Error("export: stream failed", "tenantId", c.TenantID, "projectId", projectID, "error", err.Error())
+		level := slog.LevelError
+		if errors.Is(err, context.Canceled) {
+			level = slog.LevelWarn // the client went away
+		}
+		h.log.Log(ctx, level, "export: stream failed", "tenantId", c.TenantID, "projectId", projectID, "error", err.Error())
 		// No `end` line: the client sees a broken download.
 		panic(http.ErrAbortHandler)
 	}
@@ -123,13 +129,35 @@ func (s *stream) write(text string) error {
 	return s.rc.Flush()
 }
 
-// line is the NDJSON text of one line.
+// line is the NDJSON text of one line, written as JSON.stringify writes it: `<`, `>`, `&`, U+2028 and U+2029 stay raw.
 func line(v any) (string, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return "", err
 	}
-	return string(b) + "\n", nil
+	return string(rawLineSeparators(buf.Bytes())), nil
+}
+
+// rawLineSeparators turns the `\u2028` and `\u2029` escapes of encoded JSON back to the characters, which the
+// encoder escapes even with HTML escaping off. An escaped backslash is skipped, so the text `\\u2028` is kept.
+func rawLineSeparators(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' || i+1 >= len(b) {
+			out = append(out, b[i])
+			continue
+		}
+		if b[i+1] == 'u' && i+5 < len(b) && b[i+2] == '2' && b[i+3] == '0' && b[i+4] == '2' && (b[i+5] == '8' || b[i+5] == '9') {
+			out = append(out, 0xE2, 0x80, 0xA8+(b[i+5]-'8'))
+			i += 5
+			continue
+		}
+		out = append(out, b[i], b[i+1])
+		i++
+	}
+	return out
 }
 
 // each walks the pages of fetch from the start of an environment and passes each page's lines to emit.
