@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -17,16 +18,29 @@ type Service struct {
 	kick *kicker
 }
 
-// NewService returns a Service that works on pool. base is the context of the process: a purge that "delete now"
-// starts in the background runs under it, not under the request.
-func NewService(base context.Context, pool *db.Pool, log *slog.Logger) *Service {
+// SweepJob is the name of the job that runs the sweep.
+const SweepJob = "purge:sweep"
+
+// sweepInterval is how often the sweep runs, as the cron of the Node server did.
+const sweepInterval = time.Minute
+
+// NewService returns a Service that works on pool and registers the sweep as a job of runner. base is the context of
+// the process: a purge that "delete now" starts in the background runs under it, not under the request. The kick and
+// the periodic run go through runner, so they never overlap.
+func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, log *slog.Logger) (*Service, error) {
 	s := &Service{pool: pool, log: log}
+	err := runner.Register(jobs.Job{
+		Name: SweepJob, Interval: sweepInterval,
+		Run: func(ctx context.Context) error { _, err := s.sweep(ctx); return err },
+	})
+	if err != nil {
+		return nil, err
+	}
 	s.kick = &kicker{base: base, sweep: func(ctx context.Context) {
-		if _, err := s.Sweep(ctx); err != nil {
-			log.Error("purge sweep failed", "error", err.Error())
-		}
+		// A failure is logged by the runner.
+		_, _ = runner.Run(ctx, SweepJob)
 	}}
-	return s
+	return s, nil
 }
 
 // MarkDeleted marks the target deleted and returns when it becomes purgeable. The tenant is the caller's. A target that
@@ -131,11 +145,11 @@ type SweepResult struct {
 	Failed   int
 }
 
-// Sweep is the physical purge of what was deleted more than the grace period ago. The database lists what is due and
+// sweep is the physical purge of what was deleted more than the grace period ago. The database lists what is due and
 // does each step itself, through SECURITY DEFINER functions of the purger role, so there is no cross-tenant read of the
 // app role. A step deletes at most batchRows rows in one transaction, so a big environment takes many short ones. The run
 // starts at an item that rotates every minute, so a cut run never starves the rest.
-func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
+func (s *Service) sweep(ctx context.Context) (SweepResult, error) {
 	var items []due
 	err := db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) (err error) {
 		items, err = readDue(ctx, tx, dueLimit)

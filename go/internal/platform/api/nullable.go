@@ -37,7 +37,7 @@ func (n *Nullable[T]) UnmarshalJSON(b []byte) error {
 
 // Schema is T or null.
 func (Nullable[T]) Schema(r huma.Registry) *huma.Schema {
-	return &huma.Schema{OneOf: []*huma.Schema{
+	return &huma.Schema{AnyOf: []*huma.Schema{
 		r.Schema(reflect.TypeFor[T](), true, ""),
 		{Type: huma.TypeNull},
 	}}

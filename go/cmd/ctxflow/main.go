@@ -22,6 +22,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
@@ -35,7 +36,7 @@ const shutdownGrace = 25 * time.Second
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt]"
+const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt] | ctxflow sweep [job...]"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -43,7 +44,7 @@ func main() {
 
 func run(args []string) int {
 	logger := logging.New(os.Stdout, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate") || (args[0] == "serve" && len(args) != 1) {
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate" && args[0] != "sweep") || (args[0] == "serve" && len(args) != 1) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
@@ -57,13 +58,19 @@ func run(args []string) int {
 	})
 
 	var err error
-	if args[0] == "migrate" {
+	switch args[0] {
+	case "migrate":
 		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
-	} else {
+	case "sweep":
+		err = sweep(ctx, logger, args[1:])
+	default:
 		err = serve(ctx, logger)
 	}
 	if err != nil {
 		logger.Error("command failed", "command", args[0], "error", err.Error())
+		if errors.Is(err, jobs.ErrUnknown) {
+			return 2
+		}
 		return 1
 	}
 	return 0
@@ -88,14 +95,13 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
-	purger, err := registerTenancy(ctx, logger, contract, pool)
+	runner := jobs.New(pool, logger)
+	purger, err := registerTenancy(ctx, logger, contract, pool, runner)
 	if err != nil {
 		return err
 	}
 	testbuild.Register(contract, testbuild.Hooks{
-		Tasks: map[string]func(context.Context) error{
-			"purge:sweep": func(ctx context.Context) error { _, err := purger.Sweep(ctx); return err },
-		},
+		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
 		PurgeIdle: purger.WhenIdle,
 	})
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
@@ -109,17 +115,59 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	handler := auth.Middleware(authCfg, apiHandler)
 
+	if cfg.JobsEnabled() {
+		runner.Start(ctx)
+	} else {
+		logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
+	}
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
-	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
+	err = httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready)
+	// The jobs and a purge that "delete now" started share the process context, which ends with the server: wait for
+	// the runs in progress before the pool closes.
+	runner.Wait()
+	idle, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	defer cancel()
+	if werr := purger.WhenIdle(idle); werr != nil {
+		logger.Warn("a purge was still running at shutdown", "error", werr.Error())
+	}
+	if err != nil {
 		return err
 	}
 	logger.Info("server stopped")
 	return nil
 }
 
+// sweep runs the named jobs (all of them when none is named) once, with the same lock as the in-process runner, for an
+// external scheduler. A job another process is running is skipped, which is not a failure.
+func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
+	cfg, err := config.LoadSweep()
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	runner := jobs.New(pool, logger)
+	if _, err := purge.NewService(ctx, pool, runner, logger); err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		names = runner.Names()
+	}
+	var errs []error
+	for _, name := range names {
+		if _, err := runner.Run(ctx, name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // registerTenancy declares the operations of projects, environments and their ingest keys. It returns the purge
 // service, which also runs the sweep.
-func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool) (*purge.Service, error) {
+func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner) (*purge.Service, error) {
 	limits, err := entitlements.LimitsFromEnv(os.Getenv)
 	if err != nil {
 		return nil, err
@@ -129,7 +177,10 @@ func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API
 		return nil, err
 	}
 	ent := entitlements.NewService(limits)
-	purger := purge.NewService(ctx, pool, logger)
+	purger, err := purge.NewService(ctx, pool, runner, logger)
+	if err != nil {
+		return nil, err
+	}
 	projects.Register(contract, projects.NewService(pool, ent, purger, ledgerRetention))
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
 	envkeys.Register(contract, envkeys.NewService(pool))

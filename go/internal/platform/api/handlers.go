@@ -46,15 +46,57 @@ func (a *API) recoverer(next http.Handler) http.Handler {
 	})
 }
 
-func (a *API) notFound(w http.ResponseWriter, _ *http.Request) {
+// notFound answers a route that matches nothing. A path of a route that asked for Answer405 is the exception: the
+// router of the API prefix does not see such a route, so its wrong methods end here.
+func (a *API) notFound(w http.ResponseWriter, r *http.Request) {
+	if allowed := a.flagged405(r.URL.Path); len(allowed) > 0 {
+		writeNotAllowed(w, allowed)
+		return
+	}
 	writeEnvelope(w, newEnvelope(apierr.NotFound, false, "Route not found", nil))
 }
 
+// flagged405 lists the methods of the Answer405 routes that match path.
+func (a *API) flagged405(path string) []string {
+	var allowed []string
+	for _, m := range methods {
+		for key := range a.entries {
+			if key.method == m && a.keep405[key.path] && patternMatches(key.path, path) {
+				allowed = append(allowed, m)
+				break
+			}
+		}
+	}
+	return allowed
+}
+
+// patternMatches reports whether path fits a route pattern whose {name} segments match any one segment.
+func patternMatches(pattern, path string) bool {
+	ps, xs := strings.Split(pattern, "/"), strings.Split(path, "/")
+	if len(ps) != len(xs) {
+		return false
+	}
+	for i := range ps {
+		if strings.HasPrefix(ps[i], "{") && strings.HasSuffix(ps[i], "}") {
+			continue
+		}
+		if ps[i] != xs[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // methodNotAllowed answers a known path called with the wrong method, with the Allow header. Under the API prefix the
-// TS server matches by method and path together, so a wrong method matches no procedure: it is a 404 there.
+// TS server matches by method and path together, so a wrong method matches no procedure: it is a 404 there, unless the
+// route asked for Answer405.
 func (a *API) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	if allowed := a.flagged405(r.URL.Path); len(allowed) > 0 {
+		writeNotAllowed(w, allowed)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, Prefix+"/") {
-		a.notFound(w, r)
+		writeEnvelope(w, newEnvelope(apierr.NotFound, false, "Route not found", nil))
 		return
 	}
 	var allowed []string
@@ -63,6 +105,10 @@ func (a *API) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
 			allowed = append(allowed, m)
 		}
 	}
+	writeNotAllowed(w, allowed)
+}
+
+func writeNotAllowed(w http.ResponseWriter, allowed []string) {
 	if slices.Contains(allowed, http.MethodGet) {
 		allowed = slices.Insert(allowed, 1, http.MethodHead)
 	}

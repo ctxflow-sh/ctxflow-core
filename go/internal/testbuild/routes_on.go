@@ -3,12 +3,14 @@
 package testbuild
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 )
 
 const tasksPrefix = "/api/_test/tasks/"
@@ -24,13 +26,17 @@ func Register(a *api.API, h Hooks) {
 	api.Raw(a, http.MethodPost, tasksPrefix+"{name}", guard.None(),
 		func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
 			name, err := url.PathUnescape(strings.TrimPrefix(r.URL.Path, tasksPrefix))
-			task, ok := h.Tasks[name]
-			if err != nil || !ok {
+			if err != nil {
 				writeJSON(w, http.StatusNotFound, `{"message":"unknown task"}`)
 				return
 			}
 			for range 2 {
-				if err := task(r.Context()); err != nil {
+				err := h.RunJob(r.Context(), name)
+				if errors.Is(err, jobs.ErrUnknown) {
+					writeJSON(w, http.StatusNotFound, `{"message":"unknown task"}`)
+					return
+				}
+				if err != nil {
 					writeJSON(w, http.StatusInternalServerError, `{"message":"task failed"}`)
 					return
 				}

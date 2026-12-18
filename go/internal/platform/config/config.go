@@ -24,6 +24,9 @@ type Serve struct {
 	InstanceAdmins string `env:"CTXFLOW_INSTANCE_ADMINS"`
 	// ServiceKeyMaxDays is the longest life of a service key, in days; empty means the default of 90.
 	ServiceKeyMaxDays string `env:"CTXFLOW_SERVICE_KEY_MAX_DAYS"`
+	// Jobs is "off" to stop this process from running the background jobs (an external scheduler runs
+	// `ctxflow sweep` instead); empty or "on" runs them.
+	Jobs string `env:"CTXFLOW_JOBS"`
 	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST, as in the Node server.
 	Host string `env:"HOST"`
 	// Port is the listen port. NITRO_PORT wins over PORT, as in the Node server.
@@ -45,6 +48,26 @@ func (c Serve) Addr() string {
 	return net.JoinHostPort(host, port)
 }
 
+// JobsEnabled reports whether this process runs the background jobs.
+func (c Serve) JobsEnabled() bool { return c.Jobs != "off" }
+
+// Sweep is the configuration of the sweep command.
+type Sweep struct {
+	// DatabaseURL is the Postgres URL of the application role.
+	DatabaseURL string `env:"CTXFLOW_DATABASE_URL"`
+}
+
+// LoadSweep reads and validates the sweep configuration.
+func LoadSweep() (Sweep, error) {
+	var cfg Sweep
+	err := env.Parse(&cfg)
+	cfg.DatabaseURL = strings.TrimSpace(cfg.DatabaseURL)
+	if u, perr := url.Parse(cfg.DatabaseURL); cfg.DatabaseURL == "" || perr != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		err = errors.Join(err, errors.New("CTXFLOW_DATABASE_URL is required: a postgres:// or postgresql:// URL"))
+	}
+	return cfg, err
+}
+
 // LoadServe reads and validates the serve configuration. It reports every
 // problem at once, joined in one error.
 func LoadServe() (Serve, error) {
@@ -64,6 +87,9 @@ func (c Serve) validate() error {
 		errs = append(errs, errors.New("CTXFLOW_DATABASE_URL must be a postgres:// or postgresql:// URL"))
 	}
 	errs = append(errs, c.validateAuth()...)
+	if c.Jobs != "" && c.Jobs != "on" && c.Jobs != "off" {
+		errs = append(errs, fmt.Errorf("CTXFLOW_JOBS must be on or off, got %q", c.Jobs))
+	}
 	ports := []struct{ name, value string }{{"PORT", c.Port}, {"NITRO_PORT", c.NitroPort}}
 	for _, p := range ports {
 		if p.value == "" {
