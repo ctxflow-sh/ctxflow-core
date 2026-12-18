@@ -44,6 +44,26 @@ type DetailSpan struct {
 	ToolServer        *string
 	ToolDeclaredOp    *string
 	PairID            *string
+	// The operation columns (HTTP, database and MCP calls) and the record write marker.
+	AppProtocol        *string
+	AppSide            *string
+	AppOperation       *string
+	AppScheme          *string
+	AppHost            *string
+	AppPort            *int32
+	AppTarget          *string
+	AppTargetTemplate  *string
+	AppTemplateDerived *bool
+	AppSystem          *string
+	AppServer          *string
+	AppStatusCode      *int32
+	AppStatus          *string
+	AppDeclaredOp      *string
+	AppAccess          *string
+	AppAccessBasis     *string
+	AppProtocolCall    *bool
+	ObsKind            *string
+	ObsDataSource      *string
 }
 
 // DetailTrace is a trace of latest span versions with the labels the per-trace rules give them.

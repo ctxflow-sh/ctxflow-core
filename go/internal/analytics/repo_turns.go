@@ -53,6 +53,11 @@ func detailSpanOf(r DetailSpansRow) DetailSpan {
 		ConversationTitle: r.ConversationTitle, ToolName: r.ToolName, PipelineName: r.PipelineName, StepKind: r.StepKind,
 		StepAttempt: r.StepAttempt, StepStatus: r.StepStatus, ToolSide: r.ToolSide, ToolRemote: r.ToolRemote,
 		ToolStatus: r.ToolStatus, ToolServer: r.ToolServer, ToolDeclaredOp: r.ToolDeclaredOp, PairID: r.PairID,
+		AppProtocol: r.AppProtocol, AppSide: r.AppSide, AppOperation: r.AppOperation, AppScheme: r.AppScheme, AppHost: r.AppHost,
+		AppPort: r.AppPort, AppTarget: r.AppTarget, AppTargetTemplate: r.AppTargetTemplate, AppTemplateDerived: r.AppTemplateDerived,
+		AppSystem: r.AppSystem, AppServer: r.AppServer, AppStatusCode: r.AppStatusCode, AppStatus: r.AppStatus,
+		AppDeclaredOp: r.AppDeclaredOp, AppAccess: r.AppAccess, AppAccessBasis: r.AppAccessBasis, AppProtocolCall: r.AppProtocolCall,
+		ObsKind: r.ObsKind, ObsDataSource: r.ObsDataSource,
 	}
 }
 

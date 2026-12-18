@@ -7,7 +7,9 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.status, s.conversation_key, s.conversation_title, s.end_user_ref, s.pipeline_ref, s.pipeline_name, s.step_name,
   s.step_kind, s.step_attempt, s.step_status, s.turn_kind, s.agent_name, s.agent_key, s.llm_operation, s.llm_model,
   s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
-  s.tool_declared_op, s.pair_id
+  s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
+  s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.trace_id = ANY(@trace_ids::text[]) AND s.received_at >= @floor
@@ -132,3 +134,42 @@ sub_up(trace_id, span_id, next, state, depth) AS (
 sub_roots AS (SELECT DISTINCT trace_id, span_id FROM sub_up WHERE state = 1)
 SELECT EXISTS (
   SELECT 1 FROM cand c WHERE NOT EXISTS (SELECT 1 FROM sub_roots s WHERE s.trace_id = c.trace_id AND s.span_id = c.span_id)) AS found;
+
+-- name: RecordArtifacts :many
+-- The records a record_write span declared as written: its output artifacts of kind record, in order.
+SELECT r.span_id, r.artifact_ref, r.version_label
+FROM span_artifact_ref r
+WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
+  AND r.span_id = ANY(@span_ids::bigint[]) AND r.direction = 'output' AND r.artifact_kind = 'record'
+ORDER BY r.span_id, r.position;
+
+-- name: ChunkOrdinals :many
+-- Number of each chunk in its document: the 1-based position of its item_ref among the distinct retrieved item_refs of
+-- the document in the environment, by first retrieval (span start) then item_ref. The chunks of a document are those
+-- its ingestion spans name (span_artifact_ref document, span_chunk).
+SELECT w.source_id::text AS source_id, w.item_ref::text AS item_ref, w.ordinal::int AS ordinal FROM (
+  SELECT g.source_id, g.item_ref,
+         (row_number() OVER (PARTITION BY g.source_id ORDER BY g.first_at NULLS LAST, g.item_ref))::int AS ordinal
+  FROM (
+    SELECT k.source_id, k.chunk_id AS item_ref, min(sp.started_at) AS first_at
+    FROM (
+      SELECT DISTINCT r.artifact_ref AS source_id, c.chunk_id
+      FROM span_artifact_ref r JOIN span_chunk c ON c.span_id = r.span_id
+      WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
+        AND r.artifact_kind = 'document' AND r.artifact_ref = ANY(@source_ids::text[])) k
+    JOIN span_document d ON d.item_ref = k.chunk_id AND d.tenant_id = @tenant_id AND d.project_id = @project_id
+      AND d.environment_id = @environment_id AND d.identified AND d.kind = 'chunk'
+    JOIN span sp ON sp.id = d.span_id AND sp.received_at >= @floor AND NOT EXISTS (
+      SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id
+        AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
+    GROUP BY 1, 2) g) w
+WHERE w.item_ref = ANY(@item_refs::text[]);
+
+-- name: PipelineRunName :one
+-- The name a pipeline run declares (the smallest of its spans'); no row when it declares none.
+SELECT s.pipeline_name::text AS name
+FROM span s
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  AND s.pipeline_ref = @pipeline_ref::text AND s.pipeline_name IS NOT NULL AND s.received_at >= @floor
+ORDER BY s.pipeline_name
+LIMIT 1;

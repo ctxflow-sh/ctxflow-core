@@ -196,6 +196,71 @@ func (q *Queries) CallItems(ctx context.Context, arg CallItemsParams) ([]CallIte
 	return items, nil
 }
 
+const chunkOrdinals = `-- name: ChunkOrdinals :many
+SELECT w.source_id::text AS source_id, w.item_ref::text AS item_ref, w.ordinal::int AS ordinal FROM (
+  SELECT g.source_id, g.item_ref,
+         (row_number() OVER (PARTITION BY g.source_id ORDER BY g.first_at NULLS LAST, g.item_ref))::int AS ordinal
+  FROM (
+    SELECT k.source_id, k.chunk_id AS item_ref, min(sp.started_at) AS first_at
+    FROM (
+      SELECT DISTINCT r.artifact_ref AS source_id, c.chunk_id
+      FROM span_artifact_ref r JOIN span_chunk c ON c.span_id = r.span_id
+      WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
+        AND r.artifact_kind = 'document' AND r.artifact_ref = ANY($4::text[])) k
+    JOIN span_document d ON d.item_ref = k.chunk_id AND d.tenant_id = $1 AND d.project_id = $2
+      AND d.environment_id = $3 AND d.identified AND d.kind = 'chunk'
+    JOIN span sp ON sp.id = d.span_id AND sp.received_at >= $5 AND NOT EXISTS (
+      SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+        AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
+    GROUP BY 1, 2) g) w
+WHERE w.item_ref = ANY($6::text[])
+`
+
+type ChunkOrdinalsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SourceIds     []string
+	Floor         time.Time
+	ItemRefs      []string
+}
+
+type ChunkOrdinalsRow struct {
+	SourceID string
+	ItemRef  string
+	Ordinal  int32
+}
+
+// Number of each chunk in its document: the 1-based position of its item_ref among the distinct retrieved item_refs of
+// the document in the environment, by first retrieval (span start) then item_ref. The chunks of a document are those
+// its ingestion spans name (span_artifact_ref document, span_chunk).
+func (q *Queries) ChunkOrdinals(ctx context.Context, arg ChunkOrdinalsParams) ([]ChunkOrdinalsRow, error) {
+	rows, err := q.db.Query(ctx, chunkOrdinals,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SourceIds,
+		arg.Floor,
+		arg.ItemRefs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChunkOrdinalsRow
+	for rows.Next() {
+		var i ChunkOrdinalsRow
+		if err := rows.Scan(&i.SourceID, &i.ItemRef, &i.Ordinal); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const conversationCandidates = `-- name: ConversationCandidates :many
 SELECT c.conversation_key::text AS conversation_key, c.first_seen AS first_seen, c.last_seen AS last_seen
 FROM (
@@ -352,7 +417,9 @@ SELECT DISTINCT ON (s.trace_id, s.span_id)
   s.status, s.conversation_key, s.conversation_title, s.end_user_ref, s.pipeline_ref, s.pipeline_name, s.step_name,
   s.step_kind, s.step_attempt, s.step_status, s.turn_kind, s.agent_name, s.agent_key, s.llm_operation, s.llm_model,
   s.llm_tokens_in, s.llm_tokens_out, s.tool_name, s.tool_kind, s.tool_side, s.tool_remote, s.tool_status, s.tool_server,
-  s.tool_declared_op, s.pair_id
+  s.tool_declared_op, s.pair_id, s.app_protocol, s.app_side, s.app_operation, s.app_scheme, s.app_host, s.app_port, s.app_target,
+  s.app_target_template, s.app_template_derived, s.app_system, s.app_server, s.app_status_code, s.app_status, s.app_declared_op,
+  s.app_access, s.app_access_basis, s.app_protocol_call, s.obs_kind, s.obs_data_source
 FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   AND s.trace_id = ANY($4::text[]) AND s.received_at >= $5
@@ -368,41 +435,60 @@ type DetailSpansParams struct {
 }
 
 type DetailSpansRow struct {
-	ID                int64
-	Seq               int64
-	ReceivedAt        time.Time
-	TraceID           string
-	SpanID            string
-	ParentSpanID      *string
-	Name              string
-	ServiceName       *string
-	StartedAt         *time.Time
-	EndedAt           *time.Time
-	Status            string
-	ConversationKey   *string
-	ConversationTitle *string
-	EndUserRef        *string
-	PipelineRef       *string
-	PipelineName      *string
-	StepName          *string
-	StepKind          *string
-	StepAttempt       *int32
-	StepStatus        *string
-	TurnKind          *string
-	AgentName         *string
-	AgentKey          *string
-	LlmOperation      *string
-	LlmModel          *string
-	LlmTokensIn       *int64
-	LlmTokensOut      *int64
-	ToolName          *string
-	ToolKind          *string
-	ToolSide          *string
-	ToolRemote        *bool
-	ToolStatus        *string
-	ToolServer        *string
-	ToolDeclaredOp    *string
-	PairID            *string
+	ID                 int64
+	Seq                int64
+	ReceivedAt         time.Time
+	TraceID            string
+	SpanID             string
+	ParentSpanID       *string
+	Name               string
+	ServiceName        *string
+	StartedAt          *time.Time
+	EndedAt            *time.Time
+	Status             string
+	ConversationKey    *string
+	ConversationTitle  *string
+	EndUserRef         *string
+	PipelineRef        *string
+	PipelineName       *string
+	StepName           *string
+	StepKind           *string
+	StepAttempt        *int32
+	StepStatus         *string
+	TurnKind           *string
+	AgentName          *string
+	AgentKey           *string
+	LlmOperation       *string
+	LlmModel           *string
+	LlmTokensIn        *int64
+	LlmTokensOut       *int64
+	ToolName           *string
+	ToolKind           *string
+	ToolSide           *string
+	ToolRemote         *bool
+	ToolStatus         *string
+	ToolServer         *string
+	ToolDeclaredOp     *string
+	PairID             *string
+	AppProtocol        *string
+	AppSide            *string
+	AppOperation       *string
+	AppScheme          *string
+	AppHost            *string
+	AppPort            *int32
+	AppTarget          *string
+	AppTargetTemplate  *string
+	AppTemplateDerived *bool
+	AppSystem          *string
+	AppServer          *string
+	AppStatusCode      *int32
+	AppStatus          *string
+	AppDeclaredOp      *string
+	AppAccess          *string
+	AppAccessBasis     *string
+	AppProtocolCall    *bool
+	ObsKind            *string
+	ObsDataSource      *string
 }
 
 // The latest version of every span of the traces (a few, already narrowed by id; never a window), with the columns the
@@ -459,7 +545,104 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.ToolServer,
 			&i.ToolDeclaredOp,
 			&i.PairID,
+			&i.AppProtocol,
+			&i.AppSide,
+			&i.AppOperation,
+			&i.AppScheme,
+			&i.AppHost,
+			&i.AppPort,
+			&i.AppTarget,
+			&i.AppTargetTemplate,
+			&i.AppTemplateDerived,
+			&i.AppSystem,
+			&i.AppServer,
+			&i.AppStatusCode,
+			&i.AppStatus,
+			&i.AppDeclaredOp,
+			&i.AppAccess,
+			&i.AppAccessBasis,
+			&i.AppProtocolCall,
+			&i.ObsKind,
+			&i.ObsDataSource,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pipelineRunName = `-- name: PipelineRunName :one
+SELECT s.pipeline_name::text AS name
+FROM span s
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  AND s.pipeline_ref = $4::text AND s.pipeline_name IS NOT NULL AND s.received_at >= $5
+ORDER BY s.pipeline_name
+LIMIT 1
+`
+
+type PipelineRunNameParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	PipelineRef   string
+	Floor         time.Time
+}
+
+// The name a pipeline run declares (the smallest of its spans'); no row when it declares none.
+func (q *Queries) PipelineRunName(ctx context.Context, arg PipelineRunNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, pipelineRunName,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.PipelineRef,
+		arg.Floor,
+	)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const recordArtifacts = `-- name: RecordArtifacts :many
+SELECT r.span_id, r.artifact_ref, r.version_label
+FROM span_artifact_ref r
+WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
+  AND r.span_id = ANY($4::bigint[]) AND r.direction = 'output' AND r.artifact_kind = 'record'
+ORDER BY r.span_id, r.position
+`
+
+type RecordArtifactsParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	SpanIds       []int64
+}
+
+type RecordArtifactsRow struct {
+	SpanID       int64
+	ArtifactRef  string
+	VersionLabel *string
+}
+
+// The records a record_write span declared as written: its output artifacts of kind record, in order.
+func (q *Queries) RecordArtifacts(ctx context.Context, arg RecordArtifactsParams) ([]RecordArtifactsRow, error) {
+	rows, err := q.db.Query(ctx, recordArtifacts,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.SpanIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecordArtifactsRow
+	for rows.Next() {
+		var i RecordArtifactsRow
+		if err := rows.Scan(&i.SpanID, &i.ArtifactRef, &i.VersionLabel); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
