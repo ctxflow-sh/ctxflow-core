@@ -12520,11 +12520,11 @@
             "type": "integer"
           },
           "limited": {
-            "description": "The sort ordered only the newest 'among' traces of the window, because it holds more.",
+            "description": "The sort ordered only the newest 'among' traces of the window, or fewer when truncated is also true.",
             "type": "boolean"
           },
           "truncated": {
-            "description": "The read hit its row budget: the page may be shorter than asked; nextCursor continues after the last item.",
+            "description": "The read hit its row budget. Newest and oldest: the page may be shorter than asked, nextCursor continues. Other sorts (limited is true too): only the traces read were ordered, fewer than 'among'.",
             "type": "boolean"
           }
         },
@@ -21078,7 +21078,7 @@
     },
     "/environments/{environmentId}/traces": {
       "get": {
-        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt): `sortScope.limited` says the window held more. `sortScope.truncated` says that a newest or oldest page without filters hit its row budget and may be shorter than asked; `nextCursor` continues after its last item.",
+        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces.",
         "operationId": "listTraces",
         "parameters": [
           {

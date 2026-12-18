@@ -601,16 +601,17 @@ func (q *Queries) ListSpansOldest(ctx context.Context, arg ListSpansOldestParams
 
 const listTraces = `-- name: ListTraces :many
 WITH raw AS MATERIALIZED (
-  SELECT w.trace_ref AS candidate_ref FROM span w
+  SELECT w.trace_ref AS candidate_ref, NULL::timestamptz AS match_at FROM span w
   WHERE $1::text = 'walk' AND w.tenant_id = $2 AND w.project_id = $3 AND w.environment_id = $4 AND w.received_at >= $5
     AND w.received_at >= $6 AND w.received_at < $7
     AND (NOT $8::bool OR ($9::bool AND w.received_at <= $10) OR (NOT $9::bool AND w.received_at >= $10))
     AND (NOT $11::bool OR ($9::bool AND w.received_at > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')) OR (NOT $9::bool AND w.received_at < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')))
   GROUP BY w.trace_ref
   UNION
-  SELECT n.trace_ref AS candidate_ref FROM span n
+  SELECT n.trace_ref AS candidate_ref, max(n.received_at) AS match_at FROM span n
   WHERE $1::text = 'index' AND n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.received_at >= $5
     AND n.received_at >= $6 AND n.received_at < $7
+    AND (NOT $11::bool OR ($9::bool AND n.received_at > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')) OR (NOT $9::bool AND n.received_at < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')))
     AND ($13::text IS NULL OR n.trace_id = $13::text)
     AND ($14::text IS NULL OR n.service_name = $14::text)
     AND ($15::text IS NULL OR n.status = $15::text)
@@ -618,7 +619,7 @@ WITH raw AS MATERIALIZED (
          OR n.span_id ILIKE $16::text)
   GROUP BY n.trace_ref
 ), candidates AS MATERIALIZED (
-  SELECT r.candidate_ref FROM raw r
+  SELECT r.candidate_ref, r.match_at FROM raw r
   WHERE ($14::text IS NULL AND $15::text IS NULL AND $16::text IS NULL)
      OR EXISTS (
        SELECT 1 FROM (
@@ -632,6 +633,10 @@ WITH raw AS MATERIALIZED (
          AND ($15::text IS NULL OR x.status = $15::text)
          AND ($16::text IS NULL OR x.name ILIKE $16::text OR x.trace_id ILIKE $16::text
               OR x.span_id ILIKE $16::text))
+), chosen AS MATERIALIZED (
+  SELECT c.candidate_ref, c.match_at FROM candidates c
+  ORDER BY c.match_at DESC NULLS LAST, c.candidate_ref
+  LIMIT NULLIF($17::int, 0)
 ), lean AS MATERIALIZED (
   SELECT s.trace_ref AS trace_ref,
          max(s.received_at) AS last_received_at,
@@ -639,10 +644,11 @@ WITH raw AS MATERIALIZED (
                THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
          count(*)::int AS span_count,
          (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (CASE WHEN $17::text = 'name'
+         (CASE WHEN $18::text = 'name'
                THEN (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1] END)::text AS name,
-         min(s.service_name COLLATE "C") AS first_service
-  FROM candidates c
+         min(s.service_name COLLATE "C") AS first_service,
+         max(c.match_at) AS match_at
+  FROM chosen c
   CROSS JOIN LATERAL (
     SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
     FROM span l
@@ -653,41 +659,41 @@ WITH raw AS MATERIALIZED (
   GROUP BY s.trace_ref
 ), scoped AS (
   SELECT g.trace_ref, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.name, g.first_service,
-         (row_number() OVER (ORDER BY g.last_received_at DESC NULLS LAST, g.trace_ref))::int AS scope_rank,
+         (row_number() OVER (ORDER BY coalesce(g.match_at, g.last_received_at) DESC NULLS LAST, g.trace_ref))::int AS scope_rank,
          (count(*) OVER ())::int AS scope_total
   FROM lean g
-  WHERE $18::int = 0 OR NOT $11::bool
+  WHERE $19::int = 0 OR NOT $11::bool OR $1::text = 'index'
      OR ($9::bool AND g.last_received_at > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond'))
      OR (NOT $9::bool AND g.last_received_at < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond'))
 ), keyed AS (
   SELECT g.trace_ref, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.name, g.first_service, g.scope_rank, g.scope_total,
-         (CASE $17::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
+         (CASE $18::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
                             WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
-         (CASE $17::text WHEN 'name' THEN lower(g.name) COLLATE "C"
+         (CASE $18::text WHEN 'name' THEN lower(g.name) COLLATE "C"
                             WHEN 'service' THEN lower(g.first_service) COLLATE "C" END) AS sort_txt
   FROM scoped g
-  WHERE $18::int = 0 OR g.scope_rank <= $18::int
+  WHERE $19::int = 0 OR g.scope_rank <= $19::int
 ), page AS (
   SELECT k.trace_ref, k.last_received_at, k.sort_num, k.sort_txt, k.scope_total,
-         (row_number() OVER (ORDER BY CASE WHEN $19::text = 'ts' AND $20::bool THEN k.last_received_at END ASC NULLS LAST,
-                                    CASE WHEN $19::text = 'ts' AND NOT $20::bool THEN k.last_received_at END DESC NULLS LAST,
-                                    CASE WHEN $20::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $20::bool THEN k.sort_num END DESC NULLS LAST,
-                                    CASE WHEN $20::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $20::bool THEN k.sort_txt END DESC NULLS LAST,
+         (row_number() OVER (ORDER BY CASE WHEN $20::text = 'ts' AND $21::bool THEN k.last_received_at END ASC NULLS LAST,
+                                    CASE WHEN $20::text = 'ts' AND NOT $21::bool THEN k.last_received_at END DESC NULLS LAST,
+                                    CASE WHEN $21::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $21::bool THEN k.sort_num END DESC NULLS LAST,
+                                    CASE WHEN $21::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $21::bool THEN k.sort_txt END DESC NULLS LAST,
                                     k.trace_ref ASC))::int AS pos
   FROM keyed k
-  WHERE (NOT $21::bool
-     OR ($22::bool AND k.trace_ref > $23::text AND (
-           ($19::text = 'ts' AND k.last_received_at IS NULL) OR ($19::text = 'num' AND k.sort_num IS NULL)
-           OR ($19::text = 'txt' AND k.sort_txt IS NULL)))
-     OR (NOT $22::bool AND (
-           ($19::text = 'ts' AND (($20::bool AND k.last_received_at > (timestamptz 'epoch' + ($24::bigint) * interval '1 microsecond')) OR (NOT $20::bool AND k.last_received_at < (timestamptz 'epoch' + ($24::bigint) * interval '1 microsecond'))
-               OR k.last_received_at = (timestamptz 'epoch' + ($24::bigint) * interval '1 microsecond') AND k.trace_ref > $23::text))
-           OR ($19::text = 'num' AND (($20::bool AND k.sort_num > $25::float8) OR (NOT $20::bool AND k.sort_num < $25::float8)
-               OR k.sort_num IS NULL OR (k.sort_num = $25::float8 AND k.trace_ref > $23::text)))
-           OR ($19::text = 'txt' AND (($20::bool AND k.sort_txt > $26::text) OR (NOT $20::bool AND k.sort_txt < $26::text)
-               OR k.sort_txt IS NULL OR (k.sort_txt = $26::text AND k.trace_ref > $23::text))))))
+  WHERE (NOT $22::bool
+     OR ($23::bool AND k.trace_ref > $24::text AND (
+           ($20::text = 'ts' AND k.last_received_at IS NULL) OR ($20::text = 'num' AND k.sort_num IS NULL)
+           OR ($20::text = 'txt' AND k.sort_txt IS NULL)))
+     OR (NOT $23::bool AND (
+           ($20::text = 'ts' AND (($21::bool AND k.last_received_at > (timestamptz 'epoch' + ($25::bigint) * interval '1 microsecond')) OR (NOT $21::bool AND k.last_received_at < (timestamptz 'epoch' + ($25::bigint) * interval '1 microsecond'))
+               OR k.last_received_at = (timestamptz 'epoch' + ($25::bigint) * interval '1 microsecond') AND k.trace_ref > $24::text))
+           OR ($20::text = 'num' AND (($21::bool AND k.sort_num > $26::float8) OR (NOT $21::bool AND k.sort_num < $26::float8)
+               OR k.sort_num IS NULL OR (k.sort_num = $26::float8 AND k.trace_ref > $24::text)))
+           OR ($20::text = 'txt' AND (($21::bool AND k.sort_txt > $27::text) OR (NOT $21::bool AND k.sort_txt < $27::text)
+               OR k.sort_txt IS NULL OR (k.sort_txt = $27::text AND k.trace_ref > $24::text))))))
   ORDER BY pos
-  LIMIT $27::int
+  LIMIT $28::int
 ), summary AS (
 SELECT p.trace_ref AS trace_ref, p.pos AS pos,
        min(s.trace_id)::text AS trace_id,
@@ -738,6 +744,7 @@ type ListTracesParams struct {
 	Service       *string
 	Status        *string
 	Term          *string
+	ChosenLimit   int32
 	Field         string
 	ScopeLimit    int32
 	Kind          string
@@ -778,8 +785,9 @@ type ListTracesRow struct {
 // at its latest receipt in the window matches), computes the sort keys, applies the scope, the cursor and the page,
 // and summarizes only the traces of the page.
 // kind: ts (the received time), num or txt; field: the sort field (received, duration, spans, errors, name, service).
-// scope_limit > 0 sorts only the newest scope_limit traces (by the latest receipt): over the traces a walk settled
-// (those past its edge), or all of them when there is no edge. scope_total is the number of traces the scope chose from
+// scope_limit > 0 sorts only the newest scope_limit traces: by the latest receipt over the traces a walk settled
+// (those past its edge), or by the latest receipt of a span that matches the filters (source 'index' with an edge: only
+// the newest scope_limit + 1 traces that pass the exact filter are summarized). Without an edge it covers every candidate. scope_total is the number of traces the scope chose from
 // (more than scope_limit means the sort was limited).
 // beyond says that the summary is past the edge of the walk, so no trace outside the walk can come before it.
 func (q *Queries) ListTraces(ctx context.Context, arg ListTracesParams) ([]ListTracesRow, error) {
@@ -800,6 +808,7 @@ func (q *Queries) ListTraces(ctx context.Context, arg ListTracesParams) ([]ListT
 		arg.Service,
 		arg.Status,
 		arg.Term,
+		arg.ChosenLimit,
 		arg.Field,
 		arg.ScopeLimit,
 		arg.Kind,
@@ -845,6 +854,64 @@ func (q *Queries) ListTraces(ctx context.Context, arg ListTracesParams) ([]ListT
 		return nil, err
 	}
 	return items, nil
+}
+
+const matchedWalk = `-- name: MatchedWalk :one
+WITH w AS (
+  SELECT trace_ref, received_at FROM span
+  WHERE tenant_id = $2 AND project_id = $3 AND environment_id = $4 AND received_at >= $5 AND received_at >= $6 AND received_at < $7
+    AND ($8::text IS NULL OR trace_id = $8::text)
+    AND ($9::text IS NULL OR service_name = $9::text)
+    AND ($10::text IS NULL OR status = $10::text)
+    AND ($11::text IS NULL OR name ILIKE $11::text OR trace_id ILIKE $11::text
+         OR span_id ILIKE $11::text)
+  ORDER BY received_at DESC
+  LIMIT $1::bigint
+)
+SELECT (CASE WHEN count(*) >= $1::bigint THEN min(received_at) END) AS edge_at,
+       (count(DISTINCT trace_ref) FILTER (WHERE received_at > (SELECT min(x.received_at) FROM w x)))::int AS traces
+FROM w
+`
+
+type MatchedWalkParams struct {
+	WalkRows      int64
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	FloorAt       time.Time
+	FromAt        time.Time
+	ToAt          time.Time
+	TraceID       *string
+	Service       *string
+	Status        *string
+	Term          *string
+}
+
+type MatchedWalkRow struct {
+	EdgeAt interface{}
+	Traces int32
+}
+
+// A walk of the first walk_rows rows that match the filters, from the newest end of the received index: the time of the
+// last row read (the edge; no row when the range holds fewer rows) and the traces with a row received after it. The order
+// is plain DESC (received_at is never null) so that the service and status indexes can serve it backward.
+func (q *Queries) MatchedWalk(ctx context.Context, arg MatchedWalkParams) (MatchedWalkRow, error) {
+	row := q.db.QueryRow(ctx, matchedWalk,
+		arg.WalkRows,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.FloorAt,
+		arg.FromAt,
+		arg.ToAt,
+		arg.TraceID,
+		arg.Service,
+		arg.Status,
+		arg.Term,
+	)
+	var i MatchedWalkRow
+	err := row.Scan(&i.EdgeAt, &i.Traces)
+	return i, err
 }
 
 const pipelineNames = `-- name: PipelineNames :many

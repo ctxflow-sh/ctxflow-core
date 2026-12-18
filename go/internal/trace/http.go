@@ -92,8 +92,9 @@ func Register(a *api.API, svc Reader) {
 		Summary: "Traces of an environment",
 		Description: "Keyset page of traces over a received-time window, with the state of the span index. " +
 			"Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it " +
-			"(by their latest receipt): `sortScope.limited` says the window held more. `sortScope.truncated` says that a newest or oldest " +
-			"page without filters hit its row budget and may be shorter than asked; `nextCursor` continues after its last item.",
+			"(by their latest receipt, or with filters by the latest receipt of a matching span): `sortScope.limited` says the window held " +
+			"more. `sortScope.truncated` says the read hit its row budget: a newest or oldest page without filters may be shorter than " +
+			"asked (`nextCursor` continues), and a limited sort ordered fewer than 10000 traces.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *tracesInput) (*tracePageOutput, error) {
 		page, err := svc.ListTraces(ctx, callerOf(t), in.EnvironmentID, in.queryOf(TypeTrace, in.Sort))
