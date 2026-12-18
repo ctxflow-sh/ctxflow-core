@@ -39,27 +39,5 @@ func takeUnit(ctx context.Context, tx db.TenantTx, tenantID string, name Name, a
 	return n > 0, nil
 }
 
-// CountSpans adds spans to the month counter of an environment. Call it in the append transaction, after the head
-// row is locked.
-func CountSpans(ctx context.Context, tx db.TenantTx, tenantID, projectID, environmentID string, at time.Time, spans int64) error {
-	err := New(db.Q(tx)).CountSpans(ctx, CountSpansParams{
-		TenantID: tenantID, ProjectID: projectID, EnvironmentID: environmentID, Month: dateText(UTCMonthStart(at)), Spans: spans,
-	})
-	if err != nil {
-		return fmt.Errorf("count spans: %w", err)
-	}
-	return nil
-}
-
-// SerializeByLimit serializes, per organization, the writers that count a limit before they insert: it takes a
-// transaction-scoped advisory lock keyed by organization and limit name. Call it before the count, so concurrent
-// requests cannot all read the same count and pass together. The caller skips it for a limit with no value.
-func SerializeByLimit(ctx context.Context, tx db.TenantTx, tenantID string, name Name) error {
-	if err := New(db.Q(tx)).SerializeByLimit(ctx, string(name)+":"+tenantID); err != nil {
-		return fmt.Errorf("serialize by limit: %w", err)
-	}
-	return nil
-}
-
 // dateText is the UTC calendar day of at as `YYYY-MM-DD`, the text the queries turn into a date.
 func dateText(at time.Time) string { return at.UTC().Format(time.DateOnly) }

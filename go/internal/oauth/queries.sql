@@ -117,9 +117,6 @@ DELETE FROM oauth_refresh_token WHERE authorization_code_id = @authorization_cod
 -- name: DeleteAccessOfCode :exec
 DELETE FROM oauth_access_token WHERE authorization_code_id = @authorization_code_id;
 
--- name: DeleteAccessOfRefresh :exec
-DELETE FROM oauth_access_token WHERE refresh_id = @refresh_id;
-
 -- name: InsertVerification :exec
 INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at)
 VALUES (@id, @identifier, @value, @expires_at, @now, @now);

@@ -67,15 +67,6 @@ func NewService(pool *db.Pool, cfg Config, id Identity, secret string, fetch Fet
 	return &Service{pool: pool, cfg: cfg, id: id, secret: secret, fetch: fetch, log: log, now: time.Now}
 }
 
-// Enabled tells whether the OAuth server is on.
-func (s *Service) Enabled() bool { return s.cfg.Enabled }
-
-// Config returns the switches the service runs with.
-func (s *Service) Config() Config { return s.cfg }
-
-// Identity returns the issuer and resource of the instance.
-func (s *Service) Identity() Identity { return s.id }
-
 // RegisterTestDocument makes the metadata document of a client id answer from memory (the test build route).
 func (s *Service) RegisterTestDocument(clientID string, document []byte) {
 	s.docs.Store(clientID, document)

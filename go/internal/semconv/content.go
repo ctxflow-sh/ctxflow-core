@@ -102,17 +102,6 @@ func ContentKindFrom(keys []string, from int) Kind {
 	return kind
 }
 
-// ContentKind is the content kind of a key: drop when a drop pattern of any dialect matches, else filter, else None.
-func ContentKind(key string) Kind {
-	ms := contentMatchers()
-	all := make([]matcher, 0, len(contentPatterns))
-	for _, list := range ms.byHead {
-		all = append(all, list...)
-	}
-	all = append(all, ms.wildcard...)
-	return kindOf(all, key)
-}
-
 // FilterAllowedKey reports whether a member of a filter value may be kept.
 func FilterAllowedKey(key string) bool {
 	return slices.Contains(filterAllowedKeys, key)

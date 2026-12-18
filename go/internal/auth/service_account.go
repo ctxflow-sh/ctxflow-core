@@ -64,9 +64,6 @@ func NewAccounts(pool *db.Pool, cfg AccountsConfig, mailer Mailer, deleter Accou
 	return &Accounts{pool: pool, cfg: cfg, mailer: mailer, deleter: deleter, log: log, now: time.Now}
 }
 
-// Config returns the configuration the use cases run with.
-func (s *Accounts) Config() AccountsConfig { return s.cfg }
-
 // NewSession is a session that was just created.
 type NewSession struct {
 	Token                string

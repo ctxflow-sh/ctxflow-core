@@ -8,7 +8,6 @@ package apierr
 import (
 	"net/http"
 	"reflect"
-	"sort"
 )
 
 // Code is the stable name of an error of the catalogue. Clients may switch on it.
@@ -128,14 +127,4 @@ func DefaultMessage(c Code) string {
 func DataType(c Code) reflect.Type {
 	s, _ := lookup(c)
 	return s.data
-}
-
-// All lists the codes of the catalogue in alphabetical order.
-func All() []Code {
-	out := make([]Code, 0, len(catalogue))
-	for c := range catalogue {
-		out = append(out, c)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
 }

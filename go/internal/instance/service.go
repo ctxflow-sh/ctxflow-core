@@ -52,9 +52,6 @@ func NewService(repo *Repo, cfg Config, ent Entitler, meter Meter, log *slog.Log
 	return &Service{repo: repo, cfg: cfg, ent: ent, meter: meter, log: log, demo: newDemoProbe(), now: time.Now}
 }
 
-// Config is the configuration the service was built with.
-func (s *Service) Config() Config { return s.cfg }
-
 // IngestHealth compares the newest ledger event of the whole deployment with the threshold, by the database clock.
 func (s *Service) IngestHealth(ctx context.Context) (IngestHealth, error) {
 	if s.cfg.IngestStaleHours == nil {

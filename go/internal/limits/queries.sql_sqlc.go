@@ -9,44 +9,6 @@ import (
 	"context"
 )
 
-const countSpans = `-- name: CountSpans :exec
-INSERT INTO usage_counter (tenant_id, project_id, environment_id, month, spans)
-VALUES ($1, $2, $3, to_date($4::text, 'YYYY-MM-DD'), $5::bigint)
-ON CONFLICT (tenant_id, project_id, environment_id, month)
-DO UPDATE SET spans = usage_counter.spans + excluded.spans
-`
-
-type CountSpansParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	Month         string
-	Spans         int64
-}
-
-// Adds spans to the month counter of an environment. Call it inside the append transaction, after the head row is
-// locked: the counter row is per environment, so the chain lock already serializes its writers.
-func (q *Queries) CountSpans(ctx context.Context, arg CountSpansParams) error {
-	_, err := q.db.Exec(ctx, countSpans,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.Month,
-		arg.Spans,
-	)
-	return err
-}
-
-const serializeByLimit = `-- name: SerializeByLimit :exec
-SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
-`
-
-// Takes a transaction-scoped advisory lock keyed by organization and limit name, held until the transaction ends.
-func (q *Queries) SerializeByLimit(ctx context.Context, key string) error {
-	_, err := q.db.Exec(ctx, serializeByLimit, key)
-	return err
-}
-
 const sumMonthSpans = `-- name: SumMonthSpans :one
 SELECT coalesce(sum(spans), 0)::bigint AS total
 FROM usage_counter

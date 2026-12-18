@@ -106,15 +106,6 @@ func (q *Queries) DeleteAccessOfCode(ctx context.Context, authorizationCodeID *s
 	return err
 }
 
-const deleteAccessOfRefresh = `-- name: DeleteAccessOfRefresh :exec
-DELETE FROM oauth_access_token WHERE refresh_id = $1
-`
-
-func (q *Queries) DeleteAccessOfRefresh(ctx context.Context, refreshID *string) error {
-	_, err := q.db.Exec(ctx, deleteAccessOfRefresh, refreshID)
-	return err
-}
-
 const deleteConsent = `-- name: DeleteConsent :one
 DELETE FROM oauth_consent WHERE id = $1 AND user_id = $2 RETURNING client_id, reference_id
 `

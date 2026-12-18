@@ -336,17 +336,6 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organ
 	return i, err
 }
 
-const getSessionActiveOrganization = `-- name: GetSessionActiveOrganization :one
-SELECT active_organization_id FROM session WHERE id = $1
-`
-
-func (q *Queries) GetSessionActiveOrganization(ctx context.Context, sessionID string) (*string, error) {
-	row := q.db.QueryRow(ctx, getSessionActiveOrganization, sessionID)
-	var active_organization_id *string
-	err := row.Scan(&active_organization_id)
-	return active_organization_id, err
-}
-
 const insertInvitation = `-- name: InsertInvitation :one
 INSERT INTO invitation (id, organization_id, email, role, status, expires_at, created_at, inviter_id)
 VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7)

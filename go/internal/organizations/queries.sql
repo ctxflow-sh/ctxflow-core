@@ -132,9 +132,6 @@ WHERE m.user_id = @user_id AND m.organization_id = @organization_id;
 -- name: SetSessionActiveOrganization :exec
 UPDATE session SET active_organization_id = sqlc.narg('organization_id'), updated_at = now() WHERE id = @session_id;
 
--- name: GetSessionActiveOrganization :one
-SELECT active_organization_id FROM session WHERE id = @session_id;
-
 -- name: UserIDByEmail :one
 SELECT id FROM "user" WHERE email = lower(@email::text);
 
