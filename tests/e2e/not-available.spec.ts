@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { DOCS } from "../../shared/docs.ts";
 import { LINEAGE_REASON_TEXT } from "../../shared/lineage.ts";
+import { shiftFixtureToNow, WINDOW } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
-import { WINDOW } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 const VIEWS = ["conversations", "tools", "documents", "usage"] as const;
@@ -278,7 +278,9 @@ test("views say what is not available and which integration unlocks it, never a 
   });
 
   await test.step("an environment that lost item metadata keeps what it has and names the rest", async () => {
-    const tenant = await seed.ingestedTenant("ctxobs");
+    const tenant = await seed.ingestedTenant("ctxobs", {
+      transform: shiftFixtureToNow,
+    });
     // item metadata, index writes and source reads are lost: the items keep no declared keys and no span is a step.
     await admin`update span_document set declared = null
       where environment_id = ${tenant.environmentId}`;

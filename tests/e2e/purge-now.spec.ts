@@ -1,3 +1,4 @@
+import { shiftFixtureToNow } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 test("a deleted project can be purged at once with Delete now", async ({
@@ -8,7 +9,9 @@ test("a deleted project can be purged at once with Delete now", async ({
 }) => {
   // The purge wait below is 90 s so that the background sweep can stand in for a failed kick: it must fit.
   test.setTimeout(150_000);
-  const tenant = await seed.ingestedTenant("ctxobs");
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
   const [project] = await admin<{ name: string }[]>`
     select name from project where id = ${tenant.projectId}`;
   const name = project?.name ?? "";
