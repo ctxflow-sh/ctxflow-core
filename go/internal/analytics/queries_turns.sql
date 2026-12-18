@@ -230,7 +230,8 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
 ORDER BY CASE WHEN @first::bool THEN t.started_at END ASC NULLS LAST,
          CASE WHEN NOT @first::bool THEN t.started_at END DESC NULLS LAST,
          CASE WHEN @first::bool THEN t.seq END ASC,
-         CASE WHEN NOT @first::bool THEN t.seq END DESC
+         CASE WHEN NOT @first::bool THEN t.seq END DESC,
+         t.id
 LIMIT @row_limit;
 
 -- name: TextValues :many

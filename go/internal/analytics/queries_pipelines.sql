@@ -81,11 +81,12 @@ SELECT to_jsonb(y)::jsonb AS body FROM (SELECT e.run::text AS run, e.exception_t
   (CASE WHEN e.time IS NOT NULL THEN (e.time AT TIME ZONE 'UTC')::text || '+00' END)::text AS time, f.trace_id::text AS trace_id, f.span_id::text AS span_id
 FROM unnest(@trace_ids::text[]) AS u(trace_id)
 CROSS JOIN LATERAL (
-  SELECT f.id, f.trace_id, f.span_id FROM span f
+  SELECT f.id, f.trace_id, f.span_id, f.seq FROM span f
   WHERE f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id AND f.received_at >= @received_floor
     AND f.trace_id = u.trace_id AND f.status = 'error'
     AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @received_floor
       AND l.trace_id = f.trace_id AND l.span_id = f.span_id AND l.seq > f.seq)
+  ORDER BY f.seq
   LIMIT 1000) f
 CROSS JOIN LATERAL (
   SELECT ev.attributes ->> @run_attribute::text AS run, ev.exception_type, ev.exception_message, ev.time, ev.position
