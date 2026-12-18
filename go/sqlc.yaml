@@ -111,6 +111,13 @@ sql:
         package: projection
         out: internal/projection
   - <<: *module
+    queries: internal/organizations/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: organizations
+        out: internal/organizations
+  - <<: *module
     queries: internal/limits/queries.sql
     gen:
       go:
