@@ -50,8 +50,13 @@ func (a *API) notFound(w http.ResponseWriter, _ *http.Request) {
 	writeEnvelope(w, newEnvelope(apierr.NotFound, false, "Route not found", nil))
 }
 
-// methodNotAllowed answers a known path called with the wrong method, with the Allow header.
+// methodNotAllowed answers a known path called with the wrong method, with the Allow header. Under the API prefix the
+// TS server matches by method and path together, so a wrong method matches no procedure: it is a 404 there.
 func (a *API) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, Prefix+"/") {
+		a.notFound(w, r)
+		return
+	}
 	var allowed []string
 	for _, m := range methods {
 		if a.router.Match(chi.NewRouteContext(), m, r.URL.Path) {

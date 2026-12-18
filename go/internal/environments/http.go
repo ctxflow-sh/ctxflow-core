@@ -83,11 +83,11 @@ type StatusBody struct {
 	// Agent is the agent's traces. It is never silent before its first trace.
 	Agent SideBody `json:"agent"`
 	// Ingestion is the instrumented ingestion; null when it never sent anything.
-	Ingestion *SideBody `json:"ingestion" nullable:"true"`
+	Ingestion api.Nullable[SideBody] `json:"ingestion"`
 	// LastEventAt is the same as agent.lastEventAt.
 	LastEventAt *string `json:"lastEventAt" format:"date-time" nullable:"true"`
 	// Rejection is set only in the state rejected: the newest pending 401. Null for callers without apiKey:read.
-	Rejection *RejectionBody `json:"rejection" nullable:"true"`
+	Rejection api.Nullable[RejectionBody] `json:"rejection"`
 	// Stopped are the agent-side signals in state stopped while turns keep arriving.
 	Stopped []StoppedBody `json:"stopped"`
 	// ActiveKeys are the keys that are not revoked.
@@ -116,10 +116,10 @@ func toRowBody(r StatusRow) RowBody {
 	}
 	if st.ingestion != nil {
 		i := sideBody(*st.ingestion)
-		body.Ingestion = &i
+		body.Ingestion = api.Some(i)
 	}
 	if rj := st.rejection; rj != nil {
-		body.Rejection = &RejectionBody{At: wire.ISO(rj.at), Reason: rj.reason, KeyID: rj.keyID, KeyName: rj.keyName}
+		body.Rejection = api.Some(RejectionBody{At: wire.ISO(rj.at), Reason: rj.reason, KeyID: rj.keyID, KeyName: rj.keyName})
 	}
 	for i, s := range st.stopped {
 		body.Stopped[i] = StoppedBody{Signal: s.signal, Name: s.name, DaysAgo: s.daysAgo}
@@ -172,7 +172,7 @@ type (
 	}
 	deleteOutput  struct{ Body purge.DeleteResultBody }
 	impactOutput  struct{ Body purge.DeleteImpactBody }
-	purgeOutput   struct{ Body purge.PurgeNowResultBody }
+	purgeOutput   struct{ Body purge.NowResultBody }
 	restoreOutput struct{ Body purge.RestoreResultBody }
 )
 
@@ -300,7 +300,7 @@ func registerLifecycle(a *api.API, s *Service) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID); err != nil {
 				return nil, err
 			}
-			return &purgeOutput{Body: purge.PurgeNowResultBody{Purging: true}}, nil
+			return &purgeOutput{Body: purge.NowResultBody{Purging: true}}, nil
 		})
 	api.Register(a, internal("restoreEnvironment", http.MethodPost, one+"/restore", "Undoes the delete of an environment inside its grace period",
 		"It and the API keys that the delete revoked come back. 404 when it is not marked deleted; 409 when its project is deleted "+

@@ -76,7 +76,7 @@ type (
 	deleteOutput  struct{ Body purge.DeleteResultBody }
 	impactOutput  struct{ Body purge.DeleteImpactBody }
 	pendingOutput struct{ Body []purge.PendingDeletionBody }
-	purgeOutput   struct{ Body purge.PurgeNowResultBody }
+	purgeOutput   struct{ Body purge.NowResultBody }
 	restoreOutput struct{ Body purge.RestoreResultBody }
 )
 
@@ -219,7 +219,7 @@ func registerLifecycle(a *api.API, s *Service) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID); err != nil {
 				return nil, err
 			}
-			return &purgeOutput{Body: purge.PurgeNowResultBody{Purging: true}}, nil
+			return &purgeOutput{Body: purge.NowResultBody{Purging: true}}, nil
 		})
 	api.Register(a, internal("restoreProject", http.MethodPost, "/restore", "Undo the delete of a project inside its grace period",
 		"The project, the environments deleted with it and the API keys that the delete revoked come back. 404 when it is not marked "+

@@ -14,7 +14,7 @@ const countLiveAndPending = `-- name: CountLiveAndPending :one
 SELECT (
     (SELECT count(*) FROM project WHERE tenant_id = $1 AND deleted_at IS NULL)
     + (SELECT count(*) FROM ctxflow_pending_deletions('project', $1::text, NULL::text)
-         AS d(id text, name text, deleted_at timestamp with time zone, purging boolean))
+         AS d(id, name, deleted_at, purging))
 )::bigint AS used
 `
 

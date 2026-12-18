@@ -120,7 +120,7 @@ func (q *Queries) ExpediteDeletion(ctx context.Context, arg ExpediteDeletionPara
 
 const listDue = `-- name: ListDue :many
 SELECT d.scope::text AS scope, d.tenant_id::text AS tenant_id, coalesce(d.project_id, '')::text AS project_id, coalesce(d.environment_id, '')::text AS environment_id
-FROM ctxflow_purge_due($1::int) AS d(scope text, tenant_id text, project_id text, environment_id text)
+FROM ctxflow_purge_due($1::int) AS d(scope, tenant_id, project_id, environment_id)
 `
 
 type ListDueRow struct {
@@ -160,7 +160,7 @@ func (q *Queries) ListDue(ctx context.Context, dueLimit int32) ([]ListDueRow, er
 const listPendingDeletions = `-- name: ListPendingDeletions :many
 SELECT d.id::text AS id, d.name::text AS name, d.deleted_at::timestamptz AS deleted_at, d.purging::boolean AS purging
 FROM ctxflow_pending_deletions($1::text, $2::text, $3::text)
-    AS d(id text, name text, deleted_at timestamp with time zone, purging boolean)
+    AS d(id, name, deleted_at, purging)
 `
 
 type ListPendingDeletionsParams struct {
@@ -239,7 +239,7 @@ SELECT i.status::text AS status,
        i.last_ingest::timestamptz AS last_ingest
 FROM ctxflow_pending_impact(
     $1::text, $2::text, $3::text, $4::text, NULL::text
-) AS i(status text, projects bigint, environments bigint, spans numeric, active_keys bigint, last_ingest timestamp with time zone)
+) AS i(status, projects, environments, spans, active_keys, last_ingest)
 `
 
 type PendingImpactParams struct {
@@ -303,7 +303,7 @@ func (q *Queries) ProjectExists(ctx context.Context, arg ProjectExistsParams) (b
 const purgeStep = `-- name: PurgeStep :one
 SELECT s.rows_deleted::bigint AS rows_deleted, s.finished::boolean AS finished
 FROM ctxflow_purge_step($1::text, $2::text, $3::text, $4::text, $5::int)
-    AS s(rows_deleted bigint, finished boolean)
+    AS s(rows_deleted, finished)
 `
 
 type PurgeStepParams struct {

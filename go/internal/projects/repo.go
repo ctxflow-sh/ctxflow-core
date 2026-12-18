@@ -133,4 +133,3 @@ func updateSettings(ctx context.Context, tx db.TenantTx, tenantID, projectID str
 	}
 	return row, nil
 }
-

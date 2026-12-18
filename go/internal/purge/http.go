@@ -21,9 +21,9 @@ type RestoreResultBody struct {
 	Restored bool `json:"restored" enum:"true"`
 }
 
-// PurgeNowResultBody is the answer of a "delete now" route: the purge is marked and started, and finishes in the
+// NowResultBody is the answer of a "delete now" route: the purge is marked and started, and finishes in the
 // background.
-type PurgeNowResultBody struct {
+type NowResultBody struct {
 	Purging bool `json:"purging" enum:"true"`
 }
 

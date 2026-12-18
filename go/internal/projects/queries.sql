@@ -32,7 +32,7 @@ SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
 SELECT (
     (SELECT count(*) FROM project WHERE tenant_id = @tenant_id AND deleted_at IS NULL)
     + (SELECT count(*) FROM ctxflow_pending_deletions('project', @tenant_id::text, NULL::text)
-         AS d(id text, name text, deleted_at timestamp with time zone, purging boolean))
+         AS d(id, name, deleted_at, purging))
 )::bigint AS used;
 
 -- name: InsertProject :one

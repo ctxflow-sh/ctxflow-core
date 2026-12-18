@@ -192,4 +192,3 @@ func runStep(ctx context.Context, tx db.Unscoped, d due, batch int32) (rows int6
 	}
 	return row.RowsDeleted, row.Finished, nil
 }
-
