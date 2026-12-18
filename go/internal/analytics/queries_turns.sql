@@ -238,8 +238,7 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
   AND t.id = ANY(@ids::bigint[]) AND t.value IS NOT NULL AND t.received_at >= @live_from AND t.received_at >= @floor;
 
 -- name: IssueCountConversations :one
--- How many conversations the filters match (a conversation list with no page and no kind); with has_stale, only those
--- that hold one of the stale traces. The agent filter asks for the
+-- How many conversations the filters match (a conversation list with no page and no kind). The agent filter asks for the
 -- exact turn spans of the agent (no sub-agent), not the superset the list narrows with.
 with recursive ag as (
   select m.trace_id, m.span_id, m.parent_span_id from span m
@@ -279,10 +278,188 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
-     and min(k.first_seen) < @to_at::timestamptz
-     and (not @has_stale::bool or k.conversation_key in (select x.conversation_key from span x
-       where x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.environment_id = @environment_id and x.received_at >= @received_floor
-         and x.conversation_key is not null and x.trace_id = any(@stale_traces::text[])))) c;
+     and min(k.first_seen) < @to_at::timestamptz) c;
+
+-- name: IssueCountStale :one
+-- Of the conversations that match the filters, how many hold a turn of the stale traces (the traces the lineage of the
+-- window found stale), with the agent filter on the turn.
+with recursive ag as (
+  select m.trace_id, m.span_id, m.parent_span_id from span m
+  where @has_agent::bool and m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = @agent::text),
+ag_up(trace_id, span_id, next, state, depth) as (
+  select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from ag a where a.parent_span_id is not null
+  union all
+  select u.trace_id, u.span_id, p.parent_span_id,
+         case when p.turn_kind = 'agent' or p.tool_kind is not null then 1
+              when p.step_name is not null then 2 else 0 end,
+         u.depth + 1
+  from ag_up u cross join lateral (
+    select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
+    from span p
+    where p.tenant_id = @tenant_id and p.project_id = @project_id and p.environment_id = @environment_id
+      and p.received_at >= @received_floor
+      and p.trace_id = u.trace_id and p.span_id = u.next
+    order by p.seq desc nulls last limit 1) p
+  where u.state = 0 and u.next is not null and u.depth < 32),
+ag_roots as (select distinct trace_id, span_id from ag_up where state = 1),
+ag_traces as (
+  select distinct a.trace_id from ag a
+  where not exists (select 1 from ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
+agw as (
+  select m.trace_id, m.span_id, m.parent_span_id from span m
+  where @has_agent::bool and m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.received_at >= @range_from::timestamptz and m.received_at < @range_to::timestamptz
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = @agent::text),
+agw_up(trace_id, span_id, next, state, depth) as (
+  select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from agw a where a.parent_span_id is not null
+  union all
+  select u.trace_id, u.span_id, p.parent_span_id,
+         case when p.turn_kind = 'agent' or p.tool_kind is not null then 1
+              when p.step_name is not null then 2 else 0 end,
+         u.depth + 1
+  from agw_up u cross join lateral (
+    select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
+    from span p
+    where p.tenant_id = @tenant_id and p.project_id = @project_id and p.environment_id = @environment_id
+      and p.received_at >= @received_floor
+      and p.trace_id = u.trace_id and p.span_id = u.next
+    order by p.seq desc nulls last limit 1) p
+  where u.state = 0 and u.next is not null and u.depth < 32),
+agw_roots as (select distinct trace_id, span_id from agw_up where state = 1),
+agw_traces as (
+  select distinct a.trace_id from agw a
+  where not exists (select 1 from agw_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
+act as materialized (
+  select distinct on (s.trace_id, s.span_id)
+     s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
+     s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
+     s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
+     s.pair_id, s.status, s.tool_status, s.tenant_id, s.project_id, s.environment_id
+  from span s
+  where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.received_at >= @range_from::timestamptz and s.received_at < @range_to::timestamptz
+    and s.received_at >= @received_floor
+    and s.trace_id = any(@stale_traces::text[])
+    and (not @has_agent::bool or s.trace_id in (select trace_id from agw_traces))
+    and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
+  order by s.trace_id, s.span_id, s.seq desc),
+act_ag as (select a.trace_id, a.span_id, a.parent_span_id from act a where a.turn_kind = 'agent'),
+act_ag_up(trace_id, span_id, next, state, depth) as (
+  select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from act_ag a where a.parent_span_id is not null
+  union all
+  select u.trace_id, u.span_id, p.parent_span_id,
+         case when p.turn_kind = 'agent' or p.tool_kind is not null then 1
+              when p.step_name is not null then 2 else 0 end,
+         u.depth + 1
+  from act_ag_up u cross join lateral (
+    select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
+    from span p
+    where p.tenant_id = @tenant_id and p.project_id = @project_id and p.environment_id = @environment_id
+      and p.received_at >= @received_floor
+      and p.trace_id = u.trace_id and p.span_id = u.next
+    order by p.seq desc nulls last limit 1) p
+  where u.state = 0 and u.next is not null and u.depth < 32),
+act_ag_roots as (select distinct trace_id, span_id from act_ag_up where state = 1),
+agent_turn as (
+  select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
+         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+  from act a
+  left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
+                 and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
+  where a.turn_kind = 'agent' and p.span_id is null
+    and not exists (select 1 from act_ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
+turns as materialized (
+  select * from agent_turn
+  union all
+  select a.trace_id, null::text, min(a.started_at), null::text, true,
+         (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
+         null::text, null::text
+  from act a group by a.trace_id
+  having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
+calls0 as (
+  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at as ended_at,
+         coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
+         coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
+         coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
+         (coalesce(a.tool_kind, 'tool') = 'tool' or (coalesce(a.tool_kind, 'tool') = 'retrieval' and a.tool_name is not null and a.tool_name <> 'retrieval')) as is_tool
+  from act a join turns t on t.trace_id = a.trace_id
+  where a.tool_name is not null or a.tool_kind is not null
+  order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
+pair_twin_raw as materialized (
+      select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
+      from calls0 s
+      join calls0 c on c.trace_id = s.trace_id and (c.side = 'client' and c.pair_id is null and c.span_id <> s.span_id
+        and (c.span_id = s.parent_span_id
+          or (coalesce(c.name, 'unknown') = coalesce(s.name, 'unknown')
+            and c.started_at <= s.started_at and c.ended_at >= s.ended_at)))
+      where s.side = 'server' and s.pair_id is null
+      order by s.trace_id, s.span_id, (c.span_id = s.parent_span_id) desc, c.started_at desc nulls last, c.span_id),
+    pair_twin_transport as materialized (
+      select t.trace_id, t.span_id, h.span_id as client_span_id, h.pair_id as host_pair_id,
+             t.pair_id as pair_id
+      from calls0 t join calls0 h on h.trace_id = t.trace_id and (coalesce(t.side, 'client') = 'client'
+        and coalesce(t.name, 'unknown') = 'unknown'
+        and coalesce(h.side, 'client') = 'client'
+        and h.span_id = t.parent_span_id
+        and h.span_id <> t.span_id)),
+    pair_twin_partner as materialized (
+      select distinct on (p.trace_id, p.span_id) p.trace_id, p.span_id, t.client_span_id, t.host_pair_id
+      from pair_twin_transport t
+      join calls0 p on p.trace_id = t.trace_id and p.pair_id = t.pair_id and p.span_id <> t.span_id
+      where t.pair_id is not null
+        and not exists (select 1 from pair_twin_transport x where x.trace_id = p.trace_id and x.span_id = p.span_id)
+      order by p.trace_id, p.span_id, t.span_id),
+    pair_twin as materialized (
+      select r.trace_id, r.span_id, coalesce(t.client_span_id, r.client_span_id) as client_span_id,
+             case when t.client_span_id is not null then t.host_pair_id end as host_pair_id
+      from pair_twin_raw r left join pair_twin_transport t on t.trace_id = r.trace_id and t.span_id = r.client_span_id
+      union all
+      select trace_id, span_id, client_span_id, host_pair_id from pair_twin_transport
+      union all
+      select trace_id, span_id, client_span_id, host_pair_id from pair_twin_partner),
+calls2 as (
+  select c.*,
+         (case when w.client_span_id is not null
+                    then coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
+                   when c.pair_id is not null then 'pair:' || c.pair_id
+                   else 'call:' || c.span_id end) as lkey
+  from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
+calls as materialized (
+  select c.*, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
+  from calls2 c),
+trace_facts as materialized (
+  select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
+  from act a group by a.trace_id),
+tstat as (
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+         coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
+         coalesce(bool_or(c.is_tool), false) as has_action,
+         coalesce(bool_or(c.side = 'client'), false) as has_client,
+         coalesce(bool_or(c.side = 'client' and c.remote and not c.has_server_twin), false) as has_unlinked,
+         coalesce(bool_or(c.status = 'error'), false) as has_failed,
+         f.conv, f.conv is not null as has_conversation, f.has_user
+  from turns t
+  left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
+  join trace_facts f on f.trace_id = t.trace_id
+  group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
+           t.agent_service, f.conv, f.has_user),
+conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
+  from (
+    select s.conversation_key, min(s.started_at) as first_seen,
+           max(case when @active::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
+    from span s
+    where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id and s.conversation_key is not null and s.received_at >= @received_floor
+      and (not @has_agent::bool or s.trace_id in (select trace_id from ag_traces))
+      and (not @has_user::bool or s.trace_id in (select m.trace_id from span m
+        where m.tenant_id = @tenant_id AND m.project_id = @project_id AND m.environment_id = @environment_id and m.received_at >= @received_floor and m.end_user_ref = @end_user::text))
+      and (not @has_document::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+        where c.tenant_id = @tenant_id AND c.project_id = @project_id AND c.environment_id = @environment_id and c.received_at >= @received_floor
+          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = @document::text))
+    group by s.conversation_key) k
+  group by k.conversation_key
+  having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
+     and min(k.first_seen) < @to_at::timestamptz) c)
+select count(distinct t.conv)::bigint as n from tstat t
+  where t.conv in (select conversation_key from conv) and (not @has_agent::bool or t.agent = @agent::text);
 
 -- name: IssueCountKinds :many
 -- Of the conversations that match the filters, how many have at least one omission of each kind that SQL can count

@@ -90,11 +90,7 @@ type staleCount struct {
 // staleConversations is the conversations of the filters with a stale item: the lineage of the window gives the stale
 // traces, and those that hold one are counted among the conversations the filters match.
 func staleConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (staleCount, error) {
-	scope := C6Scope{From: &q.From, To: &q.To}
-	if q.Agent != "" {
-		scope.Agent = &q.Agent
-	}
-	agg, err := c6Aggregate(ctx, tx, env, scope, C6Options{StaleTurns: true})
+	agg, err := c6Aggregate(ctx, tx, env, C6Scope{From: &q.From, To: &q.To, Agent: nonEmpty(q.Agent)}, C6Options{StaleTurns: true})
 	if err != nil {
 		return staleCount{}, err
 	}
@@ -102,6 +98,6 @@ func staleConversations(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if len(agg.StaleTurns) == 0 {
 		return out, nil
 	}
-	out.conversations, err = countIssueConversationsOf(ctx, tx, env, q, agg.StaleTurns)
+	out.conversations, err = countStaleConversations(ctx, tx, env, q, agg.StaleTurns)
 	return out, err
 }
