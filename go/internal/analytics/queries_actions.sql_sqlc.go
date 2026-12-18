@@ -762,7 +762,7 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
     trace_users AS MATERIALIZED (
       SELECT trace_id, count(DISTINCT end_user_ref)::int AS n, min(end_user_ref) AS one FROM carriers GROUP BY trace_id),
     calls AS (
-      SELECT b.trace_id, b.call_key, b.tool_name, b.remote, b.failed, b.started_at::text AS started_at_text,
+      SELECT b.trace_id, b.call_key, b.tool_name, b.remote, b.failed, b.started_at AS started_at,
              coalesce(b.own_user, (CASE WHEN u.n = 1 THEN u.one WHEN u.n > 1 THEN (SELECT best.end_user_ref
            FROM (SELECT k.span_id, k.end_user_ref, k.started_at, k.ended_at FROM carriers k
                  WHERE k.trace_id = b.trace_id AND k.started_at <= b.started_at AND k.ended_at >= b.ended_at
@@ -774,16 +774,19 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
       FROM calls_base b
       LEFT JOIN trace_users u ON u.trace_id = b.trace_id
       WHERE (CAST($11 AS text) IS NULL OR EXISTS (
-        SELECT 1 FROM call_agent ag WHERE ag.trace_id = b.trace_id AND ag.call_key = b.call_key AND ag.agent = CAST($11 AS text))))
+        SELECT 1 FROM call_agent ag WHERE ag.trace_id = b.trace_id AND ag.call_key = b.call_key AND ag.agent = CAST($11 AS text)))),
+    per_user AS (
+      SELECT c.user_ref, count(*)::int AS calls, (count(*) FILTER (WHERE c.failed))::int AS failures, (count(*) FILTER (WHERE c.remote))::int AS remote_calls, max(c.started_at) AS last_call_at
+      FROM calls c GROUP BY c.user_ref)
 SELECT
   (SELECT coalesce(json_agg(r), '[]'::json)::text FROM (
-     SELECT c.user_ref AS "userRef", count(*)::int AS "calls", (count(*) FILTER (WHERE c.failed))::int AS "failures", (count(*) FILTER (WHERE c.remote))::int AS "remoteCalls", to_char(max(c.started_at_text::timestamptz) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastCallAt"
-     FROM calls c WHERE c.user_ref IS NOT NULL GROUP BY c.user_ref
-     HAVING (CAST($1 AS int) IS NULL OR count(*) < CAST($1 AS int)
-             OR (count(*) = CAST($1 AS int) AND c.user_ref > CAST($2 AS text)))
-     ORDER BY count(*) DESC, c.user_ref LIMIT $3::int) r) AS user_rows,
-  (SELECT row_to_json(t)::text FROM (SELECT count(*)::int AS "calls", (count(*) FILTER (WHERE c.failed))::int AS "failures", (count(*) FILTER (WHERE c.remote))::int AS "remoteCalls", to_char(max(c.started_at_text::timestamptz) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastCallAt" FROM calls c WHERE c.user_ref IS NULL) t) AS unattributed,
-  coalesce((SELECT row_to_json(t)::text FROM (SELECT count(*)::int AS "calls", (count(*) FILTER (WHERE c.failed))::int AS "failures", (count(*) FILTER (WHERE c.remote))::int AS "remoteCalls", to_char(max(c.started_at_text::timestamptz) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastCallAt", count(DISTINCT c.user_ref)::int AS "users" FROM calls c) t WHERE $4::boolean), '')::text AS all_totals,
+     SELECT u.user_ref AS "userRef", u.calls AS "calls", u.failures AS "failures", u.remote_calls AS "remoteCalls", to_char(u.last_call_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastCallAt"
+     FROM per_user u WHERE u.user_ref IS NOT NULL
+       AND (CAST($1 AS int) IS NULL OR u.calls < CAST($1 AS int)
+            OR (u.calls = CAST($1 AS int) AND u.user_ref > CAST($2 AS text)))
+     ORDER BY u.calls DESC, u.user_ref LIMIT $3::int) r) AS user_rows,
+  (SELECT row_to_json(t)::text FROM (SELECT coalesce(sum(u.calls), 0)::int AS "calls", coalesce(sum(u.failures), 0)::int AS "failures", coalesce(sum(u.remote_calls), 0)::int AS "remoteCalls", to_char(max(u.last_call_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastCallAt" FROM per_user u WHERE u.user_ref IS NULL) t) AS unattributed,
+  coalesce((SELECT row_to_json(t)::text FROM (SELECT coalesce(sum(u.calls), 0)::int AS "calls", coalesce(sum(u.failures), 0)::int AS "failures", coalesce(sum(u.remote_calls), 0)::int AS "remoteCalls", to_char(max(u.last_call_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastCallAt", (count(*) FILTER (WHERE u.user_ref IS NOT NULL))::int AS "users" FROM per_user u) t WHERE $4::boolean), '')::text AS all_totals,
   coalesce((SELECT q.j FROM (SELECT coalesce(json_agg(t), '[]'::json)::text AS j FROM (
      SELECT c.tool_name AS "toolName", count(*)::int AS "calls", (count(*) FILTER (WHERE c.failed))::int AS "failures"
      FROM calls c GROUP BY c.tool_name ORDER BY count(*) DESC, c.tool_name LIMIT $5::int) t) q WHERE $4::boolean), '')::text AS by_tool
