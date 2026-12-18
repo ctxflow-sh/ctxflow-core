@@ -35,4 +35,5 @@ files = [
   "tests/integration/lineage.test.ts",
   "tests/integration/knowledge-deletes-and-reads.test.ts",
   "tests/integration/pipelines.test.ts",
+  "tests/integration/dialects.test.ts",
 ]
