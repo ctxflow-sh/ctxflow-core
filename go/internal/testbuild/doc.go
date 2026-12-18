@@ -6,12 +6,16 @@
 // `CTXFLOW_TEST_BUILD=1` (see nitro.config.ts).
 package testbuild
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // Hooks are what the test routes call into: the modules hand them over, so this package imports none of them.
 type Hooks struct {
-	// RunJob runs a background job now, by name (`purge:sweep`). It returns jobs.ErrUnknown for another name.
-	RunJob func(ctx context.Context, name string) error
+	// RunJob runs a background job now, by name (`purge:sweep`), and returns what it reported (what the TypeScript task
+	// returned). It returns jobs.ErrUnknown for another name.
+	RunJob func(ctx context.Context, name string) (json.RawMessage, error)
 	// PurgeIdle returns when no purge sweep kicked by a delete is running or queued.
 	PurgeIdle func(context.Context) error
 	// CIMDDocument registers the metadata document a client id answers with, in place of a fetch over the network.

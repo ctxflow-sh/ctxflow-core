@@ -93,8 +93,20 @@ There is no cron, no queue and no job table. Physical clean-up (the purge sweep 
 jobs of the process (`internal/platform/jobs`). Correctness never depends on a job: what a job does late, or not at
 all, only delays the removal of data that is already hidden from every read.
 
-- A job is a name, an interval and a function. A module registers its jobs on the runner when it is built (the purge
-  module registers `purge:sweep`, every minute, as the Node server's cron did).
+- A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
+  build route answers with). A module registers its jobs on the runner when it is built. Every job runs every minute, as
+  the cron of the Node server did:
+
+  | Job              | Module      | Does                                                                                          |
+  | ---------------- | ----------- | --------------------------------------------------------------------------------------------- |
+  | `purge:sweep`    | `purge`     | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`     | `retention` | Expires the text past the retention of its project (the row stays, `value` null).             |
+  | `ledger:sweep`   | `retention` | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.      |
+  | `span:rebuild`   | `projection`| The background rebuild of the span projection (see its package).                              |
+
+  As in the Node server, the erasure runs inside `purge:sweep` (first, in the same locked run) and the report is
+  `{erasures, ...purge}`. The Node server also had `auth:sweep` (expired auth and OAuth rows); it belongs to the OAuth
+  module.
 - `ctxflow serve` starts the runner: each job runs once at start-up (so a container that lives less than a minute still
   sweeps) and then every interval, with a jitter of 10% so replicas do not tick together. On shutdown the context ends
   and the process waits for the runs in progress.
@@ -114,6 +126,36 @@ all, only delays the removal of data that is already hidden from every read.
   fails (2 for an unknown name). A job another process is running is skipped, which is not a failure. Use it from an
   external scheduler (a Kubernetes CronJob) with `CTXFLOW_JOBS=off` on the servers.
 - `CTXFLOW_JOBS=off` stops `serve` from running jobs; any other value than `on` or `off` is refused.
+
+## Retention and erasure: hidden at read time
+
+Nothing a user can read depends on a job. What is expired is hidden by the read itself; the jobs above only do the
+physical clean-up later.
+
+- **Ledger retention (the floor).** An environment with `ledger_retention_days` N has a floor: the start of the UTC day
+  N days back, the same boundary the ledger sweep cuts at. `db.WithEnvironment` computes it in the lookup it already
+  does and gives it in `db.Environment.Floor` (nil: no retention). A reader of `span`, `span_text`, `evidence_event` or
+  any table with `received_at` of one environment must show only rows received at or after the floor:
+  - **sqlc:** `AND received_at >= @floor`, with `env.ReceivedFrom()` as the argument (the epoch when there is no floor, so
+    the query has one shape and still narrows on the received index).
+  - **jet:** `table.ReceivedAt.GT_EQ(postgres.TimestampzT(env.ReceivedFrom()))`.
+  - **A window `from`:** `env.RaiseToFloor(from)`, so the window starts no earlier than the floor (the TypeScript
+    `raisedToFloor`). The floor goes on the rows of `span` itself, never on a child (`span_document`, `span_chunk`: they
+    follow their span through `span_id`).
+  - **No environment lookup** (a read of a whole project, as the catalog): read the floor of each live environment
+    (`ledger_retention_days` of `environment`, the same `date_trunc('day', now() at time zone 'UTC' - make_interval(...))`)
+    and put one range per environment, the way the TypeScript catalog reader does.
+  - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
+- **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
+  project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
+  `expired_at` set) even before `text:sweep` runs: take the retention from the same `project` row the reader already
+  reads. The export of text must hide it the same way.
+- **Erasure.** A request deletes the `span` rows of the traces in its own transaction and the projection skips the
+  traces of a pending erasure (`projection.Service.Reproject` does too), so the data is hidden by the data layer; no
+  predicate is needed. `end_user_erasure_trace` lists what a pending request hides; a cancel projects those traces
+  again.
+- **Deleted environments, projects and organizations** are hidden by the row policies (RLS hides the `environment` row,
+  not the rows under it: a read that spans a whole project joins `environment` with `deleted_at IS NULL`).
 
 ## Account flows (`internal/auth`, `/api/auth/*`)
 
