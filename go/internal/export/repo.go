@@ -1,0 +1,93 @@
+// Package export is the project export: the ledger rows and the text rows of every environment of a project, as
+// NDJSON or CSV, read page by page. The span tables are not exported; the ledger is the source of truth.
+package export
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+)
+
+// scope is the project an export reads: every query is narrowed by it.
+type scope struct{ tenantID, projectID string }
+
+// loadProject is the project of the tenant; NOT_FOUND when there is none.
+func loadProject(ctx context.Context, tx db.TenantTx, sc scope) (ProjectRef, error) {
+	row, err := New(db.Q(tx)).FindProject(ctx, FindProjectParams{TenantID: sc.tenantID, ID: sc.projectID})
+	if errors.Is(err, db.ErrNoRows) {
+		return ProjectRef{}, apierr.NewNotFound("Project not found")
+	}
+	if err != nil {
+		return ProjectRef{}, fmt.Errorf("find project: %w", err)
+	}
+	return ProjectRef(row), nil
+}
+
+// loadEnvironments is the live environments of the project, oldest first.
+func loadEnvironments(ctx context.Context, tx db.TenantTx, sc scope) ([]EnvironmentRef, error) {
+	rows, err := New(db.Q(tx)).ListEnvironments(ctx, ListEnvironmentsParams{TenantID: sc.tenantID, ProjectID: sc.projectID})
+	if err != nil {
+		return nil, fmt.Errorf("list environments: %w", err)
+	}
+	out := make([]EnvironmentRef, len(rows))
+	for i, r := range rows {
+		out[i] = EnvironmentRef(r)
+	}
+	return out, nil
+}
+
+// loadMaxSeq is the highest ledger seq of an environment, 0 when it has no events.
+func loadMaxSeq(ctx context.Context, tx db.TenantTx, sc scope, environmentID string) (int64, error) {
+	seq, err := New(db.Q(tx)).MaxSeq(ctx, MaxSeqParams{TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID})
+	if err != nil {
+		return 0, fmt.Errorf("read max seq: %w", err)
+	}
+	return seq, nil
+}
+
+// loadHidden is the traces of a pending end-user erasure among traceIDs, with the time of the request: the export
+// must not show what the app hides.
+func loadHidden(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, traceIDs []string) (map[string]time.Time, error) {
+	if len(traceIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := New(db.Q(tx)).HiddenTraces(ctx, HiddenTracesParams{
+		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID, TraceIds: traceIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read hidden traces: %w", err)
+	}
+	out := make(map[string]time.Time, len(rows))
+	for _, r := range rows {
+		out[r.TraceID] = r.RequestedAt
+	}
+	return out, nil
+}
+
+// readEvents is the next page of ledger rows of an environment after seq `after`, up to `cut`, from the floor.
+func readEvents(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after, cut int64, from time.Time) ([]EventsAfterRow, error) {
+	rows, err := New(db.Q(tx)).EventsAfter(ctx, EventsAfterParams{
+		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,
+		After: after, Cut: cut, ReceivedFrom: from, RowLimit: PageSize,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read events: %w", err)
+	}
+	return rows, nil
+}
+
+// readTexts is the next page of span_text rows of an environment after row id `after`, up to `cut`, from the floor.
+func readTexts(ctx context.Context, tx db.TenantTx, sc scope, environmentID string, after, cut int64, from time.Time) ([]TextAfterRow, error) {
+	rows, err := New(db.Q(tx)).TextAfter(ctx, TextAfterParams{
+		TenantID: sc.tenantID, ProjectID: sc.projectID, EnvironmentID: environmentID,
+		After: after, Cut: cut, ReceivedFrom: from, RowLimit: PageSize,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read texts: %w", err)
+	}
+	return rows, nil
+}

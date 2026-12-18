@@ -21,4 +21,9 @@ files = [
   "tests/integration/world.test.ts",
   "tests/integration/license-activation.test.ts",
   "tests/integration/license.test.ts",
+  "tests/integration/project-export.test.ts",
+  "tests/integration/traces-read.test.ts",
+  "tests/integration/ledger.test.ts",
+  "tests/integration/ingest-wire.test.ts",
+  "tests/integration/record-detail.test.ts",
 ]

@@ -51,6 +51,8 @@ type API struct {
 	log    *slog.Logger
 
 	entries map[routeKey]*entry
+	// rawKeys are the raw route paths that accept API keys (see AcceptKeys).
+	rawKeys map[string]bool
 	// keep405 are the route patterns whose wrong-method answer stays 405 (see Answer405).
 	keep405 map[string]bool
 	ids     map[string]bool
@@ -101,6 +103,7 @@ func New(cfg Config) *API {
 		router:  chi.NewRouter(),
 		log:     cfg.Logger,
 		entries: map[routeKey]*entry{},
+		rawKeys: map[string]bool{},
 		keep405: map[string]bool{},
 		ids:     map[string]bool{},
 
@@ -218,9 +221,17 @@ func Challenge(header func(r *http.Request) string) RawOption {
 	return func(a *API, path string) { a.challenges[path] = header }
 }
 
+// AcceptKeys makes a raw route reachable with an API key, as a public operation of project scope is: a key limited to
+// another project gets a 404, a key limited to one project reaches the routes of a project, and the role of the key
+// is checked as for a session. Without it a key is refused, as for an internal operation. For a stream (an export) that
+// the public API serves outside the contract.
+func AcceptKeys() RawOption {
+	return func(a *API, path string) { a.rawKeys[path] = true }
+}
+
 // Raw mounts a plain handler outside the contract (a file, a stream, a protocol of its own). It
 // still needs a guard, and it is not in the OpenAPI document. path is absolute, not under Prefix.
-// A raw route is never public for the guards: a key is refused, as for an internal operation.
+// A raw route is never public for the guards (a key is refused, as for an internal operation) unless it has AcceptKeys.
 func Raw[P any](a *API, method, path string, g guard.Guard[P], h func(w http.ResponseWriter, r *http.Request, principal P), opts ...RawOption) {
 	a.mustBeOpen()
 	for _, o := range opts {
@@ -231,17 +242,15 @@ func Raw[P any](a *API, method, path string, g guard.Guard[P], h func(w http.Res
 	}
 	a.claim(routeKey{method, path}, "")
 	a.entries[routeKey{method, path}] = &entry{guard: g.Kind()}
-	declared := map[apierr.Code]bool{}
-	for _, c := range g.Errors() {
-		declared[c] = true
-	}
 	a.router.Method(method, path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, err := g.Check(a.cfg.Auth, guard.Call{Request: r, ProjectID: projectIDOf(r)})
+		keys := a.rawKeys[path]
+		p, err := g.Check(a.cfg.Auth, guard.Call{Request: r, Public: keys, ProjectScope: keys, ProjectID: projectIDOf(r)})
 		if err != nil {
 			if de, ok := asDomain(err); ok && de.Code == apierr.Unauthorized && a.challenges[path] != nil {
 				w.Header().Set("WWW-Authenticate", a.challenges[path](r))
 			}
-			writeEnvelope(w, a.failure(method+" "+path, err, declared))
+			// A raw route declares nothing: the error of its guard keeps its code and status, never defined.
+			a.WriteError(w, err)
 			return
 		}
 		h(w, r, p)
@@ -265,6 +274,9 @@ func (a *API) claim(key routeKey, id string) {
 		a.ids[id] = true
 	}
 }
+
+// PathParam is the value of a path parameter of the route that matched r, for a raw route.
+func PathParam(r *http.Request, name string) string { return chi.URLParam(r, name) }
 
 // projectIDOf reads the projectId of a request from the path or the query.
 func projectIDOf(r *http.Request) string {

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/demoagent"
 )
 
 // LegalLinks are the terms and privacy links of the login screen (CTXFLOW_LEGAL_*). PrivacyURL is empty when not
@@ -17,14 +19,6 @@ type LegalLinks struct {
 	TermsVersion string
 }
 
-// DemoAgent is the demo agent service as the core knows it.
-type DemoAgent struct {
-	// URL is the base URL of the service, without a trailing slash.
-	URL string
-	// Secret is the bearer of the service API.
-	Secret string
-}
-
 // Config is what the instance module reads from the environment, validated at start.
 type Config struct {
 	// Legal is nil when no terms acceptance is required.
@@ -32,7 +26,7 @@ type Config struct {
 	// IngestStaleHours is the threshold of the ingest health check; nil when the check is off.
 	IngestStaleHours *float64
 	// DemoAgent is nil when the demo agent is off.
-	DemoAgent *DemoAgent
+	DemoAgent *demoagent.Config
 	// DemoAgentWarning says why CTXFLOW_DEMO_AGENT_URL is set but the demo agent is off; empty otherwise.
 	DemoAgentWarning string
 	// NoticesFile is the third-party notices file the public route serves.
@@ -43,7 +37,6 @@ type Config struct {
 
 const (
 	defaultNoticesFile = "/licenses/THIRD_PARTY_NOTICES.txt"
-	minDemoSecret      = 32
 )
 
 // LoadConfig reads the instance configuration through getenv. Every problem is reported, in one error.
@@ -58,7 +51,8 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.IngestStaleHours, err = ingestStaleHours(env("CTXFLOW_INGEST_STALE_HOURS")); err != nil {
 		errs = append(errs, err)
 	}
-	cfg.DemoAgent, cfg.DemoAgentWarning = demoAgent(env)
+	demo := demoagent.ReadSetting(getenv)
+	cfg.DemoAgent, cfg.DemoAgentWarning = demo.Config, demo.Warning
 	cfg.NoticesFile = defaultNoticesFile
 	if file := getenv("CTXFLOW_NOTICES_FILE"); file != "" {
 		cfg.NoticesFile = file
@@ -109,24 +103,4 @@ func ingestStaleHours(raw string) (*float64, error) {
 		return nil, errors.New("CTXFLOW_INGEST_STALE_HOURS must be a positive number of hours")
 	}
 	return &hours, nil
-}
-
-// demoAgent reads the demo agent setting. The demo is off when the URL is unset; a bad URL or secret turns it off with
-// a warning.
-func demoAgent(env func(string) string) (*DemoAgent, string) {
-	const urlVar, keyVar = "CTXFLOW_DEMO_AGENT_URL", "CTXFLOW_DEMO_AGENT_SECRET"
-	raw := env(urlVar)
-	if raw == "" {
-		return nil, ""
-	}
-	u, err := url.Parse(raw)
-	local := err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
-	if err != nil || u.Host == "" || (u.Scheme != "https" && (u.Scheme != "http" || !local)) {
-		return nil, urlVar + " must be an https URL (or http on localhost): the demo agent is off"
-	}
-	secret := env(keyVar)
-	if len(secret) < minDemoSecret {
-		return nil, fmt.Sprintf("%s is required (at least %d characters) when %s is set: the demo agent is off", keyVar, minDemoSecret, urlVar)
-	}
-	return &DemoAgent{URL: strings.TrimRight(raw, "/"), Secret: secret}, ""
 }

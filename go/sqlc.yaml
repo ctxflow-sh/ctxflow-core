@@ -139,6 +139,13 @@ sql:
         package: oauth
         out: internal/oauth
   - <<: *module
+    queries: internal/trace/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: trace
+        out: internal/trace
+  - <<: *module
     queries: internal/retention/queries.sql
     gen:
       go:
@@ -152,6 +159,13 @@ sql:
         <<: *gogen
         package: erasure
         out: internal/erasure
+  - <<: *module
+    queries: internal/records/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: records
+        out: internal/records
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
@@ -160,3 +174,17 @@ sql:
   #       <<: *gogen
   #       package: <module>
   #       out: internal/<module>
+  - <<: *module
+    queries: internal/export/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: export
+        out: internal/export
+  - <<: *module
+    queries: internal/demoagent/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: demoagent
+        out: internal/demoagent

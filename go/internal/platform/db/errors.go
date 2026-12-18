@@ -46,3 +46,6 @@ func LastOwnerViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == checkViolation && pgErr.ConstraintName == lastOwnerConstraint
 }
+
+// IsStatementTimeout reports whether err is Postgres cancelling a statement that ran past statement_timeout.
+func IsStatementTimeout(err error) bool { return ErrorCode(err) == "57014" }

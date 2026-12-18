@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/demoagent"
 )
 
 const (
@@ -40,7 +42,7 @@ func newDemoProbe() *demoProbe {
 }
 
 // chatOf is whether the service has its AI keys: false when it cannot be reached or answers badly.
-func (p *demoProbe) chatOf(ctx context.Context, d DemoAgent) bool {
+func (p *demoProbe) chatOf(ctx context.Context, d demoagent.Config) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -52,7 +54,7 @@ func (p *demoProbe) chatOf(ctx context.Context, d DemoAgent) bool {
 }
 
 // health is GET {url}/v1/health with the shared secret.
-func (p *demoProbe) health(ctx context.Context, d DemoAgent) bool {
+func (p *demoProbe) health(ctx context.Context, d demoagent.Config) bool {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.URL+"/v1/health", nil)
 	if err != nil {
 		return false
