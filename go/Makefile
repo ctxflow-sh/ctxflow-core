@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa fmt lint lint-bin vuln quality quality-update test sqlc sqlc-check jet check
+.PHONY: build spa fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check jet check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -46,6 +46,16 @@ quality:
 # Lowers the baseline of every metric that fell; a rise still fails.
 quality-update:
 	(cd tools/quality && go run . -root ../.. -update)
+
+# Names and text that must read as human: the humannames analyzer (taxonomy codes and numbered variants in Go names,
+# file names, old-server comments, odd characters) through go vet, and the same rules for the names in queries*.sql.
+# It fails while the tree has hits, so `check` does not run it yet; it joins `check` once the tree is clean.
+HUMANCHECK_FLAGS := -tags testbuild
+human-check:
+	mkdir -p bin
+	(cd tools/layers && go build -o ../../bin/humancheck ./cmd/humancheck)
+	go vet -vettool=./bin/humancheck ./... && go vet $(HUMANCHECK_FLAGS) -vettool=./bin/humancheck ./...
+	(cd tools/quality && go run . -root ../.. -human)
 
 test:
 	go test ./...

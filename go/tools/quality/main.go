@@ -6,7 +6,7 @@
 // The metrics are the suppression directives (nolint, nosec, lint-ignore) and `dupl`, the number of clone groups of
 // at least 50 tokens in the hand-written Go code (dupl.go).
 //
-// Usage: go run ./tools/quality [-root .] [-update]
+// Usage: go run ./tools/quality [-root .] [-update] [-human]
 //
 // With -update, every metric that fell is lowered in the baseline and the file is written back.
 // The flag never raises a metric: a rise still fails the run.
@@ -39,11 +39,39 @@ var directives = map[string]*regexp.Regexp{
 func main() {
 	root := flag.String("root", ".", "root of the Go module")
 	update := flag.Bool("update", false, "lower the baseline of every metric that fell")
+	human := flag.Bool("human", false, "report the CTE names and aliases of the SQL files that carry a taxonomy code or a numbered variant")
 	flag.Parse()
+	if *human {
+		if err := runHuman(*root); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*root, *update); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// runHuman is the SQL half of `make human-check`: it lists the names that are not human and fails when there are any.
+func runHuman(root string) error {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", root, err)
+	}
+	defer func() { _ = r.Close() }()
+	problems, err := humanSQLProblems(r.FS())
+	if err != nil {
+		return err
+	}
+	for _, p := range problems {
+		fmt.Println(p)
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%d SQL names are not human", len(problems))
+	}
+	return nil
 }
 
 func run(root string, update bool) error {
