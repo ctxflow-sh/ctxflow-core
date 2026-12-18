@@ -2,11 +2,12 @@ package analytics
 
 import (
 	"encoding/base64"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 )
 
 // The app calls: the HTTP, database and MCP calls of traces that run no turn and no step, grouped by service, protocol,

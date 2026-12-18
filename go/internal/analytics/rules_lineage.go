@@ -10,8 +10,7 @@ import (
 	"unicode/utf16"
 )
 
-// The lineage engine: the verdict of a retrieved item over the events of its chunk and of its source. Port of
-// server/analytics/lineage.repo.ts. Pure: the events come from the repo, read from `span` and its child tables.
+// The lineage engine: the verdict of a retrieved item over the events of its chunk and of its source. Pure: the events come from the repo, read from `span` and its child tables.
 
 // Times are epoch microseconds.
 

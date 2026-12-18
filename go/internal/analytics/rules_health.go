@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// The pure side of the health read: the figures and rows it builds from what the readers return. Port of
-// server/analytics/health.repo.ts and health-data.repo.ts.
+// The pure side of the health read: the figures and rows it builds from what the readers return.
 
 const (
 	// maxAttention is the rows of "Needs attention" the response carries; the rest is counted in moreAttention.

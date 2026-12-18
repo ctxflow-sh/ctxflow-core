@@ -107,6 +107,17 @@ func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
+// onSignalShutdown logs the shutdown once ctx is done unless finished is set, and then calls stop, so that a second
+// signal kills the process instead of waiting for the drain.
+func onSignalShutdown(ctx context.Context, logger *slog.Logger, stop func(), finished *atomic.Bool) {
+	context.AfterFunc(ctx, func() {
+		if !finished.Load() {
+			logger.Info("shutting down")
+		}
+		stop()
+	})
+}
+
 func run(args []string) int {
 	logOut := os.Stdout
 	if len(args) > 0 && args[0] == "openapi" {
@@ -124,13 +135,7 @@ func run(args []string) int {
 	// finished is set before the deferred stop runs, so that a normal exit does not log a shutdown.
 	var finished atomic.Bool
 	defer finished.Store(true)
-	// After the first signal, a second one kills the process instead of waiting for the drain.
-	context.AfterFunc(ctx, func() {
-		if !finished.Load() {
-			logger.Info("shutting down")
-		}
-		stop()
-	})
+	onSignalShutdown(ctx, logger, stop, &finished)
 
 	var err error
 	switch args[0] {

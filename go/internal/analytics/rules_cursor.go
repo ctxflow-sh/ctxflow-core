@@ -3,11 +3,12 @@ package analytics
 import (
 	"encoding/base64"
 	"encoding/json"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"math"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 )
 
 // encodeCursor is a cursor of the parts of a position: a base64url JSON array.

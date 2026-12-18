@@ -65,7 +65,7 @@ func loadCatalogDocuments(ctx context.Context, tx db.TenantTx, c catalogScope, l
 	return rows, nil
 }
 
-// loadCatalogChunks is up to limit rows of the chunks page of the document source (” is the unknown source).
+// loadCatalogChunks is up to limit rows of the chunks page of the document source ("" is the unknown source).
 func loadCatalogChunks(ctx context.Context, tx db.TenantTx, c catalogScope, source string, limit int) ([]CatalogChunksRow, error) {
 	has, count, key := c.cursor()
 	rows, err := New(db.Q(tx)).CatalogChunks(ctx, CatalogChunksParams{

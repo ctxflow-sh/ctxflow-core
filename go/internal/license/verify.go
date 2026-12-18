@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"io"
 	"math"
 	"regexp"
@@ -17,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )

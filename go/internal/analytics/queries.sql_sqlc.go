@@ -303,7 +303,7 @@ turns as materialized (
          null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
-d1 as materialized (
+retrieved_documents as materialized (
   select span.trace_id, span.span_id, span.started_at, d.item_ref, d.kind,
     nullif(d.declared ->> 'ctxflow.source_id', '') as source_id,
     nullif(d.declared ->> 'ctxflow.source_title', '') as title
@@ -320,10 +320,10 @@ sm as materialized (
   order by a.trace_id, a.span_id,
     (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
 d as materialized (
-  select distinct on (sm.trace_id, sm.turn_span, d1.item_ref, d1.source_id)
-    sm.trace_id, sm.turn_span, d1.item_ref, d1.kind, d1.source_id, d1.title
-  from d1 join sm on sm.trace_id = d1.trace_id and sm.span_id = d1.span_id
-  order by sm.trace_id, sm.turn_span, d1.item_ref, d1.source_id, d1.started_at desc nulls last),
+  select distinct on (sm.trace_id, sm.turn_span, retrieved_documents.item_ref, retrieved_documents.source_id)
+    sm.trace_id, sm.turn_span, retrieved_documents.item_ref, retrieved_documents.kind, retrieved_documents.source_id, retrieved_documents.title
+  from retrieved_documents join sm on sm.trace_id = retrieved_documents.trace_id and sm.span_id = retrieved_documents.span_id
+  order by sm.trace_id, sm.turn_span, retrieved_documents.item_ref, retrieved_documents.source_id, retrieved_documents.started_at desc nulls last),
 n_turns as (select count(*)::int as n from turns),
 per_trace as (select trace_id, turn_span, count(*)::int as n from d group by trace_id, turn_span),
 per_turn as (
@@ -660,7 +660,7 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
     ,
 
 ev as materialized (select seq, pos, origin, index_name, chunk_id, op, observed_at, since, poll_interval_s, level, resync, text_hash, source_id, source_version, source_hash, id_mode, chunker_version, key_origin, trace_id, span_id, step_kind, service_name, key_seq from ce),
-ev0 as (
+stretch_marks as (
   select e.index_name, e.chunk_id, e.observed_at as valid_from, e.seq, e.pos,
          e.source_id, e.source_version,
          case when e.op <> 'delete' and coalesce(lag(e.op = 'delete') over w, true)
@@ -672,15 +672,15 @@ ev0 as (
                or lead(e.observed_at) over w > $10::timestamptz)) as q
   from ev e
   window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
-ev1 as (
-  select ev0.index_name, ev0.chunk_id, ev0.valid_from, ev0.seq, ev0.pos, ev0.source_id, ev0.source_version, ev0.stretch_mark, ev0.q, max(ev0.stretch_mark) over w as stretch_start,
-         coalesce(bool_or(ev0.q) over (w rows between 1 following and unbounded following), false) as later_q
-  from ev0
-  window w as (partition by ev0.index_name, ev0.chunk_id order by ev0.valid_from, ev0.seq, ev0.pos)),
-live0 as materialized (
+stretches as (
+  select stretch_marks.index_name, stretch_marks.chunk_id, stretch_marks.valid_from, stretch_marks.seq, stretch_marks.pos, stretch_marks.source_id, stretch_marks.source_version, stretch_marks.stretch_mark, stretch_marks.q, max(stretch_marks.stretch_mark) over w as stretch_start,
+         coalesce(bool_or(stretch_marks.q) over (w rows between 1 following and unbounded following), false) as later_q
+  from stretch_marks
+  window w as (partition by stretch_marks.index_name, stretch_marks.chunk_id order by stretch_marks.valid_from, stretch_marks.seq, stretch_marks.pos)),
+live_stretches as materialized (
   select index_name, chunk_id, source_id, source_version, stretch_start as in_index_since
-  from ev1 where q and not later_q),
-seen0 as materialized (
+  from stretches where q and not later_q),
+seen_items as materialized (
   select distinct d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
   from span
   join span_document d on d.span_id = span.id
@@ -689,16 +689,16 @@ seen0 as materialized (
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'chunk'),
-seen as materialized (select distinct item_ref from seen0),
+seen as materialized (select distinct item_ref from seen_items),
 seen_src as materialized (
-  select source_id from seen0 where source_id is not null),
+  select source_id from seen_items where source_id is not null),
 idx as materialized (select distinct chunk_id from ev),
 live as (
   select l.index_name, l.chunk_id, l.source_id, l.source_version, l.in_index_since,
     (l.chunk_id in (select item_ref from seen)) as retrieved,
     (l.source_id is not null
       and l.source_id in (select source_id from seen_src)) as doc_retrieved
-  from live0 l),
+  from live_stretches l),
 guard as (
   select count(*)::int as retrieved,
          (count(*) filter (where s.item_ref in (select chunk_id from idx)))::int as matched
@@ -854,7 +854,7 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
     ,
 
 ev as materialized (select seq, pos, origin, index_name, chunk_id, op, observed_at, since, poll_interval_s, level, resync, text_hash, source_id, source_version, source_hash, id_mode, chunker_version, key_origin, trace_id, span_id, step_kind, service_name, key_seq from ce),
-ev0 as (
+stretch_marks as (
   select e.index_name, e.chunk_id, e.observed_at as valid_from, e.seq, e.pos,
          e.source_id, e.source_version,
          case when e.op <> 'delete' and coalesce(lag(e.op = 'delete') over w, true)
@@ -866,15 +866,15 @@ ev0 as (
                or lead(e.observed_at) over w > $10::timestamptz)) as q
   from ev e
   window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
-ev1 as (
-  select ev0.index_name, ev0.chunk_id, ev0.valid_from, ev0.seq, ev0.pos, ev0.source_id, ev0.source_version, ev0.stretch_mark, ev0.q, max(ev0.stretch_mark) over w as stretch_start,
-         coalesce(bool_or(ev0.q) over (w rows between 1 following and unbounded following), false) as later_q
-  from ev0
-  window w as (partition by ev0.index_name, ev0.chunk_id order by ev0.valid_from, ev0.seq, ev0.pos)),
-live0 as materialized (
+stretches as (
+  select stretch_marks.index_name, stretch_marks.chunk_id, stretch_marks.valid_from, stretch_marks.seq, stretch_marks.pos, stretch_marks.source_id, stretch_marks.source_version, stretch_marks.stretch_mark, stretch_marks.q, max(stretch_marks.stretch_mark) over w as stretch_start,
+         coalesce(bool_or(stretch_marks.q) over (w rows between 1 following and unbounded following), false) as later_q
+  from stretch_marks
+  window w as (partition by stretch_marks.index_name, stretch_marks.chunk_id order by stretch_marks.valid_from, stretch_marks.seq, stretch_marks.pos)),
+live_stretches as materialized (
   select index_name, chunk_id, source_id, source_version, stretch_start as in_index_since
-  from ev1 where q and not later_q),
-seen0 as materialized (
+  from stretches where q and not later_q),
+seen_items as materialized (
   select distinct d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
   from span
   join span_document d on d.span_id = span.id
@@ -883,16 +883,16 @@ seen0 as materialized (
     and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'chunk'),
-seen as materialized (select distinct item_ref from seen0),
+seen as materialized (select distinct item_ref from seen_items),
 seen_src as materialized (
-  select source_id from seen0 where source_id is not null),
+  select source_id from seen_items where source_id is not null),
 idx as materialized (select distinct chunk_id from ev),
 live as (
   select l.index_name, l.chunk_id, l.source_id, l.source_version, l.in_index_since,
     (l.chunk_id in (select item_ref from seen)) as retrieved,
     (l.source_id is not null
       and l.source_id in (select source_id from seen_src)) as doc_retrieved
-  from live0 l),
+  from live_stretches l),
 guard as (
   select count(*)::int as retrieved,
          (count(*) filter (where s.item_ref in (select chunk_id from idx)))::int as matched

@@ -462,9 +462,9 @@ func readWindow(raw json.RawMessage) ([2]string, bool) {
 	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil || !strictKeys(obj, []string{"from", "to"}) {
 		return [2]string{}, false
 	}
-	from, ok1 := str(obj["from"])
-	to, ok2 := str(obj["to"])
-	if !ok1 || !ok2 {
+	from, hasFrom := str(obj["from"])
+	to, hasTo := str(obj["to"])
+	if !hasFrom || !hasTo {
 		return [2]string{}, false
 	}
 	if _, ok := ParseDatetime(from); !ok {

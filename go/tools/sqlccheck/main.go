@@ -108,9 +108,9 @@ func sqlcNames(dir string) ([]string, error) {
 
 // compare lists the differences between the committed *_sqlc.go files of dir and the regenerated ones.
 func compare(dir, fresh string) []string {
-	have, err1 := sqlcNames(dir)
-	want, err2 := sqlcNames(fresh)
-	if err := errors.Join(err1, err2); err != nil {
+	have, haveErr := sqlcNames(dir)
+	want, wantErr := sqlcNames(fresh)
+	if err := errors.Join(haveErr, wantErr); err != nil {
 		return []string{err.Error()}
 	}
 	var p []string

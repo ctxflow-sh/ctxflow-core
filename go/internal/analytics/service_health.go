@@ -15,7 +15,7 @@ import (
 // Health of an environment: the four tiles, the secondary figures, the "Needs attention" rows and what is not
 // measured, in one snapshot. It reuses the readers of the metrics, the omissions and the data views, so every figure
 // has the same rules as the view it links to. A figure whose signals are missing is unavailable with the reason,
-// never 0. Port of server/analytics/health.repo.ts.
+// never 0.
 
 // Health is the health of the environment over r: `from` inclusive, `to` exclusive.
 func (s *Service) Health(ctx context.Context, c tenant.Context, environmentID string, r Range) (out HealthSummary, err error) {

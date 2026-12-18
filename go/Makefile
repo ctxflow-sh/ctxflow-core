@@ -78,4 +78,4 @@ jet:
 	rm -rf internal/platform/db/jet
 	go tool -modfile=tools.mod jet -skip-model -dsn="$(CTXFLOW_JET_DSN)" -schema=public -path=internal/platform/db/jet
 
-check: build lint vuln quality sqlc-check test
+check: build lint vuln quality human-check sqlc-check test

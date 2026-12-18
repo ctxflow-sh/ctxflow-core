@@ -95,8 +95,8 @@ func neverFigure(ctx context.Context, tx db.TenantTx, env db.Environment, read n
 	if err != nil {
 		return Figure[NeverRetrievedContent]{}, err
 	}
-	matchRate, s4 := ratioOrNull(counts.Matched, counts.Retrieved), ratioOrNull(num, den)
-	guard := MatchGuard{MatchRate: matchRate, RetrievalIDCoverage: s4, Complete: fullRatio(matchRate) && fullRatio(s4)}
+	matchRate, idCoverage := ratioOrNull(counts.Matched, counts.Retrieved), ratioOrNull(num, den)
+	guard := MatchGuard{MatchRate: matchRate, RetrievalIDCoverage: idCoverage, Complete: fullRatio(matchRate) && fullRatio(idCoverage)}
 	content := NeverRetrievedContent{Guard: guard, Total: ratioOf(counts.NeverTotal, counts.Total), Page: read.page}
 	if guard.Complete {
 		return available(content), nil
