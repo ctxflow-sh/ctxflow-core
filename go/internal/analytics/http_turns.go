@@ -25,6 +25,17 @@ type conversationsInput struct {
 	PageQuery
 }
 
+type issueCountsInput struct {
+	EnvironmentPath
+	RangeQuery
+	Agent    string `query:"agent" minLength:"1" maxLength:"1024"`
+	User     string `query:"user" minLength:"1" maxLength:"256"`
+	DateMode string `query:"dateMode" enum:"started,active" default:"started"`
+	Document string `query:"document" minLength:"1" maxLength:"4096"`
+}
+
+type issueCountsOutput struct{ Body IssueCounts }
+
 type conversationsOutput struct{ Body ConversationPageBody }
 
 type conversationTurnsInput struct {
@@ -73,6 +84,19 @@ func registerTurns(a *api.API, svc *Service) {
 				Kind: in.Kind, Limit: in.Limit, Cursor: in.Cursor,
 			})
 			return &conversationsOutput{Body: conversationPageBody(out)}, err
+		})
+	api.Register(a, read("getConversationIssueCounts", "conversations/issue-counts", conversationsTag,
+		"Omission counts of the conversations a filter matches",
+		"How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) "+
+			"have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0.", false),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *issueCountsInput) (*issueCountsOutput, error) {
+			if err := in.checkOrder(); err != nil {
+				return nil, err
+			}
+			out, err := svc.ConversationIssueCounts(ctx, ctxOf(t), in.EnvironmentID, ConversationQuery{
+				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Document: in.Document, Active: in.DateMode == "active",
+			})
+			return &issueCountsOutput{Body: out}, err
 		})
 	api.Register(a, read("listConversationTurns", "conversations/{conversationRef}/turns", conversationsTag, "Turns of a conversation",
 		"In time order. The cursor is the ref of the last turn of the previous page.", true),
