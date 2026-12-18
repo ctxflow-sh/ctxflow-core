@@ -148,7 +148,7 @@ func (p *toolPlan) request(outer *http.Request, args map[string]json.RawMessage)
 	for name := range p.path {
 		text, ok := scalarText(args[name])
 		if !ok {
-			missing = append(missing, detail("path."+name, "Invalid input: expected string, received "+receivedType(args[name]), nil))
+			missing = append(missing, detail("path."+name, "required path argument "+name+" is missing or not a string, number or boolean", nil))
 			continue
 		}
 		target = strings.ReplaceAll(target, "{"+name+"}", url.PathEscape(text))
@@ -198,15 +198,6 @@ func (p *toolPlan) split(args map[string]json.RawMessage) (url.Values, map[strin
 		}
 	}
 	return query, body
-}
-
-// receivedType names the JSON type of an argument the way a zod message does ("undefined" when there is none).
-func receivedType(raw json.RawMessage) string {
-	var v any
-	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
-		return "undefined"
-	}
-	return jsType(v)
 }
 
 // scalarText is a JSON string, number or boolean as the text of a path or query value.

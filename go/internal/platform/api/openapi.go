@@ -322,7 +322,7 @@ func constifySchema(t map[string]any) {
 		t["const"] = values[0]
 		delete(t, "enum")
 	}
-	// The wire has JSON numbers (zod's number().int()), not sized integers.
+	// The wire has plain JSON numbers: int32 and int64 formats would make a generated client use sized types.
 	if f, ok := t["format"].(string); ok && (f == "int32" || f == "int64") {
 		delete(t, "format")
 	}
