@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // Helpers that give what JavaScript gives, because the stored bytes and the limits depend on it: lengths count
@@ -33,36 +35,11 @@ func jsQuote(s string) string {
 			i++
 			continue
 		}
-		writeQuoted(&b, r)
+		jsonx.WriteEscaped(&b, r)
 		i += size
 	}
 	b.WriteByte('"')
 	return b.String()
-}
-
-func writeQuoted(b *strings.Builder, r rune) {
-	switch {
-	case r == '"':
-		b.WriteString(`\"`)
-	case r == '\\':
-		b.WriteString(`\\`)
-	case r == '\b':
-		b.WriteString(`\b`)
-	case r == '\f':
-		b.WriteString(`\f`)
-	case r == '\n':
-		b.WriteString(`\n`)
-	case r == '\r':
-		b.WriteString(`\r`)
-	case r == '\t':
-		b.WriteString(`\t`)
-	case r < 0x20:
-		b.WriteString(`\u00`)
-		b.WriteByte("0123456789abcdef"[r>>4])
-		b.WriteByte("0123456789abcdef"[r&0xF])
-	default:
-		b.WriteRune(r)
-	}
 }
 
 // wtf8Surrogate reads the three bytes of a surrogate code unit written as WTF-8.

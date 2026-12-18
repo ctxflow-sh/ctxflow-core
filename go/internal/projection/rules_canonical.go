@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -122,7 +123,7 @@ func objectText(v *anyValue) (string, bool) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString(jsonQuote(m.key))
+		jsonx.WriteQuoted(&b, m.key)
 		b.WriteByte(':')
 		b.WriteString(jsonScalar(m.value))
 	}
@@ -134,7 +135,9 @@ func objectText(v *anyValue) (string, bool) {
 func jsonScalar(v any) string {
 	switch s := v.(type) {
 	case string:
-		return jsonQuote(s)
+		var b strings.Builder
+		jsonx.WriteQuoted(&b, s)
+		return b.String()
 	case bool:
 		return strconv.FormatBool(s)
 	case float64:
@@ -144,37 +147,6 @@ func jsonScalar(v any) string {
 		return jsNumberString(s)
 	}
 	return "null"
-}
-
-// jsonQuote is JSON.stringify of a string: only the quote, the backslash and the control characters are escaped.
-func jsonQuote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"':
-			b.WriteString(`\"`)
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == '\b':
-			b.WriteString(`\b`)
-		case r == '\f':
-			b.WriteString(`\f`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r < 0x20:
-			b.WriteString(`\u00`)
-			b.WriteString(strconv.FormatInt(int64(r)+0x100, 16)[1:])
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
 }
 
 // jsNumberString is String(n) for a finite number: the shortest digits that read back as n, in decimal notation
