@@ -240,6 +240,7 @@ func (s *Accounts) SignOut(ctx context.Context, token string) error {
 	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error { return dropSession(ctx, tx, token) })
 }
 
+// Providers is what the login page needs to know about the sign-in methods.
 type Providers struct {
 	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub bool
 }

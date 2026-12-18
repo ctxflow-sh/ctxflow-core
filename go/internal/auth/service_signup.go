@@ -182,5 +182,3 @@ func (s *Accounts) passwordSignupAllowedIn(ctx context.Context, tx db.Unscoped, 
 	}
 	return PasswordSignupAllowed(true, none, listed, matches, byAdmin), nil
 }
-
-// Providers is what the login page needs to know about the sign-in methods.
