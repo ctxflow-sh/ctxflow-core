@@ -61,15 +61,11 @@ func (h *Handler) WithTurns(t Turns) *Handler {
 	return h
 }
 
-// Wrap runs the middleware of the page requests before next, in this order: the retired routes
-// answer 410 for any method, then GET and HEAD redirect the legacy page routes. Everything else goes to next.
+// Wrap runs the middleware of the page requests before next: GET and HEAD redirect the legacy page routes.
+// Everything else goes to next.
 func (h *Handler) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.EscapedPath()
-		if isRetired(p) {
-			writeRetired(w, p)
-			return
-		}
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			if target := legacyDocsTarget(p); target != "" {
 				redirect(w, target, http.StatusMovedPermanently)
@@ -212,22 +208,6 @@ func (h *Handler) etagOf(name string, info fs.FileInfo, rs io.ReadSeeker) (strin
 	return etag, true
 }
 
-// writeRetired answers a retired route: the error envelope under /api, a short JSON body elsewhere.
-func writeRetired(w http.ResponseWriter, p string) {
-	hd := w.Header()
-	hd.Set("Content-Type", "application/json")
-	if isAPIPath(p) {
-		hd.Set("Cache-Control", "private, no-store")
-		hd.Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(http.StatusGone)
-		writeJSON(w, retiredEnvelope{Defined: false, Code: "GONE", Status: http.StatusGone, Message: retiredMessage})
-		return
-	}
-	hd.Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusGone)
-	writeJSON(w, retiredBody{StatusCode: http.StatusGone, Message: retiredMessage})
-}
-
 // writeNotFound answers the 404 of a page request, with a JSON error body.
 func writeNotFound(w http.ResponseWriter, r *http.Request, message string) {
 	scheme := "http"
@@ -244,19 +224,6 @@ func writeNotFound(w http.ResponseWriter, r *http.Request, message string) {
 		StatusCode: http.StatusNotFound, StatusMessage: message, Message: message,
 	}, "", "  ") // a struct of plain fields always marshals
 	_, _ = w.Write(body)
-}
-
-// retiredEnvelope is the error envelope of the API (see internal/platform/api); retiredBody is the body outside it.
-type retiredEnvelope struct {
-	Defined bool   `json:"defined"`
-	Code    string `json:"code"`
-	Status  int    `json:"status"`
-	Message string `json:"message"`
-}
-
-type retiredBody struct {
-	StatusCode int    `json:"statusCode"`
-	Message    string `json:"message"`
 }
 
 type notFoundBody struct {
