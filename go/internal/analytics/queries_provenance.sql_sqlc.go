@@ -169,7 +169,7 @@ WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
   AND (r.artifact_kind, r.artifact_ref) IN (SELECT w.k, w.f FROM jsonb_to_recordset($5::jsonb) AS w(k text, f text))
   AND r.direction = ANY($6::text[])
   AND (NOT $7::boolean OR s.trace_id IN (SELECT t.trace_id FROM span t WHERE t.tenant_id = $1
-      AND t.project_id = $2 AND t.environment_id = $3 AND t.pipeline_ref = ANY($8::text[])))
+      AND t.project_id = $2 AND t.environment_id = $3 AND t.received_at >= $4 AND t.pipeline_ref = ANY($8::text[])))
 ORDER BY s.trace_id, s.span_id
 LIMIT $9::bigint
 `
@@ -256,12 +256,13 @@ func (q *Queries) ProvenanceIsNamed(ctx context.Context, arg ProvenanceIsNamedPa
 const provenanceItem = `-- name: ProvenanceItem :many
 SELECT to_jsonb(x)::jsonb AS body FROM (
   SELECT d.kind, d.item_ref, d.content_hash, d.text_hash, d.declared ->> 'ctxflow.source_version' AS version
-  FROM span_document d
-  WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
-    AND d.span_id = $4::bigint AND d.rank = $5::bigint) x
+  FROM span_document d JOIN span s ON s.id = d.span_id AND s.received_at >= $1
+  WHERE d.tenant_id = $2 AND d.project_id = $3 AND d.environment_id = $4
+    AND d.span_id = $5::bigint AND d.rank = $6::bigint) x
 `
 
 type ProvenanceItemParams struct {
+	ReceivedFloor time.Time
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -272,6 +273,7 @@ type ProvenanceItemParams struct {
 // The item a call retrieved at a rank: its kind, id, hashes and the version the source declared.
 func (q *Queries) ProvenanceItem(ctx context.Context, arg ProvenanceItemParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, provenanceItem,
+		arg.ReceivedFloor,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -310,7 +312,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
     AND r.direction IN ('input', 'output') AND s.step_kind IS NOT NULL AND COALESCE(s.ended_at, s.started_at) IS NOT NULL
     AND (r.direction = 'input' AND s.step_kind = 'delete' OR r.direction = 'output' AND s.step_status IS DISTINCT FROM 'failed')
     AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2
-      AND l.environment_id = $3 AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)) x
+      AND l.environment_id = $3 AND l.received_at >= $5 AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)) x
 `
 
 type ProvenanceWritesParams struct {

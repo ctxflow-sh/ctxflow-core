@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -244,10 +246,10 @@ func (c *carrierSummary) add(r *stepRow) {
 func sortByStart(steps []stepRow) {
 	sort.SliceStable(steps, func(i, j int) bool {
 		a, b := textOr(steps[i].StartedText, ""), textOr(steps[j].StartedText, "")
-		if a != b {
-			return a < b
+		if c := collation.Compare(a, b); c != 0 {
+			return c < 0
 		}
-		return steps[i].SpanID < steps[j].SpanID
+		return collation.Compare(steps[i].SpanID, steps[j].SpanID) < 0
 	})
 }
 

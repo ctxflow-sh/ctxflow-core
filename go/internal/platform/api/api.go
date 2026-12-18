@@ -194,6 +194,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 	})
 
 	oc.doc = a.operationOf(op)
+	oc.mustBindPathParams()
 	oc.queryParams = queryParamsOf(oc.doc)
 	oc.checkProjectInBody()
 	if hasInput(oc.doc) {

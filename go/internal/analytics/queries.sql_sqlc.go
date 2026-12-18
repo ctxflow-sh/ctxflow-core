@@ -15,13 +15,13 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $4::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 AND sp.received_at >= $4 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $5::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     lch as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $4::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 AND sp.received_at >= $4 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $5::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     w as materialized (
       
@@ -110,6 +110,7 @@ type ChunkCoverageParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	At            time.Time
 }
 
@@ -126,6 +127,7 @@ func (q *Queries) ChunkCoverage(ctx context.Context, arg ChunkCoverageParams) ([
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.At,
 	)
 	if err != nil {
@@ -156,7 +158,7 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $4::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 AND sp.received_at >= $4 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $5::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     ce as (
     select e.seq, e.pos, 'pipeline'::text as origin, e.index_name, e.chunk_id,
@@ -194,8 +196,8 @@ d as (
               then 'update' else e.op end as op,
          e.resync
   from h e
-  where e.observed_at >= $5::timestamptz
-    and e.observed_at < $4::timestamptz)
+  where e.observed_at >= $6::timestamptz
+    and e.observed_at < $5::timestamptz)
 select to_char(e.observed_at at time zone 'UTC', 'YYYY-MM-DD')::text as day,
        (count(*) filter (where e.op = 'insert' and not e.resync))::int as inserts,
        (count(*) filter (where e.op = 'update' and not e.resync))::int as updates,
@@ -209,6 +211,7 @@ type ChunkDailyParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RangeTo       time.Time
 	RangeFrom     time.Time
 }
@@ -228,6 +231,7 @@ func (q *Queries) ChunkDaily(ctx context.Context, arg ChunkDailyParams) ([]Chunk
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RangeTo,
 		arg.RangeFrom,
 	)
@@ -264,8 +268,8 @@ act as materialized (
      s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
      s.pair_id, s.status, s.tool_status
   from span s
-  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-    and s.received_at >= $4::timestamptz and s.received_at < $5::timestamptz
+  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+    and s.received_at >= $5::timestamptz and s.received_at < $6::timestamptz
     and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.trace_id, s.span_id, s.seq desc),
 sub_up(trace_id, span_id, next, state, depth) as (
@@ -279,7 +283,7 @@ sub_up(trace_id, span_id, next, state, depth) as (
   from sub_up u cross join lateral (
     select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
     from span p
-    where p.tenant_id = $1 and p.project_id = $2 and p.environment_id = $3
+    where p.tenant_id = $1 and p.project_id = $2 and p.environment_id = $3 AND p.received_at >= $4
       and p.trace_id = u.trace_id and p.span_id = u.next
     order by p.seq desc nulls last limit 1) p
   where u.state = 0 and u.next is not null and u.depth < 32),
@@ -305,9 +309,9 @@ d1 as materialized (
     nullif(d.declared ->> 'ctxflow.source_title', '') as title
   from span
   join span_document d on d.span_id = span.id
-  where span.tenant_id = $1 AND span.project_id = $2 AND span.environment_id = $3
-          and span.received_at >= $4::timestamptz and span.received_at < $5::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
-    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+  where span.tenant_id = $1 AND span.project_id = $2 AND span.environment_id = $3 AND span.received_at >= $4
+          and span.received_at >= $5::timestamptz and span.received_at < $6::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
+    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)),
 sm as materialized (
   select distinct on (a.trace_id, a.span_id) a.trace_id, a.span_id, t.turn_span
@@ -346,6 +350,7 @@ type DeliveredParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RangeFrom     time.Time
 	RangeTo       time.Time
 }
@@ -362,6 +367,7 @@ func (q *Queries) Delivered(ctx context.Context, arg DeliveredParams) ([]Deliver
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RangeFrom,
 		arg.RangeTo,
 	)
@@ -388,7 +394,7 @@ select coalesce(w.started_at, w.ended_at, w.received_at)::timestamptz as at
 from (
   select s.id, s.started_at, s.ended_at, s.received_at, s.app_protocol, s.tool_name, s.tool_kind
   from span s
-  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 
+  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 
   order by s.received_at desc limit 5000) w
 where w.app_protocol is not null
 order by w.received_at desc limit 1
@@ -398,11 +404,17 @@ type DerivedCallsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 // Latest call (HTTP, database or MCP), turn or not, among the newest 5000 spans.
 func (q *Queries) DerivedCalls(ctx context.Context, arg DerivedCallsParams) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, derivedCalls, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	rows, err := q.db.Query(ctx, derivedCalls,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +438,7 @@ select coalesce(w.started_at, w.ended_at, w.received_at)::timestamptz as at
 from (
   select s.id, s.started_at, s.ended_at, s.received_at, s.app_protocol, s.tool_name, s.tool_kind
   from span s
-  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
+  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.received_at desc limit 5000) w
 where (w.tool_name is not null or w.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = w.id and d.kind = 'record')
 order by w.received_at desc limit 1
@@ -436,11 +448,17 @@ type DerivedRecordReadsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 // Newest tool span that returned a record item, among the newest 5000 activity spans.
 func (q *Queries) DerivedRecordReads(ctx context.Context, arg DerivedRecordReadsParams) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, derivedRecordReads, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	rows, err := q.db.Query(ctx, derivedRecordReads,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +480,7 @@ func (q *Queries) DerivedRecordReads(ctx context.Context, arg DerivedRecordReads
 const derivedRecordWrites = `-- name: DerivedRecordWrites :many
 select coalesce(s.started_at, s.ended_at, s.received_at)::timestamptz as at
 from span s
-where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
   and s.step_kind = 'data-write' and s.status <> 'error' and exists (
     select 1 from span_artifact_ref r where r.span_id = s.id
       and r.artifact_kind = 'record' and r.direction = 'output')
@@ -473,11 +491,17 @@ type DerivedRecordWritesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 // Newest successful data.write span that wrote records.
 func (q *Queries) DerivedRecordWrites(ctx context.Context, arg DerivedRecordWritesParams) ([]time.Time, error) {
-	rows, err := q.db.Query(ctx, derivedRecordWrites, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	rows, err := q.db.Query(ctx, derivedRecordWrites,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +522,7 @@ func (q *Queries) DerivedRecordWrites(ctx context.Context, arg DerivedRecordWrit
 
 const documentEventKinds = `-- name: DocumentEventKinds :one
 SELECT
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.step_kind IN ('parse', 'delete') AND NULLIF(s.step_source_id, '') IS NOT NULL) AS has_document,
   EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.tenant_id = $1 AND r.project_id = $2
     AND r.environment_id = $3 AND r.artifact_kind = 'record') AS has_record
@@ -508,6 +532,7 @@ type DocumentEventKindsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 type DocumentEventKindsRow struct {
@@ -517,7 +542,12 @@ type DocumentEventKindsRow struct {
 
 // Whether the environment has document events (a source read or a document delete of an ingestion) and record events.
 func (q *Queries) DocumentEventKinds(ctx context.Context, arg DocumentEventKindsParams) (DocumentEventKindsRow, error) {
-	row := q.db.QueryRow(ctx, documentEventKinds, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	row := q.db.QueryRow(ctx, documentEventKinds,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+	)
 	var i DocumentEventKindsRow
 	err := row.Scan(&i.HasDocument, &i.HasRecord)
 	return i, err
@@ -545,13 +575,13 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $8::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7
+      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 AND sp.received_at >= $8 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $9::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     lch as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $8::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7
+      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 AND sp.received_at >= $8 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $9::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     w as materialized (
       
@@ -634,9 +664,9 @@ ev0 as (
               then e.observed_at end as stretch_mark,
          (e.op <> 'delete'
           and (lead(e.observed_at) over w is null or lead(e.observed_at) over w > e.observed_at)
-          and e.observed_at < $8::timestamptz
+          and e.observed_at < $9::timestamptz
           and (lead(e.observed_at) over w is null
-               or lead(e.observed_at) over w > $9::timestamptz)) as q
+               or lead(e.observed_at) over w > $10::timestamptz)) as q
   from ev e
   window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
 ev1 as (
@@ -651,9 +681,9 @@ seen0 as materialized (
   select distinct d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
   from span
   join span_document d on d.span_id = span.id
-  where span.tenant_id = $5 AND span.project_id = $6 AND span.environment_id = $7
-        and span.received_at >= $9::timestamptz and span.received_at < $8::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
-    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7
+  where span.tenant_id = $5 AND span.project_id = $6 AND span.environment_id = $7 AND span.received_at >= $8
+        and span.received_at >= $10::timestamptz and span.received_at < $9::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
+    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'chunk'),
 seen as materialized (select distinct item_ref from seen0),
@@ -696,6 +726,7 @@ type NeverRetrievedChunksParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RangeTo       time.Time
 	RangeFrom     time.Time
 }
@@ -711,6 +742,7 @@ func (q *Queries) NeverRetrievedChunks(ctx context.Context, arg NeverRetrievedCh
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RangeTo,
 		arg.RangeFrom,
 	)
@@ -737,13 +769,13 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $8::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7
+      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 AND sp.received_at >= $8 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $9::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     lch as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $8::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7
+      where sp.tenant_id = $5 AND sp.project_id = $6 AND sp.environment_id = $7 AND sp.received_at >= $8 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $9::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     w as materialized (
       
@@ -826,9 +858,9 @@ ev0 as (
               then e.observed_at end as stretch_mark,
          (e.op <> 'delete'
           and (lead(e.observed_at) over w is null or lead(e.observed_at) over w > e.observed_at)
-          and e.observed_at < $8::timestamptz
+          and e.observed_at < $9::timestamptz
           and (lead(e.observed_at) over w is null
-               or lead(e.observed_at) over w > $9::timestamptz)) as q
+               or lead(e.observed_at) over w > $10::timestamptz)) as q
   from ev e
   window w as (partition by e.index_name, e.chunk_id order by e.observed_at, e.seq, e.pos)),
 ev1 as (
@@ -843,9 +875,9 @@ seen0 as materialized (
   select distinct d.item_ref, nullif(d.declared ->> 'ctxflow.source_id', '') as source_id
   from span
   join span_document d on d.span_id = span.id
-  where span.tenant_id = $5 AND span.project_id = $6 AND span.environment_id = $7
-        and span.received_at >= $9::timestamptz and span.received_at < $8::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
-    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7
+  where span.tenant_id = $5 AND span.project_id = $6 AND span.environment_id = $7 AND span.received_at >= $8
+        and span.received_at >= $10::timestamptz and span.received_at < $9::timestamptz and (span.tool_name is not null or span.tool_kind is not null)
+    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $5 AND l.project_id = $6 AND l.environment_id = $7 AND l.received_at >= $8
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'chunk'),
 seen as materialized (select distinct item_ref from seen0),
@@ -891,6 +923,7 @@ type NeverRetrievedDocumentsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RangeTo       time.Time
 	RangeFrom     time.Time
 }
@@ -907,6 +940,7 @@ func (q *Queries) NeverRetrievedDocuments(ctx context.Context, arg NeverRetrieve
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RangeTo,
 		arg.RangeFrom,
 	)
@@ -931,16 +965,17 @@ func (q *Queries) NeverRetrievedDocuments(ctx context.Context, arg NeverRetrieve
 const pipelineWins = `-- name: PipelineWins :one
 SELECT (
   EXISTS (SELECT 1 FROM span_chunk c
-    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = c.span_id AND sp.step_kind IN ('upsert', 'delete') LIMIT 1) x
-    WHERE c.tenant_id = $1 AND c.project_id = $2 AND c.environment_id = $3)
+    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = c.span_id AND sp.received_at >= $1 AND sp.step_kind IN ('upsert', 'delete') LIMIT 1) x
+    WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4)
   OR EXISTS (SELECT 1 FROM span_artifact_ref r
-    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = r.span_id AND sp.step_kind = 'parse' LIMIT 1) x
-    WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
+    CROSS JOIN LATERAL (SELECT 1 FROM span sp WHERE sp.id = r.span_id AND sp.received_at >= $1 AND sp.step_kind = 'parse' LIMIT 1) x
+    WHERE r.tenant_id = $2 AND r.project_id = $3 AND r.environment_id = $4
       AND r.artifact_kind = 'document' AND r.direction = 'output')
 )::boolean AS wins
 `
 
 type PipelineWinsParams struct {
+	ReceivedFloor time.Time
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -949,7 +984,12 @@ type PipelineWinsParams struct {
 // True when the environment has events of the pipeline (a chunk write or delete, or a source read): they win over
 // the observer's events.
 func (q *Queries) PipelineWins(ctx context.Context, arg PipelineWinsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, pipelineWins, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	row := q.db.QueryRow(ctx, pipelineWins,
+		arg.ReceivedFloor,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+	)
 	var wins bool
 	err := row.Scan(&wins)
 	return wins, err
@@ -957,38 +997,38 @@ func (q *Queries) PipelineWins(ctx context.Context, arg PipelineWinsParams) (boo
 
 const probeSignals = `-- name: ProbeSignals :one
 SELECT
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND (s.turn_kind = 'agent' OR s.llm_operation IS NOT NULL OR s.tool_name IS NOT NULL OR s.tool_kind IS NOT NULL) LIMIT 1) AS s1,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.conversation_key IS NOT NULL LIMIT 1) AS s2_conversation,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.end_user_ref IS NOT NULL LIMIT 1) AS s2_user,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.tool_kind = 'tool' LIMIT 1) AS s3_tool,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.tool_kind = 'retrieval' AND s.tool_name <> 'retrieval' LIMIT 1) AS s3_retrieval,
-  EXISTS (SELECT 1 FROM span_document d JOIN span s ON s.id = d.span_id
+  EXISTS (SELECT 1 FROM span_document d JOIN span s ON s.id = d.span_id AND s.received_at >= $4
     WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
     AND d.identified LIMIT 1) AS s4,
-  EXISTS (SELECT 1 FROM span_document d JOIN span s ON s.id = d.span_id
+  EXISTS (SELECT 1 FROM span_document d JOIN span s ON s.id = d.span_id AND s.received_at >= $4
     WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
     AND d.declared IS NOT NULL AND d.declared <> '{}'::jsonb LIMIT 1) AS s5,
-  EXISTS (SELECT 1 FROM span_document d JOIN span s ON s.id = d.span_id
+  EXISTS (SELECT 1 FROM span_document d JOIN span s ON s.id = d.span_id AND s.received_at >= $4
     WHERE d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3
     AND d.content_hash IS NOT NULL LIMIT 1) AS s6,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.status <> 'error' AND s.step_kind = 'upsert'
     AND EXISTS (SELECT 1 FROM span_chunk c WHERE c.span_id = s.id AND c.chunk_id <> '') LIMIT 1) AS s9_upsert,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.status <> 'error' AND s.step_kind = 'delete'
     AND EXISTS (SELECT 1 FROM span_chunk c WHERE c.span_id = s.id AND c.chunk_id <> '') LIMIT 1) AS s9_delete,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.status <> 'error' AND s.step_kind = 'parse' AND s.step_source_id <> ''
     AND (s.step_version_label <> '' OR s.step_version_hash <> '') LIMIT 1) AS s10_parse,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.status <> 'error' AND s.step_kind = 'delete' AND s.step_source_id <> ''
     AND NOT EXISTS (SELECT 1 FROM span_chunk c WHERE c.span_id = s.id) LIMIT 1) AS s10_delete,
-  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.status <> 'error' AND s.step_kind = 'data-write'
     AND EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.span_id = s.id
       AND r.artifact_kind = 'record' AND r.direction = 'output') LIMIT 1) AS s10_write
@@ -998,6 +1038,7 @@ type ProbeSignalsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 type ProbeSignalsRow struct {
@@ -1019,7 +1060,12 @@ type ProbeSignalsRow struct {
 // One existence probe per way a signal can hold (S1-S10), in the order of the arms: the signals of an environment
 // are computed at read time from span and its child tables. Each probe is narrowed by the chain key first.
 func (q *Queries) ProbeSignals(ctx context.Context, arg ProbeSignalsParams) (ProbeSignalsRow, error) {
-	row := q.db.QueryRow(ctx, probeSignals, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	row := q.db.QueryRow(ctx, probeSignals,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+	)
 	var i ProbeSignalsRow
 	err := row.Scan(
 		&i.S1,
@@ -1046,14 +1092,14 @@ with reads as (
          count(distinct (span.trace_id, span.span_id, d.rank))::int as reads
   from span
   join span_document d on d.span_id = span.id
-  where span.tenant_id = $3 AND span.project_id = $4 AND span.environment_id = $5
-          and span.received_at >= $6::timestamptz and span.received_at < $7::timestamptz
-    and span.received_at <= $8::timestamptz
+  where span.tenant_id = $3 AND span.project_id = $4 AND span.environment_id = $5 AND span.received_at >= $6
+          and span.received_at >= $7::timestamptz and span.received_at < $8::timestamptz
+    and span.received_at <= $9::timestamptz
     and (span.tool_name is not null or span.tool_kind is not null)
-    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5
+    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5 AND l.received_at >= $6
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'record'
-    and ($9::text is null or d.declared ->> 'ctxflow.data.source' = $9::text)
+    and ($10::text is null or d.declared ->> 'ctxflow.data.source' = $10::text)
   group by 1, 2
 ), writes as (
   select distinct on (se.source_id, se.data_source)
@@ -1069,15 +1115,15 @@ with reads as (
                 else r.artifact_ref end as record_id,
            nullif(r.version_label, '') as version,
            coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at
-    from span_artifact_ref r join span sp on sp.id = r.span_id
+    from span_artifact_ref r join span sp on sp.id = r.span_id and sp.received_at >= $6
     where r.tenant_id = $3 AND r.project_id = $4 AND r.environment_id = $5 and r.artifact_kind = 'record' and r.direction = 'output'
       and sp.step_kind = 'data-write' and sp.obs_data_source is not null
       and sp.status <> 'error'
-      and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5
+      and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5 AND l.received_at >= $6
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)) se
-  where se.observed_at >= $6::timestamptz and se.observed_at < $7::timestamptz
-    and se.observed_at <= $8::timestamptz
-    and ($9::text is null or se.data_source = $9::text)
+  where se.observed_at >= $7::timestamptz and se.observed_at < $8::timestamptz
+    and se.observed_at <= $9::timestamptz
+    and ($10::text is null or se.data_source = $10::text)
   order by se.source_id, se.data_source, se.observed_at desc, se.seq desc
 )
 select to_jsonb(x) as body from (
@@ -1101,6 +1147,7 @@ type RecordVersionsParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RangeFrom     time.Time
 	RangeTo       time.Time
 	AsOf          time.Time
@@ -1115,6 +1162,7 @@ func (q *Queries) RecordVersions(ctx context.Context, arg RecordVersionsParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RangeFrom,
 		arg.RangeTo,
 		arg.AsOf,
@@ -1144,11 +1192,11 @@ with reads as (
          count(distinct d.item_ref)::int as records
   from span
   join span_document d on d.span_id = span.id
-  where span.tenant_id = $3 AND span.project_id = $4 AND span.environment_id = $5
-          and span.received_at >= $6::timestamptz and span.received_at < $7::timestamptz
-    and span.received_at <= $8::timestamptz
+  where span.tenant_id = $3 AND span.project_id = $4 AND span.environment_id = $5 AND span.received_at >= $6
+          and span.received_at >= $7::timestamptz and span.received_at < $8::timestamptz
+    and span.received_at <= $9::timestamptz
     and (span.tool_name is not null or span.tool_kind is not null)
-    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5
+    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5 AND l.received_at >= $6
       AND l.trace_id = span.trace_id AND l.span_id = span.span_id AND l.seq > span.seq)
     and d.kind = 'record'
     and nullif(d.declared ->> 'ctxflow.data.source', '') is not null
@@ -1165,14 +1213,14 @@ with reads as (
                 else r.artifact_ref end as record_id,
            nullif(r.version_label, '') as version,
            coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at
-    from span_artifact_ref r join span sp on sp.id = r.span_id
+    from span_artifact_ref r join span sp on sp.id = r.span_id and sp.received_at >= $6
     where r.tenant_id = $3 AND r.project_id = $4 AND r.environment_id = $5 and r.artifact_kind = 'record' and r.direction = 'output'
       and sp.step_kind = 'data-write' and sp.obs_data_source is not null
       and sp.status <> 'error'
-      and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5
+      and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $3 AND l.project_id = $4 AND l.environment_id = $5 AND l.received_at >= $6
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)) se
-  where se.observed_at >= $6::timestamptz and se.observed_at < $7::timestamptz
-    and se.observed_at <= $8::timestamptz
+  where se.observed_at >= $7::timestamptz and se.observed_at < $8::timestamptz
+    and se.observed_at <= $9::timestamptz
   group by 1
 )
 select coalesce(r.data_source, w.data_source)::text as data_source,
@@ -1188,6 +1236,7 @@ type RecordsReadParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	RangeFrom     time.Time
 	RangeTo       time.Time
 	AsOf          time.Time
@@ -1208,6 +1257,7 @@ func (q *Queries) RecordsRead(ctx context.Context, arg RecordsReadParams) ([]Rec
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.RangeFrom,
 		arg.RangeTo,
 		arg.AsOf,
@@ -1234,7 +1284,7 @@ const s4Coverage = `-- name: S4Coverage :one
 with recent as (
   select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
   from span s
-  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.tool_kind in ('retrieval', 'rerank')
+  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.tool_kind in ('retrieval', 'rerank')
   order by s.received_at desc limit 1000),
 calls as (
   select r.call_key, bool_or(exists (
@@ -1248,6 +1298,7 @@ type S4CoverageParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 type S4CoverageRow struct {
@@ -1257,35 +1308,41 @@ type S4CoverageRow struct {
 
 // Coverage of S4 over the newest 1000 retrieval or rerank calls of the environment: calls with an identified item over calls.
 func (q *Queries) S4Coverage(ctx context.Context, arg S4CoverageParams) (S4CoverageRow, error) {
-	row := q.db.QueryRow(ctx, s4Coverage, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	row := q.db.QueryRow(ctx, s4Coverage,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+	)
 	var i S4CoverageRow
 	err := row.Scan(&i.Num, &i.Den)
 	return i, err
 }
 
 const signalTimes = `-- name: SignalTimes :one
-select jsonb_build_object('s1_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $4::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's1_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $4::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
-  's2_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $5::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.conversation_key is not null) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $6::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.end_user_ref is not null) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's2_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $5::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.conversation_key is not null) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $6::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.end_user_ref is not null) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
-  's3_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $7::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.tool_kind = 'tool') q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $8::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.tool_kind = 'retrieval' and s.tool_name <> 'retrieval') q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's3_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $7::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.tool_kind = 'tool') q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $8::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.tool_kind = 'retrieval' and s.tool_name <> 'retrieval') q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
-  's4_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $9::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.identified)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's4_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $9::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.identified)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
-  's5_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $10::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.declared is not null and d.declared <> '{}'::jsonb)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's5_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $10::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.declared is not null and d.declared <> '{}'::jsonb)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
-  's6_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $11::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.content_hash is not null)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's6_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $11::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.content_hash is not null)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
-  's9_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $12::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'upsert' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $13::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'delete' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's9_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $12::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'upsert' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $13::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'delete' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
-  's10_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $14::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'parse' and s.step_source_id <> '' and (s.step_version_label <> '' or s.step_version_hash <> '')) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $15::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'delete' and s.step_source_id <> '' and not exists (select 1 from span_chunk c where c.span_id = s.id)) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $16::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'data-write' and exists (select 1 from span_artifact_ref r where r.span_id = s.id and r.artifact_kind = 'record' and r.direction = 'output')) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
-  's10_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $14::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'parse' and s.step_source_id <> '' and (s.step_version_label <> '' or s.step_version_hash <> '')) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $15::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'delete' and s.step_source_id <> '' and not exists (select 1 from span_chunk c where c.span_id = s.id)) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $16::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 and s.status <> 'error' and s.step_kind = 'data-write' and exists (select 1 from span_artifact_ref r where r.span_id = s.id and r.artifact_kind = 'record' and r.direction = 'output')) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1)) as body
+select jsonb_build_object('s1_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $5::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's1_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $5::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
+  's2_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $6::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.conversation_key is not null) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $7::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.end_user_ref is not null) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's2_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $6::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.conversation_key is not null) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $7::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.end_user_ref is not null) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
+  's3_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $8::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.tool_kind = 'tool') q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $9::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.tool_kind = 'retrieval' and s.tool_name <> 'retrieval') q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's3_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $8::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.tool_kind = 'tool') q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $9::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.tool_kind = 'retrieval' and s.tool_name <> 'retrieval') q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
+  's4_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $10::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.identified)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's4_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $10::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.identified)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
+  's5_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $11::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.declared is not null and d.declared <> '{}'::jsonb)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's5_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $11::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.declared is not null and d.declared <> '{}'::jsonb)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
+  's6_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $12::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.content_hash is not null)) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's6_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $12::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.tool_name is not null or s.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = s.id and d.content_hash is not null)) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
+  's9_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $13::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'upsert' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $14::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'delete' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's9_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $13::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'upsert' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $14::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'delete' and exists (select 1 from span_chunk c where c.span_id = s.id and c.chunk_id <> '')) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1),
+  's10_first', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $15::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'parse' and s.step_source_id <> '' and (s.step_version_label <> '' or s.step_version_hash <> '')) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $16::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'delete' and s.step_source_id <> '' and not exists (select 1 from span_chunk c where c.span_id = s.id)) q order by q.received_at asc, q.started_at asc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $17::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'data-write' and exists (select 1 from span_artifact_ref r where r.span_id = s.id and r.artifact_kind = 'record' and r.direction = 'output')) q order by q.received_at asc, q.started_at asc limit 1)) p order by p.received_at asc, p.started_at asc limit 1),
+  's10_last', (select coalesce((select min(a.started_at) from span a where a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= $4 and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at) from ((select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $15::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'parse' and s.step_source_id <> '' and (s.step_version_label <> '' or s.step_version_hash <> '')) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $16::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'delete' and s.step_source_id <> '' and not exists (select 1 from span_chunk c where c.span_id = s.id)) q order by q.received_at desc, q.started_at desc limit 1) union all (select received_at, trace_id, started_at from (select s.received_at, s.trace_id, s.started_at from span s where $17::boolean and s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and s.status <> 'error' and s.step_kind = 'data-write' and exists (select 1 from span_artifact_ref r where r.span_id = s.id and r.artifact_kind = 'record' and r.direction = 'output')) q order by q.received_at desc, q.started_at desc limit 1)) p order by p.received_at desc, p.started_at desc limit 1)) as body
 `
 
 type SignalTimesParams struct {
 	TenantID       string
 	ProjectID      string
 	EnvironmentID  string
+	ReceivedFloor  time.Time
 	S1             bool
 	S2Conversation bool
 	S2User         bool
@@ -1309,6 +1366,7 @@ func (q *Queries) SignalTimes(ctx context.Context, arg SignalTimesParams) ([]byt
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.S1,
 		arg.S2Conversation,
 		arg.S2User,
@@ -1337,7 +1395,7 @@ from (
     and r.artifact_ref = any($4::text[])) k
 cross join lateral (
   select d.declared ->> 'ctxflow.source_title' as title, sp.started_at
-  from span_document d join span sp on sp.id = d.span_id
+  from span_document d join span sp on sp.id = d.span_id and sp.received_at >= $5
   where d.tenant_id = $1 AND d.project_id = $2 AND d.environment_id = $3 and d.item_ref = k.chunk_id
     and nullif(d.declared ->> 'ctxflow.source_title', '') is not null
     and nullif(d.declared ->> 'ctxflow.source_id', '') = k.source_id
@@ -1350,6 +1408,7 @@ type SourceTitlesParams struct {
 	ProjectID     string
 	EnvironmentID string
 	SourceIds     []string
+	ReceivedFloor time.Time
 }
 
 type SourceTitlesRow struct {
@@ -1364,6 +1423,7 @@ func (q *Queries) SourceTitles(ctx context.Context, arg SourceTitlesParams) ([]S
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.SourceIds,
+		arg.ReceivedFloor,
 	)
 	if err != nil {
 		return nil, err
@@ -1389,10 +1449,10 @@ with seen as (
     nullif(nullif(coalesce(nullif(r.version_label, ''), sp.step_version_label), ''), 'unversioned') as version,
     nullif(coalesce(nullif(r.version_hash, ''), sp.step_version_hash), '') as hash,
     coalesce(sp.ended_at, sp.started_at, sp.received_at) as at
-  from span_artifact_ref r join span sp on sp.id = r.span_id
-  where r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3 and r.artifact_kind = $4::text
-    and r.artifact_ref = any($5::text[]) and sp.status <> 'error'
-    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+  from span_artifact_ref r join span sp on sp.id = r.span_id and sp.received_at >= $1
+  where r.tenant_id = $2 AND r.project_id = $3 AND r.environment_id = $4 and r.artifact_kind = $5::text
+    and r.artifact_ref = any($6::text[]) and sp.status <> 'error'
+    and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $2 AND l.project_id = $3 AND l.environment_id = $4 AND l.received_at >= $1
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
 owner as (
   select distinct on (source_key, hash) source_key, hash, version
@@ -1418,6 +1478,7 @@ order by source_key, ordinal
 `
 
 type SourceVersionsParams struct {
+	ReceivedFloor time.Time
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -1438,6 +1499,7 @@ type SourceVersionsRow struct {
 // Version series of the sources source_ids of one artifact kind: the versions the ingestion read, by first event time.
 func (q *Queries) SourceVersions(ctx context.Context, arg SourceVersionsParams) ([]SourceVersionsRow, error) {
 	rows, err := q.db.Query(ctx, sourceVersions,
+		arg.ReceivedFloor,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -1475,13 +1537,13 @@ with lw as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $4::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 AND sp.received_at >= $4 and sp.step_kind in ('upsert', 'delete') and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $5::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     lch as materialized (select sp.id, sp.seq, sp.trace_id, sp.span_id, sp.step_kind, sp.service_name,
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $4::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+      where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 AND sp.received_at >= $4 and sp.step_kind = 'chunk' and sp.status <> 'error' and coalesce(sp.ended_at, sp.started_at, sp.received_at) < $5::timestamptz and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)),
     w as materialized (
       
@@ -1567,18 +1629,18 @@ src as materialized (
            coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at,
            null::timestamptz as since, null::float8 as poll_interval_s, false as resync
     from span sp
-    where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 and sp.step_kind in ('parse', 'delete')
+    where sp.tenant_id = $1 AND sp.project_id = $2 AND sp.environment_id = $3 AND sp.received_at >= $4 and sp.step_kind in ('parse', 'delete')
       and nullif(sp.step_source_id, '') is not null and sp.status <> 'error'
       and (sp.step_kind = 'parse' or not exists (
              select 1 from span_chunk c where c.span_id = sp.id))
-      and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+      and NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $4
       AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
     ) e
-  where e.kind = 'document' and e.observed_at < $4::timestamptz),
+  where e.kind = 'document' and e.observed_at < $5::timestamptz),
 cl as materialized (
   select distinct on (c.index_name, c.chunk_id) c.seq, c.pos, c.origin, c.index_name, c.chunk_id, c.op, c.observed_at, c.since, c.poll_interval_s, c.level, c.resync, c.text_hash, c.source_id, c.source_version, c.source_hash, c.id_mode, c.chunker_version, c.key_origin, c.trace_id, c.span_id, c.step_kind, c.service_name, c.key_seq
   from ce c
-  where $5::boolean
+  where $6::boolean
   order by c.index_name, c.chunk_id, c.observed_at desc, c.seq desc, c.pos desc),
 direct as materialized (
   select c.seq, 0 as pos, 'pipeline'::text as origin, c.index_name as source_name,
@@ -1604,7 +1666,7 @@ last as materialized (
          e.source_hash, e.level, e.origin, e.first_obs, e.last_changed, e.changed
   from (select ev.seq, ev.pos, ev.origin, ev.source_name, ev.source_id, ev.kind, ev.op, ev.version, ev.source_hash, ev.level, ev.observed_at, ev.since, ev.poll_interval_s, ev.resync, ev.chg, min(ev.observed_at) over p as first_obs,
                max(ev.observed_at) filter (where not ev.resync and ev.chg) over p as last_changed,
-               coalesce(bool_or(not ev.resync and ev.chg and ev.observed_at >= $6::timestamptz) over p, false)
+               coalesce(bool_or(not ev.resync and ev.chg and ev.observed_at >= $7::timestamptz) over p, false)
                  as changed
         from ev window p as (partition by ev.source_name, ev.source_id)) e
   order by e.source_name, e.source_id, e.observed_at desc, e.seq desc),
@@ -1643,7 +1705,7 @@ s as (
               else coalesce(u.n, l.chunks) end as chunks,
          (l.op = 'delete' and l.chunks > 0) as deleted_indexed,
          case when l.op = 'delete' then l.chunks = 0
-              when not $5::boolean then null
+              when not $6::boolean then null
               when l.origin = 'pipeline' and coalesce(l.all_pipeline, false) then
                 case when l.chunks = 0 then false
                      when l.source_hash is not null and l.newest_hash is not null
@@ -1657,7 +1719,7 @@ s as (
               when l.chunks = 0 then false
               when l.any_null then null
               else l.hashes = array[l.source_hash] end as up_to_date,
-         case when l.op = 'delete' or not $5::boolean then null
+         case when l.op = 'delete' or not $6::boolean then null
               when l.origin = 'pipeline' and coalesce(l.all_pipeline, false) then
                 case when l.chunks = 0 then null
                      when (l.source_hash is not null and l.newest_hash is not null)
@@ -1694,13 +1756,14 @@ select 'row', to_jsonb(r) from (
   select rn, source_name, source_id, version, hash, level, op,
          to_char(last_changed at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as last_changed_at, to_char(first_obs at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as first_observed_at,
          chunks, up_to_date, unknown_why, deleted_indexed
-  from ranked where rn > $7::bigint order by rn limit $8::bigint) r
+  from ranked where rn > $8::bigint order by rn limit $9::bigint) r
 `
 
 type SourcesPageParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	At            time.Time
 	HasIndex      bool
 	RangeFrom     time.Time
@@ -1721,6 +1784,7 @@ func (q *Queries) SourcesPage(ctx context.Context, arg SourcesPageParams) ([]Sou
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.At,
 		arg.HasIndex,
 		arg.RangeFrom,

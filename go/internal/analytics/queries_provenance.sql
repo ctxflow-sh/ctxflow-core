@@ -8,7 +8,7 @@ WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_
   AND (r.artifact_kind, r.artifact_ref) IN (SELECT w.k, w.f FROM jsonb_to_recordset(@pairs::jsonb) AS w(k text, f text))
   AND r.direction = ANY(@directions::text[])
   AND (NOT @has_runs::boolean OR s.trace_id IN (SELECT t.trace_id FROM span t WHERE t.tenant_id = @tenant_id
-      AND t.project_id = @project_id AND t.environment_id = @environment_id AND t.pipeline_ref = ANY(@runs::text[])))
+      AND t.project_id = @project_id AND t.environment_id = @environment_id AND t.received_at >= @received_floor AND t.pipeline_ref = ANY(@runs::text[])))
 ORDER BY s.trace_id, s.span_id
 LIMIT @row_limit::bigint;
 
@@ -34,7 +34,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
 -- The item a call retrieved at a rank: its kind, id, hashes and the version the source declared.
 SELECT to_jsonb(x)::jsonb AS body FROM (
   SELECT d.kind, d.item_ref, d.content_hash, d.text_hash, d.declared ->> 'ctxflow.source_version' AS version
-  FROM span_document d
+  FROM span_document d JOIN span s ON s.id = d.span_id AND s.received_at >= @received_floor
   WHERE d.tenant_id = @tenant_id AND d.project_id = @project_id AND d.environment_id = @environment_id
     AND d.span_id = @span_id::bigint AND d.rank = @rank::bigint) x;
 
@@ -64,7 +64,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
     AND r.direction IN ('input', 'output') AND s.step_kind IS NOT NULL AND COALESCE(s.ended_at, s.started_at) IS NOT NULL
     AND (r.direction = 'input' AND s.step_kind = 'delete' OR r.direction = 'output' AND s.step_status IS DISTINCT FROM 'failed')
     AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id
-      AND l.environment_id = @environment_id AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)) x;
+      AND l.environment_id = @environment_id AND l.received_at >= @received_floor AND l.trace_id = s.trace_id AND l.span_id = s.span_id AND l.seq > s.seq)) x;
 
 -- name: ProvenanceConsumers :many
 -- The retrieved items that name one of the items (span_document by item id) and their spans' latest versions. One row

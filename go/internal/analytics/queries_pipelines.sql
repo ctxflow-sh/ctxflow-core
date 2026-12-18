@@ -14,7 +14,7 @@ SELECT (
 -- The runs of the window newest first, by the first start of their carriers (index span_pipeline_received_idx), with
 -- the filters on their aggregates: the narrowing is the window, then the page; nothing else is computed.
 SELECT s.pipeline_ref::text AS pipeline_ref,
-  (to_char(COALESCE(min(s.started_at), 'epoch'::timestamptz) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00')::text AS order_at
+  ((COALESCE(min(s.started_at), 'epoch'::timestamptz) AT TIME ZONE 'UTC')::text || '+00')::text AS order_at
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.pipeline_ref IS NOT NULL
@@ -22,7 +22,7 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
   AND (sqlc.narg(window_from)::timestamptz IS NULL OR s.received_at >= sqlc.narg(window_from)::timestamptz)
   AND (sqlc.narg(window_to)::timestamptz IS NULL OR s.received_at < sqlc.narg(window_to)::timestamptz)
   AND (sqlc.narg(artifact_kind)::text IS NULL OR s.pipeline_ref IN (
-    SELECT a.pipeline_ref FROM span_artifact_ref r JOIN span a ON a.id = r.span_id
+    SELECT a.pipeline_ref FROM span_artifact_ref r JOIN span a ON a.id = r.span_id AND a.received_at >= @received_floor
     WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
       AND r.artifact_kind = sqlc.narg(artifact_kind)::text AND r.artifact_ref = sqlc.narg(artifact_ref)::text
       AND a.pipeline_ref IS NOT NULL))
@@ -56,7 +56,7 @@ FROM (
     AND (sqlc.narg(window_to)::timestamptz IS NULL OR f.received_at < sqlc.narg(window_to)::timestamptz)
 ) t
 JOIN span s ON s.trace_id = t.trace_id
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref IS NOT NULL;
 
 -- name: PipelineRunsWithErrorEvents :many
@@ -81,9 +81,9 @@ SELECT to_jsonb(y)::jsonb AS body FROM (SELECT e.run::text AS run, e.exception_t
 FROM unnest(@trace_ids::text[]) AS u(trace_id)
 CROSS JOIN LATERAL (
   SELECT f.id, f.trace_id, f.span_id FROM span f
-  WHERE f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id
+  WHERE f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_id = @environment_id AND f.received_at >= @received_floor
     AND f.trace_id = u.trace_id AND f.status = 'error'
-    AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id
+    AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @received_floor
       AND l.trace_id = f.trace_id AND l.span_id = f.span_id AND l.seq > f.seq)
   LIMIT 1000) f
 CROSS JOIN LATERAL (
@@ -98,20 +98,20 @@ ORDER BY e.time NULLS LAST, f.span_id, e.position) y;
 -- name: PipelineTracesOfRuns :many
 -- The traces that hold a span of the runs (span_pipeline_idx).
 SELECT DISTINCT t.trace_id::text AS trace_id FROM span t
-WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id AND t.received_at >= @received_floor
   AND t.pipeline_ref = ANY(@runs::text[]);
 
 -- name: PipelineRunNames :many
 -- The names of the runs: the smallest name any of their carriers gives (one probe of span_pipeline_idx per run).
 SELECT s.pipeline_ref::text AS pipeline_ref, min(s.pipeline_name)::text AS name FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref = ANY(@runs::text[]) AND s.pipeline_name IS NOT NULL
 GROUP BY s.pipeline_ref;
 
 -- name: PipelineRunChildren :many
 -- The child runs of a run (span_pipeline_parent_idx), oldest first.
 SELECT s.pipeline_ref::text AS pipeline_ref FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_parent_ref = ANY(@parents::text[]) AND s.pipeline_ref IS NOT NULL AND NOT (s.pipeline_ref = ANY(@exclude::text[]))
 GROUP BY s.pipeline_ref
 ORDER BY min(s.started_at) NULLS LAST, s.pipeline_ref
@@ -119,22 +119,22 @@ LIMIT @row_limit::bigint;
 
 -- name: PipelineRunKnown :one
 -- True when the environment has a carrier of the run.
-SELECT EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+SELECT EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref = @run_ref::text)::boolean AS known;
 
 -- name: PipelineFacetNames :many
 SELECT DISTINCT s.pipeline_name::text AS value FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref IS NOT NULL AND s.pipeline_name IS NOT NULL ORDER BY 1 LIMIT @row_limit::bigint;
 
 -- name: PipelineFacetWorkers :many
 SELECT DISTINCT s.service_name::text AS value FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref IS NOT NULL AND s.step_name IS NOT NULL AND s.service_name IS NOT NULL ORDER BY 1 LIMIT @row_limit::bigint;
 
 -- name: PipelineFacetSteps :many
 SELECT DISTINCT s.step_name::text AS value FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref IS NOT NULL AND s.step_name IS NOT NULL ORDER BY 1 LIMIT @row_limit::bigint;
 
 -- name: PipelineFacetKinds :many
@@ -149,25 +149,10 @@ FROM unnest(@trace_ids::text[]) AS u(trace_id)
 CROSS JOIN LATERAL (
   SELECT latest.pipeline_ref FROM (
     SELECT DISTINCT ON (s.span_id) s.pipeline_ref FROM span s
-    WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.trace_id = u.trace_id
+    WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor AND s.trace_id = u.trace_id
     ORDER BY s.span_id, s.seq DESC NULLS LAST) latest
   WHERE latest.pipeline_ref IS NOT NULL) v
 GROUP BY u.trace_id;
-
--- name: TraceSpansForLabel :many
--- The latest version of every span of the traces, with the columns the per-trace labelling rules read. Run it on a
--- page already narrowed (a few traces by id), never on a window.
-SELECT to_jsonb(x)::jsonb AS body FROM (
-SELECT DISTINCT ON (s.trace_id, s.span_id) s.trace_id::text AS trace_id, s.span_id::text AS span_id, s.parent_span_id,
-  (CASE WHEN s.started_at IS NOT NULL THEN to_char(s.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)::text AS started_at,
-  (CASE WHEN s.ended_at IS NOT NULL THEN to_char(s.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)::text AS ended_at,
-  s.status::text AS status, s.conversation_key, s.end_user_ref, s.pipeline_ref, s.step_name, s.turn_kind, s.tool_kind,
-  s.agent_name, s.agent_key, s.llm_operation
-FROM span s
-WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
-  AND s.trace_id = ANY(@trace_ids::text[])
-ORDER BY s.trace_id, s.span_id, s.seq DESC) x
-ORDER BY x.trace_id, x.span_id;
 
 -- name: StepArtifactRefs :many
 -- The artifacts named by the span rows (span.id), one read by span id.
@@ -218,9 +203,9 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
     n.step_name IS NOT NULL AS is_step
-  FROM (SELECT * FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  FROM (SELECT * FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
       AND s.trace_id IN (SELECT t.trace_id FROM span t WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id
-          AND t.environment_id = @environment_id AND t.pipeline_ref = ANY(@runs::text[]))
+          AND t.environment_id = @environment_id AND t.received_at >= @received_floor AND t.pipeline_ref = ANY(@runs::text[]))
         AND s.pipeline_ref IS NULL AND s.step_kind IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM span n WHERE n.tenant_id = s.tenant_id AND n.project_id = s.project_id
         AND n.environment_id = s.environment_id AND n.trace_id = s.trace_id AND n.span_id = s.span_id AND n.seq > s.seq)) n
@@ -241,7 +226,7 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
     n.step_name IS NOT NULL AS is_step
-  FROM (SELECT * FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  FROM (SELECT * FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
       AND s.trace_id = ANY(@trace_ids::text[]) AND s.span_id = ANY(@span_ids::text[])) n
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) r
@@ -260,9 +245,9 @@ SELECT to_jsonb(r)::jsonb AS body FROM (
     to_char(n.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ended_iso,
     n.step_source_id, n.step_version_label, n.step_version_hash, n.step_chunker_version, n.step_embed_model, n.step_id_mode,
     n.step_name IS NOT NULL AS is_step
-  FROM (SELECT * FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  FROM (SELECT * FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
       AND ((@has_runs::boolean AND s.trace_id IN (SELECT t.trace_id FROM span t WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id
-          AND t.environment_id = @environment_id AND t.pipeline_ref = ANY(@runs::text[])))
+          AND t.environment_id = @environment_id AND t.received_at >= @received_floor AND t.pipeline_ref = ANY(@runs::text[])))
          OR s.trace_id = ANY(@trace_ids::text[]))
         AND (s.step_name IS NOT NULL OR s.step_kind IS NOT NULL)) n
   ORDER BY n.trace_id, n.span_id, n.seq DESC

@@ -13,9 +13,9 @@ import (
 const agentInWindow = `-- name: AgentInWindow :one
 WITH RECURSIVE cand AS (
   SELECT t.trace_id, t.span_id, t.parent_span_id FROM span t
-  WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-    AND t.received_at >= $4 AND t.received_at < $5
-    AND t.turn_kind = 'agent' AND coalesce(t.agent_name, t.agent_key) = $6::text),
+  WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.received_at >= $4
+    AND t.received_at >= $5 AND t.received_at < $6
+    AND t.turn_kind = 'agent' AND coalesce(t.agent_name, t.agent_key) = $7::text),
 sub_up(trace_id, span_id, next, state, depth) AS (
   SELECT c.trace_id, c.span_id, c.parent_span_id, 0, 0 FROM cand c WHERE c.parent_span_id IS NOT NULL
   UNION ALL
@@ -24,7 +24,7 @@ sub_up(trace_id, span_id, next, state, depth) AS (
          u.depth + 1
   FROM sub_up u CROSS JOIN LATERAL (
     SELECT p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name FROM span p
-    WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
+    WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3 AND p.received_at >= $4
       AND p.trace_id = u.trace_id AND p.span_id = u.next
     ORDER BY p.seq DESC NULLS LAST LIMIT 1) p
   WHERE u.state = 0 AND u.next IS NOT NULL AND u.depth < 32),
@@ -37,6 +37,7 @@ type AgentInWindowParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	Agent         string
@@ -49,6 +50,7 @@ func (q *Queries) AgentInWindow(ctx context.Context, arg AgentInWindowParams) (b
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.FromAt,
 		arg.ToAt,
 		arg.Agent,
@@ -61,10 +63,10 @@ func (q *Queries) AgentInWindow(ctx context.Context, arg AgentInWindowParams) (b
 const agentRetrieves = `-- name: AgentRetrieves :one
 WITH RECURSIVE cand AS (
   SELECT t.trace_id, t.span_id, t.parent_span_id FROM span t
-  WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
-    AND t.turn_kind = 'agent' AND coalesce(t.agent_name, t.agent_key) = $4::text
+  WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.received_at >= $4
+    AND t.turn_kind = 'agent' AND coalesce(t.agent_name, t.agent_key) = $5::text
     AND (SELECT 1 FROM span r WHERE r.tenant_id = t.tenant_id AND r.project_id = t.project_id
-           AND r.environment_id = t.environment_id AND r.trace_id = t.trace_id AND r.tool_kind = 'retrieval' LIMIT 1) IS NOT NULL),
+           AND r.environment_id = t.environment_id AND r.trace_id = t.trace_id AND r.received_at >= $4 AND r.tool_kind = 'retrieval' LIMIT 1) IS NOT NULL),
 sub_up(trace_id, span_id, next, state, depth) AS (
   SELECT c.trace_id, c.span_id, c.parent_span_id, 0, 0 FROM cand c WHERE c.parent_span_id IS NOT NULL
   UNION ALL
@@ -73,7 +75,7 @@ sub_up(trace_id, span_id, next, state, depth) AS (
          u.depth + 1
   FROM sub_up u CROSS JOIN LATERAL (
     SELECT p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name FROM span p
-    WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3
+    WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3 AND p.received_at >= $4
       AND p.trace_id = u.trace_id AND p.span_id = u.next
     ORDER BY p.seq DESC NULLS LAST LIMIT 1) p
   WHERE u.state = 0 AND u.next IS NOT NULL AND u.depth < 32),
@@ -86,6 +88,7 @@ type AgentRetrievesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 	Agent         string
 }
 
@@ -96,6 +99,7 @@ func (q *Queries) AgentRetrieves(ctx context.Context, arg AgentRetrievesParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.ReceivedFloor,
 		arg.Agent,
 	)
 	var retrieves bool
@@ -106,7 +110,7 @@ func (q *Queries) AgentRetrieves(ctx context.Context, arg AgentRetrievesParams) 
 const anyRetrievalCall = `-- name: AnyRetrievalCall :one
 SELECT EXISTS (
   SELECT 1 FROM span s
-  WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
+  WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
     AND s.tool_kind = 'retrieval' LIMIT 1) AS has_retrieval
 `
 
@@ -114,11 +118,17 @@ type AnyRetrievalCallParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	ReceivedFloor time.Time
 }
 
 // Whether the environment has at least one retrieval call (any time, any agent).
 func (q *Queries) AnyRetrievalCall(ctx context.Context, arg AnyRetrievalCallParams) (bool, error) {
-	row := q.db.QueryRow(ctx, anyRetrievalCall, arg.TenantID, arg.ProjectID, arg.EnvironmentID)
+	row := q.db.QueryRow(ctx, anyRetrievalCall,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+	)
 	var has_retrieval bool
 	err := row.Scan(&has_retrieval)
 	return has_retrieval, err
@@ -210,7 +220,7 @@ SELECT w.source_id::text AS source_id, w.item_ref::text AS item_ref, w.ordinal::
     JOIN span_document d ON d.item_ref = k.chunk_id AND d.tenant_id = $1 AND d.project_id = $2
       AND d.environment_id = $3 AND d.identified AND d.kind = 'chunk'
     JOIN span sp ON sp.id = d.span_id AND sp.received_at >= $5 AND NOT EXISTS (
-      SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3
+      SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.environment_id = $3 AND l.received_at >= $5
         AND l.trace_id = sp.trace_id AND l.span_id = sp.span_id AND l.seq > sp.seq)
     GROUP BY 1, 2) g) w
 WHERE w.item_ref = ANY($6::text[])
@@ -275,15 +285,15 @@ FROM (
       AND (NOT $7::bool OR s.trace_id IN (
         SELECT m.trace_id FROM span m
         WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-          AND m.turn_kind = 'agent' AND coalesce(m.agent_name, m.agent_key) = $8::text))
+          AND m.received_at >= $6 AND m.turn_kind = 'agent' AND coalesce(m.agent_name, m.agent_key) = $8::text))
       AND (NOT $9::bool OR s.trace_id IN (
         SELECT m.trace_id FROM span m
         WHERE m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4
-          AND m.end_user_ref = $10::text))
+          AND m.received_at >= $6 AND m.end_user_ref = $10::text))
       AND (NOT $11::bool OR s.trace_id IN (
         SELECT c.trace_id FROM span c JOIN span_document d ON d.span_id = c.id
         WHERE c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4
-          AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = $12::text))
+          AND c.received_at >= $6 AND d.kind = 'chunk' AND d.declared ->> 'ctxflow.source_id' = $12::text))
     GROUP BY s.conversation_key) k
   GROUP BY k.conversation_key
   HAVING CASE WHEN $1::bool THEN max(k.last_seen) >= $13::timestamptz ELSE min(k.first_seen) >= $13::timestamptz END
@@ -565,6 +575,338 @@ func (q *Queries) DetailSpans(ctx context.Context, arg DetailSpansParams) ([]Det
 			&i.ObsKind,
 			&i.ObsDataSource,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const issueCountConversations = `-- name: IssueCountConversations :one
+with recursive ag as (
+  select m.trace_id, m.span_id, m.parent_span_id from span m
+  where $6::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $13::text),
+ag_up(trace_id, span_id, next, state, depth) as (
+  select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from ag a where a.parent_span_id is not null
+  union all
+  select u.trace_id, u.span_id, p.parent_span_id,
+         case when p.turn_kind = 'agent' or p.tool_kind is not null then 1
+              when p.step_name is not null then 2 else 0 end,
+         u.depth + 1
+  from ag_up u cross join lateral (
+    select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
+    from span p
+    where p.tenant_id = $2 and p.project_id = $3 and p.environment_id = $4
+      and p.received_at >= $5
+      and p.trace_id = u.trace_id and p.span_id = u.next
+    order by p.seq desc nulls last limit 1) p
+  where u.state = 0 and u.next is not null and u.depth < 32),
+ag_roots as (select distinct trace_id, span_id from ag_up where state = 1),
+ag_traces as (
+  select distinct a.trace_id from ag a
+  where not exists (select 1 from ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id))
+select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
+  from (
+    select s.conversation_key, min(s.started_at) as first_seen,
+           max(case when $1::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
+    from span s
+    where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
+      and (not $6::bool or s.trace_id in (select trace_id from ag_traces))
+      and (not $7::bool or s.trace_id in (select m.trace_id from span m
+        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $8::text))
+      and (not $9::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+        where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
+          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $10::text))
+    group by s.conversation_key) k
+  group by k.conversation_key
+  having case when $1::bool then max(k.last_seen) >= $11::timestamptz else min(k.first_seen) >= $11::timestamptz end
+     and min(k.first_seen) < $12::timestamptz) c
+`
+
+type IssueCountConversationsParams struct {
+	Active        bool
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ReceivedFloor time.Time
+	HasAgent      bool
+	HasUser       bool
+	EndUser       string
+	HasDocument   bool
+	Document      string
+	FromAt        time.Time
+	ToAt          time.Time
+	Agent         string
+}
+
+// How many conversations the filters match (a conversation list with no page and no kind). The agent filter asks for the
+// exact turn spans of the agent (no sub-agent), not the superset the list narrows with.
+func (q *Queries) IssueCountConversations(ctx context.Context, arg IssueCountConversationsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, issueCountConversations,
+		arg.Active,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+		arg.HasAgent,
+		arg.HasUser,
+		arg.EndUser,
+		arg.HasDocument,
+		arg.Document,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Agent,
+	)
+	var n int64
+	err := row.Scan(&n)
+	return n, err
+}
+
+const issueCountKinds = `-- name: IssueCountKinds :many
+with recursive ag as (
+  select m.trace_id, m.span_id, m.parent_span_id from span m
+  where $1::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $6::text),
+ag_up(trace_id, span_id, next, state, depth) as (
+  select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from ag a where a.parent_span_id is not null
+  union all
+  select u.trace_id, u.span_id, p.parent_span_id,
+         case when p.turn_kind = 'agent' or p.tool_kind is not null then 1
+              when p.step_name is not null then 2 else 0 end,
+         u.depth + 1
+  from ag_up u cross join lateral (
+    select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
+    from span p
+    where p.tenant_id = $2 and p.project_id = $3 and p.environment_id = $4
+      and p.received_at >= $5
+      and p.trace_id = u.trace_id and p.span_id = u.next
+    order by p.seq desc nulls last limit 1) p
+  where u.state = 0 and u.next is not null and u.depth < 32),
+ag_roots as (select distinct trace_id, span_id from ag_up where state = 1),
+ag_traces as (
+  select distinct a.trace_id from ag a
+  where not exists (select 1 from ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
+agw as (
+  select m.trace_id, m.span_id, m.parent_span_id from span m
+  where $1::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.received_at >= $7::timestamptz and m.received_at < $8::timestamptz
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $6::text),
+agw_up(trace_id, span_id, next, state, depth) as (
+  select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from agw a where a.parent_span_id is not null
+  union all
+  select u.trace_id, u.span_id, p.parent_span_id,
+         case when p.turn_kind = 'agent' or p.tool_kind is not null then 1
+              when p.step_name is not null then 2 else 0 end,
+         u.depth + 1
+  from agw_up u cross join lateral (
+    select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
+    from span p
+    where p.tenant_id = $2 and p.project_id = $3 and p.environment_id = $4
+      and p.received_at >= $5
+      and p.trace_id = u.trace_id and p.span_id = u.next
+    order by p.seq desc nulls last limit 1) p
+  where u.state = 0 and u.next is not null and u.depth < 32),
+agw_roots as (select distinct trace_id, span_id from agw_up where state = 1),
+agw_traces as (
+  select distinct a.trace_id from agw a
+  where not exists (select 1 from agw_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
+act as materialized (
+  select distinct on (s.trace_id, s.span_id)
+     s.id, s.trace_id, s.span_id, s.parent_span_id, s.started_at, s.turn_kind,
+     s.tool_name, s.tool_kind, s.conversation_key, s.end_user_ref,
+     s.agent_name, s.agent_key, s.service_name, s.ended_at, s.tool_side, s.tool_remote,
+     s.pair_id, s.status, s.tool_status, s.tenant_id, s.project_id, s.environment_id
+  from span s
+  where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.received_at >= $7::timestamptz and s.received_at < $8::timestamptz
+    and s.received_at >= $5
+    and (not $1::bool or s.trace_id in (select trace_id from agw_traces))
+    and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
+  order by s.trace_id, s.span_id, s.seq desc),
+act_ag as (select a.trace_id, a.span_id, a.parent_span_id from act a where a.turn_kind = 'agent'),
+act_ag_up(trace_id, span_id, next, state, depth) as (
+  select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from act_ag a where a.parent_span_id is not null
+  union all
+  select u.trace_id, u.span_id, p.parent_span_id,
+         case when p.turn_kind = 'agent' or p.tool_kind is not null then 1
+              when p.step_name is not null then 2 else 0 end,
+         u.depth + 1
+  from act_ag_up u cross join lateral (
+    select p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name
+    from span p
+    where p.tenant_id = $2 and p.project_id = $3 and p.environment_id = $4
+      and p.received_at >= $5
+      and p.trace_id = u.trace_id and p.span_id = u.next
+    order by p.seq desc nulls last limit 1) p
+  where u.state = 0 and u.next is not null and u.depth < 32),
+act_ag_roots as (select distinct trace_id, span_id from act_ag_up where state = 1),
+agent_turn as (
+  select a.trace_id, a.span_id as turn_span, a.started_at, coalesce(a.agent_name, a.agent_key) as agent,
+         false as trace_turn, a.span_id as ref_span, a.agent_name, a.service_name as agent_service
+  from act a
+  left join act p on p.trace_id = a.trace_id and p.span_id = a.parent_span_id
+                 and (p.turn_kind = 'agent' or p.tool_name is not null or p.tool_kind is not null)
+  where a.turn_kind = 'agent' and p.span_id is null
+    and not exists (select 1 from act_ag_roots r where r.trace_id = a.trace_id and r.span_id = a.span_id)),
+turns as materialized (
+  select trace_id, turn_span, started_at, agent, trace_turn, ref_span, agent_name, agent_service from agent_turn
+  union all
+  select a.trace_id, null::text, min(a.started_at), null::text, true,
+         (array_agg(a.span_id order by (a.parent_span_id is not null), a.started_at nulls last, a.span_id))[1],
+         null::text, null::text
+  from act a group by a.trace_id
+  having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
+calls0 as (
+  select distinct on (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at as ended_at,
+         coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
+         coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
+         coalesce(a.tool_status, a.status) as status, t.turn_span, t.agent,
+         (coalesce(a.tool_kind, 'tool') = 'tool' or (coalesce(a.tool_kind, 'tool') = 'retrieval' and a.tool_name is not null and a.tool_name <> 'retrieval')) as is_tool
+  from act a join turns t on t.trace_id = a.trace_id
+  where a.tool_name is not null or a.tool_kind is not null
+  order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
+pair_twin_raw as materialized (
+      select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
+      from calls0 s
+      join calls0 c on c.trace_id = s.trace_id and (c.side = 'client' and c.pair_id is null and c.span_id <> s.span_id
+        and (c.span_id = s.parent_span_id
+          or (coalesce(c.name, 'unknown') = coalesce(s.name, 'unknown')
+            and c.started_at <= s.started_at and c.ended_at >= s.ended_at)))
+      where s.side = 'server' and s.pair_id is null
+      order by s.trace_id, s.span_id, (c.span_id = s.parent_span_id) desc, c.started_at desc nulls last, c.span_id),
+    pair_twin_transport as materialized (
+      select t.trace_id, t.span_id, h.span_id as client_span_id, h.pair_id as host_pair_id,
+             t.pair_id as pair_id
+      from calls0 t join calls0 h on h.trace_id = t.trace_id and (coalesce(t.side, 'client') = 'client'
+        and coalesce(t.name, 'unknown') = 'unknown'
+        and coalesce(h.side, 'client') = 'client'
+        and h.span_id = t.parent_span_id
+        and h.span_id <> t.span_id)),
+    pair_twin_partner as materialized (
+      select distinct on (p.trace_id, p.span_id) p.trace_id, p.span_id, t.client_span_id, t.host_pair_id
+      from pair_twin_transport t
+      join calls0 p on p.trace_id = t.trace_id and p.pair_id = t.pair_id and p.span_id <> t.span_id
+      where t.pair_id is not null
+        and not exists (select 1 from pair_twin_transport x where x.trace_id = p.trace_id and x.span_id = p.span_id)
+      order by p.trace_id, p.span_id, t.span_id),
+    pair_twin as materialized (
+      select r.trace_id, r.span_id, coalesce(t.client_span_id, r.client_span_id) as client_span_id,
+             case when t.client_span_id is not null then t.host_pair_id end as host_pair_id
+      from pair_twin_raw r left join pair_twin_transport t on t.trace_id = r.trace_id and t.span_id = r.client_span_id
+      union all
+      select trace_id, span_id, client_span_id, host_pair_id from pair_twin_transport
+      union all
+      select trace_id, span_id, client_span_id, host_pair_id from pair_twin_partner),
+calls2 as (
+  select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool,
+         (case when w.client_span_id is not null
+                    then coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
+                   when c.pair_id is not null then 'pair:' || c.pair_id
+                   else 'call:' || c.span_id end) as lkey
+  from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
+calls as materialized (
+  select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool, c.lkey, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
+  from calls2 c),
+trace_facts as materialized (
+  select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
+  from act a group by a.trace_id),
+tstat as (
+  select t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name, t.agent_service,
+         coalesce(bool_or(c.kind = 'retrieval'), false) as has_retrieval,
+         coalesce(bool_or(c.is_tool), false) as has_action,
+         coalesce(bool_or(c.side = 'client'), false) as has_client,
+         coalesce(bool_or(c.side = 'client' and c.remote and not c.has_server_twin), false) as has_unlinked,
+         coalesce(bool_or(c.status = 'error'), false) as has_failed,
+         f.conv, f.conv is not null as has_conversation, f.has_user
+  from turns t
+  left join calls c on c.trace_id = t.trace_id and c.turn_span is not distinct from t.turn_span
+  join trace_facts f on f.trace_id = t.trace_id
+  group by t.trace_id, t.turn_span, t.started_at, t.agent, t.trace_turn, t.ref_span, t.agent_name,
+           t.agent_service, f.conv, f.has_user),
+conv as (select conversation_key from (select k.conversation_key, min(k.first_seen) as first_seen, max(k.last_seen) as last_seen
+  from (
+    select s.conversation_key, min(s.started_at) as first_seen,
+           max(case when $9::bool then coalesce(s.ended_at, s.started_at) else s.started_at end) as last_seen
+    from span s
+    where s.tenant_id = $2 AND s.project_id = $3 AND s.environment_id = $4 and s.conversation_key is not null and s.received_at >= $5
+      and (not $1::bool or s.trace_id in (select trace_id from ag_traces))
+      and (not $10::bool or s.trace_id in (select m.trace_id from span m
+        where m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5 and m.end_user_ref = $11::text))
+      and (not $12::bool or s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
+        where c.tenant_id = $2 AND c.project_id = $3 AND c.environment_id = $4 and c.received_at >= $5
+          and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = $13::text))
+    group by s.conversation_key) k
+  group by k.conversation_key
+  having case when $9::bool then max(k.last_seen) >= $14::timestamptz else min(k.first_seen) >= $14::timestamptz end
+     and min(k.first_seen) < $15::timestamptz) c)
+select 'no_retrieval'::text as kind, count(distinct t.conv)::bigint as n from tstat t
+  where t.conv in (select conversation_key from conv)
+    and not t.has_action and (not t.has_retrieval and not t.has_unlinked
+  and (not t.trace_turn or t.has_client)
+  and (t.agent is null or t.agent in (select r.agent from tstat r where r.has_retrieval and r.agent is not null))) and (not $1::bool or t.agent = $6::text)
+union all select 'tool_failed', count(distinct f.conv)::bigint from (
+  select t.conv from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
+  where t.conv in (select conversation_key from conv) and (not $1::bool or c.agent = $6::text)
+  group by t.conv, c.trace_id, c.turn_span, c.lkey having bool_or(c.is_tool and c.status = 'error')) f
+union all select 'retrieval_failed', count(distinct f.conv)::bigint from (
+  select t.conv from calls c join tstat t on t.trace_id = c.trace_id and t.turn_span is not distinct from c.turn_span
+  where t.conv in (select conversation_key from conv) and (not $1::bool or c.agent = $6::text)
+  group by t.conv, c.trace_id, c.turn_span, c.lkey having bool_or(c.status = 'error') and not bool_or(c.is_tool)) f
+`
+
+type IssueCountKindsParams struct {
+	HasAgent      bool
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ReceivedFloor time.Time
+	Agent         string
+	RangeFrom     time.Time
+	RangeTo       time.Time
+	Active        bool
+	HasUser       bool
+	EndUser       string
+	HasDocument   bool
+	Document      string
+	FromAt        time.Time
+	ToAt          time.Time
+}
+
+type IssueCountKindsRow struct {
+	Kind string
+	N    int64
+}
+
+// Of the conversations that match the filters, how many have at least one omission of each kind that SQL can count
+// (no_retrieval, tool_failed, retrieval_failed), from the turns of the window.
+func (q *Queries) IssueCountKinds(ctx context.Context, arg IssueCountKindsParams) ([]IssueCountKindsRow, error) {
+	rows, err := q.db.Query(ctx, issueCountKinds,
+		arg.HasAgent,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+		arg.Agent,
+		arg.RangeFrom,
+		arg.RangeTo,
+		arg.Active,
+		arg.HasUser,
+		arg.EndUser,
+		arg.HasDocument,
+		arg.Document,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IssueCountKindsRow
+	for rows.Next() {
+		var i IssueCountKindsRow
+		if err := rows.Scan(&i.Kind, &i.N); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

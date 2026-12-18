@@ -81,17 +81,17 @@ const (
 
 type provenanceInput struct {
 	EnvironmentPath
-	Start     string            `query:"start" required:"true" enum:"item,run,artifact" doc:"What the graph starts from: a read item, a pipeline run or an artifact."`
-	Turn      string            `query:"turn" minLength:"1" maxLength:"256" doc:"start=item: the turn ref."`
-	Call      string            `query:"call" minLength:"1" maxLength:"256" doc:"start=item: the span ref of the tool call."`
-	Rank      api.Optional[int] `query:"rank" minimum:"0" maximum:"1000000" doc:"start=item: the rank of the item."`
-	Run       string            `query:"run" minLength:"1" maxLength:"256" doc:"start=run: the run ref."`
-	Kind      string            `query:"kind" maxLength:"200" doc:"start=artifact: the kind, empty for a plain value."`
-	Ref       string            `query:"ref" minLength:"1" maxLength:"4096" doc:"start=artifact: the artifact ref."`
-	Version   string            `query:"version" maxLength:"4096" doc:"start=artifact: the version key; the newest one when omitted."`
-	Direction string            `query:"direction" enum:"backward,forward"`
-	Depth     int               `query:"depth" minimum:"1" maximum:"12" default:"6"`
-	Expand    string            `query:"expand" maxLength:"4000" doc:"Group keys to open, comma separated."`
+	Start     string               `query:"start" required:"true" enum:"item,run,artifact" doc:"What the graph starts from: a read item, a pipeline run or an artifact."`
+	Turn      string               `query:"turn" minLength:"1" maxLength:"256" doc:"start=item: the turn ref."`
+	Call      string               `query:"call" minLength:"1" maxLength:"256" doc:"start=item: the span ref of the tool call."`
+	Rank      api.Optional[int]    `query:"rank" minimum:"0" maximum:"1000000" doc:"start=item: the rank of the item."`
+	Run       string               `query:"run" minLength:"1" maxLength:"256" doc:"start=run: the run ref."`
+	Kind      api.Optional[string] `query:"kind" maxLength:"200" doc:"start=artifact: the kind, empty for a plain value."`
+	Ref       string               `query:"ref" minLength:"1" maxLength:"4096" doc:"start=artifact: the artifact ref."`
+	Version   api.Optional[string] `query:"version" maxLength:"4096" doc:"start=artifact: the version key (empty is the key of no version); the newest one when omitted."`
+	Direction string               `query:"direction" enum:"backward,forward"`
+	Depth     int                  `query:"depth" minimum:"1" maximum:"12" default:"6"`
+	Expand    string               `query:"expand" maxLength:"4000" doc:"Group keys to open, comma separated."`
 }
 
 type provenanceOutput struct{ Body ProvenanceGraph }
@@ -108,7 +108,7 @@ func (in *provenanceInput) check() error {
 	required := map[string]error{
 		"item":     firstError(requireField(in.Turn != "", "turn"), requireField(in.Call != "", "call"), requireField(in.Rank.IsSet, "rank")),
 		"run":      requireField(in.Run != "", "run"),
-		"artifact": requireField(in.Ref != "", "ref"),
+		"artifact": firstError(requireField(in.Kind.IsSet, "kind"), requireField(in.Ref != "", "ref")),
 	}
 	if err := required[in.Start]; err != nil {
 		return err
@@ -149,13 +149,13 @@ func (in *provenanceInput) query() (ProvenanceQuery, error) {
 	if err != nil {
 		return ProvenanceQuery{}, err
 	}
-	q := ProvenanceQuery{Start: in.Start, Turn: in.Turn, Call: in.Call, Run: in.Run, Kind: in.Kind, Ref: in.Ref,
+	q := ProvenanceQuery{Start: in.Start, Turn: in.Turn, Call: in.Call, Run: in.Run, Kind: in.Kind.Value, Ref: in.Ref,
 		Direction: in.Direction, Depth: in.Depth, Expand: keys}
 	if in.Rank.IsSet {
 		q.Rank = in.Rank.Value
 	}
-	if in.Version != "" {
-		q.Version = &in.Version
+	if in.Version.IsSet {
+		q.Version = &in.Version.Value
 	}
 	return q, nil
 }
