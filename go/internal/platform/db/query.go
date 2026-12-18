@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -15,7 +16,9 @@ type Queryer interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Q is the one door to SQL: repo files and sqlc output call it, nobody else (the layer analyzer enforces it).
+// Q is the one door to SQL: repo files and sqlc output call it, nobody else (the layer analyzer enforces it). The
+// methods of the returned Queryer are for sqlc output (*_sqlc.go) only: a repo file passes db.Q(tx) to the generated
+// New and never writes a SQL string itself.
 // It returns an unexported wrapper: a type assertion to pgx.Tx or pgx.Conn fails, and Rows.Conn() is nil.
 // Typical use in a repo file: New(db.Q(tx)).ListProjects(ctx).
 func Q(h Handle) Queryer { return scoped{h.scope()} }
@@ -56,15 +59,13 @@ type errRow struct{ err error }
 
 func (r errRow) Scan(...any) error { return r.err }
 
-// Statement is a built query: text plus arguments. Query builders (go-jet) satisfy it; a plain string does not, so
-// hand-written SQL cannot reach Collect.
-type Statement interface {
-	Sql() (query string, args []any)
-}
-
-// Collect runs a built statement and maps every row to T by column name (`db` tags). It is the door for dynamic SQL
-// built with go-jet; static SQL goes through sqlc and Q.
-func Collect[T any](ctx context.Context, h Handle, stmt Statement) ([]T, error) {
+// Collect runs a go-jet SELECT and maps every row to T by column name (`db` tags; alias every projection, for example
+// table.Project.ID.AS("id")). It is the door for dynamic SQL; static SQL goes through sqlc and Q. The parameter is
+// jet's own SelectStatement, whose unexported methods seal it: a type with only an Sql() method does not compile.
+// Jet's Raw* functions (RawStatement, Raw, RawString...) are banned (the layer analyzer enforces it), because they
+// are a free-text door that no type can close. The rows must be read to the end: an unclosed Rows makes the commit
+// of the transaction fail with "conn busy" (Collect always closes them).
+func Collect[T any](ctx context.Context, h Handle, stmt postgres.SelectStatement) ([]T, error) {
 	query, args := stmt.Sql()
 	rows, err := Q(h).Query(ctx, query, args...)
 	if err != nil {
@@ -77,8 +78,8 @@ func Collect[T any](ctx context.Context, h Handle, stmt Statement) ([]T, error) 
 	return out, nil
 }
 
-// CollectOne is Collect for a statement that must return exactly one row; pgx.ErrNoRows when there is none.
-func CollectOne[T any](ctx context.Context, h Handle, stmt Statement) (T, error) {
+// CollectOne is Collect for a statement that must return exactly one row; ErrNoRows when there is none.
+func CollectOne[T any](ctx context.Context, h Handle, stmt postgres.SelectStatement) (T, error) {
 	query, args := stmt.Sql()
 	rows, err := Q(h).Query(ctx, query, args...)
 	if err != nil {

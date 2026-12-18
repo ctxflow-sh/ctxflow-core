@@ -10,13 +10,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/domainerr"
 )
 
-// Caller is the tenant a request belongs to and, for a key limited to one project, that project.
-type Caller struct {
-	TenantID string
-	// ProjectID limits the caller to one project; empty means every project of the tenant.
-	ProjectID string
-}
-
 // Environment is the chain a read of one environment runs in.
 type Environment struct {
 	TenantID      string
@@ -30,24 +23,25 @@ type EnvironmentOptions struct {
 	Snapshot bool
 }
 
-// WithEnvironment is WithTenant for a read of one environment of the caller's tenant: in one transaction it finds
-// the project of the environment, sets app.project_id to it and runs fn. It returns a domainerr NOT_FOUND when the
-// tenant has no such environment, and the same for a caller limited to another project, so an environment of
-// another tenant is never told apart from one that does not exist. The tenant setting and the lookup travel in one
-// round trip.
-func WithEnvironment(ctx context.Context, p *Pool, c Caller, environmentID string, o EnvironmentOptions, fn func(ctx context.Context, tx TenantTx, env Environment) error) error {
-	if c.TenantID == "" {
+// WithEnvironment is WithTenant for a read of one environment of a tenant: in one transaction it finds the project of
+// the environment, sets app.project_id to it and runs fn. limitProjectID is the project a limited caller (a service
+// key) belongs to, or "" for none: the lookup then finds only environments of that project, and InProject inside fn
+// refuses any other project. It returns a domainerr NOT_FOUND when the tenant has no such environment, and the same
+// for a caller limited to another project, so an environment of another tenant is never told apart from one that does
+// not exist. The tenant setting and the lookup travel in one round trip.
+func WithEnvironment(ctx context.Context, p *Pool, tenantID, limitProjectID, environmentID string, o EnvironmentOptions, fn func(ctx context.Context, tx TenantTx, env Environment) error) error {
+	if tenantID == "" {
 		return errors.New("db: empty tenantID")
 	}
 	tx, err := p.begin(ctx, o.Snapshot)
 	if err != nil {
 		return err
 	}
-	h := TenantTx{s: &scope{x: tx, tx: tx, tenantID: c.TenantID}}
+	h := TenantTx{s: &scope{x: tx, tx: tx, tenantID: tenantID, limitProjectID: limitProjectID}}
 	var env Environment
 	setup := func(ctx context.Context) error {
 		var err error
-		env, err = lookupEnvironment(ctx, tx, c, environmentID)
+		env, err = lookupEnvironment(ctx, tx, tenantID, limitProjectID, environmentID)
 		h.s.projectID = env.ProjectID
 		return err
 	}
@@ -59,14 +53,14 @@ from environment
 where tenant_id = $1 and id = $2 and ($3::text is null or project_id = $3)`
 
 // lookupEnvironment sets the tenant, then reads the environment and sets its project, in one batch.
-func lookupEnvironment(ctx context.Context, tx pgx.Tx, c Caller, environmentID string) (Environment, error) {
+func lookupEnvironment(ctx context.Context, tx pgx.Tx, tenantID, limitProjectID, environmentID string) (Environment, error) {
 	var only *string
-	if c.ProjectID != "" {
-		only = &c.ProjectID
+	if limitProjectID != "" {
+		only = &limitProjectID
 	}
 	var b pgx.Batch
-	b.Queue(`select set_config('app.tenant_id', $1, true)`, c.TenantID)
-	b.Queue(lookupEnvironmentSQL, c.TenantID, environmentID, only)
+	b.Queue(`select set_config('app.tenant_id', $1, true), set_config('app.project_id', '', true)`, tenantID)
+	b.Queue(lookupEnvironmentSQL, tenantID, environmentID, only)
 	br := tx.SendBatch(ctx, &b)
 	if _, err := br.Exec(); err != nil {
 		_ = br.Close() // the failure of the first statement is the one to report
@@ -83,5 +77,5 @@ func lookupEnvironment(ctx context.Context, tx pgx.Tx, c Caller, environmentID s
 	case err != nil:
 		return Environment{}, fmt.Errorf("db: find environment: %w", err)
 	}
-	return Environment{TenantID: c.TenantID, ProjectID: projectID, EnvironmentID: environmentID}, nil
+	return Environment{TenantID: tenantID, ProjectID: projectID, EnvironmentID: environmentID}, nil
 }

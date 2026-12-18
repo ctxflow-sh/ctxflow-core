@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/domainerr"
 )
 
 // ErrClosed is returned by every use of a handle after its transaction (or savepoint) ended.
@@ -33,7 +35,9 @@ type scope struct {
 	tx        pgx.Tx // nil for the autocommit handle
 	tenantID  string
 	projectID string
-	done      atomic.Bool
+	// limitProjectID, when not empty, is the only project InProject accepts.
+	limitProjectID string
+	done           atomic.Bool
 }
 
 // Handle is a transaction handle: TenantTx or Unscoped. The interface is sealed; Q and Collect take it.
@@ -59,8 +63,12 @@ func (t TenantTx) ProjectID() string { return t.s.projectID }
 
 // Options of a tenant transaction.
 type Options struct {
-	// ProjectID sets app.project_id too (tables whose policy also filters by project).
+	// ProjectID starts the transaction in a project (app.project_id; tables whose policy also filters by project).
+	// InProject may still move it to another project of the tenant.
 	ProjectID string
+	// LimitProjectID is for a caller limited to one project (a service key): the transaction starts in that project
+	// and InProject refuses any other. It cannot be combined with a different ProjectID.
+	LimitProjectID string
 	// Snapshot runs a read-only REPEATABLE READ transaction: one consistent view for many reads.
 	Snapshot bool
 	// VerifyScope re-reads app.tenant_id just before COMMIT and fails (rollback) if SQL changed it. It costs one
@@ -132,21 +140,18 @@ func rollback(ctx context.Context, tx pgx.Tx) {
 	_ = tx.Rollback(ctx) // the transaction may be ended already; the connection is discarded if it is not usable
 }
 
-// setTenant sets app.tenant_id, and app.project_id when projectID is not empty, transaction-local, in one statement.
+// setTenant sets app.tenant_id and app.project_id, transaction-local, in one statement. Every transaction of this
+// package starts with it, with empty strings when there is no tenant or project, so a value that SQL set at session
+// level (set_config(..., false)) on the pooled connection can never reach the row-level security policies: the
+// transaction-local value wins until the transaction ends, and a policy reads an empty value as "no rows".
 func setTenant(ctx context.Context, tx pgx.Tx, tenantID, projectID string) error {
-	var err error
-	if projectID == "" {
-		_, err = tx.Exec(ctx, `select set_config('app.tenant_id', $1, true)`, tenantID)
-	} else {
-		_, err = tx.Exec(ctx, `select set_config('app.tenant_id', $1, true), set_config('app.project_id', $2, true)`, tenantID, projectID)
-	}
-	if err != nil {
+	if _, err := tx.Exec(ctx, `select set_config('app.tenant_id', $1, true), set_config('app.project_id', $2, true)`, tenantID, projectID); err != nil {
 		return fmt.Errorf("db: set tenant: %w", err)
 	}
 	return nil
 }
 
-// WithTenant runs fn in a transaction where app.tenant_id (and app.project_id when Options.ProjectID is given) are
+// WithTenant runs fn in a transaction where app.tenant_id and app.project_id (empty when there is no project) are
 // set with transaction-local set_config, so the row-level security policies apply. fn returning nil commits; an
 // error or a panic rolls back. The settings are transaction-local, so they cannot leak to the next client of a
 // pooled connection. It is the only way to touch tenant tables.
@@ -154,12 +159,19 @@ func WithTenant(ctx context.Context, p *Pool, tenantID string, o Options, fn fun
 	if tenantID == "" {
 		return errors.New("db: empty tenantID")
 	}
+	projectID := o.ProjectID
+	if o.LimitProjectID != "" {
+		if projectID != "" && projectID != o.LimitProjectID {
+			return errors.New("db: ProjectID differs from LimitProjectID")
+		}
+		projectID = o.LimitProjectID
+	}
 	tx, err := p.begin(ctx, o.Snapshot)
 	if err != nil {
 		return err
 	}
-	h := TenantTx{s: &scope{x: tx, tx: tx, tenantID: tenantID, projectID: o.ProjectID}}
-	setup := func(ctx context.Context) error { return setTenant(ctx, tx, tenantID, o.ProjectID) }
+	h := TenantTx{s: &scope{x: tx, tx: tx, tenantID: tenantID, projectID: projectID, limitProjectID: o.LimitProjectID}}
+	setup := func(ctx context.Context) error { return setTenant(ctx, tx, tenantID, projectID) }
 	return run(ctx, tx, h, setup, o.VerifyScope, fn)
 }
 
@@ -185,7 +197,8 @@ func WithTenantSwitch(ctx context.Context, p *Pool, fn func(ctx context.Context,
 		h.s.tenantID, h.s.projectID = tenantID, ""
 		return nil
 	}
-	return run(ctx, tx, h, nil, false, func(ctx context.Context, h TenantTx) error { return fn(ctx, h, enter) })
+	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "") }
+	return run(ctx, tx, h, setup, false, func(ctx context.Context, h TenantTx) error { return fn(ctx, h, enter) })
 }
 
 // Savepoint runs fn in a nested transaction (a savepoint) of t, with its own TenantTx. fn returning nil releases
@@ -198,18 +211,26 @@ func (t TenantTx) Savepoint(ctx context.Context, fn func(ctx context.Context, tx
 	if err != nil {
 		return fmt.Errorf("db: savepoint: %w", err)
 	}
-	h := TenantTx{s: &scope{x: sp, tx: sp, tenantID: t.s.tenantID, projectID: t.s.projectID}}
-	return run(ctx, sp, h, nil, false, fn)
+	h := TenantTx{s: &scope{x: sp, tx: sp, tenantID: t.s.tenantID, projectID: t.s.projectID, limitProjectID: t.s.limitProjectID}}
+	if err := run(ctx, sp, h, nil, false, fn); err != nil {
+		return err
+	}
+	t.s.projectID = h.s.projectID // an InProject inside the released savepoint stays in effect in the parent
+	return nil
 }
 
 // InProject narrows the transaction to a project (app.project_id), for a repo that needs a project the
-// transaction did not start with.
+// transaction did not start with. A transaction limited to one project (Options.LimitProjectID, or WithEnvironment of
+// a limited caller) refuses any other project with a NOT_FOUND domain error.
 func (t TenantTx) InProject(ctx context.Context, projectID string) error {
 	if projectID == "" {
 		return errors.New("db: empty projectID")
 	}
 	if t.s.done.Load() {
 		return ErrClosed
+	}
+	if t.s.limitProjectID != "" && projectID != t.s.limitProjectID {
+		return domainerr.NotFound("Project not found")
 	}
 	if _, err := t.s.tx.Exec(ctx, `select set_config('app.project_id', $1, true)`, projectID); err != nil {
 		return fmt.Errorf("db: set project: %w", err)
@@ -218,27 +239,23 @@ func (t TenantTx) InProject(ctx context.Context, projectID string) error {
 	return nil
 }
 
-// Unscoped is a handle with no tenant: for tables without row-level security (instance, licensing, sessions) and
-// for calls to SECURITY DEFINER functions. It is either one autocommit statement at a time (Pool.Unscoped) or one
-// transaction (WithoutTenant). A tenant table read through it shows no rows and refuses writes, because the
-// policies see no app.tenant_id.
+// Unscoped is the handle of a transaction with no tenant (WithoutTenant): for tables without row-level security
+// (instance, licensing schema, sessions, job tables) and for calls to SECURITY DEFINER functions. A tenant table read
+// through it shows no rows and refuses writes, because app.tenant_id and app.project_id are empty in it.
 type Unscoped struct {
 	s *scope
 }
 
 func (u Unscoped) scope() *scope { return u.s }
 
-// Unscoped returns the autocommit handle: every statement runs by itself on a pooled connection.
-func (p *Pool) Unscoped() Unscoped {
-	return Unscoped{s: &scope{x: p.p}}
-}
-
-// WithoutTenant runs fn in one transaction with no tenant set. fn returning nil commits; an error or a panic rolls
-// back. Snapshot makes it a read-only REPEATABLE READ transaction.
+// WithoutTenant runs fn in one transaction with an empty tenant and project. fn returning nil commits; an error or a
+// panic rolls back. Snapshot makes it a read-only REPEATABLE READ transaction. There is no autocommit handle: every
+// statement of this package runs inside a transaction that set the scope first.
 func WithoutTenant(ctx context.Context, p *Pool, snapshot bool, fn func(ctx context.Context, tx Unscoped) error) error {
 	tx, err := p.begin(ctx, snapshot)
 	if err != nil {
 		return err
 	}
-	return run(ctx, tx, Unscoped{s: &scope{x: tx, tx: tx}}, nil, false, fn)
+	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "") }
+	return run(ctx, tx, Unscoped{s: &scope{x: tx, tx: tx}}, setup, false, fn)
 }

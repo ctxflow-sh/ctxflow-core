@@ -13,9 +13,8 @@ sql:
   - &module
     engine: postgresql
     rules: [no-scope-functions]
-    # Output of `make schema`: pg_dump --schema-only of a migrated database. The goose baseline
-    # (migrations/00001_baseline.sql) parses too and can replace it, see README.md.
-    schema: internal/platform/db/schema.sql
+    # The goose migrations: the baseline and every migration after it, replayed by sqlc in order.
+    schema: migrations
     queries: internal/projects/queries.sql
     gen:
       go: &gogen
@@ -34,6 +33,13 @@ sql:
           - db_type: "pg_catalog.timestamptz"
             nullable: true
             go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
+    queries: internal/instance/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: instance
+        out: internal/instance
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
