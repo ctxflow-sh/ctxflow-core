@@ -443,9 +443,8 @@ const sortScopeNote = computed(() => {
   const scope =
     page.value && "sortScope" in page.value ? page.value.sortScope : undefined;
   if (scope?.limited)
-    return `Sorted among the ${scope.among.toLocaleString("en-US")} most recent traces in this range.`;
-  if (scope?.truncated)
-    return "This range holds too much activity to list a full page. Use Next to continue.";
+    return `Sorted among the newest ${scope.among.toLocaleString("en-US")} traces.`;
+  if (scope?.truncated) return "Page cut short for this range. Use Next.";
   return undefined;
 });
 const LIMIT_OPTIONS = [10, 25, 50, 100].map((n) => ({
