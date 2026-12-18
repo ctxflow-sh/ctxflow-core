@@ -2,7 +2,10 @@
 // project, that project. Transport builds it from the session or the key; services take it.
 package tenant
 
-import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+)
 
 // Context is who is calling.
 type Context struct {
@@ -49,4 +52,10 @@ func (c Context) ActorUserID() *string {
 		return nil
 	}
 	return &c.UserID
+}
+
+// InProject is the transaction options of a use case on one project of the caller's tenant: a caller limited to
+// another project does not see it.
+func (c Context) InProject(projectID string) db.Options {
+	return db.Options{ProjectID: projectID, LimitProjectID: c.ProjectID}
 }

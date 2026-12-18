@@ -155,7 +155,7 @@ func endUsers(id, method, path, summary, description string, errs ...apierr.Code
 
 // Register declares the end-user erasure operations on a.
 func Register(a *api.API, s *Service) {
-	perm := guard.Permission(guard.Permissions{"project": {"erase"}})
+	perm := guard.Can("project", "erase")
 	search := endUsers("searchEndUser", http.MethodPost, "/search", "What a project holds for one end user",
 		"Per environment: traces, spans, conversations and turns, and the pending erasure of that user if there is one. Owner and admin only.",
 		apierr.NotFound)

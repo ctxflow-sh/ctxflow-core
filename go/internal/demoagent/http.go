@@ -49,7 +49,7 @@ func Register(a *api.API, s *Service) {
 			"project; 409 `LIMIT_EXCEEDED` at `projects.max`.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 		Errors: []apierr.Code{apierr.NotFound, apierr.Conflict, apierr.LimitExceeded},
-	}, guard.Permission(guard.Permissions{"project": {"create"}}), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*createdOutput, error) {
+	}, guard.Can("project", "create"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*createdOutput, error) {
 		created, err := s.Create(ctx, tenant.From(t))
 		if err != nil {
 			return nil, err
@@ -65,7 +65,7 @@ func Register(a *api.API, s *Service) {
 			"not exist; 503 `UNAVAILABLE` when the service cannot be reached.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 		Errors: []apierr.Code{apierr.NotFound, apierr.Unavailable},
-	}, guard.Permission(guard.Permissions{"apiKey": {"create"}}), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*sessionOutput, error) {
+	}, guard.Can("apiKey", "create"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*sessionOutput, error) {
 		session, err := s.OpenSession(ctx, tenant.From(t))
 		if err != nil {
 			return nil, err

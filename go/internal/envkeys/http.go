@@ -88,10 +88,6 @@ type (
 
 const keysPath = "/projects/{projectId}/environments/{environmentId}/api-keys"
 
-func perm(action string) guard.Guard[guard.Tenant] {
-	return guard.Permission(guard.Permissions{"apiKey": {action}})
-}
-
 func operation(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
 	return api.Operation{
 		ID: id, Method: method, Path: path, Tags: []string{"API keys"}, Summary: summary, Description: description,
@@ -103,7 +99,7 @@ func operation(id, method, path, summary, description string, errs ...apierr.Cod
 func Register(a *api.API, s *Service) {
 	api.Register(a, operation("listApiKeys", http.MethodGet, keysPath, "API keys of an environment, newest first",
 		"Never includes the hash.", apierr.NotFound),
-		perm("read"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*listOutput, error) {
+		guard.Can("apiKey", "read"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*listOutput, error) {
 			keys, err := s.List(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
@@ -116,7 +112,7 @@ func Register(a *api.API, s *Service) {
 		})
 	api.Register(a, operation("createApiKey", http.MethodPost, keysPath, "Creates an API key",
 		"The full secret is in this response only; just its hash is stored.", apierr.NotFound),
-		perm("create"), func(ctx context.Context, t guard.Tenant, in *createInput) (*createdOutput, error) {
+		guard.Can("apiKey", "create"), func(ctx context.Context, t guard.Tenant, in *createInput) (*createdOutput, error) {
 			c, err := s.Create(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.Body.Name)
 			if err != nil {
 				return nil, err
@@ -126,7 +122,7 @@ func Register(a *api.API, s *Service) {
 	api.Register(a, operation("revokeApiKey", http.MethodPost, keysPath+"/{keyId}/revoke", "Revokes an API key",
 		"Revoked keys stop resolving at once. When the key was the replacement of a rotation, the old key is unlinked and can be rotated again.",
 		apierr.NotFound),
-		perm("revoke"), func(ctx context.Context, t guard.Tenant, in *keyPath) (*keyOutput, error) {
+		guard.Can("apiKey", "revoke"), func(ctx context.Context, t guard.Tenant, in *keyPath) (*keyOutput, error) {
 			k, err := s.Revoke(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.KeyID)
 			if err != nil {
 				return nil, err
@@ -137,7 +133,7 @@ func Register(a *api.API, s *Service) {
 		"Creates a new key in the same environment and links the old one to it; the old key keeps working until it is revoked. "+
 			"The full secret of the new key is in this response only. A revoked or already replaced key is a CONFLICT; "+
 			"a key of another environment is NOT_FOUND.", apierr.NotFound, apierr.Conflict),
-		perm("create"), func(ctx context.Context, t guard.Tenant, in *rotateInput) (*createdOutput, error) {
+		guard.Can("apiKey", "create"), func(ctx context.Context, t guard.Tenant, in *rotateInput) (*createdOutput, error) {
 			c, err := s.Rotate(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.KeyID, in.Body.Name)
 			if err != nil {
 				return nil, err

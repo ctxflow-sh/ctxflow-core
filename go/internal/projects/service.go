@@ -52,11 +52,6 @@ func options(c tenant.Context) db.Options {
 	return db.Options{Snapshot: true, LimitProjectID: c.ProjectID}
 }
 
-// inProject is the transaction of a write to one project of the caller's tenant.
-func inProject(c tenant.Context, projectID string) db.Options {
-	return db.Options{ProjectID: projectID, LimitProjectID: c.ProjectID}
-}
-
 // List returns the projects of the caller's tenant, newest first; a caller limited to one project gets only it.
 func (s *Service) List(ctx context.Context, c tenant.Context) (out []Project, err error) {
 	err = db.WithTenant(ctx, s.pool, c.TenantID, options(c), func(ctx context.Context, tx db.TenantTx) error {
@@ -72,7 +67,7 @@ func (s *Service) Get(ctx context.Context, c tenant.Context, projectID string) (
 	if !c.CanSee(projectID) {
 		return Project{}, apierr.NewNotFound(notFoundMessage)
 	}
-	o := inProject(c, projectID)
+	o := c.InProject(projectID)
 	o.Snapshot = true
 	err = db.WithTenant(ctx, s.pool, c.TenantID, o, func(ctx context.Context, tx db.TenantTx) error {
 		out, err = find(ctx, tx, c.TenantID, projectID)
@@ -150,7 +145,7 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, name 
 	if err != nil {
 		return Project{}, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		out, err = rename(ctx, tx, c.TenantID, projectID, name)
 		return err
 	})
@@ -173,7 +168,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	if err != nil {
 		return out, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		// 404 for a missing project comes before the limit check.
 		if _, err := find(ctx, tx, c.TenantID, projectID); err != nil {
 			return err

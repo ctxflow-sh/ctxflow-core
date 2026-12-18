@@ -41,7 +41,7 @@ func Register(a *api.API, s *Service) {
 			"resources and scopes, head. Read-only; reads the whole remaining chain, so owners and admins only.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
 		Errors: []apierr.Code{apierr.NotFound},
-	}, guard.Permission(guard.Permissions{"environment": {"update"}}),
+	}, guard.Can("environment", "update"),
 		func(ctx context.Context, t guard.Tenant, in *verifyInput) (*verifyOutput, error) {
 			v, err := s.Verify(ctx, t.TenantID, t.ProjectID, in.EnvironmentID)
 			if err != nil {

@@ -166,7 +166,7 @@ func registerServiceKeys(a *api.API, svc *Service) {
 		Summary:     "Service keys of the organization, newest first",
 		Description: "Revoked keys are included; expired keys are removed from time to time. Never includes the secret or its hash.",
 		Audience:    api.AudienceInternal, Status: api.StatusDone,
-	}, guard.Permission(guard.Permissions{"apiKey": {"read"}}),
+	}, guard.Can("apiKey", "read"),
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*listServiceKeysOutput, error) {
 			rows, err := svc.ListServiceKeys(ctx, t.TenantID)
 			if err != nil {
@@ -183,7 +183,7 @@ func registerServiceKeys(a *api.API, svc *Service) {
 			"optionally, one project it is limited to. The full secret is in this response only.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 		Errors: []apierr.Code{apierr.NotFound},
-	}, guard.Permission(guard.Permissions{"apiKey": {"create"}}),
+	}, guard.Can("apiKey", "create"),
 		func(ctx context.Context, t guard.Tenant, in *createServiceKeyInput) (*createServiceOutput, error) {
 			name, problem := ValidName(in.Body.Name)
 			if problem != "" {
@@ -207,7 +207,7 @@ func registerServiceKeys(a *api.API, svc *Service) {
 		Description: "The key stops working at once, even when its creator has left the organization.",
 		Audience:    api.AudienceInternal, Status: api.StatusDone,
 		Errors: []apierr.Code{apierr.NotFound},
-	}, guard.Permission(guard.Permissions{"apiKey": {"revoke"}}),
+	}, guard.Can("apiKey", "revoke"),
 		func(ctx context.Context, t guard.Tenant, in *keyInput) (*serviceKeyOutput, error) {
 			row, err := svc.RevokeServiceKey(ctx, t.TenantID, in.KeyID)
 			if err != nil {
@@ -240,7 +240,7 @@ func registerPersonalTokens(a *api.API, svc *Service) {
 		Description: "Fixed to the active organization of the session and acting with the caller's role there. " +
 			"It expires in 1 to 365 days. The full secret is in this response only.",
 		Audience: api.AudienceInternal, Status: api.StatusDone,
-	}, guard.Permission(guard.Permissions{"project": {"read"}}), // membership is the only requirement: the token acts with the caller's own role
+	}, guard.Can("project", "read"), // membership is the only requirement: the token acts with the caller's own role
 		func(ctx context.Context, t guard.Tenant, in *createPersonalTokenInput) (*createPersonalOutput, error) {
 			name, problem := ValidName(in.Body.Name)
 			if problem != "" {

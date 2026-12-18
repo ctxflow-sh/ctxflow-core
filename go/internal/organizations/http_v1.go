@@ -119,10 +119,6 @@ type (
 	}
 )
 
-func perm(resource, action string) guard.Guard[guard.Tenant] {
-	return guard.Permission(guard.Permissions{resource: {action}})
-}
-
 // internal is the declaration of an operation that is not part of the public API.
 func internal(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
 	return api.Operation{
@@ -187,7 +183,7 @@ func registerImpact(a *api.API, p Purger) {
 		})
 	api.Register(a, internal("getOrganizationDeleteImpact", http.MethodGet, "/organization/delete-impact", "What deleting the active organization removes",
 		"With the members who lose access, by role. Owner only."),
-		perm("organization", "delete"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*impactOutput, error) {
+		guard.Can("organization", "delete"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*impactOutput, error) {
 			i, err := p.OrganizationDeleteImpact(ctx, t.TenantID)
 			if err != nil {
 				return nil, err
@@ -224,7 +220,7 @@ func registerDelete(a *api.API, p Purger) {
 		})
 	api.Register(a, internal("listDeletedProjects", http.MethodGet, "/organization/deleted-projects", "Deleted projects of the active organization that can be restored",
 		"Owner and admin."),
-		perm("project", "delete"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*projectsOut, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*projectsOut, error) {
 			rows, err := p.ListPending(ctx, purge.ScopeProject, t.TenantID, "")
 			if err != nil {
 				return nil, err
@@ -235,7 +231,7 @@ func registerDelete(a *api.API, p Purger) {
 		"Owner only. It disappears at once for every member, its service keys and personal tokens stop working (401, as a revoked key; a session of it "+
 			"still gets 403), its pending invitations are cancelled and its data is purged after the grace period. Every member's session moves to their next "+
 			"organization, if any.", apierr.NotFound),
-		perm("organization", "delete"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*deleteOutput, error) {
+		guard.Can("organization", "delete"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*deleteOutput, error) {
 			res, err := p.DeleteOrganization(ctx, t.TenantID, tenant.From(t).UserID)
 			if err != nil {
 				return nil, err
@@ -271,7 +267,7 @@ func registerTransfer(a *api.API, svc *Service) {
 	api.Register(a, internal("transferOrganizationOwnership", http.MethodPost, "/organization/transfer-ownership", "Hand the owner role to another member",
 		"Owner only. The caller becomes an admin, in one transaction. 404 when the member is not in the organization, 409 when it is already an owner.",
 		apierr.NotFound, apierr.Conflict),
-		perm("member", "update"), func(ctx context.Context, t guard.Tenant, in *transferInput) (*transferOutput, error) {
+		guard.Can("member", "update"), func(ctx context.Context, t guard.Tenant, in *transferInput) (*transferOutput, error) {
 			if err := svc.TransferOwnership(ctx, t.TenantID, tenant.From(t).UserID, t.Role, in.Body.MemberID); err != nil {
 				return nil, err
 			}

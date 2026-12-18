@@ -89,7 +89,7 @@ func Register(a *api.API, s *Service) {
 			"wrote or read it. Ids, versions and names only.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true},
 		Errors: []apierr.Code{apierr.NotFound},
-	}, guard.Permission(guard.Permissions{"environment": {"read"}}),
+	}, guard.Can("environment", "read"),
 		func(ctx context.Context, t guard.Tenant, in *detailInput) (*detailOutput, error) {
 			d, err := s.Detail(ctx, tenant.From(t), in.EnvironmentID, Query{Source: in.Source, ID: in.ID, Cursor: in.Cursor, Limit: in.Limit})
 			return &detailOutput{Body: toBody(d)}, err

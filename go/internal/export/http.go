@@ -39,7 +39,7 @@ type Handler struct {
 // Register mounts the export route on a.
 func Register(a *api.API, svc *Service, meter Meter, log *slog.Logger) {
 	h := &Handler{api: a, svc: svc, meter: meter, log: log, now: time.Now}
-	perm := guard.Permission(guard.Permissions{"project": {"export"}})
+	perm := guard.Can("project", "export")
 	api.Raw(a, http.MethodGet, exportPath, perm, h.export, api.AcceptKeys())
 }
 

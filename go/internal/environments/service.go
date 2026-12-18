@@ -49,14 +49,9 @@ func NewService(pool *db.Pool, ent Entitler, purger Purger, ledgerRetentionDays 
 	return &Service{pool: pool, ent: ent, purger: purger, ledgerRetentionDays: ledgerRetentionDays, now: time.Now}
 }
 
-// inProject is the transaction of a use case on one project of the caller's tenant.
-func inProject(c tenant.Context, projectID string) db.Options {
-	return db.Options{ProjectID: projectID, LimitProjectID: c.ProjectID}
-}
-
 // List returns the ingest status of every environment of a project; NOT_FOUND when the project is not the tenant's.
 func (s *Service) List(ctx context.Context, c tenant.Context, projectID string) (out []StatusRow, err error) {
-	o := inProject(c, projectID)
+	o := c.InProject(projectID)
 	o.Snapshot = true
 	now := s.now()
 	err = db.WithTenant(ctx, s.pool, c.TenantID, o, func(ctx context.Context, tx db.TenantTx) error {
@@ -104,7 +99,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, name 
 	if err != nil {
 		return Environment{}, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		if err := assertProjectLive(ctx, tx, c.TenantID, projectID, true); err != nil {
 			return err
 		}
@@ -123,7 +118,7 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, envir
 	if err != nil {
 		return Environment{}, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		out, err = rename(ctx, tx, RenameEnvironmentParams{TenantID: c.TenantID, ProjectID: projectID, ID: environmentID, Name: name})
 		return err
 	})
@@ -132,7 +127,7 @@ func (s *Service) Rename(ctx context.Context, c tenant.Context, projectID, envir
 
 // Settings returns the ledger retention of an environment (nil: forever); NOT_FOUND when there is none.
 func (s *Service) Settings(ctx context.Context, c tenant.Context, projectID, environmentID string) (days *int32, err error) {
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		days, err = readSettings(ctx, tx, c.TenantID, projectID, environmentID)
 		return err
 	})
@@ -146,7 +141,7 @@ func (s *Service) UpdateSettings(ctx context.Context, c tenant.Context, projectI
 	if err != nil {
 		return nil, err
 	}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		found, err := exists(ctx, tx, c.TenantID, projectID, environmentID)
 		if err != nil {
 			return err

@@ -65,10 +65,6 @@ func (p PageParams) queryOf(typ Type, sort string) Query {
 	}
 }
 
-func environmentRead() guard.Guard[guard.Tenant] {
-	return guard.Permission(guard.Permissions{"environment": {"read"}})
-}
-
 func callerOf(t guard.Tenant) tenant.Context {
 	return tenant.Context{TenantID: t.TenantID, ProjectID: t.ProjectID}
 }
@@ -83,7 +79,7 @@ func Register(a *api.API, svc Reader) {
 		Description: "Newest first by default, filtered and paged with a cursor. Without `from` and `to` the window is the last 24 hours. " +
 			"A sort other than `newest` and `oldest` needs a window of at most 1 day. A read that takes over 3 seconds is cancelled (503).",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
-	}, environmentRead(), func(ctx context.Context, t guard.Tenant, in *spansInput) (*spanPageOutput, error) {
+	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *spansInput) (*spanPageOutput, error) {
 		q := in.queryOf(TypeSpan, in.Sort)
 		q.SpanID, q.HasSpanID = in.SpanID, in.SpanID != ""
 		page, err := svc.ListSpans(ctx, callerOf(t), in.EnvironmentID, q)
@@ -96,7 +92,7 @@ func Register(a *api.API, svc Reader) {
 		Description: "Keyset page of traces over a received-time window, with the state of the span index. " +
 			"Sorts other than `newest` and `oldest` need a window of at most one day.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
-	}, environmentRead(), func(ctx context.Context, t guard.Tenant, in *tracesInput) (*tracePageOutput, error) {
+	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *tracesInput) (*tracePageOutput, error) {
 		page, err := svc.ListTraces(ctx, callerOf(t), in.EnvironmentID, in.queryOf(TypeTrace, in.Sort))
 		return &tracePageOutput{Body: page}, err
 	})
@@ -105,7 +101,7 @@ func Register(a *api.API, svc Reader) {
 		ID: "getTrace", Method: http.MethodGet, Path: "/environments/{environmentId}/traces/{traceRef}", Tags: []string{tracesTag},
 		Summary: "One trace with its spans", Description: "`span` is a span that must be among the spans returned.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
-	}, environmentRead(), func(ctx context.Context, t guard.Tenant, in *traceInput) (*traceOutput, error) {
+	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *traceInput) (*traceOutput, error) {
 		detail, err := svc.GetTrace(ctx, callerOf(t), in.EnvironmentID, in.TraceRef, in.Span)
 		return &traceOutput{Body: detail}, err
 	})

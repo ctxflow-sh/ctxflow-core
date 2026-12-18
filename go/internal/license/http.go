@@ -210,7 +210,7 @@ func registerRefresh(a *api.API, svc *Service) {
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 		Errors: append([]apierr.Code{apierr.NotFound, apierr.LicenseNotFound}, licenseCallErrors...),
 		// Owner only (the admin role cannot delete the organization).
-	}, guard.Permission(guard.Permissions{"organization": {"delete"}}),
+	}, guard.Can("organization", "delete"),
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*orgOutput, error) {
 			ent, err := svc.Entitlements(ctx, t.TenantID)
 			if err != nil {

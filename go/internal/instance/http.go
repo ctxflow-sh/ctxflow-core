@@ -236,7 +236,7 @@ func registerOrganization(a *api.API, svc *Service) {
 		Summary:     "Span usage of the active organization this month",
 		Description: "Counted against its effective limits (license first, then configuration). Any member may read it.",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeOrganization, MCP: &api.MCP{Expose: true},
-	}, guard.Permission(guard.Permissions{"project": {"read"}}),
+	}, guard.Can("project", "read"),
 		func(ctx context.Context, t guard.Tenant, _ *struct{}) (*usageOutput, error) {
 			u, err := svc.Usage(ctx, t.TenantID)
 			if err != nil {

@@ -185,10 +185,6 @@ const (
 	one  = base + "/{environmentId}"
 )
 
-func perm(action string) guard.Guard[guard.Tenant] {
-	return guard.Permission(guard.Permissions{"environment": {action}})
-}
-
 // public is the declaration of a public operation of project scope that the MCP server does not expose.
 func public(id, method, path, summary, description string, errs ...apierr.Code) api.Operation {
 	return api.Operation{
@@ -215,7 +211,7 @@ func Register(a *api.API, s *Service) {
 func registerCrud(a *api.API, s *Service) {
 	statusOp := public("getEnvironmentStatus", http.MethodGet, "/environments/{environmentId}/status", "Ingest status of an environment",
 		"The agent and the ingestion apart, or rejected / no key from the keys. Another organization's environment is a 404.", apierr.NotFound)
-	api.Register(a, statusOp, perm("read"), func(ctx context.Context, t guard.Tenant, in *statusInput) (*statusOutput, error) {
+	api.Register(a, statusOp, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *statusInput) (*statusOutput, error) {
 		row, err := s.Status(ctx, tenant.From(t), in.EnvironmentID)
 		if err != nil {
 			return nil, err
@@ -224,7 +220,7 @@ func registerCrud(a *api.API, s *Service) {
 	})
 	list := public("listEnvironments", http.MethodGet, base, "Environments of a project with their ingest status", "", apierr.NotFound)
 	list.MCP = &api.MCP{Expose: true, Description: "Takes a project id from listProjects. Returns the environment ids that every environment read needs."}
-	api.Register(a, list, perm("read"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*listOutput, error) {
+	api.Register(a, list, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*listOutput, error) {
 		rows, err := s.List(ctx, tenant.From(t), in.ProjectID)
 		if err != nil {
 			return nil, err
@@ -238,7 +234,7 @@ func registerCrud(a *api.API, s *Service) {
 	api.Register(a, public("createEnvironment", http.MethodPost, base, "Creates an environment",
 		"The ledger retention starts at the default, capped by the plan limit. 409 when the name (slug) is in use.",
 		apierr.NotFound, apierr.Conflict),
-		perm("create"), func(ctx context.Context, t guard.Tenant, in *createInput) (*environmentOutput, error) {
+		guard.Can("environment", "create"), func(ctx context.Context, t guard.Tenant, in *createInput) (*environmentOutput, error) {
 			e, err := s.Create(ctx, tenant.From(t), in.ProjectID, in.Body.Name)
 			if err != nil {
 				return nil, err
@@ -247,7 +243,7 @@ func registerCrud(a *api.API, s *Service) {
 		})
 	api.Register(a, public("renameEnvironment", http.MethodPatch, one, "Renames an environment",
 		"The slug is its stable identifier and does not change.", apierr.NotFound),
-		perm("update"), func(ctx context.Context, t guard.Tenant, in *renameInput) (*environmentOutput, error) {
+		guard.Can("environment", "update"), func(ctx context.Context, t guard.Tenant, in *renameInput) (*environmentOutput, error) {
 			e, err := s.Rename(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.Body.Name)
 			if err != nil {
 				return nil, err
@@ -259,7 +255,7 @@ func registerCrud(a *api.API, s *Service) {
 func registerSettings(a *api.API, s *Service) {
 	api.Register(a, public("getEnvironmentSettings", http.MethodGet, one+"/settings", "Settings of an environment",
 		"The days its ledger is kept, or null for forever.", apierr.NotFound),
-		perm("read"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*settingsOutput, error) {
+		guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*settingsOutput, error) {
 			days, err := s.Settings(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
@@ -269,7 +265,7 @@ func registerSettings(a *api.API, s *Service) {
 	api.Register(a, public("updateEnvironmentSettings", http.MethodPatch, one+"/settings", "Changes the settings of an environment",
 		"A value above `retention.max_days` (and \"forever\", when that limit is set) is refused with `LIMIT_EXCEEDED`; "+
 			"a retention already stored above a lowered limit stays until it is changed.", apierr.NotFound, apierr.LimitExceeded),
-		perm("update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
+		guard.Can("environment", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
 			days, err := s.UpdateSettings(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID, in.Body.LedgerRetentionDays)
 			if err != nil {
 				return nil, err
@@ -281,7 +277,7 @@ func registerSettings(a *api.API, s *Service) {
 func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("deleteEnvironment", http.MethodDelete, one, "Deletes an environment",
 		"It disappears at once and its API keys stop working; its data is purged after the grace period.", apierr.NotFound),
-		perm("delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*deleteOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*deleteOutput, error) {
 			m, err := s.Delete(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
@@ -290,7 +286,7 @@ func registerLifecycle(a *api.API, s *Service) {
 		})
 	api.Register(a, internal("getEnvironmentDeleteImpact", http.MethodGet, one+"/delete-impact", "What deleting the environment removes", "",
 		apierr.NotFound),
-		perm("delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*impactOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*impactOutput, error) {
 			i, err := s.DeleteImpact(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
@@ -299,7 +295,7 @@ func registerLifecycle(a *api.API, s *Service) {
 		})
 	api.Register(a, internal("getEnvironmentPendingImpact", http.MethodGet, one+"/pending-impact",
 		"What \"Delete now\" removes for an environment pending deletion", "", apierr.NotFound),
-		perm("delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*impactOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*impactOutput, error) {
 			i, err := s.PendingImpact(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return nil, err
@@ -309,7 +305,7 @@ func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("purgeEnvironment", http.MethodPost, one+"/purge", "Deletes a pending environment now",
 		"Marks it to be purged without waiting for the grace period. It cannot be undone. 404 when it is not marked deleted; "+
 			"409 when its project is deleted too.", apierr.NotFound, apierr.Conflict),
-		perm("delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purgeOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purgeOutput, error) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID); err != nil {
 				return nil, err
 			}
@@ -318,7 +314,7 @@ func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("restoreEnvironment", http.MethodPost, one+"/restore", "Undoes the delete of an environment inside its grace period",
 		"It and the API keys that the delete revoked come back. 404 when it is not marked deleted; 409 when its project is deleted "+
 			"or once its purge has started.", apierr.NotFound, apierr.Conflict),
-		perm("delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*restoreOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*restoreOutput, error) {
 			if err := s.Restore(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID); err != nil {
 				return nil, err
 			}

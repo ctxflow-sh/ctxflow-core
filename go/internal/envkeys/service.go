@@ -31,11 +31,6 @@ type Created struct {
 	Secret string
 }
 
-// inProject is the transaction of a use case on one project of the caller's tenant.
-func inProject(c tenant.Context, projectID string) db.Options {
-	return db.Options{ProjectID: projectID, LimitProjectID: c.ProjectID}
-}
-
 // List returns the keys of an environment of the project, newest first; NOT_FOUND when the environment is another
 // project's.
 func (s *Service) List(ctx context.Context, c tenant.Context, projectID, environmentID string) (out []Key, err error) {
@@ -85,7 +80,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 		return Created{}, err
 	}
 	sc := scope{c.TenantID, projectID, environmentID}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		if err := assertEnvironment(ctx, tx, sc); err != nil {
 			return err
 		}
@@ -97,7 +92,7 @@ func (s *Service) Create(ctx context.Context, c tenant.Context, projectID, envir
 
 // Revoke revokes an active key: it stops resolving at once. NOT_FOUND when there is none.
 func (s *Service) Revoke(ctx context.Context, c tenant.Context, projectID, environmentID, keyID string) (out Key, err error) {
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		out, err = markRevoked(ctx, tx, scope{c.TenantID, projectID, environmentID}, keyID)
 		return err
 	})
@@ -112,7 +107,7 @@ func (s *Service) Rotate(ctx context.Context, c tenant.Context, projectID, envir
 		return Created{}, err
 	}
 	sc := scope{c.TenantID, projectID, environmentID}
-	err = db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		if err := lockRotating(ctx, tx, sc, keyID); err != nil {
 			return err
 		}
@@ -128,7 +123,7 @@ func (s *Service) Rotate(ctx context.Context, c tenant.Context, projectID, envir
 // Delete removes a key that was never handed out, only to undo a creation whose next step failed; no error when it is
 // gone. A key in use is revoked (Revoke), not deleted.
 func (s *Service) Delete(ctx context.Context, c tenant.Context, projectID, environmentID, keyID string) error {
-	return db.WithTenant(ctx, s.pool, c.TenantID, inProject(c, projectID), func(ctx context.Context, tx db.TenantTx) error {
+	return db.WithTenant(ctx, s.pool, c.TenantID, c.InProject(projectID), func(ctx context.Context, tx db.TenantTx) error {
 		return removeKey(ctx, tx, scope{c.TenantID, projectID, environmentID}, keyID)
 	})
 }

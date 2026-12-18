@@ -80,11 +80,6 @@ type (
 	restoreOutput struct{ Body purge.RestoreResultBody }
 )
 
-// perm is the permission guard of a project operation.
-func perm(resource, action string) guard.Guard[guard.Tenant] {
-	return guard.Permission(guard.Permissions{resource: {action}})
-}
-
 // Register declares the operations of the projects module on a.
 func Register(a *api.API, s *Service) {
 	registerReads(a, s)
@@ -99,7 +94,7 @@ func registerReads(a *api.API, s *Service) {
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP: &api.MCP{Expose: true, Description: "Start here: returns the project ids that the other tools need. Call listEnvironments " +
 			"with a project id to get the environment ids that every environment read needs."},
-	}, perm("project", "read"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*listOutput, error) {
+	}, guard.Can("project", "read"), func(ctx context.Context, t guard.Tenant, _ *struct{}) (*listOutput, error) {
 		rows, err := s.List(ctx, tenant.From(t))
 		if err != nil {
 			return nil, err
@@ -114,7 +109,7 @@ func registerReads(a *api.API, s *Service) {
 		ID: "getProject", Method: http.MethodGet, Path: "/projects/{projectId}", Tags: []string{"Projects"}, Summary: "One project",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
 		Errors: []apierr.Code{apierr.NotFound},
-	}, perm("project", "read"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*projectOutput, error) {
+	}, guard.Can("project", "read"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*projectOutput, error) {
 		p, err := s.Get(ctx, tenant.From(t), in.ProjectID)
 		if err != nil {
 			return nil, err
@@ -131,7 +126,7 @@ func registerWrites(a *api.API, s *Service) {
 			"409 `CONFLICT` when the name is in use; 403 `FORBIDDEN` when the organization is pending deletion.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeOrganization, MCP: &api.MCP{Expose: false},
 		Errors: []apierr.Code{apierr.Conflict, apierr.LimitExceeded},
-	}, perm("project", "create"), func(ctx context.Context, t guard.Tenant, in *createInput) (*projectOutput, error) {
+	}, guard.Can("project", "create"), func(ctx context.Context, t guard.Tenant, in *createInput) (*projectOutput, error) {
 		p, err := s.Create(ctx, tenant.From(t), in.Body.Name, KindStandard)
 		if err != nil {
 			return nil, err
@@ -143,7 +138,7 @@ func registerWrites(a *api.API, s *Service) {
 		Summary: "Rename a project", Description: "The slug is its stable identifier and does not change.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
 		Errors: []apierr.Code{apierr.NotFound},
-	}, perm("project", "update"), func(ctx context.Context, t guard.Tenant, in *renameInput) (*projectOutput, error) {
+	}, guard.Can("project", "update"), func(ctx context.Context, t guard.Tenant, in *renameInput) (*projectOutput, error) {
 		p, err := s.Rename(ctx, tenant.From(t), in.ProjectID, in.Body.Name)
 		if err != nil {
 			return nil, err
@@ -156,7 +151,7 @@ func registerWrites(a *api.API, s *Service) {
 		Description: "«Store text» and the retention in days. A retention above `retention.max_days` is refused with 409 `LIMIT_EXCEEDED`.",
 		Audience:    api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: false},
 		Errors: []apierr.Code{apierr.NotFound, apierr.LimitExceeded},
-	}, perm("project", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
+	}, guard.Can("project", "update"), func(ctx context.Context, t guard.Tenant, in *settingsInput) (*settingsOutput, error) {
 		row, err := s.UpdateSettings(ctx, tenant.From(t), in.ProjectID,
 			SettingsPatch{StoreText: in.Body.StoreText, TextRetentionDays: in.Body.TextRetentionDays})
 		if err != nil {
@@ -177,7 +172,7 @@ func internal(id, method, path, summary, description string, errs ...apierr.Code
 func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("deleteProject", http.MethodDelete, "", "Delete a project with its environments",
 		"It disappears at once and its API keys stop working (401); its data is purged after the grace period.", apierr.NotFound),
-		perm("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*deleteOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*deleteOutput, error) {
 			m, err := s.Delete(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
 				return nil, err
@@ -186,7 +181,7 @@ func registerLifecycle(a *api.API, s *Service) {
 		})
 	api.Register(a, internal("getProjectPendingImpact", http.MethodGet, "/pending-impact",
 		"What «Delete now» removes for a project pending deletion", "Counts only. Owner and admin.", apierr.NotFound),
-		perm("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*impactOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*impactOutput, error) {
 			i, err := s.PendingImpact(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
 				return nil, err
@@ -195,7 +190,7 @@ func registerLifecycle(a *api.API, s *Service) {
 		})
 	api.Register(a, internal("getProjectDeleteImpact", http.MethodGet, "/delete-impact", "What deleting the project removes",
 		"Environments, spans (approximate), active keys and the last ingest.", apierr.NotFound),
-		perm("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*impactOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*impactOutput, error) {
 			i, err := s.DeleteImpact(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
 				return nil, err
@@ -204,7 +199,7 @@ func registerLifecycle(a *api.API, s *Service) {
 		})
 	api.Register(a, internal("listDeletedEnvironments", http.MethodGet, "/deleted-environments",
 		"Environments of the project that can still be restored", "Owner and admin."),
-		perm("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*pendingOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*pendingOutput, error) {
 			rows, err := s.DeletedEnvironments(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
 				return nil, err
@@ -215,7 +210,7 @@ func registerLifecycle(a *api.API, s *Service) {
 		"Marks it, and the environments deleted with it, to be purged without waiting for the grace period, and starts the purge. "+
 			"It cannot be undone. 404 when it is not marked deleted; 409 when its organization is deleted too. Owner and admin.",
 		apierr.NotFound, apierr.Conflict),
-		perm("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purgeOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purgeOutput, error) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID); err != nil {
 				return nil, err
 			}
@@ -224,7 +219,7 @@ func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("restoreProject", http.MethodPost, "/restore", "Undo the delete of a project inside its grace period",
 		"The project, the environments deleted with it and the API keys that the delete revoked come back. 404 when it is not marked "+
 			"deleted; 409 once its purge has started. Owner and admin.", apierr.NotFound, apierr.Conflict),
-		perm("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*restoreOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*restoreOutput, error) {
 			if err := s.Restore(ctx, tenant.From(t), in.ProjectID); err != nil {
 				return nil, err
 			}

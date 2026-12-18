@@ -121,6 +121,11 @@ func OptionalTenant() Guard[SessionTenant] {
 	}
 }
 
+// Can is Permission for the one action of one resource.
+func Can(resource, action string) Guard[Tenant] {
+	return Permission(Permissions{resource: {action}})
+}
+
 // Permission requires a caller whose role in the active organization holds want. The caller is a
 // user (session) or, for public operations, a key or an OAuth token:
 //   - a key only reaches an operation of the public audience (403 otherwise);
