@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the analytics rules load time zones by name; a slim image has no zoneinfo
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
