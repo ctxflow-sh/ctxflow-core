@@ -88,6 +88,21 @@ jobs:
       # Ratchet: fails if any count rose or the committed baseline is higher than actual.
       - run: pnpm quality:ci
 
+  # The Go core (go/): build, vet, golangci-lint, govulncheck and the quality ratchet. Tools are pinned
+  # with the `tool` directive of go/go.mod.
+  go:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: make check
+
   # Builds the image on every run. On a push to staging it also pushes it, amd64 only, to the
   # package ctxflow-core-staging (tags `staging` and `sha-<commit>`), separate from the release
   # package ctxflow-core, so the end-to-end tests of the SDKs can pull the staging build.

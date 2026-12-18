@@ -1,0 +1,50 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+    - govet
+    - errcheck
+    - gosec
+    - unused
+    - gocognit
+    - revive
+    - dupl
+    - misspell
+    - depguard
+    - nolintlint
+  settings:
+    gocognit:
+      min-complexity: 15
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    # Skeleton: the rules by layer come with the layer analyzer.
+    depguard:
+      rules:
+        main:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: github.com/pkg/errors
+              desc: use the standard errors package
+            - pkg: io/ioutil
+              desc: deprecated, use os and io
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ctxflow-sh/ctxflow-core/go

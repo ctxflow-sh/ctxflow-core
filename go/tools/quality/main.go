@@ -1,0 +1,104 @@
+// Command quality is the ratchet of the Go code: it counts the metrics and
+// compares them with quality-baseline.json in the root. A metric that rose fails the run;
+// a baseline above the actual value fails it too, so the file only goes down.
+//
+// Usage: go run ./tools/quality [-root .]
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+type baseline struct {
+	Metrics map[string]int `json:"metrics"`
+}
+
+const baselineFile = "quality-baseline.json"
+
+var nolintRe = regexp.MustCompile(`//\s*nolint\b`)
+
+func main() {
+	root := flag.String("root", ".", "root of the Go module")
+	flag.Parse()
+	if err := run(*root); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(root string) error {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", root, err)
+	}
+	defer func() { _ = r.Close() }()
+	fsys := r.FS()
+
+	data, err := fs.ReadFile(fsys, baselineFile)
+	if err != nil {
+		return fmt.Errorf("read baseline: %w", err)
+	}
+	var base baseline
+	if err := json.Unmarshal(data, &base); err != nil {
+		return fmt.Errorf("parse baseline: %w", err)
+	}
+	nolint, err := countNolint(fsys)
+	if err != nil {
+		return err
+	}
+	actual := map[string]int{"nolint": nolint}
+
+	var problems []string
+	names := make([]string, 0, len(actual))
+	for name := range actual {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		want, ok := base.Metrics[name]
+		switch {
+		case !ok:
+			problems = append(problems, fmt.Sprintf("%s: missing from the baseline (actual %d)", name, actual[name]))
+		case actual[name] > want:
+			problems = append(problems, fmt.Sprintf("%s rose: baseline %d, actual %d", name, want, actual[name]))
+		case actual[name] < want:
+			problems = append(problems, fmt.Sprintf("%s fell: baseline %d, actual %d; lower the baseline", name, want, actual[name]))
+		default:
+			fmt.Printf("%s: %d (ok)\n", name, actual[name])
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("quality ratchet failed:\n  %s", strings.Join(problems, "\n  "))
+	}
+	return nil
+}
+
+// countNolint counts the nolint directives in the Go files of fsys.
+func countNolint(fsys fs.FS) (int, error) {
+	count := 0
+	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		body, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return err
+		}
+		count += len(nolintRe.FindAll(body, -1))
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("scan Go files: %w", err)
+	}
+	return count, nil
+}
