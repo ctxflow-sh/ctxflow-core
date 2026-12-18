@@ -1,0 +1,265 @@
+package analytics
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+)
+
+// The loaders of the health read: each is one narrowed statement over the chain key and the retention floor.
+
+// withoutNestedLoops runs a window aggregate with nested loops off, then puts them back on. With them on, the planner
+// can rescan a CTE per row; an aggregate reads many rows on purpose and has no use for a nested loop. A failed read
+// leaves the transaction aborted, so nothing is reset and the original error is kept.
+func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) error {
+	if err := tx.SetLocal(ctx, db.NestedLoops(false)); err != nil {
+		return err
+	}
+	if err := read(); err != nil {
+		return err
+	}
+	return tx.SetLocal(ctx, db.NestedLoops(false).Reset())
+}
+
+// receivedDay is the spans or traces received on one UTC day.
+type receivedDay struct{ spans, traces int }
+
+// loadReceivedDays is the spans received per UTC day and the traces by the day of their first span in the window.
+func loadReceivedDays(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (map[string]*receivedDay, error) {
+	rows, err := New(db.Q(tx)).IngestReceivedDays(ctx, IngestReceivedDaysParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ingest received days: %w", err)
+	}
+	out := map[string]*receivedDay{}
+	for _, r := range rows {
+		d := out[r.Day]
+		if d == nil {
+			d = &receivedDay{}
+			out[r.Day] = d
+		}
+		if r.K == "spans" {
+			d.spans = int(r.N)
+		} else {
+			d.traces = int(r.N)
+		}
+	}
+	return out, nil
+}
+
+// loadIngestEver is whether the environment received any span.
+func loadIngestEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
+	found, err := New(db.Q(tx)).IngestEver(ctx, IngestEverParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("ingest ever: %w", err)
+	}
+	return found, nil
+}
+
+// loadKeyRejections is the last rejection of each key that has one, newest first.
+func loadKeyRejections(ctx context.Context, tx db.TenantTx, env db.Environment) ([]KeyLastRejection, error) {
+	rows, err := New(db.Q(tx)).KeyRejections(ctx, KeyRejectionsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("key rejections: %w", err)
+	}
+	out := []KeyLastRejection{}
+	for _, r := range rows {
+		if r.LastRejectedAt == nil || r.LastRejectionReason == nil {
+			continue
+		}
+		if reason := *r.LastRejectionReason; reason == "revoked" || reason == "wrong_secret" {
+			out = append(out, KeyLastRejection{KeyID: r.ID, KeyName: r.Name, At: isoMillis(*r.LastRejectedAt), Reason: reason})
+		}
+	}
+	return out, nil
+}
+
+// loadRunCounts is the runs started in the window per UTC day.
+func loadRunCounts(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (map[string]int, error) {
+	rows, err := New(db.Q(tx)).RunCountsByDay(ctx, RunCountsByDayParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("run counts: %w", err)
+	}
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.Day] = int(r.Runs)
+	}
+	return out, nil
+}
+
+// artifactsDeclared is whether the environment declared any artifact, and any document.
+func loadArtifactsDeclared(ctx context.Context, tx db.TenantTx, env db.Environment) (found, documents bool, err error) {
+	r, err := New(db.Q(tx)).ArtifactsDeclared(ctx, ArtifactsDeclaredParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return false, false, fmt.Errorf("artifacts declared: %w", err)
+	}
+	return r.Found, r.Documents, nil
+}
+
+// kindDay is the artifacts (or versions) first seen in a kind on a UTC day.
+type kindDay struct {
+	Kind, Day string
+	N         int
+}
+
+// loadArtifactsFirstSeen is the artifacts first seen in the window, per kind and day.
+func loadArtifactsFirstSeen(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]kindDay, error) {
+	rows, err := New(db.Q(tx)).ArtifactsFirstSeen(ctx, ArtifactsFirstSeenParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("artifacts first seen: %w", err)
+	}
+	out := make([]kindDay, len(rows))
+	for i, r := range rows {
+		out[i] = kindDay{r.Kind, r.Day, int(r.N)}
+	}
+	return out, nil
+}
+
+// loadVersionsFirstSeen is the versions first seen in the window per kind and day, and the documents that got a
+// version after their first one.
+func loadVersionsFirstSeen(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]kindDay, map[string]bool, error) {
+	rows, err := New(db.Q(tx)).ArtifactVersionsFirstSeen(ctx, ArtifactVersionsFirstSeenParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		FromAt: env.RaiseToFloor(from), ToAt: to, FloorAt: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("versions first seen: %w", err)
+	}
+	out := make([]kindDay, len(rows))
+	updated := map[string]bool{}
+	for i, r := range rows {
+		out[i] = kindDay{r.Kind, r.Day, int(r.N)}
+		for _, ref := range r.Updated {
+			updated[ref] = true
+		}
+	}
+	return out, updated, nil
+}
+
+// loadChunkWrites is the chunk writes and deletes of the index events received in the window, and whether any
+// event was received.
+func loadChunkWrites(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (ChunkWrites, bool, error) {
+	r, err := New(db.Q(tx)).ChunkWritesInRange(ctx, ChunkWritesInRangeParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
+	})
+	if err != nil {
+		return ChunkWrites{}, false, fmt.Errorf("chunk writes: %w", err)
+	}
+	return ChunkWrites{Written: int(r.Written), Deleted: int(r.Deleted)}, r.Found, nil
+}
+
+// loadChunkWritesEver is whether the environment ever had an index event.
+func loadChunkWritesEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
+	found, err := New(db.Q(tx)).ChunkWritesEver(ctx, ChunkWritesEverParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("chunk writes ever: %w", err)
+	}
+	return found, nil
+}
+
+// loadLastActivity is the start of the newest activity span of the environment; nil when none has a start.
+func loadLastActivity(ctx context.Context, tx db.TenantTx, env db.Environment) (*time.Time, error) {
+	rows, err := New(db.Q(tx)).LastActivity(ctx, LastActivityParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("last activity: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	return rows[0], nil
+}
+
+// loadTurnsByDay is the turns of the window turn set per UTC day of their start, over the days [from, to).
+func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (map[string]int, error) {
+	var rows []TurnsByDayRow
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
+		rows, err = New(db.Q(tx)).TurnsByDay(ctx, TurnsByDayParams{
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			FromAt: env.RaiseToFloor(from), ToAt: to, DayFrom: from, DayTo: to,
+		})
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("turns by day: %w", err)
+	}
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.Day] = int(r.N)
+	}
+	return out, nil
+}
+
+// windowFigureRows are the rows of the window statement: counts of turns and calls, the turns without retrieval per
+// agent and the failed tool calls per tool.
+func loadWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]WindowFiguresRow, error) {
+	var rows []WindowFiguresRow
+	err := withoutNestedLoops(ctx, tx, func() (err error) {
+		rows, err = New(db.Q(tx)).WindowFigures(ctx, WindowFiguresParams{
+			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
+		})
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("window figures: %w", err)
+	}
+	return rows, nil
+}
+
+// loadTraceRoots is the earliest parentless span of each trace.
+func loadTraceRoots(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(traceIDs) == 0 {
+		return out, nil
+	}
+	rows, err := New(db.Q(tx)).TraceRootSpans(ctx, TraceRootSpansParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(), TraceIds: traceIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("trace roots: %w", err)
+	}
+	for _, r := range rows {
+		out[r.TraceID] = r.SpanID
+	}
+	return out, nil
+}
+
+// loadAgents is the agents with a turn span received in the window, by id.
+func loadAgents(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]AgentRef, error) {
+	rows, err := New(db.Q(tx)).ListAgents(ctx, ListAgentsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list agents: %w", err)
+	}
+	out := make([]AgentRef, len(rows))
+	for i, r := range rows {
+		var service, name *string
+		if !r.NoService {
+			service = &r.ServiceName
+		}
+		if !r.NoName {
+			name = &r.Name
+		}
+		out[i] = agentRefOf(r.ID, service, name)
+	}
+	return out, nil
+}

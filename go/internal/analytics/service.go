@@ -226,23 +226,29 @@ func (s *Service) offsetPosition(cursor string) (offset int, asOf time.Time, err
 // Delivered is the chunks given to the model in the range, counted once per turn. It is unavailable without S4.
 func (s *Service) Delivered(ctx context.Context, c tenant.Context, environmentID string, r Range) (out Delivered, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		out = Delivered{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, "")}
-		present, err := loadSignals(ctx, tx, env)
-		if err != nil {
-			return err
-		}
-		if m := missing([]Signal{S4}, present); len(m) > 0 {
-			out.Result = unavailable[DeliveredContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
-			return nil
-		}
-		totals, docs, err := loadDelivered(ctx, tx, env, r.From, r.To)
-		if err != nil {
-			return err
-		}
-		out.Result = available(deliveredContent(totals, docs))
-		return nil
+		out, err = deliveredIn(ctx, tx, env, r)
+		return err
 	})
 	return out, err
+}
+
+// deliveredIn is Delivered over the snapshot of tx.
+func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (Delivered, error) {
+	out := Delivered{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, "")}
+	present, err := loadSignals(ctx, tx, env)
+	if err != nil {
+		return out, err
+	}
+	if m := missing([]Signal{S4}, present); len(m) > 0 {
+		out.Result = unavailable[DeliveredContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+		return out, nil
+	}
+	totals, docs, err := loadDelivered(ctx, tx, env, r.From, r.To)
+	if err != nil {
+		return out, err
+	}
+	out.Result = available(deliveredContent(totals, docs))
+	return out, nil
 }
 
 // Capabilities is S1 to S11 of the environment (seen, when, state, what each unlocks), the derived rows and the
