@@ -1,0 +1,80 @@
+package analytics
+
+import (
+	"context"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+)
+
+type toolTargetsInput struct {
+	EnvironmentPath
+	RangeQuery
+	Agent    string `query:"agent" minLength:"1" maxLength:"1024"`
+	ToolName string `query:"toolName" required:"true" minLength:"1" maxLength:"4096" doc:"The tool name as stored (unknown for the unnamed tool)."`
+	Offset   int    `query:"offset" minimum:"0" maximum:"1000000" default:"0"`
+	Limit    int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+}
+
+type actionUsersInput struct {
+	EnvironmentPath
+	RangeQuery
+	Agent string `query:"agent" minLength:"1" maxLength:"1024"`
+	PageQuery
+}
+
+type actionCallsInput struct {
+	EnvironmentPath
+	RangeQuery
+	Agent        string `query:"agent" minLength:"1" maxLength:"1024"`
+	User         string `query:"user" minLength:"1" maxLength:"256"`
+	Unattributed bool   `query:"unattributed" doc:"Keep only the calls with no user. Accepts true/false, on/off."`
+	PageQuery
+}
+
+type toolTargetsOutput struct{ Body ToolTargetsPageBody }
+type actionUsersOutput struct{ Body ActionUsersPageBody }
+type actionCallsOutput struct{ Body ActionCallPageBody }
+
+// registerActions declares listActionCalls, listToolTargets and listActionUsers. listToolStats is with the omissions.
+func registerActions(a *api.API, svc *Service) {
+	registerTagged(a, actionsTag, "listActionCalls", "actions/calls", "Tool calls of an environment",
+		"Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, "+
+			"`unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads.", true,
+		func(ctx context.Context, t guard.Tenant, in *actionCallsInput) (*actionCallsOutput, error) {
+			if err := in.checkOrder(); err != nil {
+				return nil, err
+			}
+			if in.User != "" && in.Unattributed {
+				return nil, validationAt("user", "`user` and `unattributed` are exclusive")
+			}
+			out, err := svc.ActionCalls(ctx, ctxOf(t), in.EnvironmentID, ActionsQuery{
+				From: in.From, To: in.To, Agent: in.Agent, User: in.User, Unattributed: in.Unattributed, Limit: in.Limit, Cursor: in.Cursor,
+			})
+			return &actionCallsOutput{Body: actionCallPageBody(out)}, err
+		})
+	registerTagged(a, actionsTag, "listToolTargets", "actions/tools/targets", "Destinations of one tool in a window",
+		"Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. `from` and `to` are required (at most 30 days). "+
+			"The per-tool view embeds the first ones; this reads the rest.", false,
+		func(ctx context.Context, t guard.Tenant, in *toolTargetsInput) (*toolTargetsOutput, error) {
+			if err := in.checkWindow(); err != nil {
+				return nil, err
+			}
+			out, err := svc.ToolTargets(ctx, ctxOf(t), in.EnvironmentID, ToolTargetsQuery{
+				From: in.From, To: in.To, Agent: in.Agent, ToolName: in.ToolName, Offset: in.Offset, Limit: in.Limit,
+			})
+			return &toolTargetsOutput{Body: toolTargetsPageBody(out)}, err
+		})
+	registerTagged(a, actionsTag, "listActionUsers", "actions/users", "Tool calls per end user",
+		"Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. "+
+			"Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified.", false,
+		func(ctx context.Context, t guard.Tenant, in *actionUsersInput) (*actionUsersOutput, error) {
+			if err := in.checkOrder(); err != nil {
+				return nil, err
+			}
+			out, err := svc.ActionUsers(ctx, ctxOf(t), in.EnvironmentID, ActionsQuery{
+				From: in.From, To: in.To, Agent: in.Agent, Limit: in.Limit, Cursor: in.Cursor,
+			})
+			return &actionUsersOutput{Body: actionUsersPageBody(out)}, err
+		})
+}

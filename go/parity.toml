@@ -5,6 +5,9 @@
 # a comment. The runner rejects any other line, a file that does not exist and a duplicate.
 # `pnpm test:parity --all` prints the pass/fail table of every file, used to plan the slices.
 files = [
+  "tests/integration/artifacts.test.ts",
+  "tests/integration/data-views.test.ts",
+  "tests/integration/data-views-retrieval.test.ts",
   "tests/integration/auth-methods.test.ts",
   "tests/integration/delete.test.ts",
   "tests/integration/members.test.ts",
@@ -26,6 +29,22 @@ files = [
   "tests/integration/ledger.test.ts",
   "tests/integration/ingest-wire.test.ts",
   "tests/integration/record-detail.test.ts",
+  "tests/integration/pipeline-graph.test.ts",
+  "tests/integration/reads-instance.test.ts",
+  "tests/integration/run-error-event.test.ts",
+  "tests/integration/lineage.test.ts",
+  "tests/integration/knowledge-deletes-and-reads.test.ts",
+  "tests/integration/pipelines.test.ts",
+  "tests/integration/dialects.test.ts",
+  "tests/integration/actions.test.ts",
+  "tests/integration/end-user-sdk-keys.test.ts",
+  "tests/integration/tool-call-merges.test.ts",
+  "tests/integration/end-user-shared-trace.test.ts",
   "tests/integration/demo-agent.test.ts",
   "tests/integration/url-redact.test.ts",
+  "tests/integration/read-api.test.ts",
+  "tests/integration/span-read.test.ts",
+  "tests/integration/text-retention.test.ts",
+  "tests/integration/mcp.test.ts",
+  "tests/integration/reads-access.test.ts",
 ]

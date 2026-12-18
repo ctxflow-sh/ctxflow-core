@@ -65,3 +65,15 @@ func (t TenantTx) SetLocal(ctx context.Context, settings ...Setting) error {
 	}
 	return nil
 }
+
+// JITOn is whether the JIT is on for the transaction, to put it back after a read that turns it off.
+func (t TenantTx) JITOn(ctx context.Context) (bool, error) {
+	if t.s.done.Load() {
+		return false, ErrClosed
+	}
+	var on bool
+	if err := t.s.tx.QueryRow(ctx, "select current_setting('jit') <> 'off'").Scan(&on); err != nil {
+		return false, fmt.Errorf("db: read jit: %w", err)
+	}
+	return on, nil
+}

@@ -131,6 +131,9 @@ func New(cfg Config) *API {
 
 type principalKey struct{}
 
+// queryKey holds the normalized query of the request: what markPresent reads.
+type queryKey struct{}
+
 // Register declares an operation. The guard is checked before the input is parsed (a caller with
 // no session gets 401, never a 400 for a request it may not make) and its principal is handed to
 // the handler. The handler returns a domain error (*apierr.Error); only a code the operation
@@ -178,6 +181,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 				return
 			}
 			ctx = huma.WithValue(ctx, principalKey{}, p)
+			ctx = huma.WithValue(ctx, queryKey{}, req.URL.Query())
 			next(huma.WithValue(ctx, opContextKey{}, oc))
 		}},
 	}
@@ -186,6 +190,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 		if !ok {
 			return nil, a.failure(op.ID, fmt.Errorf("guard %s did not run", g.Kind()), declared)
 		}
+		markPresent(in, ctx.Value(queryKey{}))
 		out, err := h(ctx, p, in)
 		if err != nil {
 			return nil, a.failure(op.ID, err, declared)
@@ -197,6 +202,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 	})
 
 	oc.doc = a.operationOf(op)
+	oc.mustBindPathParams()
 	oc.queryParams = queryParamsOf(oc.doc)
 	oc.checkProjectInBody()
 	if hasInput(oc.doc) {

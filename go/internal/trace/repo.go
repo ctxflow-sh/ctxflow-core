@@ -387,10 +387,40 @@ func knownSpanIDs(ctx context.Context, tx db.TenantTx, env db.Environment, trace
 // LabelledTraces are the latest spans of traces, by trace id, in the order the labelling reads them.
 type LabelledTraces map[string][]LabelSpan
 
-// loadTraceSpans reads the latest version of every span of the traces (a few, already narrowed; never a window).
-func loadTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (LabelledTraces, error) {
+// SpanFloor says whether a labelling read hides the spans received before the retention floor.
+type SpanFloor bool
+
+const (
+	// WithFloor hides the spans below the retention floor of the environment: every reader of the API.
+	WithFloor SpanFloor = true
+	// WholeLedger reads every span of the environment: the erasure search, which does not apply the floor.
+	WholeLedger SpanFloor = false
+)
+
+// LoadLabelSpans reads the latest version of every span of the traces, in batches (a few traces, already narrowed;
+// never a window). It is the one loader of the spans the per-trace labelling reads.
+func LoadLabelSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, floor SpanFloor) (LabelledTraces, error) {
+	out := LabelledTraces{}
+	for start := 0; start < len(traceIDs); start += maxTracesPerLoad {
+		loaded, err := loadTraceSpans(ctx, tx, env, traceIDs[start:min(start+maxTracesPerLoad, len(traceIDs))], floor)
+		if err != nil {
+			return nil, err
+		}
+		for id, spans := range loaded {
+			out[id] = spans
+		}
+	}
+	return out, nil
+}
+
+// loadTraceSpans reads one batch of LoadLabelSpans.
+func loadTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string, floor SpanFloor) (LabelledTraces, error) {
+	floorAt := time.Unix(0, 0).UTC()
+	if floor == WithFloor {
+		floorAt = env.ReceivedFrom()
+	}
 	rows, err := New(db.Q(tx)).LabelSpans(ctx, LabelSpansParams{
-		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
+		TenantID: env.TenantID, FloorAt: floorAt, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
 	})
 	if err != nil {
 		return nil, readError("trace: label spans", err)
@@ -423,16 +453,13 @@ const maxTracesPerLoad = 100
 // LabelTraces labels each of the traces (raw trace ids): the labels of the latest versions of its spans. A trace with
 // no span in the environment has no entry. Run it on a few traces that are already narrowed, never on a window.
 func LabelTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]Labels, error) {
-	out := make(map[string]Labels, len(traceIDs))
-	for start := 0; start < len(traceIDs); start += maxTracesPerLoad {
-		part := traceIDs[start:min(start+maxTracesPerLoad, len(traceIDs))]
-		loaded, err := loadTraceSpans(ctx, tx, env, part)
-		if err != nil {
-			return nil, err
-		}
-		for id, spans := range loaded {
-			out[id] = LabelTrace(spans)
-		}
+	loaded, err := LoadLabelSpans(ctx, tx, env, traceIDs, WithFloor)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Labels, len(loaded))
+	for id, spans := range loaded {
+		out[id] = LabelTrace(spans)
 	}
 	return out, nil
 }

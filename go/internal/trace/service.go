@@ -350,7 +350,7 @@ func startedBefore(a, b *time.Time, aID, bID string) bool {
 // conversation is not a fact of one trace.
 func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (Links, error) {
 	links := Links{Turns: []TurnLink{}, Steps: []StepLink{}}
-	loaded, err := loadTraceSpans(ctx, tx, env, []string{traceID})
+	loaded, err := loadTraceSpans(ctx, tx, env, []string{traceID}, WithFloor)
 	if err != nil {
 		return links, err
 	}
