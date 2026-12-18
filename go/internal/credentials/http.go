@@ -10,6 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 const (
@@ -100,18 +101,6 @@ func personalTokenOf(c Credential) (PersonalToken, error) {
 	return PersonalToken{Summary: summaryOf(c), OrganizationID: m.OrganizationID}, nil
 }
 
-func mapAll[T any](rows []Credential, to func(Credential) (T, error)) ([]T, error) {
-	out := make([]T, 0, len(rows))
-	for _, r := range rows {
-		v, err := to(r)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, nil
-}
-
 type (
 	listServiceKeysOutput struct{ Body []ServiceKey }
 	listPersonalOutput    struct{ Body []PersonalToken }
@@ -168,7 +157,7 @@ func registerServiceKeys(a *api.API, svc *Service) {
 			if err != nil {
 				return nil, err
 			}
-			out, err := mapAll(rows, serviceKeyOf)
+			out, err := slicesx.MapErr(rows, serviceKeyOf)
 			return &listServiceKeysOutput{Body: out}, err
 		})
 
@@ -226,7 +215,7 @@ func registerPersonalTokens(a *api.API, svc *Service) {
 			if err != nil {
 				return nil, err
 			}
-			out, err := mapAll(rows, personalTokenOf)
+			out, err := slicesx.MapErr(rows, personalTokenOf)
 			return &listPersonalOutput{Body: out}, err
 		})
 

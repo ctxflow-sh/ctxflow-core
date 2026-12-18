@@ -20,6 +20,19 @@ func Map[From, To any](in []From, convert func(From) To) []To {
 	return out
 }
 
+// MapErr applies convert to every element of in, in order, and stops at the first error.
+func MapErr[From, To any](in []From, convert func(From) (To, error)) ([]To, error) {
+	out := make([]To, 0, len(in))
+	for _, v := range in {
+		c, err := convert(v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
 // EachRef calls f with a pointer to every element of rows, so that f can change it in place.
 func EachRef[T any](rows []T, f func(*T)) {
 	for i := range rows {
