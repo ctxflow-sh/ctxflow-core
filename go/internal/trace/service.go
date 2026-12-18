@@ -399,3 +399,23 @@ func traceLinks(ctx context.Context, tx db.TenantTx, env db.Environment, traceID
 	}
 	return links, nil
 }
+
+// TurnRefs returns the refs of the turns of a trace in turn order, read in the environment of the project the caller
+// names. A trace with no span there, or an environment of another project, has none.
+func (s *Service) TurnRefs(ctx context.Context, t tenant.Context, projectID, environmentID, traceID string) ([]string, error) {
+	var refs []string
+	err := s.read(ctx, t, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		if env.ProjectID != projectID {
+			return nil
+		}
+		labels, err := LabelTraces(ctx, tx, env, []string{traceID})
+		if err != nil {
+			return err
+		}
+		for _, turn := range labels[traceID].Turns {
+			refs = append(refs, TurnRefOf(traceID, turn.TurnSpanID))
+		}
+		return nil
+	})
+	return refs, err
+}

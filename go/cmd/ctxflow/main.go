@@ -44,6 +44,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/records"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/spa"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -139,7 +140,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !oauthCfg.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
-	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
+	webApp := spa.New(spa.Files(cfg.SPADir))
+	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version, Fallback: webApp})
 	licenses := license.NewService(pool, licenseCfg, logger)
 	meter := limits.NewService(pool, licenses, logger)
 	instances := instance.NewService(instance.NewRepo(pool), instanceCfg, licenses, meter, logger)
@@ -178,7 +180,9 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
 	}, logger))
-	trace.Register(contract, trace.NewService(pool))
+	traces := trace.NewService(pool)
+	trace.Register(contract, traces)
+	webApp.WithTurns(trace.NewTurnResolver(authenticator, traces))
 	ledger.Register(contract, ledger.NewService(pool))
 	records.Register(contract, records.NewService(pool))
 	mcp.Register(contract, mcp.Config{Version: version, Challenge: mcpChallenge(oauthCfg.Enabled, oauth.NewIdentity(cfg.BaseURL))})
@@ -193,7 +197,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}
-	handler := auth.Middleware(authCfg, apiHandler)
+	handler := webApp.Wrap(auth.Middleware(authCfg, apiHandler))
 
 	licenses.InstallEnvCert(ctx)
 	licenses.StartEnvActivation(ctx)

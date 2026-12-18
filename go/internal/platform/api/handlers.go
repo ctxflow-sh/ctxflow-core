@@ -53,7 +53,21 @@ func (a *API) notFound(w http.ResponseWriter, r *http.Request) {
 		writeNotAllowed(w, allowed)
 		return
 	}
+	if a.cfg.Fallback != nil && !serverPath(r.URL.Path) {
+		a.cfg.Fallback.ServeHTTP(w, r)
+		return
+	}
 	writeEnvelope(w, newEnvelope(apierr.NotFound, false, "Route not found", nil))
+}
+
+// serverPath reports whether path belongs to the server (/api or /v1): its errors never become the web app.
+func serverPath(path string) bool {
+	for _, prefix := range []string{"/api", "/v1"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // flagged405 lists the methods of the Answer405 routes that match path.
