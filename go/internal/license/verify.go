@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // What a cert is made of.
@@ -109,9 +111,6 @@ type signature struct {
 	alg, kid, sig string
 }
 
-// jsLen is the length of s in UTF-16 code units, which is what zod's string limits count.
-func jsLen(s string) int { return len(utf16.Encode([]rune(s))) }
-
 // envelopeParts parses the raw text into the payload tree and the signatures. The payload comes from the raw parse,
 // never from a typed copy: the signed bytes are what the signer canonicalized.
 func envelopeParts(raw string) (map[string]any, []signature, Reason) {
@@ -143,7 +142,7 @@ func envelopeParts(raw string) (map[string]any, []signature, Reason) {
 		kid, okKid := obj["kid"].(string)
 		sig, okSig := obj["sig"].(string)
 		if !okAlg || !okKid || !okSig ||
-			jsLen(alg) < 1 || jsLen(alg) > 32 || jsLen(kid) < 1 || jsLen(kid) > 64 || jsLen(sig) < 1 || jsLen(sig) > 8192 {
+			wire.UTF16Len(alg) < 1 || wire.UTF16Len(alg) > 32 || wire.UTF16Len(kid) < 1 || wire.UTF16Len(kid) > 64 || wire.UTF16Len(sig) < 1 || wire.UTF16Len(sig) > 8192 {
 			return nil, nil, reasonMalformed
 		}
 		sigs = append(sigs, signature{alg, kid, sig})

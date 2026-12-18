@@ -7,6 +7,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
 // Service holds the credential checks of the auth module.
@@ -221,7 +222,7 @@ func (s *Service) usableKey(ctx context.Context, kind KeyKind, secret string) (F
 	var row FindKeyByHashRow
 	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
-		row, err = findKey(ctx, tx, HashKey(secret))
+		row, err = findKey(ctx, tx, secretbox.SHA256Base64(secret))
 		return err
 	})
 	if errors.Is(err, errGone) {

@@ -2,7 +2,6 @@ package projection
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -13,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -60,19 +60,6 @@ func nonEmpty(s string, ok bool) (string, bool) {
 // text is the non-empty string value of a key.
 func (a *Attributes) text(key string) (string, bool) { return nonEmpty(a.str(key)) }
 
-// utf16Length is the length of s in UTF-16 code units, as `String.length` counts it.
-func utf16Length(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= 0x10000 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
-
 // maxKeyLength is the longest natural key stored as is, in UTF-16 code units.
 const maxKeyLength = 256
 
@@ -81,7 +68,7 @@ const hashedPrefix = "sha256:"
 // boundKey bounds a natural key: a longer value, or any value that starts with `sha256:`, is stored as `sha256:<hex
 // of its UTF-8>`, deterministic, so the unique indexes stay far below the btree row limit.
 func boundKey(value string) string {
-	if utf16Length(value) <= maxKeyLength && !strings.HasPrefix(value, hashedPrefix) {
+	if wire.UTF16Len(value) <= maxKeyLength && !strings.HasPrefix(value, hashedPrefix) {
 		return value
 	}
 	sum := sha256.Sum256([]byte(value))
@@ -182,7 +169,7 @@ func (a *Attributes) keyPtr(key string) *string {
 // sliceUTF16 is s.slice(0, n) of JavaScript, n counted in UTF-16 code units. A surrogate pair that the cut splits
 // leaves a lone surrogate there, which the database driver sends as U+FFFD.
 func sliceUTF16(s string, n int) string {
-	if utf16Length(s) <= n {
+	if wire.UTF16Len(s) <= n {
 		return s
 	}
 	var b strings.Builder
@@ -202,18 +189,6 @@ func sliceUTF16(s string, n int) string {
 		b.WriteRune(r)
 	}
 	return b.String()
-}
-
-// stableRef is an opaque stable id of scope and parts: base64url(sha256(scope 0x00 part1 0x00 part2 ...)) cut to 16
-// bytes, no padding. The formula is a contract: changing it breaks every saved or shared link.
-func stableRef(scope string, parts ...string) string {
-	h := sha256.New()
-	h.Write([]byte(scope))
-	for _, p := range parts {
-		h.Write([]byte{0})
-		h.Write([]byte(p))
-	}
-	return base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:16])
 }
 
 // maxMicros is the first microsecond Postgres cannot read from an ISO string with a four digit year (year 10000).

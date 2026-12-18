@@ -3,6 +3,7 @@ package ingest
 import (
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -34,7 +35,7 @@ func trimKeys(list []KeyValue, tally *Tally, dropKeys map[string]struct{}) trimm
 			tally.Add(ReasonUnknownKey, a.Key, 1)
 			continue
 		}
-		if utf16Len(a.Key) > keyChars {
+		if wire.UTF16Len(a.Key) > keyChars {
 			tally.Add(ReasonOverLimit, a.Key, 1)
 			continue
 		}
@@ -61,7 +62,7 @@ func fits(v *AnyValue) bool {
 		return true
 	}
 	if v.String != nil {
-		return utf16Len(*v.String) <= valueChars
+		return wire.UTF16Len(*v.String) <= valueChars
 	}
 	if v.Bytes != nil {
 		return v.Bytes.Chars <= valueChars
@@ -83,7 +84,7 @@ func fits(v *AnyValue) bool {
 		}
 	}
 	for _, e := range entries {
-		if utf16Len(e.Key) > keyChars || !fits(e.Value) {
+		if wire.UTF16Len(e.Key) > keyChars || !fits(e.Value) {
 			return false
 		}
 	}

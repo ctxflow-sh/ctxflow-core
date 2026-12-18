@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -30,23 +30,11 @@ const (
 	maxLabeledTraces  = 500
 )
 
-// stableRefOf is an opaque stable id of scope and parts: base64url(sha256(scope 0x00 part1 0x00 ...)) cut to 16 bytes,
-// no padding. The formula is a contract: changing it breaks every saved or shared link.
-func stableRefOf(scope string, parts ...string) string {
-	h := sha256.New()
-	h.Write([]byte(scope))
-	for _, p := range parts {
-		h.Write([]byte{0})
-		h.Write([]byte(p))
-	}
-	return base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:16])
-}
-
 // SpanLink is the pair of hashed refs that opens a received span in the trace explorer.
 type SpanLink = trace.SpanLink
 
 func spanLinkOf(environmentID, traceID, spanID string) SpanLink {
-	return SpanLink{TraceRef: stableRefOf(environmentID, traceID), SpanRef: stableRefOf(environmentID, traceID, spanID)}
+	return SpanLink{TraceRef: wire.StableRef(environmentID, traceID), SpanRef: wire.StableRef(environmentID, traceID, spanID)}
 }
 
 // PipelineRunSummary is one run of the list.

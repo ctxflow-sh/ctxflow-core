@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
@@ -37,8 +38,8 @@ func validateList(where string, list []KeyValue) error {
 		return nil
 	}
 	path := problem.Path
-	if utf16Len(path) > 120 {
-		path = utf16Prefix(path, 120)
+	if wire.UTF16Len(path) > 120 {
+		path = wire.UTF16Prefix(path, 120)
 	}
 	return reject(where + ": attribute " + path + " " + problem.Message)
 }

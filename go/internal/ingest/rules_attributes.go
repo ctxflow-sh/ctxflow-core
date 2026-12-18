@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -26,8 +27,8 @@ var (
 
 // show caps what an error message repeats of an attacker-chosen key.
 func show(key string) string {
-	if utf16Len(key) > 120 {
-		return utf16Prefix(key, 120) + "..."
+	if wire.UTF16Len(key) > 120 {
+		return wire.UTF16Prefix(key, 120) + "..."
 	}
 	return key
 }
@@ -279,7 +280,7 @@ func visit(key string, value *AnyValue, parents, normParents []string, depth int
 	if counter.count > maxAttributes {
 		return tooLarge("too many attributes")
 	}
-	if utf16Len(key) > keyChars {
+	if wire.UTF16Len(key) > keyChars {
 		return nil
 	}
 	keys := append(append([]string{}, parents...), key)

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The request schema: a decoded request tree (JSON or protobuf, with the field names of the JSON mapping) becomes
@@ -514,7 +515,7 @@ func setBytes(o object, name string, dst **Bytes) *issue {
 	}
 	switch t := raw.(type) {
 	case string:
-		*dst = &Bytes{Text: t, Chars: utf16Len(t)}
+		*dst = &Bytes{Text: t, Chars: wire.UTF16Len(t)}
 		return nil
 	case []byte:
 		text := base64Std(t)

@@ -2,6 +2,8 @@
 package wire
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"math"
 	"time"
@@ -48,3 +50,45 @@ type Time time.Time
 
 // MarshalJSON implements json.Marshaler.
 func (t Time) MarshalJSON() ([]byte, error) { return json.Marshal(ISO(time.Time(t))) }
+
+// StableRef is an opaque stable id of scope and parts: base64url(sha256(scope 0x00 part1 0x00 part2 ...))[0:16 bytes],
+// no padding and no salt. The formula is a contract: changing it breaks every saved link.
+func StableRef(scope string, parts ...string) string {
+	h := sha256.New()
+	h.Write([]byte(scope))
+	for _, p := range parts {
+		h.Write([]byte{0})
+		h.Write([]byte(p))
+	}
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:16])
+}
+
+// UTF16Len is the `.length` of a JavaScript string: its length in UTF-16 code units. A lone surrogate (WTF-8 bytes)
+// counts as one unit.
+func UTF16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// UTF16Prefix is the longest prefix of s that has at most units UTF-16 code units, never splitting a character.
+func UTF16Prefix(s string, units int) string {
+	n := 0
+	for i, r := range s {
+		w := 1
+		if r >= 0x10000 {
+			w = 2
+		}
+		if n+w > units {
+			return s[:i]
+		}
+		n += w
+	}
+	return s
+}

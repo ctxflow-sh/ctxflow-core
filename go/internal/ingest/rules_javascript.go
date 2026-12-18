@@ -11,35 +11,6 @@ import (
 // Helpers that give what JavaScript gives, because the stored bytes and the limits depend on it: lengths count
 // UTF-16 code units, and JSON.stringify writes strings its own way.
 
-// utf16Len is the `.length` of a JavaScript string. A lone surrogate (WTF-8 bytes) counts as one unit.
-func utf16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= 0x10000 {
-			n += 2
-		} else {
-			n++
-		}
-	}
-	return n
-}
-
-// utf16Prefix is `s.slice(0, units)` (cut before a character that would not fit whole).
-func utf16Prefix(s string, units int) string {
-	n := 0
-	for i, r := range s {
-		w := 1
-		if r >= 0x10000 {
-			w = 2
-		}
-		if n+w > units {
-			return s[:i]
-		}
-		n += w
-	}
-	return s
-}
-
 // base64Std is the standard padded base64 of data.
 func base64Std(data []byte) string { return base64.StdEncoding.EncodeToString(data) }
 

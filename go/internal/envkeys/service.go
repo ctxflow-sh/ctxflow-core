@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -57,7 +58,7 @@ func newSecret() (secret, prefix, hash string, err error) {
 	}
 	prefix = prefixOf(hex.EncodeToString(head))
 	secret = secretOf(prefix, base64.RawURLEncoding.EncodeToString(tail))
-	return secret, prefix, hashSecret(secret), nil
+	return secret, prefix, secretbox.SHA256Hex(secret), nil
 }
 
 // insertWithSecret inserts a key with a fresh secret in the caller's transaction.

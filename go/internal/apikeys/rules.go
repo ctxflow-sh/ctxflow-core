@@ -1,8 +1,6 @@
 package apikeys
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"regexp"
 	"time"
 )
@@ -22,12 +20,6 @@ type Key struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
-}
-
-// HashSecret is the SHA-256 hex of the full secret: the only form in which a key is stored.
-func HashSecret(secret string) string {
-	sum := sha256.Sum256([]byte(secret))
-	return hex.EncodeToString(sum[:])
 }
 
 // BearerSecret is the secret of an `Authorization: Bearer <key>` header value; false when absent.

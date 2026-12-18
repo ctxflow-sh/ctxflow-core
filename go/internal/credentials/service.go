@@ -3,8 +3,6 @@ package credentials
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
 const (
@@ -183,7 +182,7 @@ func (s *Service) mint(ctx context.Context, kind Kind, referenceID, name string,
 	key := newKey{
 		ID: id, Kind: kind, Name: name, ReferenceID: referenceID, Prefix: prefix,
 		Start:   secret[:len(prefix)+startLength],
-		KeyHash: HashSecret(secret), ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour), Now: now, Metadata: metadata,
+		KeyHash: secretbox.SHA256Base64(secret), ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour), Now: now, Metadata: metadata,
 	}
 	var row Credential
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
@@ -207,12 +206,6 @@ func (s *Service) sweepExpired(ctx context.Context) {
 	if err != nil {
 		s.log.Error("delete expired credentials failed", "error", err.Error())
 	}
-}
-
-// HashSecret is the stored form of a secret: SHA-256, base64url without padding.
-func HashSecret(secret string) string {
-	sum := sha256.Sum256([]byte(secret))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // randomString returns n characters of alphabet, drawn uniformly from the system random source.

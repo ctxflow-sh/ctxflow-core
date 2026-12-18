@@ -86,7 +86,7 @@ func resolveTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref st
 func turnNodeOf(environmentID, traceID string, t trace.Turn) TurnNode {
 	n := TurnNode{ID: "turn:" + traceID + "-" + t.TurnSpanID, Type: "turn", TurnRef: traceID + "-" + t.TurnSpanID}
 	if t.Conversation.Value != nil {
-		n.ConversationRef = strp(stableRefOf(environmentID, *t.Conversation.Value))
+		n.ConversationRef = strp(wire.StableRef(environmentID, *t.Conversation.Value))
 	}
 	if t.StartedAt != nil {
 		n.StartedAt = strp(wire.ISO(*t.StartedAt))

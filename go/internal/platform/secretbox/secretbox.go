@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"strings"
 )
@@ -79,4 +80,16 @@ func Decrypt(value, secret string) (string, bool) {
 		return "", false
 	}
 	return string(plain), true
+}
+
+// SHA256Base64 is the SHA-256 of secret as base64url without padding: the form in which a key is stored.
+func SHA256Base64(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// SHA256Hex is the SHA-256 of secret as lowercase hex: the form in which an environment API key is stored.
+func SHA256Hex(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
 }

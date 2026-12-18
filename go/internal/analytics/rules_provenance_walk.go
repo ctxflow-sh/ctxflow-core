@@ -1,5 +1,9 @@
 package analytics
 
+import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+)
+
 // The walk of the provenance graph: what one level takes from the steps it reads and the graph those edges describe.
 
 // keyOf is the key of a version, whatever else the reference carries.
@@ -148,7 +152,7 @@ type graphBuilder struct {
 }
 
 func (b *graphBuilder) idOf(v versionRef) string {
-	return "artifact:" + stableRefOf(b.environmentID, v.Kind, v.Ref, v.VersionKey)
+	return "artifact:" + wire.StableRef(b.environmentID, v.Kind, v.Ref, v.VersionKey)
 }
 
 // fold drops the version of an artifact the walk met with an unknown version: that one stands for them all.

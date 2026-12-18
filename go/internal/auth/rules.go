@@ -146,12 +146,6 @@ var jwtShape = regexp.MustCompile(`^[\w-]+\.[\w-]+\.[\w-]+$`)
 // LooksLikeJWT reports whether a bearer secret has the shape of an OAuth access token.
 func LooksLikeJWT(secret string) bool { return jwtShape.MatchString(secret) }
 
-// HashKey is the stored form of a key: SHA-256, base64url without padding.
-func HashKey(secret string) string {
-	sum := sha256.Sum256([]byte(secret))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
 // The rate limit of one key: about KeyRateMax requests per sliding window of KeyRateWindow.
 const (
 	KeyRateWindow = 60 * time.Second

@@ -3,6 +3,8 @@ package projection
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The rows of one span event: the `span` row and the rows of its child tables. Pure and per span. The reference is
@@ -148,7 +150,7 @@ func project(c chain, seq int64, receivedAt time.Time, event eventPayload, resou
 	})
 	row := spanRow{
 		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, TraceID: s.TraceID, SpanID: s.SpanID,
-		TraceRef: stableRef(c.EnvironmentID, s.TraceID), SpanRef: stableRef(c.EnvironmentID, s.TraceID, s.SpanID),
+		TraceRef: wire.StableRef(c.EnvironmentID, s.TraceID), SpanRef: wire.StableRef(c.EnvironmentID, s.TraceID, s.SpanID),
 		ParentSpanID: nilIfEmpty(s.ParentSpanID), Name: s.Name, Kind: nameAt(spanKindNames, s.Kind, "unspecified"),
 		ScopeName: nilIfEmpty(scope.Name), ScopeVersion: nilIfEmpty(scope.Version),
 		ReceivedAt: receivedAt.UTC().Format(time.RFC3339Nano), Status: nameAt(spanStatusNames, s.Status.Code, "unset"),
@@ -167,7 +169,7 @@ func project(c chain, seq int64, receivedAt time.Time, event eventPayload, resou
 		row.DurationMS = &d
 	}
 	if u.columns.ConversationKey != nil {
-		row.ConversationRef = ptr(stableRef(c.EnvironmentID, *u.columns.ConversationKey))
+		row.ConversationRef = ptr(wire.StableRef(c.EnvironmentID, *u.columns.ConversationKey))
 	}
 	return projected{
 		row: row, documents: u.documents, artifactRefs: u.artifactRefs, artifactPairs: u.artifactPairs, chunks: u.chunks,

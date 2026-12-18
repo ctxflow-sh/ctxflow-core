@@ -779,18 +779,6 @@ func MakeKey(sort string, v SortValue) Key {
 
 // Refs ----------------------------------------------------------------------------------------------------------
 
-// StableRef is an opaque stable id of scope and parts: base64url(sha256(scope 0x00 part1 0x00 part2 ...))[0:16 bytes],
-// no padding and no salt. The formula is a contract: changing it breaks every saved link.
-func StableRef(scope string, parts ...string) string {
-	h := sha256.New()
-	h.Write([]byte(scope))
-	for _, p := range parts {
-		h.Write([]byte{0})
-		h.Write([]byte(p))
-	}
-	return base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:16])
-}
-
 // SpanLink is the pair of hashed refs that opens one received span in the trace explorer.
 type SpanLink struct {
 	TraceRef string `json:"traceRef"`
@@ -799,14 +787,14 @@ type SpanLink struct {
 
 // SpanLinkOf is the link of a span.
 func SpanLinkOf(environmentID, traceID, spanID string) SpanLink {
-	return SpanLink{TraceRef: StableRef(environmentID, traceID), SpanRef: StableRef(environmentID, traceID, spanID)}
+	return SpanLink{TraceRef: wire.StableRef(environmentID, traceID), SpanRef: wire.StableRef(environmentID, traceID, spanID)}
 }
 
 // TurnRefOf is the ref of a turn: the natural key of its trace and root span.
 func TurnRefOf(traceID, rootSpanID string) string { return traceID + "-" + rootSpanID }
 
 // ConversationRefOf is the hashed ref of a conversation key.
-func ConversationRefOf(environmentID, key string) string { return StableRef(environmentID, key) }
+func ConversationRefOf(environmentID, key string) string { return wire.StableRef(environmentID, key) }
 
 // Read models (the wire shapes of the contract) --------------------------------------------------------------------
 

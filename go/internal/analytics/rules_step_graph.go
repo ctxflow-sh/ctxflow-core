@@ -3,7 +3,8 @@ package analytics
 import (
 	"sort"
 	"strings"
-	"unicode/utf16"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The step graph of one pipeline run (port of server/analytics/step-graph.rules.ts), from the steps and artifacts the
@@ -623,7 +624,7 @@ func itemName(kind, ref string, plainValueHash bool) string {
 		if trimmed == "" {
 			return "Value"
 		}
-		return firstUTF16Units(trimmed, 256)
+		return wire.UTF16Prefix(trimmed, 256)
 	}
 	k := strings.TrimSpace(kind)
 	if k == "" {
@@ -633,19 +634,6 @@ func itemName(kind, ref string, plainValueHash bool) string {
 		return k
 	}
 	return k + " " + trimmed
-}
-
-// firstUTF16Units is s cut to n UTF-16 code units (as `slice(0, n)` in the browser and Node).
-func firstUTF16Units(s string, n int) string {
-	units := 0
-	for i, r := range s {
-		w := len(utf16.Encode([]rune{r}))
-		if units+w > n {
-			return s[:i]
-		}
-		units += w
-	}
-	return s
 }
 
 func (m *runModel) itemView(i *modelItem) RunItem {

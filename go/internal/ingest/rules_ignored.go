@@ -62,7 +62,7 @@ const unknownKeyPlaceholder = "ctxflow.<unprintable or invalid>"
 // maxShownKey, else a placeholder.
 func shownKey(reason, key string) string {
 	if reason == ReasonUnknownKey {
-		if unknownKeyShape.MatchString(key) && utf16Len(key) <= maxShownKey {
+		if unknownKeyShape.MatchString(key) && wire.UTF16Len(key) <= maxShownKey {
 			return key
 		}
 		return unknownKeyPlaceholder

@@ -1,8 +1,6 @@
 package envkeys
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"time"
 )
 
@@ -23,12 +21,6 @@ type Key struct {
 	LastRejectedAt      *time.Time
 	LastRejectionReason *string
 	ReplacedByID        *string
-}
-
-// hashSecret is the SHA-256 hex of the full secret: the only form in which a key is stored.
-func hashSecret(secret string) string {
-	sum := sha256.Sum256([]byte(secret))
-	return hex.EncodeToString(sum[:])
 }
 
 // secretOf is the secret from the prefix (`ctx_` and 8 hex chars) and the random part (43 base64url chars).
