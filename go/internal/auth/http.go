@@ -97,8 +97,11 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
 		a.keyFailure(r.Context(), err)
 	case presentedToken(r):
-		// An OAuth access token is valid on the MCP server only; there is none on a contract route.
-		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
+		// An OAuth access token is valid on the MCP server only; there is none on a contract route. The MCP
+		// endpoint writes its own challenge.
+		if !guard.IsMCP(r.Context()) {
+			setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
+		}
 		err = apierr.NewUnauthorized()
 	default:
 		cred = guard.CredentialSession
@@ -128,8 +131,22 @@ func (a *Authenticator) keyFailure(ctx context.Context, err error) {
 	switch {
 	case errors.As(err, &rl):
 		setHeader(ctx, "Retry-After", strconv.Itoa(rl.RetryAfter))
-	case errors.As(err, &de) && de.Code == apierr.Unauthorized:
+	case errors.As(err, &de) && de.Code == apierr.Unauthorized && !guard.IsMCP(ctx):
 		setHeader(ctx, "WWW-Authenticate", "Bearer")
+	}
+}
+
+// MCPChallenge is the WWW-Authenticate value of a 401 on the MCP endpoint: it names the document that tells an OAuth
+// client where to authorize (RFC 9728 section 5.1) and, when the client sent an access token that was refused, adds
+// error="invalid_token" (RFC 6750).
+func MCPChallenge(cfg Config, path string) func(r *http.Request) string {
+	origin, _ := OriginOf(cfg.BaseURL)
+	challenge := `Bearer resource_metadata="` + origin + "/.well-known/oauth-protected-resource" + path + `"`
+	return func(r *http.Request) string {
+		if presentedToken(r) {
+			return challenge + `, error="invalid_token"`
+		}
+		return challenge
 	}
 }
 

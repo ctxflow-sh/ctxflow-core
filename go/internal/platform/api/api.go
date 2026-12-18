@@ -54,8 +54,12 @@ type API struct {
 	// keep405 are the route patterns whose wrong-method answer stays 405 (see Answer405).
 	keep405 map[string]bool
 	ids     map[string]bool
-	sealed  bool
-	docs    docs
+	// challenges are the WWW-Authenticate values of the raw routes that ask for one (see Challenge).
+	challenges map[string]func(*http.Request) string
+	// tools are the operations MCP exposes, by operation id; built by Handler.
+	tools  map[string]*toolPlan
+	sealed bool
+	docs   docs
 }
 
 type routeKey struct{ method, path string }
@@ -63,7 +67,8 @@ type routeKey struct{ method, path string }
 // entry is what the registry knows about a route: its guard and, for a contract operation, its metadata.
 type entry struct {
 	guard guard.Kind
-	info  *Info // nil for a raw route
+	info  *Info      // nil for a raw route
+	oc    *opContext // nil for a raw route
 }
 
 var installOnce sync.Once
@@ -98,6 +103,8 @@ func New(cfg Config) *API {
 		entries: map[routeKey]*entry{},
 		keep405: map[string]bool{},
 		ids:     map[string]bool{},
+
+		challenges: map[string]func(*http.Request) string{},
 	}
 	// GetHead answers HEAD with the handler of the GET route (net/http drops the body), so an
 	// uptime monitor that uses HEAD works; it adds no route.
@@ -192,7 +199,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 	a.documentErrors(oc.doc, declared)
 
 	info := infoOf(op, g, declared)
-	a.entries[key] = &entry{guard: g.Kind(), info: &info}
+	a.entries[key] = &entry{guard: g.Kind(), info: &info, oc: oc}
 }
 
 // RawOption changes how a Raw route behaves.
@@ -203,6 +210,12 @@ type RawOption func(a *API, path string)
 // rules for the methods (MCP) asks for the 405.
 func Answer405() RawOption {
 	return func(a *API, path string) { a.keep405[path] = true }
+}
+
+// Challenge sets the WWW-Authenticate header of the 401 that the guard of a raw route answers, from the request. A
+// protocol endpoint with an authorization scheme of its own (MCP names the OAuth document) asks for it.
+func Challenge(header func(r *http.Request) string) RawOption {
+	return func(a *API, path string) { a.challenges[path] = header }
 }
 
 // Raw mounts a plain handler outside the contract (a file, a stream, a protocol of its own). It
@@ -225,6 +238,9 @@ func Raw[P any](a *API, method, path string, g guard.Guard[P], h func(w http.Res
 	a.router.Method(method, path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, err := g.Check(a.cfg.Auth, guard.Call{Request: r, ProjectID: projectIDOf(r)})
 		if err != nil {
+			if de, ok := asDomain(err); ok && de.Code == apierr.Unauthorized && a.challenges[path] != nil {
+				w.Header().Set("WWW-Authenticate", a.challenges[path](r))
+			}
 			writeEnvelope(w, a.failure(method+" "+path, err, declared))
 			return
 		}

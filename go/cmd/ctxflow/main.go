@@ -23,6 +23,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/mcp"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -149,6 +150,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
+	mcp.Register(contract, mcp.Config{Version: version, Challenge: auth.MCPChallenge(authCfg, mcp.Path)})
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
 		PurgeIdle: purger.WhenIdle,
