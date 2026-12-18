@@ -193,8 +193,8 @@ func (r *headReader) isAsked(user *string) bool {
 // callUsers is the user of each call of the traces, by `trace|span id` of each of its rows.
 func (r *headReader) callUsers(ctx context.Context, traceIDs []string) (map[string]*string, error) {
 	users := map[string]*string{}
-	for start := 0; start < len(traceIDs); start += maxLabelTraces {
-		part := traceIDs[start:min(start+maxLabelTraces, len(traceIDs))]
+	for start := 0; start < len(traceIDs); start += maxCallUserTraces {
+		part := traceIDs[start:min(start+maxCallUserTraces, len(traceIDs))]
 		rows, err := loadCallUsers(ctx, r.tx, r.env, part)
 		if err != nil {
 			return nil, err
@@ -207,3 +207,6 @@ func (r *headReader) callUsers(ctx context.Context, traceIDs []string) (map[stri
 	}
 	return users, nil
 }
+
+// maxCallUserTraces is the traces whose call users one statement reads.
+const maxCallUserTraces = 100

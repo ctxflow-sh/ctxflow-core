@@ -238,7 +238,8 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
   AND t.id = ANY(@ids::bigint[]) AND t.value IS NOT NULL AND t.received_at >= @live_from AND t.received_at >= @floor;
 
 -- name: IssueCountConversations :one
--- How many conversations the filters match (a conversation list with no page and no kind). The agent filter asks for the
+-- How many conversations the filters match (a conversation list with no page and no kind); with has_stale, only those
+-- that hold one of the stale traces. The agent filter asks for the
 -- exact turn spans of the agent (no sub-agent), not the superset the list narrows with.
 with recursive ag as (
   select m.trace_id, m.span_id, m.parent_span_id from span m
@@ -278,7 +279,10 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
     group by s.conversation_key) k
   group by k.conversation_key
   having case when @active::bool then max(k.last_seen) >= @from_at::timestamptz else min(k.first_seen) >= @from_at::timestamptz end
-     and min(k.first_seen) < @to_at::timestamptz) c;
+     and min(k.first_seen) < @to_at::timestamptz
+     and (not @has_stale::bool or k.conversation_key in (select x.conversation_key from span x
+       where x.tenant_id = @tenant_id AND x.project_id = @project_id AND x.environment_id = @environment_id and x.received_at >= @received_floor
+         and x.conversation_key is not null and x.trace_id = any(@stale_traces::text[])))) c;
 
 -- name: IssueCountKinds :many
 -- Of the conversations that match the filters, how many have at least one omission of each kind that SQL can count

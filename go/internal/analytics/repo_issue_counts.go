@@ -8,7 +8,13 @@ import (
 )
 
 func countIssueConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (int, error) {
+	return countIssueConversationsOf(ctx, tx, env, q, nil)
+}
+
+// countIssueConversationsOf counts the conversations the filters match; with stale traces, only those that hold one.
+func countIssueConversationsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery, stale []string) (int, error) {
 	n, err := New(db.Q(tx)).IssueCountConversations(ctx, IssueCountConversationsParams{
+		HasStale: stale != nil, StaleTraces: stale,
 		Active: q.Active, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ReceivedFloor: env.ReceivedFrom(),
 		HasAgent: q.Agent != "", Agent: q.Agent, HasUser: q.User != "", EndUser: q.User, HasDocument: q.Document != "", Document: q.Document,
 		FromAt: env.RaiseToFloor(q.From), ToAt: q.To,

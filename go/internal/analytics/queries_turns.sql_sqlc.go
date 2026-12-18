@@ -589,7 +589,7 @@ const issueCountConversations = `-- name: IssueCountConversations :one
 with recursive ag as (
   select m.trace_id, m.span_id, m.parent_span_id from span m
   where $6::bool and m.tenant_id = $2 AND m.project_id = $3 AND m.environment_id = $4 and m.received_at >= $5
-    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $13::text),
+    and m.turn_kind = 'agent' and coalesce(m.agent_name, m.agent_key) = $15::text),
 ag_up(trace_id, span_id, next, state, depth) as (
   select a.trace_id, a.span_id, a.parent_span_id, 0, 0 from ag a where a.parent_span_id is not null
   union all
@@ -624,7 +624,10 @@ select count(*)::bigint as n from (select k.conversation_key, min(k.first_seen) 
     group by s.conversation_key) k
   group by k.conversation_key
   having case when $1::bool then max(k.last_seen) >= $11::timestamptz else min(k.first_seen) >= $11::timestamptz end
-     and min(k.first_seen) < $12::timestamptz) c
+     and min(k.first_seen) < $12::timestamptz
+     and (not $13::bool or k.conversation_key in (select x.conversation_key from span x
+       where x.tenant_id = $2 AND x.project_id = $3 AND x.environment_id = $4 and x.received_at >= $5
+         and x.conversation_key is not null and x.trace_id = any($14::text[])))) c
 `
 
 type IssueCountConversationsParams struct {
@@ -640,10 +643,13 @@ type IssueCountConversationsParams struct {
 	Document      string
 	FromAt        time.Time
 	ToAt          time.Time
+	HasStale      bool
+	StaleTraces   []string
 	Agent         string
 }
 
-// How many conversations the filters match (a conversation list with no page and no kind). The agent filter asks for the
+// How many conversations the filters match (a conversation list with no page and no kind); with has_stale, only those
+// that hold one of the stale traces. The agent filter asks for the
 // exact turn spans of the agent (no sub-agent), not the superset the list narrows with.
 func (q *Queries) IssueCountConversations(ctx context.Context, arg IssueCountConversationsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, issueCountConversations,
@@ -659,6 +665,8 @@ func (q *Queries) IssueCountConversations(ctx context.Context, arg IssueCountCon
 		arg.Document,
 		arg.FromAt,
 		arg.ToAt,
+		arg.HasStale,
+		arg.StaleTraces,
 		arg.Agent,
 	)
 	var n int64

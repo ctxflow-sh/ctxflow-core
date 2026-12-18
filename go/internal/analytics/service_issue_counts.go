@@ -79,7 +79,7 @@ func issueCountsOf(ctx context.Context, tx db.TenantTx, env db.Environment, q Co
 const staleContext = "stale_context"
 
 // lineageCappedReason is why a stale_context count is partial: the lineage of the window was cut.
-const lineageCappedReason = "The lineage of the window was cut at its limit"
+const lineageCappedReason = c6CappedReason
 
 // staleCount is the conversations with a stale item, and whether the lineage read of the window was cut.
 type staleCount struct {
@@ -87,9 +87,21 @@ type staleCount struct {
 	truncated     bool
 }
 
-// staleConversations is the one seam of the stale_context count: the conversations of the filters with a stale item.
-// The lineage of the retrieved items (C4 and C6) is not computed by this server yet, so the kind is unavailable and
-// this is never called; it is where that count goes once the lineage lands.
-func staleConversations(context.Context, db.TenantTx, db.Environment, ConversationQuery) (staleCount, error) {
-	return staleCount{}, nil
+// staleConversations is the conversations of the filters with a stale item: the lineage of the window gives the stale
+// traces, and those that hold one are counted among the conversations the filters match.
+func staleConversations(ctx context.Context, tx db.TenantTx, env db.Environment, q ConversationQuery) (staleCount, error) {
+	scope := C6Scope{From: &q.From, To: &q.To}
+	if q.Agent != "" {
+		scope.Agent = &q.Agent
+	}
+	agg, err := c6Aggregate(ctx, tx, env, scope, C6Options{StaleTurns: true})
+	if err != nil {
+		return staleCount{}, err
+	}
+	out := staleCount{truncated: agg.Coverage.Truncated}
+	if len(agg.StaleTurns) == 0 {
+		return out, nil
+	}
+	out.conversations, err = countIssueConversationsOf(ctx, tx, env, q, agg.StaleTurns)
+	return out, err
 }
