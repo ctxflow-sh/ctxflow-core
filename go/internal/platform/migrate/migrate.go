@@ -1,0 +1,279 @@
+// Package migrate applies the goose migrations of the core, adopts a database that drizzle migrated, and checks
+// at boot that the schema is not behind the build.
+//
+// The migrator needs a direct connection to Postgres (not a transaction-mode pooler): the advisory lock that
+// serializes runs is a session lock, and it must live as long as the run.
+package migrate
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/migrations"
+)
+
+const (
+	// lockKey is the key of the session advisory lock. It is the one of scripts/db-migrate.ts, so the TypeScript
+	// migrator and this one exclude each other while both exist.
+	lockKey = "ctxflow:db-migrate"
+	// lockPoll is how often a run that waits for the lock tries again.
+	lockPoll = 500 * time.Millisecond
+	// lockWait is the longest a run waits for another migrator.
+	lockWait = 5 * time.Minute
+	// lockTimeout is the lock_timeout of every connection: a stuck session must not block a migration forever.
+	lockTimeout = "10000"
+	// appRole is the role of the application: it may read the version table and nothing else.
+	appRole = "ctxflow_app"
+)
+
+// ErrNotMigrated means the database has no goose bookkeeping and no drizzle bookkeeping: it was never migrated.
+var ErrNotMigrated = errors.New("the database is not migrated: run `ctxflow migrate`")
+
+// ErrNotAdopted means a drizzle-migrated database that goose does not know yet.
+var ErrNotAdopted = errors.New("the database was migrated by drizzle and is not adopted: run `ctxflow migrate adopt`")
+
+// Open returns a database handle for the migrator. url must be a direct connection of the owner role. Statements go
+// over the simple protocol, so that a migration file may hold several statements.
+func Open(url string) (*sql.DB, error) {
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		return nil, errors.New("the database URL is not valid")
+	}
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	cfg.RuntimeParams["lock_timeout"] = lockTimeout
+	return stdlib.OpenDB(*cfg), nil
+}
+
+// Migrator runs the migrations of an embedded filesystem on one database.
+type Migrator struct {
+	db       *sql.DB
+	fsys     fs.FS
+	manifest []Entry
+	out      io.Writer
+}
+
+// New returns a migrator over the embedded migrations. Progress is written to out.
+func New(db *sql.DB, out io.Writer) (*Migrator, error) {
+	data, err := migrations.Manifest()
+	if err != nil {
+		return nil, fmt.Errorf("read drizzle manifest: %w", err)
+	}
+	manifest, err := parseManifest(data)
+	if err != nil {
+		return nil, err
+	}
+	return &Migrator{db: db, fsys: migrations.FS(), manifest: manifest, out: out}, nil
+}
+
+func (m *Migrator) provider() (*goose.Provider, error) {
+	// No session locker: the run holds its own lock (see locked), the same one for every command.
+	p, err := goose.NewProvider(goose.DialectPostgres, m.db, m.fsys)
+	if err != nil {
+		return nil, fmt.Errorf("open migrations: %w", err)
+	}
+	return p, nil
+}
+
+// locked runs fn while this process holds the migration advisory lock of the database.
+func (m *Migrator) locked(ctx context.Context, fn func(context.Context) error) (err error) {
+	conn, err := m.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	ctx, cancel := context.WithTimeout(ctx, lockWait)
+	defer cancel()
+	waited := false
+	for {
+		var got bool
+		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", lockKey).Scan(&got); err != nil {
+			return fmt.Errorf("take the migration lock: %w", err)
+		}
+		if got {
+			break
+		}
+		if !waited {
+			_, _ = fmt.Fprintln(m.out, "migrate: another migrator holds the lock, waiting")
+			waited = true
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the migration lock: %w", ctx.Err())
+		case <-time.After(lockPoll):
+		}
+	}
+	defer func() {
+		// The session lock goes away with the connection; this unlock is for a clean exit.
+		_, uerr := conn.ExecContext(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock(hashtextextended($1, 0))", lockKey)
+		err = errors.Join(err, uerr)
+	}()
+	return fn(ctx)
+}
+
+// state is what the database says about its migrations.
+type state struct {
+	goose   bool  // the goose version table exists
+	drizzle bool  // the drizzle bookkeeping table exists
+	current int64 // highest applied goose version, 0 when none
+}
+
+func readState(ctx context.Context, db *sql.DB) (state, error) {
+	var s state
+	// pg_class, not to_regclass('drizzle...'): the app role has no USAGE on the drizzle schema.
+	err := db.QueryRowContext(ctx, `SELECT to_regclass('goose_db_version') IS NOT NULL,
+		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		        WHERE n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations')`).Scan(&s.goose, &s.drizzle)
+	if err != nil {
+		return s, fmt.Errorf("read the migration state: %w", err)
+	}
+	if !s.goose {
+		return s, nil
+	}
+	err = db.QueryRowContext(ctx, "SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied").Scan(&s.current)
+	if err != nil {
+		return s, fmt.Errorf("read the goose version: %w", err)
+	}
+	return s, nil
+}
+
+// Up applies the pending migrations. A drizzle-migrated database that is not adopted is refused.
+func (m *Migrator) Up(ctx context.Context) error {
+	return m.locked(ctx, func(ctx context.Context) error {
+		st, err := readState(ctx, m.db)
+		if err != nil {
+			return err
+		}
+		if st.drizzle && st.current == 0 {
+			return ErrNotAdopted
+		}
+		p, err := m.provider()
+		if err != nil {
+			return err
+		}
+		// Create the version table first, to take its privileges away from the app role before the migrations run.
+		if _, err := p.GetDBVersion(ctx); err != nil {
+			return fmt.Errorf("create the version table: %w", err)
+		}
+		if err := m.restrictVersionTable(ctx); err != nil {
+			return err
+		}
+		results, err := p.Up(ctx)
+		for _, r := range results {
+			if r.Error == nil {
+				_, _ = fmt.Fprintf(m.out, "migrate: applied %s (%s)\n", r.Source.Path, r.Duration.Round(time.Millisecond))
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("apply migrations: %w", err)
+		}
+		if len(results) == 0 {
+			_, _ = fmt.Fprintln(m.out, "migrate: nothing to apply.")
+		}
+		return nil
+	})
+}
+
+// restrictVersionTable leaves the app role with SELECT on the version table. The default privileges of the owner
+// would let it write there, and a write there would corrupt the migrations.
+func (m *Migrator) restrictVersionTable(ctx context.Context) error {
+	_, err := m.db.ExecContext(ctx, `
+		REVOKE ALL ON TABLE goose_db_version FROM `+appRole+`;
+		GRANT SELECT ON TABLE goose_db_version TO `+appRole+`;
+		DO $$ BEGIN
+		  EXECUTE format('REVOKE ALL ON SEQUENCE %s FROM `+appRole+`', pg_get_serial_sequence('goose_db_version', 'id'));
+		END $$;`)
+	if err != nil {
+		return fmt.Errorf("restrict the version table: %w", err)
+	}
+	return nil
+}
+
+// Status prints the state of every embedded migration. It does not change the database.
+func (m *Migrator) Status(ctx context.Context) error {
+	st, err := readState(ctx, m.db)
+	if err != nil {
+		return err
+	}
+	if !st.goose {
+		if st.drizzle {
+			return ErrNotAdopted
+		}
+		return ErrNotMigrated
+	}
+	p, err := m.provider()
+	if err != nil {
+		return err
+	}
+	rows, err := p.Status(ctx)
+	if err != nil {
+		return fmt.Errorf("read the status: %w", err)
+	}
+	for _, r := range rows {
+		applied := "pending"
+		if r.State == goose.StateApplied {
+			applied = "applied " + r.AppliedAt.Format(time.RFC3339)
+		}
+		_, _ = fmt.Fprintf(m.out, "%-40s %s\n", r.Source.Path, applied)
+	}
+	return nil
+}
+
+// Verify is the boot guard: it returns an error when the schema is behind the embedded migrations, or when the
+// database was migrated by drizzle and is not adopted. ahead is true when the database has migrations this build does
+// not know (an older build started after an upgrade): the caller should log a warning and go on.
+// It only reads, and needs SELECT on the version table, which the app role has.
+func Verify(ctx context.Context, db *sql.DB) (ahead bool, err error) {
+	st, err := readState(ctx, db)
+	if err != nil {
+		return false, err
+	}
+	if !st.goose || st.current == 0 {
+		if st.drizzle {
+			return false, ErrNotAdopted
+		}
+		return false, ErrNotMigrated
+	}
+	latest, err := latestVersion(migrations.FS())
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case st.current < latest:
+		return false, fmt.Errorf("the database schema (version %d) is older than this build (version %d): run `ctxflow migrate`", st.current, latest)
+	case st.current > latest:
+		return true, nil
+	}
+	return false, nil
+}
+
+// latestVersion is the highest version among the migration files of fsys (named NNNNN_name.sql).
+func latestVersion(fsys fs.FS) (int64, error) {
+	names, err := fs.Glob(fsys, "*.sql")
+	if err != nil {
+		return 0, fmt.Errorf("list migrations: %w", err)
+	}
+	var latest int64
+	for _, name := range names {
+		prefix, _, _ := strings.Cut(name, "_")
+		v, err := strconv.ParseInt(prefix, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("migration %q: name must start with its version number", name)
+		}
+		latest = max(latest, v)
+	}
+	if latest == 0 {
+		return 0, errors.New("no embedded migrations")
+	}
+	return latest, nil
+}
