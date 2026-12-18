@@ -8,7 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
-// loadMetricSums is the sums of M3, M4 and M5 over the window, by metric id. The window starts no earlier than the
+// loadMetricSums is the sums of retrievals with ids, tool calls linked and turns rebuilt over the window, by metric id. The window starts no earlier than the
 // retention floor.
 func loadMetricSums(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, agent string) (map[string]metricSum, error) {
 	p := MetricSumsParams{
@@ -23,6 +23,8 @@ func loadMetricSums(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 		return nil, fmt.Errorf("metric sums: %w", err)
 	}
 	return map[string]metricSum{
-		"M3": {int(r.M3N), int(r.M3D)}, "M4": {int(r.M4N), int(r.M4D)}, "M5": {int(r.M5N), int(r.M5D)},
+		metricRetrievalsWithIDs: {int(r.RetrievalsWithIdsN), int(r.RetrievalsWithIdsD)},
+		metricToolCallsLinked:   {int(r.ToolCallsLinkedN), int(r.ToolCallsLinkedD)},
+		metricTurnsRebuilt:      {int(r.TurnsRebuiltN), int(r.TurnsRebuiltD)},
 	}, nil
 }

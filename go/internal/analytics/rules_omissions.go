@@ -14,8 +14,8 @@ import (
 // stale-context omissions of a turn and the per-tool stats as pure functions of what the repo reads. The reference is
 // server/analytics/omissions.repo.ts, shared/omissions.ts and the tool part of server/analytics/actions.repo.ts.
 
-// c6CappedReason is why a count of `stale_context` is an undercount: the engine reads the newest items only.
-const c6CappedReason = "Counted on the newest 20,000 retrieved items of the range"
+// staleContextCappedReason is why a count of `stale_context` is an undercount: the engine reads the newest items only.
+const staleContextCappedReason = "Counted on the newest 20,000 retrieved items of the range"
 
 // Omission list paging: a slice of the window is a day wide and doubles up to four days while it finds nothing, and one
 // page makes at most maxScans candidate reads before it returns a short page with the cursor of where it stopped.
@@ -83,20 +83,20 @@ type OmissionPage struct {
 	Unavailable []UnavailableOmissionKind
 }
 
-// needsKnownC6 is whether a kind needs a known C6 state on some item of the slice, else a count of 0 would be a guess.
-func needsKnownC6(kind string) bool { return kind == "stale_context" }
+// needsKnownSourceState is whether a kind needs a known source state on some item of the slice, else a count of 0 would be a guess.
+func needsKnownSourceState(kind string) bool { return kind == "stale_context" }
 
-// kindReasons is why each kind is unavailable, nil when it is available. c6 is why C6 cannot be shown in the scope of
+// kindReasons is why each kind is unavailable, nil when it is available. staleWhy is why stale context cannot be shown in the scope of
 // the call, nil when some item has a known state or the scope was not checked (the kind is then judged by its signals).
-func kindReasons(present map[Signal]bool, hasRetrieval bool, c6 *why) map[string]*why {
+func kindReasons(present map[Signal]bool, hasRetrieval bool, staleWhy *why) map[string]*why {
 	out := make(map[string]*why, len(omissionKinds))
 	for _, kind := range omissionKinds {
 		spec := omissionSpecs[kind]
 		w := unavailableWhy(spec.requires, spec.needsRetrieval, present, hasRetrieval)
 		switch {
 		case w != nil:
-		case needsKnownC6(kind):
-			w = c6
+		case needsKnownSourceState(kind):
+			w = staleWhy
 		}
 		out[kind] = w
 	}
@@ -136,9 +136,9 @@ func splitKinds(reasons map[string]*why, only string) (available []string, unava
 	return available, unavailable
 }
 
-// omissionSummaryOf is the summary: every kind, an unavailable one with its reason and no count. stale is the C6
+// omissionSummaryOf is the summary: every kind, an unavailable one with its reason and no count. stale is the stale context
 // aggregate of the slice, nil when it was not computed.
-func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*why, counts map[string]int, stale *C6Aggregate) OmissionSummary {
+func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*why, counts map[string]int, stale *StaleContextAggregate) OmissionSummary {
 	out := OmissionSummary{EnvironmentID: env, From: from, To: to, AgentID: agent, Kinds: make([]OmissionKindSummary, len(omissionKinds))}
 	for i, kind := range omissionKinds {
 		spec := omissionLabels[kind]
@@ -150,7 +150,7 @@ func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*
 			n := counts[kind]
 			k.Status, k.Count = "available", &n
 			if kind == "stale_context" && stale != nil && stale.Coverage.Truncated {
-				k.PartialReason = strp(c6CappedReason)
+				k.PartialReason = strp(staleContextCappedReason)
 			}
 		}
 		out.Kinds[i] = k
@@ -158,8 +158,8 @@ func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*
 	return out
 }
 
-// c6UnavailableOf is why C6 cannot be shown (no item has a known state) and what unlocks it; nil when it can.
-func c6UnavailableOf(c C6Coverage) *why {
+// staleContextUnavailableOf is why stale context cannot be shown (no item has a known state) and what unlocks it; nil when it can.
+func staleContextUnavailableOf(c StaleContextCoverage) *why {
 	if c.Known > 0 {
 		return nil
 	}

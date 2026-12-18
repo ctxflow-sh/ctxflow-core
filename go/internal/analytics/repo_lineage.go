@@ -13,7 +13,7 @@ import (
 
 // The reads of the lineage engine. Every one shows only what was received at or after the retention floor.
 
-// loadLineageChunkWrites is the index writes and deletes of these chunks, with the C1 keys completed from the chunk spans.
+// loadLineageChunkWrites is the index writes and deletes of these chunks, with the declared source keys completed from the chunk spans.
 func loadLineageChunkWrites(ctx context.Context, tx db.TenantTx, env db.Environment, chunkIDs []string) ([]chunkWrite, error) {
 	bodies, err := New(db.Q(tx)).LineageChunkEvents(ctx, LineageChunkEventsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ChunkIds: chunkIDs, Floor: env.ReceivedFrom(),
@@ -114,7 +114,7 @@ func sliceItemsOf(bodies [][]byte, what string) (items []sliceItem, callsCut boo
 
 // loadSliceItems is the retrieved items of the scope, one per (turn, item): the newest first, at most limit; truncated
 // is true when the slice has more items, or more tool spans than the read looks at (callsPerItem times the limit).
-func loadSliceItems(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, limit, callsPerItem int) ([]sliceItem, bool, error) {
+func loadSliceItems(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, limit, callsPerItem int) ([]sliceItem, bool, error) {
 	bodies, err := New(db.Q(tx)).LineageSliceItems(ctx, LineageSliceItemsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
 		FromAt: raisedFrom(env, scope.From), ToAt: scope.To, Agent: scope.Agent,
@@ -132,7 +132,7 @@ func loadSliceItems(ctx context.Context, tx db.TenantTx, env db.Environment, sco
 }
 
 // loadProbeItems is the items of the newest tool spans of the scope by arrival, at most limit.
-func loadProbeItems(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, limit int) ([]sliceItem, error) {
+func loadProbeItems(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, limit int) ([]sliceItem, error) {
 	bodies, err := New(db.Q(tx)).LineageProbeItems(ctx, LineageProbeItemsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Floor: env.ReceivedFrom(),
 		FromAt: raisedFrom(env, scope.From), ToAt: scope.To, Agent: scope.Agent, SpanLimit: int64(limit * 2), RowLimit: int64(limit + 1),

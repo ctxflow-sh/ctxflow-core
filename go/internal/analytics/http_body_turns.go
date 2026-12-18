@@ -105,7 +105,7 @@ type PublishedBody struct {
 	Hash         *string                    `json:"hash" nullable:"true"`
 	Version      *string                    `json:"version" nullable:"true"`
 	VersionFacts api.Nullable[VersionFacts] `json:"versionFacts"`
-	Level        *string                    `json:"level" nullable:"true" enum:"N1,N2"`
+	Level        *string                    `json:"level" nullable:"true" enum:"versions-only,content-hashes"`
 }
 
 // LatestSourceBody is the state of the source now.
@@ -115,7 +115,7 @@ type LatestSourceBody struct {
 	Hash         *string                    `json:"hash" nullable:"true"`
 	ObservedAt   string                     `json:"observedAt"`
 	Deleted      bool                       `json:"deleted"`
-	Level        string                     `json:"level" enum:"N1,N2"`
+	Level        string                     `json:"level" enum:"versions-only,content-hashes"`
 }
 
 // ItemLineageBody is the lineage of one retrieved item.
@@ -127,11 +127,11 @@ type ItemLineageBody struct {
 	ValidityReason     string                         `json:"validityReason"`
 	ValidityUnlockedBy *string                        `json:"validityUnlockedBy" nullable:"true"`
 	SourceState        string                         `json:"sourceState" enum:"current,stale,unknown,ambiguous"`
-	SourceReasonCode   string                         `json:"sourceReasonCode" enum:"source_deleted,chunk_deleted,hash_mismatch,hash_match,version_mismatch,version_match,not_verifiable,content_mismatch,hash_ambiguous,within_poll_window,resync_gap,multiple_sources,multiple_indexes,no_source_id,no_item_hash,source_not_observed,source_level_n1,no_published_hash,no_source_signal,no_retrieval_time"`
+	SourceReasonCode   string                         `json:"sourceReasonCode" enum:"source_deleted,chunk_deleted,hash_mismatch,hash_match,version_mismatch,version_match,not_verifiable,content_mismatch,hash_ambiguous,within_poll_window,resync_gap,multiple_sources,multiple_indexes,no_source_id,no_item_hash,source_not_observed,source_level_versions_only,no_published_hash,no_source_signal,no_retrieval_time"`
 	SourceReason       string                         `json:"sourceReason"`
 	SourceUnlockedBy   *string                        `json:"sourceUnlockedBy" nullable:"true"`
 	Published          PublishedBody                  `json:"published"`
-	HashOrigin         *string                        `json:"hashOrigin" nullable:"true" enum:"span,index-c1"`
+	HashOrigin         *string                        `json:"hashOrigin" nullable:"true" enum:"span,index"`
 	VersionsLookedUp   bool                           `json:"versionsLookedUp"`
 	Latest             api.Nullable[LatestSourceBody] `json:"latest"`
 	Confidence         string                         `json:"confidence" enum:"verified,observed,unresolved"`
@@ -147,7 +147,7 @@ type ContextItemBody struct {
 	Kind           string                     `json:"kind"`
 	Ref            string                     `json:"ref"`
 	Score          *float64                   `json:"score" nullable:"true"`
-	DeclaredC1     map[string]string          `json:"declaredC1" nullable:"true"`
+	DeclaredSource map[string]string          `json:"declaredSource" nullable:"true"`
 	HasContentHash bool                       `json:"hasContentHash"`
 	ChunkOrdinal   *int                       `json:"chunkOrdinal" nullable:"true"`
 	Version        api.Nullable[VersionFacts] `json:"version"`
@@ -267,7 +267,7 @@ func toolCallBodyOf(c ToolCallView) ToolCallBody {
 	items := make([]ContextItemBody, len(c.ContextItems))
 	for i, it := range c.ContextItems {
 		items[i] = ContextItemBody{
-			Rank: it.Rank, Kind: it.Kind, Ref: it.Ref, Score: it.Score, DeclaredC1: it.DeclaredC1, HasContentHash: it.HasContentHash,
+			Rank: it.Rank, Kind: it.Kind, Ref: it.Ref, Score: it.Score, DeclaredSource: it.DeclaredSource, HasContentHash: it.HasContentHash,
 			ChunkOrdinal: it.ChunkOrdinal, Version: nullableOf(it.Version), SourceTitle: it.SourceTitle, Lineage: lineageBodyOf(it.Lineage),
 		}
 	}

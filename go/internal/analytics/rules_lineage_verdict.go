@@ -13,22 +13,22 @@ func lineageVerdict(s evalSubject, env lineageEnv, index []indexEvt, sources *so
 		v := floorTq(*s.t)
 		tq = &v
 	}
-	c4 := c4Of(s, env, index, tq)
+	chunk := chunkValidityOf(s, env, index, tq)
 	eff := effectiveVersionOf(s, index, tq)
-	cands := hashCandidatesOf(s, c4.perIndex)
+	cands := hashCandidatesOf(s, chunk.perIndex)
 	outs := make([]candidateOutcome, len(cands))
 	states := map[string]bool{}
 	for i, c := range cands {
-		outs[i] = candidateOutcome{cand: c, out: c6OfHash(s, env, sources, c.hash, eff, tq)}
+		outs[i] = candidateOutcome{cand: c, out: sourceStateOfHash(s, env, sources, c.hash, eff, tq)}
 		states[outs[i].out.state] = true
 	}
 	first := firstByOrd(outs)
 	state, reason := mergeCandidateOutcomes(outs)
 	// A chunk deleted from the index at or before the read is stale whatever its source says.
-	if c4.validity == "not_valid" && c4.reason == "deleted_before_t" && state != stateStale {
+	if chunk.validity == "not_valid" && chunk.reason == "deleted_before_t" && state != stateStale {
 		state, reason = stateStale, "chunk_deleted"
 	}
-	indexSeqs := indexSeqsOf(c4.perIndex)
+	indexSeqs := indexSeqsOf(chunk.perIndex)
 	if len(states) > 1 {
 		for _, o := range outs {
 			if o.cand.seq > 0 {
@@ -42,10 +42,10 @@ func lineageVerdict(s evalSubject, env lineageEnv, index []indexEvt, sources *so
 	}
 	indexSeqs, sourceSeqs = uniqSorted(indexSeqs), uniqSorted(sourceSeqs)
 	return Verdict{
-		Validity: c4.validity, ValidityReasonCode: c4.reason, SourceState: state, SourceReasonCode: reason,
+		Validity: chunk.validity, ValidityReasonCode: chunk.reason, SourceState: state, SourceReasonCode: reason,
 		PublishedHash: first.out.hash, PublishedVersion: first.out.version, PublishedLevel: first.out.level,
-		SourceName: first.out.writer, HashOrigin: hashOriginOf(s, c4.perIndex), Confidence: confidenceOf(state, c4.perIndex),
-		IndexNames: indexNamesOf(c4.perIndex), IndexEventSeqs: indexSeqs, SourceEventSeqs: sourceSeqs,
+		SourceName: first.out.writer, HashOrigin: hashOriginOf(s, chunk.perIndex), Confidence: confidenceOf(state, chunk.perIndex),
+		IndexNames: indexNamesOf(chunk.perIndex), IndexEventSeqs: indexSeqs, SourceEventSeqs: sourceSeqs,
 		IndexEvidenceSeqs: indexSeqs, SourceEvidenceSeqs: sourceSeqs, EvidenceSeqs: slices.Concat(indexSeqs, sourceSeqs),
 	}
 }
@@ -76,7 +76,7 @@ func indexNamesOf(perIndex []indexVerdict) []string {
 	return slices.Compact(names)
 }
 
-// subjectOf is the subject of an item: its kind (an item that cannot be verified is `unverifiable`), its declared C1
+// subjectOf is the subject of an item: its kind (an item that cannot be verified is `unverifiable`), its declared source
 // attributes, and its source key (the declared id bounded, else the one of an index event of the chunk before t).
 func subjectOf(item LineageItem, chunkEvents []indexEvt) evalSubject {
 	declaredID := declaredValue(item.Declared, declaredIDKey)
@@ -126,7 +126,7 @@ func sourceKeysOf(subjects []evalSubject, items []LineageItem, kind string) []st
 
 // latestSourceEvent is the newest source event of the source, any time; nil when none.
 func latestSourceEvent(env lineageEnv, s evalSubject, sources *sourceGroups) *SourceEvent {
-	if !env.hasS10 || s.sourceKey == nil || sources == nil {
+	if !env.hasSourceReads || s.sourceKey == nil || sources == nil {
 		return nil
 	}
 	all := sources.all()

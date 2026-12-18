@@ -50,7 +50,7 @@ func invalidCursor() error {
 	return apierr.Of(apierr.Validation, "Invalid cursor", apierr.ValidationData{Issues: []apierr.ValidationIssue{}})
 }
 
-// IndexHealth is the health of the index of the environment: C1 coverage of the live chunks, ID stability, changes
+// IndexHealth is the health of the index of the environment: declared-source coverage of the live chunks, ID stability, changes
 // per day and lag from the source, over `r`.
 func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environmentID string, r Range) (out IndexHealth, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
@@ -69,7 +69,7 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: appliedRange(&r.From, &r.To, false, ""),
 			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
 		}
-		if noIndex := missingWhy([]Signal{S9}, present); noIndex != nil {
+		if noIndex := missingWhy([]Signal{SignalIndexWrites}, present); noIndex != nil {
 			out.Coverage = CoverageSection{Indexes: []IndexCoverage{}, Total: na[Ratio](*noIndex)}
 			out.IDStability = na[[]IDStabilityRow](*noIndex)
 			out.Daily = na[DailyChanges](*noIndex)
@@ -136,14 +136,14 @@ func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 		asOf, offset = cursor.AsOf, cursor.Offset
 	}
 	out := SourceFreshness{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, ""), Sort: "deleted_indexed_first", Items: []SourceRow{}}
-	if noSource := missingWhy([]Signal{S10}, present); noSource != nil {
+	if noSource := missingWhy([]Signal{SignalSourceReads}, present); noSource != nil {
 		out.Totals = SourcesTotals{
 			Observed: na[int](*noSource), ChangedInRange: na[int](*noSource),
 			DeletedIndexed: na[int](*noSource), IndexBehind: na[int](*noSource),
 		}
 		return out, nil
 	}
-	noIndex := missingWhy([]Signal{S9}, present)
+	noIndex := missingWhy([]Signal{SignalIndexWrites}, present)
 	totals, rows, err := loadSources(ctx, tx, env, r.From, asOf, noIndex == nil, offset, p.Limit+1)
 	if err != nil {
 		return out, err
@@ -233,7 +233,7 @@ func (s *Service) offsetPosition(cursor string) (offset int, asOf time.Time, err
 	return parsed.Offset, parsed.AsOf, nil
 }
 
-// Delivered is the chunks given to the model in the range, counted once per turn. It is unavailable without S4.
+// Delivered is the chunks given to the model in the range, counted once per turn. It is unavailable without retrieval ids.
 func (s *Service) Delivered(ctx context.Context, c tenant.Context, environmentID string, r Range) (out Delivered, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		out, err = deliveredIn(ctx, tx, env, r)
@@ -249,7 +249,7 @@ func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	if err != nil {
 		return out, err
 	}
-	if m := missing([]Signal{S4}, present); len(m) > 0 {
+	if m := missing([]Signal{SignalRetrievalIDs}, present); len(m) > 0 {
 		out.Result = unavailable[DeliveredContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
 		return out, nil
 	}
@@ -261,7 +261,7 @@ func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	return out, nil
 }
 
-// Capabilities is S1 to S11 of the environment (seen, when, state, what each unlocks), the derived rows and the
+// Capabilities is every signal of the environment (seen, when, state, what each unlocks), the derived rows and the
 // attributes the ingest left out.
 func (s *Service) Capabilities(ctx context.Context, c tenant.Context, environmentID string) (out EnvironmentCapabilities, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {

@@ -23,7 +23,7 @@ type ContextItemView struct {
 	Kind           string
 	Ref            string
 	Score          *float64
-	DeclaredC1     map[string]string
+	DeclaredSource map[string]string
 	HasContentHash bool
 	ChunkOrdinal   *int
 	Version        *VersionFacts
@@ -321,7 +321,7 @@ func itemViewOf(view TurnView, f flatItem, facts itemFacts, item LineageItem, ev
 		return nil
 	}
 	v := ContextItemView{
-		Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredC1: row.Declared, HasContentHash: row.ContentHash != nil,
+		Rank: row.Rank, Kind: row.Kind, Ref: row.ItemRef, Score: row.Score, DeclaredSource: row.Declared, HasContentHash: row.ContentHash != nil,
 	}
 	v.Version = versionOf(versionKey(nonEmpty(row.Declared[declaredSourceVersion]), nonEmpty(row.Declared[declaredSourceHash])))
 	if t, ok := facts.titles[id]; ok && id != "" {

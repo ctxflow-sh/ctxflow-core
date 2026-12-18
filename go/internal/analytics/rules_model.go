@@ -1,9 +1,9 @@
 package analytics
 
-// IndexCoverage is the C1 coverage of one index: live chunks with a source id and version, over live chunks.
+// IndexCoverage is the declared-source coverage of one index: live chunks with a source id and version, over live chunks.
 type IndexCoverage struct {
 	IndexName  string        `json:"indexName"`
-	Level      string        `json:"level" enum:"N1,N2"`
+	Level      string        `json:"level" enum:"versions-only,content-hashes"`
 	LiveChunks int           `json:"liveChunks"`
 	Coverage   Figure[Ratio] `json:"coverage"`
 }
@@ -14,7 +14,7 @@ type CoverageSection struct {
 	Total   Figure[Ratio]   `json:"total"`
 }
 
-// IDStabilityRow is M2 for one id mode.
+// IDStabilityRow is the ID stability of one id mode.
 type IDStabilityRow struct {
 	IDMode    string        `json:"idMode" enum:"default,deterministic,unknown"`
 	Stability Figure[Ratio] `json:"stability"`
@@ -46,12 +46,12 @@ type LagPending struct {
 
 // LagStats is the lag from the source to the index.
 type LagStats struct {
-	MedianS      *float64   `json:"medianS" nullable:"true"`
-	P95S         *float64   `json:"p95S" nullable:"true"`
-	MaxS         *float64   `json:"maxS" nullable:"true"`
-	Measured     int        `json:"measured"`
-	Pending      LagPending `json:"pending"`
-	UncertaintyS float64    `json:"uncertaintyS"`
+	MedianSeconds *float64   `json:"medianSeconds" nullable:"true"`
+	P95Seconds    *float64   `json:"p95Seconds" nullable:"true"`
+	MaxS          *float64   `json:"maxS" nullable:"true"`
+	Measured      int        `json:"measured"`
+	Pending       LagPending `json:"pending"`
+	UncertaintyS  float64    `json:"uncertaintyS"`
 }
 
 // IndexHealth is the response of the index health view.
@@ -73,7 +73,7 @@ type SourceRow struct {
 	Version        *string       `json:"version" nullable:"true"`
 	VersionFacts   *VersionFacts `json:"versionFacts"`
 	Hash           *string       `json:"hash" nullable:"true"`
-	Level          string        `json:"level" enum:"N1,N2"`
+	Level          string        `json:"level" enum:"versions-only,content-hashes"`
 	Op             string        `json:"op" enum:"insert,update,delete"`
 	LastChangedAt  *string       `json:"lastChangedAt" nullable:"true"`
 	FirstObserved  string        `json:"firstObservedAt"`
@@ -167,9 +167,9 @@ type Delivered struct {
 
 // MatchGuard is the guard against a false 0: do the retrieved ids exist in the index?
 type MatchGuard struct {
-	MatchRate  *Ratio `json:"matchRate"`
-	S4Coverage *Ratio `json:"s4Coverage"`
-	Complete   bool   `json:"complete"`
+	MatchRate           *Ratio `json:"matchRate"`
+	RetrievalIDCoverage *Ratio `json:"retrievalIdCoverage"`
+	Complete            bool   `json:"complete"`
 }
 
 // NeverDocumentRow is a document with live chunks nobody retrieved.
@@ -236,7 +236,7 @@ type SignalUnlock struct {
 	Label string `json:"label"`
 }
 
-// SignalCapability is one signal S1 to S11 of an environment.
+// SignalCapability is one signal of an environment.
 type SignalCapability struct {
 	Signal         string          `json:"signal"`
 	Name           string          `json:"name"`
@@ -284,7 +284,7 @@ type IgnoredAttributesSummary struct {
 	LastSeen *string               `json:"lastSeen" nullable:"true"`
 }
 
-// EnvironmentCapabilities is the response of the capabilities read: always S1 to S11 and the three derived rows.
+// EnvironmentCapabilities is the response of the capabilities read: always every signal of the catalog and the three derived rows.
 type EnvironmentCapabilities struct {
 	EnvironmentID     string                   `json:"environmentId"`
 	Signals           []SignalCapability       `json:"signals"`

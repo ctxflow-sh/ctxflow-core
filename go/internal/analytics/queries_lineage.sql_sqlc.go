@@ -86,7 +86,7 @@ type LineageChunkEventsParams struct {
 
 // Queries of the lineage engine. Every read of `span` shows only rows received at or after the retention floor.
 // The index writes and deletes of these chunks (span_chunk rows of the upsert and delete spans that did not fail),
-// latest version of each span. The C1 keys of an upsert come from the latest chunk span that declares the chunk id at
+// latest version of each span. The declared source keys of an upsert come from the latest chunk span that declares the chunk id at
 // or before it, in any trace (key_seq is that span); only when none does, from the upsert. The writes are narrowed
 // first by the chunk ids; the chunk spans are read by the distinct chunk ids left.
 func (q *Queries) LineageChunkEvents(ctx context.Context, arg LineageChunkEventsParams) ([][]byte, error) {

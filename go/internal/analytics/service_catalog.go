@@ -82,7 +82,7 @@ func (s *Service) catalogRead(ctx context.Context, c tenant.Context, projectID s
 		})
 }
 
-// CatalogDocuments is a page of the documents (grouped by C1 source_id) the agents retrieved in a project, most
+// CatalogDocuments is a page of the documents (grouped by declared source_id) the agents retrieved in a project, most
 // retrieved first, with the coverage of the whole consulted set. The unknown source is one row, last on the last page.
 func (s *Service) CatalogDocuments(ctx context.Context, c tenant.Context, projectID string, q CatalogQuery) (out CatalogDocumentsPage, err error) {
 	err = s.catalogRead(ctx, c, projectID, q, func(ctx context.Context, tx db.TenantTx, scope catalogScope) error {
@@ -155,7 +155,7 @@ func catalogDocument(r CatalogDocumentsRow, lookedUp bool, series map[string]Ver
 	return doc
 }
 
-// CatalogChunks is a page of the chunks of one document: the C1 source_id `source`, or the items that declared none
+// CatalogChunks is a page of the chunks of one document: the declared source_id `source`, or the items that declared none
 // when source is nil. Most retrieved first.
 func (s *Service) CatalogChunks(ctx context.Context, c tenant.Context, projectID string, q CatalogQuery, source *string) (out CatalogChunksPage, err error) {
 	document := ""

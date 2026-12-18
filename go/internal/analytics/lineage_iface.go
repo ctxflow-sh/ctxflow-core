@@ -10,36 +10,36 @@ import (
 // The contract between the lineage engine and the readers that use it (omissions, metrics, health). This file is the
 // agreed seam: the engine replaces the bodies, the names, fields and signatures stay.
 
-// C6Scope is a slice of the environment: a window on the arrival of the tool spans (nil means unbounded) and an agent.
-type C6Scope struct {
+// StaleContextScope is a slice of the environment: a window on the arrival of the tool spans (nil means unbounded) and an agent.
+type StaleContextScope struct {
 	From, To *time.Time
 	Agent    *string
 }
 
-// C6Options says which extras of the aggregate the caller wants.
-type C6Options struct {
+// StaleContextOptions says which extras of the aggregate the caller wants.
+type StaleContextOptions struct {
 	// StaleSources is the most stale sources to list; nil when not asked for.
 	StaleSources *int
 	TurnCounts   bool
 	StaleTurns   bool
 }
 
-// C6Unknown is a group of items with no state, by reason.
-type C6Unknown struct {
+// StaleContextUnknown is a group of items with no state, by reason.
+type StaleContextUnknown struct {
 	ReasonCode string
 	Reason     string
 	Count      int
 	UnlockedBy *string
 }
 
-// C6Coverage is what C6 knows and what it does not (the twin of `C6Coverage` of shared/lineage.ts).
-type C6Coverage struct {
-	Total, Known, Ambiguous int
-	Unknown                 []C6Unknown
-	KnownN1, KnownN2        int
-	SourcesKnown            int
-	SourcesRetrieved        int
-	Truncated               bool
+// StaleContextCoverage is what the stale context metric knows and what it does not.
+type StaleContextCoverage struct {
+	Total, Known, Ambiguous               int
+	Unknown                               []StaleContextUnknown
+	KnownVersionsOnly, KnownContentHashes int
+	SourcesKnown                          int
+	SourcesRetrieved                      int
+	Truncated                             bool
 }
 
 // StaleSource is a source served stale in the slice.
@@ -49,35 +49,35 @@ type StaleSource struct {
 	Deleted  bool
 }
 
-// C6TurnDay is the turns of one UTC day with an item of known state, and those with a stale one.
-type C6TurnDay struct {
+// StaleContextTurnDay is the turns of one UTC day with an item of known state, and those with a stale one.
+type StaleContextTurnDay struct {
 	Day          string
 	Known, Stale int
 }
 
-// C6Aggregate is C6 over a slice.
-type C6Aggregate struct {
+// StaleContextAggregate is the stale context of a slice.
+type StaleContextAggregate struct {
 	Stale, Current int
-	Coverage       C6Coverage
+	Coverage       StaleContextCoverage
 	// StaleSources is the sources served stale, most turns first, at most the asked number; nil when not asked for.
 	StaleSources      []StaleSource
 	StaleSourcesTotal int
 	// TurnCounts: the turns with an item of known state and those with a stale one; nil when not asked for.
 	TurnsKnown, TurnsStale int
-	TurnDays               []C6TurnDay
+	TurnDays               []StaleContextTurnDay
 	HasTurnCounts          bool
 	// StaleTurns is the trace ids with a stale item; nil when not asked for.
 	StaleTurns []string
 }
 
-// c6Aggregate is C6 of the retrieved items of the slice, one per (turn, item), the turn being the trace.
-func c6Aggregate(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope, opts C6Options) (C6Aggregate, error) {
-	return aggregateC6(ctx, tx, env, scope, opts, nil)
+// staleContextAggregate is the stale context of the retrieved items of the slice, one per (turn, item), the turn being the trace.
+func staleContextAggregate(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, opts StaleContextOptions) (StaleContextAggregate, error) {
+	return aggregateStaleContext(ctx, tx, env, scope, opts, nil)
 }
 
-// c6Availability is why C6 cannot be shown in the scope, or nil when some retrieved item has a known state.
-func c6Availability(ctx context.Context, tx db.TenantTx, env db.Environment, scope C6Scope) (*why, error) {
-	return availabilityOfC6(ctx, tx, env, scope)
+// staleContextAvailability is why stale context cannot be shown in the scope, or nil when some retrieved item has a known state.
+func staleContextAvailability(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope) (*why, error) {
+	return availabilityOfStaleContext(ctx, tx, env, scope)
 }
 
 // LineageItem is a retrieved item as the engine judges it.
@@ -91,10 +91,10 @@ type LineageItem struct {
 	TOrigin *string
 }
 
-// Verdict is the lineage verdict of an item: C4 validity of the chunk in the index and C6 state of its source, each with
+// Verdict is the lineage verdict of an item: validity of the chunk in the index and state of its source, each with
 // its reason, and the events behind them.
 type Verdict struct {
-	// Validity is the C4 validity: valid, not_valid, unknown or ambiguous.
+	// Validity is the chunk validity: valid, not_valid, unknown or ambiguous.
 	Validity           string
 	ValidityReasonCode string
 	SourceState        string // current, stale, unknown, ambiguous
@@ -104,7 +104,7 @@ type Verdict struct {
 	PublishedHash, PublishedVersion, PublishedLevel *string
 	// SourceName is the writer of the source that decides.
 	SourceName *string
-	// HashOrigin is `span` when the item declared its hash, `index-c1` when an index gave it, else nil.
+	// HashOrigin is `span` when the item declared its hash, `index` when an index gave it, else nil.
 	HashOrigin *string
 	Confidence string // verified, observed, unresolved
 	IndexNames []string
@@ -134,7 +134,7 @@ type SourceEvent struct {
 	Seq        int64
 	SourceName string
 	Op         string // update, delete
-	Level      string // N1, N2
+	Level      string // versions-only, content-hashes
 	// ObservedAt is in microseconds.
 	ObservedAt int64
 	SourceHash *string

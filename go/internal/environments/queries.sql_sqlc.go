@@ -230,7 +230,7 @@ WITH floor AS (
        FROM environment e WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.id = $3),
     '-infinity'::timestamptz) AS at
 )
-SELECT 'S1'::text AS signal,
+SELECT 'agent-turns'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -240,7 +240,7 @@ SELECT 'S1'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
-SELECT 'S2'::text AS signal,
+SELECT 'identity'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -252,7 +252,7 @@ SELECT 'S2'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
-SELECT 'S3'::text AS signal,
+SELECT 'tools'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -264,7 +264,7 @@ SELECT 'S3'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
-SELECT 'S4'::text AS signal,
+SELECT 'retrieval-ids'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -274,7 +274,7 @@ SELECT 'S4'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
-SELECT 'S5'::text AS signal,
+SELECT 'item-metadata'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -284,7 +284,7 @@ SELECT 'S5'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
-SELECT 'S6'::text AS signal,
+SELECT 'item-hash'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -294,7 +294,7 @@ SELECT 'S6'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
-SELECT 'S9'::text AS signal,
+SELECT 'index-writes'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -306,7 +306,7 @@ SELECT 'S9'::text AS signal,
      ) p
      ORDER BY p.received_at DESC, p.started_at DESC LIMIT 1)::timestamptz AS last_seen
 UNION ALL
-SELECT 'S10'::text AS signal,
+SELECT 'source-reads'::text AS signal,
   (SELECT coalesce(
             (SELECT min(a.started_at) FROM span a
               WHERE a.tenant_id = $1 AND a.project_id = $2 AND a.environment_id = $3 AND a.received_at >= (SELECT at FROM floor) AND a.trace_id = p.trace_id AND a.turn_kind = 'agent'),
@@ -332,7 +332,7 @@ type ReadSignalsRow struct {
 	LastSeen pgtype.Timestamptz
 }
 
-// The newest time each signal of the environment was seen (S1-S10; a signal that was never seen has no row): the time
+// The newest time each signal of the environment was seen (agent turns to source reads; a signal that was never seen has no row): the time
 // is the start of the earliest agent span of the trace of the newest span that supports the signal, else the span's own
 // start. Each probe takes the newest span by receipt, which an index serves; nothing here aggregates a window.
 // Spans received before the ledger retention floor of the environment are hidden (the day boundary the ledger sweep cuts

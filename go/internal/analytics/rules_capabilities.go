@@ -16,7 +16,7 @@ const (
 	ignoredTopKeys   = 10
 )
 
-// capSpec is a signal of the catalog S1 to S11: S7, S8 and S11 are never recorded by this version.
+// capSpec is a signal of the catalog. Usage, ingestion and target system are never recorded by this version.
 type capSpec struct {
 	id         Signal
 	name       string
@@ -24,19 +24,19 @@ type capSpec struct {
 	collected  bool
 }
 
-// capSignals is the catalog of the signals in order (the twin of SIGNAL_CATALOG).
+// capSignals is the catalog of the signals in order.
 var capSignals = []capSpec{
-	{S1, signalCatalog[S1].name, signalCatalog[S1].unlockedBy, true},
-	{S2, signalCatalog[S2].name, signalCatalog[S2].unlockedBy, true},
-	{S3, signalCatalog[S3].name, signalCatalog[S3].unlockedBy, true},
-	{S4, signalCatalog[S4].name, signalCatalog[S4].unlockedBy, true},
-	{S5, signalCatalog[S5].name, signalCatalog[S5].unlockedBy, true},
-	{S6, signalCatalog[S6].name, signalCatalog[S6].unlockedBy, true},
-	{"S7", "Usage", "Not collected by this version: the context-usage judgement was removed, and ctxflow.usage spans are accepted and ignored", false},
-	{"S8", "Ingestion", "Not collected by this version as a signal of its own: the ingest.* spans of the ctxflow SDK count as index writes and source reads", false},
-	{S9, signalCatalog[S9].name, signalCatalog[S9].unlockedBy, true},
-	{S10, signalCatalog[S10].name, signalCatalog[S10].unlockedBy, true},
-	{"S11", "Target system", "Not collected by this version: there is no target-system connector", false},
+	{SignalAgentTurns, signalCatalog[SignalAgentTurns].name, signalCatalog[SignalAgentTurns].unlockedBy, true},
+	{SignalIdentity, signalCatalog[SignalIdentity].name, signalCatalog[SignalIdentity].unlockedBy, true},
+	{SignalTools, signalCatalog[SignalTools].name, signalCatalog[SignalTools].unlockedBy, true},
+	{SignalRetrievalIDs, signalCatalog[SignalRetrievalIDs].name, signalCatalog[SignalRetrievalIDs].unlockedBy, true},
+	{SignalItemMetadata, signalCatalog[SignalItemMetadata].name, signalCatalog[SignalItemMetadata].unlockedBy, true},
+	{SignalItemHash, signalCatalog[SignalItemHash].name, signalCatalog[SignalItemHash].unlockedBy, true},
+	{SignalUsage, "Usage", "Not collected by this version: the context-usage judgement was removed, and ctxflow.usage spans are accepted and ignored", false},
+	{SignalIngestion, "Ingestion", "Not collected by this version as a signal of its own: the ingest.* spans of the ctxflow SDK count as index writes and source reads", false},
+	{SignalIndexWrites, signalCatalog[SignalIndexWrites].name, signalCatalog[SignalIndexWrites].unlockedBy, true},
+	{SignalSourceReads, signalCatalog[SignalSourceReads].name, signalCatalog[SignalSourceReads].unlockedBy, true},
+	{SignalTargetSystem, "Target system", "Not collected by this version: there is no target-system connector", false},
 }
 
 // unlockSpec is a metric, an omission kind or a view and the signals it needs.
@@ -47,18 +47,18 @@ type unlockSpec struct {
 
 // unlockCatalog is the metrics, omission kinds and views in the order unlocks are listed.
 var unlockCatalog = []unlockSpec{
-	{"metric", "M3", "Retrievals with IDs", nil},
-	{"metric", "M4", "Tool calls linked", []Signal{S2, S3}},
-	{"metric", "M5", "Turns rebuilt", []Signal{S1, S3}},
-	{"metric", "C6", "Stale context", []Signal{S4, S10}},
-	{"omission", "no_retrieval", "Turn without retrieval", []Signal{S1, S3}},
-	{"omission", "tool_failed", "Tool call failed", []Signal{S3}},
-	{"omission", "retrieval_failed", "Retrieval failed", []Signal{S1}},
-	{"omission", "stale_context", "Retrieved context from a stale source", []Signal{S4, S10}},
-	{"view", "index-health", "Index health", []Signal{S9}},
-	{"view", "sources", "Source freshness", []Signal{S10}},
-	{"view", "never-retrieved", "Never retrieved", []Signal{S4, S9}},
-	{"view", "delivered", "Context delivered", []Signal{S4}},
+	{"metric", metricRetrievalsWithIDs, "Retrievals with IDs", nil},
+	{"metric", metricToolCallsLinked, "Tool calls linked", []Signal{SignalIdentity, SignalTools}},
+	{"metric", metricTurnsRebuilt, "Turns rebuilt", []Signal{SignalAgentTurns, SignalTools}},
+	{"metric", metricStaleContext, "Stale context", []Signal{SignalRetrievalIDs, SignalSourceReads}},
+	{"omission", "no_retrieval", "Turn without retrieval", []Signal{SignalAgentTurns, SignalTools}},
+	{"omission", "tool_failed", "Tool call failed", []Signal{SignalTools}},
+	{"omission", "retrieval_failed", "Retrieval failed", []Signal{SignalAgentTurns}},
+	{"omission", "stale_context", "Retrieved context from a stale source", []Signal{SignalRetrievalIDs, SignalSourceReads}},
+	{"view", "index-health", "Index health", []Signal{SignalIndexWrites}},
+	{"view", "sources", "Source freshness", []Signal{SignalSourceReads}},
+	{"view", "never-retrieved", "Never retrieved", []Signal{SignalRetrievalIDs, SignalIndexWrites}},
+	{"view", "delivered", "Context delivered", []Signal{SignalRetrievalIDs}},
 }
 
 type derivedSpec struct {
@@ -88,9 +88,9 @@ func unlocksOf(s Signal) []SignalUnlock {
 // seenOf is a signal the environment has: when it was first and last seen.
 type seenOf struct{ first, last *time.Time }
 
-// buildSignals is S1 to S11 with their state (a pure function of the signals seen).
+// buildSignals is every signal of the catalog with its state (a pure function of the signals seen).
 func buildSignals(seen map[Signal]seenOf) []SignalCapability {
-	turnsLast := seen[S1].last
+	turnsLast := seen[SignalAgentTurns].last
 	out := make([]SignalCapability, 0, len(capSignals))
 	for _, spec := range capSignals {
 		row, present := seen[spec.id]
@@ -109,7 +109,7 @@ func buildSignals(seen map[Signal]seenOf) []SignalCapability {
 		}
 		c := SignalCapability{
 			Signal: string(spec.id), Name: spec.name, Present: present, Collected: spec.collected, State: state,
-			StoppedDaysAgo: days, EmitsOnChange: spec.id == S9 || spec.id == S10, Unlocks: unlocksOf(spec.id),
+			StoppedDaysAgo: days, EmitsOnChange: spec.id == SignalIndexWrites || spec.id == SignalSourceReads, Unlocks: unlocksOf(spec.id),
 		}
 		if present {
 			c.FirstSeen, c.LastSeen = isoOf(row.first), isoOf(row.last)
@@ -124,7 +124,7 @@ func buildSignals(seen map[Signal]seenOf) []SignalCapability {
 	return out
 }
 
-// stoppedDays is the whole days a signal S2 to S6 has been silent while turns keep arriving, when over 7; else nil.
+// stoppedDays is the whole days an agent-side signal has been silent while turns keep arriving, when over 7; else nil.
 func stoppedDays(s Signal, last, turnsLast *time.Time) *int {
 	if !stoppable(s) || last == nil || turnsLast == nil {
 		return nil
@@ -138,7 +138,7 @@ func stoppedDays(s Signal, last, turnsLast *time.Time) *int {
 }
 
 func stoppable(s Signal) bool {
-	return s == S2 || s == S3 || s == S4 || s == S5 || s == S6
+	return s == SignalIdentity || s == SignalTools || s == SignalRetrievalIDs || s == SignalItemMetadata || s == SignalItemHash
 }
 
 // buildDerived is calls, record reads and record writes.

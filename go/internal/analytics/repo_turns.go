@@ -97,7 +97,7 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 	return out, nil
 }
 
-// declaredOf is the declared C1 attributes of an item; nil when it declared none.
+// declaredOf is the declared source attributes of an item; nil when it declared none.
 func declaredOf(raw []byte) (map[string]string, error) {
 	if len(raw) == 0 {
 		return nil, nil

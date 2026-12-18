@@ -12,7 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// loadSignalArms is the ways each signal S1 to S10 holds in the environment (any time, any agent): each is a
+// loadSignalArms is the ways each signal holds in the environment (any time, any agent): each is a
 // narrowed existence probe, never an aggregate over a window.
 func loadSignalArms(ctx context.Context, tx db.TenantTx, env db.Environment) (signalArms, error) {
 	r, err := New(db.Q(tx)).ProbeSignals(ctx, ProbeSignalsParams{ReceivedFloor: env.ReceivedFrom(),
@@ -30,12 +30,14 @@ type signalArms ProbeSignalsRow
 // present is the signals with at least one probe that holds.
 func (a signalArms) present() map[Signal]bool {
 	return map[Signal]bool{
-		S1: a.S1, S2: a.S2Conversation || a.S2User, S3: a.S3Tool || a.S3Retrieval, S4: a.S4, S5: a.S5, S6: a.S6,
-		S9: a.S9Upsert || a.S9Delete, S10: a.S10Parse || a.S10Delete || a.S10Write,
+		SignalAgentTurns: a.AgentTurns, SignalIdentity: a.IdentityConversation || a.IdentityUser,
+		SignalTools: a.ToolsTool || a.ToolsRetrieval, SignalRetrievalIDs: a.RetrievalIds, SignalItemMetadata: a.ItemMetadata,
+		SignalItemHash: a.ItemHash, SignalIndexWrites: a.IndexWritesUpsert || a.IndexWritesDelete,
+		SignalSourceReads: a.SourceReadsParse || a.SourceReadsDelete || a.SourceReadsWrite,
 	}
 }
 
-// loadSignals is the signals S1 to S10 that hold in the environment.
+// loadSignals is the signals that hold in the environment.
 func loadSignals(ctx context.Context, tx db.TenantTx, env db.Environment) (map[Signal]bool, error) {
 	arms, err := loadSignalArms(ctx, tx, env)
 	if err != nil {
@@ -51,9 +53,11 @@ type seenAt struct{ First, Last *time.Time }
 func loadSignalTimes(ctx context.Context, tx db.TenantTx, env db.Environment, arms signalArms) (map[Signal]seenAt, error) {
 	raw, err := New(db.Q(tx)).SignalTimes(ctx, SignalTimesParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		S1: arms.S1, S2Conversation: arms.S2Conversation, S2User: arms.S2User, S3Tool: arms.S3Tool,
-		S3Retrieval: arms.S3Retrieval, S4: arms.S4, S5: arms.S5, S6: arms.S6, S9Upsert: arms.S9Upsert,
-		S9Delete: arms.S9Delete, S10Parse: arms.S10Parse, S10Delete: arms.S10Delete, S10Write: arms.S10Write,
+		AgentTurns: arms.AgentTurns, IdentityConversation: arms.IdentityConversation, IdentityUser: arms.IdentityUser,
+		ToolsTool: arms.ToolsTool, ToolsRetrieval: arms.ToolsRetrieval, RetrievalIds: arms.RetrievalIds,
+		ItemMetadata: arms.ItemMetadata, ItemHash: arms.ItemHash, IndexWritesUpsert: arms.IndexWritesUpsert,
+		IndexWritesDelete: arms.IndexWritesDelete, SourceReadsParse: arms.SourceReadsParse,
+		SourceReadsDelete: arms.SourceReadsDelete, SourceReadsWrite: arms.SourceReadsWrite,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("signal times: %w", err)
@@ -63,8 +67,9 @@ func loadSignalTimes(ctx context.Context, tx db.TenantTx, env db.Environment, ar
 		return nil, fmt.Errorf("signal times: %w", err)
 	}
 	all := map[Signal]seenAt{}
-	for _, sig := range []Signal{S1, S2, S3, S4, S5, S6, S9, S10} {
-		all[sig] = seenAt{body[strings.ToLower(string(sig))+"_first"], body[strings.ToLower(string(sig))+"_last"]}
+	for _, sig := range computedSignals {
+		key := strings.ReplaceAll(string(sig), "-", "_")
+		all[sig] = seenAt{body[key+"_first"], body[key+"_last"]}
 	}
 	out := map[Signal]seenAt{}
 	for s, present := range arms.present() {
@@ -394,9 +399,9 @@ func loadNeverChunks(ctx context.Context, tx db.TenantTx, env db.Environment, fr
 	return jsonx.DecodeAll[neverChunk](bodies, "never retrieved chunks")
 }
 
-// loadS4Coverage is the retrievals with an identified item over the newest retrieval calls of the environment.
-func loadS4Coverage(ctx context.Context, tx db.TenantTx, env db.Environment) (num, den int, err error) {
-	r, err := New(db.Q(tx)).S4Coverage(ctx, S4CoverageParams{ReceivedFloor: env.ReceivedFrom(),
+// loadRetrievalIDCoverage is the retrievals with an identified item over the newest retrieval calls of the environment.
+func loadRetrievalIDCoverage(ctx context.Context, tx db.TenantTx, env db.Environment) (num, den int, err error) {
+	r, err := New(db.Q(tx)).RetrievalIDCoverage(ctx, RetrievalIDCoverageParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 	if err != nil {

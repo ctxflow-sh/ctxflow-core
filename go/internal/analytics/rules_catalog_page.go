@@ -15,13 +15,13 @@ type CatalogCounts struct {
 	Turns int `json:"turns"`
 	// LastRetrievedAt is the time of the latest retrieval.
 	LastRetrievedAt string `json:"lastRetrievedAt" format:"date-time"`
-	// Versions is at most the 20 latest C1 source_version values seen, newest first.
+	// Versions is at most the 20 latest declared source_version values seen, newest first.
 	Versions []string `json:"versions"`
 	// VersionsCount is how many distinct versions were seen in all.
 	VersionsCount int `json:"versionsCount"`
 }
 
-// CatalogDocument is a document as identified by the C1 source_id; SourceID is nil for the unknown source.
+// CatalogDocument is a document as identified by the declared source_id; SourceID is nil for the unknown source.
 type CatalogDocument struct {
 	CatalogCounts
 	SourceID    *string

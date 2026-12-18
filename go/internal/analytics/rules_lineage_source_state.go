@@ -6,30 +6,30 @@ import (
 	"strings"
 )
 
-// C6: was the source of the item still the published one when it was retrieved.
+// Source state: was the source of the item still the published one when it was retrieved.
 
 // The codes of one source event against the hash of the item.
 const (
-	codeNotObserved    = "source_not_observed"
-	codeDeleted        = "source_deleted"
-	codeVersionMatch   = "version_match"
-	codeVersionMiss    = "version_mismatch"
-	codeLevelN1        = "source_level_n1"
-	codeNoPublished    = "no_published_hash"
-	codeNoItemHash     = "no_item_hash"
-	codeHashMatch      = "hash_match"
-	codeHashMismatch   = "hash_mismatch"
-	stateAmbiguous     = "ambiguous"
-	reasonPollWindow   = "within_poll_window"
-	reasonResyncGap    = "resync_gap"
-	reasonMultipleIdx  = "multiple_indexes"
-	reasonMultipleSrcs = "multiple_sources"
+	codeNotObserved       = "source_not_observed"
+	codeDeleted           = "source_deleted"
+	codeVersionMatch      = "version_match"
+	codeVersionMiss       = "version_mismatch"
+	codeLevelVersionsOnly = "source_level_versions_only"
+	codeNoPublished       = "no_published_hash"
+	codeNoItemHash        = "no_item_hash"
+	codeHashMatch         = "hash_match"
+	codeHashMismatch      = "hash_mismatch"
+	stateAmbiguous        = "ambiguous"
+	reasonPollWindow      = "within_poll_window"
+	reasonResyncGap       = "resync_gap"
+	reasonMultipleIdx     = "multiple_indexes"
+	reasonMultipleSrcs    = "multiple_sources"
 )
 
 // codeRank is the rank of a code in the choice of the published values: deletion first, then mismatches.
 var codeRank = map[string]int{
 	codeDeleted: 0, codeHashMismatch: 1, codeVersionMiss: 1, codeHashMatch: 2, codeVersionMatch: 2,
-	codeNoItemHash: 3, codeNoPublished: 4, codeLevelN1: 4, codeNotObserved: 5,
+	codeNoItemHash: 3, codeNoPublished: 4, codeLevelVersionsOnly: 4, codeNotObserved: 5,
 }
 
 // lineageSource is one source (a writer or an observer) at cur and at nxt.
@@ -41,8 +41,8 @@ type lineageSource struct {
 	nxtPlay      bool
 }
 
-// c6Out is the C6 outcome of one scenario.
-type c6Out struct {
+// sourceStateOutcome is the source state outcome of one scenario.
+type sourceStateOutcome struct {
 	state, reason string
 	hash, version *string
 	level         *string
@@ -50,31 +50,33 @@ type c6Out struct {
 	seqs          []int64
 }
 
-// c6None is an outcome with no published hash, version, level, writer or seqs.
-func c6None(state, reason string) c6Out { return c6Out{state: state, reason: reason, seqs: []int64{}} }
+// emptySourceOutcome is an outcome with no published hash, version, level, writer or seqs.
+func emptySourceOutcome(state, reason string) sourceStateOutcome {
+	return sourceStateOutcome{state: state, reason: reason, seqs: []int64{}}
+}
 
-// c6GateOf is the outcome fixed before any source is read; ok is false when the sources decide.
-func c6GateOf(s evalSubject, env lineageEnv, rows []lineageSource, tq *int64) (c6Out, bool) {
+// sourceStateGateOf is the outcome fixed before any source is read; ok is false when the sources decide.
+func sourceStateGateOf(s evalSubject, env lineageEnv, rows []lineageSource, tq *int64) (sourceStateOutcome, bool) {
 	switch {
 	case s.kind == "unverifiable":
-		return c6None(stateUnknown, "not_verifiable"), true
+		return emptySourceOutcome(stateUnknown, "not_verifiable"), true
 	case s.kind == "content_mismatch" || s.kind == "hash_ambiguous":
-		return c6None(stateAmbiguous, s.kind), true
+		return emptySourceOutcome(stateAmbiguous, s.kind), true
 	case s.sourceID == nil:
-		return c6None(stateUnknown, "no_source_id"), true
+		return emptySourceOutcome(stateUnknown, "no_source_id"), true
 	case tq == nil:
-		return c6None(stateUnknown, "no_retrieval_time"), true
-	case !env.hasS10:
-		return c6None(stateUnknown, "no_source_signal"), true
+		return emptySourceOutcome(stateUnknown, "no_retrieval_time"), true
+	case !env.hasSourceReads:
+		return emptySourceOutcome(stateUnknown, "no_source_signal"), true
 	case len(rows) == 0:
-		return c6None(stateUnknown, codeNotObserved), true
+		return emptySourceOutcome(stateUnknown, codeNotObserved), true
 	}
-	return c6Out{}, false
+	return sourceStateOutcome{}, false
 }
 
 // unknownReasonOf is the reason of an unknown outcome, by priority among the codes of the sources.
 func unknownReasonOf(codes map[string]bool) string {
-	for _, r := range []string{codeNoItemHash, codeNoPublished, codeLevelN1} {
+	for _, r := range []string{codeNoItemHash, codeNoPublished, codeLevelVersionsOnly} {
 		if codes[r] {
 			return r
 		}
@@ -130,10 +132,10 @@ func distinctKeys(picked []pickedRow) int {
 	return len(keys)
 }
 
-// combine is the C6 outcome of the sources of one candidate hash for one scenario (flip, when set, names a source taken at
+// combine is the source state outcome of the sources of one candidate hash for one scenario (flip, when set, names a source taken at
 // nxt).
-func combine(s evalSubject, env lineageEnv, rows []lineageSource, flip *string, tq *int64) c6Out {
-	if gated, ok := c6GateOf(s, env, rows, tq); ok {
+func combine(s evalSubject, env lineageEnv, rows []lineageSource, flip *string, tq *int64) sourceStateOutcome {
+	if gated, ok := sourceStateGateOf(s, env, rows, tq); ok {
 		return gated
 	}
 	picked := pickRows(rows, flip)
@@ -159,8 +161,8 @@ func combine(s evalSubject, env lineageEnv, rows []lineageSource, flip *string, 
 }
 
 // publishedOf is the hash, version, level and writer the source that decides published.
-func publishedOf(first pickedRow) c6Out {
-	out := c6Out{writer: &first.row.writer}
+func publishedOf(first pickedRow) sourceStateOutcome {
+	out := sourceStateOutcome{writer: &first.row.writer}
 	if first.key != nil && !strings.HasPrefix(*first.key, "ver:") {
 		out.hash = first.key
 	}
@@ -199,8 +201,8 @@ func sourceCodeOf(e sourceEvt, h, effVersion *string) string {
 			return codeVersionMatch
 		}
 		return codeVersionMiss
-	case e.level == "N1" && e.origin == "observer":
-		return codeLevelN1
+	case e.level == levelVersionsOnly && e.origin == "observer":
+		return codeLevelVersionsOnly
 	case e.sourceHash == nil:
 		return codeNoPublished
 	case h == nil:
@@ -235,16 +237,16 @@ func sourceRowOf(name string, list []sourceEvt, tq int64, codeOf func(sourceEvt)
 	return r
 }
 
-// c6Active is whether the sources are read at all for the item.
-func c6Active(s evalSubject, env lineageEnv, tq *int64) bool {
-	return s.sourceID != nil && tq != nil && env.hasS10 &&
+// sourcesAreRead is whether the sources are read at all for the item.
+func sourcesAreRead(s evalSubject, env lineageEnv, tq *int64) bool {
+	return s.sourceID != nil && tq != nil && env.hasSourceReads &&
 		s.kind != "unverifiable" && s.kind != "content_mismatch" && s.kind != "hash_ambiguous"
 }
 
-// c6OfHash is C6 of the item for one candidate hash h, over every source with its scenarios.
-func c6OfHash(s evalSubject, env lineageEnv, sources *sourceGroups, h, effVersion *string, tq *int64) c6Out {
+// sourceStateOfHash is the source state of the item for one candidate hash h, over every source with its scenarios.
+func sourceStateOfHash(s evalSubject, env lineageEnv, sources *sourceGroups, h, effVersion *string, tq *int64) sourceStateOutcome {
 	var rows []lineageSource
-	if c6Active(s, env, tq) && sources != nil {
+	if sourcesAreRead(s, env, tq) && sources != nil {
 		codeOf := func(e sourceEvt) string { return sourceCodeOf(e, h, effVersion) }
 		for _, n := range sources.names {
 			rows = append(rows, sourceRowOf(n, sources.events[n], *tq, codeOf))
@@ -283,7 +285,7 @@ func c6OfHash(s evalSubject, env lineageEnv, sources *sourceGroups, h, effVersio
 // flipOutcome is the outcome of a scenario that takes one source at nxt.
 type flipOutcome struct {
 	row lineageSource
-	out c6Out
+	out sourceStateOutcome
 }
 
 // effectiveVersionOf is the version of the item: its span version, else the version of the latest live index event at
@@ -333,10 +335,10 @@ func hashCandidatesOf(s evalSubject, perIndex []indexVerdict) []hashCandidate {
 	return cands
 }
 
-// candidateOutcome is the C6 outcome of one candidate hash.
+// candidateOutcome is the source state outcome of one candidate hash.
 type candidateOutcome struct {
 	cand hashCandidate
-	out  c6Out
+	out  sourceStateOutcome
 }
 
 // mergeCandidateOutcomes is the state and reason of the per-hashCandidate outcomes: the first hashCandidate's, or ambiguous when
@@ -385,27 +387,27 @@ func firstByOrd(outs []candidateOutcome) candidateOutcome {
 	return first
 }
 
-// confidenceOf is unresolved when unknown, verified when an index agrees with C1 and none conflicts, else observed.
+// confidenceOf is unresolved when unknown, verified when an index agrees with the declared source and none conflicts, else observed.
 func confidenceOf(state string, perIndex []indexVerdict) string {
 	if state == stateUnknown {
 		return "unresolved"
 	}
-	agree := slices.ContainsFunc(perIndex, func(p indexVerdict) bool { return p.c1Agree })
-	conflict := slices.ContainsFunc(perIndex, func(p indexVerdict) bool { return p.c1Conflict })
+	agree := slices.ContainsFunc(perIndex, func(p indexVerdict) bool { return p.indexAgrees })
+	conflict := slices.ContainsFunc(perIndex, func(p indexVerdict) bool { return p.indexConflicts })
 	if agree && !conflict {
 		return "verified"
 	}
 	return "observed"
 }
 
-// hashOriginOf is where the hash of the item came from: its span, an index (C1) or nowhere.
+// hashOriginOf is where the hash of the item came from: its span, an index or nowhere.
 func hashOriginOf(s evalSubject, perIndex []indexVerdict) *string {
 	if s.spanHash != nil {
 		return strp("span")
 	}
 	for _, p := range perIndex {
 		if (p.curCand && p.cur != nil && p.cur.sourceHash != nil) || (p.nxtCand && p.nxt != nil && p.nxt.sourceHash != nil) {
-			return strp("index-c1")
+			return strp("index")
 		}
 	}
 	return nil

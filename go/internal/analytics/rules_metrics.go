@@ -5,10 +5,17 @@ import (
 	"strings"
 )
 
-// The metrics of an environment: M3, M4, M5 and C6 as numerator and denominator. Port of shared/metrics.ts.
+// The metrics of an environment (retrievals with ids, tool calls linked, turns rebuilt and stale context) as numerator and denominator.
 
 // metricIDs are the metrics, in the order the API lists them.
-var metricIDs = []string{"M3", "M4", "M5", "C6"}
+const (
+	metricRetrievalsWithIDs = "retrievals-with-ids"
+	metricToolCallsLinked   = "tool-calls-linked"
+	metricTurnsRebuilt      = "turns-rebuilt"
+	metricStaleContext      = "stale-context"
+)
+
+var metricIDs = []string{metricRetrievalsWithIDs, metricToolCallsLinked, metricTurnsRebuilt, metricStaleContext}
 
 // metricSpec is what a metric is: its text, the unit of its numerator and denominator, and the signals it needs.
 type metricSpec struct {
@@ -23,32 +30,32 @@ type metricSpec struct {
 
 // metricCatalog is the catalog of the metrics.
 var metricCatalog = map[string]metricSpec{
-	"M3": {
+	metricRetrievalsWithIDs: {
 		label: "Retrievals with IDs", unit: "retrieval calls and record reads",
 		definition: "Retrieval calls and record reads that returned at least one item with an id, over all of them. A client and a server call of one " +
 			"retrieval count once and their items may be on either.",
 		needsRetrieval: true,
 	},
-	"M4": {
+	metricToolCallsLinked: {
 		label: "Tool calls linked", unit: "tool calls",
 		definition: "Tool calls seen by the server (a client and server pair counts once; a tool that returns retrieved items is a tool call) whose " +
 			"turn names a conversation and a user, over all of them.",
-		requires:    []Signal{S2, S3},
+		requires:    []Signal{SignalIdentity, SignalTools},
 		emptyReason: "No server tool calls seen. Tools that run inside the agent have no server span, so there is nothing to attribute.",
 	},
-	"M5": {
+	metricTurnsRebuilt: {
 		label: "Turns rebuilt", unit: "turns",
 		definition: "Agent turns whose remote client tool calls (span kind CLIENT, MCP or RPC) all have a server twin and whose context items are " +
 			"all resolved, over all agent turns. In-process tools need no twin.",
-		requires: []Signal{S1, S3},
+		requires: []Signal{SignalAgentTurns, SignalTools},
 	},
-	"C6": {
+	metricStaleContext: {
 		label: "Stale context", unit: "retrieved items",
 		definition: "Retrieved items (one per turn and item) whose source was deleted or had another hash than the item when it was retrieved " +
 			"(stale), over the items whose source state is known (current or stale). Items with an unknown or ambiguous state are left out and " +
 			"reported apart in `coverage`: they are never counted as current or as stale. The state is computed at read time from the index " +
 			"writes and source reads.",
-		requires: []Signal{S4, S10},
+		requires: []Signal{SignalRetrievalIDs, SignalSourceReads},
 	},
 }
 
@@ -74,11 +81,11 @@ type MetricResult struct {
 	Ratio      *float64
 	Reason     *string
 	UnlockedBy *string
-	// Coverage is what is known and what is not (C6 only).
-	Coverage *C6Coverage
+	// Coverage is what is known and what is not (stale context only).
+	Coverage *StaleContextCoverage
 }
 
-// EnvironmentMetrics is M3, M4, M5 and C6 of an environment over a slice.
+// EnvironmentMetrics is the metrics of an environment over a slice.
 type EnvironmentMetrics struct {
 	EnvironmentID string
 	Query         MetricsQuery
@@ -103,12 +110,12 @@ func metricBase(id string) MetricResult {
 }
 
 // unavailableMetric is the result of a metric that cannot be computed: no figures, never 0.
-func unavailableMetric(base MetricResult, w why, coverage *C6Coverage) MetricResult {
+func unavailableMetric(base MetricResult, w why, coverage *StaleContextCoverage) MetricResult {
 	base.Status, base.Reason, base.UnlockedBy, base.Coverage = "unavailable", &w.reason, w.unlockedBy, coverage
 	return base
 }
 
-// countedMetric is the result of a metric that counts every unit: M3, M4 and M5.
+// countedMetric is the result of a metric that counts every unit: retrievals with ids, tool calls linked and turns rebuilt.
 func countedMetric(base MetricResult, sum metricSum) (MetricResult, error) {
 	if sum.numerator > sum.denominator {
 		return MetricResult{}, fmt.Errorf("metric %s: numerator %d above denominator %d", base.ID, sum.numerator, sum.denominator)
@@ -127,11 +134,11 @@ func countedMetric(base MetricResult, sum metricSum) (MetricResult, error) {
 	return base, nil
 }
 
-// c6Metric is C6: stale items over the items whose source state is known. Partial when some items are unknown or
+// staleContextMetric is the stale context metric: stale items over the items whose source state is known. Partial when some items are unknown or
 // ambiguous (they are in the coverage, never in the figures); unavailable when none is known.
-func c6Metric(base MetricResult, agg C6Aggregate) MetricResult {
+func staleContextMetric(base MetricResult, agg StaleContextAggregate) MetricResult {
 	cov := agg.Coverage
-	if w := c6Unavailable(cov); w != nil {
+	if w := staleContextUnavailable(cov); w != nil {
 		return unavailableMetric(base, *w, &cov)
 	}
 	denominator := agg.Stale + agg.Current
@@ -175,10 +182,10 @@ func wantsMetric(only []string, id string) bool {
 	return false
 }
 
-// wantsCountedMetric is whether one of M3, M4 and M5 is among only (all when only is empty).
+// wantsCountedMetric is whether one of retrievals with ids, tool calls linked and turns rebuilt is among only (all when only is empty).
 func wantsCountedMetric(only []string) bool {
 	for _, id := range metricIDs {
-		if id != "C6" && wantsMetric(only, id) {
+		if id != metricStaleContext && wantsMetric(only, id) {
 			return true
 		}
 	}

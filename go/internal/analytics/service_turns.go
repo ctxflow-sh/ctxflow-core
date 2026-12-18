@@ -24,10 +24,10 @@ var omissionSpecs = map[string]struct {
 	requires       []Signal
 	needsRetrieval bool
 }{
-	"no_retrieval":     {[]Signal{S1, S3}, true},
-	"tool_failed":      {[]Signal{S3}, false},
-	"retrieval_failed": {[]Signal{S1}, false},
-	"stale_context":    {[]Signal{S4, S10}, false},
+	"no_retrieval":     {[]Signal{SignalAgentTurns, SignalTools}, true},
+	"tool_failed":      {[]Signal{SignalTools}, false},
+	"retrieval_failed": {[]Signal{SignalAgentTurns}, false},
+	"stale_context":    {[]Signal{SignalRetrievalIDs, SignalSourceReads}, false},
 }
 
 // omissionKinds are the kinds the environment can compute and those it cannot, with their reason.
@@ -37,7 +37,7 @@ type kindSet struct {
 }
 
 // loadKindSet reads the signals, the retrieval probe and, for stale context, whether some item of the environment has a
-// known C6 state.
+// known source state.
 func loadKindSet(ctx context.Context, tx db.TenantTx, env db.Environment) (kindSet, error) {
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
@@ -47,11 +47,11 @@ func loadKindSet(ctx context.Context, tx db.TenantTx, env db.Environment) (kindS
 	if err != nil {
 		return kindSet{}, err
 	}
-	c6, err := scopeC6(ctx, tx, env, C6Scope{}, present, true)
+	staleWhy, err := scopeStaleContext(ctx, tx, env, StaleContextScope{}, present, true)
 	if err != nil {
 		return kindSet{}, err
 	}
-	available, unavailable := splitKinds(kindReasons(present, hasRetrieval, c6), "")
+	available, unavailable := splitKinds(kindReasons(present, hasRetrieval, staleWhy), "")
 	out := kindSet{Available: map[string]bool{}, Unavailable: unavailable}
 	for _, k := range available {
 		out.Available[k] = true

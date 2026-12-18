@@ -8,8 +8,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
-// neverNeeds are the signals the never retrieved view needs: S4 (what was retrieved, by id) and S9 (what the index holds).
-var neverNeeds = []Signal{S4, S9}
+// neverNeeds are the signals the never retrieved view needs: retrieval ids (what was retrieved, by id) and index writes (what the index holds).
+var neverNeeds = []Signal{SignalRetrievalIDs, SignalIndexWrites}
 
 // neverRead is a page of the list, the totals of the whole range and the guard counts, from one evaluation.
 type neverRead struct {
@@ -18,8 +18,8 @@ type neverRead struct {
 }
 
 // NeverRetrieved is the live chunks of the index that no agent retrieved in the range, by document or by chunk,
-// keyset-paged. The figure is unavailable without S4 or S9, with no live chunk, or when the retrieved ids do not
-// match the chunk ids of the index; partial when either the match rate or the S4 coverage is below 100 %.
+// keyset-paged. The figure is unavailable without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not
+// match the chunk ids of the index; partial when either the match rate or the retrieval ids coverage is below 100 %.
 func (s *Service) NeverRetrieved(ctx context.Context, c tenant.Context, environmentID string, r Range, level string, p Page) (out NeverRetrieved, err error) {
 	after, err := neverAfter(level, p.Cursor)
 	if err != nil {
@@ -82,26 +82,26 @@ func neverAfter(level, cursor string) (*neverCursor, error) {
 	return &neverCursor{Since: since, Key: key}, nil
 }
 
-// neverFigure is the figure of the view for what was read: the guard against a false 0 and the S4 coverage.
+// neverFigure is the figure of the view for what was read: the guard against a false 0 and the retrieval ids coverage.
 func neverFigure(ctx context.Context, tx db.TenantTx, env db.Environment, read neverRead) (Figure[NeverRetrievedContent], error) {
 	counts := read.counts
 	if counts.Total == 0 {
 		return unavailable[NeverRetrievedContent](noLiveChunks, nil, nil), nil
 	}
 	if counts.Retrieved > 0 && counts.Matched == 0 {
-		return unavailable[NeverRetrievedContent](zeroMatch, strp(zeroMatchUnlock), signalGuidePath(S4)), nil
+		return unavailable[NeverRetrievedContent](zeroMatch, strp(zeroMatchUnlock), signalGuidePath(SignalRetrievalIDs)), nil
 	}
-	num, den, err := loadS4Coverage(ctx, tx, env)
+	num, den, err := loadRetrievalIDCoverage(ctx, tx, env)
 	if err != nil {
 		return Figure[NeverRetrievedContent]{}, err
 	}
 	matchRate, s4 := ratioOrNull(counts.Matched, counts.Retrieved), ratioOrNull(num, den)
-	guard := MatchGuard{MatchRate: matchRate, S4Coverage: s4, Complete: fullRatio(matchRate) && fullRatio(s4)}
+	guard := MatchGuard{MatchRate: matchRate, RetrievalIDCoverage: s4, Complete: fullRatio(matchRate) && fullRatio(s4)}
 	content := NeverRetrievedContent{Guard: guard, Total: ratioOf(counts.NeverTotal, counts.Total), Page: read.page}
 	if guard.Complete {
 		return available(content), nil
 	}
-	return partial(content, neverPartialReason, &s4Unlock, signalGuidePath(S4)), nil
+	return partial(content, neverPartialReason, &retrievalIDsUnlock, signalGuidePath(SignalRetrievalIDs)), nil
 }
 
 // neverRow is a row of the view as the paging reads it.

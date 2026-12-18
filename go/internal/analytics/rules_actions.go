@@ -23,24 +23,24 @@ const (
 	userHeadsMax    = 3200
 	userHeadsBudget = 5000
 
-	// s2Note says that S2 can be unlocked by a conversation id alone.
-	s2Note = " (Identity can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)"
+	// identityNote says that identity can be unlocked by a conversation id alone.
+	identityNote = " (Identity can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)"
 )
 
 // actionsUnavailable is why the actions cannot be computed (tool calls not received; the per-user views also need
 // identity); nil when they can.
 func actionsUnavailable(present map[Signal]bool, byUser bool) *string {
-	requires := []Signal{S3}
+	requires := []Signal{SignalTools}
 	if byUser {
-		requires = []Signal{S2, S3}
+		requires = []Signal{SignalIdentity, SignalTools}
 	}
 	w := unavailableWhy(requires, false, present, false)
 	if w == nil {
 		return nil
 	}
 	reason := w.reason
-	if byUser && !present[S2] {
-		reason += s2Note
+	if byUser && !present[SignalIdentity] {
+		reason += identityNote
 	}
 	return &reason
 }

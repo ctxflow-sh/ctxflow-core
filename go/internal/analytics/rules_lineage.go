@@ -41,7 +41,7 @@ type sourceEvt struct {
 	op          string // update, delete
 	resync      bool
 	origin      string // observer, pipeline
-	level       string // N1, N2
+	level       string // levelVersionsOnly, levelContentHashes
 	observedAt  int64
 	windowStart int64
 	sourceHash  *string
@@ -98,10 +98,16 @@ type evalSubject struct {
 
 // lineageEnv is what the environment has: whether it records index events and source reads.
 type lineageEnv struct {
-	hasS9, hasS10 bool
+	hasIndexWrites, hasSourceReads bool
 	// firstObs is the first event time of each index name.
 	firstObs map[string]int64
 }
+
+// The levels of a source observation: the observer saw versions only, or also the content hashes.
+const (
+	levelVersionsOnly  = "versions-only"
+	levelContentHashes = "content-hashes"
+)
 
 const (
 	declaredIDKey      = "ctxflow.source_id"
@@ -122,7 +128,7 @@ func boundKey(value string) string {
 	return hashedKeyPrefix + hex.EncodeToString(sum[:])
 }
 
-// declaredValue is the value of a declared C1 attribute; nil when absent or empty.
+// declaredValue is the value of a declared source attribute; nil when absent or empty.
 func declaredValue(declared map[string]string, key string) *string {
 	if v, ok := declared[key]; ok && v != "" {
 		return &v
@@ -274,14 +280,14 @@ func documentEventsOf(reads []documentRead) map[string]*sourceGroups {
 		at := epochMicros(r.At)
 		e := sourceEvt{
 			seq: r.Seq, sourceName: deref(r.ServiceName), sourceID: boundKey(r.SourceID), kind: "document", op: "update",
-			origin: "pipeline", level: "N1", observedAt: at, windowStart: at,
+			origin: "pipeline", level: levelVersionsOnly, observedAt: at, windowStart: at,
 		}
 		if deleted {
 			e.op = "delete"
 		} else {
 			e.sourceHash, e.version = r.Hash, r.Version
 			if r.Hash != nil {
-				e.level = "N2"
+				e.level = levelContentHashes
 			}
 		}
 		pushSource(out, e, e.sourceName)
@@ -296,7 +302,7 @@ func recordEventsOf(writes []lineageRecordWrite) map[string]*sourceGroups {
 		at := epochMicros(w.At)
 		pushSource(out, sourceEvt{
 			seq: w.Seq, sourceName: deref(w.ServiceName), sourceID: w.Ref, kind: "record", op: "update", origin: "pipeline",
-			level: "N1", observedAt: at, windowStart: at, version: w.Version,
+			level: levelVersionsOnly, observedAt: at, windowStart: at, version: w.Version,
 		}, "")
 	}
 	return out

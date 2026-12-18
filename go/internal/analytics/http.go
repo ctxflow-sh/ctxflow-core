@@ -130,7 +130,7 @@ type capabilitiesOutput struct{ Body EnvironmentCapabilitiesBody }
 func registerCapabilities(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "getEnvironmentCapabilities", Method: http.MethodGet, Path: "/environments/{environmentId}/capabilities",
-		Tags: []string{"Environments"}, Summary: "Signals S1-S11 of an environment",
+		Tags: []string{"Environments"}, Summary: "Signals of an environment",
 		Description: "Which ones the core has seen, when, with what coverage, their state (`active`, `stopped`, `never_seen`, `not_collected`), " +
 			"the integration that unlocks the ones that are not active, and what each one enables. Also the attributes the ingest left out in the " +
 			"last 7 days, and the derived rows (calls, record reads and record writes).",
@@ -144,7 +144,7 @@ func registerCapabilities(a *api.API, svc *Service) {
 
 func registerDataViews(a *api.API, svc *Service) {
 	registerRead(a, "getIndexHealth", "data/index-health", "Health of the index of an environment",
-		"C1 coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). "+
+		"Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). "+
 			"A figure whose signal is missing is `unavailable`, never 0.", true,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*indexHealthOutput, error) {
 			if err := in.checkOrder(); err != nil {
@@ -187,7 +187,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			return &recordVersionsOutput{Body: out}, err
 		})
 	registerRead(a, "getDeliveredContext", "data/delivered", "Chunks given to the model in a range",
-		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without S4 the figure is `unavailable` with the reason and what unlocks it. "+
+		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
 			"Ids and counts only, never content.", false,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*deliveredOutput, error) {
 			if err := in.checkOrder(); err != nil {
@@ -197,7 +197,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			return &deliveredOutput{Body: DeliveredBody{EnvironmentID: out.EnvironmentID, Range: out.Range, Result: figureBody(out.Result)}}, err
 		})
 	registerRead(a, "getNeverRetrieved", "data/never-retrieved", "Live chunks that no agent retrieved in a range",
-		"By document or by chunk (`level`), keyset-paged. Without S4 or S9, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, "+
+		"By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, "+
 			"the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.", true,
 		func(ctx context.Context, t guard.Tenant, in *neverRetrievedInput) (*neverRetrievedOutput, error) {
 			if err := in.checkOrder(); err != nil {

@@ -1,13 +1,14 @@
 -- Queries of the metrics reader.
 
 -- name: MetricSums :one
--- M3, M4 and M5 of an environment over the turns of a window, from span (see the window turn set of the turn readers for
--- the turn definition). M3 counts retrieval calls (a client and server pair once) with an identified item; M4 counts
--- server-seen tool calls whose turn names a conversation and a user on its activity spans; M5 counts agent turns with no
--- remote client call lacking a server twin and no unverifiable item. `act` is the agent and tool spans of the window,
--- latest version each (from_at is already raised to the retention floor; the walks up the parent chain read the floor
--- too). M4 takes conversation and user from `act`, and from the trace's other activity spans only when `act` says
--- nothing. With an agent, only the traces that hold a turn span of it (that is no sub-agent) are read.
+-- Retrievals with ids, tool calls linked and turns rebuilt of an environment over the turns of a window, from span (see
+-- the window turn set of the turn readers for the turn definition). Retrievals with ids counts retrieval calls (a client
+-- and server pair once) with an identified item; tool calls linked counts server-seen tool calls whose turn names a
+-- conversation and a user on its activity spans; turns rebuilt counts agent turns with no remote client call lacking a
+-- server twin and no unverifiable item. `act` is the agent and tool spans of the window, latest version each (from_at is
+-- already raised to the retention floor; the walks up the parent chain read the floor too). Tool calls linked takes
+-- conversation and user from `act`, and from the trace's other activity spans only when `act` says nothing. With an
+-- agent, only the traces that hold a turn span of it (that is no sub-agent) are read.
 WITH RECURSIVE cand AS MATERIALIZED (
   SELECT m.trace_id, m.span_id, m.parent_span_id FROM span m
   WHERE sqlc.narg('agent')::text IS NOT NULL
@@ -71,7 +72,7 @@ turns AS MATERIALIZED (
     HAVING NOT EXISTS (SELECT 1 FROM agent_turn t WHERE t.trace_id = a.trace_id)) x),
 -- A call goes to the turn that started last before it (else the latest turn). A trace with one turn needs no choice, so
 -- only the traces with several turns sort.
-calls0 AS (
+raw_calls AS (
   SELECT a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at AS ended_at,
          coalesce(a.tool_kind, 'tool') AS kind, coalesce(a.tool_name, 'unknown') AS name,
          coalesce(a.tool_side, 'client') AS side, coalesce(a.tool_remote, false) AS remote, a.pair_id,
@@ -91,8 +92,8 @@ calls0 AS (
 -- The call pairing rule: the client row each server row, transport row and pair partner is part of.
 pair_twin_raw AS MATERIALIZED (
   SELECT DISTINCT ON (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id AS client_span_id
-  FROM calls0 s
-  JOIN calls0 c ON c.trace_id = s.trace_id AND (c.side = 'client' AND c.pair_id IS NULL AND c.span_id <> s.span_id
+  FROM raw_calls s
+  JOIN raw_calls c ON c.trace_id = s.trace_id AND (c.side = 'client' AND c.pair_id IS NULL AND c.span_id <> s.span_id
         AND (c.span_id = s.parent_span_id
           OR (coalesce(c.name, 'unknown') = coalesce(s.name, 'unknown')
             AND c.started_at <= s.started_at AND c.ended_at >= s.ended_at)))
@@ -100,7 +101,7 @@ pair_twin_raw AS MATERIALIZED (
   ORDER BY s.trace_id, s.span_id, (c.span_id = s.parent_span_id) DESC, c.started_at DESC NULLS LAST, c.span_id),
 pair_twin_transport AS MATERIALIZED (
   SELECT t.trace_id, t.span_id, h.span_id AS client_span_id, h.pair_id AS host_pair_id, t.pair_id AS pair_id
-  FROM calls0 t JOIN calls0 h ON h.trace_id = t.trace_id AND (coalesce(t.side, 'client') = 'client'
+  FROM raw_calls t JOIN raw_calls h ON h.trace_id = t.trace_id AND (coalesce(t.side, 'client') = 'client'
         AND coalesce(t.name, 'unknown') = 'unknown'
         AND coalesce(h.side, 'client') = 'client'
         AND h.span_id = t.parent_span_id
@@ -108,7 +109,7 @@ pair_twin_transport AS MATERIALIZED (
 pair_twin_partner AS MATERIALIZED (
   SELECT DISTINCT ON (p.trace_id, p.span_id) p.trace_id, p.span_id, t.client_span_id, t.host_pair_id
   FROM pair_twin_transport t
-  JOIN calls0 p ON p.trace_id = t.trace_id AND p.pair_id = t.pair_id AND p.span_id <> t.span_id
+  JOIN raw_calls p ON p.trace_id = t.trace_id AND p.pair_id = t.pair_id AND p.span_id <> t.span_id
   WHERE t.pair_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM pair_twin_transport x WHERE x.trace_id = p.trace_id AND x.span_id = p.span_id)
   ORDER BY p.trace_id, p.span_id, t.span_id),
@@ -126,7 +127,7 @@ calls AS MATERIALIZED (
                     THEN coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
                WHEN c.pair_id IS NOT NULL THEN 'pair:' || c.pair_id
                ELSE 'call:' || c.span_id END) AS lkey
-  FROM calls0 c LEFT JOIN pair_twin w ON w.trace_id = c.trace_id AND w.span_id = c.span_id),
+  FROM raw_calls c LEFT JOIN pair_twin w ON w.trace_id = c.trace_id AND w.span_id = c.span_id),
 glob AS MATERIALIZED (
   SELECT c.trace_id, c.tk, c.lkey, c.agent, bool_or(c.side = 'server') AS has_server,
          bool_or(c.kind = 'retrieval') AS in_retrieval, bool_or(c.is_tool) AS has_tool
@@ -157,7 +158,7 @@ user_extra AS MATERIALIZED (
       AND l.trace_id = f.trace_id AND l.span_id = f.span_id
       AND l.received_at >= @from_at AND l.received_at < @to_at
       AND (l.turn_kind = 'agent' OR l.llm_operation IS NOT NULL OR l.tool_name IS NOT NULL OR l.tool_kind IS NOT NULL))),
-m3 AS (
+retrievals_with_ids AS (
   SELECT count(*) AS d,
          (SELECT count(*) FROM (
             SELECT DISTINCT c.trace_id, c.tk, c.lkey
@@ -165,7 +166,7 @@ m3 AS (
             WHERE g.in_retrieval AND (sqlc.narg('agent')::text IS NULL OR g.agent = sqlc.narg('agent')::text)
               AND (SELECT 1 FROM span_document d WHERE d.span_id = c.id AND d.identified LIMIT 1) IS NOT NULL) y) AS n
   FROM glob g WHERE g.in_retrieval AND (sqlc.narg('agent')::text IS NULL OR g.agent = sqlc.narg('agent')::text)),
-m4 AS (
+tool_calls_linked AS (
   SELECT count(*) AS d,
          count(*) FILTER (WHERE (f.has_conv OR g.trace_id IN (SELECT e.trace_id FROM conv_extra e))
                             AND (f.has_user OR g.trace_id IN (SELECT e.trace_id FROM user_extra e))) AS n
@@ -180,12 +181,12 @@ unlinked AS (
   SELECT DISTINCT c.trace_id, c.turn_span
   FROM calls c JOIN glob g ON g.trace_id = c.trace_id AND g.tk = c.tk AND g.lkey = c.lkey
   WHERE c.turn_span IS NOT NULL AND c.side = 'client' AND c.remote AND NOT g.has_server),
-m5 AS (
+turns_rebuilt AS (
   SELECT (l.trace_id IS NULL AND u.trace_id IS NULL) AS ok
   FROM agent_turn t
   LEFT JOIN unlinked l ON l.trace_id = t.trace_id AND l.turn_span = t.turn_span
   LEFT JOIN unverified u ON u.trace_id = t.trace_id AND u.turn_span = t.turn_span
   WHERE sqlc.narg('agent')::text IS NULL OR t.agent = sqlc.narg('agent')::text)
-SELECT coalesce((SELECT n FROM m3), 0)::bigint AS m3_n, coalesce((SELECT d FROM m3), 0)::bigint AS m3_d,
-       coalesce((SELECT n FROM m4), 0)::bigint AS m4_n, coalesce((SELECT d FROM m4), 0)::bigint AS m4_d,
-       (SELECT count(*) FILTER (WHERE ok) FROM m5)::bigint AS m5_n, (SELECT count(*) FROM m5)::bigint AS m5_d;
+SELECT coalesce((SELECT n FROM retrievals_with_ids), 0)::bigint AS retrievals_with_ids_n, coalesce((SELECT d FROM retrievals_with_ids), 0)::bigint AS retrievals_with_ids_d,
+       coalesce((SELECT n FROM tool_calls_linked), 0)::bigint AS tool_calls_linked_n, coalesce((SELECT d FROM tool_calls_linked), 0)::bigint AS tool_calls_linked_d,
+       (SELECT count(*) FILTER (WHERE ok) FROM turns_rebuilt)::bigint AS turns_rebuilt_n, (SELECT count(*) FROM turns_rebuilt)::bigint AS turns_rebuilt_d;

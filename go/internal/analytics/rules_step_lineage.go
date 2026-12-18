@@ -51,7 +51,7 @@ type artifactPair struct{ Input, Output int }
 // stepArtifacts is what a step span declares: the lists and the derivation.
 type stepArtifacts struct {
 	Inputs, Outputs []stepArtifact
-	// Documents is the document an `ingest.upsert` names by its C1 keys.
+	// Documents is the document an `ingest.upsert` names by its declared source keys.
 	Documents []stepArtifact
 	// Pairs are explicit pairs, as positions of Inputs and Outputs.
 	Pairs []artifactPair
