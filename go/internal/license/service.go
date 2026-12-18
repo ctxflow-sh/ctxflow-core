@@ -331,6 +331,23 @@ func withLease[T any](ctx context.Context, s *Service, fn func(owner string) (T,
 	return value, true, err
 }
 
+// leased runs fn under the lease on the license server calls, with the instance id; the result is Busy when another
+// node holds the lease.
+func (s *Service) leased(ctx context.Context, fn func(owner, instanceID string) (lifecycle, error)) (lifecycle, error) {
+	inst, err := s.touch(ctx)
+	if err != nil {
+		return lifecycle{}, err
+	}
+	out, held, err := withLease(ctx, s, func(owner string) (lifecycle, error) { return fn(owner, inst.ID) })
+	if err != nil {
+		return lifecycle{}, err
+	}
+	if !held {
+		return failed(Busy), nil
+	}
+	return out, nil
+}
+
 // InstallInstanceCert stores a cert pasted by an instance admin, under the lease so it cannot land between a
 // renewal's call and its write. It returns the refusal as a domain error.
 func (s *Service) InstallInstanceCert(ctx context.Context, raw string) (Status, error) {
@@ -504,24 +521,13 @@ type activateOptions struct {
 // at the license server. One node at a time (the lease): the others get busy. The need is checked again under the
 // lease, so replicas that start together make one call.
 func (s *Service) activateLicense(ctx context.Context, cred credential, opts activateOptions) (lifecycle, error) {
-	inst, err := s.touch(ctx)
-	if err != nil {
-		return lifecycle{}, err
-	}
-	out, held, err := withLease(ctx, s, func(owner string) (lifecycle, error) {
+	return s.leased(ctx, func(owner, instanceID string) (lifecycle, error) {
 		if skip, err := s.skipActivation(ctx, opts); err != nil || skip != nil {
 			return ptrx.Or(skip), err
 		}
-		call := s.client.activate(ctx, activateRequest{Key: cred.key, ActivationToken: cred.activationToken, callFields: s.callFields(inst.ID)})
+		call := s.client.activate(ctx, activateRequest{Key: cred.key, ActivationToken: cred.activationToken, callFields: s.callFields(instanceID)})
 		return s.store(ctx, call, owner)
 	})
-	if err != nil {
-		return lifecycle{}, err
-	}
-	if !held {
-		return failed(Busy), nil
-	}
-	return out, nil
 }
 
 // skipActivation checks, under the lease, whether the activation is not needed or not confirmed; nil to go on.
@@ -561,11 +567,7 @@ func (s *Service) ActivateInstance(ctx context.Context, key, activationToken str
 }
 
 func (s *Service) renewOnce(ctx context.Context, force bool) (lifecycle, error) {
-	inst, err := s.touch(ctx)
-	if err != nil {
-		return lifecycle{}, err
-	}
-	out, held, err := withLease(ctx, s, func(owner string) (lifecycle, error) {
+	return s.leased(ctx, func(owner, instanceID string) (lifecycle, error) {
 		snap, err := s.loadSnapshot(ctx)
 		if err != nil {
 			return lifecycle{}, err
@@ -577,16 +579,9 @@ func (s *Service) renewOnce(ctx context.Context, force bool) (lifecycle, error) 
 		if !force && !RenewalDue(snap, s.now()) {
 			return lifecycle{status: s.statusOf(snap, s.verifiedPayload(snap))}, nil
 		}
-		call := s.client.renew(ctx, renewRequest{RenewalToken: token, callFields: s.callFields(inst.ID)})
+		call := s.client.renew(ctx, renewRequest{RenewalToken: token, callFields: s.callFields(instanceID)})
 		return s.store(ctx, call, owner)
 	})
-	if err != nil {
-		return lifecycle{}, err
-	}
-	if !held {
-		return failed(Busy), nil
-	}
-	return out, nil
 }
 
 // renewLicense renews the cert with the stored renewal token. force is "Renew now"; without it (the background
