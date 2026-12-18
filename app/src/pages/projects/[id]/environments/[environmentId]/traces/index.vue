@@ -318,9 +318,9 @@ const pinnedWindowDiffers = computed(
     Date.parse(requestWindow.value.to) !== Date.parse(view.range.value.to),
 );
 const windowTooLong = computed(() => windowMs.value > MAX_TRACE_WINDOW_MS);
-/** Sorts that no index serves are refused for a window longer than this: their options wait for a shorter range. */
+/** Span sorts that no index serves are refused for a window longer than this: their options wait for a shorter range. Trace sorts take any window. */
 const longForSort = computed(
-  () => windowMs.value > MAX_UNINDEXED_SORT_WINDOW_MS,
+  () => tab.value === "spans" && windowMs.value > MAX_UNINDEXED_SORT_WINDOW_MS,
 );
 const reads = useViewReads("Traces", view);
 /** The query of the URL as the contract takes it; a URL that is not valid yet reads nothing (it is being normalized). */
@@ -557,12 +557,10 @@ const filterCount = computed(
               :model-value="query.sort ?? 'newest'"
               :options="sortSelectOptions"
               label="Sort"
-              :hint="longForSort ? LONG_WINDOW_SORT_HINT : sortScopeNote"
+              :hint="longForSort ? LONG_WINDOW_SORT_HINT : undefined"
               trigger-class="max-w-48"
               testid="trace-sort"
-              :hint-testid="
-                longForSort ? 'trace-sort-hint' : 'trace-sort-scope-note'
-              "
+              hint-testid="trace-sort-hint"
               @update:model-value="change('sort', $event)"
             /><SelectField
               :model-value="query.limit ?? '25'"
@@ -630,6 +628,13 @@ const filterCount = computed(
                 {{
                   `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
                 }}
+              </p>
+              <p
+                v-if="sortScopeNote && !error && !windowTooLong"
+                class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+                data-testid="trace-sort-scope-note"
+              >
+                {{ sortScopeNote }}
               </p>
               <Alert
                 v-if="!windowTooLong && page?.indexing.state === 'building'"

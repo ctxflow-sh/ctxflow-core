@@ -391,7 +391,19 @@ describe("read procedures: the declared errors of the input", () => {
     },
   );
 
-  it.each(["listSpans", "listTraces"])(
+  it("listTraces answers 200 with a sortScope for a sort no index serves over a long window", async () => {
+    const c = caseOf("listTraces");
+    const ok = await call(
+      { cookie: world.A.cookies.owner },
+      { ...c, args: { ...c.args, ...RANGE_ALL, sort: "duration_desc" } },
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({
+      sortScope: { limited: false, among: 10000, truncated: false },
+    });
+  });
+
+  it.each(["listSpans"])(
     "%s answers 400 SORT_WINDOW_TOO_LONG for a sort no index serves over more than one day, and 200 over one day",
     async (op) => {
       const c = caseOf(op);

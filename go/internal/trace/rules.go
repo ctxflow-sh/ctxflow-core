@@ -24,14 +24,15 @@ import (
 // ErrInvalidQuery is a query or cursor that does not parse or does not match the request (a 400).
 var ErrInvalidQuery = errors.New("invalid trace query")
 
-// ErrSortWindowTooLong is a sort that no index serves, asked over a window of more than a day.
+// ErrSortWindowTooLong is a span sort that no index serves, asked over a window of more than a day. Trace sorts have no
+// such limit: they order the newest SortScopeTraces traces.
 var ErrSortWindowTooLong = errors.New("this sort needs a window of at most 1 day")
 
 const (
 	// MaxWindow is the longest received window a trace or span read accepts (the range picker offers up to 90 days).
 	MaxWindow = 366 * 24 * time.Hour
-	// MaxUnindexedSortWindow is the longest window accepted with a sort that no index serves: only newest and oldest
-	// follow the received-time index, every other sort reads and sorts every row of the window.
+	// MaxUnindexedSortWindow is the longest window accepted with a span sort that no index serves: only newest and oldest
+	// follow the received-time index, every other span sort reads and sorts every row of the window.
 	MaxUnindexedSortWindow = 24 * time.Hour
 	// DefaultWindow is the window of a read with no from and to.
 	DefaultWindow = 24 * time.Hour
@@ -338,7 +339,7 @@ func PlanQuery(environmentID string, q Query, now time.Time) (Plan, error) {
 	if delta <= 0 || delta > MaxWindow {
 		return Plan{}, bad()
 	}
-	if !Indexed(q.Sort) && delta > MaxUnindexedSortWindow {
+	if q.Type == TypeSpan && !Indexed(q.Sort) && delta > MaxUnindexedSortWindow {
 		return Plan{}, ErrSortWindowTooLong
 	}
 	return Plan{Type: q.Type, Window: w, Limit: q.Limit, FilterDigest: Digest(q), cursor: parsed}, nil

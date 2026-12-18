@@ -4175,7 +4175,7 @@ export type ListTracesData = {
 };
 
 export type ListTracesErrors = {
-    400: SortWindowTooLongError | ValidationError | UndefinedError;
+    400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
@@ -4205,7 +4205,7 @@ export type GetTraceData = {
 };
 
 export type GetTraceErrors = {
-    400: SortWindowTooLongError | ValidationError | UndefinedError;
+    400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;

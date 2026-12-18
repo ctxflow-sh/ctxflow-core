@@ -21078,7 +21078,7 @@
     },
     "/environments/{environmentId}/traces": {
       "get": {
-        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` need a window of at most one day and order only the newest 10000 traces of it (by their latest receipt): `sortScope.limited` says the window held more. `sortScope.truncated` says that a newest or oldest page without filters hit its row budget and may be shorter than asked; `nextCursor` continues after its last item.",
+        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it (by their latest receipt): `sortScope.limited` says the window held more. `sortScope.truncated` says that a newest or oldest page without filters hit its row budget and may be shorter than asked; `nextCursor` continues after its last item.",
         "operationId": "listTraces",
         "parameters": [
           {
@@ -21210,9 +21210,6 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$ref": "#/components/schemas/SortWindowTooLongError"
-                    },
-                    {
                       "$ref": "#/components/schemas/ValidationError"
                     },
                     {
@@ -21337,7 +21334,6 @@
           "NOT_FOUND",
           "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
-          "SORT_WINDOW_TOO_LONG",
           "UNAUTHORIZED",
           "UNAVAILABLE",
           "VALIDATION"
@@ -21402,9 +21398,6 @@
               "application/json": {
                 "schema": {
                   "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/SortWindowTooLongError"
-                    },
                     {
                       "$ref": "#/components/schemas/ValidationError"
                     },
@@ -21530,7 +21523,6 @@
           "NOT_FOUND",
           "NO_ACTIVE_ORGANIZATION",
           "RATE_LIMITED",
-          "SORT_WINDOW_TOO_LONG",
           "UNAUTHORIZED",
           "UNAVAILABLE",
           "VALIDATION"
