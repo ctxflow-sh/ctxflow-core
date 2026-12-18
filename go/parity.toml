@@ -26,4 +26,6 @@ files = [
   "tests/integration/ledger.test.ts",
   "tests/integration/ingest-wire.test.ts",
   "tests/integration/record-detail.test.ts",
+  "tests/integration/demo-agent.test.ts",
+  "tests/integration/url-redact.test.ts",
 ]
