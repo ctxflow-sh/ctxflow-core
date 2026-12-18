@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 )
 
 // Signed query: the authorization parameters, an expiry, the time it was signed and a mark that the post-login step
@@ -588,17 +590,7 @@ func originText(raw string) string {
 }
 
 // originOf is scheme://host[:port] of an address, lowercase, without the default port.
-func originOf(u *url.URL) string {
-	host := strings.ToLower(u.Hostname())
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	port := u.Port()
-	if port == "" || (port == "443" && u.Scheme == "https") || (port == "80" && u.Scheme == "http") {
-		return u.Scheme + "://" + host
-	}
-	return u.Scheme + "://" + host + ":" + port
-}
+func originOf(u *url.URL) string { return auth.OriginText(u) }
 
 // ParseCIMDDocument validates the client metadata document published at clientID with the profile mcp-2026-07-28, in a
 // fixed order and with fixed messages, and then the redirect addresses and the keys as a client is registered.
