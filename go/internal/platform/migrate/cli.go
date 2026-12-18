@@ -28,7 +28,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, out io.
 	}
 	db, err := Open(url)
 	if err != nil {
-		return fmt.Errorf("%s: %w", URLVar, err)
+		return err
 	}
 	defer func() { _ = db.Close() }()
 	m, err := New(db, out)

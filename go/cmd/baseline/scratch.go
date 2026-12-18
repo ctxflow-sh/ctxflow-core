@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
@@ -28,9 +31,15 @@ func newScratch(ctx context.Context, cfg config, admin *sql.DB, label string) (*
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "sh", cfg.repo+"/docker/initdb/01-roles.sh")
+	script, err := rolesScript(cfg.repo)
+	if err != nil {
+		return s, err
+	}
+	// The script comes in on stdin: the command line stays constant.
+	cmd := exec.CommandContext(ctx, "sh", "-s")
+	cmd.Stdin = bytes.NewReader(script)
 	cmd.Env = append(os.Environ(), "CTXFLOW_ADMIN_URL="+adminURL, "CTXFLOW_DB="+s.name,
-		"CTXFLOW_OWNER_PASSWORD="+ownerPassword, "CTXFLOW_APP_PASSWORD="+appPassword)
+		"CTXFLOW_OWNER_PASSWORD="+cfg.ownerPassword, "CTXFLOW_APP_PASSWORD="+cfg.appPassword)
 	if _, err := output(cmd); err != nil {
 		return s, fmt.Errorf("bootstrap-roles: %w", err)
 	}
@@ -43,7 +52,7 @@ func (s *scratch) drop() {
 
 // ownerURL is the URL of the owner role (ctxflow) on the scratch database.
 func (s *scratch) ownerURL() string {
-	u, _ := withLogin(s.cfg.adminURL, "ctxflow", ownerPassword, s.name)
+	u, _ := withLogin(s.cfg.adminURL, "ctxflow", s.cfg.ownerPassword, s.name)
 	return u
 }
 
@@ -53,18 +62,50 @@ func (s *scratch) adminDBURL() string {
 	return u
 }
 
+// rolesScript reads docker/initdb/01-roles.sh.
+func rolesScript(repo string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Join(repo, "docker", "initdb"))
+	if err != nil {
+		return nil, fmt.Errorf("open docker/initdb: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile("01-roles.sh")
+}
+
+// libpqEnv returns the environment that points pg_dump at rawURL as a plain database (no argument carries it).
+func libpqEnv(rawURL string) ([]string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("database URL: %w", err)
+	}
+	password, _ := u.User.Password()
+	env := append(os.Environ(), "PGHOST="+u.Hostname(), "PGUSER="+u.User.Username(), "PGDATABASE="+strings.TrimPrefix(u.Path, "/"))
+	if port := u.Port(); port != "" {
+		env = append(env, "PGPORT="+port)
+	}
+	if password != "" {
+		env = append(env, "PGPASSWORD="+password)
+	}
+	return env, nil
+}
+
 // dump returns the normalized pg_dump of the database without the bookkeeping of either migrator. Schema is dumped as
 // the owner; data (there should be none) as the superuser, because of row level security.
 func (s *scratch) dump(ctx context.Context, dataOnly bool) (string, error) {
-	args := []string{"--exclude-schema=drizzle", "--exclude-table=goose_db_version"}
-	url := s.ownerURL()
+	var cmd *exec.Cmd
+	target := s.ownerURL()
 	if dataOnly {
-		args = append(args, "--data-only")
-		url = s.adminDBURL()
+		target = s.adminDBURL()
+		cmd = exec.CommandContext(ctx, "pg_dump", "--data-only", "--exclude-schema=drizzle", "--exclude-table=goose_db_version")
 	} else {
-		args = append(args, "--schema-only")
+		cmd = exec.CommandContext(ctx, "pg_dump", "--schema-only", "--exclude-schema=drizzle", "--exclude-table=goose_db_version")
 	}
-	out, err := output(exec.CommandContext(ctx, s.cfg.pgDump, append(args, "--dbname="+url)...))
+	env, err := libpqEnv(target)
+	if err != nil {
+		return "", err
+	}
+	cmd.Env = env
+	out, err := output(cmd)
 	if err != nil {
 		return "", err
 	}

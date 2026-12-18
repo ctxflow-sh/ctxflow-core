@@ -3,6 +3,7 @@ module github.com/ctxflow-sh/ctxflow-core/go
 go 1.27
 
 require (
+	github.com/caarlos0/env/v11 v11.4.2
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pressly/goose/v3 v3.30.2
 )

@@ -40,9 +40,7 @@ func compare(manifest []Entry, applied []Applied) []string {
 		byWhen[a.CreatedAt] = append(byWhen[a.CreatedAt], a)
 	}
 	var problems []string
-	known := make(map[int64]bool, len(manifest))
 	for _, e := range manifest {
-		known[e.When] = true
 		rows := byWhen[e.When]
 		switch {
 		case len(rows) == 0:
@@ -51,12 +49,23 @@ func compare(manifest []Entry, applied []Applied) []string {
 			problems = append(problems, fmt.Sprintf("changed: %s (created_at %d): expected hash %s, found %s", e.Tag, e.When, e.Hash, rows[0].Hash))
 		}
 	}
+	problems = append(problems, unknown(manifest, applied)...)
+	return problems
+}
+
+// unknown lists the applied drizzle migrations that the manifest does not contain (the database is ahead).
+func unknown(manifest []Entry, applied []Applied) []string {
+	known := make(map[int64]bool, len(manifest))
+	for _, e := range manifest {
+		known[e.When] = true
+	}
+	var out []string
 	for _, a := range applied {
 		if !known[a.CreatedAt] {
-			problems = append(problems, fmt.Sprintf("unknown: created_at %d, hash %s: the database is ahead of this build", a.CreatedAt, a.Hash))
+			out = append(out, fmt.Sprintf("unknown: created_at %d, hash %s: the database is ahead of this build", a.CreatedAt, a.Hash))
 		}
 	}
-	return problems
+	return out
 }
 
 func hasHash(rows []Applied, hash string) bool {

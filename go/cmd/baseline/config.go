@@ -1,43 +1,50 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
 	"os/exec"
-	"path/filepath"
 )
 
-const (
-	defaultAdminURL = "postgres://postgres:postgres@localhost:5432/postgres"
-	// Dev passwords of the roles that docker/initdb/01-roles.sh sets.
-	ownerPassword = "ctxflow"
-	appPassword   = "ctxflow_app"
-)
+// defaultAdminURL is the superuser of docker-compose.yml.
+const defaultAdminURL = "postgres://postgres@localhost:5432/postgres"
 
 type config struct {
 	adminURL string
 	repo     string // repository root (the parent of go/)
-	psql     string
-	pgDump   string
+	// Passwords of the roles of the scratch databases, random for each run.
+	ownerPassword string
+	appPassword   string
 }
 
-func loadConfig(getenv func(string) string) config {
-	c := config{adminURL: defaultAdminURL, repo: "..", psql: "psql", pgDump: "pg_dump"}
+func randomPassword() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("random password: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func loadConfig(getenv func(string) string) (config, error) {
+	c := config{adminURL: defaultAdminURL, repo: ".."}
 	if v := getenv("CTXFLOW_BASELINE_ADMIN_URL"); v != "" {
 		c.adminURL = v
 	}
-	if v := getenv("PSQL"); v != "" {
-		c.psql = v
+	var err error
+	if c.ownerPassword, err = randomPassword(); err != nil {
+		return c, err
 	}
-	if v := getenv("PG_DUMP"); v != "" {
-		c.pgDump = v
-	}
-	return c
+	c.appPassword, err = randomPassword()
+	return c, err
 }
 
-func (c config) baselinePath() string { return filepath.Join("migrations", "00001_baseline.sql") }
-func (c config) manifestPath() string { return filepath.Join("migrations", "drizzle_manifest.json") }
+const (
+	baselineFile = "00001_baseline.sql"
+	manifestFile = "drizzle_manifest.json"
+)
 
 // withLogin returns the admin URL with another database and, when user is not empty, another login.
 func withLogin(adminURL, user, password, database string) (string, error) {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
 )
@@ -25,8 +25,12 @@ type journal struct {
 // manifest builds the drizzle manifest (tag, when, sha256 of each file as scripts/db-migrate.ts computes it) and
 // returns it with the tag of the last migration.
 func manifest(repo string) ([]byte, string, error) {
-	dir := filepath.Join(repo, "server/db/migrations")
-	raw, err := os.ReadFile(filepath.Join(dir, "meta/_journal.json"))
+	root, err := os.OpenRoot(filepath.Join(repo, "server", "db", "migrations"))
+	if err != nil {
+		return nil, "", fmt.Errorf("open the drizzle migrations: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	raw, err := root.ReadFile("meta/_journal.json")
 	if err != nil {
 		return nil, "", fmt.Errorf("read the drizzle journal: %w", err)
 	}
@@ -36,7 +40,7 @@ func manifest(repo string) ([]byte, string, error) {
 	}
 	entries := make([]migrate.Entry, 0, len(j.Entries))
 	for _, e := range j.Entries {
-		sql, err := os.ReadFile(filepath.Join(dir, e.Tag+".sql"))
+		sql, err := root.ReadFile(e.Tag + ".sql")
 		if err != nil {
 			return nil, "", fmt.Errorf("read migration %s: %w", e.Tag, err)
 		}
@@ -94,44 +98,82 @@ func generate(ctx context.Context, cfg config) error {
 		return err
 	}
 	text := baselineText(dump, last)
-	if err := os.WriteFile(cfg.baselinePath(), []byte(text), 0o644); err != nil {
+	out, err := os.OpenRoot("migrations")
+	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(cfg.manifestPath(), man, 0o644); err != nil {
+	defer func() { _ = out.Close() }()
+	if err := out.WriteFile(baselineFile, []byte(text), 0o600); err != nil {
 		return err
 	}
-	fmt.Printf("baseline: wrote %s (%d bytes, up to %s) and %s\n", cfg.baselinePath(), len(text), last, cfg.manifestPath())
+	if err := out.WriteFile(manifestFile, man, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("baseline: wrote migrations/%s (%d bytes, up to %s) and migrations/%s\n", baselineFile, len(text), last, manifestFile)
 	return nil
 }
 
 // differ collects the failed comparisons of check.
 type differ struct{ failed int }
 
-// same prints a unified diff and counts a failure when want and got differ.
-func (d *differ) same(what, want, got string) error {
+// same prints a line diff and counts a failure when want and got differ.
+func (d *differ) same(what, want, got string) {
 	if want == got {
 		fmt.Printf("ok: %s\n", what)
-		return nil
+		return
 	}
 	d.failed++
-	dir, err := os.MkdirTemp("", "ctxflow-baseline-")
-	if err != nil {
-		return err
+	fmt.Printf("FAIL: %s differs (- expected, + actual):\n%s\n", what, lineDiff(want, got))
+}
+
+// lineDiff lists the lines that differ, after the common head and tail, from a longest common subsequence.
+func lineDiff(want, got string) string {
+	a, b := trimCommon(strings.Split(want, "\n"), strings.Split(got, "\n"))
+	lcs := lcsTable(a, b)
+	var out strings.Builder
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case j == len(b) || (i < len(a) && lcs[i+1][j] >= lcs[i][j+1]):
+			out.WriteString("- " + a[i] + "\n")
+			i++
+		default:
+			out.WriteString("+ " + b[j] + "\n")
+			j++
+		}
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
-	if err := os.WriteFile(a, []byte(want), 0o600); err != nil {
-		return err
+	return out.String()
+}
+
+// trimCommon drops the lines that both sides share at the start and at the end.
+func trimCommon(a, b []string) ([]string, []string) {
+	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+		a, b = a[1:], b[1:]
 	}
-	if err := os.WriteFile(b, []byte(got), 0o600); err != nil {
-		return err
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
 	}
-	var diff bytes.Buffer
-	cmd := exec.Command("diff", "-u", "--label", "expected", "--label", "actual", a, b)
-	cmd.Stdout = &diff
-	_ = cmd.Run() // exit status 1 means "differs"
-	fmt.Printf("FAIL: %s differs:\n%s\n", what, diff.String())
-	return nil
+	return a, b
+}
+
+// lcsTable[i][j] is the length of the longest common subsequence of a[i:] and b[j:].
+func lcsTable(a, b []string) [][]int32 {
+	lcs := make([][]int32, len(a)+1)
+	for i := range lcs {
+		lcs[i] = make([]int32, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			} else {
+				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
+			}
+		}
+	}
+	return lcs
 }
 
 // check compares what the TypeScript migrator and `ctxflow migrate` produce, and exercises adopt on the TS database.
@@ -141,10 +183,6 @@ func check(ctx context.Context, cfg config) error {
 		return err
 	}
 	defer func() { _ = admin.Close() }()
-	man, last, err := manifest(cfg.repo)
-	if err != nil {
-		return err
-	}
 	ts, err := tsDatabase(ctx, cfg, admin, "ts")
 	if ts != nil {
 		defer ts.drop()
@@ -152,20 +190,10 @@ func check(ctx context.Context, cfg config) error {
 	if err != nil {
 		return err
 	}
-	tsDump, err := ts.dump(ctx, false)
-	if err != nil {
-		return err
-	}
 	var d differ
-	committed, _ := os.ReadFile(cfg.baselinePath())
-	committedMan, _ := os.ReadFile(cfg.manifestPath())
-	if err := d.same("committed baseline is up to date (else run `go run ./cmd/baseline generate`)", string(committed), baselineText(tsDump, last)); err != nil {
+	if err := d.checkCommitted(ctx, cfg, ts); err != nil {
 		return err
 	}
-	if err := d.same("committed drizzle manifest is up to date", string(committedMan), string(man)); err != nil {
-		return err
-	}
-
 	gs, err := newScratch(ctx, cfg, admin, "go")
 	if gs != nil {
 		defer gs.drop()
@@ -179,8 +207,40 @@ func check(ctx context.Context, cfg config) error {
 	if err := d.compare(ctx, ts, gs, "ts migrator vs goose baseline"); err != nil {
 		return err
 	}
+	if err := d.checkAdopt(ctx, ts, gs); err != nil {
+		return err
+	}
+	if d.failed > 0 {
+		return fmt.Errorf("%d comparison(s) failed", d.failed)
+	}
+	fmt.Println("baseline: up to date; both migrators produce the same schema")
+	return nil
+}
 
-	// Adopt the TS database: schema untouched, `up` is a no-op, and the version table is read-only for the app role.
+// checkCommitted compares the committed baseline and manifest with what the TS database produces.
+func (d *differ) checkCommitted(ctx context.Context, cfg config, ts *scratch) error {
+	man, last, err := manifest(cfg.repo)
+	if err != nil {
+		return err
+	}
+	dump, err := ts.dump(ctx, false)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot("migrations")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	committed, _ := root.ReadFile(baselineFile)
+	committedMan, _ := root.ReadFile(manifestFile)
+	d.same("committed baseline is up to date (else run `go run ./cmd/baseline generate`)", string(committed), baselineText(dump, last))
+	d.same("committed drizzle manifest is up to date", string(committedMan), string(man))
+	return nil
+}
+
+// checkAdopt adopts the TS database: schema untouched, `up` is a no-op, and the version table is read-only for the app role.
+func (d *differ) checkAdopt(ctx context.Context, ts, gs *scratch) error {
 	if err := runMigrator(ctx, ts, "adopt"); err != nil {
 		return err
 	}
@@ -192,18 +252,9 @@ func check(ctx context.Context, cfg config) error {
 		if err != nil {
 			return err
 		}
-		if err := d.same("privileges of ctxflow_app on the version table ("+db.name+")", "goose_db_version SELECT\n", got); err != nil {
-			return err
-		}
+		d.same("privileges of ctxflow_app on the version table ("+db.name+")", "goose_db_version SELECT\n", got)
 	}
-	if err := d.compare(ctx, ts, gs, "after adopt, ts database vs goose database"); err != nil {
-		return err
-	}
-	if d.failed > 0 {
-		return fmt.Errorf("%d comparison(s) failed", d.failed)
-	}
-	fmt.Println("baseline: up to date; both migrators produce the same schema")
-	return nil
+	return d.compare(ctx, ts, gs, "after adopt, ts database vs goose database")
 }
 
 // compare checks the normalized schema dump, the data dump and the catalog ACLs of two databases.
@@ -224,9 +275,7 @@ func (d *differ) compare(ctx context.Context, a, b *scratch, what string) error 
 		if err != nil {
 			return err
 		}
-		if err := d.same(kind.name+": "+what, want, got); err != nil {
-			return err
-		}
+		d.same(kind.name+": "+what, want, got)
 	}
 	return nil
 }

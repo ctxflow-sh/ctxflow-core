@@ -1,4 +1,33 @@
-# ctxflow core (Go)
+# ctxflow core in Go
+
+A rewrite of the core in Go. Structure, layers, libraries and gates: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Build and run
+
+```sh
+cd go
+go build -o ctxflow ./cmd/ctxflow
+CTXFLOW_DATABASE_URL=postgres://user:pass@localhost:5432/ctxflow ./ctxflow serve
+curl localhost:3000/api/v1/health
+```
+
+`SIGINT` or `SIGTERM` stops the server: it stops accepting connections, lets in-flight requests finish (up to 25 s) and exits 0. The grace is 25 s, so the container stop grace must be longer; a second signal kills the process at once.
+
+Health answers 503 when the database ping does not finish in 5 s (the Node server waits without limit).
+
+## Environment
+
+| Variable               | Default | Meaning                                        |
+| ---------------------- | ------- | ---------------------------------------------- |
+| `CTXFLOW_DATABASE_URL` | none    | Postgres URL of the application role. Required |
+| `PORT` / `NITRO_PORT`  | `3000`  | Listen port (`NITRO_PORT` wins)                |
+| `HOST` / `NITRO_HOST`  | all     | Listen interface (`NITRO_HOST` wins)           |
+
+Every configuration problem is reported at once, and the process exits with a non-zero status.
+
+## Checks
+
+`make check` runs build, vet, lint, formatting, govulncheck, the quality ratchet and the tests.
 
 ## Migrations
 
@@ -17,7 +46,8 @@ All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `c
 - **Direct connection.** Use a direct Postgres connection, not a transaction-mode pooler (pgbouncer, Neon pooled URL): the advisory lock that serializes migrators is a session lock and has to live for the whole run. It uses the key of `scripts/db-migrate.ts`, so the two migrators wait for each other. A second `ctxflow migrate up` waits (up to 5 minutes) and then finds nothing to do.
 - **Timeouts.** Every migration connection has `lock_timeout = 10s`, like the TypeScript migrator. A `NO TRANSACTION` file that has to wait longer starts with `SET lock_timeout = 0;`.
 - **Version table.** `goose_db_version` is readable by `ctxflow_app` and nothing else (`migrate` and `adopt` revoke the default privileges of the owner on it).
-- **Boot guard.** `migrate.Verify` (`internal/platform/migrate`) is for the serve path: it fails when the schema is behind the embedded migrations, or when the database is drizzle-only and not adopted. It reports `ahead` when the database has newer migrations than the build (log a warning and go on). It reads as the app role.
+- **Owner role.** `migrate` and `adopt` refuse to run as a superuser or any role but `ctxflow`: the version table would belong to someone else.
+- **Boot guard.** `ctxflow serve` calls `migrate.Verify` at start. It refuses to start when the schema is behind the embedded migrations, or when the database is drizzle-only and not adopted. It only warns when the database is ahead (a newer build, or the TypeScript server applied a newer drizzle migration after the adoption). A database that cannot be reached does not stop the start. It reads as the app role.
 
 ### Regenerate the baseline
 
@@ -29,7 +59,7 @@ go run ./cmd/baseline generate   # migrates a scratch database with scripts/db-m
 go run ./cmd/baseline check      # writes nothing; exit 1 on any difference
 ```
 
-`check` needs a Postgres superuser (`CTXFLOW_BASELINE_ADMIN_URL`, default `postgres://postgres:postgres@localhost:5432/postgres`), `psql`, `pg_dump` (same major version as the server or newer; `PSQL` and `PG_DUMP` override), `node` with the repository dependencies installed, and `diff`. It creates and drops its own scratch databases and checks that:
+`check` needs a Postgres superuser (`CTXFLOW_BASELINE_ADMIN_URL`, default `postgres://postgres@localhost:5432/postgres`; the password comes from the URL or `PGPASSWORD`), `psql`, `pg_dump` (same major version as the server or newer), `node` with the repository dependencies installed, and `diff`. It creates and drops its own scratch databases and checks that:
 
 1. the committed baseline and manifest are what the current drizzle migrations produce;
 2. a database migrated by `ctxflow migrate` has the same normalized `pg_dump --schema-only` and `--data-only`, and the same owners, ACLs, RLS flags and default privileges read from the catalog, as one migrated by the TypeScript migrator;

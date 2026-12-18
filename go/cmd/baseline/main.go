@@ -8,8 +8,8 @@
 //	                                 migrated by `ctxflow migrate` differs from one migrated by the TypeScript migrator
 //
 // Run it from the go/ directory. It needs a Postgres superuser (CTXFLOW_BASELINE_ADMIN_URL, default the compose
-// database), psql, pg_dump (the server major version or newer), node with the repository dependencies installed, and
-// diff. PSQL and PG_DUMP override the commands. Scratch databases are dropped at the end.
+// database, with its password in CTXFLOW_BASELINE_ADMIN_URL or the libpq environment), psql, pg_dump (the server major
+// version or newer), node with the repository dependencies installed, and diff. Scratch databases are dropped at the end.
 package main
 
 import (
@@ -33,7 +33,10 @@ func run(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: baseline generate|check")
 	}
-	cfg := loadConfig(os.Getenv)
+	cfg, err := loadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
 	switch args[0] {
 	case "generate":
 		return generate(ctx, cfg)
