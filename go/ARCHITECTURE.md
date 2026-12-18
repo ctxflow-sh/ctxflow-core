@@ -63,7 +63,7 @@ api.Register(a, api.Operation{
 }, guard.None(), handler) // handler: func(ctx, principal, *Input) (*Output, error)
 ```
 
-- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and four constructors: `None`, `Session`, `InstanceAdmin`, `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with (the auth module implements it; `guard.DenyAll` stands in until then). `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
+- **Guard.** It is a required argument, so leaving it out does not compile, and the handler receives the principal the guard yields (`guard.Anonymous`, `guard.SessionUser`, `guard.Tenant`), so a handler cannot ask for a principal its guard does not give. `internal/platform/api/guard` has unexported fields and four constructors: `None`, `Session`, `InstanceAdmin`, `Permission(perms)`. The credential checks are the `guard.Authenticator` the server is built with: `internal/auth` implements it on the better-auth tables (session cookie, service keys `ctxs_`, personal tokens `ctxp_`; the stored formats are the ones of the TypeScript core, so both servers can share one database), and `auth.Middleware` adds the origin check for cookie mutations. `guard.DenyAll` refuses everything, for a server with no credentials. `Permission` applies the rules for keys: a key reaches only `audience: public` operations, a project-limited key only `scope: project` ones, and gets 404 for another project.
 - **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
 - **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
 - **Errors.** `internal/platform/apierr` is the catalogue of `shared/contract/errors.ts` (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
@@ -77,6 +77,15 @@ api.Register(a, api.Operation{
 `HEAD` on a `GET` route is answered like the `GET` without a body (guard included); `OPTIONS` is a 405.
 
 Known differences from the Node server: the zod texts of rules not listed above (patterns, unions, custom refinements) keep huma's wording; numbers in a query follow Go's parsing (`1e3` is not an integer); form-urlencoded and multipart bodies are a 415 (oRPC accepts them, no contract route is called that way); when a query parameter is empty or repeated, only those issues are reported, not the ones huma finds in the same request.
+
+## Credential checks (`internal/auth`)
+
+Same behaviour as the TypeScript core (`server/http/require-*.ts`), on the same tables and stored formats. Points to know:
+
+- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, as TypeScript answers off the MCP path (OAuth is always on here; `CTXFLOW_OAUTH=off` is not read). Any other bearer value (for example an ingest key) is ignored and the cookie path applies, as in TypeScript.
+- A key is read in short read-only transactions; one UPDATE counts the rate window and records the use of the key (`last_request`, `updated_at`). A request refused by the rate limit does not record a use (TypeScript does). A database failure on any path is a 500.
+- **Intentional divergence:** when a session is renewed on read, the Go server writes the session cookie again (`Set-Cookie`, same attributes as better-auth, `Max-Age` 7 days). The TypeScript API routes renew the row but only `/api/auth/get-session` rewrites the cookie. Remove `setSessionCookie` in `internal/auth/http.go` for exact parity.
+- `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After`, `WWW-Authenticate` and `Set-Cookie`; without it those headers are not sent.
 
 ## Gates
 
