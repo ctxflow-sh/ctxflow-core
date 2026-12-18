@@ -1,11 +1,11 @@
 package api
 
 import (
-	"strings"
-
 	"errors"
 	"net/http"
 	"runtime/debug"
+	"slices"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -57,6 +57,9 @@ func (a *API) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
 		if a.router.Match(chi.NewRouteContext(), m, r.URL.Path) {
 			allowed = append(allowed, m)
 		}
+	}
+	if slices.Contains(allowed, http.MethodGet) {
+		allowed = slices.Insert(allowed, 1, http.MethodHead)
 	}
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))

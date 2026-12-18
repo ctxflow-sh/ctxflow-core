@@ -2,10 +2,9 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // queryParam is a query parameter of an operation, as the document describes it.
@@ -24,41 +23,70 @@ func queryParamsOf(doc *huma.Operation) []queryParam {
 	return out
 }
 
-// checkQuery restores two things huma does differently from the TypeScript core:
+// checkQuery restores what huma does differently from the TypeScript core:
 //   - a query parameter that is present with an empty value is a value, not an absent one, and
 //     has to pass its schema (`?limit=` is a 400, `?environment=` fails min length 1);
-//   - a scalar parameter given twice is a 400, not the first value.
+//   - a scalar parameter given twice is a 400, not the first value;
+//   - a boolean is `true`, `false`, `on` or `off` in any case (what oRPC coerces), nothing else:
+//     not `1`, not `t`.
 //
-// It returns the VALIDATION envelope, or nil when the query is fine.
-func (a *API) checkQuery(params []queryParam, r *http.Request) *envelope {
+// A boolean that is accepted is rewritten to `true` or `false` for huma.
+func (oc *opContext) checkQuery(r *http.Request) []error {
 	query := r.URL.Query()
-	var issues []apierr.ValidationIssue
-	for _, p := range params {
+	var errs []error
+	rewritten := false
+	for _, p := range oc.queryParams {
 		values, present := query[p.name]
 		if !present || p.schema.Type == huma.TypeArray {
 			continue
 		}
-		if len(values) > 1 {
-			issues = append(issues, apierr.ValidationIssue{Path: []any{p.name}, Message: "expected a single value, received several"})
-			continue
-		}
-		if values[0] == "" {
-			issues = append(issues, a.emptyIssues(p)...)
+		loc := "query." + p.name
+		switch {
+		case len(values) > 1:
+			errs = append(errs, detail(loc, "Invalid input: expected "+jsonType(p.schema)+", received array", values))
+		case p.schema.Type == huma.TypeBoolean:
+			if b, ok := coerceBool(values[0]); ok {
+				query.Set(p.name, b)
+				rewritten = true
+			} else {
+				errs = append(errs, detail(loc, "Invalid input: expected boolean, received string", values[0]))
+			}
+		case values[0] == "":
+			errs = append(errs, oc.emptyValue(p)...)
 		}
 	}
-	if len(issues) == 0 {
-		return nil
+	if rewritten && len(errs) == 0 {
+		r.URL.RawQuery = query.Encode()
 	}
-	return newEnvelope(apierr.Validation, true, "", apierr.ValidationData{Issues: issues})
+	return errs
 }
 
-// emptyIssues validates an empty value against the schema of the parameter.
-func (a *API) emptyIssues(p queryParam) []apierr.ValidationIssue {
+// coerceBool is the string-to-boolean rule of oRPC's query coercion.
+func coerceBool(v string) (string, bool) {
+	switch strings.ToLower(v) {
+	case "true", "on":
+		return "true", true
+	case "false", "off":
+		return "false", true
+	}
+	return "", false
+}
+
+// jsonType is the zod name of a schema's type: integers are numbers.
+func jsonType(s *huma.Schema) string {
+	if s.Type == huma.TypeInteger {
+		return huma.TypeNumber
+	}
+	return s.Type
+}
+
+// emptyValue validates an empty value against the schema of the parameter.
+func (oc *opContext) emptyValue(p queryParam) []error {
+	loc := "query." + p.name
 	if p.schema.Type != huma.TypeString {
-		return []apierr.ValidationIssue{{Path: []any{p.name}, Message: "expected " + p.schema.Type + ", received an empty value"}}
+		return []error{detail(loc, "Invalid input: expected "+jsonType(p.schema)+", received string", "")}
 	}
 	res := &huma.ValidateResult{}
-	location := "query." + p.name
-	huma.Validate(a.reg, p.schema, huma.NewPathBuffer([]byte(location), len(location)), huma.ModeWriteToServer, "", res)
-	return issuesOf(res.Errors)
+	huma.Validate(oc.api.reg, p.schema, huma.NewPathBuffer([]byte(loc), len(loc)), huma.ModeWriteToServer, "", res)
+	return res.Errors
 }

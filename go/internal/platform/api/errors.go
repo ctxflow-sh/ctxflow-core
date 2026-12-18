@@ -45,8 +45,8 @@ func fromDomain(e *apierr.Error, declared map[apierr.Code]bool) *envelope {
 }
 
 // jsonFormat writes compact JSON with no trailing newline and no HTML escaping, as the Node
-// server does; reading is huma's own (it rejects duplicate keys).
-var jsonFormat = huma.Format{Marshal: marshalJSON, Unmarshal: huma.DefaultJSONFormat.Unmarshal}
+// server does. It reads with encoding/json: a repeated key takes the last value, as JSON.parse does.
+var jsonFormat = huma.Format{Marshal: marshalJSON, Unmarshal: json.Unmarshal}
 
 func marshalJSON(w io.Writer, v any) error {
 	var buf bytes.Buffer
@@ -81,10 +81,19 @@ var codeByStatus = map[int]apierr.Code{
 	http.StatusTooManyRequests:       apierr.RateLimited,
 }
 
+// malformedBody is the text oRPC answers for a body that is not JSON.
+const malformedBody = "Malformed request. Ensure the request body is properly formatted and the 'Content-Type' header is set correctly."
+
 // newError is huma.NewError: every error huma raises itself (validation, parsing, body limits,
 // content type) becomes the envelope. Validation is the contract's VALIDATION error, defined for
 // every operation; anything else is undefined.
 func newError(status int, msg string, errs ...error) huma.StatusError {
+	return newErrorWithContext(nil, status, msg, errs...)
+}
+
+// newErrorWithContext is huma.NewErrorWithContext. With the context of an operation, validation
+// issues are worded and ordered like zod's.
+func newErrorWithContext(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
 	for _, err := range errs {
 		var env *envelope
 		if errors.As(err, &env) {
@@ -93,7 +102,7 @@ func newError(status int, msg string, errs ...error) huma.StatusError {
 	}
 	switch {
 	case status == http.StatusUnprocessableEntity:
-		return newEnvelope(apierr.Validation, true, "", apierr.ValidationData{Issues: issuesOf(errs)})
+		return validationOf(ctx, errs)
 	case status >= http.StatusInternalServerError:
 		return newEnvelope(apierr.Internal, false, "", nil)
 	}
@@ -101,17 +110,26 @@ func newError(status int, msg string, errs ...error) huma.StatusError {
 	if !ok {
 		code = apierr.BadRequest
 	}
-	// huma words a malformed body or a wrong content type as "validation failed" and puts the
-	// reason in the detail.
-	for _, err := range errs {
-		var d *huma.ErrorDetail
-		if errors.As(err, &d) && d.Message != "" {
-			msg = d.Message
-			break
-		}
+	switch status {
+	case http.StatusBadRequest:
+		msg = malformedBody
+	case http.StatusRequestEntityTooLarge:
+		msg = ""
 	}
 	return newEnvelope(code, false, msg, nil)
 }
+
+// validationOf is the VALIDATION envelope of the errors huma raised for a request.
+func validationOf(ctx huma.Context, errs []error) *envelope {
+	if ctx != nil {
+		if oc, ok := ctx.Context().Value(opContextKey{}).(*opContext); ok {
+			return oc.validation(errs)
+		}
+	}
+	return newEnvelope(apierr.Validation, true, "", apierr.ValidationData{Issues: issuesOf(errs)})
+}
+
+func asDetail(err error, target **huma.ErrorDetail) bool { return errors.As(err, target) }
 
 // issuesOf turns huma's error details into the issues of a VALIDATION error.
 func issuesOf(errs []error) []apierr.ValidationIssue {

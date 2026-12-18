@@ -17,11 +17,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -66,12 +68,13 @@ var installOnce sync.Once
 
 // installGlobals sets the few package-level values of huma that the layer depends on. They are
 // process-wide, so they are set once, here, and nowhere else:
-//   - huma.NewError makes every error huma raises on its own an envelope;
+//   - huma.NewError and huma.NewErrorWithContext make every error huma raises on its own an envelope;
 //   - huma.DefaultArrayNullable is false, so a slice is an array in the document, not "or null"
 //     (a handler returns a non-nil slice).
 func installGlobals() {
 	installOnce.Do(func() {
 		huma.NewError = newError
+		huma.NewErrorWithContext = newErrorWithContext
 		huma.DefaultArrayNullable = false
 	})
 }
@@ -93,7 +96,9 @@ func New(cfg Config) *API {
 		entries: map[routeKey]*entry{},
 		ids:     map[string]bool{},
 	}
-	a.router.Use(a.recoverer, noStore)
+	// GetHead answers HEAD with the handler of the GET route (net/http drops the body), so an
+	// uptime monitor that uses HEAD works; it adds no route.
+	a.router.Use(a.recoverer, noStore, middleware.GetHead)
 	a.router.NotFound(a.notFound)
 	a.router.MethodNotAllowed(a.methodNotAllowed)
 
@@ -115,8 +120,10 @@ type principalKey struct{}
 // the handler. The handler returns a domain error (*apierr.Error); only a code the operation
 // declared, or its guard raises, reaches the client as defined: any other becomes a logged 500.
 //
-// Register panics on an incomplete Operation, a repeated id or route, a zero Guard or a call after
-// Handler: these are mistakes of the program, found at boot.
+// Register panics on an incomplete Operation, a repeated id or route, a zero Guard, a call after
+// Handler, or a project-scoped operation whose body has a projectId (the guard rule for
+// project-limited keys reads the path and the query, never the body): these are mistakes of the
+// program, found at boot.
 func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx context.Context, principal P, in *I) (*O, error)) {
 	a.mustBeOpen()
 	op.validate()
@@ -127,7 +134,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 	a.claim(key, op.ID)
 
 	declared := declaredCodes(op, g)
-	var queryParams []queryParam
+	oc := &opContext{api: a, op: op, input: reflect.TypeFor[I]()}
 	hop := huma.Operation{
 		OperationID:   op.ID,
 		Method:        op.Method,
@@ -139,7 +146,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 		MaxBodyBytes:  op.MaxBodyBytes,
 		Extensions:    extensions(op, g),
 		Middlewares: huma.Middlewares{func(ctx huma.Context, next func(huma.Context)) {
-			req, _ := humachi.Unwrap(ctx)
+			req, w := humachi.Unwrap(ctx)
 			p, err := g.Check(a.cfg.Auth, guard.Call{
 				Request:      req,
 				Public:       op.Audience == AudiencePublic,
@@ -147,16 +154,15 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 				ProjectID:    projectIDOf(req),
 			})
 			if err != nil {
-				_, w := humachi.Unwrap(ctx)
 				writeEnvelope(w, a.failure(op.ID, err, declared))
 				return
 			}
-			if env := a.checkQuery(queryParams, req); env != nil {
-				_, w := humachi.Unwrap(ctx)
+			if env := oc.checkInput(req); env != nil {
 				writeEnvelope(w, env)
 				return
 			}
-			next(huma.WithValue(ctx, principalKey{}, p))
+			ctx = huma.WithValue(ctx, principalKey{}, p)
+			next(huma.WithValue(ctx, opContextKey{}, oc))
 		}},
 	}
 	huma.Register(a.huma, hop, func(ctx context.Context, in *I) (*O, error) {
@@ -168,15 +174,19 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 		if err != nil {
 			return nil, a.failure(op.ID, err, declared)
 		}
+		if err := a.checkOutput(oc, out); err != nil {
+			return nil, a.failure(op.ID, err, declared)
+		}
 		return out, nil
 	})
 
-	doc := a.operationOf(op)
-	queryParams = queryParamsOf(doc)
-	if hasInput(doc) {
+	oc.doc = a.operationOf(op)
+	oc.queryParams = queryParamsOf(oc.doc)
+	oc.checkProjectInBody()
+	if hasInput(oc.doc) {
 		declared[apierr.Validation] = true
 	}
-	a.documentErrors(doc, declared)
+	a.documentErrors(oc.doc, declared)
 
 	info := infoOf(op, g, declared)
 	a.entries[key] = &entry{guard: g.Kind(), info: &info}
@@ -240,6 +250,10 @@ func declaredCodes[P any](op Operation, g guard.Guard[P]) map[apierr.Code]bool {
 	}
 	for _, c := range g.Errors() {
 		out[c] = true
+	}
+	// The permission guard answers 404 for a project the key is not limited to.
+	if g.Kind() == guard.KindPermission && op.Scope == ScopeProject {
+		out[apierr.NotFound] = true
 	}
 	return out
 }

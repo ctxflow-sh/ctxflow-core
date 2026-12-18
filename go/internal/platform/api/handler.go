@@ -32,7 +32,8 @@ func (a *API) Handler() (http.Handler, error) {
 	if err := a.checkRoutes(); err != nil {
 		return nil, err
 	}
-	return a.router, nil
+	// A plain handler: nothing can add a route to it after the boot check.
+	return http.HandlerFunc(a.router.ServeHTTP), nil
 }
 
 func (a *API) serveSpec(w http.ResponseWriter, _ *http.Request, _ guard.Anonymous) {
