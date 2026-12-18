@@ -124,9 +124,9 @@ async function expireTexts(t: Tenant, traceId: string): Promise<void> {
 
 describe("job trigger: sweeps started by activity", () => {
   it("an authenticated request claims a due task and runs it (AC-3)", async () => {
+    await setJobRuns("1 minute"); // no setup request may claim
     const { t, cookie } = await retentionTenant();
     const traceId = await ingestText(t, "a3a3a3a3a3a3a3a3");
-    await sleep(2_000); // let the background runs of the setup requests end
     expect(await liveTexts(t, traceId)).toBeGreaterThan(0);
     await expireTexts(t, traceId);
     await setJobRuns("2 hours");
@@ -147,9 +147,9 @@ describe("job trigger: sweeps started by activity", () => {
   }, 60_000);
 
   it("an OTLP ingest request claims a due task and runs it (AC-4)", async () => {
+    await setJobRuns("1 minute"); // no setup request may claim
     const { t } = await retentionTenant();
     const traceId = await ingestText(t, "a4a4a4a4a4a4a4a4");
-    await sleep(2_000);
     await expireTexts(t, traceId);
     await setJobRuns("2 hours");
 
@@ -162,9 +162,9 @@ describe("job trigger: sweeps started by activity", () => {
   }, 60_000);
 
   it("within an hour of a run, requests do not run the task again (AC-5)", async () => {
+    await setJobRuns("1 minute"); // no setup request may claim
     const { t, cookie } = await retentionTenant();
     const traceId = await ingestText(t, "a5a5a5a5a5a5a5a5");
-    await sleep(2_000);
     await expireTexts(t, traceId);
     await setJobRuns("10 minutes");
     const before = await admin<{ name: string; started_at: Date }[]>`
@@ -194,6 +194,7 @@ describe("job trigger: sweeps started by activity", () => {
 
 describe("text retention at read time", () => {
   it("a text past its retention reads expired before any sweep (AC-8)", async () => {
+    await setJobRuns("1 minute"); // no setup request may claim
     const t = await ingestFixture(admin, server, "ctxobs", {
       transform: (body) => {
         const request = body as {
@@ -236,7 +237,6 @@ describe("text retention at read time", () => {
     if (turn === undefined) throw new Error("the fixture has no agent turn");
     const url = `/api/v1/environments/${t.environmentId}/turns/${turn.ref}/text`;
 
-    await sleep(2_000); // let the background runs of the setup requests end
     // No sweep may run during the read: every task counts as just run.
     await setJobRuns("1 minute");
     expect((await getJson<TurnText>(server, cookie, url)).prompt.state).toBe(

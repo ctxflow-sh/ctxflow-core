@@ -32,12 +32,12 @@ export function postTraces(
   });
 }
 
-/** The scheduled tasks of `nitro.scheduledTasks` that a test can run on demand. */
+/** The sweep tasks that a test can run on demand. */
 export type SweepTask =
   "text:sweep" | "purge:sweep" | "ledger:sweep" | "auth:sweep";
 
 /**
- * Runs the scheduled task `name` now (test-build route, `server/test-build/run-task-route.ts`), until
+ * Runs the task `name` now (test-build route, `server/test-build/run-task-route.ts`), until
  * `done` holds: a sweep works in bounded steps, so one run may leave work for the next. Fails after
  * `maxRuns` runs, so a sweep that never gets there fails the test instead of looping.
  */
