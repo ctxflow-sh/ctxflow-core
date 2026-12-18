@@ -11,25 +11,53 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
+// ArtifactNodeBody is the wire form of ArtifactNode.
+type ArtifactNodeBody struct {
+	ID              string                            `json:"id"`
+	Type            string                            `json:"type" enum:"artifact"`
+	Kind            string                            `json:"kind"`
+	Ref             string                            `json:"ref"`
+	Depth           int                               `json:"depth"`
+	Start           bool                              `json:"start"`
+	VersionKey      *string                           `json:"versionKey" nullable:"true"`
+	VersionLabel    *string                           `json:"versionLabel" nullable:"true"`
+	VersionOrdinal  *int                              `json:"versionOrdinal" nullable:"true"`
+	FirstSeenAt     *string                           `json:"firstSeenAt" nullable:"true"`
+	VersionState    string                            `json:"versionState" enum:"current,replaced,deleted,unknown"`
+	NowVersionLabel *string                           `json:"nowVersionLabel" nullable:"true"`
+	Namespaces      []string                          `json:"namespaces"`
+	Plain           *string                           `json:"plain" nullable:"true" enum:"value,value_hash"`
+	Ambiguous       api.Nullable[AmbiguousCandidates] `json:"ambiguous"`
+	Facts           ArtifactFacts                     `json:"facts"`
+	AtRead          api.Nullable[AtRead]              `json:"atRead"`
+}
+
+func artifactBody(a *ArtifactNode) *ArtifactNodeBody {
+	return &ArtifactNodeBody{ID: a.ID, Type: a.Type, Kind: a.Kind, Ref: a.Ref, Depth: a.Depth, Start: a.Start, VersionKey: a.VersionKey,
+		VersionLabel: a.VersionLabel, VersionOrdinal: a.VersionOrdinal, FirstSeenAt: a.FirstSeenAt, VersionState: a.VersionState,
+		NowVersionLabel: a.NowVersionLabel, Namespaces: a.Namespaces, Plain: a.Plain, Ambiguous: api.Nullable[AmbiguousCandidates]{Value: a.Ambiguous},
+		Facts: a.Facts, AtRead: api.Nullable[AtRead]{Value: a.AtRead}}
+}
+
 // ProvenanceNode is an artifact, a step, a turn or a group.
-type ProvenanceNode = api.Either[ArtifactNode, api.Either[StepNode, api.Either[TurnNode, GroupNode]]]
+type ProvenanceNode = api.Either[ArtifactNodeBody, api.Either[StepNode, api.Either[TurnNode, GroupNode]]]
 
 // ProvenanceGraph is the chain of an item, an artifact or a pipeline run. It holds no content: ids, versions, declared
 // names, counts and states.
 type ProvenanceGraph struct {
-	Direction    string           `json:"direction" enum:"backward,forward"`
-	Nodes        []ProvenanceNode `json:"nodes"`
-	Edges        []ProvenanceEdge `json:"edges"`
-	Start        ProvenanceStart  `json:"start"`
-	Bounds       ProvenanceBounds `json:"bounds"`
-	Instrumented bool             `json:"instrumented"`
-	Chain        *ChainFreshness  `json:"chain"`
+	Direction    string                       `json:"direction" enum:"backward,forward"`
+	Nodes        []ProvenanceNode             `json:"nodes"`
+	Edges        []ProvenanceEdge             `json:"edges"`
+	Start        ProvenanceStart              `json:"start"`
+	Bounds       ProvenanceBounds             `json:"bounds"`
+	Instrumented bool                         `json:"instrumented"`
+	Chain        api.Nullable[ChainFreshness] `json:"chain"`
 }
 
 func nodeView(n provNode) ProvenanceNode {
 	switch {
 	case n.art != nil:
-		return ProvenanceNode{A: n.art}
+		return ProvenanceNode{A: artifactBody(n.art)}
 	case n.step != nil:
 		return ProvenanceNode{B: &api.Either[StepNode, api.Either[TurnNode, GroupNode]]{A: n.step}}
 	case n.turn != nil:
@@ -45,7 +73,7 @@ func graphBody(r ProvenanceResult) ProvenanceGraph {
 	for i, n := range r.Nodes {
 		nodes[i] = nodeView(n)
 	}
-	return ProvenanceGraph{Direction: r.Direction, Nodes: nodes, Edges: r.Edges, Start: r.Start, Bounds: r.Bounds, Instrumented: r.Instrumented, Chain: r.Chain}
+	return ProvenanceGraph{Direction: r.Direction, Nodes: nodes, Edges: r.Edges, Start: r.Start, Bounds: r.Bounds, Instrumented: r.Instrumented, Chain: api.Nullable[ChainFreshness]{Value: r.Chain}}
 }
 
 const (
