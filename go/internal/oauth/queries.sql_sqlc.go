@@ -106,6 +106,19 @@ func (q *Queries) DeleteAccessOfCode(ctx context.Context, authorizationCodeID *s
 	return err
 }
 
+const deleteClient = `-- name: DeleteClient :execrows
+DELETE FROM oauth_client WHERE client_id = $1
+`
+
+// Its consents and tokens go with it (cascade).
+func (q *Queries) DeleteClient(ctx context.Context, clientID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteClient, clientID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteConsent = `-- name: DeleteConsent :one
 DELETE FROM oauth_consent WHERE id = $1 AND user_id = $2 RETURNING client_id, reference_id
 `
@@ -384,6 +397,47 @@ func (q *Queries) InsertAssertion(ctx context.Context, arg InsertAssertionParams
 	return result.RowsAffected(), nil
 }
 
+const insertCLIClient = `-- name: InsertCLIClient :exec
+INSERT INTO oauth_client (
+  id, client_id, client_secret, name, redirect_uris, grant_types, response_types, token_endpoint_auth_method,
+  application_type, scopes, require_pkce, metadata, created_at, updated_at
+) VALUES (
+  $1, $2, $3, $4, $5, $6, $7, $8,
+  $9, $10, true, '{"registration":"cli"}'::jsonb, now(), now()
+)
+`
+
+type InsertCLIClientParams struct {
+	ID                      string
+	ClientID                string
+	ClientSecret            *string
+	Name                    *string
+	RedirectUris            []string
+	GrantTypes              []string
+	ResponseTypes           []string
+	TokenEndpointAuthMethod *string
+	ApplicationType         *string
+	Scopes                  []string
+}
+
+// A client registered by the administrator (`ctxflow oauth-client add`): PKCE required, marked `registration: cli`.
+// A confidential client has its secret stored hashed.
+func (q *Queries) InsertCLIClient(ctx context.Context, arg InsertCLIClientParams) error {
+	_, err := q.db.Exec(ctx, insertCLIClient,
+		arg.ID,
+		arg.ClientID,
+		arg.ClientSecret,
+		arg.Name,
+		arg.RedirectUris,
+		arg.GrantTypes,
+		arg.ResponseTypes,
+		arg.TokenEndpointAuthMethod,
+		arg.ApplicationType,
+		arg.Scopes,
+	)
+	return err
+}
+
 const insertClient = `-- name: InsertClient :exec
 INSERT INTO oauth_client (
   id, client_id, client_secret, client_discovery_id, disabled, name, uri, icon, contacts, tos, policy, software_id, software_version,
@@ -569,6 +623,47 @@ func (q *Queries) LinkClientResource(ctx context.Context, arg LinkClientResource
 	return err
 }
 
+const listAdminClients = `-- name: ListAdminClients :many
+SELECT client_id, client_discovery_id, metadata, name, COALESCE(disabled, false) AS disabled
+FROM oauth_client
+ORDER BY created_at, id
+`
+
+type ListAdminClientsRow struct {
+	ClientID          string
+	ClientDiscoveryID *string
+	Metadata          []byte
+	Name              *string
+	Disabled          bool
+}
+
+// Every client, oldest first, with what the command line shows.
+func (q *Queries) ListAdminClients(ctx context.Context) ([]ListAdminClientsRow, error) {
+	rows, err := q.db.Query(ctx, listAdminClients)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAdminClientsRow
+	for rows.Next() {
+		var i ListAdminClientsRow
+		if err := rows.Scan(
+			&i.ClientID,
+			&i.ClientDiscoveryID,
+			&i.Metadata,
+			&i.Name,
+			&i.Disabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConsents = `-- name: ListConsents :many
 SELECT c.id, k.client_id, k.name, k.client_discovery_id, k.metadata, k.redirect_uris, c.reference_id AS organization_id,
        o.name AS organization_name, c.created_at,
@@ -731,6 +826,23 @@ type RotateRefreshParams struct {
 // Marks a refresh token rotated, once: a second call changes nothing.
 func (q *Queries) RotateRefresh(ctx context.Context, arg RotateRefreshParams) (int64, error) {
 	result, err := q.db.Exec(ctx, rotateRefresh, arg.Now, arg.ReplayUntil, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setClientDisabled = `-- name: SetClientDisabled :execrows
+UPDATE oauth_client SET disabled = $1, updated_at = now() WHERE client_id = $2
+`
+
+type SetClientDisabledParams struct {
+	Disabled *bool
+	ClientID string
+}
+
+func (q *Queries) SetClientDisabled(ctx context.Context, arg SetClientDisabledParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setClientDisabled, arg.Disabled, arg.ClientID)
 	if err != nil {
 		return 0, err
 	}

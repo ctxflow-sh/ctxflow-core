@@ -178,3 +178,27 @@ DELETE FROM oauth_client WHERE id IN (
     AND NOT EXISTS (SELECT 1 FROM oauth_consent c WHERE c.client_id = k.client_id AND c.updated_at >= @cutoff)
     AND NOT EXISTS (SELECT 1 FROM oauth_refresh_token t WHERE t.client_id = k.client_id AND t.created_at >= @cutoff)
   LIMIT @batch);
+
+-- name: InsertCLIClient :exec
+-- A client registered by the administrator (`ctxflow oauth-client add`): PKCE required, marked `registration: cli`.
+-- A confidential client has its secret stored hashed.
+INSERT INTO oauth_client (
+  id, client_id, client_secret, name, redirect_uris, grant_types, response_types, token_endpoint_auth_method,
+  application_type, scopes, require_pkce, metadata, created_at, updated_at
+) VALUES (
+  @id, @client_id, sqlc.narg('client_secret'), @name, @redirect_uris, @grant_types, @response_types, @token_endpoint_auth_method,
+  @application_type, @scopes, true, '{"registration":"cli"}'::jsonb, now(), now()
+);
+
+-- name: ListAdminClients :many
+-- Every client, oldest first, with what the command line shows.
+SELECT client_id, client_discovery_id, metadata, name, COALESCE(disabled, false) AS disabled
+FROM oauth_client
+ORDER BY created_at, id;
+
+-- name: SetClientDisabled :execrows
+UPDATE oauth_client SET disabled = @disabled, updated_at = now() WHERE client_id = @client_id;
+
+-- name: DeleteClient :execrows
+-- Its consents and tokens go with it (cascade).
+DELETE FROM oauth_client WHERE client_id = @client_id;

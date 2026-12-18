@@ -1,6 +1,6 @@
 // Package apierr is the error catalogue of the API and the domain error that services return.
 //
-// It is kept in step with shared/contract/errors.ts: every code has an HTTP status, a default message and,
+// The codes below are the one catalogue of the API (the OpenAPI document lists them): every code has an HTTP status, a default message and,
 // for some, a typed data payload. The domain does not know HTTP: the transport layer
 // (internal/platform/api) maps an *Error to the wire envelope.
 package apierr

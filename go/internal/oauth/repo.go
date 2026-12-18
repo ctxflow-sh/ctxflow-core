@@ -226,3 +226,22 @@ func insertAssertionTx(ctx context.Context, tx db.Unscoped, id string, expires t
 	n, err := queries(tx).InsertAssertion(ctx, InsertAssertionParams{ID: id, ExpiresAt: expires})
 	return n == 1, db.Wrap(err, "insert assertion")
 }
+
+func insertCLIClientTx(ctx context.Context, tx db.Unscoped, p InsertCLIClientParams) error {
+	return db.Wrap(queries(tx).InsertCLIClient(ctx, p), "insert client")
+}
+
+func listAdminClientsTx(ctx context.Context, tx db.Unscoped) ([]ListAdminClientsRow, error) {
+	rows, err := queries(tx).ListAdminClients(ctx)
+	return rows, db.Wrap(err, "list clients")
+}
+
+func setClientDisabledTx(ctx context.Context, tx db.Unscoped, clientID string, disabled bool) (bool, error) {
+	n, err := queries(tx).SetClientDisabled(ctx, SetClientDisabledParams{ClientID: clientID, Disabled: &disabled})
+	return n > 0, db.Wrap(err, "disable client")
+}
+
+func deleteClientTx(ctx context.Context, tx db.Unscoped, clientID string) (bool, error) {
+	n, err := queries(tx).DeleteClient(ctx, clientID)
+	return n > 0, db.Wrap(err, "delete client")
+}

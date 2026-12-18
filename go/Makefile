@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check jet check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check jet demo-sample demo-sample-check semconv-sync check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -41,6 +41,7 @@ lint: lint-bin
 	go vet -tags testbuild ./...
 	(cd tools/layers && go vet ./... && go test ./...)
 	(cd tools/quality && go vet ./...)
+	(cd tools/semconvsync && go vet ./...)
 	$(LINT) fmt --diff ./...
 	$(LINT) run ./...
 	$(LINT) run --build-tags testbuild ./...
@@ -85,5 +86,19 @@ CTXFLOW_JET_DSN ?= postgres://ctxflow:ctxflow@localhost:5432/ctxflow?sslmode=dis
 jet:
 	rm -rf internal/platform/db/jet
 	go tool -modfile=tools.mod jet -skip-model -dsn="$(CTXFLOW_JET_DSN)" -schema=public -path=internal/platform/db/jet
+
+# The sample data of the demo agent: deterministic synthetic OTLP spans, gzipped, at internal/demoagent/sample. `demo-sample`
+# regenerates the file; `demo-sample-check` fails when the file does not match what the generator produces. Neither is part of `check`.
+# Copies the generated semantic conventions and the SDK conformance goldens from ctxflow-edge: internal/semconv (generated.go,
+# attributes.schema.json, VERSION) and ../tests/fixtures/conformance. ARGS is `<ref>` (read from GitHub with `gh`) or
+# `-local <path> [-ref <ref>]` (a local checkout, read from git at the ref). Not part of `check`.
+semconv-sync:
+	(cd tools/semconvsync && go run . -root ../../.. $(ARGS))
+
+demo-sample:
+	go run ./tools/demosample
+
+demo-sample-check:
+	go run ./tools/demosample -check
 
 check: build lint vuln quality human-check sqlc-check test

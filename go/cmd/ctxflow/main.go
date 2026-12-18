@@ -101,7 +101,7 @@ func closePool(logger *slog.Logger, pool *db.Pool, clock *stopClock) {
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow openapi [--public] | ctxflow migrate [up|status] | ctxflow sweep [job...] | ctxflow span rebuild [options]"
+const usage = "usage: ctxflow serve | ctxflow openapi [--public] | ctxflow migrate [up|status] | ctxflow sweep [job...] | ctxflow span rebuild [options] | ctxflow oauth-client add|list|disable|remove ..."
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -124,7 +124,7 @@ func run(args []string) int {
 		logOut = os.Stderr // stdout carries the document
 	}
 	logger := logging.New(logOut, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "openapi" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span") || (args[0] == "serve" && len(args) != 1) ||
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "openapi" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span" && args[0] != "oauth-client") || (args[0] == "serve" && len(args) != 1) ||
 		(args[0] == "span" && (len(args) < 2 || args[1] != "rebuild")) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -143,6 +143,8 @@ func run(args []string) int {
 		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
 	case "openapi":
 		err = writeOpenAPI(ctx, logger, args[1:], os.Stdout)
+	case "oauth-client":
+		return runOAuthClient(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
 	case "span":
 		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
 	case "sweep":

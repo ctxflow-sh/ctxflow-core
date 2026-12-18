@@ -11,6 +11,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
+import { goBinaryPath } from "../support/server.ts";
 import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
 import {
   api,
@@ -248,9 +249,9 @@ interface Granted {
   oauthQuery: string;
 }
 
-/** Runs `pnpm oauth:client <args>` against the test database, as an operator does. */
+/** Runs `ctxflow oauth-client <args>` against the test database, as an operator does. */
 async function oauthCli(...args: string[]): Promise<string> {
-  const { stdout } = await run("pnpm", ["-s", "oauth:client", ...args], {
+  const { stdout } = await run(goBinaryPath(), ["oauth-client", ...args], {
     env: {
       ...process.env,
       CTXFLOW_DATABASE_URL: inject("appUrl"),

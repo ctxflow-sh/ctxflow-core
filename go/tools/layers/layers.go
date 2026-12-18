@@ -74,7 +74,6 @@ const (
 	apierrRel  = "internal/platform/apierr"
 	migrateRel = "internal/platform/migrate"
 	purgeRel   = "internal/purge"
-	baselineEx = "cmd/baseline"
 
 	jetPrefix = "github.com/go-jet/jet/"
 	jetPG     = "github.com/go-jet/jet/v2/postgres"
@@ -260,8 +259,8 @@ func (c *checker) importViolation(p string) string {
 		}
 		return ""
 	case hasPathPrefix(p, "github.com/jackc/pgx") || p == "database/sql" || hasPathPrefix(p, "github.com/lib/pq"):
-		if !anyWithin(c.rel, dbRel, migrateRel, baselineEx) {
-			return "the Postgres drivers are only for internal/platform/db, internal/platform/migrate, cmd/baseline and sqlc output"
+		if !anyWithin(c.rel, dbRel, migrateRel) {
+			return "the Postgres drivers are only for internal/platform/db, internal/platform/migrate and sqlc output"
 		}
 	case p == "unsafe":
 		if !within(c.rel, dbRel) {
@@ -472,10 +471,10 @@ func isSQLTextMethod(fn *types.Func) bool {
 	return ok && text.Kind() == types.String
 }
 
-// checkSQLText allows SQL text only in platform/db, platform/migrate and cmd/baseline, and in sqlc output in
+// checkSQLText allows SQL text only in platform/db and platform/migrate, and in sqlc output in
 // the shape sqlc emits: a call whose query is a package-level constant.
 func (c *checker) checkSQLText(sel *ast.SelectorExpr, fn *types.Func) {
-	if anyWithin(c.rel, dbRel, migrateRel, baselineEx) {
+	if anyWithin(c.rel, dbRel, migrateRel) {
 		return
 	}
 	if c.role == roleSQLC {

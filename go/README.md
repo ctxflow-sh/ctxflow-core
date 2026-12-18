@@ -46,6 +46,14 @@ Every configuration problem is reported at once, and the process exits with a no
 
 `make check` runs build, vet, lint, formatting, govulncheck, the quality ratchet and the tests.
 
+## Semantic conventions
+
+`internal/semconv` holds the core's copy of the ctxflow semantic conventions, which live in [ctxflow-edge](https://github.com/ctxflow-sh/ctxflow-edge). `make semconv-sync ARGS="<tag|branch|sha>"` (reads GitHub with `gh`, which must be logged in) or `make semconv-sync ARGS="-local <path> [-ref <ref>]"` (a local checkout, read from git at the ref, so the working tree is ignored) rewrites `generated.go` (the attribute names and enum values the core reads, from the list in `tools/semconvsync`), `attributes.schema.json` and `VERSION` (ref, sha, semconv version), and the conformance goldens in `../tests/fixtures/conformance`. Never edit those files by hand. The dialect tables (`compat.json`, `tables.go`) are core code and stay hand-written.
+
+## Demo sample
+
+The demo agent loads a sample of deterministic synthetic OTLP data (a support assistant of a fictional logistics company, over seven days) from `internal/demoagent/sample/demo.otlp.json.gz`. `make demo-sample` regenerates the file with `tools/demosample`; `make demo-sample-check` regenerates it in memory and fails when its JSON differs from the file. Neither target is part of `make check`.
+
 ## Migrations
 
 The schema is managed with [goose](https://github.com/pressly/goose), embedded in the binary (`migrations/`). The first file, `00001_baseline.sql`, is the whole schema at the 0.6 release (tables, RLS policies, grants, SECURITY DEFINER functions with their owners, triggers, views, indexes). It is the source of truth: nothing generates it, so do not regenerate it.
