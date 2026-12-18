@@ -188,16 +188,9 @@ var (
 // file names, cgo, and *_sqlc.go files that sqlc does not generate. Test files, testdata and nested modules are skipped.
 func checkSources(fsys fs.FS, sqlcAllowed map[string]bool) []string {
 	var p []string
-	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if name != "." && (d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") || d.Name() == "bin" || hasGoMod(fsys, name)) {
-				return fs.SkipDir
-			}
-			return nil
-		}
+	err := walkFiles(fsys, func(d fs.DirEntry, name string) bool {
+		return d.Name() == "testdata" || d.Name() == "bin" || hasGoMod(fsys, name)
+	}, func(name string) error {
 		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
 			p = append(p, checkFile(fsys, name, sqlcAllowed)...)
 		}

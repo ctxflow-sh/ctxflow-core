@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/tools/go/analysis"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/tools/layers/naming"
 )
 
 // HumanNames reports what makes hand-written Go read as machine-made: product taxonomy codes in names (s4Unlock,
@@ -23,9 +25,6 @@ var HumanNames = &analysis.Analyzer{
 	Doc:  "reports taxonomy codes and numbered variants in names, old-server comments and odd characters in Go source",
 	Run:  runHumanNames,
 }
-
-// codeToken is a taxonomy code as a whole name segment: S1..S11, C1, M3, N2.
-var codeToken = regexp.MustCompile(`^[SCMNscmn][0-9]{1,2}$`)
 
 // digitSuffix splits a name into its stem and its trailing digits.
 var digitSuffix = regexp.MustCompile(`^(.*[^0-9])([0-9]+)$`)
@@ -74,32 +73,9 @@ func checkHumanFile(pass *analysis.Pass, f *ast.File, filename string) {
 	checkRawChars(pass, f, filename)
 }
 
-// splitName splits an identifier into its words: on underscores and on lower-to-upper case changes. Digits stay with
-// the word before them, so sha256 and s4 are one word each.
-func splitName(name string) []string {
-	var words []string
-	for part := range strings.SplitSeq(name, "_") {
-		runes := []rune(part)
-		start := 0
-		for i := 1; i < len(runes); i++ {
-			prev, cur := runes[i-1], runes[i]
-			lowerToUpper := (unicode.IsLower(prev) || unicode.IsDigit(prev)) && unicode.IsUpper(cur)
-			acronymEnd := unicode.IsUpper(prev) && unicode.IsUpper(cur) && i+1 < len(runes) && unicode.IsLower(runes[i+1])
-			if lowerToUpper || acronymEnd {
-				words = append(words, string(runes[start:i]))
-				start = i
-			}
-		}
-		if start < len(runes) {
-			words = append(words, string(runes[start:]))
-		}
-	}
-	return words
-}
-
 // codeSegment returns the first word of name that is a taxonomy code.
 func codeSegment(name string) (string, bool) {
-	for _, w := range splitName(name) {
+	for _, w := range naming.SplitName(name) {
 		if isCodeWord(w) {
 			return w, true
 		}
@@ -108,7 +84,7 @@ func codeSegment(name string) (string, bool) {
 }
 
 func isCodeWord(w string) bool {
-	if !codeToken.MatchString(w) {
+	if !naming.CodeToken.MatchString(w) {
 		return false
 	}
 	return w != "s3" // the AWS service
@@ -130,7 +106,7 @@ func codeSegmentOfFile(base string) (string, bool) {
 
 // realTerm reports whether the digits at the end of name belong to a real term.
 func realTerm(name string) bool {
-	words := splitName(name)
+	words := naming.SplitName(name)
 	if len(words) == 0 {
 		return false
 	}

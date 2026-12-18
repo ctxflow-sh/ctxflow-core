@@ -16,7 +16,7 @@ build:
 # golangci-lint with the `layers` analyzer (tools/layers) built in as a module plugin (.custom-gcl.yml). The build takes
 # about 30 s, so bin/ keeps a stamp with the hash of its inputs and rebuilds only when it changes (CI caches bin/).
 LINT := ./bin/custom-gcl
-LINT_INPUTS := .custom-gcl.yml tools.mod tools/layers/go.mod tools/layers/go.sum $(sort $(wildcard tools/layers/*.go))
+LINT_INPUTS := .custom-gcl.yml tools.mod tools/layers/go.mod tools/layers/go.sum $(sort $(wildcard tools/layers/*.go tools/layers/naming/*.go))
 LINT_STAMP := $(shell cat $(LINT_INPUTS) | sha256sum | cut -d' ' -f1)
 
 lint-bin:
