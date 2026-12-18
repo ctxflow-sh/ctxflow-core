@@ -1,7 +1,7 @@
 // Package db is the data layer entry point: the pgx pool and the transactions of the use cases.
 //
 // Application code never holds a pgx.Tx or a pgx.Conn. A service opens a unit of work with WithTenant,
-// WithEnvironment, WithoutTenant (or the autocommit handle Pool.Unscoped) and receives an opaque handle with no query
+// WithEnvironment, WithoutTenant or WithTenantSwitch and receives an opaque handle with no query
 // methods. Only repo files and sqlc output turn a handle into something that runs SQL, through Q (static SQL) or
 // Collect (SQL built by go-jet). See README.md in this directory.
 package db

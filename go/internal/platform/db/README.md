@@ -39,7 +39,12 @@ Rules for the layer analyzer and depguard (a later piece of work; today review e
 
 - The methods of `db.Queryer` (`Exec`, `Query`, `QueryRow`) only from `*_sqlc.go` (a type-aware rule); `db.Q` and `db.Collect*` only from `repo*.go` and `*_sqlc.go`. A repo file never writes a SQL string.
 - `github.com/jackc/pgx` only in `internal/platform/db`, `internal/platform/migrate`, `cmd/baseline` and `*_sqlc.go`. `unsafe` and `reflect` banned outside `internal/platform/db`.
-- `internal/platform/db/jet` only from `repo*.go`. Jet's `Raw*` functions and `RawStatement` are banned everywhere: they are a free-text door.
+- `internal/platform/db/jet` only from `repo*.go`. The sealed `Collect` type does not close jet's own free-text doors (a `SELECT` built with `Func("set_config", ...)` switched the tenant inside `WithTenant`). The analyzer bans these identifiers of `github.com/go-jet/jet/v2/postgres` everywhere outside `internal/platform/db`:
+  - Raw SQL: `RawStatement`, `Raw`, `RawBool`, `RawInt`, `RawFloat`, `RawString`, `RawBytea`, `RawDate`, `RawTime`, `RawTimez`, `RawTimestamp`, `RawTimestampz`.
+  - Free function, operator and token: `Func` (banned outright: no reader needs it yet; a function jet lacks gets a wrapper in `platform/db` with a closed allow-list of names), `CustomExpression`, `BinaryOperator`, `Token`, `Window` (takes a free window name).
+  - Free identifiers and inlined text: `NewTable`, `CTE` (free names; the generated tables and `.AS("alias")` cover the readers), `NewEnumValue`, and the arguments `timezone` of `DATE_TRUNC` and of `Timestampz` / `Timez` (inlined, not bound), `Decimal` (inlined literal).
+  - Allowed on purpose: `StringColumn`, `IntegerColumn`, `TimestampzColumn`... with `.From(derivedTable)` (identifiers, quoted by jet) and the `*Exp` casts, which only wrap an expression; every value constructor (`String`, `Text`, `Int`, `TimestampzT`...) binds a `$n` parameter.
+  - The list comes from a scan of the exports of jet v2.16 `postgres`; rescan it when jet is upgraded.
 - `db.WithTenantSwitch` only from `internal/purge`.
 - Known gap: SQL can still change the scope inside a transaction (`select set_config('app.tenant_id', ...)`). Static SQL is stopped by the `no-scope-functions` rule of `sqlc vet`; `Options.VerifyScope` re-reads the tenant before `COMMIT` as accident insurance (one extra round trip, off by default).
 
