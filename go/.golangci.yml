@@ -17,6 +17,8 @@ linters:
     - misspell
     - depguard
     - nolintlint
+  exclusions:
+    generated: strict
   settings:
     gocognit:
       min-complexity: 15
@@ -41,6 +43,8 @@ linters:
               desc: deprecated, use os and io
 
 formatters:
+  exclusions:
+    generated: strict
   enable:
     - gofmt
     - goimports

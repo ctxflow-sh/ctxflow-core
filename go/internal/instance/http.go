@@ -4,7 +4,6 @@ package instance
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"time"
 )
@@ -20,8 +19,8 @@ type pinger interface {
 }
 
 // Routes registers the instance routes on mux.
-func Routes(mux *http.ServeMux, db pinger, log *slog.Logger) {
-	mux.HandleFunc("GET /api/v1/health", health(db, log))
+func Routes(mux *http.ServeMux, db pinger) {
+	mux.HandleFunc("GET /api/v1/health", health(db))
 }
 
 type healthBody struct {
@@ -41,31 +40,33 @@ type errorBody struct {
 
 // health answers 200 while the database answers and 503 with the degraded
 // report when it does not.
-func health(db pinger, log *slog.Logger) http.HandlerFunc {
+func health(db pinger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), pingTimeout)
 		defer cancel()
 		if err := db.Ping(ctx); err != nil {
-			log.WarnContext(r.Context(), "health: database unreachable", "route", r.URL.Path, "error", err.Error())
 			writeJSON(w, http.StatusServiceUnavailable, errorBody{
 				Defined: true,
 				Code:    "DEGRADED",
 				Status:  http.StatusServiceUnavailable,
 				Message: "Database unreachable",
 				Data:    healthBody{Status: "degraded", DB: "unreachable", Semconv: SemconvVersion},
-			}, log)
+			})
 			return
 		}
-		writeJSON(w, http.StatusOK, healthBody{Status: "ok", DB: "ok", Semconv: SemconvVersion}, log)
+		writeJSON(w, http.StatusOK, healthBody{Status: "ok", DB: "ok", Semconv: SemconvVersion})
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any, log *slog.Logger) {
+// writeJSON writes body as compact JSON with no trailing newline, as the Node server does.
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
-		log.Error("write response", "error", err.Error())
-	}
+	_, _ = w.Write(data) // the client is gone when this fails; nothing to do
 }

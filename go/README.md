@@ -11,7 +11,9 @@ CTXFLOW_DATABASE_URL=postgres://user:pass@localhost:5432/ctxflow ./ctxflow serve
 curl localhost:3000/api/v1/health
 ```
 
-`SIGINT` or `SIGTERM` stops the server: it stops accepting connections, lets in-flight requests finish (up to 25 s) and exits 0.
+`SIGINT` or `SIGTERM` stops the server: it stops accepting connections, lets in-flight requests finish (up to 25 s) and exits 0. The grace is 25 s, so the container stop grace must be longer; a second signal kills the process at once.
+
+Health answers 503 when the database ping does not finish in 5 s (the Node server waits without limit).
 
 ## Environment
 

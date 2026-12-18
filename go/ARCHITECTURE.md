@@ -11,7 +11,7 @@ internal/<module>/           one package per domain module, like server/<module>
     repo.go                  all database I/O of the module
     rules.go                 pure functions (optional)
     http.go                  transport: reads the request, calls service or repo, writes the response
-internal/platform/<x>/       cross-cutting code: config, db, httpserver, log
+internal/platform/<x>/       cross-cutting code: config, db, httpserver, logging
 tools/quality/               the ratchet (see Gates)
 ```
 
@@ -57,6 +57,6 @@ Run from `go/` with `make check` (CI runs the same):
 - `go build ./...`, `go vet ./...`, `go test ./...`.
 - `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, gocognit (max 15), revive (exported symbols documented), dupl, misspell, depguard, nolintlint, with gofmt and goimports as formatters. `make fmt` formats.
 - `govulncheck ./...`.
-- The ratchet: `go run ./tools/quality` counts `//nolint` directives and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. Do not edit the baseline by hand.
+- The ratchet: `go run ./tools/quality` counts the suppression directives (nolint, nosec, lint:ignore) and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. Do not edit the baseline by hand.
 
-The linters and govulncheck are pinned with the `tool` directive in `go.mod` (`go tool golangci-lint`, `go tool govulncheck`), so there is nothing to install. Do not edit `.golangci.yml`, the ratchet or the baseline to make code pass; fix the code.
+The linters and govulncheck are pinned with the `tool` directive in `tools.mod`, a module apart from `go.mod` so their dependencies stay out of the binary. `make` runs them with `go tool -modfile=tools.mod`; there is nothing to install. Do not edit `.golangci.yml`, the ratchet or the baseline to make code pass; fix the code.

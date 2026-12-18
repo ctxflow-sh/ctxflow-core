@@ -1,5 +1,1 @@
-{
-  "metrics": {
-    "nolint": 0
-  }
-}
+{ "metrics": { "nolint": 0, "nosec": 0, "lint-ignore": 0 } }

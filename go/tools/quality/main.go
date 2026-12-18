@@ -22,7 +22,12 @@ type baseline struct {
 
 const baselineFile = "quality-baseline.json"
 
-var nolintRe = regexp.MustCompile(`//\s*nolint\b`)
+// The directive names are split so that this file does not count itself.
+var directives = map[string]*regexp.Regexp{
+	"nolint":      regexp.MustCompile(`(//|/\*)\s*no` + `lint\b`),
+	"nosec":       regexp.MustCompile(`(//|/\*).*#no` + `sec\b`),
+	"lint-ignore": regexp.MustCompile(`(//|/\*)\s*lint:(file-)?ig` + `nore\b`),
+}
 
 func main() {
 	root := flag.String("root", ".", "root of the Go module")
@@ -49,11 +54,10 @@ func run(root string) error {
 	if err := json.Unmarshal(data, &base); err != nil {
 		return fmt.Errorf("parse baseline: %w", err)
 	}
-	nolint, err := countNolint(fsys)
+	actual, err := countDirectives(fsys)
 	if err != nil {
 		return err
 	}
-	actual := map[string]int{"nolint": nolint}
 
 	var problems []string
 	names := make([]string, 0, len(actual))
@@ -80,9 +84,12 @@ func run(root string) error {
 	return nil
 }
 
-// countNolint counts the nolint directives in the Go files of fsys.
-func countNolint(fsys fs.FS) (int, error) {
-	count := 0
+// countDirectives counts the lint-suppression directives in the Go files of fsys.
+func countDirectives(fsys fs.FS) (map[string]int, error) {
+	counts := make(map[string]int, len(directives))
+	for name := range directives {
+		counts[name] = 0
+	}
 	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -94,11 +101,13 @@ func countNolint(fsys fs.FS) (int, error) {
 		if err != nil {
 			return err
 		}
-		count += len(nolintRe.FindAll(body, -1))
+		for name, re := range directives {
+			counts[name] += len(re.FindAll(body, -1))
+		}
 		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("scan Go files: %w", err)
+		return nil, fmt.Errorf("scan Go files: %w", err)
 	}
-	return count, nil
+	return counts, nil
 }
