@@ -1,7 +1,7 @@
 import { createError, defineEventHandler, setResponseHeader } from "h3";
 import { readFile } from "node:fs/promises";
 
-/** Where the self-hosted image keeps the notices generated at build time (scripts/third-party-notices.ts). */
+/** Where the self-hosted image keeps the notices generated at build time (go/tools/notices). */
 const NOTICES_FILE =
   process.env.CTXFLOW_NOTICES_FILE ?? "/licenses/THIRD_PARTY_NOTICES.txt";
 
