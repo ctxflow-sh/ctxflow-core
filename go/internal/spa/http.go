@@ -239,11 +239,6 @@ func redirect(w http.ResponseWriter, target string, code int) {
 	w.WriteHeader(code)
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
-	body, _ := json.Marshal(v) // structs of plain fields always marshal
-	_, _ = w.Write(body)       // the client is gone when this fails; nothing to do
-}
-
 // cleanAssetPath turns a request path into a slash-separated file name inside the web app, or "" when it names
 // nothing safe (a dot segment, a backslash, a NUL).
 func cleanAssetPath(path string) string {

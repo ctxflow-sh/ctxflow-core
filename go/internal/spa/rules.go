@@ -33,9 +33,6 @@ var (
 	legacyView  = regexp.MustCompile(`^(/projects/[^/]+/environments/[^/]+)/([^/]+)(/.*)?$`)
 )
 
-// isAPIPath reports whether path is under /api (the per-tenant, never cached responses).
-func isAPIPath(path string) bool { return path == "/api" || strings.HasPrefix(path, "/api/") }
-
 // legacyDocsTarget is the docs-site URL of a /docs path; "" when path is not one.
 func legacyDocsTarget(path string) string {
 	if path != "/docs" && !strings.HasPrefix(path, "/docs/") {
