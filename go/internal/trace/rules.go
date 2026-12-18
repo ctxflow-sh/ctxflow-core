@@ -484,21 +484,28 @@ func readType(raw json.RawMessage) (Type, bool) {
 	return Type(s), true
 }
 
+// readScope reads the environment, the type and the window, which every cursor version carries.
+func (c *cursorFields) readScope(obj map[string]json.RawMessage) bool {
+	var ok bool
+	if c.environmentID, ok = str(obj["environmentId"]); !ok {
+		return false
+	}
+	if c.typ, ok = readType(obj["type"]); !ok {
+		return false
+	}
+	c.window, ok = readWindow(obj["window"])
+	return ok
+}
+
 func readLegacy(obj map[string]json.RawMessage) *cursorFields {
 	if !strictKeys(obj, []string{"v", "environmentId", "type", "window", "filters", "sort", "value", "ref"}) {
 		return nil
 	}
 	c := &cursorFields{version: 1}
+	if !c.readScope(obj) {
+		return nil
+	}
 	var ok bool
-	if c.environmentID, ok = str(obj["environmentId"]); !ok {
-		return nil
-	}
-	if c.typ, ok = readType(obj["type"]); !ok {
-		return nil
-	}
-	if c.window, ok = readWindow(obj["window"]); !ok {
-		return nil
-	}
 	if c.filters, ok = str(obj["filters"]); !ok {
 		return nil
 	}
@@ -531,16 +538,10 @@ func readV2(obj map[string]json.RawMessage) *cursorFields {
 		return nil
 	}
 	c := &cursorFields{version: 2}
+	if !c.readScope(obj) {
+		return nil
+	}
 	var ok bool
-	if c.environmentID, ok = str(obj["environmentId"]); !ok {
-		return nil
-	}
-	if c.typ, ok = readType(obj["type"]); !ok {
-		return nil
-	}
-	if c.window, ok = readWindow(obj["window"]); !ok {
-		return nil
-	}
 	if c.filterDigest, ok = str(obj["filterDigest"]); !ok || !hexDigest.MatchString(c.filterDigest) {
 		return nil
 	}
