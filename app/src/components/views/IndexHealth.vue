@@ -18,7 +18,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
+import {
+  formatDateTime,
+  formatRatio,
+  formatSeconds,
+  OBSERVER_LEVEL_LABEL,
+} from "@/lib/format";
 import { viewStateOf } from "@/lib/data-views";
 import type {
   AnalyticsDailyChange as DailyChange,
@@ -299,7 +304,7 @@ const baselineDays = computed(
           >
             <span class="font-mono text-xs">{{ i.indexName }}</span>
             <span class="font-mono text-xs text-muted-foreground">{{
-              i.level
+              OBSERVER_LEVEL_LABEL[i.level]
             }}</span>
           </p>
         </template>
@@ -343,7 +348,7 @@ const baselineDays = computed(
                   >
                 </TableCell>
                 <TableCell class="font-mono text-xs text-muted-foreground">{{
-                  i.level
+                  OBSERVER_LEVEL_LABEL[i.level]
                 }}</TableCell>
                 <TableCell class="text-right tabular-nums">
                   <template v-if="i.coverage.value"

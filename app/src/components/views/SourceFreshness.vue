@@ -25,6 +25,7 @@ import {
   documentName,
   documentNameClass,
   formatDateTime,
+  OBSERVER_LEVEL_LABEL,
   shortHash,
   versionLabel,
 } from "@/lib/format";
@@ -46,11 +47,6 @@ import type {
 
 const pathOf = useEnvPathOf();
 
-/** The words of each observer level. */
-const LEVEL_LABEL: Record<SourceRow["level"], string> = {
-  "versions-only": "versions only",
-  "content-hashes": "content hashes",
-};
 const props = defineProps<{
   data: SourceFreshness;
   /** Page above the current one exists (the cursor trail is the page's). */
@@ -202,7 +198,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                         <span class="truncate font-mono text-xs">{{
                           r.sourceId
                         }}</span><span class="font-mono text-xs">{{
-                          LEVEL_LABEL[r.level]
+                          OBSERVER_LEVEL_LABEL[r.level]
                         }}</span>
                       </li>
                     </ul></InfoPopover

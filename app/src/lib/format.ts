@@ -189,3 +189,11 @@ export function countOf(n: number, noun: string): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** The words of each observer level (the slug is the wire value). */
+export const OBSERVER_LEVEL_LABEL: Readonly<
+  Record<"versions-only" | "content-hashes", string>
+> = {
+  "versions-only": "versions only",
+  "content-hashes": "content hashes",
+};
