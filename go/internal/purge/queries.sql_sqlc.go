@@ -11,6 +11,52 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountOrganizations = `-- name: AccountOrganizations :many
+SELECT o.id, o.name,
+       (SELECT count(*) FROM member x WHERE x.organization_id = o.id)::bigint AS members,
+       (SELECT count(*) FROM member x WHERE x.organization_id = o.id AND 'owner' = ANY (string_to_array(x.role, ',')))::bigint AS owners,
+       ('owner' = ANY (string_to_array(m.role, ',')))::boolean AS is_owner
+FROM member m
+JOIN organization o ON o.id = m.organization_id
+WHERE m.user_id = $1 AND NOT ctxflow_organization_deleted(o.id)
+ORDER BY o.name
+`
+
+type AccountOrganizationsRow struct {
+	ID      string
+	Name    string
+	Members int64
+	Owners  int64
+	IsOwner bool
+}
+
+// The organizations of a user that are not marked deleted, with their member and owner counts.
+func (q *Queries) AccountOrganizations(ctx context.Context, userID string) ([]AccountOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, accountOrganizations, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccountOrganizationsRow
+	for rows.Next() {
+		var i AccountOrganizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Members,
+			&i.Owners,
+			&i.IsOwner,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelDeletion = `-- name: CancelDeletion :one
 SELECT ctxflow_cancel_deletion(
     $1::text, $2::text, $3::text, $4::text, $5::text
@@ -37,6 +83,16 @@ func (q *Queries) CancelDeletion(ctx context.Context, arg CancelDeletionParams) 
 	var status string
 	err := row.Scan(&status)
 	return status, err
+}
+
+const cancelPendingInvitations = `-- name: CancelPendingInvitations :exec
+UPDATE invitation SET status = 'canceled' WHERE organization_id = $1 AND status = 'pending'
+`
+
+// Cancels the pending invitations of an organization: its delete takes them with it.
+func (q *Queries) CancelPendingInvitations(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, cancelPendingInvitations, organizationID)
+	return err
 }
 
 const countCovered = `-- name: CountCovered :one
@@ -202,6 +258,81 @@ func (q *Queries) ListPendingDeletions(ctx context.Context, arg ListPendingDelet
 	return items, nil
 }
 
+const listPendingOrganizations = `-- name: ListPendingOrganizations :many
+SELECT p.id::text AS id, p.name::text AS name, p.requested_at::timestamptz AS requested_at, p.purging::boolean AS purging
+FROM ctxflow_pending_organizations($1::text) AS p(id, name, requested_at, purging)
+`
+
+type ListPendingOrganizationsRow struct {
+	ID          string
+	Name        string
+	RequestedAt pgtype.Timestamptz
+	Purging     bool
+}
+
+// The organizations of a user, as owner, in their grace period with the purge not started.
+func (q *Queries) ListPendingOrganizations(ctx context.Context, userID string) ([]ListPendingOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingOrganizations, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingOrganizationsRow
+	for rows.Next() {
+		var i ListPendingOrganizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.RequestedAt,
+			&i.Purging,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const liveProjectIDs = `-- name: LiveProjectIDs :many
+SELECT id FROM project WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY id
+`
+
+// The live projects of a tenant (the ledger tables are isolated by project, so the counts go one project at a time).
+func (q *Queries) LiveProjectIDs(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, liveProjectIDs, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockOrganizationsOf = `-- name: LockOrganizationsOf :exec
+SELECT o.id FROM organization o
+WHERE o.id IN (SELECT m.organization_id FROM member m WHERE m.user_id = $1)
+ORDER BY o.id FOR UPDATE
+`
+
+// Locks the organizations of a user by id: the order the member_keep_owner trigger takes them in.
+func (q *Queries) LockOrganizationsOf(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, lockOrganizationsOf, userID)
+	return err
+}
+
 const markDeleted = `-- name: MarkDeleted :one
 SELECT ctxflow_mark_deleted(
     $1::text, $2::text, $3::text, $4::text, $5::text
@@ -231,6 +362,68 @@ func (q *Queries) MarkDeleted(ctx context.Context, arg MarkDeletedParams) (pgtyp
 	return at, err
 }
 
+const memberRoles = `-- name: MemberRoles :many
+SELECT role FROM member WHERE organization_id = $1 AND user_id <> $2
+`
+
+type MemberRolesParams struct {
+	OrganizationID string
+	ExceptUserID   string
+}
+
+// The roles of the members of an organization other than one user (all of them for an empty user id).
+func (q *Queries) MemberRoles(ctx context.Context, arg MemberRolesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, memberRoles, arg.OrganizationID, arg.ExceptUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, err
+		}
+		items = append(items, role)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveActiveSessions = `-- name: MoveActiveSessions :exec
+UPDATE session s
+SET active_organization_id = (
+    SELECT m.organization_id FROM member m
+    WHERE m.user_id = s.user_id AND NOT ctxflow_organization_deleted(m.organization_id)
+    ORDER BY m.created_at ASC, m.id ASC LIMIT 1)
+WHERE s.active_organization_id = $1
+`
+
+// Moves every session that has the organization active to the oldest live organization of its user, or to none. The
+// organization is already marked in this transaction, so it is never the target.
+func (q *Queries) MoveActiveSessions(ctx context.Context, organizationID *string) error {
+	_, err := q.db.Exec(ctx, moveActiveSessions, organizationID)
+	return err
+}
+
+const oldestLiveOrganization = `-- name: OldestLiveOrganization :one
+SELECT m.organization_id
+FROM member m
+WHERE m.user_id = $1 AND NOT ctxflow_organization_deleted(m.organization_id)
+ORDER BY m.created_at ASC, m.id ASC
+LIMIT 1
+`
+
+// The oldest organization of a user that is not marked deleted: where their sessions start. No row for none.
+func (q *Queries) OldestLiveOrganization(ctx context.Context, userID string) (string, error) {
+	row := q.db.QueryRow(ctx, oldestLiveOrganization, userID)
+	var organization_id string
+	err := row.Scan(&organization_id)
+	return organization_id, err
+}
+
 const pendingImpact = `-- name: PendingImpact :one
 SELECT i.status::text AS status,
        (i.projects IS NOT NULL)::boolean AS has_projects, coalesce(i.projects, 0)::bigint AS projects,
@@ -238,7 +431,7 @@ SELECT i.status::text AS status,
        coalesce(i.spans, 0)::bigint AS spans, coalesce(i.active_keys, 0)::bigint AS active_keys,
        i.last_ingest::timestamptz AS last_ingest
 FROM ctxflow_pending_impact(
-    $1::text, $2::text, $3::text, $4::text, NULL::text
+    $1::text, $2::text, $3::text, $4::text, $5::text
 ) AS i(status, projects, environments, spans, active_keys, last_ingest)
 `
 
@@ -247,6 +440,7 @@ type PendingImpactParams struct {
 	TenantID      string
 	ProjectID     *string
 	EnvironmentID *string
+	UserID        *string
 }
 
 type PendingImpactRow struct {
@@ -260,7 +454,8 @@ type PendingImpactRow struct {
 	LastIngest      pgtype.Timestamptz
 }
 
-// What a "Delete now" takes, for something pending deletion: counts only. A count the scope cannot hold is NULL in the
+// What a "Delete now" takes, for something pending deletion: counts only. For an organization the database checks
+// that user_id is an owner. A count the scope cannot hold is NULL in the
 // function; has_* says so, because the reader cannot tell a NULL from a 0 once it is a Go integer.
 func (q *Queries) PendingImpact(ctx context.Context, arg PendingImpactParams) (PendingImpactRow, error) {
 	row := q.db.QueryRow(ctx, pendingImpact,
@@ -268,6 +463,7 @@ func (q *Queries) PendingImpact(ctx context.Context, arg PendingImpactParams) (P
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.UserID,
 	)
 	var i PendingImpactRow
 	err := row.Scan(
@@ -281,6 +477,17 @@ func (q *Queries) PendingImpact(ctx context.Context, arg PendingImpactParams) (P
 		&i.LastIngest,
 	)
 	return i, err
+}
+
+const pendingInvitationCount = `-- name: PendingInvitationCount :one
+SELECT count(*)::bigint FROM invitation WHERE organization_id = $1 AND status = 'pending'
+`
+
+func (q *Queries) PendingInvitationCount(ctx context.Context, organizationID string) (int64, error) {
+	row := q.db.QueryRow(ctx, pendingInvitationCount, organizationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const projectExists = `-- name: ProjectExists :one

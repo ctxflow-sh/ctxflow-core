@@ -69,6 +69,12 @@ func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeFailure(w, f)
 		return
 	}
+	// A rule of ctxflow (the sole-owner refusal of the account delete): its status and message, no code.
+	var de *apierr.Error
+	if errors.As(err, &de) && (de.Code == apierr.Conflict || de.Code == apierr.Forbidden) {
+		writeFailure(w, failure(apierr.Status(de.Code), "", de.Message))
+		return
+	}
 	rt.svc.log.Error("auth: request failed", "path", r.URL.Path, "error", err.Error())
 	writeFailure(w, failure(http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "Internal server error"))
 }
