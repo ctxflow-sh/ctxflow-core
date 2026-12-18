@@ -62,12 +62,12 @@ type recordVersionsInput struct {
 	Source string `query:"source" minLength:"1" maxLength:"4096"`
 }
 
-type indexHealthOutput struct{ Body IndexHealth }
-type sourceFreshnessOutput struct{ Body SourceFreshness }
+type indexHealthOutput struct{ Body IndexHealthBody }
+type sourceFreshnessOutput struct{ Body SourceFreshnessBody }
 type recordsReadOutput struct{ Body RecordsRead }
 type recordVersionsOutput struct{ Body RecordVersionsPage }
-type deliveredOutput struct{ Body Delivered }
-type neverRetrievedOutput struct{ Body NeverRetrieved }
+type deliveredOutput struct{ Body DeliveredBody }
+type neverRetrievedOutput struct{ Body NeverRetrievedBody }
 
 // ctxOf is the context of a caller as the service takes it.
 func ctxOf(t guard.Tenant) tenant.Context {
@@ -116,7 +116,7 @@ func Register(a *api.API, svc *Service) {
 	registerCapabilities(a, svc)
 }
 
-type capabilitiesOutput struct{ Body EnvironmentCapabilities }
+type capabilitiesOutput struct{ Body EnvironmentCapabilitiesBody }
 
 func registerCapabilities(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
@@ -129,7 +129,7 @@ func registerCapabilities(a *api.API, svc *Service) {
 		Errors: []apierr.Code{apierr.NotFound},
 	}, guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *EnvironmentPath) (*capabilitiesOutput, error) {
 		out, err := svc.Capabilities(ctx, ctxOf(t), in.EnvironmentID)
-		return &capabilitiesOutput{Body: out}, err
+		return &capabilitiesOutput{Body: capabilitiesBody(out)}, err
 	})
 }
 
@@ -142,7 +142,7 @@ func registerDataViews(a *api.API, svc *Service) {
 				return nil, err
 			}
 			out, err := svc.IndexHealth(ctx, ctxOf(t), in.EnvironmentID, in.window())
-			return &indexHealthOutput{Body: out}, err
+			return &indexHealthOutput{Body: indexHealthBody(out)}, err
 		})
 	registerRead(a, "getSourceFreshness", "data/sources", "Freshness of the sources of an environment",
 		"Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor.", true,
@@ -151,7 +151,7 @@ func registerDataViews(a *api.API, svc *Service) {
 				return nil, err
 			}
 			out, err := svc.SourceFreshness(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.page())
-			return &sourceFreshnessOutput{Body: out}, err
+			return &sourceFreshnessOutput{Body: sourceFreshnessBody(out)}, err
 		})
 	registerRead(a, "getRecordsRead", "data/records", "Records the tools read, by data source",
 		"By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: "+
@@ -185,7 +185,7 @@ func registerDataViews(a *api.API, svc *Service) {
 				return nil, err
 			}
 			out, err := svc.Delivered(ctx, ctxOf(t), in.EnvironmentID, in.window())
-			return &deliveredOutput{Body: out}, err
+			return &deliveredOutput{Body: DeliveredBody{EnvironmentID: out.EnvironmentID, Range: out.Range, Result: figureBody(out.Result)}}, err
 		})
 	registerRead(a, "getNeverRetrieved", "data/never-retrieved", "Live chunks that no agent retrieved in a range",
 		"By document or by chunk (`level`), keyset-paged. Without S4 or S9, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, "+
@@ -195,6 +195,6 @@ func registerDataViews(a *api.API, svc *Service) {
 				return nil, err
 			}
 			out, err := svc.NeverRetrieved(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.Level, in.page())
-			return &neverRetrievedOutput{Body: out}, err
+			return &neverRetrievedOutput{Body: neverRetrievedBody(out)}, err
 		})
 }

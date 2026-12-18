@@ -3,8 +3,6 @@ package analytics
 import (
 	"fmt"
 	"time"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 )
 
 // Figure is a number of a data view: the value only when it is known, the cause and the unlock when not. A missing
@@ -12,7 +10,7 @@ import (
 type Figure[T any] struct {
 	Status string `json:"status" enum:"available,partial,unavailable"`
 	// Value is the figure; null when unavailable.
-	Value api.Nullable[T] `json:"value"`
+	Value *T `json:"value"`
 	// Reason is why the value is partial or missing; null for an available figure.
 	Reason *string `json:"reason" nullable:"true"`
 	// UnlockedBy is the integration that unlocks it; null when nothing does.
@@ -42,11 +40,11 @@ type AppliedWindow struct {
 }
 
 func available[T any](value T) Figure[T] {
-	return Figure[T]{Status: "available", Value: api.Some(value)}
+	return Figure[T]{Status: "available", Value: &value}
 }
 
 func partial[T any](value T, reason string, unlockedBy, docsPath *string) Figure[T] {
-	return Figure[T]{Status: "partial", Value: api.Some(value), Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
+	return Figure[T]{Status: "partial", Value: &value, Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
 }
 
 func unavailable[T any](reason string, unlockedBy, docsPath *string) Figure[T] {

@@ -1,0 +1,225 @@
+package analytics
+
+import "github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+
+// The bodies of the responses: the wire shape of the figures and of the objects that may be null. The domain types
+// hold plain pointers; the contract needs api.Nullable for an object, so a body copies a domain value into it.
+
+// FigureBody is a Figure on the wire: the value is T or null.
+type FigureBody[T any] struct {
+	Status     string          `json:"status" enum:"available,partial,unavailable"`
+	Value      api.Nullable[T] `json:"value"`
+	Reason     *string         `json:"reason" nullable:"true"`
+	UnlockedBy *string         `json:"unlockedBy" nullable:"true"`
+	DocsPath   *string         `json:"docsPath" nullable:"true"`
+}
+
+func nullableOf[T any](v *T) api.Nullable[T] { return api.Nullable[T]{Value: v} }
+
+func figureBody[T any](f Figure[T]) FigureBody[T] {
+	return FigureBody[T]{Status: f.Status, Value: nullableOf(f.Value), Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
+}
+
+// IndexCoverageBody is the C1 coverage of one index.
+type IndexCoverageBody struct {
+	IndexName  string            `json:"indexName"`
+	Level      string            `json:"level" enum:"N1,N2"`
+	LiveChunks int               `json:"liveChunks"`
+	Coverage   FigureBody[Ratio] `json:"coverage"`
+}
+
+// CoverageSectionBody is the coverage per index and in total.
+type CoverageSectionBody struct {
+	Indexes []IndexCoverageBody `json:"indexes"`
+	Total   FigureBody[Ratio]   `json:"total"`
+}
+
+// IDStabilityRowBody is M2 for one id mode.
+type IDStabilityRowBody struct {
+	IDMode    string            `json:"idMode" enum:"default,deterministic,unknown"`
+	Stability FigureBody[Ratio] `json:"stability"`
+}
+
+// IndexHealthBody is the response of the index health view.
+type IndexHealthBody struct {
+	EnvironmentID string                           `json:"environmentId"`
+	AsOf          string                           `json:"asOf"`
+	Range         AppliedRange                     `json:"range"`
+	Coverage      CoverageSectionBody              `json:"coverage"`
+	IDStability   FigureBody[[]IDStabilityRowBody] `json:"idStability"`
+	Daily         FigureBody[DailyChanges]         `json:"daily"`
+	Lag           FigureBody[LagStats]             `json:"lag"`
+}
+
+func indexHealthBody(h IndexHealth) IndexHealthBody {
+	idx := make([]IndexCoverageBody, len(h.Coverage.Indexes))
+	for i, c := range h.Coverage.Indexes {
+		idx[i] = IndexCoverageBody{IndexName: c.IndexName, Level: c.Level, LiveChunks: c.LiveChunks, Coverage: figureBody(c.Coverage)}
+	}
+	return IndexHealthBody{
+		EnvironmentID: h.EnvironmentID, AsOf: h.AsOf, Range: h.Range,
+		Coverage:    CoverageSectionBody{Indexes: idx, Total: figureBody(h.Coverage.Total)},
+		IDStability: idStabilityBody(h.IDStability), Daily: figureBody(h.Daily), Lag: figureBody(h.Lag),
+	}
+}
+
+func idStabilityBody(f Figure[[]IDStabilityRow]) FigureBody[[]IDStabilityRowBody] {
+	out := FigureBody[[]IDStabilityRowBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
+	if f.Value != nil {
+		rows := make([]IDStabilityRowBody, len(*f.Value))
+		for i, r := range *f.Value {
+			rows[i] = IDStabilityRowBody{IDMode: r.IDMode, Stability: figureBody(r.Stability)}
+		}
+		out.Value = nullableOf(&rows)
+	}
+	return out
+}
+
+// SourceRowBody is one source with its last version.
+type SourceRowBody struct {
+	SourceName     string                     `json:"sourceName"`
+	SourceID       string                     `json:"sourceId"`
+	SourceTitle    *string                    `json:"sourceTitle" nullable:"true"`
+	Version        *string                    `json:"version" nullable:"true"`
+	VersionFacts   api.Nullable[VersionFacts] `json:"versionFacts"`
+	Hash           *string                    `json:"hash" nullable:"true"`
+	Level          string                     `json:"level" enum:"N1,N2"`
+	Op             string                     `json:"op" enum:"insert,update,delete"`
+	LastChangedAt  *string                    `json:"lastChangedAt" nullable:"true"`
+	FirstObserved  string                     `json:"firstObservedAt"`
+	LiveChunks     FigureBody[int]            `json:"liveChunks"`
+	IndexUpToDate  FigureBody[bool]           `json:"indexUpToDate"`
+	DeletedIndexed FigureBody[bool]           `json:"deletedStillIndexed"`
+}
+
+// SourcesTotalsBody are the totals over every source.
+type SourcesTotalsBody struct {
+	Observed       FigureBody[int] `json:"observed"`
+	ChangedInRange FigureBody[int] `json:"changedInRange"`
+	DeletedIndexed FigureBody[int] `json:"deletedStillIndexed"`
+	IndexBehind    FigureBody[int] `json:"indexBehind"`
+}
+
+// SourceFreshnessBody is the response of the source freshness view.
+type SourceFreshnessBody struct {
+	EnvironmentID string            `json:"environmentId"`
+	Range         AppliedRange      `json:"range"`
+	Sort          string            `json:"sort" enum:"deleted_indexed_first"`
+	Totals        SourcesTotalsBody `json:"totals"`
+	Items         []SourceRowBody   `json:"items"`
+	NextCursor    *string           `json:"nextCursor" nullable:"true"`
+}
+
+func sourceFreshnessBody(s SourceFreshness) SourceFreshnessBody {
+	items := make([]SourceRowBody, len(s.Items))
+	for i, r := range s.Items {
+		items[i] = SourceRowBody{
+			SourceName: r.SourceName, SourceID: r.SourceID, SourceTitle: r.SourceTitle, Version: r.Version,
+			VersionFacts: nullableOf(r.VersionFacts), Hash: r.Hash, Level: r.Level, Op: r.Op, LastChangedAt: r.LastChangedAt,
+			FirstObserved: r.FirstObserved, LiveChunks: figureBody(r.LiveChunks), IndexUpToDate: figureBody(r.IndexUpToDate),
+			DeletedIndexed: figureBody(r.DeletedIndexed),
+		}
+	}
+	t := s.Totals
+	return SourceFreshnessBody{
+		EnvironmentID: s.EnvironmentID, Range: s.Range, Sort: s.Sort, Items: items, NextCursor: s.NextCursor,
+		Totals: SourcesTotalsBody{
+			Observed: figureBody(t.Observed), ChangedInRange: figureBody(t.ChangedInRange),
+			DeletedIndexed: figureBody(t.DeletedIndexed), IndexBehind: figureBody(t.IndexBehind),
+		},
+	}
+}
+
+// DeliveredBody is the response of the context delivered view.
+type DeliveredBody struct {
+	EnvironmentID string                       `json:"environmentId"`
+	Range         AppliedRange                 `json:"range"`
+	Result        FigureBody[DeliveredContent] `json:"result"`
+}
+
+// MatchGuardBody is the guard against a false 0.
+type MatchGuardBody struct {
+	MatchRate  api.Nullable[Ratio] `json:"matchRate"`
+	S4Coverage api.Nullable[Ratio] `json:"s4Coverage"`
+	Complete   bool                `json:"complete"`
+}
+
+// NeverItemsBody is the rows of a never retrieved page: a list of documents or a list of chunks.
+type NeverItemsBody = api.Either[[]NeverDocumentRow, []NeverChunkRow]
+
+// NeverRetrievedPageBody is a page of documents or of chunks; Level tells which list holds the rows.
+type NeverRetrievedPageBody struct {
+	Level      string         `json:"level" enum:"documents,chunks"`
+	Items      NeverItemsBody `json:"items"`
+	NextCursor *string        `json:"nextCursor" nullable:"true"`
+}
+
+// NeverRetrievedContentBody is the figure of the never retrieved view.
+type NeverRetrievedContentBody struct {
+	Guard MatchGuardBody         `json:"guard"`
+	Total Ratio                  `json:"total"`
+	Page  NeverRetrievedPageBody `json:"page"`
+}
+
+// NeverRetrievedBody is the response of the never retrieved view.
+type NeverRetrievedBody struct {
+	EnvironmentID string                                `json:"environmentId"`
+	Range         AppliedRange                          `json:"range"`
+	Result        FigureBody[NeverRetrievedContentBody] `json:"result"`
+}
+
+func neverRetrievedBody(n NeverRetrieved) NeverRetrievedBody {
+	out := NeverRetrievedBody{EnvironmentID: n.EnvironmentID, Range: n.Range}
+	f := n.Result
+	out.Result = FigureBody[NeverRetrievedContentBody]{Status: f.Status, Reason: f.Reason, UnlockedBy: f.UnlockedBy, DocsPath: f.DocsPath}
+	if f.Value != nil {
+		c, p := f.Value, f.Value.Page
+		items := NeverItemsBody{A: &p.Documents}
+		if p.Level == "chunks" {
+			items = NeverItemsBody{B: &p.Chunks}
+		}
+		body := NeverRetrievedContentBody{
+			Guard: MatchGuardBody{MatchRate: nullableOf(c.Guard.MatchRate), S4Coverage: nullableOf(c.Guard.S4Coverage), Complete: c.Guard.Complete},
+			Total: c.Total, Page: NeverRetrievedPageBody{Level: p.Level, Items: items, NextCursor: p.NextCursor},
+		}
+		out.Result.Value = nullableOf(&body)
+	}
+	return out
+}
+
+// SignalCapabilityBody is one signal S1 to S11 of an environment.
+type SignalCapabilityBody struct {
+	Signal         string                       `json:"signal"`
+	Name           string                       `json:"name"`
+	Present        bool                         `json:"present"`
+	FirstSeen      *string                      `json:"firstSeen" nullable:"true"`
+	LastSeen       *string                      `json:"lastSeen" nullable:"true"`
+	Coverage       api.Nullable[SignalCoverage] `json:"coverage"`
+	UnlockedBy     *string                      `json:"unlockedBy" nullable:"true"`
+	Collected      bool                         `json:"collected"`
+	State          string                       `json:"state" enum:"active,stopped,never_seen,not_collected"`
+	StoppedDaysAgo *int                         `json:"stoppedDaysAgo" nullable:"true"`
+	EmitsOnChange  bool                         `json:"emitsOnChange"`
+	DocsPath       *string                      `json:"docsPath" nullable:"true"`
+	Unlocks        []SignalUnlock               `json:"unlocks"`
+}
+
+// EnvironmentCapabilitiesBody is the response of the capabilities read.
+type EnvironmentCapabilitiesBody struct {
+	EnvironmentID     string                   `json:"environmentId"`
+	Signals           []SignalCapabilityBody   `json:"signals"`
+	Derived           []DerivedCapability      `json:"derived"`
+	IgnoredAttributes IgnoredAttributesSummary `json:"ignoredAttributes"`
+}
+
+func capabilitiesBody(c EnvironmentCapabilities) EnvironmentCapabilitiesBody {
+	sigs := make([]SignalCapabilityBody, len(c.Signals))
+	for i, s := range c.Signals {
+		sigs[i] = SignalCapabilityBody{
+			Signal: s.Signal, Name: s.Name, Present: s.Present, FirstSeen: s.FirstSeen, LastSeen: s.LastSeen,
+			Coverage: nullableOf(s.Coverage), UnlockedBy: s.UnlockedBy, Collected: s.Collected, State: s.State,
+			StoppedDaysAgo: s.StoppedDaysAgo, EmitsOnChange: s.EmitsOnChange, DocsPath: s.DocsPath, Unlocks: s.Unlocks,
+		}
+	}
+	return EnvironmentCapabilitiesBody{EnvironmentID: c.EnvironmentID, Signals: sigs, Derived: c.Derived, IgnoredAttributes: c.IgnoredAttributes}
+}

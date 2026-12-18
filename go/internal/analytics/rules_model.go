@@ -1,14 +1,5 @@
 package analytics
 
-import (
-	"encoding/json"
-	"reflect"
-
-	"github.com/danielgtaylor/huma/v2"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
-)
-
 // IndexCoverage is the C1 coverage of one index: live chunks with a source id and version, over live chunks.
 type IndexCoverage struct {
 	IndexName  string        `json:"indexName"`
@@ -76,19 +67,19 @@ type IndexHealth struct {
 
 // SourceRow is one source with its last version and whether the index has it.
 type SourceRow struct {
-	SourceName     string                     `json:"sourceName"`
-	SourceID       string                     `json:"sourceId"`
-	SourceTitle    *string                    `json:"sourceTitle" nullable:"true"`
-	Version        *string                    `json:"version" nullable:"true"`
-	VersionFacts   api.Nullable[VersionFacts] `json:"versionFacts"`
-	Hash           *string                    `json:"hash" nullable:"true"`
-	Level          string                     `json:"level" enum:"N1,N2"`
-	Op             string                     `json:"op" enum:"insert,update,delete"`
-	LastChangedAt  *string                    `json:"lastChangedAt" nullable:"true"`
-	FirstObserved  string                     `json:"firstObservedAt"`
-	LiveChunks     Figure[int]                `json:"liveChunks"`
-	IndexUpToDate  Figure[bool]               `json:"indexUpToDate"`
-	DeletedIndexed Figure[bool]               `json:"deletedStillIndexed"`
+	SourceName     string        `json:"sourceName"`
+	SourceID       string        `json:"sourceId"`
+	SourceTitle    *string       `json:"sourceTitle" nullable:"true"`
+	Version        *string       `json:"version" nullable:"true"`
+	VersionFacts   *VersionFacts `json:"versionFacts"`
+	Hash           *string       `json:"hash" nullable:"true"`
+	Level          string        `json:"level" enum:"N1,N2"`
+	Op             string        `json:"op" enum:"insert,update,delete"`
+	LastChangedAt  *string       `json:"lastChangedAt" nullable:"true"`
+	FirstObserved  string        `json:"firstObservedAt"`
+	LiveChunks     Figure[int]   `json:"liveChunks"`
+	IndexUpToDate  Figure[bool]  `json:"indexUpToDate"`
+	DeletedIndexed Figure[bool]  `json:"deletedStillIndexed"`
 }
 
 // SourcesTotals are the totals over every source.
@@ -176,9 +167,9 @@ type Delivered struct {
 
 // MatchGuard is the guard against a false 0: do the retrieved ids exist in the index?
 type MatchGuard struct {
-	MatchRate  api.Nullable[Ratio] `json:"matchRate"`
-	S4Coverage api.Nullable[Ratio] `json:"s4Coverage"`
-	Complete   bool                `json:"complete"`
+	MatchRate  *Ratio `json:"matchRate"`
+	S4Coverage *Ratio `json:"s4Coverage"`
+	Complete   bool   `json:"complete"`
 }
 
 // NeverDocumentRow is a document with live chunks nobody retrieved.
@@ -204,9 +195,10 @@ type NeverChunkRow struct {
 
 // NeverRetrievedPage is a page of documents or of chunks; Level tells which list holds the rows.
 type NeverRetrievedPage struct {
-	Level      string     `json:"level" enum:"documents,chunks"`
-	Items      NeverItems `json:"items"`
-	NextCursor *string    `json:"nextCursor" nullable:"true"`
+	Level      string             `json:"level" enum:"documents,chunks"`
+	Documents  []NeverDocumentRow `json:"-"`
+	Chunks     []NeverChunkRow    `json:"-"`
+	NextCursor *string            `json:"nextCursor" nullable:"true"`
 }
 
 // NeverRetrievedContent is the figure of the never retrieved view.
@@ -246,19 +238,19 @@ type SignalUnlock struct {
 
 // SignalCapability is one signal S1 to S11 of an environment.
 type SignalCapability struct {
-	Signal         string                       `json:"signal"`
-	Name           string                       `json:"name"`
-	Present        bool                         `json:"present"`
-	FirstSeen      *string                      `json:"firstSeen" nullable:"true"`
-	LastSeen       *string                      `json:"lastSeen" nullable:"true"`
-	Coverage       api.Nullable[SignalCoverage] `json:"coverage"`
-	UnlockedBy     *string                      `json:"unlockedBy" nullable:"true"`
-	Collected      bool                         `json:"collected"`
-	State          string                       `json:"state" enum:"active,stopped,never_seen,not_collected"`
-	StoppedDaysAgo *int                         `json:"stoppedDaysAgo" nullable:"true"`
-	EmitsOnChange  bool                         `json:"emitsOnChange"`
-	DocsPath       *string                      `json:"docsPath" nullable:"true"`
-	Unlocks        []SignalUnlock               `json:"unlocks"`
+	Signal         string          `json:"signal"`
+	Name           string          `json:"name"`
+	Present        bool            `json:"present"`
+	FirstSeen      *string         `json:"firstSeen" nullable:"true"`
+	LastSeen       *string         `json:"lastSeen" nullable:"true"`
+	Coverage       *SignalCoverage `json:"coverage"`
+	UnlockedBy     *string         `json:"unlockedBy" nullable:"true"`
+	Collected      bool            `json:"collected"`
+	State          string          `json:"state" enum:"active,stopped,never_seen,not_collected"`
+	StoppedDaysAgo *int            `json:"stoppedDaysAgo" nullable:"true"`
+	EmitsOnChange  bool            `json:"emitsOnChange"`
+	DocsPath       *string         `json:"docsPath" nullable:"true"`
+	Unlocks        []SignalUnlock  `json:"unlocks"`
 }
 
 // DerivedCapability is a capability derived from rows the core keeps: calls, record reads or record writes.
@@ -298,27 +290,4 @@ type EnvironmentCapabilities struct {
 	Signals           []SignalCapability       `json:"signals"`
 	Derived           []DerivedCapability      `json:"derived"`
 	IgnoredAttributes IgnoredAttributesSummary `json:"ignoredAttributes"`
-}
-
-// NeverItems is the rows of a never retrieved page: documents at the documents level, chunks at the chunks level.
-type NeverItems struct {
-	Documents []NeverDocumentRow
-	Chunks    []NeverChunkRow
-	chunks    bool
-}
-
-// MarshalJSON writes the list of the level.
-func (n NeverItems) MarshalJSON() ([]byte, error) {
-	if n.chunks {
-		return json.Marshal(append([]NeverChunkRow{}, n.Chunks...))
-	}
-	return json.Marshal(append([]NeverDocumentRow{}, n.Documents...))
-}
-
-// Schema is a list of document rows or a list of chunk rows.
-func (NeverItems) Schema(r huma.Registry) *huma.Schema {
-	return &huma.Schema{AnyOf: []*huma.Schema{
-		r.Schema(reflect.TypeFor[[]NeverDocumentRow](), true, ""),
-		r.Schema(reflect.TypeFor[[]NeverChunkRow](), true, ""),
-	}}
 }

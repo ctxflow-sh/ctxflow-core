@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -90,13 +89,7 @@ func neverFigure(ctx context.Context, tx db.TenantTx, env db.Environment, read n
 		return Figure[NeverRetrievedContent]{}, err
 	}
 	matchRate, s4 := ratioOrNull(counts.Matched, counts.Retrieved), ratioOrNull(num, den)
-	guard := MatchGuard{Complete: fullRatio(matchRate) && fullRatio(s4)}
-	if matchRate != nil {
-		guard.MatchRate = api.Some(*matchRate)
-	}
-	if s4 != nil {
-		guard.S4Coverage = api.Some(*s4)
-	}
+	guard := MatchGuard{MatchRate: matchRate, S4Coverage: s4, Complete: fullRatio(matchRate) && fullRatio(s4)}
 	content := NeverRetrievedContent{Guard: guard, Total: ratioOf(counts.NeverTotal, counts.Total), Page: read.page}
 	if guard.Complete {
 		return available(content), nil
@@ -104,33 +97,37 @@ func neverFigure(ctx context.Context, tx db.TenantTx, env db.Environment, read n
 	return partial(content, neverPartialReason, &s4Unlock, signalGuidePath(S4)), nil
 }
 
-// neverLevel is what differs between the two levels of the view: how a row is read and shown and its keyset position.
-type neverLevel[T any] struct {
-	name     string
-	load     func(context.Context, db.TenantTx, db.Environment, Range, *neverCursor, int) ([]T, error)
-	key      func(T) *string
-	sourceID func(T) *string
-	counts   func(T) neverCounts
-	items    func([]T, map[string]string) NeverItems
-	position func(T) any
+// neverRow is a row of the view as the paging reads it.
+type neverRow interface {
+	rowKey() *string
+	rowSource() *string
+	rowCounts() neverCounts
+	rowPosition() any
 }
 
+func (d neverDocument) rowKey() *string        { return d.Key }
+func (d neverDocument) rowSource() *string     { return d.SourceID }
+func (d neverDocument) rowCounts() neverCounts { return d.neverCounts }
+func (d neverDocument) rowPosition() any       { return d.Never }
+
+func (c neverChunk) rowKey() *string        { return c.Key }
+func (c neverChunk) rowSource() *string     { return c.SourceID }
+func (c neverChunk) rowCounts() neverCounts { return c.neverCounts }
+func (c neverChunk) rowPosition() any       { return c.SinceText }
+
 // readNeverLevel is a page of rows of one level: the rows with a key, their source titles and the next cursor.
-func readNeverLevel[T any](ctx context.Context, tx db.TenantTx, env db.Environment, r Range, after *neverCursor, limit int, lv neverLevel[T]) (neverRead, error) {
-	rows, err := lv.load(ctx, tx, env, r, after, limit+1)
-	if err != nil {
-		return neverRead{}, err
-	}
+// `fill` puts the rows of the page, shown, into the page.
+func readNeverLevel[T neverRow](ctx context.Context, tx db.TenantTx, env db.Environment, level string, rows []T, limit int, fill func(*NeverRetrievedPage, []T, map[string]string)) (neverRead, error) {
 	var found []T
 	for _, row := range rows {
-		if lv.key(row) != nil {
+		if row.rowKey() != nil {
 			found = append(found, row)
 		}
 	}
 	page := found[:min(len(found), limit)]
 	ids := []string{}
 	for _, row := range page {
-		if id := lv.sourceID(row); id != nil {
+		if id := row.rowSource(); id != nil {
 			ids = append(ids, *id)
 		}
 	}
@@ -138,54 +135,41 @@ func readNeverLevel[T any](ctx context.Context, tx db.TenantTx, env db.Environme
 	if err != nil {
 		return neverRead{}, err
 	}
-	res := neverRead{page: NeverRetrievedPage{Level: lv.name, Items: lv.items(page, titles)}, counts: firstCounts(rows, lv.counts)}
+	res := neverRead{page: NeverRetrievedPage{Level: level}, counts: firstCounts(rows, T.rowCounts)}
+	fill(&res.page, page, titles)
 	if len(found) > limit {
 		last := page[len(page)-1]
-		res.page.NextCursor = strp(encodeCursor(lv.position(last), *lv.key(last)))
+		res.page.NextCursor = strp(encodeCursor(last.rowPosition(), *last.rowKey()))
 	}
 	return res, nil
 }
 
-var documentsLevel = neverLevel[neverDocument]{
-	name: "documents",
-	load: func(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, after *neverCursor, n int) ([]neverDocument, error) {
-		return loadNeverDocuments(ctx, tx, env, r.From, r.To, after, n)
-	},
-	key: func(d neverDocument) *string { return d.Key }, sourceID: func(d neverDocument) *string { return d.SourceID },
-	counts: func(d neverDocument) neverCounts { return d.neverCounts },
-	items: func(page []neverDocument, t map[string]string) NeverItems {
-		rows := make([]NeverDocumentRow, len(page))
-		for i, d := range page {
-			rows[i] = neverDocumentRow(d, t)
-		}
-		return NeverItems{Documents: rows}
-	},
-	position: func(d neverDocument) any { return d.Never },
-}
-
-var chunksLevel = neverLevel[neverChunk]{
-	name: "chunks",
-	load: func(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, after *neverCursor, n int) ([]neverChunk, error) {
-		return loadNeverChunks(ctx, tx, env, r.From, r.To, after, n)
-	},
-	key: func(c neverChunk) *string { return c.Key }, sourceID: func(c neverChunk) *string { return c.SourceID },
-	counts: func(c neverChunk) neverCounts { return c.neverCounts },
-	items: func(page []neverChunk, t map[string]string) NeverItems {
-		rows := make([]NeverChunkRow, len(page))
-		for i, c := range page {
-			rows[i] = neverChunkRow(c, t)
-		}
-		return NeverItems{Chunks: rows, chunks: true}
-	},
-	position: func(c neverChunk) any { return c.SinceText },
+func mapRows[T, R any](in []T, f func(T) R) []R {
+	out := make([]R, len(in))
+	for i, v := range in {
+		out[i] = f(v)
+	}
+	return out
 }
 
 // readNeverDocuments is a page of documents with live chunks nobody retrieved, most such chunks first.
 func readNeverDocuments(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, after *neverCursor, limit int) (neverRead, error) {
-	return readNeverLevel(ctx, tx, env, r, after, limit, documentsLevel)
+	rows, err := loadNeverDocuments(ctx, tx, env, r.From, r.To, after, limit+1)
+	if err != nil {
+		return neverRead{}, err
+	}
+	return readNeverLevel(ctx, tx, env, "documents", rows, limit, func(p *NeverRetrievedPage, page []neverDocument, t map[string]string) {
+		p.Documents = mapRows(page, func(d neverDocument) NeverDocumentRow { return neverDocumentRow(d, t) })
+	})
 }
 
 // readNeverChunks is a page of the live chunks nobody retrieved, the longest in the index first.
 func readNeverChunks(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, after *neverCursor, limit int) (neverRead, error) {
-	return readNeverLevel(ctx, tx, env, r, after, limit, chunksLevel)
+	rows, err := loadNeverChunks(ctx, tx, env, r.From, r.To, after, limit+1)
+	if err != nil {
+		return neverRead{}, err
+	}
+	return readNeverLevel(ctx, tx, env, "chunks", rows, limit, func(p *NeverRetrievedPage, page []neverChunk, t map[string]string) {
+		p.Chunks = mapRows(page, func(c neverChunk) NeverChunkRow { return neverChunkRow(c, t) })
+	})
 }

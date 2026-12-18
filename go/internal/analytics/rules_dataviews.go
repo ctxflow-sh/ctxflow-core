@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"time"
 )
 
@@ -262,7 +261,7 @@ func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, tit
 		}
 		if key := versionKey(r.Version, r.Hash); key != nil {
 			if f, ok := series[r.SourceID][*key]; ok {
-				row.VersionFacts = api.Some(f)
+				row.VersionFacts = &f
 			}
 		}
 		if noIndex == nil {
