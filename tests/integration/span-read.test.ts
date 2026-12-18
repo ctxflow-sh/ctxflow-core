@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import postgres from "postgres";
+import { goBinaryPath } from "../support/server.ts";
 import { stableRef } from "../support/ref.ts";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
@@ -480,7 +481,7 @@ async function snapshot(cookie: string, t: Tenant, traceId: string) {
 }
 
 describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
-  it("a rebuild from the ledger (span rows dropped, then span:rebuild) reads the same as the incremental ingest", async () => {
+  it("a rebuild from the ledger (span rows dropped, then ctxflow span rebuild) reads the same as the incremental ingest", async () => {
     const tenant = await seedTenant(admin, "dedup");
     expect(
       (
@@ -534,14 +535,17 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
     ).items;
     expect(turn?.ref).toBe(`${DEDUP_TRACE}-c000000000000001`);
 
-    // A rebuild from the ledger (the span rows dropped, then `span:rebuild`) reads the same.
+    // A rebuild from the ledger (the span rows dropped, then `ctxflow span rebuild`) reads the same.
     const incremental = await snapshot(cookie, tenant, DEDUP_TRACE);
     await admin`delete from span where environment_id = ${tenant.environmentId}`;
     await admin`delete from span_rebuild_cursor where environment_id = ${tenant.environmentId}`;
-    await run("pnpm", ["span:rebuild", "--environment", tenant.environmentId], {
-      cwd: new URL("../..", import.meta.url),
-      env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
-    });
+    await run(
+      goBinaryPath(),
+      ["span", "rebuild", "--environment", tenant.environmentId],
+      {
+        env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
+      },
+    );
     expect(await snapshot(cookie, tenant, DEDUP_TRACE)).toEqual(incremental);
     expect(
       (await getRaw(server, cookie, `${base}/turns/${turn?.ref}`)).status,
