@@ -15,6 +15,9 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/entitlements"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
@@ -23,6 +26,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
 
@@ -92,12 +97,21 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
+	purger, err := registerTenancy(ctx, logger, contract, pool)
+	if err != nil {
+		return err
+	}
+	testbuild.Register(contract, testbuild.Hooks{
+		Tasks: map[string]func(context.Context) error{
+			"purge:sweep": func(ctx context.Context) error { _, err := purger.Sweep(ctx); return err },
+		},
+		PurgeIdle: purger.WhenIdle,
+	})
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
-	testbuild.Register(contract)
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
@@ -135,6 +149,25 @@ func accountSettings(cfg config.Serve, logger *slog.Logger) (auth.AccountsConfig
 		social["github"] = auth.OAuthCredentials{ClientID: cfg.GitHubClientID, ClientSecret: cfg.GitHubClientSecret}
 	}
 	return auth.AccountsConfig{BaseURL: cfg.BaseURL, Methods: methods, Signup: signup, Admins: auth.InstanceAdmins(cfg.InstanceAdmins), Social: social}, mailer, nil
+}
+
+// registerTenancy declares the operations of projects, environments and their ingest keys. It returns the purge
+// service, which also runs the sweep.
+func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool) (*purge.Service, error) {
+	limits, err := entitlements.LimitsFromEnv(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	ledgerRetention, err := entitlements.LedgerRetentionFromEnv(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	ent := entitlements.NewService(limits)
+	purger := purge.NewService(ctx, pool, logger)
+	projects.Register(contract, projects.NewService(pool, ent, purger, ledgerRetention))
+	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
+	envkeys.Register(contract, envkeys.NewService(pool))
+	return purger, nil
 }
 
 // verifySchema refuses to start on a database behind the build. A database that cannot be reached does not stop the

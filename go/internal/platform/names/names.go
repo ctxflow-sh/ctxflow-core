@@ -1,0 +1,71 @@
+// Package names validates and slugs the names of projects and environments.
+package names
+
+import (
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+)
+
+// maxSlugLength is the longest slug.
+const maxSlugLength = 48
+
+// issue is a VALIDATION error on the field "name", worded like zod.
+func issue(message string) *apierr.Error {
+	return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"name"}, Message: message}})
+}
+
+// Trim trims a name and checks its length: 1 to max characters after trimming, as the contract schemas do
+// (z.string().trim().min(1).max(max)). The error is VALIDATION on the field "name".
+func Trim(name string, max int) (string, error) {
+	name = strings.TrimSpace(name)
+	switch n := utf8.RuneCountInString(name); {
+	case n < 1:
+		return "", issue("Too small: expected string to have >=1 characters")
+	case n > max:
+		return "", issue("Too big: expected string to have <=" + strconv.Itoa(max) + " characters")
+	}
+	return name, nil
+}
+
+// Slug is the slug of a name; VALIDATION on the field "name" when nothing usable is left.
+func Slug(name string) (string, error) {
+	s := Make(name)
+	if s == "" {
+		return "", issue("Invalid name")
+	}
+	return s, nil
+}
+
+// Make returns the lowercase, hyphen-separated, URL-safe slug of value, or "" when nothing is left. It is
+// shared/slug.ts: NFKD, no combining marks, lowercase, runs of other characters become one hyphen, at most 48
+// characters.
+func Make(value string) string {
+	var b strings.Builder
+	pendingHyphen := false
+	for _, r := range norm.NFKD.String(value) {
+		if r >= 0x300 && r <= 0x36f {
+			continue
+		}
+		r = unicode.ToLower(r)
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			if pendingHyphen && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			pendingHyphen = false
+			b.WriteRune(r)
+			continue
+		}
+		pendingHyphen = true
+	}
+	out := b.String()
+	if len(out) > maxSlugLength {
+		out = out[:maxSlugLength] // like the TypeScript slice, it may end in a hyphen
+	}
+	return out
+}
