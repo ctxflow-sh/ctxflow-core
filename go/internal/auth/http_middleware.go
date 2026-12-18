@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
 
 // extras are the response headers a credential check asks for. The Authenticator sees only the
@@ -203,7 +205,7 @@ func authEdge(cfg Config, appOrigin string, next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if allowed, retry := lim.consume(ClientIP(r, cfg.TrustedIPHeader)+rel, ruleFor(rel)); !allowed {
 			w.Header().Set("X-Retry-After", strconv.Itoa(retry))
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"message": "Too many requests. Please try again later."})
+			httpserver.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"message": "Too many requests. Please try again later."})
 			return
 		}
 		if !safeMethods[r.Method] && needsOriginCheck(r, rel) {
@@ -240,18 +242,11 @@ func checkOrigin(r *http.Request, appOrigin string) *Failure {
 	return nil
 }
 
-// writeJSON answers with a JSON document.
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // the client is gone when this fails; nothing to do
-}
-
 // writeFailure answers with the error shape of better-auth: a code (when the rule has one) and a message.
 func writeFailure(w http.ResponseWriter, f *Failure) {
 	body := struct {
 		Code    string `json:"code,omitempty"`
 		Message string `json:"message"`
 	}{f.Code, f.Message}
-	writeJSON(w, f.Status, body)
+	httpserver.WriteJSON(w, f.Status, body)
 }

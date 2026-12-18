@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -156,14 +157,14 @@ func (rt *routes) getSession(w http.ResponseWriter, r *http.Request) {
 			if _, cookieErr := r.Cookie(rt.names.Session); cookieErr == nil {
 				rt.setCookies(w, rt.names.ClearCookies())
 			}
-			writeJSON(w, http.StatusOK, nil)
+			httpserver.WriteJSON(w, http.StatusOK, nil)
 			return
 		}
 		rt.fail(w, r, err)
 		return
 	}
 	user := User{ID: sess.UserID, Name: sess.UserName, Email: sess.Email, EmailVerified: sess.EmailVerified, Image: orNil(sess.UserImage), CreatedAt: sess.UserCreatedAt, UpdatedAt: sess.UserUpdatedAt}
-	writeJSON(w, http.StatusOK, struct {
+	httpserver.WriteJSON(w, http.StatusOK, struct {
 		Session sessionJSON `json:"session"`
 		User    userJSON    `json:"user"`
 	}{
@@ -227,7 +228,7 @@ func (rt *routes) signInEmail(w http.ResponseWriter, r *http.Request) {
 	if body.CallbackURL != "" {
 		w.Header().Set("Location", body.CallbackURL)
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpserver.WriteJSON(w, http.StatusOK, out)
 }
 
 // signOut ends the session of the cookie and clears the cookies.
@@ -240,7 +241,7 @@ func (rt *routes) signOut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rt.setCookies(w, rt.names.ClearCookies())
-	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+	httpserver.WriteJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 // changePassword sets a new password, ends every other session and signs this browser in again.
@@ -276,7 +277,7 @@ func (rt *routes) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, ns.Token, false))
-	writeJSON(w, http.StatusOK, struct {
+	httpserver.WriteJSON(w, http.StatusOK, struct {
 		Token string   `json:"token"`
 		User  userJSON `json:"user"`
 	}{ns.Token, userOf(ns.User)})
@@ -328,7 +329,7 @@ func (rt *routes) requestMagicLink(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"status": true})
+	httpserver.WriteJSON(w, http.StatusOK, map[string]bool{"status": true})
 }
 
 // redirect answers 302 to location.
@@ -377,7 +378,7 @@ func (rt *routes) verifyMagicLink(w http.ResponseWriter, r *http.Request) {
 	}
 	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, res.Session.Token, false))
 	if q.Get("callbackURL") == "" {
-		writeJSON(w, http.StatusOK, struct {
+		httpserver.WriteJSON(w, http.StatusOK, struct {
 			Token string   `json:"token"`
 			User  userJSON `json:"user"`
 		}{res.Session.Token, userOf(res.Session.User)})
@@ -428,7 +429,7 @@ func (rt *routes) deleteUser(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "Verification email sent"})
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "message": "Verification email sent"})
 }
 
 // deleteUserCallback deletes the account when the signed-in user opens the link they were sent.
@@ -467,7 +468,7 @@ func (rt *routes) deleteUserCallback(w http.ResponseWriter, r *http.Request) {
 		redirect(w, resolveURL(cb, rt.cfg.BaseURL+"/api/auth"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "User deleted"})
+	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "message": "User deleted"})
 }
 
 // signInSocial starts a sign-in with a provider.
@@ -502,7 +503,7 @@ func (rt *routes) signInSocial(w http.ResponseWriter, r *http.Request) {
 	if !body.DisableRedirect {
 		w.Header().Set("Location", authURL)
 	}
-	writeJSON(w, http.StatusOK, struct {
+	httpserver.WriteJSON(w, http.StatusOK, struct {
 		URL      string `json:"url"`
 		Redirect bool   `json:"redirect"`
 	}{authURL, !body.DisableRedirect})

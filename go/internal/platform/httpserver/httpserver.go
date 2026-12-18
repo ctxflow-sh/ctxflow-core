@@ -3,6 +3,7 @@ package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -67,4 +68,11 @@ func Run(ctx context.Context, addr string, handler http.Handler, grace time.Dura
 		return fmt.Errorf("serve: %w", err)
 	}
 	return nil
+}
+
+// WriteJSON answers with status and v as a JSON document.
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v) // the client is gone when this fails; nothing to do
 }

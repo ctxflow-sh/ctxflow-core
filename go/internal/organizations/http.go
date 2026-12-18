@@ -14,6 +14,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
 
 // maxBody caps the body of an /api/auth request.
@@ -89,10 +90,8 @@ func (rt *routes) serve(w http.ResponseWriter, r *http.Request, path string, h f
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // the client is gone when this fails; nothing to do
+	httpserver.WriteJSON(w, status, v)
 }
 
 // fail answers an error: a Failure in the shape of better-auth, a plan limit in the shape of an h3 error (as the

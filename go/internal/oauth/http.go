@@ -15,6 +15,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -62,12 +63,6 @@ func Register(a *api.API, svc *Service, sessions Sessions, log *slog.Logger) {
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // the client is gone when this fails; nothing to do
-}
-
 // fail answers an error of the OAuth wire: the RFC 6749 body, or `{message}` for a refusal with no error code.
 func (rt *routes) fail(w http.ResponseWriter, err error) {
 	var ref *Refusal
@@ -79,15 +74,15 @@ func (rt *routes) fail(w http.ResponseWriter, err error) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		if ref.Code == "" {
-			writeJSON(w, ref.Status, map[string]string{"message": ref.Description})
+			httpserver.WriteJSON(w, ref.Status, map[string]string{"message": ref.Description})
 			return
 		}
-		writeJSON(w, ref.Status, map[string]string{"error": ref.Code, "error_description": ref.Description})
+		httpserver.WriteJSON(w, ref.Status, map[string]string{"error": ref.Code, "error_description": ref.Description})
 	case errors.As(err, &de):
-		writeJSON(w, apierr.Status(de.Code), map[string]string{"message": de.Message})
+		httpserver.WriteJSON(w, apierr.Status(de.Code), map[string]string{"message": de.Message})
 	default:
 		rt.log.Error("oauth: request failed", "error", err.Error())
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": "Internal server error"})
+		httpserver.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": "Internal server error"})
 	}
 }
 
@@ -102,7 +97,7 @@ func (rt *routes) session(r *http.Request) *Session {
 // redirect sends the browser to url; a caller that asks for JSON gets the address in a body instead.
 func (rt *routes) redirect(w http.ResponseWriter, r *http.Request, to string, asJSON bool) {
 	if asJSON || strings.Contains(r.Header.Get("Accept"), "application/json") {
-		writeJSON(w, http.StatusOK, map[string]any{"redirect": true, "url": to})
+		httpserver.WriteJSON(w, http.StatusOK, map[string]any{"redirect": true, "url": to})
 		return
 	}
 	w.Header().Set("Location", to)
@@ -209,7 +204,7 @@ func (rt *routes) token(w http.ResponseWriter, r *http.Request) {
 		if out, err = rt.svc.Token(r.Context(), in); err == nil {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Pragma", "no-cache")
-			writeJSON(w, http.StatusOK, out)
+			httpserver.WriteJSON(w, http.StatusOK, out)
 			return
 		}
 	}
@@ -241,7 +236,7 @@ func (rt *routes) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusCreated, out)
+	httpserver.WriteJSON(w, http.StatusCreated, out)
 }
 
 func (rt *routes) jwks(w http.ResponseWriter, r *http.Request) {
@@ -251,13 +246,13 @@ func (rt *routes) jwks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	writeJSON(w, http.StatusOK, doc)
+	httpserver.WriteJSON(w, http.StatusOK, doc)
 }
 
 func (rt *routes) document(doc map[string]any) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=300")
-		writeJSON(w, http.StatusOK, doc)
+		httpserver.WriteJSON(w, http.StatusOK, doc)
 	}
 }
 
