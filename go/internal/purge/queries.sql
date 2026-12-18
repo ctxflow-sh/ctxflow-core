@@ -24,7 +24,8 @@ FROM ctxflow_pending_deletions(@scope::text, @tenant_id::text, sqlc.narg('projec
     AS d(id, name, deleted_at, purging);
 
 -- name: PendingImpact :one
--- What a "Delete now" takes, for something pending deletion: counts only. A count the scope cannot hold is NULL in the
+-- What a "Delete now" takes, for something pending deletion: counts only. For an organization the database checks
+-- that user_id is an owner. A count the scope cannot hold is NULL in the
 -- function; has_* says so, because the reader cannot tell a NULL from a 0 once it is a Go integer.
 SELECT i.status::text AS status,
        (i.projects IS NOT NULL)::boolean AS has_projects, coalesce(i.projects, 0)::bigint AS projects,
@@ -32,7 +33,7 @@ SELECT i.status::text AS status,
        coalesce(i.spans, 0)::bigint AS spans, coalesce(i.active_keys, 0)::bigint AS active_keys,
        i.last_ingest::timestamptz AS last_ingest
 FROM ctxflow_pending_impact(
-    @scope::text, @tenant_id::text, sqlc.narg('project_id')::text, sqlc.narg('environment_id')::text, NULL::text
+    @scope::text, @tenant_id::text, sqlc.narg('project_id')::text, sqlc.narg('environment_id')::text, sqlc.narg('user_id')::text
 ) AS i(status, projects, environments, spans, active_keys, last_ingest);
 
 -- name: CountCovered :one
@@ -75,3 +76,58 @@ FROM ctxflow_purge_due(@due_limit::int) AS d(scope, tenant_id, project_id, envir
 SELECT s.rows_deleted::bigint AS rows_deleted, s.finished::boolean AS finished
 FROM ctxflow_purge_step(@scope::text, @tenant_id::text, sqlc.narg('project_id')::text, sqlc.narg('environment_id')::text, @batch::int)
     AS s(rows_deleted, finished);
+
+-- name: CancelPendingInvitations :exec
+-- Cancels the pending invitations of an organization: its delete takes them with it.
+UPDATE invitation SET status = 'canceled' WHERE organization_id = @organization_id AND status = 'pending';
+
+-- name: MoveActiveSessions :exec
+-- Moves every session that has the organization active to the oldest live organization of its user, or to none. The
+-- organization is already marked in this transaction, so it is never the target.
+UPDATE session s
+SET active_organization_id = (
+    SELECT m.organization_id FROM member m
+    WHERE m.user_id = s.user_id AND NOT ctxflow_organization_deleted(m.organization_id)
+    ORDER BY m.created_at ASC, m.id ASC LIMIT 1)
+WHERE s.active_organization_id = @organization_id;
+
+-- name: OldestLiveOrganization :one
+-- The oldest organization of a user that is not marked deleted: where their sessions start. No row for none.
+SELECT m.organization_id
+FROM member m
+WHERE m.user_id = @user_id AND NOT ctxflow_organization_deleted(m.organization_id)
+ORDER BY m.created_at ASC, m.id ASC
+LIMIT 1;
+
+-- name: ListPendingOrganizations :many
+-- The organizations of a user, as owner, in their grace period with the purge not started.
+SELECT p.id::text AS id, p.name::text AS name, p.requested_at::timestamptz AS requested_at, p.purging::boolean AS purging
+FROM ctxflow_pending_organizations(@user_id::text) AS p(id, name, requested_at, purging);
+
+-- name: LockOrganizationsOf :exec
+-- Locks the organizations of a user by id: the order the member_keep_owner trigger takes them in.
+SELECT o.id FROM organization o
+WHERE o.id IN (SELECT m.organization_id FROM member m WHERE m.user_id = @user_id)
+ORDER BY o.id FOR UPDATE;
+
+-- name: AccountOrganizations :many
+-- The organizations of a user that are not marked deleted, with their member and owner counts.
+SELECT o.id, o.name,
+       (SELECT count(*) FROM member x WHERE x.organization_id = o.id)::bigint AS members,
+       (SELECT count(*) FROM member x WHERE x.organization_id = o.id AND 'owner' = ANY (string_to_array(x.role, ',')))::bigint AS owners,
+       ('owner' = ANY (string_to_array(m.role, ',')))::boolean AS is_owner
+FROM member m
+JOIN organization o ON o.id = m.organization_id
+WHERE m.user_id = @user_id AND NOT ctxflow_organization_deleted(o.id)
+ORDER BY o.name;
+
+-- name: MemberRoles :many
+-- The roles of the members of an organization other than one user (all of them for an empty user id).
+SELECT role FROM member WHERE organization_id = @organization_id AND user_id <> @except_user_id;
+
+-- name: PendingInvitationCount :one
+SELECT count(*)::bigint FROM invitation WHERE organization_id = @organization_id AND status = 'pending';
+
+-- name: LiveProjectIDs :many
+-- The live projects of a tenant (the ledger tables are isolated by project, so the counts go one project at a time).
+SELECT id FROM project WHERE tenant_id = @tenant_id AND deleted_at IS NULL ORDER BY id;
