@@ -31,7 +31,7 @@ Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is
 
 ## Semantic conventions
 
-`internal/semconv` holds the core's copy of the ctxflow semantic conventions, which live in [ctxflow-edge](https://github.com/ctxflow-sh/ctxflow-edge). `make semconv-sync ARGS="<tag|branch|sha>"` (reads GitHub with `gh`, which must be logged in) or `make semconv-sync ARGS="-local <path> [-ref <ref>]"` (a local checkout, read from git at the ref, so the working tree is ignored) rewrites `generated.go` (the attribute names and enum values the core reads, from the list in `tools/semconvsync`), `attributes.schema.json` and `VERSION` (ref, sha, semconv version), and the conformance goldens in `../tests/fixtures/conformance`. Never edit those files by hand. The dialect tables (`compat.json`, `tables.go`) are core code and stay hand-written.
+`internal/semconv` holds the core's copy of the ctxflow semantic conventions, which live in [ctxflow-edge](https://github.com/ctxflow-sh/ctxflow-edge). `make semconv-sync ARGS="<tag|branch|sha>"` (reads GitHub over HTTPS; set `GITHUB_TOKEN` or `GH_TOKEN` to avoid the anonymous rate limit) or `make semconv-sync ARGS="-local <path> [-ref <ref>]"` (a local checkout, read from git at the ref, so the working tree is ignored) rewrites `generated.go` (the attribute names and enum values the core reads, from the list in `tools/semconvsync`), `attributes.schema.json` and `VERSION` (ref, sha, semconv version), and the conformance goldens in `../tests/fixtures/conformance`. Never edit those files by hand. The dialect tables (`compat.json`, `tables.go`) are core code and stay hand-written.
 
 ## Demo sample
 

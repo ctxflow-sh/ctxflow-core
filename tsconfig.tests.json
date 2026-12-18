@@ -12,7 +12,6 @@
   "include": [
     "tests",
     "vitest.integration.config.ts",
-    "vitest.unit.config.ts",
     "playwright.config.ts"
   ]
 }
