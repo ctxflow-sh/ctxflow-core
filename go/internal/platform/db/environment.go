@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,6 +16,30 @@ type Environment struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	// Floor is the ledger retention floor: the start of the UTC day `ledger_retention_days` back, or nil when the
+	// environment keeps everything. A read shows only what was received at or after it (see ReceivedFrom).
+	Floor *time.Time
+}
+
+// noFloor is the lower bound of a read with no retention: before any receipt time.
+var noFloor = time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// ReceivedFrom is the bound a read puts on `received_at` (`received_at >= bound`): the retention floor, or the epoch
+// when the environment keeps everything. Rows below the floor are hidden at read time, whether or not the ledger sweep
+// has deleted them yet.
+func (e Environment) ReceivedFrom() time.Time {
+	if e.Floor == nil {
+		return noFloor
+	}
+	return *e.Floor
+}
+
+// RaiseToFloor is from, or the floor when the floor is later: the start of a read window never goes below the floor.
+func (e Environment) RaiseToFloor(from time.Time) time.Time {
+	if e.Floor != nil && e.Floor.After(from) {
+		return *e.Floor
+	}
+	return from
 }
 
 // EnvironmentOptions of WithEnvironment.
@@ -48,7 +73,10 @@ func WithEnvironment(ctx context.Context, p *Pool, tenantID, limitProjectID, env
 	return run(ctx, tx, h, setup, false, func(ctx context.Context, tx TenantTx) error { return fn(ctx, tx, env) })
 }
 
-const lookupEnvironmentSQL = `select project_id, set_config('app.project_id', project_id, true)
+// The floor is the day boundary the ledger sweep cuts at: the UTC day `ledger_retention_days` days back.
+const lookupEnvironmentSQL = `select project_id, set_config('app.project_id', project_id, true),
+  case when ledger_retention_days is null then null
+  else date_trunc('day', now() at time zone 'UTC' - make_interval(days => ledger_retention_days)) at time zone 'UTC' end
 from environment
 where tenant_id = $1 and id = $2 and ($3::text is null or project_id = $3)`
 
@@ -67,7 +95,8 @@ func lookupEnvironment(ctx context.Context, tx pgx.Tx, tenantID, limitProjectID,
 		return Environment{}, fmt.Errorf("db: set tenant: %w", err)
 	}
 	var projectID, applied string
-	err := br.QueryRow().Scan(&projectID, &applied)
+	var floor *time.Time
+	err := br.QueryRow().Scan(&projectID, &applied, &floor)
 	if closeErr := br.Close(); err == nil {
 		err = closeErr
 	}
@@ -77,5 +106,5 @@ func lookupEnvironment(ctx context.Context, tx pgx.Tx, tenantID, limitProjectID,
 	case err != nil:
 		return Environment{}, fmt.Errorf("db: find environment: %w", err)
 	}
-	return Environment{TenantID: tenantID, ProjectID: projectID, EnvironmentID: environmentID}, nil
+	return Environment{TenantID: tenantID, ProjectID: projectID, EnvironmentID: environmentID, Floor: floor}, nil
 }
