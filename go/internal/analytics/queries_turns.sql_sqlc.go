@@ -16,21 +16,21 @@ WITH RECURSIVE cand AS (
   WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3 AND t.received_at >= $4
     AND t.received_at >= $5 AND t.received_at < $6
     AND t.turn_kind = 'agent' AND coalesce(t.agent_name, t.agent_key) = $7::text),
-sub_up(trace_id, span_id, next, state, depth) AS (
+ancestor_walk(trace_id, span_id, next, state, depth) AS (
   SELECT c.trace_id, c.span_id, c.parent_span_id, 0, 0 FROM cand c WHERE c.parent_span_id IS NOT NULL
   UNION ALL
   SELECT u.trace_id, u.span_id, p.parent_span_id,
          CASE WHEN p.turn_kind = 'agent' OR p.tool_kind IS NOT NULL THEN 1 WHEN p.step_name IS NOT NULL THEN 2 ELSE 0 END,
          u.depth + 1
-  FROM sub_up u CROSS JOIN LATERAL (
+  FROM ancestor_walk u CROSS JOIN LATERAL (
     SELECT p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name FROM span p
     WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3 AND p.received_at >= $4
       AND p.trace_id = u.trace_id AND p.span_id = u.next
     ORDER BY p.seq DESC NULLS LAST LIMIT 1) p
   WHERE u.state = 0 AND u.next IS NOT NULL AND u.depth < 32),
-sub_roots AS (SELECT DISTINCT trace_id, span_id FROM sub_up WHERE state = 1)
+sub_agent_spans AS (SELECT DISTINCT trace_id, span_id FROM ancestor_walk WHERE state = 1)
 SELECT EXISTS (
-  SELECT 1 FROM cand c WHERE NOT EXISTS (SELECT 1 FROM sub_roots s WHERE s.trace_id = c.trace_id AND s.span_id = c.span_id)) AS found
+  SELECT 1 FROM cand c WHERE NOT EXISTS (SELECT 1 FROM sub_agent_spans s WHERE s.trace_id = c.trace_id AND s.span_id = c.span_id)) AS found
 `
 
 type AgentInWindowParams struct {
@@ -69,20 +69,20 @@ WITH RECURSIVE cand AS (
     AND (SELECT 1 FROM span r WHERE r.tenant_id = t.tenant_id AND r.project_id = t.project_id
            AND r.environment_id = t.environment_id AND r.trace_id = t.trace_id AND r.received_at >= $4 AND r.tool_kind = 'retrieval' LIMIT 1) IS NOT NULL
   ORDER BY t.received_at, t.id LIMIT $8::int),
-sub_up(id, trace_id, next, state, depth) AS (
+ancestor_walk(id, trace_id, next, state, depth) AS (
   SELECT c.id, c.trace_id, c.parent_span_id, 0, 0 FROM cand c WHERE c.parent_span_id IS NOT NULL
   UNION ALL
   SELECT u.id, u.trace_id, p.parent_span_id,
          CASE WHEN p.turn_kind = 'agent' OR p.tool_kind IS NOT NULL THEN 1 WHEN p.step_name IS NOT NULL THEN 2 ELSE 0 END,
          u.depth + 1
-  FROM sub_up u CROSS JOIN LATERAL (
+  FROM ancestor_walk u CROSS JOIN LATERAL (
     SELECT p.parent_span_id, p.turn_kind, p.tool_kind, p.step_name FROM span p
     WHERE p.tenant_id = $1 AND p.project_id = $2 AND p.environment_id = $3 AND p.received_at >= $4
       AND p.trace_id = u.trace_id AND p.span_id = u.next
     ORDER BY p.seq DESC NULLS LAST LIMIT 1) p
   WHERE u.state = 0 AND u.next IS NOT NULL AND u.depth < 32),
-sub_roots AS (SELECT DISTINCT id FROM sub_up WHERE state = 1)
-SELECT c.id, c.received_at, NOT EXISTS (SELECT 1 FROM sub_roots s WHERE s.id = c.id) AS is_turn
+sub_agent_spans AS (SELECT DISTINCT id FROM ancestor_walk WHERE state = 1)
+SELECT c.id, c.received_at, NOT EXISTS (SELECT 1 FROM sub_agent_spans s WHERE s.id = c.id) AS is_turn
 FROM cand c ORDER BY c.received_at, c.id
 `
 
@@ -359,7 +359,7 @@ type ConversationCandidatesRow struct {
 	LastSeen        interface{}
 }
 
-// The candidate conversations of the filters, newest first start first: the carriers of each key group by key (index
+// The candidate conversations of the filters, newest first start first: the spans of each key group by key (index
 // span_conversation_idx), the agent, user and document filters narrow to the traces that hold a match (candidates: the
 // turns refine them), and the dates are conditions on the aggregate. started bounds the first start; active asks that
 // the conversation overlaps the range. The keyset is the order.
@@ -786,7 +786,7 @@ turns as materialized (
          null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
-calls0 as (
+call_rows as (
   select distinct on (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at as ended_at,
          coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
          coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
@@ -797,8 +797,8 @@ calls0 as (
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
 pair_twin_raw as materialized (
       select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
-      from calls0 s
-      join calls0 c on c.trace_id = s.trace_id and (c.side = 'client' and c.pair_id is null and c.span_id <> s.span_id
+      from call_rows s
+      join call_rows c on c.trace_id = s.trace_id and (c.side = 'client' and c.pair_id is null and c.span_id <> s.span_id
         and (c.span_id = s.parent_span_id
           or (coalesce(c.name, 'unknown') = coalesce(s.name, 'unknown')
             and c.started_at <= s.started_at and c.ended_at >= s.ended_at)))
@@ -807,7 +807,7 @@ pair_twin_raw as materialized (
     pair_twin_transport as materialized (
       select t.trace_id, t.span_id, h.span_id as client_span_id, h.pair_id as host_pair_id,
              t.pair_id as pair_id
-      from calls0 t join calls0 h on h.trace_id = t.trace_id and (coalesce(t.side, 'client') = 'client'
+      from call_rows t join call_rows h on h.trace_id = t.trace_id and (coalesce(t.side, 'client') = 'client'
         and coalesce(t.name, 'unknown') = 'unknown'
         and coalesce(h.side, 'client') = 'client'
         and h.span_id = t.parent_span_id
@@ -815,7 +815,7 @@ pair_twin_raw as materialized (
     pair_twin_partner as materialized (
       select distinct on (p.trace_id, p.span_id) p.trace_id, p.span_id, t.client_span_id, t.host_pair_id
       from pair_twin_transport t
-      join calls0 p on p.trace_id = t.trace_id and p.pair_id = t.pair_id and p.span_id <> t.span_id
+      join call_rows p on p.trace_id = t.trace_id and p.pair_id = t.pair_id and p.span_id <> t.span_id
       where t.pair_id is not null
         and not exists (select 1 from pair_twin_transport x where x.trace_id = p.trace_id and x.span_id = p.span_id)
       order by p.trace_id, p.span_id, t.span_id),
@@ -827,16 +827,16 @@ pair_twin_raw as materialized (
       select trace_id, span_id, client_span_id, host_pair_id from pair_twin_transport
       union all
       select trace_id, span_id, client_span_id, host_pair_id from pair_twin_partner),
-calls2 as (
+keyed_calls as (
   select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool,
          (case when w.client_span_id is not null
                     then coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
                    when c.pair_id is not null then 'pair:' || c.pair_id
                    else 'call:' || c.span_id end) as lkey
-  from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
+  from call_rows c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
 calls as materialized (
   select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool, c.lkey, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
-  from calls2 c),
+  from keyed_calls c),
 trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),
@@ -1038,7 +1038,7 @@ turns as materialized (
          null::text, null::text
   from act a group by a.trace_id
   having not exists (select 1 from agent_turn t where t.trace_id = a.trace_id)),
-calls0 as (
+call_rows as (
   select distinct on (a.id) a.id, a.trace_id, a.span_id, a.parent_span_id, a.started_at, a.ended_at as ended_at,
          coalesce(a.tool_kind, 'tool') as kind, coalesce(a.tool_name, 'unknown') as name,
          coalesce(a.tool_side, 'client') as side, coalesce(a.tool_remote, false) as remote, a.pair_id,
@@ -1049,8 +1049,8 @@ calls0 as (
   order by a.id, (t.turn_span is not null and t.started_at <= a.started_at) desc, t.started_at desc nulls last),
 pair_twin_raw as materialized (
       select distinct on (s.trace_id, s.span_id) s.trace_id, s.span_id, c.span_id as client_span_id
-      from calls0 s
-      join calls0 c on c.trace_id = s.trace_id and (c.side = 'client' and c.pair_id is null and c.span_id <> s.span_id
+      from call_rows s
+      join call_rows c on c.trace_id = s.trace_id and (c.side = 'client' and c.pair_id is null and c.span_id <> s.span_id
         and (c.span_id = s.parent_span_id
           or (coalesce(c.name, 'unknown') = coalesce(s.name, 'unknown')
             and c.started_at <= s.started_at and c.ended_at >= s.ended_at)))
@@ -1059,7 +1059,7 @@ pair_twin_raw as materialized (
     pair_twin_transport as materialized (
       select t.trace_id, t.span_id, h.span_id as client_span_id, h.pair_id as host_pair_id,
              t.pair_id as pair_id
-      from calls0 t join calls0 h on h.trace_id = t.trace_id and (coalesce(t.side, 'client') = 'client'
+      from call_rows t join call_rows h on h.trace_id = t.trace_id and (coalesce(t.side, 'client') = 'client'
         and coalesce(t.name, 'unknown') = 'unknown'
         and coalesce(h.side, 'client') = 'client'
         and h.span_id = t.parent_span_id
@@ -1067,7 +1067,7 @@ pair_twin_raw as materialized (
     pair_twin_partner as materialized (
       select distinct on (p.trace_id, p.span_id) p.trace_id, p.span_id, t.client_span_id, t.host_pair_id
       from pair_twin_transport t
-      join calls0 p on p.trace_id = t.trace_id and p.pair_id = t.pair_id and p.span_id <> t.span_id
+      join call_rows p on p.trace_id = t.trace_id and p.pair_id = t.pair_id and p.span_id <> t.span_id
       where t.pair_id is not null
         and not exists (select 1 from pair_twin_transport x where x.trace_id = p.trace_id and x.span_id = p.span_id)
       order by p.trace_id, p.span_id, t.span_id),
@@ -1079,16 +1079,16 @@ pair_twin_raw as materialized (
       select trace_id, span_id, client_span_id, host_pair_id from pair_twin_transport
       union all
       select trace_id, span_id, client_span_id, host_pair_id from pair_twin_partner),
-calls2 as (
+keyed_calls as (
   select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool,
          (case when w.client_span_id is not null
                     then coalesce('pair:' || w.host_pair_id, 'call:' || w.client_span_id)
                    when c.pair_id is not null then 'pair:' || c.pair_id
                    else 'call:' || c.span_id end) as lkey
-  from calls0 c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
+  from call_rows c left join pair_twin w on w.trace_id = c.trace_id and w.span_id = c.span_id),
 calls as materialized (
   select c.id, c.trace_id, c.span_id, c.parent_span_id, c.started_at, c.ended_at, c.kind, c.name, c.side, c.remote, c.pair_id, c.status, c.turn_span, c.agent, c.is_tool, c.lkey, bool_or(c.side = 'server') over (partition by c.trace_id, c.turn_span, c.lkey) as has_server_twin
-  from calls2 c),
+  from keyed_calls c),
 trace_facts as materialized (
   select a.trace_id, min(a.conversation_key) as conv, bool_or(a.end_user_ref is not null) as has_user
   from act a group by a.trace_id),

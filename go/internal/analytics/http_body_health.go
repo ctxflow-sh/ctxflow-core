@@ -98,20 +98,20 @@ type (
 type AttentionItemBody = api.Either[FailedToolItem, api.Either[StaleDocumentItem, api.Either[NoRetrievalItem, api.Either[DeletedStillIndexedItem, StoppedSignalItem]]]]
 
 func attentionItemBody(a AttentionItem) AttentionItemBody {
-	type rest4 = api.Either[StaleDocumentItem, api.Either[NoRetrievalItem, api.Either[DeletedStillIndexedItem, StoppedSignalItem]]]
-	type rest3 = api.Either[NoRetrievalItem, api.Either[DeletedStillIndexedItem, StoppedSignalItem]]
-	type rest2 = api.Either[DeletedStillIndexedItem, StoppedSignalItem]
+	type itemsFromStale = api.Either[StaleDocumentItem, api.Either[NoRetrievalItem, api.Either[DeletedStillIndexedItem, StoppedSignalItem]]]
+	type itemsFromNoRetrieval = api.Either[NoRetrievalItem, api.Either[DeletedStillIndexedItem, StoppedSignalItem]]
+	type itemsFromDeleted = api.Either[DeletedStillIndexedItem, StoppedSignalItem]
 	switch a.Kind {
 	case "failed_tool":
 		return AttentionItemBody{A: &FailedToolItem{Kind: a.Kind, Tool: a.Tool, Calls: a.Calls, TurnRef: a.TurnRef}}
 	case "stale_document":
-		return AttentionItemBody{B: &rest4{A: &StaleDocumentItem{Kind: a.Kind, DocumentRef: a.DocumentRef, SourceTitle: a.SourceTitle, Deleted: a.Deleted, Turns: a.Turns}}}
+		return AttentionItemBody{B: &itemsFromStale{A: &StaleDocumentItem{Kind: a.Kind, DocumentRef: a.DocumentRef, SourceTitle: a.SourceTitle, Deleted: a.Deleted, Turns: a.Turns}}}
 	case "no_retrieval":
-		return AttentionItemBody{B: &rest4{B: &rest3{A: &NoRetrievalItem{Kind: a.Kind, Agent: a.Agent, Turns: a.Turns}}}}
+		return AttentionItemBody{B: &itemsFromStale{B: &itemsFromNoRetrieval{A: &NoRetrievalItem{Kind: a.Kind, Agent: a.Agent, Turns: a.Turns}}}}
 	case "deleted_still_indexed":
-		return AttentionItemBody{B: &rest4{B: &rest3{B: &rest2{A: &DeletedStillIndexedItem{Kind: a.Kind, DocumentRef: a.DocumentRef, SourceTitle: a.SourceTitle, Chunks: a.Chunks}}}}}
+		return AttentionItemBody{B: &itemsFromStale{B: &itemsFromNoRetrieval{B: &itemsFromDeleted{A: &DeletedStillIndexedItem{Kind: a.Kind, DocumentRef: a.DocumentRef, SourceTitle: a.SourceTitle, Chunks: a.Chunks}}}}}
 	}
-	return AttentionItemBody{B: &rest4{B: &rest3{B: &rest2{B: &StoppedSignalItem{Kind: a.Kind, Signal: a.Signal, Name: a.Name, DaysAgo: a.DaysAgo}}}}}
+	return AttentionItemBody{B: &itemsFromStale{B: &itemsFromNoRetrieval{B: &itemsFromDeleted{B: &StoppedSignalItem{Kind: a.Kind, Signal: a.Signal, Name: a.Name, DaysAgo: a.DaysAgo}}}}}
 }
 
 // HealthBody is the response of the health read.

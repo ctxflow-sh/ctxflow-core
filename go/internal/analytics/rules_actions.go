@@ -4,8 +4,8 @@ import (
 	"strings"
 )
 
-// The actions readers: the tool calls of an environment, per end user, per tool and per destination. The reference is
-// server/analytics/actions.repo.ts. One action is one logical call: the client and the server row of a call count once.
+// The actions readers: the tool calls of an environment, per end user, per tool and per destination.
+// One action is one logical call: the client and the server row of a call count once.
 
 const (
 	// topTools is the tools listed in the summary of the users page.
@@ -23,8 +23,8 @@ const (
 	userHeadsMax    = 3200
 	userHeadsBudget = 5000
 
-	// s2Note says that S2 can be unlocked by a conversation id alone.
-	s2Note = " (Identity can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)"
+	// identityNote says that identity can come from a conversation id alone.
+	identityNote = " (Identity can come from session.id / gen_ai.conversation.id alone; the per-user breakdown also needs user.id)"
 )
 
 // actionsUnavailable is why the actions cannot be computed (tool calls not received; the per-user views also need
@@ -34,13 +34,13 @@ func actionsUnavailable(present map[Signal]bool, byUser bool) *string {
 	if byUser {
 		requires = []Signal{S2, S3}
 	}
-	w := unavailableWhy(requires, false, present, false)
+	w := unavailableWithout(requires, present)
 	if w == nil {
 		return nil
 	}
 	reason := w.reason
 	if byUser && !present[S2] {
-		reason += s2Note
+		reason += identityNote
 	}
 	return &reason
 }
@@ -144,10 +144,10 @@ func parseUsersCursor(cursor string) (usersCursor, bool) {
 	if len(parts) < 3 {
 		return usersCursor{}, false
 	}
-	calls, ok1 := safeInt(parts[0])
-	user, ok2 := parts[1].(string)
-	asOf, ok3 := safeInt(parts[2])
-	if !ok1 || !ok2 || !ok3 {
+	calls, callsOK := safeInt(parts[0])
+	user, userOK := parts[1].(string)
+	asOf, asOfOK := safeInt(parts[2])
+	if !callsOK || !userOK || !asOfOK {
 		return usersCursor{}, false
 	}
 	return usersCursor{Calls: int(calls), User: user, AsOf: asOf}, true
@@ -245,9 +245,9 @@ func parseCallsCursor(cursor string) (keyset, bool) {
 	if len(parts) < 2 {
 		return keyset{}, false
 	}
-	t, ok1 := parts[0].(string)
-	ref, ok2 := parts[1].(string)
-	if !ok1 || !ok2 || !validCursorTime(t) {
+	t, timeOK := parts[0].(string)
+	ref, refOK := parts[1].(string)
+	if !timeOK || !refOK || !validCursorTime(t) {
 		return keyset{}, false
 	}
 	return keyset{Time: t, Ref: ref}, true

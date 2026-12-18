@@ -3,8 +3,7 @@ package analytics
 import "sort"
 
 // The rows of a page of app calls: a paired MCP call is one row (its server span is merged into the client one), and
-// the HTTP calls that run inside it in time are its transport. Reference: listAppCallRows of
-// server/analytics/app-calls.repo.ts.
+// the HTTP calls that run inside it in time are its transport.
 
 // appCallSpans is what a page of calls reads: the spans of the page and the other spans of their traces.
 type appCallSpans struct {

@@ -8,7 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 )
 
-// The provenance graph (port of the pure half of server/analytics/provenance.repo.ts): the edges of the data walk, the
+// The provenance graph: the edges of the data walk, the
 // graph they describe, the groups of siblings and the node cap. Holds no content: ids, versions, declared names,
 // counts and states.
 

@@ -11,8 +11,7 @@ import (
 )
 
 // The omissions readers: the kinds and what they need, the summary and the page of the list, the keyset position, the
-// stale-context omissions of a turn and the per-tool stats as pure functions of what the repo reads. The reference is
-// server/analytics/omissions.repo.ts, shared/omissions.ts and the tool part of server/analytics/actions.repo.ts.
+// stale-context omissions of a turn and the per-tool stats as pure functions of what the repo reads.
 
 // c6CappedReason is why a count of `stale_context` is an undercount: the engine reads the newest items only.
 const c6CappedReason = "Counted on the newest 20,000 retrieved items of the range"
@@ -32,7 +31,7 @@ const (
 	maxTargetsPerTool = 50
 )
 
-// omissionLabels is the label and the definition of each kind (OMISSION_CATALOG of shared/omissions.ts).
+// omissionLabels is the label and the definition of each kind.
 var omissionLabels = map[string]struct{ label, definition string }{
 	"no_retrieval": {
 		"Turn without retrieval",
@@ -215,11 +214,11 @@ func decodeOmissionPosition(cursor string) (omissionPosition, bool) {
 	default:
 		return omissionPosition{}, false
 	}
-	trace, ok1 := parts[1].(string)
-	turn, ok2 := parts[2].(string)
-	kind, ok3 := parts[3].(string)
-	subject, ok4 := parts[4].(string)
-	if !ok1 || !ok2 || !ok3 || !ok4 {
+	trace, isTrace := parts[1].(string)
+	turn, isTurn := parts[2].(string)
+	kind, isKind := parts[3].(string)
+	subject, isSubject := parts[4].(string)
+	if !isTrace || !isTurn || !isKind || !isSubject {
 		return omissionPosition{}, false
 	}
 	out.Trace, out.Turn, out.Kind, out.Subject = trace, turn, kind, subject

@@ -14,7 +14,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
-// The pipeline runs (port of the pure half of server/analytics/pipelines.repo.ts): what the carriers of a run say
+// The pipeline runs: what the run spans of a run say
 // about it, its status under the retry rule, the groups of the list and the keyset of its pages.
 
 const (
@@ -179,7 +179,7 @@ type RunItemPath struct {
 	Truncated  bool                   `json:"truncated"`
 }
 
-// runFacts is what the carriers of one run say about it, before the lineage rules.
+// runFacts is what the run spans of one run say about it, before the lineage rules.
 type runFacts struct {
 	Ref        string
 	Name       *string
@@ -205,15 +205,15 @@ func smallest(values []*string) *string {
 	return out
 }
 
-// carrierSummary is what the carriers of one run add up to.
-type carrierSummary struct {
+// runSpanSummary is what the run spans of one run add up to.
+type runSpanSummary struct {
 	steps, units   []stepRow
 	traces         map[string]bool
 	first, last    *stepRow
 	names, parents []*string
 }
 
-func (c *carrierSummary) add(r *stepRow) {
+func (c *runSpanSummary) add(r *stepRow) {
 	c.traces[r.TraceID] = true
 	c.names = append(c.names, r.PipelineName)
 	c.parents = append(c.parents, r.PipelineParentRef)
@@ -241,10 +241,10 @@ func sortByStart(steps []stepRow) {
 	})
 }
 
-func factsOfRun(ref string, carriers []stepRow) *runFacts {
-	c := &carrierSummary{traces: map[string]bool{}}
-	for i := range carriers {
-		c.add(&carriers[i])
+func factsOfRun(ref string, runSpans []stepRow) *runFacts {
+	c := &runSpanSummary{traces: map[string]bool{}}
+	for i := range runSpans {
+		c.add(&runSpans[i])
 	}
 	sortByStart(c.steps)
 	f := &runFacts{Ref: ref, Name: smallest(c.names), TraceCount: len(c.traces), Steps: c.steps, Units: c.units}
@@ -265,7 +265,7 @@ func factsOfRun(ref string, carriers []stepRow) *runFacts {
 	return f
 }
 
-// factsOf groups the carrier rows by `pipeline_ref`.
+// factsOf groups the run span rows by `pipeline_ref`.
 func factsOf(rows []stepRow) map[string]*runFacts {
 	by := map[string][]stepRow{}
 	for _, r := range rows {
@@ -274,8 +274,8 @@ func factsOf(rows []stepRow) map[string]*runFacts {
 		}
 	}
 	out := make(map[string]*runFacts, len(by))
-	for ref, carriers := range by {
-		out[ref] = factsOfRun(ref, carriers)
+	for ref, runSpans := range by {
+		out[ref] = factsOfRun(ref, runSpans)
 	}
 	return out
 }
@@ -392,9 +392,9 @@ func decodeRunCursor(cursor string) (runCursor, bool) {
 	if len(parts) < 2 {
 		return runCursor{}, false
 	}
-	text, ok1 := parts[0].(string)
-	ref, ok2 := parts[1].(string)
-	if !ok1 || !ok2 || ref == "" || len(ref) > 400 || !validCursorTime(text) || !cursorWallTime.MatchString(text) {
+	text, textOK := parts[0].(string)
+	ref, refOK := parts[1].(string)
+	if !textOK || !refOK || ref == "" || len(ref) > 400 || !validCursorTime(text) || !cursorWallTime.MatchString(text) {
 		return runCursor{}, false
 	}
 	at, err := time.Parse("2006-01-02 15:04:05.999999-07", text)
@@ -501,7 +501,7 @@ func groupKeys(r *runRow, groupBy string, loc *time.Location) []string {
 	return []string{r.Status}
 }
 
-// exactFilter is what the page query cannot decide from the carriers alone.
+// exactFilter is what the page query cannot decide from the run spans alone.
 type exactFilter struct {
 	Status     string
 	NotThrough bool

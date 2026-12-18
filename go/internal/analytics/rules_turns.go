@@ -10,7 +10,7 @@ import (
 )
 
 // The turns of a trace, the conversations they form, the logical calls of a turn and the omissions of a turn: pure
-// functions of spans already read. The reference is server/analytics/{turns,conversations,call-pairing,omissions}.repo.ts.
+// functions of spans already read.
 
 const (
 	// unnamedTool is the stored name of a tool call that names no tool.
@@ -274,9 +274,12 @@ func compareCalls(a, b *DetailSpan) int {
 	return strings.Compare(a.SpanID, b.SpanID)
 }
 
+// noStartMilli is the sort key of a span with no start time: after every real one.
+const noStartMilli int64 = 1<<62 - 1
+
 func startMilli(s *DetailSpan) int64 {
 	if s.StartedAt == nil {
-		return 1<<62 - 1
+		return noStartMilli
 	}
 	return s.StartedAt.UnixMilli()
 }

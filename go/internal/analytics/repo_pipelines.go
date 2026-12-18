@@ -11,7 +11,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
-// The reads of the pipeline readers: carriers of the runs, their artifacts, the run marks of the traces. Each read is
+// The reads of the pipeline readers: run spans of the runs, their artifacts, the run marks of the traces. Each read is
 // pinned by the chain key and narrowed by what the caller already has (a page of runs, the traces of those runs).
 
 // stepRow is a latest span version as the lineage readers need it.
@@ -333,7 +333,7 @@ type runPageFilter struct {
 	GroupName, GroupWorker    *string
 	DayFrom, DayTo            *time.Time
 	WantFailed                bool
-	OffCarrier                []string
+	UnmarkedFailed            []string
 	After                     *runCursor
 	Limit                     *int
 }
@@ -363,10 +363,10 @@ func runPageParams(f runPageFilter, env db.Environment) PipelineRunPageParams {
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ReceivedFloor: env.ReceivedFrom(),
 		WindowFrom: f.From, WindowTo: f.To, ArtifactKind: f.ArtifactKind, ArtifactRef: f.ArtifactRef, Name: f.Name, QLike: f.QLike,
 		Worker: f.Worker, Step: f.Step, GroupName: f.GroupName, GroupWorker: f.GroupWorker, DayFrom: f.DayFrom, DayTo: f.DayTo,
-		WantFailed: f.WantFailed, OffCarrier: f.OffCarrier,
+		WantFailed: f.WantFailed, UnmarkedFailedRuns: f.UnmarkedFailed,
 	}
-	if p.OffCarrier == nil {
-		p.OffCarrier = []string{}
+	if p.UnmarkedFailedRuns == nil {
+		p.UnmarkedFailedRuns = []string{}
 	}
 	if f.After != nil {
 		p.HasAfter, p.AfterAt, p.AfterRef = true, f.After.At, f.After.Ref
@@ -378,15 +378,15 @@ func runPageParams(f runPageFilter, env db.Environment) PipelineRunPageParams {
 	return p
 }
 
-// loadFailedOffCarrier are the runs that may fail without a failed carrier: failed unmarked lineage spans in the
+// loadUnmarkedFailedRuns are the runs that may fail without a failed run span: failed unmarked lineage spans in the
 // window, and run-level error events.
-func loadFailedOffCarrier(ctx context.Context, tx db.TenantTx, env db.Environment, from, to *time.Time) ([]string, error) {
+func loadUnmarkedFailedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, from, to *time.Time) ([]string, error) {
 	q := New(db.Q(tx))
-	marked, err := q.PipelineOffCarrierFailed(ctx, PipelineOffCarrierFailedParams{
+	marked, err := q.PipelineUnmarkedFailed(ctx, PipelineUnmarkedFailedParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ReceivedFloor: env.ReceivedFrom(), WindowFrom: from, WindowTo: to,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("off carrier failed: %w", err)
+		return nil, fmt.Errorf("unmarked failed runs: %w", err)
 	}
 	events, err := q.PipelineRunsWithErrorEvents(ctx, PipelineRunsWithErrorEventsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ReceivedFloor: env.ReceivedFrom(),

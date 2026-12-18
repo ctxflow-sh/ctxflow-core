@@ -69,6 +69,11 @@ func boundLabel(t time.Time) string {
 	return fmt.Sprintf("%s %s UTC", iso[:10], iso[11:16])
 }
 
+// windowRange is the range of a query as the caller sent it: no default applied, the generated label.
+func windowRange(from, to *time.Time) AppliedRange {
+	return appliedRange(from, to, false, "")
+}
+
 // appliedRange is the range of a query: the bounds as ISO 8601 and the label the page shows. A nil bound is open.
 func appliedRange(from, to *time.Time, defaulted bool, label string) AppliedRange {
 	start, end := "start", "now"

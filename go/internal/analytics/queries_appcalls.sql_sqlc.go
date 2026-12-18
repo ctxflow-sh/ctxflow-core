@@ -70,7 +70,7 @@ type AppCallGroupsParams struct {
 
 // The groups of app traffic of the window, most calls first. Narrow first: the operation spans of the window
 // (span_operation_received_idx) without a busy trace (span_activity_received_idx), their latest version, the step and
-// carrier probes on the rows left (span_identity_idx), and only then the groups.
+// probes on the rows left (span_identity_idx), and only then the groups.
 func (q *Queries) AppCallGroups(ctx context.Context, arg AppCallGroupsParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, appCallGroups,
 		arg.RowOffset,

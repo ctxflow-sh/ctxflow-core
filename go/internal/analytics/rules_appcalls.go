@@ -9,7 +9,7 @@ import (
 )
 
 // The app calls: the HTTP, database and MCP calls of traces that run no turn and no step, grouped by service, protocol,
-// host and route template. The reference is server/analytics/app-calls.repo.ts and shared/data-views.ts.
+// host and route template.
 
 const (
 	// maxAppCallGroups is the most groups one response lists, most calls first.

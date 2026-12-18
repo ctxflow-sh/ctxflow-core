@@ -17,7 +17,7 @@ type textScope struct {
 	liveFrom time.Time
 }
 
-// textSettings is the «Store text» switch and the retention days of the project; ok is false when the project is gone.
+// textSettings is the "Store text" switch and the retention days of the project; ok is false when the project is gone.
 func loadTextSettings(ctx context.Context, tx db.TenantTx, env db.Environment) (storeText bool, days int, ok bool, err error) {
 	r, err := New(db.Q(tx)).ProjectTextSettings(ctx, ProjectTextSettingsParams{TenantID: env.TenantID, ProjectID: env.ProjectID})
 	if errors.Is(err, db.ErrNoRows) {

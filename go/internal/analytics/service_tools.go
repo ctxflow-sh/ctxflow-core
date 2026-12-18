@@ -37,7 +37,7 @@ func readToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, q To
 	if err != nil {
 		return ToolStatsPage{}, err
 	}
-	if w := unavailableWhy([]Signal{S3}, false, present, false); w != nil {
+	if w := unavailableWithout([]Signal{S3}, present); w != nil {
 		return ToolStatsPage{Window: window, Items: []ToolStat{}, Unavailable: &w.reason}, nil
 	}
 	w := omissionWindow{From: env.RaiseToFloor(q.From), To: q.To}

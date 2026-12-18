@@ -1,6 +1,5 @@
 -- Queries of the actions readers: the destinations of one tool, the calls per end user and the tool calls list.
--- Generated text of the call CTEs of server/analytics/actions.repo.ts (callsCtes): the same text is copied into each query
--- that needs it, as in queries_omissions.sql. Every statement pins the chain key and the retention floor (`from_at` is the
+-- The call CTEs are the same text in every query that needs them, as in queries_omissions.sql. Every statement pins the chain key and the retention floor (`from_at` is the
 -- window start raised to it, `floor_at` the floor itself, for the reads of the parents of a span).
 
 -- name: ToolTargets :one
@@ -77,7 +76,7 @@ WITH RECURSIVE cand_traces AS MATERIALIZED (
       WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @from_at AND span.received_at < @to_at AND span.trace_id IN (SELECT trace_id FROM cand_traces)
         AND (app_protocol IS NOT NULL OR obs_kind = 'record_write')
       ORDER BY trace_id, span_id, seq DESC),
-    transport_carriers AS MATERIALIZED (
+    transport_parents AS MATERIALIZED (
       SELECT trace_id, span_id FROM span
       WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @from_at AND span.received_at < @to_at AND llm_operation IS NOT NULL AND span.trace_id IN (SELECT trace_id FROM cand_traces)
       UNION ALL
@@ -91,7 +90,7 @@ WITH RECURSIVE cand_traces AS MATERIALIZED (
              coalesce(o.app_target_template, o.app_target) AS target,
              (CASE WHEN o.obs_kind = 'record_write' THEN 'write' ELSE coalesce(o.app_access, 'unknown') END) AS access
       FROM ops o
-      LEFT JOIN transport_carriers p ON p.trace_id = o.trace_id
+      LEFT JOIN transport_parents p ON p.trace_id = o.trace_id
         AND p.span_id = o.parent_span_id AND o.app_protocol = 'http'
       WHERE (o.app_protocol IS NOT NULL OR o.obs_kind = 'record_write')
         AND NOT coalesce(o.app_protocol_call, false)
@@ -255,24 +254,24 @@ sub_t_roots AS (SELECT DISTINCT id FROM sub_t WHERE state = 1),
       JOIN agent_turns t ON t.trace_id = b.trace_id AND t.started_at <= b.started_at
         AND t.ended_at >= coalesce(b.ended_at, b.started_at)
       ORDER BY b.trace_id, b.call_key, t.started_at DESC),
-    carriers AS MATERIALIZED (
+    user_spans AS MATERIALIZED (
       SELECT span.trace_id, span.span_id, span.started_at, span.ended_at, span.end_user_ref
       FROM span
       WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @from_at AND span.received_at < @to_at AND span.end_user_ref IS NOT NULL
         AND span.seq >= (SELECT max(l.seq) FROM span l WHERE l.tenant_id = span.tenant_id AND l.project_id = span.project_id AND l.environment_id = span.environment_id AND l.trace_id = span.trace_id AND l.span_id = span.span_id)
         AND EXISTS (SELECT 1 FROM calls_base WHERE own_user IS NULL)),
     trace_users AS MATERIALIZED (
-      SELECT trace_id, count(DISTINCT end_user_ref)::int AS n, min(end_user_ref) AS one FROM carriers GROUP BY trace_id),
+      SELECT trace_id, count(DISTINCT end_user_ref)::int AS n, min(end_user_ref) AS one FROM user_spans GROUP BY trace_id),
     calls AS (
       SELECT b.trace_id, b.call_key, b.tool_name, b.remote, b.failed, b.started_at AS started_at,
              coalesce(b.own_user, (CASE WHEN u.n = 1 THEN u.one WHEN u.n > 1 THEN (SELECT best.end_user_ref
-           FROM (SELECT k.span_id, k.end_user_ref, k.started_at, k.ended_at FROM carriers k
+           FROM (SELECT k.span_id, k.end_user_ref, k.started_at, k.ended_at FROM user_spans k
                  WHERE k.trace_id = b.trace_id AND k.started_at <= b.started_at AND k.ended_at >= b.ended_at
                  ORDER BY k.started_at DESC, k.ended_at, k.span_id COLLATE "C" LIMIT 1) best
-           WHERE NOT EXISTS (SELECT 1 FROM carriers k2 WHERE k2.trace_id = b.trace_id AND k2.started_at <= b.started_at AND k2.ended_at >= b.ended_at
-                               AND NOT (k2.ended_at >= best.ended_at OR k2.ended_at = best.started_at))
-              OR (SELECT count(DISTINCT k3.end_user_ref) FROM carriers k3
-                  WHERE k3.trace_id = b.trace_id AND k3.started_at <= b.started_at AND k3.ended_at >= b.ended_at) = 1) END)) AS user_ref
+           WHERE NOT EXISTS (SELECT 1 FROM user_spans outer_c WHERE outer_c.trace_id = b.trace_id AND outer_c.started_at <= b.started_at AND outer_c.ended_at >= b.ended_at
+                               AND NOT (outer_c.ended_at >= best.ended_at OR outer_c.ended_at = best.started_at))
+              OR (SELECT count(DISTINCT enclosing_c.end_user_ref) FROM user_spans enclosing_c
+                  WHERE enclosing_c.trace_id = b.trace_id AND enclosing_c.started_at <= b.started_at AND enclosing_c.ended_at >= b.ended_at) = 1) END)) AS user_ref
       FROM calls_base b
       LEFT JOIN trace_users u ON u.trace_id = b.trace_id
       WHERE (CAST(sqlc.narg('agent') AS text) IS NULL OR EXISTS (
@@ -372,7 +371,7 @@ WITH RECURSIVE tool_rows AS (
       WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @floor_at AND span.trace_id = ANY(CAST(@trace_ids AS text[]))
         AND (app_protocol IS NOT NULL OR obs_kind = 'record_write')
       ORDER BY trace_id, span_id, seq DESC),
-    transport_carriers AS MATERIALIZED (
+    transport_parents AS MATERIALIZED (
       SELECT trace_id, span_id FROM span
       WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @floor_at AND span.trace_id = ANY(CAST(@trace_ids AS text[])) AND llm_operation IS NOT NULL
       UNION ALL
@@ -386,7 +385,7 @@ WITH RECURSIVE tool_rows AS (
              coalesce(o.app_target_template, o.app_target) AS target,
              (CASE WHEN o.obs_kind = 'record_write' THEN 'write' ELSE coalesce(o.app_access, 'unknown') END) AS access
       FROM ops o
-      LEFT JOIN transport_carriers p ON p.trace_id = o.trace_id
+      LEFT JOIN transport_parents p ON p.trace_id = o.trace_id
         AND p.span_id = o.parent_span_id AND o.app_protocol = 'http'
       WHERE (o.app_protocol IS NOT NULL OR o.obs_kind = 'record_write')
         AND NOT coalesce(o.app_protocol_call, false)
@@ -403,14 +402,14 @@ WITH RECURSIVE tool_rows AS (
       SELECT trace_id, call_key, bool_or(access = 'write') AS writes,
              bool_and(access = 'read') AS all_read
       FROM op_call GROUP BY trace_id, call_key),
-    carriers AS MATERIALIZED (
+    user_spans AS MATERIALIZED (
       SELECT span.trace_id, span.span_id, span.started_at, span.ended_at, span.end_user_ref
       FROM span
       WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @floor_at AND span.trace_id = ANY(CAST(@trace_ids AS text[])) AND span.end_user_ref IS NOT NULL
         AND span.seq >= (SELECT max(l.seq) FROM span l WHERE l.tenant_id = span.tenant_id AND l.project_id = span.project_id AND l.environment_id = span.environment_id AND l.trace_id = span.trace_id AND l.span_id = span.span_id)
         AND EXISTS (SELECT 1 FROM calls_base WHERE own_user IS NULL)),
     trace_users AS MATERIALIZED (
-      SELECT trace_id, count(DISTINCT end_user_ref)::int AS n, min(end_user_ref) AS one FROM carriers GROUP BY trace_id),
+      SELECT trace_id, count(DISTINCT end_user_ref)::int AS n, min(end_user_ref) AS one FROM user_spans GROUP BY trace_id),
     final_calls AS (
       SELECT b.trace_id, b.call_key, b.span_ref, b.span_ids, b.trace_ref, b.started_at::text AS started_at_text, b.tool_name, b.sides, b.remote,
              b.status, b.duration_ms,
@@ -418,13 +417,13 @@ WITH RECURSIVE tool_rows AS (
                    WHEN a.writes IS NULL THEN (CASE WHEN b.declared_op IS NULL THEN 'unknown' WHEN b.declared_op = 'read' THEN 'read' ELSE 'write' END)
                    WHEN a.all_read THEN 'read' ELSE 'unknown' END) AS access,
              coalesce(b.own_user, (CASE WHEN u.n = 1 THEN u.one WHEN u.n > 1 THEN (SELECT best.end_user_ref
-           FROM (SELECT k.span_id, k.end_user_ref, k.started_at, k.ended_at FROM carriers k
+           FROM (SELECT k.span_id, k.end_user_ref, k.started_at, k.ended_at FROM user_spans k
                  WHERE k.trace_id = b.trace_id AND k.started_at <= b.started_at AND k.ended_at >= b.ended_at
                  ORDER BY k.started_at DESC, k.ended_at, k.span_id COLLATE "C" LIMIT 1) best
-           WHERE NOT EXISTS (SELECT 1 FROM carriers k2 WHERE k2.trace_id = b.trace_id AND k2.started_at <= b.started_at AND k2.ended_at >= b.ended_at
-                               AND NOT (k2.ended_at >= best.ended_at OR k2.ended_at = best.started_at))
-              OR (SELECT count(DISTINCT k3.end_user_ref) FROM carriers k3
-                  WHERE k3.trace_id = b.trace_id AND k3.started_at <= b.started_at AND k3.ended_at >= b.ended_at) = 1) END)) AS user_ref
+           WHERE NOT EXISTS (SELECT 1 FROM user_spans outer_c WHERE outer_c.trace_id = b.trace_id AND outer_c.started_at <= b.started_at AND outer_c.ended_at >= b.ended_at
+                               AND NOT (outer_c.ended_at >= best.ended_at OR outer_c.ended_at = best.started_at))
+              OR (SELECT count(DISTINCT enclosing_c.end_user_ref) FROM user_spans enclosing_c
+                  WHERE enclosing_c.trace_id = b.trace_id AND enclosing_c.started_at <= b.started_at AND enclosing_c.ended_at >= b.ended_at) = 1) END)) AS user_ref
       FROM calls_base b
       LEFT JOIN call_access a ON a.trace_id = b.trace_id AND a.call_key = b.call_key
       LEFT JOIN trace_users u ON u.trace_id = b.trace_id)
@@ -493,23 +492,23 @@ WITH RECURSIVE tool_rows AS (
       FROM keyed k
       GROUP BY k.trace_id, k.call_key
       HAVING bool_or(k.is_tool)),
-    carriers AS MATERIALIZED (
+    user_spans AS MATERIALIZED (
       SELECT span.trace_id, span.span_id, span.started_at, span.ended_at, span.end_user_ref
       FROM span
       WHERE span.tenant_id = @tenant_id AND span.project_id = @project_id AND span.environment_id = @environment_id AND span.received_at >= @floor_at AND span.trace_id = ANY(CAST(@trace_ids AS text[])) AND span.end_user_ref IS NOT NULL
         AND span.seq >= (SELECT max(l.seq) FROM span l WHERE l.tenant_id = span.tenant_id AND l.project_id = span.project_id AND l.environment_id = span.environment_id AND l.trace_id = span.trace_id AND l.span_id = span.span_id)
         AND EXISTS (SELECT 1 FROM calls_base WHERE own_user IS NULL)),
     trace_users AS MATERIALIZED (
-      SELECT trace_id, count(DISTINCT end_user_ref)::int AS n, min(end_user_ref) AS one FROM carriers GROUP BY trace_id),
+      SELECT trace_id, count(DISTINCT end_user_ref)::int AS n, min(end_user_ref) AS one FROM user_spans GROUP BY trace_id),
     final_calls AS (
       SELECT b.trace_id, b.span_ids, coalesce(b.own_user, (CASE WHEN u.n = 1 THEN u.one WHEN u.n > 1 THEN (SELECT best.end_user_ref
-           FROM (SELECT k.span_id, k.end_user_ref, k.started_at, k.ended_at FROM carriers k
+           FROM (SELECT k.span_id, k.end_user_ref, k.started_at, k.ended_at FROM user_spans k
                  WHERE k.trace_id = b.trace_id AND k.started_at <= b.started_at AND k.ended_at >= b.ended_at
                  ORDER BY k.started_at DESC, k.ended_at, k.span_id COLLATE "C" LIMIT 1) best
-           WHERE NOT EXISTS (SELECT 1 FROM carriers k2 WHERE k2.trace_id = b.trace_id AND k2.started_at <= b.started_at AND k2.ended_at >= b.ended_at
-                               AND NOT (k2.ended_at >= best.ended_at OR k2.ended_at = best.started_at))
-              OR (SELECT count(DISTINCT k3.end_user_ref) FROM carriers k3
-                  WHERE k3.trace_id = b.trace_id AND k3.started_at <= b.started_at AND k3.ended_at >= b.ended_at) = 1) END)) AS user_ref
+           WHERE NOT EXISTS (SELECT 1 FROM user_spans outer_c WHERE outer_c.trace_id = b.trace_id AND outer_c.started_at <= b.started_at AND outer_c.ended_at >= b.ended_at
+                               AND NOT (outer_c.ended_at >= best.ended_at OR outer_c.ended_at = best.started_at))
+              OR (SELECT count(DISTINCT enclosing_c.end_user_ref) FROM user_spans enclosing_c
+                  WHERE enclosing_c.trace_id = b.trace_id AND enclosing_c.started_at <= b.started_at AND enclosing_c.ended_at >= b.ended_at) = 1) END)) AS user_ref
       FROM calls_base b
       LEFT JOIN trace_users u ON u.trace_id = b.trace_id)
 SELECT row_to_json(f)::text AS call FROM final_calls f;

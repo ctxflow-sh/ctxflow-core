@@ -1,7 +1,7 @@
 -- name: AppCallGroups :many
 -- The groups of app traffic of the window, most calls first. Narrow first: the operation spans of the window
 -- (span_operation_received_idx) without a busy trace (span_activity_received_idx), their latest version, the step and
--- carrier probes on the rows left (span_identity_idx), and only then the groups.
+-- probes on the rows left (span_identity_idx), and only then the groups.
 WITH busy AS MATERIALIZED (
     SELECT DISTINCT b.trace_id FROM span b
     WHERE b.tenant_id = @tenant_id AND b.project_id = @project_id AND b.environment_id = @environment_id

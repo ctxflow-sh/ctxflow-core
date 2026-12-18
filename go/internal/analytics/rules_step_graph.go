@@ -7,7 +7,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// The step graph of one pipeline run (port of server/analytics/step-graph.rules.ts), from the steps and artifacts the
+// The step graph of one pipeline run, from the steps and artifacts the
 // repo already loaded: one node per step name, `data` edges where an item flows from one name to another, `order`
 // edges between siblings with no data between them, the items of the run and the path of one item. Pure.
 // "The same item" is the rule of the provenance walk: the same kind and ref, and the same version key, where ""
@@ -17,8 +17,8 @@ const (
 	maxRunSteps   = 2000
 	maxPathItems  = 500
 	maxParentHops = 32
-	// noTime sorts after any time text.
-	noTime = "￿"
+	// noTime sorts after any time text: U+FFFF is above every character a stored time text holds.
+	noTime = "\uffff"
 )
 
 // parentSpan is a span as the parent walk reads it.
@@ -800,8 +800,16 @@ func sortedInts(set map[int]bool) []int {
 	return out
 }
 
-// walkPath is one direction of the closure from starts, bounded by cap items: nothing is queued past it.
-func (m *runModel) walkPath(st *pathState, starts []*modelItem, forward bool, limit int) {
+// pathDirection is the way a path walk follows the items: to what they feed, or to what feeds them.
+type pathDirection int
+
+const (
+	pathForward pathDirection = iota
+	pathBackward
+)
+
+// walkPath is one direction of the closure from starts, bounded by limit items: nothing is queued past it.
+func (m *runModel) walkPath(st *pathState, starts []*modelItem, dir pathDirection, limit int) {
 	seen := map[string]bool{}
 	admitted := map[string]bool{}
 	for k := range st.items {
@@ -827,7 +835,7 @@ func (m *runModel) walkPath(st *pathState, starts []*modelItem, forward bool, li
 	for head := 0; head < len(queue); head++ {
 		item := queue[head]
 		st.items[item.key] = item
-		if forward {
+		if dir == pathForward {
 			m.derived(st, item, reach)
 		} else {
 			m.feeding(st, item, reach)
@@ -876,8 +884,8 @@ func (m *runModel) itemPath(start pathStart, limit int) *runItemPath {
 		return nil
 	}
 	st := &pathState{items: map[string]*modelItem{}, execs: map[int]bool{}, ends: map[string]RunPathEnd{}}
-	m.walkPath(st, starts, true, limit)
-	m.walkPath(st, starts, false, limit)
+	m.walkPath(st, starts, pathForward, limit)
+	m.walkPath(st, starts, pathBackward, limit)
 	pathItems := make([]*modelItem, 0, len(st.items))
 	for _, i := range st.items {
 		pathItems = append(pathItems, i)

@@ -11,8 +11,7 @@ import (
 
 // The calls of one turn: the operations (HTTP, database, MCP) under each tool call, the records the tools wrote, the
 // calls outside any tool, the MCP protocol calls and the transport of the model calls. An operation or a record belongs
-// to the innermost call that contains it in time; the two sides of a call pair by the shared rule of call pairing. The
-// reference is server/analytics/turn-operations.repo.ts and shared/{call-operations,operation-access}.ts.
+// to the innermost call that contains it in time; the two sides of a call pair by the shared rule of call pairing.
 
 // OperationView is one operation of a turn: an HTTP, database or MCP call, or the pair of an MCP call.
 type OperationView struct {
@@ -761,9 +760,9 @@ func isMcpClientRow(s *DetailSpan) bool {
 		(s.AppProtocol != nil && *s.AppProtocol == "mcp" && s.AppSide != nil && *s.AppSide == "client")
 }
 
-// transportCarrierOf is the carrier that holds the HTTP call http (its parent, when that is a carrier), if any: the
+// hostCallOf is the model or MCP client call that holds the HTTP call http (its parent), if any: the
 // rule is the parent link, not time.
-func transportCarrierOf(http *DetailSpan, rows []*DetailSpan) *DetailSpan {
+func hostCallOf(http *DetailSpan, rows []*DetailSpan) *DetailSpan {
 	if http.ParentSpanID == nil {
 		return nil
 	}
@@ -885,11 +884,11 @@ func hostToolRow(t *DetailSpan, toolRows []*DetailSpan) *DetailSpan {
 
 // turnOperations are the operations of the turn with where each ran.
 func (in turnCallInput) turnOperations(tools []*DetailSpan) []*turnOperation {
-	var carriers []*DetailSpan
+	var hostCalls []*DetailSpan
 	for i := range in.trace.Spans {
 		s := &in.trace.Spans[i]
 		if isModelCallRow(s) || isMcpClientRow(s) {
-			carriers = append(carriers, s)
+			hostCalls = append(hostCalls, s)
 		}
 	}
 	var out []*turnOperation
@@ -899,7 +898,7 @@ func (in turnCallInput) turnOperations(tools []*DetailSpan) []*turnOperation {
 		if !in.inTurn(r) || r.AppProtocol == nil || (r.ToolSide != nil && *r.ToolSide == "server") {
 			continue
 		}
-		if op := in.operationOf(r, tools, carriers); op != nil {
+		if op := in.operationOf(r, tools, hostCalls); op != nil {
 			out = append(out, op)
 		}
 	}
@@ -907,7 +906,7 @@ func (in turnCallInput) turnOperations(tools []*DetailSpan) []*turnOperation {
 }
 
 // operationOf is the operation a span of the turn makes and where it ran; nil when the span is no operation.
-func (in turnCallInput) operationOf(r *DetailSpan, tools, carriers []*DetailSpan) *turnOperation {
+func (in turnCallInput) operationOf(r *DetailSpan, tools, hostCalls []*DetailSpan) *turnOperation {
 	base := operationRowOf(in.envID, r)
 	if base == nil {
 		return nil
@@ -917,10 +916,10 @@ func (in turnCallInput) operationOf(r *DetailSpan, tools, carriers []*DetailSpan
 		op.toolSpanRef = t.SpanID
 	}
 	if base.protocol == "http" {
-		if carrier := transportCarrierOf(r, carriers); carrier != nil {
-			op.modelTransport = isModelCallRow(carrier)
+		if host := hostCallOf(r, hostCalls); host != nil {
+			op.modelTransport = isModelCallRow(host)
 			op.mcpTransport = !op.modelTransport
-			op.llmCallRef = carrier.SpanID
+			op.llmCallRef = host.SpanID
 		}
 	}
 	return op
@@ -1050,7 +1049,7 @@ func (in turnCallInput) toolCallOf(t *DetailSpan, group, access string, declared
 
 func orderMs(s *DetailSpan) int64 {
 	if s.StartedAt == nil {
-		return 1<<62 - 1
+		return noStartMilli
 	}
 	return s.StartedAt.UnixMilli()
 }

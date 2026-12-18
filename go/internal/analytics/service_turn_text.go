@@ -134,10 +134,10 @@ func (s textScope) rootRoles(ctx context.Context, tx db.TenantTx, view TurnView,
 	}
 	rootTexts := bySpanKey(rows.root)[view.SpanID]
 	own := ownLlmSpans(view.Trace, view.SpanID, callSpans)
-	if prompt, err = s.rolePick(ctx, tx, rootTexts, inputKeys, own, true); err != nil {
+	if prompt, err = s.rolePick(ctx, tx, rootTexts, inputKeys, own, pickFirst); err != nil {
 		return prompt, answer, err
 	}
-	answer, err = s.rolePick(ctx, tx, rootTexts, outputKeys, own, false)
+	answer, err = s.rolePick(ctx, tx, rootTexts, outputKeys, own, pickLast)
 	return prompt, answer, err
 }
 
@@ -212,15 +212,23 @@ func uniqueSeqs(in []int64) []int64 {
 	return out
 }
 
+// pickEnd says which end of the own spans a role is read from.
+type pickEnd int
+
+const (
+	pickFirst pickEnd = iota // the first input
+	pickLast                 // the last output
+)
+
 // rolePick is the text of a role of the turn: the root's, else the first input (or the last output) of its own spans.
-func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root keyedRows, keys, own []string, first bool) (found, error) {
+func (s textScope) rolePick(ctx context.Context, tx db.TenantTx, root keyedRows, keys, own []string, end pickEnd) (found, error) {
 	if r := pickText(root, keys); r != nil {
 		return found{row: r}, nil
 	}
 	if len(own) == 0 {
 		return found{}, nil
 	}
-	rows, err := s.fallback(ctx, tx, own, keys, first)
+	rows, err := s.fallback(ctx, tx, own, keys, end == pickFirst)
 	if err != nil || len(rows) == 0 {
 		return found{}, err
 	}

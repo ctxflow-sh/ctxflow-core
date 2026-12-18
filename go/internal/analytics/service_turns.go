@@ -13,7 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
-// The conversation and turn pages. The reference is server/analytics/{conversations,turns,turn-context}.repo.ts: a
+// The conversation and turn pages.: a
 // conversation is the conversation label of the spans that carry its key, a turn is what the per-trace labelling finds.
 
 // noRetrievalReason is why a kind that needs retrieval calls is unavailable when the environment has none.
@@ -268,9 +268,9 @@ func decodePosition(cursor string) (position, error) {
 	if len(parts) < 2 {
 		return position{}, invalidCursor()
 	}
-	first, ok1 := parts[0].(string)
-	key, ok2 := parts[1].(string)
-	if !ok1 || !ok2 || !validCursorTime(first) {
+	first, firstOK := parts[0].(string)
+	key, keyOK := parts[1].(string)
+	if !firstOK || !keyOK || !validCursorTime(first) {
 		return position{}, invalidCursor()
 	}
 	t, ok := parsePGTime(first)

@@ -11,7 +11,7 @@ import (
 
 // The text of a turn: which stored text is the prompt, the answer, the input, result and error of each tool call and the
 // text of each retrieved item, each with a state. A text is live when it holds a value received inside the text
-// retention of the project. The reference is server/text/text.repo.ts.
+// retention of the project.
 
 const (
 	// maxTextCalls is the tool calls a response covers; later ones are left out.

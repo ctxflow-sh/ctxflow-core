@@ -18,8 +18,8 @@ func encodeCursor(parts ...any) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// decodeCursor is the parts of a cursor that is a base64url JSON array; empty on anything else. Like Node's decoder
-// it takes both base64 alphabets and skips characters outside them.
+// decodeCursor is the parts of a cursor that is a base64url JSON array; empty on anything else.
+// It takes both base64 alphabets and skips characters outside them, as the cursors already issued need.
 func decodeCursor(cursor string) []any {
 	var clean strings.Builder
 	for _, r := range cursor {

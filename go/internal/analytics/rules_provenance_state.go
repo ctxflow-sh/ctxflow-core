@@ -179,7 +179,7 @@ func verdictOf(node stateNode, all []writeEvent) AtRead {
 func liveWrites(named []writeEvent, kind string) []writeEvent {
 	var out []writeEvent
 	for _, w := range named {
-		if kind2, ok := stateWriters[kind]; w.IsDelete || (ok && w.StepKind == kind2) {
+		if writerKind, ok := stateWriters[kind]; w.IsDelete || (ok && w.StepKind == writerKind) {
 			out = append(out, w)
 		}
 	}

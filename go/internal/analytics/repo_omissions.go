@@ -76,7 +76,7 @@ func loadOmissionCounts(ctx context.Context, tx db.TenantTx, env db.Environment,
 func loadOmissionCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, traces []string, slice omissionSlice, want wantedKinds, k *omissionKeyset) ([]omissionCandidate, error) {
 	lo, hi := slice.bounds()
 	// The traces go as one JSON array read through a subquery: the planner then sizes the list as a set to join, not as
-	// a constant, and walks the spans by identity (as the TS reader does) instead of sorting the whole window.
+	// a constant, and walks the spans by identity instead of sorting the whole window.
 	list, err := json.Marshal(traces)
 	if err != nil {
 		return nil, fmt.Errorf("encode traces: %w", err)

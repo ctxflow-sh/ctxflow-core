@@ -12,7 +12,7 @@ SELECT (
 )::boolean AS found;
 
 -- name: PipelineRunPage :many
--- The runs of the window newest first, by the first start of their carriers (index span_pipeline_received_idx), with
+-- The runs of the window newest first, by the first start of their run spans (index span_pipeline_received_idx), with
 -- the filters on their aggregates: the narrowing is the window, then the page; nothing else is computed.
 SELECT s.pipeline_ref::text AS pipeline_ref,
   ((COALESCE(min(s.started_at), 'epoch'::timestamptz) AT TIME ZONE 'UTC')::text || '+00')::text AS order_at
@@ -38,14 +38,14 @@ HAVING (sqlc.narg(name)::text IS NULL OR min(s.pipeline_name) = sqlc.narg(name):
     OR (min(s.started_at) >= sqlc.narg(day_from)::timestamptz AND min(s.started_at) < sqlc.narg(day_to)::timestamptz))
   AND (NOT @want_failed::boolean
     OR count(*) FILTER (WHERE (s.step_name IS NOT NULL OR s.step_kind IS NOT NULL) AND s.status = 'error') > 0
-    OR s.pipeline_ref = ANY(@off_carrier::text[]))
+    OR s.pipeline_ref = ANY(@unmarked_failed_runs::text[]))
   AND (NOT @has_after::boolean
     OR (COALESCE(min(s.started_at), 'epoch'::timestamptz), s.pipeline_ref) < (@after_at::timestamptz, @after_ref::text))
 ORDER BY COALESCE(min(s.started_at), 'epoch'::timestamptz) DESC, s.pipeline_ref DESC
 LIMIT sqlc.narg(row_limit)::bigint;
 
--- name: PipelineOffCarrierFailed :many
--- The runs that fail without a failed carrier: a trace with a failed lineage span that carries no run mark (a worker's
+-- name: PipelineUnmarkedFailed :many
+-- The runs that fail without a failed run span: a trace with a failed lineage span that carries no run mark (a worker's
 -- span) in the window. An upper bound for the `failed` filter; the exact status is read after.
 SELECT DISTINCT s.pipeline_ref::text AS pipeline_ref
 FROM (
@@ -104,7 +104,7 @@ WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_
   AND t.pipeline_ref = ANY(@runs::text[]);
 
 -- name: PipelineRunNames :many
--- The names of the runs: the smallest name any of their carriers gives (one probe of span_pipeline_idx per run).
+-- The names of the runs: the smallest name any of their run spans gives (one probe of span_pipeline_idx per run).
 SELECT s.pipeline_ref::text AS pipeline_ref, min(s.pipeline_name)::text AS name FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref = ANY(@runs::text[]) AND s.pipeline_name IS NOT NULL
@@ -120,7 +120,7 @@ ORDER BY min(s.started_at) NULLS LAST, s.pipeline_ref
 LIMIT @row_limit::bigint;
 
 -- name: PipelineRunKnown :one
--- True when the environment has a carrier of the run.
+-- True when the environment has a run span of the run.
 SELECT EXISTS (SELECT 1 FROM span s WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
   AND s.pipeline_ref = @run_ref::text)::boolean AS known;
 
@@ -172,7 +172,7 @@ WHERE p.tenant_id = @tenant_id AND p.project_id = @project_id AND p.environment_
   AND p.span_id = ANY(@span_ids::bigint[]);
 
 -- name: StepRowsOfRuns :many
--- The latest versions of the carriers of the runs (span_pipeline_idx), as step rows: the carriers of a run page.
+-- The latest versions of the run spans of the runs (span_pipeline_idx), as step rows: the run spans of a run page.
 SELECT to_jsonb(r)::jsonb AS body FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id)
     n.id, n.trace_id, n.span_id, n.span_ref, n.trace_ref, n.parent_span_id, n.name, n.service_name,

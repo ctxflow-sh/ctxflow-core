@@ -66,7 +66,7 @@ func (s *Service) IndexHealth(ctx context.Context, c tenant.Context, environment
 			return err
 		}
 		out = IndexHealth{
-			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: appliedRange(&r.From, &r.To, false, ""),
+			EnvironmentID: env.EnvironmentID, AsOf: wire.ISO(r.To), Range: windowRange(&r.From, &r.To),
 			IDStability: idStabilityFigure(), Lag: lagFigure(present, pipeline),
 		}
 		if noIndex := missingWhy([]Signal{S9}, present); noIndex != nil {
@@ -135,7 +135,7 @@ func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	if cursor != nil {
 		asOf, offset = cursor.AsOf, cursor.Offset
 	}
-	out := SourceFreshness{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, ""), Sort: "deleted_indexed_first", Items: []SourceRow{}}
+	out := SourceFreshness{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To), Sort: "deleted_indexed_first", Items: []SourceRow{}}
 	if noSource := missingWhy([]Signal{S10}, present); noSource != nil {
 		out.Totals = SourcesTotals{
 			Observed: na[int](*noSource), ChangedInRange: na[int](*noSource),
@@ -244,7 +244,7 @@ func (s *Service) Delivered(ctx context.Context, c tenant.Context, environmentID
 
 // deliveredIn is Delivered over the snapshot of tx.
 func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Range) (Delivered, error) {
-	out := Delivered{EnvironmentID: env.EnvironmentID, Range: appliedRange(&r.From, &r.To, false, "")}
+	out := Delivered{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To)}
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
 		return out, err

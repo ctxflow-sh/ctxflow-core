@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// The lineage of the steps of a pipeline (port of server/analytics/step-lineage.repo.ts, its pure half): a step is the
+// The lineage of the steps of a pipeline: a step is the
 // latest version of a span that names inputs or outputs, an edge is a pair (input, output) of one step, a version is
 // (kind, ref, versionKey). The functions work on the steps of one run (or of the few runs of a page).
 

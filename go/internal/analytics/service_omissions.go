@@ -8,7 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
-// The omissions readers. The reference is server/analytics/omissions.repo.ts: the counts of a window come from SQL over
+// The omissions readers.: the counts of a window come from SQL over
 // the turns of the window, the list walks the window by slices of turn start time and reads each candidate turn from its
 // labelled trace, so the rows are exact.
 
@@ -304,7 +304,7 @@ func (s *omissionScan) readSlice(ctx context.Context, slice omissionSlice, first
 		tail := cands[len(cands)-1]
 		if s.scans >= maxScans {
 			// Budget spent inside a slice: the cursor is the last turn read, with no row after it.
-			s.resume = &omissionPosition{At: tail.At, Trace: tail.TraceID, Turn: valueOr(tail.TurnSpan, ""), Kind: "￿"}
+			s.resume = &omissionPosition{At: tail.At, Trace: tail.TraceID, Turn: valueOr(tail.TurnSpan, ""), Kind: noTime}
 			return nil
 		}
 		keyset = keysetAfter(tail, tail.At)

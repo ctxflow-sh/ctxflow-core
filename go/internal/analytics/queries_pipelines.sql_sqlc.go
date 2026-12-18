@@ -203,59 +203,6 @@ func (q *Queries) PipelineInstrumented(ctx context.Context, arg PipelineInstrume
 	return found, err
 }
 
-const pipelineOffCarrierFailed = `-- name: PipelineOffCarrierFailed :many
-SELECT DISTINCT s.pipeline_ref::text AS pipeline_ref
-FROM (
-  SELECT DISTINCT f.trace_id FROM span f
-  WHERE f.tenant_id = $1 AND f.project_id = $2 AND f.environment_id = $3
-    AND f.status = 'error' AND f.step_kind IS NOT NULL AND f.pipeline_ref IS NULL
-    AND f.received_at >= $4
-    AND ($5::timestamptz IS NULL OR f.received_at >= $5::timestamptz)
-    AND ($6::timestamptz IS NULL OR f.received_at < $6::timestamptz)
-) t
-JOIN span s ON s.trace_id = t.trace_id
-WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
-  AND s.pipeline_ref IS NOT NULL
-`
-
-type PipelineOffCarrierFailedParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	ReceivedFloor time.Time
-	WindowFrom    *time.Time
-	WindowTo      *time.Time
-}
-
-// The runs that fail without a failed carrier: a trace with a failed lineage span that carries no run mark (a worker's
-// span) in the window. An upper bound for the `failed` filter; the exact status is read after.
-func (q *Queries) PipelineOffCarrierFailed(ctx context.Context, arg PipelineOffCarrierFailedParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, pipelineOffCarrierFailed,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.ReceivedFloor,
-		arg.WindowFrom,
-		arg.WindowTo,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var pipeline_ref string
-		if err := rows.Scan(&pipeline_ref); err != nil {
-			return nil, err
-		}
-		items = append(items, pipeline_ref)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const pipelineRunChildren = `-- name: PipelineRunChildren :many
 SELECT s.pipeline_ref::text AS pipeline_ref FROM span s
 WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
@@ -378,7 +325,7 @@ type PipelineRunKnownParams struct {
 	RunRef        string
 }
 
-// True when the environment has a carrier of the run.
+// True when the environment has a run span of the run.
 func (q *Queries) PipelineRunKnown(ctx context.Context, arg PipelineRunKnownParams) (bool, error) {
 	row := q.db.QueryRow(ctx, pipelineRunKnown,
 		arg.TenantID,
@@ -412,7 +359,7 @@ type PipelineRunNamesRow struct {
 	Name        string
 }
 
-// The names of the runs: the smallest name any of their carriers gives (one probe of span_pipeline_idx per run).
+// The names of the runs: the smallest name any of their run spans gives (one probe of span_pipeline_idx per run).
 func (q *Queries) PipelineRunNames(ctx context.Context, arg PipelineRunNamesParams) ([]PipelineRunNamesRow, error) {
 	rows, err := q.db.Query(ctx, pipelineRunNames,
 		arg.TenantID,
@@ -524,28 +471,28 @@ LIMIT $22::bigint
 `
 
 type PipelineRunPageParams struct {
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	ReceivedFloor time.Time
-	WindowFrom    *time.Time
-	WindowTo      *time.Time
-	ArtifactKind  *string
-	ArtifactRef   *string
-	Name          *string
-	QLike         *string
-	Worker        *string
-	Step          *string
-	GroupName     *string
-	GroupWorker   *string
-	DayFrom       *time.Time
-	DayTo         *time.Time
-	WantFailed    bool
-	OffCarrier    []string
-	HasAfter      bool
-	AfterAt       time.Time
-	AfterRef      string
-	RowLimit      *int64
+	TenantID           string
+	ProjectID          string
+	EnvironmentID      string
+	ReceivedFloor      time.Time
+	WindowFrom         *time.Time
+	WindowTo           *time.Time
+	ArtifactKind       *string
+	ArtifactRef        *string
+	Name               *string
+	QLike              *string
+	Worker             *string
+	Step               *string
+	GroupName          *string
+	GroupWorker        *string
+	DayFrom            *time.Time
+	DayTo              *time.Time
+	WantFailed         bool
+	UnmarkedFailedRuns []string
+	HasAfter           bool
+	AfterAt            time.Time
+	AfterRef           string
+	RowLimit           *int64
 }
 
 type PipelineRunPageRow struct {
@@ -553,7 +500,7 @@ type PipelineRunPageRow struct {
 	OrderAt     string
 }
 
-// The runs of the window newest first, by the first start of their carriers (index span_pipeline_received_idx), with
+// The runs of the window newest first, by the first start of their run spans (index span_pipeline_received_idx), with
 // the filters on their aggregates: the narrowing is the window, then the page; nothing else is computed.
 func (q *Queries) PipelineRunPage(ctx context.Context, arg PipelineRunPageParams) ([]PipelineRunPageRow, error) {
 	rows, err := q.db.Query(ctx, pipelineRunPage,
@@ -574,7 +521,7 @@ func (q *Queries) PipelineRunPage(ctx context.Context, arg PipelineRunPageParams
 		arg.DayFrom,
 		arg.DayTo,
 		arg.WantFailed,
-		arg.OffCarrier,
+		arg.UnmarkedFailedRuns,
 		arg.HasAfter,
 		arg.AfterAt,
 		arg.AfterRef,
@@ -686,6 +633,59 @@ func (q *Queries) PipelineTracesOfRuns(ctx context.Context, arg PipelineTracesOf
 			return nil, err
 		}
 		items = append(items, trace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pipelineUnmarkedFailed = `-- name: PipelineUnmarkedFailed :many
+SELECT DISTINCT s.pipeline_ref::text AS pipeline_ref
+FROM (
+  SELECT DISTINCT f.trace_id FROM span f
+  WHERE f.tenant_id = $1 AND f.project_id = $2 AND f.environment_id = $3
+    AND f.status = 'error' AND f.step_kind IS NOT NULL AND f.pipeline_ref IS NULL
+    AND f.received_at >= $4
+    AND ($5::timestamptz IS NULL OR f.received_at >= $5::timestamptz)
+    AND ($6::timestamptz IS NULL OR f.received_at < $6::timestamptz)
+) t
+JOIN span s ON s.trace_id = t.trace_id
+WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+  AND s.pipeline_ref IS NOT NULL
+`
+
+type PipelineUnmarkedFailedParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ReceivedFloor time.Time
+	WindowFrom    *time.Time
+	WindowTo      *time.Time
+}
+
+// The runs that fail without a failed run span: a trace with a failed lineage span that carries no run mark (a worker's
+// span) in the window. An upper bound for the `failed` filter; the exact status is read after.
+func (q *Queries) PipelineUnmarkedFailed(ctx context.Context, arg PipelineUnmarkedFailedParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, pipelineUnmarkedFailed,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ReceivedFloor,
+		arg.WindowFrom,
+		arg.WindowTo,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var pipeline_ref string
+		if err := rows.Scan(&pipeline_ref); err != nil {
+			return nil, err
+		}
+		items = append(items, pipeline_ref)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -827,7 +827,7 @@ type StepRowsOfRunsParams struct {
 	ReceivedFloor time.Time
 }
 
-// The latest versions of the carriers of the runs (span_pipeline_idx), as step rows: the carriers of a run page.
+// The latest versions of the run spans of the runs (span_pipeline_idx), as step rows: the run spans of a run page.
 func (q *Queries) StepRowsOfRuns(ctx context.Context, arg StepRowsOfRunsParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, stepRowsOfRuns,
 		arg.TenantID,

@@ -11,3 +11,8 @@ func unavailableWhy(requires []Signal, needsRetrieval bool, present map[Signal]b
 	}
 	return nil
 }
+
+// unavailableWithout is unavailableWhy for a reader that needs signals only, no retrieval call.
+func unavailableWithout(requires []Signal, present map[Signal]bool) *why {
+	return unavailableWhy(requires, false, present, false)
+}

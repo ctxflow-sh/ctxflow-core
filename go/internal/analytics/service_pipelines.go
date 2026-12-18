@@ -39,7 +39,7 @@ func optText(s string) *string {
 	return &s
 }
 
-// readSteps reads the carriers of the runs, with the lineage spans of their traces that carry no run mark.
+// readSteps reads the run spans of the runs, with the lineage spans of their traces that carry no run mark.
 func readRunFacts(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) (map[string]*runFacts, error) {
 	facts := map[string]*runFacts{}
 	for i := 0; i < len(refs); i += runsPerRead {
@@ -160,8 +160,8 @@ type pipelineConditions struct {
 	exact  exactFilter
 }
 
-func runConditions(q PipelinesQuery, offCarrier []string) (pipelineConditions, error) {
-	f := runPageFilter{From: &q.From, To: &q.To, OffCarrier: offCarrier}
+func runConditions(q PipelinesQuery, unmarkedFailed []string) (pipelineConditions, error) {
+	f := runPageFilter{From: &q.From, To: &q.To, UnmarkedFailed: unmarkedFailed}
 	f.Name, f.Worker, f.Step = optText(q.Name), optText(q.Worker), optText(q.Step)
 	if q.Q != "" {
 		like := likeOf(q.Q)
@@ -208,13 +208,13 @@ func applyGroup(q PipelinesQuery, f *runPageFilter, exact *exactFilter) error {
 	return nil
 }
 
-// failedOffCarrier are the runs that may fail without a failed carrier; read only when the query wants failed runs.
-func failedOffCarrier(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery) ([]string, error) {
+// failedUnmarkedFailed are the runs that may fail without a failed run span; read only when the query wants failed runs.
+func failedUnmarkedFailed(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery) ([]string, error) {
 	wants := q.Status == "failed" || (q.GroupBy == "status" && (q.Group == "failed" || q.Group == "notThrough"))
 	if !wants {
 		return nil, nil
 	}
-	return loadFailedOffCarrier(ctx, tx, env, &q.From, &q.To)
+	return loadUnmarkedFailedRuns(ctx, tx, env, &q.From, &q.To)
 }
 
 func (c pipelineConditions) needsRows() bool { return c.exact.Status != "" || c.exact.NotThrough }
@@ -290,7 +290,7 @@ func listRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipelin
 		}
 		st.after = &c
 	}
-	off, err := failedOffCarrier(ctx, tx, env, q)
+	off, err := failedUnmarkedFailed(ctx, tx, env, q)
 	if err != nil {
 		return PipelineRunPage{}, err
 	}
@@ -367,7 +367,7 @@ func sortedGroups(groups map[string]*PipelineRunGroup) []PipelineRunGroup {
 
 // groupedRuns are the groups of the runs of the window, and whether more runs than the cap matched.
 func groupedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery, groupBy string) (ordered []PipelineRunGroup, truncated bool, err error) {
-	off, err := failedOffCarrier(ctx, tx, env, q)
+	off, err := failedUnmarkedFailed(ctx, tx, env, q)
 	if err != nil {
 		return nil, false, err
 	}
