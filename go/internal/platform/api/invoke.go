@@ -128,7 +128,7 @@ func (a *API) Tools() []Tool {
 func (a *API) Invoke(outer *http.Request, id string, args map[string]json.RawMessage) Reply {
 	plan := a.tools[id]
 	if plan == nil {
-		env := newEnvelope(apierr.NotFound, true, "Unknown tool "+id, nil)
+		env := newEnvelope(apierr.NotFound, declaredError, "Unknown tool "+id, nil)
 		return Reply{Status: env.Status, Body: marshalEnvelope(env)}
 	}
 	req, env := plan.request(outer, args)
@@ -170,7 +170,7 @@ func (p *toolPlan) request(outer *http.Request, args map[string]json.RawMessage)
 	ctx := context.WithValue(guard.WithMCP(outer.Context()), chi.RouteCtxKey, nil)
 	req, err := http.NewRequestWithContext(ctx, info.Method, target, reader)
 	if err != nil {
-		return nil, newEnvelope(apierr.Internal, false, "", nil)
+		return nil, newEnvelope(apierr.Internal, undeclaredError, "", nil)
 	}
 	req.RemoteAddr = outer.RemoteAddr
 	if h := outer.Header.Get("Authorization"); h != "" {

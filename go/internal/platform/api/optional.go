@@ -31,7 +31,7 @@ type present interface{ markPresent() }
 func (o *Optional[T]) markPresent() { o.IsSet = true }
 
 // markPresent sets every Optional field of the input whose query parameter is in the request, empty or not: huma
-// reports a parameter with an empty value as not set, where the TypeScript core reads it as the empty string.
+// reports a parameter with an empty value as not set, where the contract reads it as the empty string.
 func markPresent(in any, query any) {
 	values, ok := query.(url.Values)
 	if !ok {

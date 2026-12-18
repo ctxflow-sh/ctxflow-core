@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // PendingOrganization is an organization in its grace period, as listed to its owners.
@@ -89,7 +90,7 @@ func (s *Service) PendingOrganizationImpact(ctx context.Context, organizationID,
 
 // ListPendingOrganizations lists the organizations of a user, as owner, in their grace period.
 func (s *Service) ListPendingOrganizations(ctx context.Context, userID string) (out []PendingOrganization, err error) {
-	err = db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err = db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		out, err = readPendingOrganizations(ctx, tx, userID)
 		return err
 	})
@@ -99,7 +100,7 @@ func (s *Service) ListPendingOrganizations(ctx context.Context, userID string) (
 // AccountOrganizations sorts the organizations of a user into those that go with their account and those that block
 // its delete.
 func (s *Service) AccountOrganizations(ctx context.Context, userID string) (out AccountOrganizations, err error) {
-	err = db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err = db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		out, err = readAccountOrganizations(ctx, tx, userID)
 		return err
 	})

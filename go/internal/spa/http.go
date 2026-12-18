@@ -61,7 +61,7 @@ func (h *Handler) WithTurns(t Turns) *Handler {
 	return h
 }
 
-// Wrap runs the middleware of the page requests before next, in the order of the Node server: the retired routes
+// Wrap runs the middleware of the page requests before next, in this order: the retired routes
 // answer 410 for any method, then GET and HEAD redirect the legacy page routes. Everything else goes to next.
 func (h *Handler) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -228,7 +228,7 @@ func writeRetired(w http.ResponseWriter, p string) {
 	writeJSON(w, retiredBody{StatusCode: http.StatusGone, Message: retiredMessage})
 }
 
-// writeNotFound answers the 404 of a page request, with the JSON error body of the Node server.
+// writeNotFound answers the 404 of a page request, with a JSON error body.
 func writeNotFound(w http.ResponseWriter, r *http.Request, message string) {
 	scheme := "http"
 	if r.TLS != nil {
@@ -238,7 +238,7 @@ func writeNotFound(w http.ResponseWriter, r *http.Request, message string) {
 	hd.Set("Content-Type", "application/json")
 	hd.Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusNotFound)
-	// The shape and the indentation of Nitro's error page for a client that wants JSON.
+	// The shape and the indentation of the error page that clients of the app already parse.
 	body, _ := json.MarshalIndent(notFoundBody{
 		Error: true, URL: scheme + "://" + r.Host + r.URL.RequestURI(),
 		StatusCode: http.StatusNotFound, StatusMessage: message, Message: message,

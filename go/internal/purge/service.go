@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // Service holds the use cases of the deletion module.
@@ -26,7 +27,7 @@ type Service struct {
 // SweepJob is the name of the job that runs the sweep.
 const SweepJob = "purge:sweep"
 
-// sweepInterval is how often the sweep runs, as the cron of the Node server did.
+// sweepInterval is how often the sweep runs.
 const sweepInterval = time.Minute
 
 // NewService returns a Service that works on pool and registers the sweep as a job of runner. base is the context of
@@ -48,13 +49,11 @@ func NewService(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *ba
 	return s, nil
 }
 
-// BeforeSweep sets what the purge sweep runs first, in the same locked run: the end-user erasure, as the Node server's
-// task did (erasures first: they are short, and the purge may use up the budget). Its report is the "erasures" field of
+// BeforeSweep sets what the purge sweep runs first, in the same locked run: the end-user erasure (erasures first: they are short, and the purge may use up the budget). Its report is the "erasures" field of
 // the sweep's report. Call it before the runner starts.
 func (s *Service) BeforeSweep(fn func(context.Context) (json.RawMessage, error)) { s.before = fn }
 
-// sweepReport is the sweep job: the work before it, then the purge. The report is `{"erasures": ..., "due": ...}`, the
-// shape the Node task returned.
+// sweepReport is the sweep job: the work before it, then the purge. The report is `{"erasures": ..., "due": ...}`.
 func (s *Service) sweepReport(ctx context.Context) (json.RawMessage, error) {
 	erasures := json.RawMessage(`null`)
 	if s.before != nil {
@@ -181,7 +180,7 @@ type SweepResult struct {
 // starts at an item that rotates every minute, so a cut run never starves the rest.
 func (s *Service) sweep(ctx context.Context) (SweepResult, error) {
 	var items []due
-	err := db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) (err error) {
+	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
 		items, err = readDue(ctx, tx, dueLimit)
 		return err
 	})
@@ -189,7 +188,7 @@ func (s *Service) sweep(ctx context.Context) (SweepResult, error) {
 	if err != nil {
 		return res, err
 	}
-	for _, d := range slicesx.Rotate(items, time.Now().Unix()/60) {
+	for _, d := range slicesx.Rotate(items, slicesx.MinuteOf(time.Now())) {
 		s.purgeOne(ctx, d, &res)
 		if ctx.Err() != nil || res.Steps >= maxSteps {
 			break
@@ -204,7 +203,7 @@ func (s *Service) purgeOne(ctx context.Context, d due, res *SweepResult) {
 		res.Steps++
 		var rows int64
 		var finished bool
-		err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) (err error) {
+		err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
 			rows, finished, err = runStep(ctx, tx, d, batchRows)
 			return err
 		})

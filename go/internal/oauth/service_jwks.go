@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Client key sets, ported from @better-auth/oauth-provider (client-jwks.ts: validatePublicClientJwks) and
+// Client key sets, following @better-auth/oauth-provider (client-jwks.ts: validatePublicClientJwks) and
 // @better-auth/core (oauth2/client-assertion.ts: PRIVATE_KEY_JWT_SIGNING_ALGORITHMS).
 
 const jwksMaxBytes = 64 * 1024

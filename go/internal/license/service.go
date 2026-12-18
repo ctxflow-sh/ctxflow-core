@@ -17,6 +17,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // Config is what the license service is built with.
@@ -102,7 +103,7 @@ func newInstanceID() (string, error) {
 
 // unscoped runs fn in a transaction on the tables outside the tenant scope.
 func (s *Service) unscoped(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, false, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, fn)
 }
 
 // touch returns the instance row, creating it if it does not exist yet, and raises the clock reading.
@@ -154,7 +155,7 @@ func (s *Service) readSnapshot(ctx context.Context) (Snapshot, error) {
 	}
 	var snap Snapshot
 	var stored bool
-	err := db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		rec, found, err := findInstanceLicense(ctx, tx)
 		if err != nil {
 			return err
@@ -360,7 +361,7 @@ var errOlderOrgCert = errors.New("license: older org cert")
 func (s *Service) InstallOrgCert(ctx context.Context, raw, expectOrgID string) (string, error) {
 	var instanceID string
 	var known bool
-	err := db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		inst, found, err := findInstance(ctx, tx)
 		instanceID, known = inst.ID, found
 		return err
@@ -377,7 +378,7 @@ func (s *Service) InstallOrgCert(ctx context.Context, raw, expectOrgID string) (
 	}
 	orgID := payload.OrgID
 	var exists bool
-	err = db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err = db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
 		exists, err = orgExists(ctx, tx, orgID)
 		return err

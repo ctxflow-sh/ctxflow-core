@@ -1,11 +1,12 @@
 // Command baseline generates and checks the goose baseline (migrations/00001_baseline.sql).
 //
-// Until the switch to the Go core, server/db/migrations (drizzle) is the source of truth of the schema.
+// The baseline is the schema that the drizzle migrations of server/db/migrations produce; later schema changes are
+// goose files after it.
 //
 //	go run ./cmd/baseline generate   migrate a scratch database with scripts/db-migrate.ts, dump it, write the
 //	                                 baseline and the drizzle manifest
 //	go run ./cmd/baseline check      write nothing; exit 1 when the committed files are stale or when a database
-//	                                 migrated by `ctxflow migrate` differs from one migrated by the TypeScript migrator
+//	                                 migrated by `ctxflow migrate` differs from one migrated by the drizzle migrator
 //
 // Run it from the go/ directory. It needs a Postgres superuser (CTXFLOW_BASELINE_ADMIN_URL, default the compose
 // database, with its password in CTXFLOW_BASELINE_ADMIN_URL or the libpq environment), psql, pg_dump (the server major

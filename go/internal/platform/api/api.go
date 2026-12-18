@@ -57,9 +57,9 @@ type API struct {
 	entries map[routeKey]*entry
 	// rawKeys are the raw route paths that accept API keys (see AcceptKeys).
 	rawKeys map[string]bool
-	// keep405 are the route patterns whose wrong-method answer stays 405 (see Answer405).
-	keep405 map[string]bool
-	ids     map[string]bool
+	// methodNotAllowedPaths are the route patterns whose wrong-method answer stays 405 (see Answer405).
+	methodNotAllowedPaths map[string]bool
+	ids                   map[string]bool
 	// challenges are the WWW-Authenticate values of the raw routes that ask for one (see Challenge).
 	challenges map[string]func(*http.Request) string
 	// tools are the operations MCP exposes, by operation id; built by Handler.
@@ -103,13 +103,13 @@ func New(cfg Config) *API {
 	installGlobals()
 
 	a := &API{
-		cfg:     cfg,
-		router:  chi.NewRouter(),
-		log:     cfg.Logger,
-		entries: map[routeKey]*entry{},
-		rawKeys: map[string]bool{},
-		keep405: map[string]bool{},
-		ids:     map[string]bool{},
+		cfg:                   cfg,
+		router:                chi.NewRouter(),
+		log:                   cfg.Logger,
+		entries:               map[routeKey]*entry{},
+		rawKeys:               map[string]bool{},
+		methodNotAllowedPaths: map[string]bool{},
+		ids:                   map[string]bool{},
 
 		challenges: map[string]func(*http.Request) string{},
 	}
@@ -219,10 +219,10 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 type RawOption func(a *API, path string)
 
 // Answer405 makes a wrong method on this path answer 405 with an Allow header. Under the API prefix the default is 404,
-// as in the TS server, where a method and a path together select a procedure; a protocol endpoint that has its own
+// because a method and a path together select a procedure; a protocol endpoint that has its own
 // rules for the methods (MCP) asks for the 405.
 func Answer405() RawOption {
-	return func(a *API, path string) { a.keep405[path] = true }
+	return func(a *API, path string) { a.methodNotAllowedPaths[path] = true }
 }
 
 // Challenge sets the WWW-Authenticate header of the 401 that the guard of a raw route answers, from the request. A
@@ -320,13 +320,13 @@ func (a *API) failure(where string, err error, declared map[apierr.Code]bool) *e
 			return fromDomain(de, declared)
 		}
 		a.log.Error("request failed: undeclared error", "operation", where, "code", string(de.Code), "error", err.Error())
-		return newEnvelope(apierr.Internal, false, "", nil)
+		return newEnvelope(apierr.Internal, undeclaredError, "", nil)
 	}
 	if errors.Is(err, context.Canceled) {
 		// The request context ends only when the client goes away (shutdown keeps it alive): not a server fault.
 		a.log.Info("request cancelled by the client", "operation", where)
-		return newEnvelope(apierr.Internal, false, "", nil)
+		return newEnvelope(apierr.Internal, undeclaredError, "", nil)
 	}
 	a.log.Error("request failed", "operation", where, "error", err.Error())
-	return newEnvelope(apierr.Internal, false, "", nil)
+	return newEnvelope(apierr.Internal, undeclaredError, "", nil)
 }

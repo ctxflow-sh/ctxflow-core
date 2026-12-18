@@ -19,7 +19,7 @@ import (
 type Serve struct {
 	// DatabaseURL is the Postgres URL of the application role.
 	DatabaseURL string `env:"CTXFLOW_DATABASE_URL"`
-	// AuthSecret signs the session cookie, as in the Node server (better-auth).
+	// AuthSecret signs the session cookie (better-auth).
 	AuthSecret string `env:"BETTER_AUTH_SECRET"`
 	// BaseURL is the public URL of the app: https, or http for localhost.
 	BaseURL string `env:"BETTER_AUTH_URL"`
@@ -45,9 +45,9 @@ type Serve struct {
 	Jobs string `env:"CTXFLOW_JOBS"`
 	// SPADir is a directory with the built web app; empty serves the copy embedded in the binary.
 	SPADir string `env:"CTXFLOW_SPA_DIR"`
-	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST, as in the Node server.
+	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST (deployments already set it).
 	Host string `env:"HOST"`
-	// Port is the listen port. NITRO_PORT wins over PORT, as in the Node server.
+	// Port is the listen port. NITRO_PORT wins over PORT (deployments already set it).
 	Port string `env:"PORT" envDefault:"3000"`
 
 	NitroHost string `env:"NITRO_HOST"`
@@ -132,10 +132,10 @@ func (c Serve) validateSPADir() error {
 	return nil
 }
 
-// minSecretLength is the shortest BETTER_AUTH_SECRET the Node server accepts.
+// minSecretLength is the shortest BETTER_AUTH_SECRET accepted.
 const minSecretLength = 32
 
-// validateAuth checks BETTER_AUTH_SECRET and BETTER_AUTH_URL with the rules of the Node server.
+// validateAuth checks BETTER_AUTH_SECRET and BETTER_AUTH_URL.
 func (c Serve) validateAuth() []error {
 	var errs []error
 	if len(c.AuthSecret) < minSecretLength || c.AuthSecret == "change-me" {

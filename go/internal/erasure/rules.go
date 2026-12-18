@@ -12,7 +12,7 @@ import (
 // is put together. The erasure is per trace (it takes a whole trace), but the counts are per turn: a user's turns are the
 // turns whose resolved end user is that user, and their spans are the spans labelled with those turns. Other users'
 // turns, turns that resolve to no user and spans outside any turn are never counted as the user's; they are reported
-// apart, because the erasure takes them too. The reference is server/erasure/erasure.rules.ts.
+// apart, because the erasure takes them too.
 
 const (
 	// MaxLabeledTraces is the most traces per environment that the search labels; the rest make the result partial.

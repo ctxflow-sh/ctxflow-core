@@ -17,7 +17,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
-// private_key_jwt client authentication (RFC 7523), ported from @better-auth/oauth-provider (authorize.ts
+// private_key_jwt client authentication (RFC 7523), following @better-auth/oauth-provider (authorize.ts
 // verifyClientAssertion, consumeClientAssertion, fetchClientJwks, validateJwksUri). The error text is the one of the plugin.
 
 const (

@@ -179,8 +179,7 @@ func presentedKey(r *http.Request) (KeyKind, string, bool) {
 	return kind, secret, ok
 }
 
-// presentedToken is true for a bearer secret shaped like a JWT, as the TypeScript server treats an
-// OAuth access token (when OAuth is on).
+// presentedToken is true for a bearer secret shaped like a JWT: an OAuth access token, not a key.
 func presentedToken(r *http.Request) bool {
 	secret, ok := BearerSecret(r.Header.Get("Authorization"))
 	return ok && LooksLikeJWT(secret)

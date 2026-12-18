@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // ErrClosed is returned by every use of a handle after its transaction (or savepoint) ended.
@@ -88,9 +89,14 @@ func (p *Pool) begin(ctx context.Context, snapshot bool) (pgx.Tx, error) {
 	return tx, nil
 }
 
+// verifyMode says whether run re-reads app.tenant_id before the commit.
+type verifyMode bool
+
+const noVerify verifyMode = false
+
 // run executes setup and fn on tx, then ends tx: commit when both succeed, rollback on an error or a panic.
 // h is the handle given to fn; s is its scope.
-func run[H Handle](ctx context.Context, tx pgx.Tx, h H, setup func(context.Context) error, verify bool, fn func(context.Context, H) error) (err error) {
+func run[H Handle](ctx context.Context, tx pgx.Tx, h H, setup func(context.Context) error, verify verifyMode, fn func(context.Context, H) error) (err error) {
 	s := h.scope()
 	defer func() {
 		s.done.Store(true)
@@ -173,7 +179,7 @@ func WithTenant(ctx context.Context, p *Pool, tenantID string, o Options, fn fun
 	}
 	h := TenantTx{s: &scope{x: tx, tx: tx, tenantID: tenantID, projectID: projectID, limitProjectID: o.LimitProjectID}}
 	setup := func(ctx context.Context) error { return setTenant(ctx, tx, tenantID, projectID) }
-	return run(ctx, tx, h, setup, o.VerifyScope, fn)
+	return run(ctx, tx, h, setup, verifyMode(o.VerifyScope), fn)
 }
 
 // WithTenantSwitch opens one transaction with no tenant set, where enter(tenantID) sets app.tenant_id for the
@@ -199,7 +205,7 @@ func WithTenantSwitch(ctx context.Context, p *Pool, fn func(ctx context.Context,
 		return nil
 	}
 	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "") }
-	return run(ctx, tx, h, setup, false, func(ctx context.Context, h TenantTx) error { return fn(ctx, h, enter) })
+	return run(ctx, tx, h, setup, noVerify, func(ctx context.Context, h TenantTx) error { return fn(ctx, h, enter) })
 }
 
 // Savepoint runs fn in a nested transaction (a savepoint) of t, with its own TenantTx. fn returning nil releases
@@ -213,7 +219,7 @@ func (t TenantTx) Savepoint(ctx context.Context, fn func(ctx context.Context, tx
 		return fmt.Errorf("db: savepoint: %w", err)
 	}
 	h := TenantTx{s: &scope{x: sp, tx: sp, tenantID: t.s.tenantID, projectID: t.s.projectID, limitProjectID: t.s.limitProjectID}}
-	if err := run(ctx, sp, h, nil, false, fn); err != nil {
+	if err := run(ctx, sp, h, nil, noVerify, fn); err != nil {
 		return err
 	}
 	t.s.projectID = h.s.projectID // an InProject inside the released savepoint stays in effect in the parent
@@ -250,13 +256,13 @@ type Unscoped struct {
 func (u Unscoped) scope() *scope { return u.s }
 
 // WithoutTenant runs fn in one transaction with an empty tenant and project. fn returning nil commits; an error or a
-// panic rolls back. Snapshot makes it a read-only REPEATABLE READ transaction. There is no autocommit handle: every
+// panic rolls back. Mode Snapshot makes it a read-only REPEATABLE READ transaction. There is no autocommit handle: every
 // statement of this package runs inside a transaction that set the scope first.
-func WithoutTenant(ctx context.Context, p *Pool, snapshot bool, fn func(ctx context.Context, tx Unscoped) error) error {
-	tx, err := p.begin(ctx, snapshot)
+func WithoutTenant(ctx context.Context, p *Pool, mode txmode.Mode, fn func(ctx context.Context, tx Unscoped) error) error {
+	tx, err := p.begin(ctx, bool(mode))
 	if err != nil {
 		return err
 	}
 	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "") }
-	return run(ctx, tx, Unscoped{s: &scope{x: tx, tx: tx}}, setup, false, fn)
+	return run(ctx, tx, Unscoped{s: &scope{x: tx, tx: tx}}, setup, noVerify, fn)
 }

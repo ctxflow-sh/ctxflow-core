@@ -1,6 +1,8 @@
 // Package slicesx has generic helpers over slices and maps that know nothing of the domain.
 package slicesx
 
+import "time"
+
 // NonNil returns s, or an empty slice when s is nil, so that it encodes as [] and not as null.
 func NonNil[T any](s []T) []T {
 	if s == nil {
@@ -74,3 +76,7 @@ func Rotate[T any](list []T, k int64) []T {
 	out = append(out, list[start:]...)
 	return append(out, list[:start]...)
 }
+
+// MinuteOf is the number of whole minutes since the Unix epoch at t: the seed that Rotate takes for a sweep that runs
+// every minute.
+func MinuteOf(t time.Time) int64 { return t.Unix() / 60 }

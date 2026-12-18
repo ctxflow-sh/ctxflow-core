@@ -1,6 +1,5 @@
 // Package spa serves the built web app: the static files, the index.html fallback for the app routes, and the
-// redirects of the retired and legacy routes. It mirrors server/spa-renderer.ts and the page middleware of the
-// Node server.
+// redirects of the retired and legacy routes.
 package spa
 
 import (

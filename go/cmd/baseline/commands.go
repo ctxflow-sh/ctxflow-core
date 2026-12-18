@@ -57,8 +57,8 @@ func manifest(repo string) ([]byte, string, error) {
 	return append(out, '\n'), entries[len(entries)-1].Tag, nil
 }
 
-// tsDatabase creates a scratch database migrated by the TypeScript migrator.
-func tsDatabase(ctx context.Context, cfg config, admin *sql.DB, label string) (*scratch, error) {
+// drizzleDatabase creates a scratch database migrated by the drizzle migrator (scripts/db-migrate.ts).
+func drizzleDatabase(ctx context.Context, cfg config, admin *sql.DB, label string) (*scratch, error) {
 	s, err := newScratch(ctx, cfg, admin, label)
 	if err != nil {
 		return s, err
@@ -86,14 +86,14 @@ func generate(ctx context.Context, cfg config) error {
 	if err != nil {
 		return err
 	}
-	ts, err := tsDatabase(ctx, cfg, admin, "ts")
-	if ts != nil {
-		defer ts.drop()
+	drizzle, err := drizzleDatabase(ctx, cfg, admin, "drizzle")
+	if drizzle != nil {
+		defer drizzle.drop()
 	}
 	if err != nil {
 		return err
 	}
-	dump, err := ts.dump(ctx, false)
+	dump, err := drizzle.dump(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -176,22 +176,22 @@ func lcsTable(a, b []string) [][]int32 {
 	return lcs
 }
 
-// check compares what the TypeScript migrator and `ctxflow migrate` produce, and exercises adopt on the TS database.
+// check compares what the drizzle migrator and `ctxflow migrate` produce, and exercises adopt on the drizzle database.
 func check(ctx context.Context, cfg config) error {
 	admin, err := openAdmin(cfg)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = admin.Close() }()
-	ts, err := tsDatabase(ctx, cfg, admin, "ts")
-	if ts != nil {
-		defer ts.drop()
+	drizzle, err := drizzleDatabase(ctx, cfg, admin, "drizzle")
+	if drizzle != nil {
+		defer drizzle.drop()
 	}
 	if err != nil {
 		return err
 	}
 	var d differ
-	if err := d.checkCommitted(ctx, cfg, ts); err != nil {
+	if err := d.checkCommitted(ctx, cfg, drizzle); err != nil {
 		return err
 	}
 	gs, err := newScratch(ctx, cfg, admin, "go")
@@ -204,10 +204,10 @@ func check(ctx context.Context, cfg config) error {
 	if err := runMigrator(ctx, gs, "up"); err != nil {
 		return err
 	}
-	if err := d.compare(ctx, ts, gs, "ts migrator vs goose baseline"); err != nil {
+	if err := d.compare(ctx, drizzle, gs, "drizzle migrator vs goose baseline"); err != nil {
 		return err
 	}
-	if err := d.checkAdopt(ctx, ts, gs); err != nil {
+	if err := d.checkAdopt(ctx, drizzle, gs); err != nil {
 		return err
 	}
 	if d.failed > 0 {
@@ -217,13 +217,13 @@ func check(ctx context.Context, cfg config) error {
 	return nil
 }
 
-// checkCommitted compares the committed baseline and manifest with what the TS database produces.
-func (d *differ) checkCommitted(ctx context.Context, cfg config, ts *scratch) error {
+// checkCommitted compares the committed baseline and manifest with what the drizzle database produces.
+func (d *differ) checkCommitted(ctx context.Context, cfg config, drizzle *scratch) error {
 	man, last, err := manifest(cfg.repo)
 	if err != nil {
 		return err
 	}
-	dump, err := ts.dump(ctx, false)
+	dump, err := drizzle.dump(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -239,22 +239,22 @@ func (d *differ) checkCommitted(ctx context.Context, cfg config, ts *scratch) er
 	return nil
 }
 
-// checkAdopt adopts the TS database: schema untouched, `up` is a no-op, and the version table is read-only for the app role.
-func (d *differ) checkAdopt(ctx context.Context, ts, gs *scratch) error {
-	if err := runMigrator(ctx, ts, "adopt"); err != nil {
+// checkAdopt adopts the drizzle database: schema untouched, `up` is a no-op, and the version table is read-only for the app role.
+func (d *differ) checkAdopt(ctx context.Context, drizzle, gs *scratch) error {
+	if err := runMigrator(ctx, drizzle, "adopt"); err != nil {
 		return err
 	}
-	if err := runMigrator(ctx, ts, "up"); err != nil {
+	if err := runMigrator(ctx, drizzle, "up"); err != nil {
 		return err
 	}
-	for _, db := range []*scratch{gs, ts} {
+	for _, db := range []*scratch{gs, drizzle} {
 		got, err := db.appPrivileges(ctx)
 		if err != nil {
 			return err
 		}
 		d.same("privileges of ctxflow_app on the version table ("+db.name+")", "goose_db_version SELECT\n", got)
 	}
-	return d.compare(ctx, ts, gs, "after adopt, ts database vs goose database")
+	return d.compare(ctx, drizzle, gs, "after adopt, drizzle database vs goose database")
 }
 
 // compare checks the normalized schema dump, the data dump and the catalog ACLs of two databases.

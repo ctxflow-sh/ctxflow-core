@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Redirect address rules, ported from @better-auth/core utils/redirect-uri.mjs (isNativePrivateUseRedirectUri and its
+// Redirect address rules, following @better-auth/core utils/redirect-uri.mjs (isNativePrivateUseRedirectUri and its
 // helpers), @better-auth/cimd (isAbsoluteRedirectUri) and @better-auth/oauth-provider (validateClientRedirectUri,
 // native branch). A redirect address is sent to a browser that navigates to it, so a script scheme (javascript:,
 // data:, vbscript:) must never pass.

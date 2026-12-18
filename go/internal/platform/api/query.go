@@ -25,7 +25,7 @@ func queryParamsOf(doc *huma.Operation) []queryParam {
 	return out
 }
 
-// checkQuery restores what huma does differently from the TypeScript core:
+// checkQuery restores what huma does differently from the contract (a browser and a zod validator):
 //   - the query string is read as a browser reads it (URLSearchParams): a bad percent escape stays text, `;` is an
 //     ordinary character and `+` is a space, where Go drops the pair or refuses the string;
 //   - a query parameter that is present with an empty value is a value, not an absent one, and
@@ -96,7 +96,7 @@ func (oc *opContext) emptyValue(p queryParam) []error {
 }
 
 // normalizeQuery reads the query string with the WHATWG URLSearchParams rules, and leaves the request with the
-// canonical form of it, so that everything after (huma included) sees the parameters a browser or the TypeScript core
+// canonical form of it, so that everything after (huma included) sees the parameters a browser
 // would: Go's own parser drops a pair with a bad escape and refuses a `;`.
 func normalizeQuery(r *http.Request) url.Values {
 	values := url.Values{}

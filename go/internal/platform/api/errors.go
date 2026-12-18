@@ -32,20 +32,27 @@ func (e *envelope) Error() string { return string(e.Code) + ": " + e.Message }
 // GetStatus implements huma.StatusError.
 func (e *envelope) GetStatus() int { return e.Status }
 
-func newEnvelope(code apierr.Code, defined bool, message string, data any) *envelope {
+// declaration says whether the operation declared an error in its OpenAPI responses.
+type declaration bool
+
+const (
+	declaredError   declaration = true
+	undeclaredError declaration = false
+)
+
+func newEnvelope(code apierr.Code, declared declaration, message string, data any) *envelope {
 	if message == "" {
 		message = apierr.DefaultMessage(code)
 	}
-	return &envelope{Defined: defined, Code: code, Status: apierr.Status(code), Message: message, Data: data}
+	return &envelope{Defined: bool(declared), Code: code, Status: apierr.Status(code), Message: message, Data: data}
 }
 
 // fromDomain is the envelope of a domain error; it is defined when declared holds its code.
 func fromDomain(e *apierr.Error, declared map[apierr.Code]bool) *envelope {
-	return newEnvelope(e.Code, declared[e.Code], e.Message, e.Data)
+	return newEnvelope(e.Code, declaration(declared[e.Code]), e.Message, e.Data)
 }
 
-// jsonFormat writes compact JSON with no trailing newline and no HTML escaping, as the Node
-// server does. It reads with encoding/json: a repeated key takes the last value, as JSON.parse does.
+// jsonFormat writes compact JSON with no trailing newline and no HTML escaping, as clients of the API expect. It reads with encoding/json: a repeated key takes the last value, as JSON.parse does.
 var jsonFormat = huma.Format{Marshal: marshalJSON, Unmarshal: json.Unmarshal}
 
 func marshalJSON(w io.Writer, v any) error {
@@ -104,7 +111,7 @@ func newErrorWithContext(ctx huma.Context, status int, msg string, errs ...error
 	case status == http.StatusUnprocessableEntity:
 		return validationOf(ctx, errs)
 	case status >= http.StatusInternalServerError:
-		return newEnvelope(apierr.Internal, false, "", nil)
+		return newEnvelope(apierr.Internal, undeclaredError, "", nil)
 	}
 	code, ok := codeByStatus[status]
 	if !ok {
@@ -116,7 +123,7 @@ func newErrorWithContext(ctx huma.Context, status int, msg string, errs ...error
 	case http.StatusRequestEntityTooLarge:
 		msg = ""
 	}
-	return newEnvelope(code, false, msg, nil)
+	return newEnvelope(code, undeclaredError, msg, nil)
 }
 
 // validationOf is the VALIDATION envelope of the errors huma raised for a request.
@@ -126,7 +133,7 @@ func validationOf(ctx huma.Context, errs []error) *envelope {
 			return oc.validation(errs)
 		}
 	}
-	return newEnvelope(apierr.Validation, true, "", apierr.ValidationData{Issues: issuesOf(errs)})
+	return newEnvelope(apierr.Validation, declaredError, "", apierr.ValidationData{Issues: issuesOf(errs)})
 }
 
 func asDetail(err error, target **huma.ErrorDetail) bool { return errors.As(err, target) }

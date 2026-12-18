@@ -15,8 +15,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
-// registerEntitlementRoutes adds the paid route and the count-limit route of the test build (enterprise code, like
-// server/ee/test-route.ts and server/ee/test-limit-route.ts in the TypeScript core).
+// registerEntitlementRoutes adds the paid route and the count-limit route of the test build (enterprise code).
 func registerEntitlementRoutes(a *api.API, ent Entitler) {
 	// A paid route: it answers only while the paid feature of the test build is on.
 	api.Raw(a, http.MethodGet, "/api/_test/paid-feature", guard.OptionalTenant(),

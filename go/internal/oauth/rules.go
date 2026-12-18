@@ -1,5 +1,5 @@
 // Package oauth is the OAuth 2.1 authorization server for MCP clients, on the tables of the better-auth
-// oauth-provider and jwt plugins (so the TypeScript and the Go server share one database and one set of tokens):
+// oauth-provider and jwt plugins (existing clients, keys and tokens stay valid):
 // authorize, consent, token, revoke and the signing keys; client registration (dynamic and by metadata document);
 // the discovery documents; the consent screens; and the check of an access token on the MCP endpoint.
 package oauth
@@ -241,11 +241,9 @@ func refuse(code, description string) *Refusal {
 }
 
 // AuthServerMetadata is the RFC 8414 document of the server: the document of @better-auth/oauth-provider
-// (metadata.ts authServerMetadata) without what this server does not serve (see trimAuthServerMetadata in the
-// TypeScript server).
+// (metadata.ts authServerMetadata) without what this server does not serve.
 func AuthServerMetadata(id Identity, cfg Config) map[string]any {
 	// private_key_jwt stays only when CIMD is on: a CIMD client may publish keys, a dynamic or CLI client never has any
-	// (trimAuthServerMetadata in the TypeScript server).
 	methods := []string{"none", "client_secret_basic", "client_secret_post"}
 	if cfg.CIMD {
 		methods = append(methods, "private_key_jwt")

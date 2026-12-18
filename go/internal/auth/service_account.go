@@ -14,6 +14,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // Mailer sends the emails of the account flows.
@@ -91,11 +92,11 @@ func (c ClientInfo) ptrs() (*string, *string) {
 }
 
 func (s *Accounts) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, true, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.Snapshot, fn)
 }
 
 func (s *Accounts) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, false, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, fn)
 }
 
 func (s *Accounts) isAdmin(email string, verified bool) bool {
@@ -541,7 +542,7 @@ func (s *Accounts) DeleteWithToken(ctx context.Context, user User, token string)
 	})
 }
 
-// Entry is the door a password sign-up comes through.
+// Entry is the route by which a password sign-up arrives.
 type Entry int
 
 // The entry points.
@@ -626,8 +627,7 @@ func orClosed(err error) error {
 	return errSignupClosed()
 }
 
-// createPasswordAccount re-asks the sign-up rule inside the transaction (the user-create hook of the
-// TypeScript server) and inserts the user, its credential account and a session.
+// createPasswordAccount re-asks the sign-up rule inside the transaction (the user-create hook) and inserts the user, its credential account and a session.
 func (s *Accounts) createPasswordAccount(ctx context.Context, tx db.Unscoped, in NewAccountInput, email, hash string) (NewSession, error) {
 	ok, err := s.passwordSignupAllowedIn(ctx, tx, email, in.InvitationID)
 	if err != nil {

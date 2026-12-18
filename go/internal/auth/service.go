@@ -8,6 +8,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // Service holds the credential checks of the auth module.
@@ -183,7 +184,7 @@ func (s *Service) SessionPrincipal(ctx context.Context, sess Session) (Principal
 // is within its rate limit (*RateLimitError); and what it points to still allows access.
 // UNAUTHORIZED for a key that is not usable (its owner or organization is gone), FORBIDDEN when it is
 // valid but the project or the membership no longer allows access. A database failure is returned as
-// is (a 500, as in the TypeScript server).
+// is (a 500).
 //
 // The checks run in short transactions, and the one statement that writes the key (the rate window and
 // its use) is a transaction of its own, so concurrent requests of one key wait for each other only for
@@ -342,10 +343,10 @@ func (s *Service) checkProject(ctx context.Context, p Principal) (Principal, err
 
 // read runs fn in a read-only transaction outside any tenant (the tables of the better-auth plugins have no policy).
 func (s *Service) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, true, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.Snapshot, fn)
 }
 
 // write runs fn in a read-write transaction outside any tenant.
 func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, false, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, fn)
 }

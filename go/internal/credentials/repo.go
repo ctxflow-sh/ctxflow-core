@@ -1,7 +1,7 @@
 // Package credentials manages the programmatic credentials of the API: the service keys of an
 // organization (CI) and the personal access tokens of a user (scripts). It writes the rows of the
-// better-auth api-key plugin in the format the plugin stores, so the TypeScript and the Go server
-// can share one database; checking a key on a request is the auth module.
+// better-auth api-key plugin in the format the plugin stores, so existing
+// keys stay valid; checking a key on a request is the auth module.
 package credentials
 
 import (
@@ -69,18 +69,18 @@ func disableOwned(ctx context.Context, tx db.Unscoped, kind Kind, referenceID, i
 }
 
 // insert stores a new credential and returns its row.
-func insert(ctx context.Context, tx db.Unscoped, k newKey) (Credential, error) {
+func insert(ctx context.Context, tx db.Unscoped, key newKey) (Credential, error) {
 	row, err := New(db.Q(tx)).InsertKey(ctx, InsertKeyParams{
-		ID:          k.ID,
-		ConfigID:    string(k.Kind),
-		Name:        &k.Name,
-		Start:       &k.Start,
-		ReferenceID: k.ReferenceID,
-		Prefix:      &k.Prefix,
-		KeyHash:     k.KeyHash,
-		ExpiresAt:   &k.ExpiresAt,
-		Now:         k.Now,
-		Metadata:    &k.Metadata,
+		ID:          key.ID,
+		ConfigID:    string(key.Kind),
+		Name:        &key.Name,
+		Start:       &key.Start,
+		ReferenceID: key.ReferenceID,
+		Prefix:      &key.Prefix,
+		KeyHash:     key.KeyHash,
+		ExpiresAt:   &key.ExpiresAt,
+		Now:         key.Now,
+		Metadata:    &key.Metadata,
 	})
 	if err != nil {
 		return Credential{}, fmt.Errorf("insert credential: %w", err)

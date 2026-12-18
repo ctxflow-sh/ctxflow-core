@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	// lockKey is the key of the session advisory lock. It is the one of scripts/db-migrate.ts, so the TypeScript
-	// migrator and this one exclude each other while both exist.
+	// lockKey is the key of the session advisory lock. scripts/db-migrate.ts takes the same key, so the drizzle migrator
+	// and this one exclude each other.
 	lockKey = "ctxflow:db-migrate"
 	// lockPoll is how often a run that waits for the lock tries again.
 	lockPoll = 500 * time.Millisecond
@@ -280,8 +280,7 @@ func (m *Migrator) Status(ctx context.Context) error {
 
 // Verify is the boot guard: it returns an error matching ErrSchema when the schema is behind the embedded migrations,
 // or when the database was migrated by drizzle and is not adopted. ahead is true when the database has migrations this
-// build does not know (an older build started after an upgrade, or the TypeScript server applied a newer drizzle
-// migration after the adoption): the caller should log a warning and go on. It only reads, as the app role.
+// build does not know (an older build started after an upgrade, or a drizzle migration was applied after the adoption): the caller should log a warning and go on. It only reads, as the app role.
 func Verify(ctx context.Context, db *sql.DB) (ahead bool, err error) {
 	st, err := readState(ctx, db)
 	if err != nil {

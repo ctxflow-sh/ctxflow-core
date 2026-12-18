@@ -19,7 +19,7 @@ var (
 	reMissing    = regexp.MustCompile(`^required (\w+) parameter is missing$`)
 )
 
-// zodMessage words a huma validation message like the zod message the TypeScript core sends, for
+// zodMessage words a huma validation message like the zod message that the contract promises, for
 // the rules the SPA shows to users. A message it does not know stays as huma wrote it.
 func (oc *opContext) zodMessage(d *huma.ErrorDetail) string {
 	msg := d.Message

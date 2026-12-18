@@ -19,6 +19,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // FetchKind says what a Fetcher reads: the metadata document of a client, or its key set.
@@ -95,11 +96,11 @@ func (s *Service) RegisterTestDocument(clientID string, document []byte) {
 }
 
 func (s *Service) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, true, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.Snapshot, fn)
 }
 
 func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, false, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, fn)
 }
 
 // Prepare stores what the plugin stores when it starts: the protected resource.
@@ -583,7 +584,7 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 	return total, nil
 }
 
-// RegisterJob adds the sweep to runner, to run every minute as the cron of the Node server did.
+// RegisterJob adds the sweep to runner, to run every minute.
 func (s *Service) RegisterJob(runner *jobs.Runner) error {
 	return runner.Register(jobs.Job{Name: SweepJob, Interval: time.Minute, Run: func(ctx context.Context) error {
 		_, err := s.Sweep(ctx)

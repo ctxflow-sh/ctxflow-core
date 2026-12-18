@@ -1,7 +1,7 @@
 package apierr
 
 // The data payloads of the codes that carry one. The enum and nullable tags feed the OpenAPI
-// document; the JSON names are the wire names of the TypeScript contract.
+// document; the JSON names are the wire names of the contract.
 
 // ValidationIssue is one failed field of a VALIDATION error, in the form a client shows next to it.
 type ValidationIssue struct {

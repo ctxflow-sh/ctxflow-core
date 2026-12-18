@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // Repo holds the database access of the instance module.
@@ -19,7 +20,7 @@ func NewRepo(pool *db.Pool) *Repo {
 
 // Ping makes a round trip to the database; it fails when it cannot be reached.
 func (r *Repo) Ping(ctx context.Context) error {
-	err := db.WithoutTenant(ctx, r.pool, false, func(ctx context.Context, tx db.Unscoped) error {
+	err := db.WithoutTenant(ctx, r.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) error {
 		_, err := New(db.Q(tx)).Ping(ctx)
 		return err
 	})
@@ -40,7 +41,7 @@ type DBRole struct {
 // IngestAgeSeconds is the age in seconds of the newest ledger event of the whole deployment, by the database clock;
 // false when there is none.
 func (r *Repo) IngestAgeSeconds(ctx context.Context) (age float64, found bool, err error) {
-	err = db.WithoutTenant(ctx, r.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err = db.WithoutTenant(ctx, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		age, err = New(db.Q(tx)).IngestAgeSeconds(ctx)
 		return err
 	})
@@ -52,7 +53,7 @@ func (r *Repo) IngestAgeSeconds(ctx context.Context) (age float64, found bool, e
 
 // PendingRebuildChains counts the chains whose projection tag is not tag, up to limit.
 func (r *Repo) PendingRebuildChains(ctx context.Context, tag string, limit int32) (n int32, err error) {
-	err = db.WithoutTenant(ctx, r.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err = db.WithoutTenant(ctx, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		n, err = New(db.Q(tx)).CountPendingRebuildChains(ctx, CountPendingRebuildChainsParams{Tag: tag, MaxRows: limit})
 		return err
 	})
@@ -64,7 +65,7 @@ func (r *Repo) PendingRebuildChains(ctx context.Context, tag string, limit int32
 
 // CurrentRole is the database role of the connection.
 func (r *Repo) CurrentRole(ctx context.Context) (role DBRole, err error) {
-	err = db.WithoutTenant(ctx, r.pool, true, func(ctx context.Context, tx db.Unscoped) error {
+	err = db.WithoutTenant(ctx, r.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) error {
 		row, err := New(db.Q(tx)).CurrentRole(ctx)
 		role = DBRole{Name: row.Name, Superuser: row.Superuser, Privileged: row.Superuser || row.BypassRls}
 		return err

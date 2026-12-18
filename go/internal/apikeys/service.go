@@ -7,6 +7,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 const (
@@ -38,7 +39,7 @@ func (s *Service) ResolveBearer(ctx context.Context, authorization string) (*Key
 		return nil, nil
 	}
 	var key *Key
-	err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) (err error) {
+	err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
 		key, err = resolveByHash(ctx, tx, secretbox.SHA256Hex(secret))
 		return err
 	})
@@ -59,7 +60,7 @@ func (s *Service) RecordRejection(ctx context.Context, authorization string) err
 	if !s.remember(prefix) {
 		return nil
 	}
-	return db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) error {
+	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) error {
 		return recordRejection(ctx, tx, secretbox.SHA256Hex(secret), prefix)
 	})
 }
