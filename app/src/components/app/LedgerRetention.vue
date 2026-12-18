@@ -144,7 +144,8 @@ const shortens = computed(
         class="text-sm text-warning"
         :data-testid="`ledger-warning-${slug}`"
       >
-        Rows older than the new limit are deleted at the next daily sweep.
+        Rows older than the new limit stop showing now and are deleted later by
+        a background sweep.
       </p>
     </div>
   </form>
