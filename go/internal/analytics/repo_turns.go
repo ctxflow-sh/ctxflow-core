@@ -235,3 +235,57 @@ func labelSpanOf(r DetailSpansRow) trace.LabelSpan {
 		LlmModel: r.LlmModel, LlmTokensIn: r.LlmTokensIn, LlmTokensOut: r.LlmTokensOut,
 	}
 }
+
+// loadRecordArtifacts is the records each write span declared as written, by span row id.
+func loadRecordArtifacts(ctx context.Context, tx db.TenantTx, env db.Environment, spanIDs []int64) (map[int64][]artifactRef, error) {
+	out := map[int64][]artifactRef{}
+	if len(spanIDs) == 0 {
+		return out, nil
+	}
+	rows, err := New(db.Q(tx)).RecordArtifacts(ctx, RecordArtifactsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: spanIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("record artifacts: %w", err)
+	}
+	for _, r := range rows {
+		out[r.SpanID] = append(out[r.SpanID], artifactRef{spanRowID: r.SpanID, ref: r.ArtifactRef, version: r.VersionLabel})
+	}
+	return out, nil
+}
+
+// chunkKey is the key of a chunk in the map of loadChunkOrdinals: its document and its item ref.
+func chunkKey(sourceID, itemRef string) string { return sourceID + "\x00" + itemRef }
+
+// loadChunkOrdinals is the number of each chunk in its document, by chunkKey.
+func loadChunkOrdinals(ctx context.Context, tx db.TenantTx, env db.Environment, sourceIDs, itemRefs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(sourceIDs) == 0 || len(itemRefs) == 0 {
+		return out, nil
+	}
+	rows, err := New(db.Q(tx)).ChunkOrdinals(ctx, ChunkOrdinalsParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SourceIds: sourceIDs, ItemRefs: itemRefs,
+		Floor: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("chunk ordinals: %w", err)
+	}
+	for _, r := range rows {
+		out[chunkKey(r.SourceID, r.ItemRef)] = int(r.Ordinal)
+	}
+	return out, nil
+}
+
+// loadRunName is the name a pipeline run declares; nil when it declares none.
+func loadRunName(ctx context.Context, tx db.TenantTx, env db.Environment, runRef string) (*string, error) {
+	name, err := New(db.Q(tx)).PipelineRunName(ctx, PipelineRunNameParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, PipelineRef: runRef, Floor: env.ReceivedFrom(),
+	})
+	if errors.Is(err, db.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("run name: %w", err)
+	}
+	return &name, nil
+}

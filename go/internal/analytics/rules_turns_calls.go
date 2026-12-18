@@ -398,13 +398,13 @@ const maxInsideSteps = 50
 
 // traceStep is a step span of the turn's trace that places a record write: its ancestors and its children.
 type traceStep struct {
-	spanRef    string
-	parentRef  *string
-	name       string
-	status     string
-	attempt    *int32
-	startedAt  time.Time
-	endedAt    *time.Time
+	spanRef   string
+	parentRef *string
+	name      string
+	status    string
+	attempt   *int32
+	startedAt time.Time
+	endedAt   *time.Time
 }
 
 func stepRowOf(s *DetailSpan) *traceStep {
@@ -749,7 +749,9 @@ func transportCarrierOf(http *DetailSpan, rows []*DetailSpan) *DetailSpan {
 	return nil
 }
 
-func isToolRowSpan(s *DetailSpan) bool { return s.ToolKind != nil && isToolRowOf(*s.ToolKind, s.ToolName) }
+func isToolRowSpan(s *DetailSpan) bool {
+	return s.ToolKind != nil && isToolRowOf(*s.ToolKind, s.ToolName)
+}
 
 func msOf(t *time.Time) *int64 {
 	if t == nil {
