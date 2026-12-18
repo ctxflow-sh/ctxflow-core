@@ -1,6 +1,6 @@
 /**
  * Block: demo agent (`instance.demoAgent.get`, `demoAgent.create`, `demoAgent.session`). Written from
- * the contract (`shared/contract/demo-agent.ts`) and `shared/demo-agent/**`.
+ * the API spec (`go/openapi.json`) and `shared/demo-agent/**`.
  * The session answers 503 when the service is unreachable, and a 5xx leaves no persisted effect.
  */
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ import { createServer as createNetServer } from "node:net";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import { projectSchema } from "../../shared/contract/projects";
+import { projectSchema } from "./project-schema.ts";
 import { spanPageSchema } from "../../shared/trace-read";
 import {
   EMBED_TOKEN_MAX_SECONDS,

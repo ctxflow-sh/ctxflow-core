@@ -1,6 +1,6 @@
 /**
  * Block: ingest API keys (`projectEnvironments.apiKeys.*`), their use on `POST /v1/traces` and
- * `GET /v1/whoami`. Written from the contract (`shared/contract/**`).
+ * `GET /v1/whoami`. Written from the API spec (`go/openapi.json`).
  */
 import { createHash } from "node:crypto";
 import postgres from "postgres";

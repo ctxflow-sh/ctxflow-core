@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { isContractProcedure } from "@orpc/contract";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import { contract } from "../../shared/contract/index.ts";
 import { postTraces, startServer, type RunningServer } from "./harness.ts";
+import { errorEnvelope } from "./error-envelope.ts";
+import { specOperations } from "./openapi.ts";
 import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
 
 let admin: postgres.Sql;
@@ -40,20 +40,11 @@ afterAll(async () => {
   rmSync(noticesDir, { recursive: true, force: true });
 });
 
-/** The error envelope of every error under `/api/v1` (contract: `shared/contract/errors.ts`). */
-const envelopeSchema = z.object({
-  defined: z.boolean(),
-  code: z.string(),
-  status: z.number(),
-  message: z.string(),
-  data: z.unknown().optional(),
-});
-
 function expectEnvelope(
   body: unknown,
   status: number,
-): z.infer<typeof envelopeSchema> {
-  const parsed = envelopeSchema.parse(body);
+): z.infer<typeof errorEnvelope> {
+  const parsed = errorEnvelope.parse(body);
   expect(parsed.status).toBe(status);
   return parsed;
 }
@@ -375,26 +366,7 @@ describe("CSRF on cookie mutations (go/internal/auth, `csrf`)", () => {
 });
 
 describe("GET /api/v1/openapi.json (README: public spec)", () => {
-  /** Every procedure of the contract that is `done` and `public`, as `METHOD path` and operationId. */
-  function publicProcedures(
-    node: unknown,
-    found: { key: string; operationId: string }[] = [],
-  ) {
-    if (isContractProcedure(node)) {
-      const def = node["~orpc"];
-      if (def.meta.status === "done" && def.meta.audience === "public") {
-        found.push({
-          key: `${String(def.route.method)} ${String(def.route.path)}`,
-          operationId: String(def.route.operationId),
-        });
-      }
-    } else if (typeof node === "object" && node !== null) {
-      for (const child of Object.values(node)) publicProcedures(child, found);
-    }
-    return found;
-  }
-
-  it("serves JSON, without credentials, that lists every public procedure of the contract and no other", async () => {
+  it("serves JSON, without credentials, that lists every public operation of the API spec and no other", async () => {
     const res = await fetch(`${server.baseUrl}/api/v1/openapi.json`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("json");
@@ -416,7 +388,9 @@ describe("GET /api/v1/openapi.json (README: public spec)", () => {
       }
     }
     const expected = new Map(
-      publicProcedures(contract).map((p) => [p.key, p.operationId]),
+      specOperations()
+        .filter((p) => p.status === "done" && p.audience === "public")
+        .map((p) => [p.key, p.operationId]),
     );
     expect(expected.size).toBeGreaterThan(0);
     expect(Object.fromEntries(documented)).toEqual(

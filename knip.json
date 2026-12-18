@@ -16,9 +16,5 @@
   },
   "ignoreDependencies": ["jscpd"],
   "ignoreBinaries": ["go"],
-  "ignoreIssues": {
-    "shared/license.ts": ["exports", "types"],
-    "shared/contract/conventions.ts": ["exports", "types"]
-  },
   "ignore": ["app/src/generated/**"]
 }

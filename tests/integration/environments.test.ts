@@ -1,7 +1,7 @@
 /**
  * Environments: the life of an environment through the API (create, rename, settings, delete,
  * restore, "Delete now", purge sweep) and the error tables (roles, another organization, invalid
- * input). Written from the contract (`shared/contract/project-environments.ts`).
+ * input). Written from the API spec (`go/openapi.json`).
  */
 import postgres from "postgres";
 import { z } from "zod";
@@ -22,7 +22,7 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
-import { projectSchema } from "../../shared/contract/projects";
+import { projectSchema } from "./project-schema.ts";
 import {
   deleteImpactSchema,
   deleteResultSchema,

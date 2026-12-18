@@ -1,7 +1,7 @@
 /**
  * Projects: the life of a project through the API (create, read, rename, settings, delete, restore,
  * "Delete now", purge sweep) and the error tables (roles, another organization, invalid input).
- * Written from the contract (`shared/contract/projects.ts`).
+ * Written from the API spec (`go/openapi.json`).
  */
 import postgres from "postgres";
 import { z } from "zod";
@@ -18,7 +18,7 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
-import { projectSchema } from "../../shared/contract/projects";
+import { projectSchema } from "./project-schema.ts";
 import {
   deleteImpactSchema,
   deleteResultSchema,
@@ -1111,7 +1111,7 @@ describe("projects: invalid input", () => {
     },
   );
 
-  it("a project id that is not a uuid is an opaque string (contract: idSchema, non-empty string): the environment list answers 404 NOT_FOUND", async () => {
+  it("a project id that is not a uuid is an opaque string (an id is a non-empty string): the environment list answers 404 NOT_FOUND", async () => {
     const res = await api(
       server,
       ownerOf(world),

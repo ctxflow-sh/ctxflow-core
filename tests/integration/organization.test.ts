@@ -1,7 +1,7 @@
 /**
  * Organization deletion lifecycle (delete, impact, restore, "Delete now", purge sweep), the effect
  * on the keys of the organization, the transfer of ownership and the account delete.
- * Written from the contract (`shared/contract/org.ts`).
+ * Written from the API spec (`go/openapi.json`).
  */
 import postgres from "postgres";
 import { z } from "zod";
@@ -29,7 +29,7 @@ import {
   purgeNowResultSchema,
   restoreResultSchema,
 } from "../../shared/purge";
-import { projectSchema } from "../../shared/contract/projects";
+import { projectSchema } from "./project-schema.ts";
 
 const DAY_MS = 86_400_000;
 const ORG = "/api/v1/organization";

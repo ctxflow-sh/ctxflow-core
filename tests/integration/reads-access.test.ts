@@ -25,7 +25,7 @@ import {
   RANGE_D1,
   RANGE_D2,
   chunkScenario,
-  contractProcedures,
+  apiProcedures,
   erasureScenario,
   ingestSpans,
   query,
@@ -148,7 +148,7 @@ const mayCall = (name: string, c: ReadCase) =>
 
 describe("read procedures: who may call them (shared/access.ts: every role reads; owner and admin for the user-id lists)", () => {
   it("has a case for every read procedure of the contract, and only for them", () => {
-    const procedures = contractProcedures();
+    const procedures = apiProcedures();
     const excluded = Object.keys(EXCLUDED);
     // every exclusion names a procedure that exists
     expect(
