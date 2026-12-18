@@ -87,6 +87,34 @@ Same behaviour as the TypeScript core (`server/http/require-*.ts`), on the same 
 - **Intentional divergence:** when a session is renewed on read, the Go server writes the session cookie again (`Set-Cookie`, same attributes as better-auth, `Max-Age` 7 days). The TypeScript API routes renew the row but only `/api/auth/get-session` rewrites the cookie. Remove `setSessionCookie` in `internal/auth/http.go` for exact parity.
 - `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After`, `WWW-Authenticate` and `Set-Cookie`; without it those headers are not sent.
 
+## Background work without crons
+
+There is no cron, no queue and no job table. Physical clean-up (the purge sweep of what was soft-deleted) runs as named
+jobs of the process (`internal/platform/jobs`). Correctness never depends on a job: what a job does late, or not at
+all, only delays the removal of data that is already hidden from every read.
+
+- A job is a name, an interval and a function. A module registers its jobs on the runner when it is built (the purge
+  module registers `purge:sweep`, every minute, as the Node server's cron did).
+- `ctxflow serve` starts the runner: each job runs once at start-up (so a container that lives less than a minute still
+  sweeps) and then every interval, with a jitter of 10% so replicas do not tick together. On shutdown the context ends
+  and the process waits for the runs in progress.
+- Every run takes the transaction-level advisory lock `pg_try_advisory_xact_lock(hashtextextended('ctxflow:job:<name>', 0))`
+  in a transaction on a dedicated pooled connection. That transaction stays open and idle for the whole run, while the
+  job works on other connections, and ends (rollback) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer, Hyperdrive):
+  the lock could stay on a server connection that the pooler hands to another client, and the unlock could hit another
+  backend. A transaction is pinned to one server connection, so this lock is safe there. N replicas, the tickers and
+  `ctxflow sweep` never run one job at once; a run that finds the lock taken skips (it logs `job skipped`). If the process
+  dies, the transaction ends and the lock goes; the sweep steps are idempotent, so the next run goes on. The idle
+  transaction has `SET LOCAL idle_in_transaction_session_timeout = 30min`, so the server does not kill it mid-run
+  but still ends a hung one.
+- Inside one process each job also has a mutex: the ticker, the "Delete now" kick and the test-build route all go
+  through `Runner.Run`, so they never overlap. The ticker skips when a run is in progress; the others wait for it and run
+  again, so the work the caller did just before is seen.
+- `ctxflow sweep [job...]` runs the named jobs (all by default) once, with the same lock, and exits non-zero when one
+  fails (2 for an unknown name). A job another process is running is skipped, which is not a failure. Use it from an
+  external scheduler (a Kubernetes CronJob) with `CTXFLOW_JOBS=off` on the servers.
+- `CTXFLOW_JOBS=off` stops `serve` from running jobs; any other value than `on` or `off` is refused.
+
 ## Account flows (`internal/auth`, `/api/auth/*`)
 
 The routes of better-auth that the app and the tests call, on the same wire, tables and stored formats: `get-session`, `sign-in/email`, `sign-out`, `change-password`, `sign-in/magic-link`, `magic-link/verify`, `delete-user` (and its `callback`), `sign-in/social`, `callback/{provider}` and `error`. The account entry points of the contract are `getAuthProviders`, `createFirstAdmin`, `joinWithInvitation` and `getPasswordStatus`. Everything else better-auth serves is not here: the organization routes and the OAuth server belong to their own modules, and the sign-up, reset and verification routes stay closed (404) as in the TypeScript core.

@@ -76,6 +76,27 @@ sql:
         package: auth
         out: internal/auth
   - <<: *module
+    queries: internal/purge/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: purge
+        out: internal/purge
+  - <<: *module
+    queries: internal/environments/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: environments
+        out: internal/environments
+  - <<: *module
+    queries: internal/envkeys/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: envkeys
+        out: internal/envkeys
+  - <<: *module
     queries: internal/credentials/queries.sql
     gen:
       go:
@@ -108,6 +129,20 @@ sql:
           - db_type: "timestamptz"
             nullable: true
             go_type: { import: "time", type: "Time", pointer: true }
+  - <<: *module
+    queries: internal/limits/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: limits
+        out: internal/limits
+  - <<: *module
+    queries: internal/license/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: license
+        out: internal/license
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

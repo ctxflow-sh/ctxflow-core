@@ -229,6 +229,12 @@ func InstanceAdmins(raw string) map[string]bool {
 	return out
 }
 
+// IsInstanceAdmin is true when the email is verified and listed in admins (case-insensitive). With the list empty
+// nobody is an administrator.
+func IsInstanceAdmin(admins map[string]bool, email string, verified bool) bool {
+	return verified && admins[strings.ToLower(email)]
+}
+
 // Session lifetime of better-auth, with its defaults: a session lives expiresIn and is renewed on
 // read once updateAge has passed since the last renewal.
 const (

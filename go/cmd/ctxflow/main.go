@@ -17,17 +17,24 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
@@ -38,7 +45,7 @@ const shutdownGrace = 25 * time.Second
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt] | ctxflow span rebuild [options]"
+const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt] | ctxflow sweep [job...] | ctxflow span rebuild [options]"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -46,7 +53,7 @@ func main() {
 
 func run(args []string) int {
 	logger := logging.New(os.Stdout, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate" && args[0] != "span") || (args[0] == "serve" && len(args) != 1) ||
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span") || (args[0] == "serve" && len(args) != 1) ||
 		(args[0] == "span" && (len(args) < 2 || args[1] != "rebuild")) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -66,11 +73,16 @@ func run(args []string) int {
 		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
 	case "span":
 		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
+	case "sweep":
+		err = sweep(ctx, logger, args[1:])
 	default:
 		err = serve(ctx, logger)
 	}
 	if err != nil {
 		logger.Error("command failed", "command", args[0], "error", err.Error())
+		if errors.Is(err, jobs.ErrUnknown) {
+			return 2
+		}
 		return 1
 	}
 	return 0
@@ -81,6 +93,21 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
+
+	instanceCfg, err := instance.LoadConfig(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if instanceCfg.DemoAgentWarning != "" {
+		logger.Warn("demo-agent: " + instanceCfg.DemoAgentWarning)
+	}
+	licenseCfg, err := license.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	licenseCfg.TrustedIPHeader = cfg.TrustedIPHeader
+	licenseCfg.AuthSecret, licenseCfg.BaseURL, licenseCfg.Version = cfg.AuthSecret, cfg.BaseURL, version
+	licenseCfg.InstanceAdmins = auth.InstanceAdmins(cfg.InstanceAdmins)
 
 	acfg, mailer, err := accountSettings(cfg, logger)
 	if err != nil {
@@ -100,43 +127,50 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	accounts := auth.NewAccounts(pool, acfg, mailer, nil, logger)
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
-	instance.Register(contract, instance.NewRepo(pool))
-	limits, err := ingest.ParseLimits(os.Getenv)
-	if err == nil {
-		err = ingest.ValidateLimits(os.Getenv)
+	licenses := license.NewService(pool, licenseCfg, logger)
+	meter := limits.NewService(pool, licenses, logger)
+	instances := instance.NewService(instance.NewRepo(pool), instanceCfg, licenses, meter, logger)
+	if err := instances.AssertAppRole(ctx); err != nil {
+		return err
 	}
+	instance.Register(contract, instances)
+	license.Register(contract, licenses)
+	runner := jobs.New(pool, logger)
+	purger, err := registerTenancy(ctx, logger, contract, pool, runner, licenses)
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return err
 	}
-	upgradeMode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
+	kicker, err := registerIngest(ctx, logger, contract, pool, runner, instances)
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return err
 	}
-	projections := projection.NewService(pool, logger)
-	background := projection.NewBackground(projections, logger)
-	kick := func() {}
-	if upgradeMode != projection.UpgradeManual {
-		kick = func() { background.Kick(ctx) }
-	}
-	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
-	ingest.NewHandler(ingestService, apikeys.NewService(pool), limits, logger).Register(contract)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
-	projection.Register(contract, projections, kick)
 	analytics.Register(contract, analytics.NewService(pool))
-	testbuild.Register(contract)
+	testbuild.Register(contract, testbuild.Hooks{
+		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
+		PurgeIdle: purger.WhenIdle,
+		Entitler:  licenses,
+	})
 	apiHandler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}
 	handler := auth.Middleware(authCfg, apiHandler)
 
-	kick()
-	defer background.Wait()
+	licenses.InstallEnvCert(ctx)
+	licenses.StartEnvActivation(ctx)
+
+	if cfg.JobsEnabled() {
+		runner.Start(ctx)
+	} else {
+		logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
+	}
+	defer drainJobs(ctx, logger, runner, purger, kicker)
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
 	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
@@ -144,6 +178,109 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	logger.Info("server stopped")
 	return nil
+}
+
+// registerIngest declares the ingest operations, with the span projection in the append transaction, and the rebuild
+// status. The limits come from the environment.
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service) (*projection.Kicker, error) {
+	ingestLimits, err := ingest.ParseLimits(os.Getenv)
+	if err == nil {
+		err = ingest.ValidateLimits(os.Getenv)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	projections := projection.NewService(pool, logger)
+	kicker, err := registerProjection(ctx, logger, instances, runner, projections)
+	if err != nil {
+		return nil, err
+	}
+	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
+	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
+	return kicker, nil
+}
+
+// drainJobs waits for the runs in progress. The jobs and a purge that "delete now" started share the process context,
+// which ends with the server; this runs before the pool closes.
+func drainJobs(ctx context.Context, logger *slog.Logger, runner *jobs.Runner, purger *purge.Service, kicker *projection.Kicker) {
+	runner.Wait()
+	kicker.Wait()
+	idle, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	defer cancel()
+	if err := purger.WhenIdle(idle); err != nil {
+		logger.Warn("a purge was still running at shutdown", "error", err.Error())
+	}
+}
+
+// registerProjection plugs the rebuild into the instance status. The background rebuild is a job of the runner,
+// unless CTXFLOW_UPGRADE_MODE is manual (then `ctxflow sweep span:rebuild` or `ctxflow span rebuild` does it). The
+// status request kicks it when chains are pending.
+func registerProjection(ctx context.Context, logger *slog.Logger, instances *instance.Service, runner *jobs.Runner, projections *projection.Service) (*projection.Kicker, error) {
+	mode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	kicker := projection.NewKicker(ctx, func(ctx context.Context) error {
+		_, err := runner.Run(ctx, projection.JobName)
+		return err
+	}, logger)
+	kick := func() {}
+	if mode != projection.UpgradeManual {
+		if err := projections.RegisterJob(runner); err != nil {
+			return nil, err
+		}
+		kick = kicker.Kick
+	}
+	instances.OnRebuildPending(kick)
+	return kicker, nil
+}
+
+// sweep runs the named jobs (all of them when none is named) once, with the same lock as the in-process runner, for an
+// external scheduler. A job another process is running is skipped, which is not a failure.
+func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
+	cfg, err := config.LoadSweep()
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	runner := jobs.New(pool, logger)
+	if _, err := purge.NewService(ctx, pool, runner, logger); err != nil {
+		return err
+	}
+	if err := projection.NewService(pool, logger).RegisterJob(runner); err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		names = runner.Names()
+	}
+	var errs []error
+	for _, name := range names {
+		if _, err := runner.Run(ctx, name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// registerTenancy declares the operations of projects, environments and their ingest keys. It returns the purge
+// service, which also runs the sweep.
+func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, ent *license.Service) (*purge.Service, error) {
+	ledgerRetention, err := config.LedgerRetentionFromEnv(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	purger, err := purge.NewService(ctx, pool, runner, logger)
+	if err != nil {
+		return nil, err
+	}
+	projects.Register(contract, projects.NewService(pool, ent, purger, ledgerRetention))
+	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
+	envkeys.Register(contract, envkeys.NewService(pool))
+	return purger, nil
 }
 
 // accountSettings reads the sign-in, sign-up and mail settings and refuses an invalid combination.
