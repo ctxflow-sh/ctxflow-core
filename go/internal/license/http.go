@@ -164,7 +164,7 @@ func registerInstanceCert(a *api.API, svc *Service) {
 		key, hasKey := trimmed(in.Body.Key)
 		token, hasToken := trimmed(in.Body.ActivationToken)
 		if !hasKey && !hasToken {
-			return nil, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: "Invalid input"}})
+			return nil, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{}, Message: "expected key or activationToken to be present"}})
 		}
 		if hasKey {
 			token = ""
@@ -183,7 +183,7 @@ func registerInstanceCert(a *api.API, svc *Service) {
 	}, guard.InstanceAdmin(), func(ctx context.Context, _ guard.SessionUser, in *certInput) (*statusOutput, error) {
 		cert := strings.TrimSpace(in.Body.Cert)
 		if cert == "" {
-			return nil, issue("cert", "Too small: expected string to have >=1 characters")
+			return nil, issue("cert", "expected length >= 1")
 		}
 		status, err := svc.InstallInstanceCert(ctx, cert)
 		return statusOutputOf(status, err)

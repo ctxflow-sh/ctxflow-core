@@ -93,7 +93,7 @@ func call(a *api.API, r *http.Request, id string, raw json.RawMessage) *gosdk.Ca
 	args := map[string]json.RawMessage{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return textResult(failureText(toolFailure{Code: string(apierr.Validation), Message: "Invalid input: expected object"}), true)
+			return textResult(failureText(toolFailure{Code: string(apierr.Validation), Message: "expected object"}), true)
 		}
 	}
 	reply := a.Invoke(r, id, args)

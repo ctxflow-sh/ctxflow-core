@@ -45,7 +45,7 @@ type toolStatsOutput struct{ Body ToolStatsPageBody }
 func parseBound(field, text string) (time.Time, error) {
 	t, err := time.Parse(time.RFC3339Nano, text)
 	if err != nil {
-		return time.Time{}, validationAt(field, "Invalid ISO datetime")
+		return time.Time{}, validationAt(field, "expected string to be RFC 3339 date-time")
 	}
 	return t, nil
 }

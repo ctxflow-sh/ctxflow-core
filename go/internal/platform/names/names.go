@@ -26,9 +26,9 @@ func Trim(name string, max int) (string, error) {
 	name = strings.TrimSpace(name)
 	switch n := len(utf16.Encode([]rune(name))); {
 	case n < 1:
-		return "", Issue("Too small: expected string to have >=1 characters")
+		return "", Issue("expected length >= 1")
 	case n > max:
-		return "", Issue("Too big: expected string to have <=" + strconv.Itoa(max) + " characters")
+		return "", Issue("expected length <= " + strconv.Itoa(max))
 	}
 	return name, nil
 }

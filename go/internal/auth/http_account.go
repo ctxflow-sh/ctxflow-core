@@ -114,7 +114,7 @@ func registerAccountOperations(a *api.API, svc *Accounts, rt *routes) {
 func (rt *routes) createAccount(ctx context.Context, in NewAccountInput) (*createdOutput, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return nil, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"name"}, Message: "Too small: expected string to have >=1 characters"}})
+		return nil, apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"name"}, Message: "expected length >= 1"}})
 	}
 	in.Client = clientOf(ctx)
 	ns, err := rt.svc.SignUp(ctx, in)

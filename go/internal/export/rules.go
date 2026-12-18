@@ -205,11 +205,7 @@ func ParseQuery(values map[string][]string) (Query, []QueryIssue) {
 				}
 			}
 		}
-		quoted := make([]string, len(allowed))
-		for i, a := range allowed {
-			quoted[i] = strconv.Quote(a)
-		}
-		issues = append(issues, QueryIssue{name, "Invalid option: expected one of " + strings.Join(quoted, "|")})
+		issues = append(issues, QueryIssue{name, `expected value to be one of "` + strings.Join(allowed, ", ") + `"`})
 		return "", false
 	}
 	format, formatOK := one("format", "ndjson", "csv")

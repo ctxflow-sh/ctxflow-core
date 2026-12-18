@@ -136,12 +136,12 @@ func (in *provenanceInput) expandKeys() ([]string, error) {
 			continue
 		}
 		if len(k) > 400 {
-			issues = append(issues, apierr.ValidationIssue{Path: []any{"expand", len(keys)}, Message: "Too big: expected string to have <=400 characters"})
+			issues = append(issues, apierr.ValidationIssue{Path: []any{"expand", len(keys)}, Message: "expected length <= 400"})
 		}
 		keys = append(keys, k)
 	}
 	if len(keys) > maxExpandKeys {
-		issues = append(issues, apierr.ValidationIssue{Path: []any{"expand"}, Message: "Too big: expected array to have <=8 items"})
+		issues = append(issues, apierr.ValidationIssue{Path: []any{"expand"}, Message: "expected array length <= 8"})
 	}
 	if len(issues) > 0 {
 		return nil, apierr.NewValidation(issues)
