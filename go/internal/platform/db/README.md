@@ -1,6 +1,6 @@
 # platform/db
 
-The data layer entry point: the pgx pool and the transactions of the use cases. Port of `server/utils/tenant.ts` and `server/utils/db.ts`.
+The data layer entry point: the pgx pool and the transactions of the use cases.
 
 ## Entry points
 
@@ -11,10 +11,10 @@ The data layer entry point: the pgx pool and the transactions of the use cases. 
 | `tx.Savepoint(ctx, fn)`                                                                                 | nested transaction with its own handle; an error rolls back to the savepoint only                                                                                                                                                        | `nestedTransaction`            |
 | `tx.InProject(ctx, projectID)`                                                                          | sets `app.project_id` in a transaction that started without it; refuses (NOT_FOUND) any project but `Options.LimitProjectID` when the transaction is limited. Inside a savepoint it also moves the parent when the savepoint is released | `inProject`                    |
 | `tx.SetLocal(ctx, db.StatementTimeout(d), db.NestedLoops(false), db.JIT(false), db.WorkMem(64))`        | planner settings, a closed set; `Setting.Reset()` puts one back to its default                                                                                                                                                           | `set local ...` of the readers |
-| `WithoutTenant(ctx, pool, snapshot, fn)`                                                                | tables without row-level security (instance, licensing schema, sessions, job tables) and calls to `SECURITY DEFINER` functions; `fn(ctx, Unscoped)`                                                                                      | `useDb()` outside `withTenant` |
+| `WithoutTenant(ctx, pool, mode, fn)`                                                                    | tables without row-level security (instance, licensing schema, sessions, job tables) and calls to `SECURITY DEFINER` functions; `fn(ctx, Unscoped)`                                                                                      | `useDb()` outside `withTenant` |
 | `WithTenantSwitch(ctx, pool, fn)`                                                                       | one transaction that `enter(tenantID)`s several tenants; only the account delete may use it                                                                                                                                              | `withTenantSwitch`             |
 
-`fn` returning nil commits; an error or a panic rolls back (with a context that survives a cancelled request). The handle (`TenantTx`, `Unscoped`) has no query methods and stops working when `fn` returns (`ErrClosed`). `set_config(..., true)` is transaction-local, so nothing leaks to the next client of a pooled connection.
+`fn` returning nil commits; an error or a panic rolls back (with a context that survives a cancelled request). The handle (`TenantTx`, `Unscoped`) has no query methods and stops working when `fn` returns (`ErrClosed`). `set_config(..., true)` is transaction-local, so nothing leaks to the next client of a pooled connection. The `mode` of `WithoutTenant` is `txmode.ReadWrite` or `txmode.Snapshot` (read-only, one consistent view).
 
 **Every transaction of this package starts with one statement that sets `app.tenant_id` and `app.project_id` locally** (to the tenant and project, or to `''` for `WithoutTenant`). There is no autocommit handle. A value that SQL set at session level (`set_config(..., false)`) on a pooled connection therefore never reaches a policy inside our transactions: the local value wins, and `''` means no rows. A tenant table read through `Unscoped` shows no rows and refuses writes.
 

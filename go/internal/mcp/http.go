@@ -47,7 +47,7 @@ func Register(a *api.API, cfg Config) {
 		// defence against DNS rebinding of a server that trusts the network. This one trusts nothing about the
 		// network: every request needs an Authorization bearer, which a browser never adds on its own, and the
 		// cookie is never read. A reverse proxy or a tunnel sidecar on the same host reaches it over loopback with
-		// the public Host, so the check would refuse real traffic. The TypeScript server has no such check.
+		// the public Host, so the check would refuse real traffic.
 		DisableLocalhostProtection: true,
 	})
 	api.Raw(a, http.MethodPost, Path, guard.Bearer(), func(w http.ResponseWriter, r *http.Request, _ guard.Tenant) {
@@ -75,8 +75,7 @@ func newServer(a *api.API, version string, tools []api.Tool, r *http.Request) *g
 	return server
 }
 
-// unknownTool answers a call to a tool the server does not have as a NOT_FOUND tool error, as the TypeScript server
-// does, instead of the protocol error the SDK would send.
+// unknownTool answers a call to a tool the server does not have as a NOT_FOUND tool error, instead of the protocol error the SDK would send.
 func unknownTool(known map[string]bool) gosdk.Middleware {
 	return func(next gosdk.MethodHandler) gosdk.MethodHandler {
 		return func(ctx context.Context, method string, req gosdk.Request) (gosdk.Result, error) {

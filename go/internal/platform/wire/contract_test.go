@@ -8,16 +8,16 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// The expected values come from the TypeScript core (node:crypto and Date.toISOString), not from this package. These
+// The expected values were computed outside this package (node:crypto and Date.toISOString). These
 // formulas are stored or linked: a change breaks saved keys, sessions, tokens or links.
 
 func TestStoredHashes(t *testing.T) {
-	// Environment API keys: lowercase hex (server/api-keys/api-keys.rules.ts).
+	// Environment API keys: lowercase hex.
 	if got, want := secretbox.SHA256Hex("ctx_e6ced197_secret"),
 		"68d266cb51a583061f544e1ffe05771252ed21c5181485770b894fb4a8b38089"; got != want {
 		t.Errorf("SHA256Hex = %s, want %s", got, want)
 	}
-	// Session tokens, service keys, OAuth secrets: base64url without padding (server/oauth/oauth.repo.ts).
+	// Session tokens, service keys, OAuth secrets: base64url without padding.
 	if got, want := secretbox.SHA256Base64("ocYCIr9cc6IvYoCVGiD6t4h8g1O6FeKm"),
 		"0AcVOiGrCDnHfvp6fJ--p4Ajt9cR_SAVZvRUaMTffo8"; got != want {
 		t.Errorf("SHA256Base64 = %s, want %s", got, want)
@@ -25,7 +25,7 @@ func TestStoredHashes(t *testing.T) {
 }
 
 func TestStableRef(t *testing.T) {
-	// server/utils/ref.ts stableRef.
+	// A stable reference of a scope and its parts.
 	cases := []struct {
 		scope string
 		parts []string

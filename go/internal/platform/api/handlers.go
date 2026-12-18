@@ -18,7 +18,7 @@ func asDomain(err error) (*apierr.Error, bool) {
 }
 
 // noStore marks every response under /api as private: it is per tenant and authenticated, so no
-// cache may keep it. The same as the Node server does.
+// cache may keep it.
 func noStore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api" || len(r.URL.Path) > 5 && r.URL.Path[:5] == "/api/" {
@@ -40,7 +40,7 @@ func (a *API) recoverer(next http.Handler) http.Handler {
 				panic(v)
 			}
 			a.log.Error("request panicked", "method", r.Method, "path", r.URL.Path, "panic", v, "stack", string(debug.Stack()))
-			writeEnvelope(w, newEnvelope(apierr.Internal, false, "", nil))
+			writeEnvelope(w, newEnvelope(apierr.Internal, undeclaredError, "", nil))
 		}()
 		next.ServeHTTP(w, r)
 	})
@@ -49,7 +49,7 @@ func (a *API) recoverer(next http.Handler) http.Handler {
 // notFound answers a route that matches nothing. A path of a route that asked for Answer405 is the exception: the
 // router of the API prefix does not see such a route, so its wrong methods end here.
 func (a *API) notFound(w http.ResponseWriter, r *http.Request) {
-	if allowed := a.flagged405(r.URL.Path); len(allowed) > 0 {
+	if allowed := a.allowedMethods(r.URL.Path); len(allowed) > 0 {
 		writeNotAllowed(w, allowed)
 		return
 	}
@@ -57,7 +57,7 @@ func (a *API) notFound(w http.ResponseWriter, r *http.Request) {
 		a.cfg.Fallback.ServeHTTP(w, r)
 		return
 	}
-	writeEnvelope(w, newEnvelope(apierr.NotFound, false, "Route not found", nil))
+	writeEnvelope(w, newEnvelope(apierr.NotFound, undeclaredError, "Route not found", nil))
 }
 
 // serverPath reports whether path belongs to the server (/api or /v1): its errors never become the web app.
@@ -70,12 +70,12 @@ func serverPath(path string) bool {
 	return false
 }
 
-// flagged405 lists the methods of the Answer405 routes that match path.
-func (a *API) flagged405(path string) []string {
+// allowedMethods lists the methods of the Answer405 routes that match path (the Allow header of the 405).
+func (a *API) allowedMethods(path string) []string {
 	var allowed []string
 	for _, m := range methods {
 		for key := range a.entries {
-			if key.method == m && a.keep405[key.path] && patternMatches(key.path, path) {
+			if key.method == m && a.methodNotAllowedPaths[key.path] && patternMatches(key.path, path) {
 				allowed = append(allowed, m)
 				break
 			}
@@ -101,16 +101,15 @@ func patternMatches(pattern, path string) bool {
 	return true
 }
 
-// methodNotAllowed answers a known path called with the wrong method, with the Allow header. Under the API prefix the
-// TS server matches by method and path together, so a wrong method matches no procedure: it is a 404 there, unless the
-// route asked for Answer405.
+// methodNotAllowed answers a known path called with the wrong method, with the Allow header. Under the API prefix a method and a
+// path together select a procedure, so a wrong method matches none: it is a 404, unless the route asked for Answer405.
 func (a *API) methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	if allowed := a.flagged405(r.URL.Path); len(allowed) > 0 {
+	if allowed := a.allowedMethods(r.URL.Path); len(allowed) > 0 {
 		writeNotAllowed(w, allowed)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, Prefix+"/") {
-		writeEnvelope(w, newEnvelope(apierr.NotFound, false, "Route not found", nil))
+		writeEnvelope(w, newEnvelope(apierr.NotFound, undeclaredError, "Route not found", nil))
 		return
 	}
 	var allowed []string
@@ -129,7 +128,7 @@ func writeNotAllowed(w http.ResponseWriter, allowed []string) {
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))
 	}
-	writeEnvelope(w, newEnvelope(apierr.MethodNotAllowed, false, "", nil))
+	writeEnvelope(w, newEnvelope(apierr.MethodNotAllowed, undeclaredError, "", nil))
 }
 
 // WriteError answers a raw route with the error envelope of err, as the contract routes do but never defined (a raw
@@ -141,5 +140,5 @@ func (a *API) WriteError(w http.ResponseWriter, err error) {
 		return
 	}
 	a.log.Error("raw route failed", "error", err.Error())
-	writeEnvelope(w, newEnvelope(apierr.Internal, false, "", nil))
+	writeEnvelope(w, newEnvelope(apierr.Internal, undeclaredError, "", nil))
 }

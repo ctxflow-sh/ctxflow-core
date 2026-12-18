@@ -30,7 +30,7 @@ type opContextKey struct{}
 
 const defaultMaxBody = 1 << 20 // huma's own default for MaxBodyBytes
 
-// checkInput restores what huma does differently from the TypeScript core, before huma parses
+// checkInput restores what huma does differently from the contract, before huma parses
 // the request. It returns the VALIDATION envelope, or nil when the request is fine.
 func (oc *opContext) checkInput(r *http.Request) *envelope {
 	errs := oc.checkQuery(r)
@@ -48,7 +48,7 @@ func detail(location, message string, value any) *huma.ErrorDetail {
 
 // checkBody handles the bodies zod and huma read differently. A required object body that is
 // empty, null or not an object is one issue at the root ("expected object, received undefined");
-// an array is read as an empty object, so each required field is reported, as in TS.
+// an array is read as an empty object, so each required field is reported.
 func (oc *opContext) checkBody(r *http.Request) []error {
 	rb := oc.doc.RequestBody
 	if rb == nil || !rb.Required || !isJSON(r.Header.Get("Content-Type")) {
@@ -146,7 +146,7 @@ func (oc *opContext) validation(errs []error) *envelope {
 	for i, r := range all {
 		issues[i] = r.issue
 	}
-	return newEnvelope(apierr.Validation, true, "", apierr.ValidationData{Issues: issues})
+	return newEnvelope(apierr.Validation, declaredError, "", apierr.ValidationData{Issues: issues})
 }
 
 // rank is the position of an issue in the declaration of the input: the field of the input

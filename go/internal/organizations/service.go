@@ -13,6 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // Entitler gives the entitlements (the limits) of a tenant.
@@ -52,9 +53,9 @@ type Caller struct {
 
 // run runs fn in one transaction with no tenant (the tables of this module have no row-level security) and returns
 // what it returns.
-func run[T any](ctx context.Context, s *Service, write bool, fn func(ctx context.Context, tx db.Unscoped) (T, error)) (T, error) {
+func run[T any](ctx context.Context, s *Service, mode txmode.Mode, fn func(ctx context.Context, tx db.Unscoped) (T, error)) (T, error) {
 	var out T
-	err := db.WithoutTenant(ctx, s.pool, !write, func(ctx context.Context, tx db.Unscoped) (err error) {
+	err := db.WithoutTenant(ctx, s.pool, mode, func(ctx context.Context, tx db.Unscoped) (err error) {
 		out, err = fn(ctx, tx)
 		return err
 	})
@@ -81,7 +82,7 @@ func orgRefID(ctx context.Context, tx db.Handle, c Caller, ref OrgRef) (string, 
 // AssertLive is a 403 when any organization the request names (by id or slug), or else the active organization of its
 // session, is marked deleted: an organization pending deletion answers no organization endpoint.
 func (s *Service) AssertLive(ctx context.Context, ids, slugs []string, active string) error {
-	_, err := run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
+	_, err := run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
 		all := append([]string(nil), ids...)
 		if len(slugs) > 0 {
 			bySlug, err := idsBySlug(ctx, tx, slugs)
@@ -116,8 +117,8 @@ type MemberChange struct {
 
 // AssertMemberChange runs the last-owner and admin-owner rules before the endpoint does its own checks.
 func (s *Service) AssertMemberChange(ctx context.Context, c Caller, ch MemberChange) error {
-	_, err := run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
-		list, err := listMembersOf(ctx, tx, ch.OrganizationID, 1<<30, 0)
+	_, err := run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
+		list, err := listMembersOf(ctx, tx, ch.OrganizationID, allMembers, 0)
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -197,7 +198,7 @@ type Created struct {
 
 // Create makes an organization with the caller as its owner and makes it the active one of the session.
 func (s *Service) Create(ctx context.Context, c Caller, in CreateOrganizationInput) (Created, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Created, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Created, error) {
 		if err := s.assertMayCreate(ctx, tx, c, in); err != nil {
 			return Created{}, err
 		}
@@ -259,7 +260,7 @@ func (s *Service) addOwner(ctx context.Context, tx db.Handle, c Caller, org Orga
 
 // SlugAvailable is a 400 when the slug is taken.
 func (s *Service) SlugAvailable(ctx context.Context, slug string) error {
-	_, err := run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
+	_, err := run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
 		_, taken, err := orgBySlug(ctx, tx, slug)
 		if err == nil && taken {
 			err = refuse(statusBadRequest, "ORGANIZATION_SLUG_ALREADY_TAKEN")
@@ -277,7 +278,7 @@ type UpdateOrganizationInput struct {
 
 // Update changes the name, slug, logo or metadata of an organization. Owners and admins only.
 func (s *Service) Update(ctx context.Context, c Caller, in UpdateOrganizationInput) (Organization, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Organization, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Organization, error) {
 		id := orgOf(c, in.OrganizationID)
 		if id == "" {
 			return Organization{}, errOrgNotFound
@@ -321,7 +322,7 @@ func (s *Service) updateParams(ctx context.Context, tx db.Handle, id string, in 
 
 // List returns the organizations of the user that are not marked deleted.
 func (s *Service) List(ctx context.Context, userID string) ([]Organization, error) {
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) ([]Organization, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) ([]Organization, error) {
 		return liveOrgsOf(ctx, tx, userID)
 	})
 }
@@ -334,7 +335,7 @@ type OrgRef struct {
 // SetActive makes an organization the active one of the session; clear drops it. It answers the organization, or nil
 // for none. A user who is not a member of it gets a 403 and their active organization is cleared.
 func (s *Service) SetActive(ctx context.Context, c Caller, ref OrgRef, clear bool) (*Organization, error) {
-	out, err := run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (setActiveResult, error) {
+	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (setActiveResult, error) {
 		return s.setActive(ctx, tx, c, ref, clear)
 	})
 	if err == nil && out.refusal != nil {
@@ -393,7 +394,7 @@ type Full struct {
 // GetFull returns an organization of the caller with its members and the invitations the caller may see; nil when
 // no organization is named and none is active.
 func (s *Service) GetFull(ctx context.Context, c Caller, ref OrgRef, membersLimit int32) (*Full, error) {
-	out, err := run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (fullResult, error) {
+	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (fullResult, error) {
 		o, found, err := s.pick(ctx, tx, c, ref)
 		if err != nil || !found {
 			return fullResult{}, err
@@ -451,7 +452,7 @@ func (s *Service) GetOrganization(ctx context.Context, c Caller, ref OrgRef) (*O
 		org     *Organization
 		refusal error
 	}
-	out, err := run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (result, error) {
+	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (result, error) {
 		o, found, err := s.pick(ctx, tx, c, ref)
 		if err != nil || !found {
 			return result{}, err

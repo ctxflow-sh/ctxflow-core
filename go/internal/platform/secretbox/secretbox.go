@@ -1,5 +1,5 @@
-// Package secretbox encrypts a small secret with a key derived from the app secret. The format is the one of the
-// TypeScript core (server/utils/secret-box.ts), so both servers can read what the other wrote:
+// Package secretbox encrypts a small secret with a key derived from the app secret. The format is the one already stored, so
+// existing secrets stay readable:
 // `enc1.<iv>.<ciphertext>`, both parts base64url, AES-256-GCM with a key from HKDF-SHA-256 and a fixed info string.
 package secretbox
 

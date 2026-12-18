@@ -151,7 +151,7 @@ type ListProjectsParams struct {
 }
 
 // The projects of a tenant, newest first; only one project when the caller is limited to it.
-// tenant_id stays in the predicate next to the row-level security policy, as in the TypeScript repo.
+// tenant_id stays in the predicate next to the row-level security policy.
 func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]Project, error) {
 	rows, err := q.db.Query(ctx, listProjects, arg.TenantID, arg.OnlyProjectID)
 	if err != nil {

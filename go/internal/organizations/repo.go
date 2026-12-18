@@ -3,6 +3,7 @@ package organizations
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
@@ -78,6 +79,9 @@ func memberByEmail(ctx context.Context, tx db.Handle, organizationID, email stri
 	v, ok, err := lookup.Found(m, err, "get member by email")
 	return MemberUser(v), ok, err
 }
+
+// allMembers is the page limit that lists every member of an organization.
+const allMembers int32 = math.MaxInt32
 
 func listMembersOf(ctx context.Context, tx db.Handle, organizationID string, limit, offset int32) ([]MemberUser, error) {
 	rows, err := New(db.Q(tx)).ListMembers(ctx, ListMembersParams{OrganizationID: organizationID, PageLimit: limit, PageOffset: offset})

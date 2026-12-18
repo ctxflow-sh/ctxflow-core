@@ -76,7 +76,7 @@ func WithEnvironment(ctx context.Context, p *Pool, tenantID, limitProjectID, env
 		h.s.projectID = env.ProjectID
 		return err
 	}
-	return run(ctx, tx, h, setup, false, func(ctx context.Context, tx TenantTx) error { return fn(ctx, tx, env) })
+	return run(ctx, tx, h, setup, noVerify, func(ctx context.Context, tx TenantTx) error { return fn(ctx, tx, env) })
 }
 
 // The floor is the day boundary the ledger sweep cuts at: the UTC day `ledger_retention_days` days back.

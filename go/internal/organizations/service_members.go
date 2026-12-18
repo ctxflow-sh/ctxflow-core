@@ -8,11 +8,12 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // ownersOf counts the members that hold the creator role.
 func ownersOf(ctx context.Context, tx db.Handle, organizationID string) (int, error) {
-	list, err := listMembersOf(ctx, tx, organizationID, 1<<30, 0)
+	list, err := listMembersOf(ctx, tx, organizationID, allMembers, 0)
 	n := 0
 	for _, m := range list {
 		if hasRole(m.Role, creatorRole) {
@@ -30,7 +31,7 @@ type MemberList struct {
 
 // ListMembers lists the members of an organization the caller belongs to.
 func (s *Service) ListMembers(ctx context.Context, c Caller, ref OrgRef, limit, offset int32) (MemberList, error) {
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (MemberList, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (MemberList, error) {
 		id, err := s.memberOrg(ctx, tx, c, ref)
 		if err != nil {
 			return MemberList{}, err
@@ -62,7 +63,7 @@ func (s *Service) memberOrg(ctx context.Context, tx db.Handle, c Caller, ref Org
 
 // ActiveMember is the membership of the caller in the active organization of the session.
 func (s *Service) ActiveMember(ctx context.Context, c Caller) (MemberUser, error) {
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (MemberUser, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (MemberUser, error) {
 		if c.ActiveOrganizationID == "" {
 			return MemberUser{}, errNoActive
 		}
@@ -72,7 +73,7 @@ func (s *Service) ActiveMember(ctx context.Context, c Caller) (MemberUser, error
 
 // ActiveMemberRole is the role of the caller, or of another user (userID) of an organization the caller belongs to.
 func (s *Service) ActiveMemberRole(ctx context.Context, c Caller, ref OrgRef, userID string) (string, error) {
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (string, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (string, error) {
 		id, err := s.memberOrg(ctx, tx, c, ref)
 		if err != nil {
 			return "", err
@@ -95,7 +96,7 @@ type UpdateRoleInput struct {
 
 // UpdateMemberRole sets the roles of a member of an organization.
 func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleInput) (Member, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Member, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Member, error) {
 		roles := ParseRoleList(in.Roles...)
 		if len(roles) == 0 {
 			return Member{}, &Failure{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
@@ -165,7 +166,7 @@ func (s *Service) checkRoleChange(ctx context.Context, tx db.Handle, organizatio
 
 // RemoveMember removes a member (by member id or email) from an organization; their OAuth grants there go with it.
 func (s *Service) RemoveMember(ctx context.Context, c Caller, organizationID, idOrEmail string) (Member, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Member, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Member, error) {
 		id := orgOf(c, organizationID)
 		if id == "" {
 			return Member{}, errNoActive
@@ -242,7 +243,7 @@ func (s *Service) assertNotLastOwner(ctx context.Context, tx db.Handle, organiza
 
 // Leave removes the caller from an organization; their OAuth grants there go with it.
 func (s *Service) Leave(ctx context.Context, c Caller, organizationID string) (MemberUser, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (MemberUser, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (MemberUser, error) {
 		m, err := lookup.Need[MemberUser](errMemberNotFound)(memberOf(ctx, tx, c.UserID, organizationID))
 		if err != nil {
 			return m, err
@@ -262,7 +263,7 @@ func (s *Service) TransferOwnership(ctx context.Context, organizationID, userID,
 	if role != creatorRole {
 		return apierr.NewForbidden("Only an owner can transfer ownership")
 	}
-	_, err := run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
+	_, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (struct{}, error) {
 		rows, err := lockTransfer(ctx, tx, organizationID, userID, memberID)
 		if err != nil {
 			return struct{}{}, err

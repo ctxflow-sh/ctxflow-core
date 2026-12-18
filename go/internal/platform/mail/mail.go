@@ -1,5 +1,5 @@
 // Package mail sends the plain-text emails of the auth flows: by SMTP, or into the server log for a
-// local trial. It mirrors server/mail of the TypeScript core.
+// local trial.
 package mail
 
 import (

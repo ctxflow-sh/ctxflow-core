@@ -362,7 +362,7 @@ func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, ru
 // errSkipped means the task did not run because another process holds its lock.
 var errSkipped = errors.New("task skipped: another process is running it")
 
-// runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures, as in Node).
+// runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures).
 func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMessage, error) {
 	outcome, report, err := runner.RunReport(ctx, name)
 	if err == nil && outcome == jobs.Skipped {

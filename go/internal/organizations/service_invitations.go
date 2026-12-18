@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // emailPattern is the check of an email that zod makes.
@@ -39,7 +40,7 @@ type invited struct {
 // Invite creates an invitation (or extends the pending one, with Resend) and sends the mail. An invitation holds a
 // member seat while it is pending.
 func (s *Service) Invite(ctx context.Context, c Caller, in InviteInput) (Invitation, error) {
-	out, err := run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (invited, error) {
+	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (invited, error) {
 		return s.invite(ctx, tx, c, in)
 	})
 	if err != nil {
@@ -199,7 +200,7 @@ type Accepted struct {
 // Accept joins the caller to the organization of an invitation sent to their email and makes it the active one of the
 // session. A member joins the seat the invitation already holds.
 func (s *Service) Accept(ctx context.Context, c Caller, invitationID string) (Accepted, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Accepted, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Accepted, error) {
 		inv, err := s.live(ctx, tx, invitationID)
 		if err == nil {
 			err = recipient(c, inv, unverifiedAnswer)
@@ -254,7 +255,7 @@ func (s *Service) joinAs(ctx context.Context, tx db.Handle, c Caller, inv Invita
 
 // Reject declines an invitation sent to the caller's email.
 func (s *Service) Reject(ctx context.Context, c Caller, invitationID string) (Invitation, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
 		inv, err := lookup.Need[Invitation](refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!"))(invitationByID(ctx, tx, invitationID))
 		if err == nil && inv.Status != "pending" {
 			err = refuseWith(statusBadRequest, "INVITATION_NOT_FOUND", "Invitation not found!")
@@ -283,7 +284,7 @@ func (s *Service) setStatus(ctx context.Context, tx db.Handle, inv Invitation, s
 
 // Cancel withdraws an invitation of an organization. Owners and admins only.
 func (s *Service) Cancel(ctx context.Context, c Caller, invitationID string) (Invitation, error) {
-	return run(ctx, s, true, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
+	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Invitation, error) {
 		inv, err := lookup.Need[Invitation](errInvitationNotFound)(invitationByID(ctx, tx, invitationID))
 		if err != nil {
 			return inv, err
@@ -312,7 +313,7 @@ type InvitationDetail struct {
 
 // GetInvitation returns a pending invitation sent to the caller's email.
 func (s *Service) GetInvitation(ctx context.Context, c Caller, invitationID string) (InvitationDetail, error) {
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (InvitationDetail, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (InvitationDetail, error) {
 		inv, err := s.live(ctx, tx, invitationID)
 		if err == nil {
 			err = recipient(c, inv, "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION")
@@ -331,7 +332,7 @@ func (s *Service) GetInvitation(ctx context.Context, c Caller, invitationID stri
 
 // ListInvitations lists the invitations of an organization to a member who may create them.
 func (s *Service) ListInvitations(ctx context.Context, c Caller, organizationID string) ([]Invitation, error) {
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) ([]Invitation, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) ([]Invitation, error) {
 		id := orgOf(c, organizationID)
 		if id == "" {
 			return nil, refuseWith(statusBadRequest, "", "Organization ID is required")
@@ -353,7 +354,7 @@ func (s *Service) ListUserInvitations(ctx context.Context, c Caller) ([]ListUser
 	if !c.EmailVerified {
 		return nil, refuse(statusForbidden, "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION")
 	}
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) ([]ListUserInvitationsRow, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) ([]ListUserInvitationsRow, error) {
 		return invitationsTo(ctx, tx, strings.ToLower(c.Email))
 	})
 }
@@ -366,7 +367,7 @@ func (s *Service) Preview(ctx context.Context, id string) (InvitationPreview, er
 	if !IsInvitationID(id) {
 		return InvitationPreview{}, apierr.NewNotFound("Invitation not found")
 	}
-	return run(ctx, s, false, func(ctx context.Context, tx db.Unscoped) (InvitationPreview, error) {
+	return run(ctx, s, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (InvitationPreview, error) {
 		return lookup.Need[InvitationPreview](apierr.NewNotFound("Invitation not found"))(invitationPreview(ctx, tx, id))
 	})
 }

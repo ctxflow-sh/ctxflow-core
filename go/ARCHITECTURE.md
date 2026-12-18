@@ -1,6 +1,6 @@
 # Architecture of the Go core
 
-The Go core is a rewrite of the TypeScript core (`server/`, `shared/`). The TypeScript layers it mirrors are in [AGENTS.md](../AGENTS.md); this file covers how the Go code is laid out.
+This file covers how the Go code is laid out. The layers it follows are in [AGENTS.md](../AGENTS.md).
 
 ## Structure
 
@@ -53,7 +53,7 @@ Only the libraries the code uses are in `go.mod`; the rest arrive with the work 
 
 ## The HTTP contract layer
 
-`internal/platform/api` is the one place that declares, guards, validates, documents and answers an HTTP operation. It mirrors the oRPC contract of the TypeScript core. A module's `http.go` calls `api.Register`:
+`internal/platform/api` is the one place that declares, guards, validates, documents and answers an HTTP operation. It serves the contract of `shared/contract`. A module's `http.go` calls `api.Register`:
 
 ```go
 api.Register(a, api.Operation{
@@ -67,36 +67,36 @@ api.Register(a, api.Operation{
 - **Order.** The guard runs before the input is parsed: 401 and 403 come before 400.
 - **Metadata.** `Operation` has no defaults: audience, status, and for a public operation scope and `mcp`, are explicit (a wrong declaration panics at boot). They are written to the document as `x-audience`, `x-status`, `x-scope`, `x-guard`, `x-permission`, `x-errors`, `x-mcp-expose`, `x-mcp-description`, `x-large-read`, and `API.Operations()` returns them typed, for the MCP server.
 - **Errors.** `internal/platform/apierr` is the catalogue of `shared/contract/errors.ts` (code, status, default message, typed data). Services and repos (the data layer included, which knows no HTTP) return `*apierr.Error`; the layer answers `{defined, code, status, message, data?}`. Only a code the operation declared (or its guard raises) is `defined: true`; any other is a logged 500. Everything huma raises on its own (validation as 400 `VALIDATION` with `data.issues`, malformed JSON, 413, 415), unknown routes, wrong methods and panics use the same envelope.
-- **Input.** It answers like the TypeScript core (oRPC and zod). Extra body fields are stripped, not rejected; a repeated JSON key takes the last value. A query parameter with an empty value is a value and is validated (`?limit=` is a 400); a scalar given twice is a 400; a boolean is `true`, `false`, `on` or `off` in any case, never `1`. A required object body that is empty, `null` or not an object is one issue at the root (`expected object, received undefined`); an array is read as an empty object. Issues come in the order the fields are declared, with zod's texts for the common rules (type, missing, min and max length, bounds, enum, date-time). Malformed JSON, 413 and 404 use the texts of the Node server. A project-scoped operation may not take `projectId` in the body (`Register` panics): the key rule reads the path and the query.
-- **Output check.** `go build -tags testbuild` validates what each handler returns against its response schema and answers a logged 500 on a mismatch; `LargeRead` operations are checked too, as in the TypeScript test builds. A normal build checks nothing. A handler returns non-nil slices (`[]`, not `null`).
+- **Input.** It answers as the contract (oRPC and zod) promises. Extra body fields are stripped, not rejected; a repeated JSON key takes the last value. A query parameter with an empty value is a value and is validated (`?limit=` is a 400); a scalar given twice is a 400; a boolean is `true`, `false`, `on` or `off` in any case, never `1`. A required object body that is empty, `null` or not an object is one issue at the root (`expected object, received undefined`); an array is read as an empty object. Issues come in the order the fields are declared, with zod's texts for the common rules (type, missing, min and max length, bounds, enum, date-time). Malformed JSON, 413 and 404 use fixed texts that clients already know. A project-scoped operation may not take `projectId` in the body (`Register` panics): the key rule reads the path and the query.
+- **Output check.** `go build -tags testbuild` validates what each handler returns against its response schema and answers a logged 500 on a mismatch; `LargeRead` operations are checked too. A normal build checks nothing. A handler returns non-nil slices (`[]`, not `null`).
 - **OpenAPI 3.1.** Built from the same declarations: `API.Spec(view)` returns the `internal` view (every operation) or the `public` one (audience public and status done), and `GET /api/v1/openapi.json` serves the public view. Schema names are the Go type names, prefixed with the package for types of a domain module. Errors are components (`<Code>Error`, `UndefinedError`).
 - **Safety nets.** `Register` records every route in a private registry. `API.Handler()` walks every route of the router (`chi.Walk`) and refuses to build when one is not in the registry: a hidden operation, a HEAD or OPTIONS route, a route added straight on chi, a second huma API. A route that is not a contract operation (a stream, a protocol of its own) goes through `api.Raw`, which also needs a guard.
-- **Lint rule (for the analyzer task).** `huma.Register`, `huma.Get`/`Post`/`Put`/`Patch`/`Delete`, `humachi.New` and any route registration on a chi router (`Get`, `Post`, `Method`, `Handle`, `Mount`, `Route`, ...) are allowed only in `internal/platform/api`. The boot check catches a violation at start; the analyzer will catch it at build.
+- **Registration rule.** `huma.Register`, `huma.Get`/`Post`/`Put`/`Patch`/`Delete`, `humachi.New` and any route registration on a chi router (`Get`, `Post`, `Method`, `Handle`, `Mount`, `Route`, ...) are allowed only in `internal/platform/api`. The boot check catches a violation at start.
 - **Globals.** huma has process-wide settings (`huma.NewError`, `huma.DefaultArrayNullable`). They are set once, in `api.installGlobals`, and nowhere else.
 
 `HEAD` on a `GET` route is answered like the `GET` without a body (guard included); `OPTIONS` is a 405.
 
-Known differences from the Node server: the zod texts of rules not listed above (patterns, unions, custom refinements) keep huma's wording; numbers in a query follow Go's parsing (`1e3` is not an integer); form-urlencoded and multipart bodies are a 415 (oRPC accepts them, no contract route is called that way); when a query parameter is empty or repeated, only those issues are reported, not the ones huma finds in the same request.
+Known limits: the zod texts of rules not listed above (patterns, unions, custom refinements) keep huma's wording; numbers in a query follow Go's parsing (`1e3` is not an integer); form-urlencoded and multipart bodies are a 415 (oRPC accepts them, no contract route is called that way); when a query parameter is empty or repeated, only those issues are reported, not the ones huma finds in the same request.
 
 ## Credential checks (`internal/auth`)
 
-Same behaviour as the TypeScript core (`server/http/require-*.ts`), on the same tables and stored formats. Points to know:
+Requests are checked against the better-auth tables and stored formats. Points to know:
 
-- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, as TypeScript answers off the MCP path (OAuth is always on here; `CTXFLOW_OAUTH=off` is not read). Any other bearer value (for example an ingest key) is ignored and the cookie path applies, as in TypeScript.
-- A key is read in short read-only transactions; one UPDATE counts the rate window and records the use of the key (`last_request`, `updated_at`). A request refused by the rate limit does not record a use (TypeScript does). A database failure on any path is a 500.
-- **Intentional divergence:** when a session is renewed on read, the Go server writes the session cookie again (`Set-Cookie`, same attributes as better-auth, `Max-Age` 7 days). The TypeScript API routes renew the row but only `/api/auth/get-session` rewrites the cookie. Remove `setSessionCookie` in `internal/auth/http.go` for exact parity.
+- A bearer `ctxs_` or `ctxp_` is a key and wins over a cookie. A JWT-shaped bearer is an OAuth access token: 401 with `WWW-Authenticate: Bearer error="invalid_token"`, off the MCP path (OAuth is always on; `CTXFLOW_OAUTH=off` is not read). Any other bearer value (for example an ingest key) is ignored and the cookie path applies.
+- A key is read in short read-only transactions; one UPDATE counts the rate window and records the use of the key (`last_request`, `updated_at`). A request refused by the rate limit does not record a use A database failure on any path is a 500.
+- When a session is renewed on read, the server writes the session cookie again (`Set-Cookie`, same attributes as better-auth, `Max-Age` 7 days): see `setSessionCookie` in `internal/auth/http.go`.
 - `auth.Middleware` carries the origin check for cookie mutations and lets the Authenticator set `Retry-After`, `WWW-Authenticate` and `Set-Cookie`; without it those headers are not sent.
 
 ## The web app (`internal/spa`)
 
-`ctxflow serve` serves the Vue app (`app/`) the way the Node server does (`server/spa-renderer.ts` and the page middleware).
+`ctxflow serve` serves the Vue app (`app/`).
 
-- **Assets reach the binary** with `go:embed` of `internal/spa/web/`, or from a directory with `CTXFLOW_SPA_DIR` (it wins over the embedded copy; it must exist). The TypeScript image serves the Vite output (`dist/app`) plus `public/`; this is the same tree. `make spa` builds nothing: after `pnpm exec vite build` in the repository root it copies `dist/app` and `public/` into `internal/spa/web/` (git-ignored except `.gitkeep`), and the next `go build` embeds them. Without that step the binary builds (CI, `make check`) with an empty app: every page is a 404.
+- **Assets reach the binary** with `go:embed` of `internal/spa/web/`, or from a directory with `CTXFLOW_SPA_DIR` (it wins over the embedded copy; it must exist). The tree is the Vite output (`dist/app`) plus `public/`. `make spa` builds nothing: after `pnpm exec vite build` in the repository root it copies `dist/app` and `public/` into `internal/spa/web/` (git-ignored except `.gitkeep`), and the next `go build` embeds them. Without that step the binary builds (CI, `make check`) with an empty app: every page is a 404.
 - **Routing.** `api.Config.Fallback` answers what no route matched and is not under `/api` or `/v1` (those keep the JSON error envelope). It serves, in order: a static file (`/assets/*` with `public, max-age=31536000, immutable`, any other file of the tree with `public, max-age=3600, immutable`, a content-hash `ETag`, 304 and ranges); a missing `/assets/*` file is a 404; then `index.html` for a GET or HEAD that accepts HTML (`text/html`, a wildcard or no `Accept`) with `Cache-Control: no-cache` and `Vary: Accept`, so a deep link such as `/oauth/consent` loads the app. Anything else is a 404 with Nitro's JSON error body. The OAuth metadata paths (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` and below) are always a 404 when no route answers, never the app shell.
-- **Before routing** (`Handler.Wrap`, in the order of the Node middleware): the retired edge-worker routes (`/v1/adapters`, `/api/adapters`, `/api/environments/:id/adapters`, `/api/projects/:id/environments/:id/adapters`) answer 410 for any method (the error envelope under `/api`, `{statusCode, message}` elsewhere); GET and HEAD of `/docs/**` redirect (301) to the docs site, and `/projects/:p/environments/:e/{actions,catalog,signals}` to `{tools,documents,data-received}` keeping the rest of the path and the query.
+- **Before routing** (`Handler.Wrap`, in this order): the retired edge-worker routes (`/v1/adapters`, `/api/adapters`, `/api/environments/:id/adapters`, `/api/projects/:id/environments/:id/adapters`) answer 410 for any method (the error envelope under `/api`, `{statusCode, message}` elsewhere); GET and HEAD of `/docs/**` redirect (301) to the docs site, and `/projects/:p/environments/:e/{actions,catalog,signals}` to `{tools,documents,data-received}` keeping the rest of the path and the query.
 - **Already covered elsewhere:** security headers on every response (`httpserver.SecurityHeaders`, wraps the whole server, static files included); `Cache-Control: private, no-store` under `/api` (`api.noStore`); the CSRF check of mutating `/api` routes (`auth.Middleware`); the client address (`CTXFLOW_TRUSTED_IP_HEADER`, `internal/auth`); the database role, the schema version and the license from the environment are checked once at start (`AssertAppRole`, `migrate.Verify`, `InstallEnvCert`), as the Workers-only middleware does per isolate.
 - **Trace id URLs.** `/projects/:p/environments/:e/turns/<32 hex>[/rest]` (GET, HEAD) redirects with 302 to the same URL with the ref of the earliest turn of the trace, keeping the rest and the query (`trace.TurnResolver`, `Handler.WithTurns`). The trace is read with the caller's session cookie only (`environment:read`; a bearer key is ignored) in the environment of the URL, labelled by the shared labeller. No usable session (none, forbidden, no active organization) leaves the request alone and the app loads; a trace with no turn there, an environment of another project or tenant, or a malformed percent escape is a 404 (`Turn not found`, `Environment not found`, `Not found`, as TS). Known divergence: a request with a malformed percent escape in the path never reaches the handler, Go's server answers 400 where TS answers 404.
-- **Differences:** static files also carry the security headers (Nitro's static layer does not); the files of `public/` get the `max-age` that `nitro.config.ts` declares, which Nitro does not send; the 404 body of a missing `/assets/*` file is the plain one.
+- **Static files** carry the security headers; the files of `public/` get a one hour `max-age` and the hashed build assets one year; the 404 body of a missing `/assets/*` file is the plain one.
 
 ## Background work without crons
 
@@ -105,8 +105,7 @@ jobs of the process (`internal/platform/jobs`). Correctness never depends on a j
 all, only delays the removal of data that is already hidden from every read.
 
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
-  build route answers with). A module registers its jobs on the runner when it is built. Every job runs every minute, as
-  the cron of the Node server did:
+  build route answers with). A module registers its jobs on the runner when it is built. Every job runs every minute:
 
   | Job            | Module       | Does                                                                                                                                              |
   | -------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -115,9 +114,8 @@ all, only delays the removal of data that is already hidden from every read.
   | `ledger:sweep` | `retention`  | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
   | `span:rebuild` | `projection` | The background rebuild of the span projection (see its package).                                                                                  |
 
-  As in the Node server, the erasure runs inside `purge:sweep` (first, in the same locked run) and the report is
-  `{erasures, ...purge}`. The Node server also had `auth:sweep` (expired auth and OAuth rows); it belongs to the OAuth
-  module.
+  The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
+  `auth:sweep` (expired auth and OAuth rows) belongs to the OAuth module.
 
 - `ctxflow serve` starts the runner: each job runs once at start-up (so a container that lives less than a minute still
   sweeps) and then every interval, with a jitter of 10% so replicas do not tick together. On shutdown the context ends
@@ -151,12 +149,11 @@ physical clean-up later.
   - **sqlc:** `AND received_at >= @floor`, with `env.ReceivedFrom()` as the argument (the epoch when there is no floor, so
     the query has one shape and still narrows on the received index).
   - **jet:** `table.ReceivedAt.GT_EQ(postgres.TimestampzT(env.ReceivedFrom()))`.
-  - **A window `from`:** `env.RaiseToFloor(from)`, so the window starts no earlier than the floor (the TypeScript
-    `raisedToFloor`). The floor goes on the rows of `span` itself, never on a child (`span_document`, `span_chunk`: they
+  - **A window `from`:** `env.RaiseToFloor(from)`, so the window starts no earlier than the floor. The floor goes on the rows of `span` itself, never on a child (`span_document`, `span_chunk`: they
     follow their span through `span_id`).
   - **No environment lookup** (a read of a whole project, as the catalog): read the floor of each live environment
     (`ledger_retention_days` of `environment`, the same `date_trunc('day', now() at time zone 'UTC' - make_interval(...))`)
-    and put one range per environment, the way the TypeScript catalog reader does.
+    and put one range per environment.
   - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
 - **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
 project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and
@@ -171,12 +168,12 @@ project.text_retention_days)`. A reader shows a row past it as expired (the stat
 
 ## Account flows (`internal/auth`, `/api/auth/*`)
 
-The routes of better-auth that the app and the tests call, on the same wire, tables and stored formats: `get-session`, `sign-in/email`, `sign-out`, `change-password`, `sign-in/magic-link`, `magic-link/verify`, `delete-user` (and its `callback`), `sign-in/social`, `callback/{provider}` and `error`. The account entry points of the contract are `getAuthProviders`, `createFirstAdmin`, `joinWithInvitation` and `getPasswordStatus`. Everything else better-auth serves is not here: the organization routes and the OAuth server belong to their own modules, and the sign-up, reset and verification routes stay closed (404) as in the TypeScript core.
+The routes of better-auth that the app and the tests call, on the same wire, tables and stored formats: `get-session`, `sign-in/email`, `sign-out`, `change-password`, `sign-in/magic-link`, `magic-link/verify`, `delete-user` (and its `callback`), `sign-in/social`, `callback/{provider}` and `error`. The account entry points of the contract are `getAuthProviders`, `createFirstAdmin`, `joinWithInvitation` and `getPasswordStatus`. Everything else better-auth serves is not here: the organization routes and the OAuth server belong to their own modules, and the sign-up, reset and verification routes stay closed (404).
 
 - **Edge.** `auth.Middleware` rate-limits `/api/auth/*` in memory (per process: with N replicas the limits are N times higher, and a restart resets them) per client address and path with the rules of better-auth (3 requests per 10 s for sign-in and password change, 5 per minute for the magic link, 100 per 10 s otherwise; 429 with `X-Retry-After`), and requires a trusted `Origin` or `Referer` on a mutating request that has a cookie.
 - **Mail.** `internal/platform/mail`: SMTP (go-mail) or the `log` transport, which writes `mail: to <address>: <subject>` and the text to the server log (the integration tests read the link there). `CTXFLOW_MAIL_TRANSPORT=cloudflare` is refused: it is for Workers.
 - **Social sign-in.** `golang.org/x/oauth2` with PKCE (S256), for Google and GitHub. The state is a `verification` row plus a signed cookie; the provider must vouch for the email.
-- **Differences from the TypeScript core.** The rate-limit store is per process (N replicas allow N times the requests). `delete-user` answers 501 while no deleter is wired, and mails nothing. The `password` field of `delete-user` and `sign-in/social` with an ID token are not supported. The delete-by-link needs the purge module (it marks the organizations the user is alone in): until `auth.NewAccounts` gets an `AccountDeleter`, `delete-user/callback` answers 501 and keeps the token.
+- **Limits.** The rate-limit store is per process (N replicas allow N times the requests). `delete-user` answers 501 while no deleter is wired, and mails nothing. The `password` field of `delete-user` and `sign-in/social` with an ID token are not supported. The delete-by-link needs the purge module (it marks the organizations the user is alone in): until `auth.NewAccounts` gets an `AccountDeleter`, `delete-user/callback` answers 501 and keeps the token.
 
 ## MCP endpoint (`internal/mcp`, `/api/v1/mcp`)
 
@@ -187,9 +184,9 @@ An OAuth access token is accepted only when `guard.IsMCP(ctx)`: `Authenticator.C
 Points to know:
 
 - The SDK's DNS-rebinding check (403 for a non-localhost `Host` on a loopback connection) is off: the endpoint takes only a bearer, never the cookie, and a reverse proxy on the same host would be refused by it.
-- A call to an unknown tool is a tool error `NOT_FOUND`, as in TypeScript. A request over the size limit of the operation is `PAYLOAD_TOO_LARGE`. The outer MCP request has no size cap of its own, as in TypeScript.
+- A call to an unknown tool is a tool error `NOT_FOUND`. A request over the size limit of the operation is `PAYLOAD_TOO_LARGE`. The outer MCP request has no size cap of its own.
 - A body field with the name of a path or query parameter makes the boot fail: the flat input could not tell them apart.
-- **Divergence:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response, as in TypeScript.
+- **401 in a tool call:** a tool call that fails with 401 does not set `WWW-Authenticate` on the outer response (the sub-request marker suppresses it); the outer 401 of the endpoint carries the challenge. Other headers a sub-request asks for (`Retry-After`) do reach the outer response.
 
 ## Gates
 

@@ -14,9 +14,10 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
-// Job names and interval: the cron of the Node server ran both every minute.
+// Job names; both sweeps run every minute.
 const (
 	TextSweepJob   = "text:sweep"
 	LedgerSweepJob = "ledger:sweep"
@@ -63,11 +64,11 @@ func NewService(pool *db.Pool, runner *jobs.Runner, log *slog.Logger) (*Service,
 // tenantIDs lists every organization, rotated to start at one that changes every minute.
 func (s *Service) tenantIDs(ctx context.Context) ([]string, error) {
 	var ids []string
-	err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) (err error) {
+	err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
 		ids, err = readTenantIDs(ctx, tx)
 		return err
 	})
-	return slicesx.Rotate(ids, s.now().Unix()/60), err
+	return slicesx.Rotate(ids, slicesx.MinuteOf(s.now())), err
 }
 
 // SweepText expires the text past its retention, in every project of every organization: per organization one
@@ -125,7 +126,7 @@ func (s *Service) sweepTenantText(ctx context.Context, tenantID string, res *Tex
 // SweepLedger applies the ledger retention of every environment that has one, in every organization. For each it
 // deletes, in bounded batches (one short transaction each, so a cut run resumes at the next one), the span_text and span
 // rows at or below the cut, then the ledger events through ctxflow_ledger_trim with the end-user lookup rows of the
-// traces the cut removed. The ledger stays a chain: the function stores the floor (seq, hash) of the last deleted event.
+// traces the cut removed. The ledger stays a chain: the function stores the (seq, hash) of the last deleted event, so the chain can still be checked from there.
 func (s *Service) SweepLedger(ctx context.Context) (LedgerSweepResult, error) {
 	var res LedgerSweepResult
 	ids, err := s.tenantIDs(ctx)
@@ -155,7 +156,7 @@ func (s *Service) sweepTenantLedger(ctx context.Context, tenantID string, res *L
 	}
 	res.Tenants++
 	b := budget{left: ledgerBatchesPerTenant}
-	for _, c := range slicesx.Rotate(cuts, s.now().Unix()/60) {
+	for _, c := range slicesx.Rotate(cuts, slicesx.MinuteOf(s.now())) {
 		res.Environments++
 		trimmed, err := s.trimEnvironment(ctx, tenantID, c, &b)
 		res.Trimmed += trimmed

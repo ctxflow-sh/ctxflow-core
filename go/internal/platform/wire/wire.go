@@ -1,4 +1,4 @@
-// Package wire formats values the way the TypeScript core writes them on the wire.
+// Package wire formats values the way clients of the API already read them (JavaScript dates and strings).
 package wire
 
 import (
@@ -12,7 +12,7 @@ import (
 // isoMillis is the layout of Date.prototype.toISOString: UTC with exactly three fractional digits.
 const isoMillis = "2006-01-02T15:04:05.000Z"
 
-// ISO formats t as the TypeScript core does (Date.toISOString): UTC, milliseconds, truncated and not rounded.
+// ISO formats t like Date.toISOString: UTC, milliseconds, truncated and not rounded.
 func ISO(t time.Time) string { return t.UTC().Format(isoMillis) }
 
 // ISOPtr is ISO for a nullable time: nil stays nil.

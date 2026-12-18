@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 const (
@@ -224,10 +225,10 @@ func randomString(n int, alphabet string) (string, error) {
 
 // read runs fn in a read-only transaction outside any tenant (the apikey table has no policy).
 func (s *Service) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, true, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.Snapshot, fn)
 }
 
 // write runs fn in a read-write transaction outside any tenant.
 func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
-	return db.WithoutTenant(ctx, s.pool, false, fn)
+	return db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, fn)
 }

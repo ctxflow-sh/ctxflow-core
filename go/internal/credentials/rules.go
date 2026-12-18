@@ -27,7 +27,7 @@ const (
 	ServiceMaxDaysLimit = 36_500
 	// PersonalMaxDays is the longest life of a personal token, in days.
 	PersonalMaxDays = 365
-	// NameMaxLength is the longest name of a credential, in UTF-16 units like the TypeScript contract counts.
+	// NameMaxLength is the longest name of a credential, in UTF-16 units, as the contract counts.
 	NameMaxLength = 80
 )
 
@@ -37,9 +37,9 @@ var roleRank = map[string]int{"viewer": 0, "member": 1, "admin": 2, "owner": 3}
 // CeilingAllows reports whether a creator with role may hand out a key with the requested role: nobody gives more
 // than they hold.
 func CeilingAllows(creator, requested string) bool {
-	c, ok := roleRank[creator]
-	r, ok2 := roleRank[requested]
-	return ok && ok2 && r <= c
+	held, heldOK := roleRank[creator]
+	requestedRank, requestedOK := roleRank[requested]
+	return heldOK && requestedOK && requestedRank <= held
 }
 
 // ParseServiceMaxDays reads CTXFLOW_SERVICE_KEY_MAX_DAYS: empty means the default. Any other value must be a whole

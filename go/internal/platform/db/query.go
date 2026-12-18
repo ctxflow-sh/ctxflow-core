@@ -16,7 +16,7 @@ type Queryer interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Q is the one door to SQL: repo files and sqlc output call it, nobody else (the layer analyzer enforces it). The
+// Q is the only entry point to SQL: repo files and sqlc output call it, nobody else (the layer analyzer enforces it). The
 // methods of the returned Queryer are for sqlc output (*_sqlc.go) only: a repo file passes db.Q(tx) to the generated
 // New and never writes a SQL string itself.
 // It returns an unexported wrapper: a type assertion to pgx.Tx or pgx.Conn fails, and Rows.Conn() is nil.
@@ -60,10 +60,10 @@ type errRow struct{ err error }
 func (r errRow) Scan(...any) error { return r.err }
 
 // Collect runs a go-jet SELECT and maps every row to T by column name (`db` tags; alias every projection, for example
-// table.Project.ID.AS("id")). It is the door for dynamic SQL; static SQL goes through sqlc and Q. The parameter is
+// table.Project.ID.AS("id")). It is the way to run dynamic SQL; static SQL goes through sqlc and Q. The parameter is
 // jet's own SelectStatement, whose unexported methods seal it: a type with only an Sql() method does not compile.
 // Jet's Raw* functions (RawStatement, Raw, RawString...) are banned (the layer analyzer enforces it), because they
-// are a free-text door that no type can close. The rows must be read to the end: an unclosed Rows makes the commit
+// let free text into a query, which no type can prevent. The rows must be read to the end: an unclosed Rows makes the commit
 // of the transaction fail with "conn busy" (Collect always closes them).
 func Collect[T any](ctx context.Context, h Handle, stmt postgres.SelectStatement) ([]T, error) {
 	query, args := stmt.Sql()

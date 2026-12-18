@@ -10,7 +10,7 @@ import (
 
 // New returns a JSON logger that writes one object per line with the fields
 // time (ISO 8601, UTC, milliseconds), level (lower case), msg and any
-// attributes, like the Node server. Warn and error lines go to stderr, the
+// attributes. Warn and error lines go to stderr, the
 // rest to stdout.
 func New(stdout, stderr io.Writer, level slog.Level) *slog.Logger {
 	return slog.New(split{

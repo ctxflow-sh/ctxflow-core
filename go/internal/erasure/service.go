@@ -3,7 +3,7 @@
 //
 // A request hides the data at once (the database function deletes the `span` rows of the traces, and the projection
 // skips a pending erasure's traces), so nothing depends on a job. The physical erase (tombstones in the ledger, the text
-// and the rows) comes after the grace period, in the job `erasure:sweep`. The reference is server/erasure.
+// and the rows) comes after the grace period, in the job `erasure:sweep`.
 package erasure
 
 import (
@@ -17,6 +17,8 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 )
 
@@ -223,7 +225,7 @@ type SweepResult struct {
 func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 	var res SweepResult
 	var items []due
-	err := db.WithoutTenant(ctx, s.pool, true, func(ctx context.Context, tx db.Unscoped) (err error) {
+	err := db.WithoutTenant(ctx, s.pool, txmode.Snapshot, func(ctx context.Context, tx db.Unscoped) (err error) {
 		items, err = readDue(ctx, tx, dueLimit)
 		return err
 	})
@@ -231,12 +233,10 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 		return res, err
 	}
 	res.Due = len(items)
-	k := s.now().Unix() / 60
-	for i := range items {
-		d := items[(int64(i)+k)%int64(len(items))]
-		if err := s.eraseOne(ctx, d, &res); err != nil {
+	for _, pending := range slicesx.Rotate(items, slicesx.MinuteOf(s.now())) {
+		if err := s.eraseOne(ctx, pending, &res); err != nil {
 			res.Failed++
-			s.log.Error("erasure sweep failed", "tenantId", d.tenantID, "projectId", d.projectID, "error", err.Error())
+			s.log.Error("erasure sweep failed", "tenantId", pending.tenantID, "projectId", pending.projectID, "error", err.Error())
 		}
 		if ctx.Err() != nil || res.Steps >= maxSteps {
 			break
@@ -246,13 +246,13 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 }
 
 // eraseOne steps one erasure until the database says nothing is left (or the budget ends the run) and closes it.
-func (s *Service) eraseOne(ctx context.Context, d due, res *SweepResult) error {
+func (s *Service) eraseOne(ctx context.Context, pending due, res *SweepResult) error {
 	complete := false
 	for !complete && ctx.Err() == nil && res.Steps < maxSteps {
 		res.Steps++
 		var rows int64
-		err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) (err error) {
-			rows, complete, err = runStep(ctx, tx, d.id, stepRows)
+		err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
+			rows, complete, err = runStep(ctx, tx, pending.id, stepRows)
 			return err
 		})
 		if err != nil {
@@ -264,8 +264,8 @@ func (s *Service) eraseOne(ctx context.Context, d due, res *SweepResult) error {
 		return nil
 	}
 	var done bool
-	err := db.WithoutTenant(ctx, s.pool, false, func(ctx context.Context, tx db.Unscoped) (err error) {
-		done, err = finish(ctx, tx, d.id)
+	err := db.WithoutTenant(ctx, s.pool, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (err error) {
+		done, err = finish(ctx, tx, pending.id)
 		return err
 	})
 	if err != nil {
