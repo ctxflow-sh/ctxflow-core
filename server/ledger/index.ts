@@ -6,6 +6,7 @@
  */
 export {
   LedgerLimitError,
+  raisedToFloor,
   TOMBSTONE_PAYLOAD,
   type JsonValue,
   type LedgerBatch,

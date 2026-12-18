@@ -17,7 +17,7 @@ import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
 import { PIPELINE_ID } from "../semconv/generated";
 import { spanLinkOf } from "../trace/refs";
-import { chainFilter, latestSpan } from "../trace/trace.repo";
+import { chainFilter, spanChainFilter, latestSpan } from "../trace/trace.repo";
 import { inList } from "./slice.repo";
 import { labelTraces, MAX_TRACES_PER_LOAD } from "./trace-labels.repo";
 
@@ -26,7 +26,7 @@ export function tracesOfRunsSql(
   chain: LedgerContext,
   runs: readonly string[],
 ): SQL {
-  return sql`select t.trace_id from span t where ${chainFilter("t", chain)} and t.pipeline_ref in ${inList(runs)}`;
+  return sql`select t.trace_id from span t where ${spanChainFilter("t", chain)} and t.pipeline_ref in ${inList(runs)}`;
 }
 
 /** The run of a span of one trace: its own mark, else the one the labeller gives it; null when none. */
@@ -58,7 +58,7 @@ export async function runOfSpans(
       cross join lateral (
         select latest.pipeline_ref from (
           select distinct on (s.span_id) s.pipeline_ref from span s
-          where ${chainFilter("s", chain)} and s.trace_id = u.trace_id
+          where ${spanChainFilter("s", chain)} and s.trace_id = u.trace_id
           order by s.span_id, s.seq desc nulls last) latest
         where latest.pipeline_ref is not null) v
       group by u.trace_id`),
@@ -151,7 +151,7 @@ export async function runErrorsOf(
     .array(z.object({ trace_id: z.string() }))
     .parse(
       await dbOf(tx).execute(
-        sql`select distinct t.trace_id from span t where ${chainFilter("t", chain)} and t.pipeline_ref in ${inList(refs)}`,
+        sql`select distinct t.trace_id from span t where ${spanChainFilter("t", chain)} and t.pipeline_ref in ${inList(refs)}`,
       ),
     )
     .map((r) => r.trace_id);
@@ -163,7 +163,7 @@ export async function runErrorsOf(
       from unnest(${sql.param(traces)}::text[]) as u(trace_id)
       cross join lateral (
         select f.id, f.trace_id, f.span_id from span f
-        where ${chainFilter("f", chain)} and f.trace_id = u.trace_id and ${RUN_ERROR_SPAN}
+        where ${spanChainFilter("f", chain)} and f.trace_id = u.trace_id and ${RUN_ERROR_SPAN}
           and ${latestSpan("f", chain)}
         limit ${MAX_ERROR_SPANS_PER_TRACE}) f
       ${ERROR_EVENTS_OF_SPAN(chain, inList(refs))}
@@ -205,7 +205,7 @@ export async function runsWithErrorEvents(
     await dbOf(tx).execute(sql`
       select distinct e.run
       from span f ${ERROR_EVENTS_OF_SPAN(chain)}
-      where ${chainFilter("f", chain)} and ${RUN_ERROR_SPAN} ${sql.join(bounds, sql.raw(" "))}`),
+      where ${spanChainFilter("f", chain)} and ${RUN_ERROR_SPAN} ${sql.join(bounds, sql.raw(" "))}`),
   );
   return rows.map((r) => r.run);
 }

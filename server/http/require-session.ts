@@ -1,4 +1,5 @@
 import { unauthorized } from "../errors";
+import { kickDue } from "../jobs/jobs.service";
 import { useAuth } from "./auth";
 import type { H3Event } from "h3";
 import type { Auth } from "./auth";
@@ -13,5 +14,6 @@ export async function requireSession(event: H3Event): Promise<AuthSession> {
   if (session === null) {
     throw unauthorized();
   }
+  kickDue();
   return session;
 }

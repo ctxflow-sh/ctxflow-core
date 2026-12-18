@@ -18,7 +18,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { LedgerContext } from "../ledger";
-import { chainFilter, latestSpan } from "../trace/trace.repo";
+import { atOrAfterFloor } from "../db/ledger-floor";
+import { chainFilter, spanChainFilter, latestSpan } from "../trace/trace.repo";
 import { dbOf, type Tx } from "../utils/tenant";
 
 /**
@@ -34,12 +35,14 @@ export async function pipelineWins(
     select exists (
              select 1 from span_chunk c
              cross join lateral (select 1 from span sp where sp.id = c.span_id
-                                 and sp.step_kind in ('upsert', 'delete') limit 1) x
+                                 and sp.step_kind in ('upsert', 'delete')
+                                 and ${atOrAfterFloor("sp", chain)} limit 1) x
              where ${chainFilter("c", chain)}
            ) or exists (
              select 1 from span_artifact_ref r
              cross join lateral (select 1 from span sp where sp.id = r.span_id
-                                 and sp.step_kind = 'parse' limit 1) x
+                                 and sp.step_kind = 'parse'
+                                 and ${atOrAfterFloor("sp", chain)} limit 1) x
              where ${chainFilter("r", chain)} and r.artifact_kind = 'document'
                and r.direction = 'output'
            ) as wins`);
@@ -56,7 +59,7 @@ function spansWithChunks(chain: LedgerContext, kinds: SQL, bounds: SQL): SQL {
         sp.ended_at, sp.started_at, sp.received_at, sp.step_source_id, sp.step_version_label,
         sp.step_version_hash, sp.step_id_mode, sp.step_chunker_version
       from span sp
-      where ${chainFilter("sp", chain)} and ${kinds} ${bounds} and ${latestSpan("sp", chain)}`;
+      where ${spanChainFilter("sp", chain)} and ${kinds} ${bounds} and ${latestSpan("sp", chain)}`;
 }
 
 /** `from` clause: the spans of the CTE `spans` and, probed per span, their chunk rows `c`. */
@@ -126,7 +129,7 @@ export function chunkEvents(
       ${chunksOfSpans("lw", chain)}`
       : sql`${columns}
       from span_chunk c join span sp on sp.id = c.span_id
-      where ${chainFilter("c", chain)} and sp.step_kind in ('upsert', 'delete') ${pipelineIds}
+      where ${chainFilter("c", chain)} and ${atOrAfterFloor("sp", chain)} and sp.step_kind in ('upsert', 'delete') ${pipelineIds}
         ${writeBounds}
         and ${latestSpan("sp", chain)}`;
   // A read of the whole history reads the chunk spans in one pass (no probe per chunk id); any
@@ -141,7 +144,7 @@ export function chunkEvents(
       ${chunksOfSpans("lch", chain)}`
     : sql`${columns}
       from span_chunk c join span sp on sp.id = c.span_id and sp.step_kind = 'chunk'
-      where ${chainFilter("c", chain)} and c.chunk_id in (select chunk_id from need)
+      where ${chainFilter("c", chain)} and ${atOrAfterFloor("sp", chain)} and c.chunk_id in (select chunk_id from need)
         and sp.status <> 'error' and ${latestSpan("sp", chain)}`;
   const writeKinds = sql`sp.step_kind in ('upsert', 'delete')`;
   const chunkKinds = sql`sp.step_kind = 'chunk'`;
@@ -250,7 +253,7 @@ export function sourceEvents(chain: LedgerContext): SQL {
            coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at,
            null::timestamptz as since, null::float8 as poll_interval_s, false as resync
     from span sp
-    where ${chainFilter("sp", chain)} and sp.step_kind in ('parse', 'delete')
+    where ${spanChainFilter("sp", chain)} and sp.step_kind in ('parse', 'delete')
       and nullif(sp.step_source_id, '') is not null and sp.status <> 'error'
       and (sp.step_kind = 'parse' or not exists (
              select 1 from span_chunk c where c.span_id = sp.id))
@@ -283,7 +286,7 @@ export function recordWrites(
            nullif(r.version_label, '') as version,
            coalesce(sp.ended_at, sp.started_at, sp.received_at) as observed_at
     from span_artifact_ref r join span sp on sp.id = r.span_id
-    where ${chainFilter("r", chain)} and r.artifact_kind = 'record' and r.direction = 'output' ${one}
+    where ${chainFilter("r", chain)} and ${atOrAfterFloor("sp", chain)} and r.artifact_kind = 'record' and r.direction = 'output' ${one}
       and sp.step_kind = 'data-write' and sp.obs_data_source is not null
       and sp.status <> 'error'
       and ${latestSpan("sp", chain)}`;

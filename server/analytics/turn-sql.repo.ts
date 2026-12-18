@@ -11,6 +11,7 @@
  * - the two sides of a call pair by the shared rule of `call-pairing.repo.ts`.
  * The per-turn pages (turn detail, conversation turns) use `labelTrace` itself.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { sql, type SQL } from "drizzle-orm";
 import type { MetricsQuery } from "#shared/metrics";
 import { activityPredicate } from "../trace/trace.repo";
@@ -56,7 +57,7 @@ export function windowTurnCtes(
          s.pair_id, s.status, s.tool_status
   from span s
   where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-    and s.environment_id = ${chain.environmentId}${sql.join(window)}${candidate}
+    and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)}${sql.join(window)}${candidate}
     and ${activityPredicate}
   order by s.trace_id, s.span_id, s.seq desc`
       : sql`select distinct on (s.trace_id, s.span_id)
@@ -66,7 +67,7 @@ export function windowTurnCtes(
          s.pair_id, s.status, s.tool_status
   from span s
   where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-    and s.environment_id = ${chain.environmentId}${sql.join(window)}${candidate}
+    and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)}${sql.join(window)}${candidate}
     and s.trace_id = any(array(select jsonb_array_elements_text(${JSON.stringify(traces)}::jsonb)))
     and ${activityPredicate}
   order by s.trace_id, s.span_id, s.seq desc`;

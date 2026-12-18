@@ -5,22 +5,32 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import type { AgentRef } from "#shared/agent-read";
 import type { MetricsQuery } from "#shared/metrics";
 import { span } from "../db/schema";
+import { atOrAfterFloor, receivedAtOrAfterFloor } from "../db/ledger-floor";
 import type { LedgerContext } from "../ledger";
 import { dbOf, Tx, type TenantTx } from "../utils/tenant";
 
-/** Filters that pin a table with the chain-key columns to the environment `chain`. */
+/**
+ * Filters that pin a table with the chain-key columns to the environment `chain`. A table with
+ * `received_at` (`span`, `span_text`) is also cut at the ledger retention floor of the environment.
+ */
 export function inChain(
   table: {
     tenantId: PgColumn;
     projectId: PgColumn;
     environmentId: PgColumn;
+    receivedAt?: PgColumn;
   },
   chain: LedgerContext,
 ): SQL[] {
+  const floor =
+    table.receivedAt === undefined
+      ? undefined
+      : receivedAtOrAfterFloor(table.receivedAt, chain);
   return [
     eq(table.tenantId, chain.tenantId),
     eq(table.projectId, chain.projectId),
     eq(table.environmentId, chain.environmentId),
+    ...(floor === undefined ? [] : [floor]),
   ];
 }
 
@@ -137,7 +147,7 @@ export function traceIdsWhere(
     window.push(sql` and m.received_at >= ${query.from}::timestamptz`);
   if (query.to !== undefined)
     window.push(sql` and m.received_at < ${query.to}::timestamptz`);
-  return sql`select ${sql.raw(columns)} from span m where m.tenant_id = ${chain.tenantId} and m.project_id = ${chain.projectId} and m.environment_id = ${chain.environmentId}${sql.join(window)} and ${matches("m")}`;
+  return sql`select ${sql.raw(columns)} from span m where m.tenant_id = ${chain.tenantId} and m.project_id = ${chain.projectId} and m.environment_id = ${chain.environmentId} and ${atOrAfterFloor("m", chain)}${sql.join(window)} and ${matches("m")}`;
 }
 
 /** An agent span of the agent `agent`, sub-agent or not: the cheap superset of {@link agentTurnSpan}, for candidate narrowing that the labelled turns refine. */
@@ -227,7 +237,7 @@ export async function requireAgent(
   window: Pick<MetricsQuery, "from" | "to">,
 ): Promise<void> {
   const found = await dbOf(tx).execute(
-    sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and s.received_at >= ${window.from}::timestamptz and s.received_at < ${window.to}::timestamptz and ${agentTurnSpan("s", agent)} limit 1`,
+    sql`select 1 from span s where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)} and s.received_at >= ${window.from}::timestamptz and s.received_at < ${window.to}::timestamptz and ${agentTurnSpan("s", agent)} limit 1`,
   );
   if (found.length === 0) {
     throw notFound("Agent not found");

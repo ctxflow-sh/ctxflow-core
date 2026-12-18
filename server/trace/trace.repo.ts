@@ -50,6 +50,7 @@ import {
   type AppendInfo,
   type LedgerContext,
 } from "../ledger";
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { useDb } from "../utils/db";
 import { dbOf, type TenantTx, type Tx } from "../utils/tenant";
 import {
@@ -125,6 +126,11 @@ export function chainFilter(alias: string, chain: LedgerContext): SQL {
   return sql`${a}.tenant_id = ${chain.tenantId} and ${a}.project_id = ${chain.projectId} and ${a}.environment_id = ${chain.environmentId}`;
 }
 
+/** {@link chainFilter} for a row `alias` of `span`: also received on or after the ledger retention floor. */
+export function spanChainFilter(alias: string, chain: LedgerContext): SQL {
+  return sql`${chainFilter(alias, chain)} and ${atOrAfterFloor(alias, chain)}`;
+}
+
 /**
  * A row `alias` of `span` that is the latest version of its span (the table keeps one row per
  * received event). One probe of `span_identity_idx`, so run it on rows that are already narrowed.
@@ -183,7 +189,7 @@ export async function textAnchorRows(
   cursor: TextCursor,
 ): Promise<{ value: string | null }[]> {
   const normalized = anchorValue(type, query.sort.startsWith("name_"));
-  const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${cursor.traceRef} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
+  const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${cursor.traceRef} and ${atOrAfterFloor("span", chain)} and received_at >= ${window.from}::timestamptz and received_at < ${window.to}::timestamptz`;
   const spanScope = sql`${where} and span_ref=${cursor.spanRef}`;
   const result = await dbOf(uow).execute(
     type === "span"
@@ -203,6 +209,7 @@ function scope(
     sql`tenant_id=${chain.tenantId}`,
     sql`project_id=${chain.projectId}`,
     sql`environment_id=${chain.environmentId}`,
+    atOrAfterFloor("span", chain),
     sql`received_at >= ${window.from}::timestamptz`,
     sql`received_at < ${window.to}::timestamptz`,
   ];
@@ -388,7 +395,7 @@ async function pageOfTraces(
 // latest receipt of each of its spans (any receipt time, one `lateral` index scan per trace), kept
 // when that receipt is in the window.
 const summariesOf = (chain: LedgerContext, p: Prepared, candidates: SQL): SQL =>
-  sql`with candidates as materialized (${candidates}) select ${aggregate} from candidates c cross join lateral (select distinct on (trace_id, span_id) ${traceColumns} from span where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref = c."candidateRef" order by trace_id, span_id, seq desc) latest_spans where received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz group by trace_ref`;
+  sql`with candidates as materialized (${candidates}) select ${aggregate} from candidates c cross join lateral (select distinct on (trace_id, span_id) ${traceColumns} from span where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and ${atOrAfterFloor("span", chain)} and trace_ref = c."candidateRef" order by trace_id, span_id, seq desc) latest_spans where received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz group by trace_ref`;
 /** Rows of the first walk of the received index, and the most it grows to. */
 const WALK_ROWS = 4000;
 const WALK_MAX_ROWS = 256_000;
@@ -426,7 +433,7 @@ async function walkedTraces(
   p: Prepared,
 ): Promise<TraceRows | null> {
   const newest = query.sort === "newest";
-  const range = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz and ${receivedBound(query.sort, p)}`;
+  const range = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and ${atOrAfterFloor("span", chain)} and received_at >= ${p.window.from}::timestamptz and received_at < ${p.window.to}::timestamptz and ${receivedBound(query.sort, p)}`;
   const direction = newest ? sql`desc nulls last` : sql`asc nulls last`;
   for (
     let rows = Math.max(WALK_ROWS, p.limit * 100);
@@ -556,7 +563,7 @@ async function traceLinks(
         await tx.execute(
           sql`select pipeline_ref as "pipelineRef", min(pipeline_name) as name from span
               where tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId}
-                and trace_id=${traceId} and pipeline_ref is not null and pipeline_name is not null
+                and ${atOrAfterFloor("span", chain)} and trace_id=${traceId} and pipeline_ref is not null and pipeline_name is not null
               group by pipeline_ref`,
         ),
       )
@@ -591,7 +598,7 @@ export async function detail(
   spanRef?: string,
 ) {
   const tx = dbOf(uow);
-  const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and trace_ref=${traceRef}`;
+  const where = sql`tenant_id=${chain.tenantId} and project_id=${chain.projectId} and environment_id=${chain.environmentId} and ${atOrAfterFloor("span", chain)} and trace_ref=${traceRef}`;
   const [summary] = z
     .array(traceRow)
     .parse(

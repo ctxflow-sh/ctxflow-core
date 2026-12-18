@@ -5,6 +5,7 @@
  * (`span_document` of the tool spans of the range): no table and no cache. Ids, versions and counts only, never content. Pure function of the database: the
  * caller opens the tenant transaction (`withTenant`, with the project).
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
@@ -73,7 +74,7 @@ async function readS4Coverage(
       select s.id, coalesce(s.pair_id, s.trace_id || '/' || s.span_id) as call_key
       from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId} and s.tool_kind in ('retrieval', 'rerank')
+        and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)} and s.tool_kind in ('retrieval', 'rerank')
       order by s.received_at desc limit ${S4_COVERAGE_CALLS}),
     calls as (
       select r.call_key, bool_or(exists (

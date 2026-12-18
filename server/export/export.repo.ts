@@ -1,4 +1,14 @@
-import { and, asc, eq, gt, inArray, lte, max } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  lte,
+  max,
+  sql,
+} from "drizzle-orm";
 import {
   endUserErasure,
   endUserErasureTrace,
@@ -7,6 +17,7 @@ import {
   project,
   spanText,
 } from "../db/schema";
+import { receivedAtOrAfterEnvironmentFloor } from "../db/ledger-floor";
 import { dbOf, type Tx } from "../utils/tenant";
 
 /** The tenant and project an export reads. */
@@ -129,13 +140,21 @@ export function eventsAfter(
         eq(evidenceEvent.environmentId, environmentId),
         gt(evidenceEvent.seq, after),
         lte(evidenceEvent.seq, cutSeq),
+        receivedAtOrAfterEnvironmentFloor(evidenceEvent.receivedAt, {
+          tenantId: scope.tenantId,
+          environmentId,
+        }),
       ),
     )
     .orderBy(asc(evidenceEvent.seq))
     .limit(limit);
 }
 
-/** The next `limit` `span_text` rows of an environment after row id `after`, up to ledger `cutSeq`, by id. */
+/**
+ * The next `limit` `span_text` rows of an environment after row id `after`, up to ledger `cutSeq`, by id.
+ * A value past the retention of the project (the sweep's rule, by the database clock) comes out as null
+ * with `expiredAt` set, before the sweep has run; the rows are narrowed by the same index as before.
+ */
 export function textAfter(
   uow: Tx,
   scope: ExportScope,
@@ -144,8 +163,20 @@ export function textAfter(
   cutSeq: number,
   limit: number,
 ): Promise<SpanTextRow[]> {
+  const expiring = sql`${spanText.value} is not null and ${spanText.receivedAt} < now() - make_interval(days => (
+    select ${project.textRetentionDays} from ${project}
+    where ${project.tenantId} = ${scope.tenantId} and ${project.id} = ${scope.projectId}))`;
   return dbOf(uow)
-    .select()
+    .select({
+      ...getTableColumns(spanText),
+      value: sql<
+        string | null
+      >`case when ${expiring} then null else ${spanText.value} end`,
+      expiredAt:
+        sql<Date | null>`case when ${expiring} then now() else ${spanText.expiredAt} end`.mapWith(
+          spanText.expiredAt,
+        ),
+    })
     .from(spanText)
     .where(
       and(
@@ -154,6 +185,10 @@ export function textAfter(
         eq(spanText.environmentId, environmentId),
         gt(spanText.id, after),
         lte(spanText.seq, cutSeq),
+        receivedAtOrAfterEnvironmentFloor(spanText.receivedAt, {
+          tenantId: scope.tenantId,
+          environmentId,
+        }),
       ),
     )
     .orderBy(asc(spanText.id))

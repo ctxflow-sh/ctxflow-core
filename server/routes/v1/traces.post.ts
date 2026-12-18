@@ -34,6 +34,7 @@ import { hardCap, monthSpans } from "../../limits";
 import { log } from "../../log";
 import { projectStoresText, textHook } from "../../text/text.service";
 import { recordIgnoredAttributes } from "../../environments/environments.service";
+import { kickDue } from "../../jobs/jobs.service";
 import { background } from "../../utils/request-scope";
 
 const gunzipAsync = promisify(gunzip);
@@ -104,6 +105,8 @@ async function ingest(event: H3Event, format: WireFormat | undefined) {
       "unauthenticated",
     );
   }
+  // The key resolved, so the request has reached the database: start the sweeps that are due.
+  kickDue();
   // The key is checked before the content type on purpose: `ctxflow-edge-worker check` sends a
   // `text/plain` body and reads 401 (bad key) or 415 (good key) without ingesting anything.
   if (format === undefined) {

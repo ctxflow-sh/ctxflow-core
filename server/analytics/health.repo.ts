@@ -5,6 +5,7 @@
  * links to. A figure whose signals are missing is `unavailable` with the reason, never 0. Pure
  * function of the database: the caller opens the tenant transaction (`withEnvironment`).
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { sourceTitles } from "./display-facts.repo";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -151,7 +152,7 @@ async function turnsOf(
   const [lastSpan] = await dbOf(tx).execute(sql`
     select s.started_at::text as at from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-      and s.environment_id = ${chain.environmentId} and ${activityPredicate}
+      and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)} and ${activityPredicate}
     order by s.received_at desc limit 1`);
   const last = lastRow.parse(lastSpan ?? { at: null }).at;
   const lastTurnAt = last === null ? null : new Date(last);
@@ -282,7 +283,7 @@ async function windowFigures(
     const [root] = await dbOf(tx).execute(sql`
       select s.span_id from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId} and s.trace_id = ${r.trace_id}
+        and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)} and s.trace_id = ${r.trace_id}
       order by (s.parent_span_id is not null), s.started_at nulls last, s.span_id limit 1`);
     const id = z.object({ span_id: z.string() }).safeParse(root);
     if (id.success) roots.set(r.trace_id, id.data.span_id);

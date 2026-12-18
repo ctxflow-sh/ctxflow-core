@@ -21,6 +21,11 @@ export interface LedgerContext {
   tenantId: string;
   projectId: string;
   environmentId: string;
+  /**
+   * Read floor: an ISO instant, set by `withEnvironment` when the environment has a ledger retention.
+   * A read shows only rows received on or after it. Absent on write paths and with no retention.
+   */
+  floor?: string;
 }
 
 /** One span; `resource` and `scope` index into the batch lists. `span` holds its ids and times. */
@@ -437,4 +442,15 @@ export function verifyRow(
   state.prevHash = row.hash;
   state.expectedSeq += 1;
   return null;
+}
+
+/** The query with `from` raised to the floor; the same object when there is no floor or `from` is later. */
+export function raisedToFloor<Q extends { from: string }>(
+  query: Q,
+  chain: Pick<LedgerContext, "floor">,
+): Q {
+  if (chain.floor === undefined) return query;
+  return Date.parse(chain.floor) > Date.parse(query.from)
+    ? { ...query, from: chain.floor }
+    : query;
 }

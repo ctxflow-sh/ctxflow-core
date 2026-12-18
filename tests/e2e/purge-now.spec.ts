@@ -6,7 +6,7 @@ test("a deleted project can be purged at once with Delete now", async ({
   seed,
   admin,
 }) => {
-  // The purge wait below is 90 s so that the minute cron can stand in for a failed kick: it must fit.
+  // The purge wait below is 90 s: the kick starts the purge at once, and nothing else stands in for it.
   test.setTimeout(150_000);
   const tenant = await seed.ingestedTenant("ctxobs");
   const [project] = await admin<{ name: string }[]>`
@@ -40,7 +40,7 @@ test("a deleted project can be purged at once with Delete now", async ({
   await page.getByTestId("purge-now-input").fill(name);
   await page.getByTestId("purge-now-submit").click();
 
-  // 4. The purge runs: the row goes (the kick makes it fast; the cron is the fallback) and the data is gone.
+  // 4. The purge runs: the row goes (the kick makes it fast) and the data is gone.
   await expect(row).toHaveCount(0, { timeout: 90_000 });
   const [left] = await admin<{ projects: string; environments: string }[]>`
     select (select count(*) from project where id = ${tenant.projectId}) as projects,

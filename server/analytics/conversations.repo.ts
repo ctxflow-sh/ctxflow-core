@@ -7,6 +7,7 @@
  */
 import { validation } from "../errors";
 import { sql, type SQL } from "drizzle-orm";
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { z } from "zod";
 import {
   MAX_ITEMS_PER_CALL,
@@ -102,7 +103,7 @@ function candidatesSql(
   if (query.document !== undefined) {
     filters.push(sql` and s.trace_id in (select c.trace_id from span c join span_document d on d.span_id = c.id
       where c.tenant_id = ${chain.tenantId} and c.project_id = ${chain.projectId} and c.environment_id = ${chain.environmentId}
-        and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = ${query.document})`);
+        and ${atOrAfterFloor("c", chain)} and d.kind = 'chunk' and d.declared ->> 'ctxflow.source_id' = ${query.document})`);
   }
   const active = query.dateMode === "active";
   const having = sql`${
@@ -121,7 +122,7 @@ function candidatesSql(
       select s.conversation_key, min(s.started_at) as first_seen, ${last} as last_seen
       from span s
       where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId} and s.conversation_key is not null${sql.join(filters)}
+        and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)} and s.conversation_key is not null${sql.join(filters)}
       group by s.conversation_key) k
     group by k.conversation_key
     having ${having}`;
@@ -192,7 +193,7 @@ async function tracesOfKeys(
   const rows = await dbOf(tx).execute(sql`
     select distinct conversation_key, trace_id from span
     where tenant_id = ${chain.tenantId} and project_id = ${chain.projectId}
-      and environment_id = ${chain.environmentId}
+      and environment_id = ${chain.environmentId} and ${atOrAfterFloor("span", chain)}
       and conversation_key in (${sql.join(
         keys.map((k) => sql`${k}`),
         sql`, `,

@@ -7,6 +7,7 @@ import {
   resolveCredentialContext,
 } from "../credentials/credentials.service";
 import { DomainError, domainError, unauthorized } from "../errors";
+import { kickDue } from "../jobs/jobs.service";
 import { resolveOAuthContext } from "../oauth/oauth.service";
 import type { TenantContext } from "../utils/tenant-context";
 import { useAuth } from "./auth";
@@ -89,7 +90,9 @@ export async function requireCredential(
         presented.secret,
         currentOAuthIdentity().mcpResource,
       );
-      return await resolveOAuthContext(claims);
+      const context = await resolveOAuthContext(claims);
+      kickDue();
+      return context;
     }
     const verified = await useAuth().api.verifyApiKey({
       // The kind picks the configuration: a service key cannot pass as a personal token.
@@ -107,12 +110,14 @@ export async function requireCredential(
       setResponseHeader(event, "retry-after", limited.retryAfterSeconds);
       throw domainError("RATE_LIMITED", "Too many requests for this key");
     }
-    return await resolveCredentialContext({
+    const context = await resolveCredentialContext({
       kind: presented.kind,
       id: key.id,
       referenceId: key.referenceId,
       metadata: key.metadata,
     });
+    kickDue();
+    return context;
   } catch (error) {
     if (error instanceof DomainError && error.code === "UNAUTHORIZED") {
       setResponseHeader(

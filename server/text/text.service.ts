@@ -15,7 +15,7 @@
  * batches, one short transaction per batch, until it is done, the organization has used its
  * batches of the run, or the deadline of the run (Workers) is reached. The run starts at an
  * organization that rotates every minute, so a cut run never starves the organizations at the end
- * of the list. Run by the scheduled task `text:sweep` (Node and Workers).
+ * of the list. Run by the sweep task `text:sweep` (Node and Workers).
  */
 import type { IngestBatch } from "../ingest";
 import type { AppendHook, LedgerContext } from "../ledger";

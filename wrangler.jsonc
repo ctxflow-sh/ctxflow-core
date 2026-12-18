@@ -18,8 +18,6 @@
   // Optional: run the Worker next to the database instead of next to the user (a request makes many
   // sequential database round trips). Example for a database on AWS: "aws:<database-region>".
   // "placement": { "region": "aws:<database-region>" },
-  // The sweeps (`scheduledTasks` in nitro.config.ts: text retention, purge and ledger retention). Keep both in sync.
-  "triggers": { "crons": ["* * * * *"] },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",

@@ -21,7 +21,7 @@ import { z } from "zod";
 import type { AtRead } from "#shared/provenance";
 import type { LedgerContext } from "../ledger";
 import { dbOf, type Tx } from "../utils/tenant";
-import { chainFilter } from "../trace/trace.repo";
+import { chainFilter, spanChainFilter } from "../trace/trace.repo";
 import { ISO, versionKeyOf } from "./step-lineage.repo";
 
 /** Most artifacts judged in one read. */
@@ -83,7 +83,7 @@ async function writesOf(
              s.step_kind, (extract(epoch from coalesce(s.ended_at, s.started_at)) * 1000000)::bigint::text as micros,
              ${ISO("coalesce(s.ended_at, s.started_at)")} as iso, s.seq, s.span_ref, s.service_name as service
       from span_artifact_ref r
-      join span s on s.id = r.span_id and ${chainFilter("s", chain)}
+      join span s on s.id = r.span_id and ${spanChainFilter("s", chain)}
       where ${chainFilter("r", chain)} and (r.artifact_kind, r.artifact_ref) in (${pairs})
         and r.direction in ('input', 'output') and s.step_kind is not null
         and coalesce(s.ended_at, s.started_at) is not null

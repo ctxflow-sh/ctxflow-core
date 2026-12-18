@@ -7,6 +7,7 @@
  * event that arrives late changes the verdict of the next call. Pure function of the database: the
  * caller opens the tenant transaction.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { sql, type SQL } from "drizzle-orm";
 import {
   C6_REASON_STATE,
@@ -846,7 +847,7 @@ async function loadFirstObserved(
     select s.service_name as name, min(extract(epoch from s.ended_at) * 1000000)::float8 as first
     from span s
     where s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-      and s.environment_id = ${chain.environmentId} and s.service_name in (${list})
+      and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)} and s.service_name in (${list})
       and s.step_kind in ('upsert', 'delete')
     group by 1`);
   for (const r of rows) out.set(r.name, Number(r.first));
@@ -859,7 +860,7 @@ async function loadDocumentSourceEvents(
   chain: LedgerContext,
   list: SQL,
 ): Promise<SourceEvt[]> {
-  const base = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId}`;
+  const base = sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId} and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)}`;
   const rows = await dbOf(tx).execute<{
     seq: number;
     step_kind: string;
@@ -920,7 +921,7 @@ async function loadRecordSourceEvents(
     where r.tenant_id = ${chain.tenantId} and r.project_id = ${chain.projectId}
       and r.environment_id = ${chain.environmentId} and r.artifact_kind = 'record'
       and r.direction = 'output' and r.artifact_ref in (${list})
-      and s.obs_kind = 'record_write' and s.status <> 'error'
+      and ${atOrAfterFloor("s", chain)} and s.obs_kind = 'record_write' and s.status <> 'error'
     order by s.trace_id, s.span_id, r.artifact_ref, s.seq desc`);
   return rows.map((r) => ({
     seq: Number(r.seq),
@@ -1344,7 +1345,7 @@ function toolSpansOf(chain: LedgerContext, query: C6Scope): SQL {
       ? sql``
       : sql`and ${inAgentTurnTraces(chain, {}, sql.raw("s.trace_id"), agent)}`;
   return sql`s.tenant_id = ${chain.tenantId} and s.project_id = ${chain.projectId}
-        and s.environment_id = ${chain.environmentId}
+        and s.environment_id = ${chain.environmentId} and ${atOrAfterFloor("s", chain)}
         and (${from}::timestamptz is null or s.received_at >= ${from}::timestamptz)
         and (${to}::timestamptz is null or s.received_at < ${to}::timestamptz)
         and (s.tool_name is not null or s.tool_kind is not null)

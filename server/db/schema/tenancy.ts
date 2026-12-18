@@ -90,7 +90,7 @@ export const environment = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     /**
      * Days the evidence ledger and what derives from it are kept; null keeps it forever.
-     * The scheduled task `ledger:sweep` deletes the older days.
+     * The sweep task `ledger:sweep` deletes the older days.
      */
     ledgerRetentionDays: integer("ledger_retention_days"),
   },

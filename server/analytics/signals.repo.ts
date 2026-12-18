@@ -24,6 +24,7 @@
  * others are indexed (under 15 ms). A present signal costs about 0.1 ms. Accepted for now.
  * Observer events are not read: the signals are the pipeline's own events.
  */
+import { atOrAfterFloor } from "../db/ledger-floor";
 import { sql, type SQL } from "drizzle-orm";
 import type { SignalId } from "#shared/capabilities";
 import type { LedgerContext } from "../ledger";
@@ -54,6 +55,11 @@ function inChainSql(alias: string, chain: LedgerContext): SQL {
     and ${a}.environment_id = ${chain.environmentId}`;
 }
 
+/** {@link inChainSql} for a row `alias` of `span`: also received on or after the retention floor. */
+function inSpanChainSql(alias: string, chain: LedgerContext): SQL {
+  return sql`${inChainSql(alias, chain)} and ${atOrAfterFloor(alias, chain)}`;
+}
+
 /**
  * The probes of each signal: a `select s.received_at, s.trace_id, s.started_at from ...` that
  * returns the spans supporting it. A signal holds when any of its probes returns a row. A
@@ -69,14 +75,17 @@ interface Probe {
 function probesOf(chain: LedgerContext): Partial<Record<SignalId, Probe[]>> {
   const cols = sql`s.received_at, s.trace_id, s.started_at`;
   const onSpan = (where: SQL): Probe => {
-    const probe = sql`select ${cols} from span s where ${inChainSql("s", chain)} and ${where}`;
+    const probe = sql`select ${cols} from span s where ${inSpanChainSql("s", chain)} and ${where}`;
     return { present: probe, timed: probe };
   };
   const onDocument = (where: SQL): Probe => ({
-    present: sql`select ${cols} from span_document d join span s on s.id = d.span_id
+    // The floor is a lateral lookup of the span: the documents drive the probe, as without a floor.
+    present: sql`select ${cols} from span_document d
+      cross join lateral (select s.received_at, s.trace_id, s.started_at from span s
+        where s.id = d.span_id and ${atOrAfterFloor("s", chain)} limit 1) s
       where ${inChainSql("d", chain)} and ${where}`,
     timed: sql`select ${cols} from span s
-      where ${inChainSql("s", chain)} and (s.tool_name is not null or s.tool_kind is not null)
+      where ${inSpanChainSql("s", chain)} and (s.tool_name is not null or s.tool_kind is not null)
         and exists (select 1 from span_document d where d.span_id = s.id and ${where})`,
   });
   const onStep = (where: SQL): Probe =>
@@ -180,7 +189,7 @@ export async function signalTimes(
           sql`(select * from (${p.timed}) q order by q.received_at ${order}, q.started_at ${order} limit 1)`,
       );
     return sql`(select coalesce(
-        (select min(a.started_at) from span a where ${inChainSql("a", chain)}
+        (select min(a.started_at) from span a where ${inSpanChainSql("a", chain)}
           and a.trace_id = p.trace_id and a.turn_kind = 'agent'), p.started_at)
       from (${sql.join(parts, sql` union all `)}) p
       order by p.received_at ${order}, p.started_at ${order} limit 1)`;
