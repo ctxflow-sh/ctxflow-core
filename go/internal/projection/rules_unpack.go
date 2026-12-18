@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -329,13 +330,13 @@ func agentKeyOf(a *Attributes, isInvocation bool, serviceName *string) *string {
 	if key == nil {
 		return nil
 	}
-	return ptr(boundKey(*key))
+	return ptrx.To(boundKey(*key))
 }
 
 // boundNameOf is a name attribute, bounded like a mark; nil when it is absent or empty.
 func boundNameOf(a *Attributes, key string) *string {
 	if name, ok := a.text(key); ok {
-		return ptr(boundName(name))
+		return ptrx.To(boundName(name))
 	}
 	return nil
 }
@@ -364,9 +365,9 @@ func toolColumnsOf(a *Attributes, s structure, kind *string, callID *string, sta
 	}
 	return toolColumns{
 		ToolName: boundNameOf(a, semconv.CtxflowToolName), ToolKind: kind, ToolSide: &side, ToolCallID: callID,
-		ToolRemote: ptr(isRemote(s.kind, a)), ToolServer: mcpToolServer(a, s),
+		ToolRemote: ptrx.To(isRemote(s.kind, a)), ToolServer: mcpToolServer(a, s),
 		ToolDeclaredOp: nilIfEmpty(operationaccess.ParseDeclaredOperation(a.textValue(semconv.DataOperation))),
-		ToolStatus:     &toolStatus, ToolConfidence: ptr("declared"), ToolAdapter: ptr(dialectOf(semconv.ToolKind)),
+		ToolStatus:     &toolStatus, ToolConfidence: ptrx.To("declared"), ToolAdapter: ptrx.To(dialectOf(semconv.ToolKind)),
 	}
 }
 
@@ -403,7 +404,7 @@ func unpack(c canonical, s structure) unpacked {
 	step := unpackStep(a, s.statusCode)
 	toolKind := declaredKind
 	if declaredKind != nil && *declaredKind == semconv.ToolKindTool && declaredRecords(a) != nil && !step.isRecordWrite {
-		toolKind = ptr(semconv.ToolKindRetrieval)
+		toolKind = ptrx.To(semconv.ToolKindRetrieval)
 	}
 	callID := a.textPtr(semconv.ToolCallID)
 	s.isModelCall = llmOperation != nil
@@ -424,11 +425,11 @@ func unpack(c canonical, s structure) unpacked {
 		col.ConversationTitle = &title
 	}
 	if isInvocation {
-		col.TurnKind, col.TurnStatus, col.TurnConfidence = ptr("agent"), &status, ptr("declared")
-		col.TurnAdapter = ptr(dialectOf(semconv.AgentOperation))
+		col.TurnKind, col.TurnStatus, col.TurnConfidence = ptrx.To("agent"), &status, ptrx.To("declared")
+		col.TurnAdapter = ptrx.To(dialectOf(semconv.AgentOperation))
 	}
 	if llmOperation != nil {
-		col.LlmConfidence = ptr("declared")
+		col.LlmConfidence = ptrx.To("declared")
 	}
 	if toolKind != nil {
 		col.PairID = firstOf(callID, mcpPairID(a), appPairID)

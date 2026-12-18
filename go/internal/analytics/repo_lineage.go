@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // The reads of the lineage engine. Every one shows only what was received at or after the retention floor.
@@ -20,7 +21,7 @@ func loadLineageChunkWrites(ctx context.Context, tx db.TenantTx, env db.Environm
 	if err != nil {
 		return nil, fmt.Errorf("lineage chunk events: %w", err)
 	}
-	return decodeBodies[chunkWrite](bodies, "lineage chunk events")
+	return jsonx.DecodeAll[chunkWrite](bodies, "lineage chunk events")
 }
 
 // loadLineageFirstObserved is the first event time of each of these index names, in microseconds.
@@ -97,7 +98,7 @@ func sliceItemOf(b itemBody) (sliceItem, error) {
 
 // sliceItemsOf decodes the rows of the slice or probe query, and whether any row says the read of calls was cut.
 func sliceItemsOf(bodies [][]byte, what string) (items []sliceItem, callsCut bool, err error) {
-	rows, err := decodeBodies[itemBody](bodies, what)
+	rows, err := jsonx.DecodeAll[itemBody](bodies, what)
 	if err != nil {
 		return nil, false, err
 	}

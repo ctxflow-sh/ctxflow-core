@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // stepsNaming are the steps that name any of the wanted versions on the given sides: the spans whose child rows match
@@ -25,23 +26,11 @@ func stepsNaming(ctx context.Context, tx db.TenantTx, env db.Environment, wanted
 	return steps, cut, err
 }
 
-func distinct[T comparable](items []T, key func(T) string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, it := range items {
-		if k := key(it); !seen[k] {
-			seen[k] = true
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
 // stepsOfSpans reads the latest versions of the spans and the artifacts they name; a worker's span with no run mark
 // takes the run of its trace, so the retry rule sees it.
 func stepsOfSpans(ctx context.Context, tx db.TenantTx, env db.Environment, spans []hopSpan, runs []string) ([]*walkStep, error) {
 	rows, err := loadStepRowsOfSpans(ctx, tx, env,
-		distinct(spans, func(s hopSpan) string { return s.TraceID }), distinct(spans, func(s hopSpan) string { return s.SpanID }))
+		slicesx.Distinct(spans, func(s hopSpan) string { return s.TraceID }), slicesx.Distinct(spans, func(s hopSpan) string { return s.SpanID }))
 	if err != nil {
 		return nil, err
 	}

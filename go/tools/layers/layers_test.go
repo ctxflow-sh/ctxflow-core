@@ -12,5 +12,5 @@ func TestAnalyzer(t *testing.T) {
 		t.Fatal(err)
 	}
 	analysistest.Run(t, analysistest.TestData(), Analyzer,
-		"ctxflow/internal/projects", "ctxflow/internal/projects/ee", "ctxflow/internal/other", "ctxflow/pkg/outside", "ctxflow/internal/platform/api")
+		"ctxflow/internal/projects", "ctxflow/internal/projects/ee", "ctxflow/internal/other", "ctxflow/pkg/outside", "ctxflow/internal/platform/api", "ctxflow/internal/platform/slicesx", "ctxflow/internal/helpers")
 }

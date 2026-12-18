@@ -330,19 +330,6 @@ func percentile(sorted []float64, p float64) float64 {
 	return sorted[low] + (sorted[high]-sorted[low])*(at-float64(low))
 }
 
-// perDay maps the days of the series to a value, with the row of the day when there is one.
-func perDay[R, U any](days []string, rows map[string]R, build func(day string, row *R) U) []U {
-	out := []U{}
-	for _, day := range days {
-		if r, ok := rows[day]; ok {
-			out = append(out, build(day, &r))
-		} else {
-			out = append(out, build(day, nil))
-		}
-	}
-	return out
-}
-
 // notMeasuredOf is the figures that are unavailable for a signal this version collects, with that signal.
 func notMeasuredOf(unavailableFigures map[string]bool, present map[Signal]bool) []NotMeasured {
 	out := []NotMeasured{}

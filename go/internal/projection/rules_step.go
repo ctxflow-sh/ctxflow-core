@@ -2,6 +2,7 @@ package projection
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -165,12 +166,12 @@ func pipelineOf(a *Attributes) (ref, name, parent *string) {
 	if !ok {
 		return nil, nil, nil
 	}
-	ref = ptr(boundKey(id))
+	ref = ptrx.To(boundKey(id))
 	if n, ok := a.text(semconv.PipelineName); ok {
-		name = ptr(boundName(n))
+		name = ptrx.To(boundName(n))
 	}
 	if p, ok := a.text(semconv.PipelineParentID); ok && p != id {
-		parent = ptr(boundKey(p))
+		parent = ptrx.To(boundKey(p))
 	}
 	return ref, name, parent
 }
@@ -253,9 +254,9 @@ func unpackStep(a *Attributes, statusCode int) stepUnpacked {
 		c.StepDerivation = &shape.derivation
 		out.artifactRefs = refRowsOfShape(*shape)
 		out.artifactPairs = pairRowsOf(shape.pairs)
-		c.StepStatus = ptr("ok")
+		c.StepStatus = ptrx.To("ok")
 		if failed {
-			c.StepStatus = ptr("failed")
+			c.StepStatus = ptrx.To("failed")
 		}
 		// The C1 keys are the step's own only when the span is a step or a lineage span.
 		c.StepVersionLabel = a.textPtr(semconv.SourceVersion)
@@ -269,10 +270,10 @@ func unpackStep(a *Attributes, statusCode int) stepUnpacked {
 		c.StepTruncated = &truncated
 	}
 	if hasStepName {
-		c.StepName = ptr(boundName(stepName))
+		c.StepName = ptrx.To(boundName(stepName))
 	}
 	if hasAttempt {
-		c.StepAttempt = ptr(attempt)
+		c.StepAttempt = ptrx.To(attempt)
 	}
 	c.PipelineRef, c.PipelineName, c.PipelineParentRef = pipelineOf(a)
 	if len(ignored) > 0 {

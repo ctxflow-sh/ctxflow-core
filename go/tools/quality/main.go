@@ -3,6 +3,9 @@
 // configuration and the sources the linter cannot see). A metric that rose fails the run;
 // a baseline above the actual value fails it too, so the file only goes down.
 //
+// The metrics are the suppression directives (nolint, nosec, lint-ignore) and `dupl`, the number of clone groups of
+// at least 50 tokens in the hand-written Go code (dupl.go).
+//
 // Usage: go run ./tools/quality [-root .]
 package main
 
@@ -57,6 +60,9 @@ func run(root string) error {
 	}
 	actual, err := countDirectives(fsys)
 	if err != nil {
+		return err
+	}
+	if actual["dupl"], err = countClones(fsys, root); err != nil {
 		return err
 	}
 

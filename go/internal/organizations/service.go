@@ -10,7 +10,9 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // Entitler gives the entitlements (the limits) of a tenant.
@@ -72,7 +74,7 @@ func orgRefID(ctx context.Context, tx db.Handle, c Caller, ref OrgRef) (string, 
 	if ref.Slug == "" {
 		return orgOf(c, ref.ID), nil
 	}
-	o, err := need[Organization](errOrgNotFound)(orgBySlug(ctx, tx, ref.Slug))
+	o, err := lookup.Need[Organization](errOrgNotFound)(orgBySlug(ctx, tx, ref.Slug))
 	return o.ID, err
 }
 
@@ -280,7 +282,7 @@ func (s *Service) Update(ctx context.Context, c Caller, in UpdateOrganizationInp
 		if id == "" {
 			return Organization{}, errOrgNotFound
 		}
-		m, err := need[MemberUser](refuse(statusBadRequest, "USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION"))(memberOf(ctx, tx, c.UserID, id))
+		m, err := lookup.Need[MemberUser](refuse(statusBadRequest, "USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION"))(memberOf(ctx, tx, c.UserID, id))
 		if err != nil {
 			return Organization{}, err
 		}
@@ -362,7 +364,7 @@ func (s *Service) setActive(ctx context.Context, tx db.Handle, c Caller, ref Org
 		}
 		id = c.ActiveOrganizationID
 	case id == "":
-		o, err := need[Organization](errOrgNotFound)(orgBySlug(ctx, tx, ref.Slug))
+		o, err := lookup.Need[Organization](errOrgNotFound)(orgBySlug(ctx, tx, ref.Slug))
 		if err != nil {
 			return setActiveResult{}, err
 		}
@@ -374,7 +376,7 @@ func (s *Service) setActive(ctx context.Context, tx db.Handle, c Caller, ref Org
 		}
 		return setActiveResult{refusal: errNotMember}, setActive(ctx, tx, c.SessionID, "")
 	}
-	o, err := need[Organization](errOrgNotFound)(orgByID(ctx, tx, id))
+	o, err := lookup.Need[Organization](errOrgNotFound)(orgByID(ctx, tx, id))
 	if err != nil {
 		return setActiveResult{}, err
 	}
@@ -438,7 +440,7 @@ func (s *Service) loadFull(ctx context.Context, tx db.Handle, o Organization, m 
 		if err != nil {
 			return Full{}, err
 		}
-		invitations = visibleInvitations(all, func(i Invitation) string { return deref(i.Role) }, m.Role)
+		invitations = visibleInvitations(all, m.Role)
 	}
 	return Full{Organization: o, Members: members, Invitations: invitations}, nil
 }
@@ -491,4 +493,12 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// visibleInvitations hides the invitations to the creator role from a member who is not one.
+func visibleInvitations(list []Invitation, memberRole string) []Invitation {
+	if hasRole(memberRole, creatorRole) {
+		return list
+	}
+	return slicesx.Filter(list, func(i Invitation) bool { return !hasRole(deref(i.Role), creatorRole) })
 }

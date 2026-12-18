@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -83,9 +84,9 @@ func gapsOf(ctx context.Context, tx db.TenantTx, env db.Environment, walked []*w
 			runs = append(runs, *w.row.PipelineRef)
 		}
 	}
-	runs = distinct(runs, func(s string) string { return s })
+	runs = slicesx.Distinct(runs, func(s string) string { return s })
 	// A run is its traces (a worker's spans carry no mark); a step with no run joins the others of its trace.
-	traces := distinct(walked, func(w *walkStep) string { return w.row.TraceID })
+	traces := slicesx.Distinct(walked, func(w *walkStep) string { return w.row.TraceID })
 	if len(runs) == 0 && len(traces) == 0 {
 		return []ChainGap{}, nil
 	}
@@ -184,12 +185,12 @@ func readConsumers(ctx context.Context, tx db.TenantTx, env db.Environment, vers
 	if nodes.size() == 0 {
 		return nil, false, nil
 	}
-	refs := distinct(nodes.values(), func(n *versionNode) string { return n.Ref })
+	refs := slicesx.Distinct(nodes.values(), func(n *versionNode) string { return n.Ref })
 	raw, err := loadConsumers(ctx, tx, env, refs, maxConsumers*4+1)
 	if err != nil {
 		return nil, false, err
 	}
-	traces, err := loadLabeledTraces(ctx, tx, env, distinct(raw, func(r consumerRow) string { return r.TraceID }))
+	traces, err := loadLabeledTraces(ctx, tx, env, slicesx.Distinct(raw, func(r consumerRow) string { return r.TraceID }))
 	if err != nil {
 		return nil, false, err
 	}

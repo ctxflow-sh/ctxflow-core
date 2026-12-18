@@ -9,6 +9,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // The reads of the trace and span lists and of one trace. Every query pins the chain key (tenant, project,
@@ -103,14 +104,6 @@ type SpanCandidate struct {
 	Superseded bool
 }
 
-func mapRows[From, To any](rows []From, convert func(From) To) []To {
-	out := make([]To, len(rows))
-	for i, r := range rows {
-		out[i] = convert(r)
-	}
-	return out
-}
-
 // spanRows reads the first maxRows candidate rows of a spans page in the order of its sort: the window, the filters
 // and the keyset narrow them, and only then is each probed for a later version of its span. The four queries answer
 // with the same columns.
@@ -133,7 +126,7 @@ func spanRows(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 		}
 		var oldest []ListSpansOldestRow
 		oldest, err = qs.ListSpansOldest(ctx, ListSpansOldestParams(p))
-		rows = mapRows(oldest, func(r ListSpansOldestRow) ListSpansNewestRow { return ListSpansNewestRow(r) })
+		rows = slicesx.Map(oldest, func(r ListSpansOldestRow) ListSpansNewestRow { return ListSpansNewestRow(r) })
 	case SortField(q.Sort) == "duration":
 		var got []ListSpansByDurationRow
 		got, err = qs.ListSpansByDuration(ctx, ListSpansByDurationParams{
@@ -142,7 +135,7 @@ func spanRows(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 			Status: f.Status, Term: f.Term, HasAfter: a.Has, AfterRef: a.Ref, AfterNull: a.Null, Ascending: Ascending(q.Sort),
 			AfterNum: a.Num, MaxRows: maxRows,
 		})
-		rows = mapRows(got, func(r ListSpansByDurationRow) ListSpansNewestRow { return ListSpansNewestRow(r) })
+		rows = slicesx.Map(got, func(r ListSpansByDurationRow) ListSpansNewestRow { return ListSpansNewestRow(r) })
 	default:
 		var got []ListSpansByTextRow
 		got, err = qs.ListSpansByText(ctx, ListSpansByTextParams{
@@ -151,7 +144,7 @@ func spanRows(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 			Status: f.Status, Term: f.Term, HasAfter: a.Has, AfterRef: a.Ref, AfterNull: a.Null, Ascending: Ascending(q.Sort),
 			AfterTxt: a.Txt, MaxRows: maxRows,
 		})
-		rows = mapRows(got, func(r ListSpansByTextRow) ListSpansNewestRow { return ListSpansNewestRow(r) })
+		rows = slicesx.Map(got, func(r ListSpansByTextRow) ListSpansNewestRow { return ListSpansNewestRow(r) })
 	}
 	if err != nil {
 		return nil, readError("trace: list spans", err)

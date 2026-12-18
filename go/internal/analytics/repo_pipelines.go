@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -57,7 +58,7 @@ func loadStepRowsOfRuns(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if err != nil {
 		return nil, fmt.Errorf("step rows of runs: %w", err)
 	}
-	return decodeBodies[stepRow](bodies, "step rows")
+	return jsonx.DecodeAll[stepRow](bodies, "step rows")
 }
 
 func loadUnmarkedUnits(ctx context.Context, tx db.TenantTx, env db.Environment, runs []string) ([]stepRow, error) {
@@ -67,7 +68,7 @@ func loadUnmarkedUnits(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if err != nil {
 		return nil, fmt.Errorf("unmarked units: %w", err)
 	}
-	return decodeBodies[stepRow](bodies, "unmarked units")
+	return jsonx.DecodeAll[stepRow](bodies, "unmarked units")
 }
 
 func loadStepRowsOfSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs, spanIDs []string) ([]stepRow, error) {
@@ -77,7 +78,7 @@ func loadStepRowsOfSpans(ctx context.Context, tx db.TenantTx, env db.Environment
 	if err != nil {
 		return nil, fmt.Errorf("step rows of spans: %w", err)
 	}
-	return decodeBodies[stepRow](bodies, "step rows of spans")
+	return jsonx.DecodeAll[stepRow](bodies, "step rows of spans")
 }
 
 // loadStepUnits are the steps and lineage spans of the traces of the runs and of the given traces.
@@ -89,7 +90,7 @@ func loadStepUnits(ctx context.Context, tx db.TenantTx, env db.Environment, runs
 	if err != nil {
 		return nil, fmt.Errorf("step units: %w", err)
 	}
-	return decodeBodies[stepRow](bodies, "step units")
+	return jsonx.DecodeAll[stepRow](bodies, "step units")
 }
 
 // loadStepArtifacts are the artifacts named by the span rows, by row id: one read of each child table.
@@ -265,7 +266,7 @@ func loadRunErrors(ctx context.Context, tx db.TenantTx, env db.Environment, runs
 	if err != nil {
 		return nil, fmt.Errorf("run errors: %w", err)
 	}
-	rows, err := decodeBodies[runErrorRow](bodies, "run errors")
+	rows, err := jsonx.DecodeAll[runErrorRow](bodies, "run errors")
 	if err != nil {
 		return nil, err
 	}

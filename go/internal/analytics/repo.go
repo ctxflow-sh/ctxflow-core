@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -277,20 +278,7 @@ func loadRecordVersions(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if err != nil {
 		return nil, fmt.Errorf("record versions: %w", err)
 	}
-	return decodeBodies[recordVersionRow](bodies, "record versions")
-}
-
-// decodeBodies decodes the jsonb bodies of the rows of a query.
-func decodeBodies[T any](bodies [][]byte, what string) ([]T, error) {
-	out := make([]T, 0, len(bodies))
-	for _, b := range bodies {
-		var v T
-		if err := json.Unmarshal(b, &v); err != nil {
-			return nil, fmt.Errorf("%s: decode row: %w", what, err)
-		}
-		out = append(out, v)
-	}
-	return out, nil
+	return jsonx.DecodeAll[recordVersionRow](bodies, "record versions")
 }
 
 // deliveredTotals are the totals of the items delivered in a window.
@@ -388,7 +376,7 @@ func loadNeverDocuments(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if err != nil {
 		return nil, fmt.Errorf("never retrieved documents: %w", err)
 	}
-	return decodeBodies[neverDocument](bodies, "never retrieved documents")
+	return jsonx.DecodeAll[neverDocument](bodies, "never retrieved documents")
 }
 
 func loadNeverChunks(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, after *neverCursor, limit int) ([]neverChunk, error) {
@@ -403,7 +391,7 @@ func loadNeverChunks(ctx context.Context, tx db.TenantTx, env db.Environment, fr
 	if err != nil {
 		return nil, fmt.Errorf("never retrieved chunks: %w", err)
 	}
-	return decodeBodies[neverChunk](bodies, "never retrieved chunks")
+	return jsonx.DecodeAll[neverChunk](bodies, "never retrieved chunks")
 }
 
 // loadS4Coverage is the retrievals with an identified item over the newest retrieval calls of the environment.

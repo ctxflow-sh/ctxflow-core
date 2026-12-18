@@ -7,27 +7,28 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 )
 
 func userByEmail(ctx context.Context, tx db.Unscoped, email string) (User, error) {
 	row, err := New(db.Q(tx)).FindUserByEmail(ctx, email)
-	return found(row, err, "find user by email")
+	return lookup.Or(row, err, "find user by email", errGone)
 }
 
 func userByID(ctx context.Context, tx db.Unscoped, id string) (User, error) {
 	row, err := New(db.Q(tx)).FindUserByID(ctx, id)
-	return found(row, err, "find user")
+	return lookup.Or(row, err, "find user", errGone)
 }
 
 // credentialOf returns the password account of a user; errGone when there is none.
 func credentialOf(ctx context.Context, tx db.Unscoped, userID string) (FindCredentialAccountRow, error) {
 	row, err := New(db.Q(tx)).FindCredentialAccount(ctx, userID)
-	return found(row, err, "find credential")
+	return lookup.Or(row, err, "find credential", errGone)
 }
 
 func providerAccount(ctx context.Context, tx db.Unscoped, provider, accountID string) (FindProviderAccountRow, error) {
 	row, err := New(db.Q(tx)).FindProviderAccount(ctx, FindProviderAccountParams{ProviderID: provider, AccountID: accountID})
-	return found(row, err, "find provider account")
+	return lookup.Or(row, err, "find provider account", errGone)
 }
 
 // newUser is a row to insert into the user table.
@@ -154,13 +155,13 @@ func storeVerification(ctx context.Context, tx db.Unscoped, id, identifier, valu
 // verificationValue reads a live verification without consuming it; errGone when there is none.
 func verificationValue(ctx context.Context, tx db.Unscoped, identifier string) (string, error) {
 	v, err := New(db.Q(tx)).FindVerification(ctx, identifier)
-	return found(v, err, "find verification")
+	return lookup.Or(v, err, "find verification", errGone)
 }
 
 // takeVerification deletes a verification and returns its value; errGone when there is none or it expired.
 func takeVerification(ctx context.Context, tx db.Unscoped, identifier string) (string, error) {
 	row, err := New(db.Q(tx)).ConsumeVerification(ctx, identifier)
-	row, err = found(row, err, "consume verification")
+	row, err = lookup.Or(row, err, "consume verification", errGone)
 	if err != nil {
 		return "", err
 	}
@@ -200,7 +201,7 @@ func pendingInviter(ctx context.Context, tx db.Unscoped, email, id string) (invi
 		idArg = &id
 	}
 	row, err := New(db.Q(tx)).PendingInvitationInviter(ctx, PendingInvitationInviterParams{Email: email, ID: idArg})
-	row, err = found(row, err, "find invitation")
+	row, err = lookup.Or(row, err, "find invitation", errGone)
 	return inviter{Email: row.Email, Verified: row.EmailVerified}, err
 }
 

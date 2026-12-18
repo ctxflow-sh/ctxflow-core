@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -121,7 +123,7 @@ func loadHeads(ctx context.Context, tx db.TenantTx, env db.Environment, w headWi
 		if err != nil {
 			return nil, fmt.Errorf("action heads: %w", err)
 		}
-		return mapRows(rows, func(r ActionHeadsNewestRow) headRow { return headRow(r) }), nil
+		return slicesx.Map(rows, func(r ActionHeadsNewestRow) headRow { return headRow(r) }), nil
 	}
 	rows, err := q.ActionHeads(ctx, ActionHeadsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
@@ -131,7 +133,7 @@ func loadHeads(ctx context.Context, tx db.TenantTx, env db.Environment, w headWi
 	if err != nil {
 		return nil, fmt.Errorf("action heads: %w", err)
 	}
-	return mapRows(rows, func(r ActionHeadsRow) headRow { return headRow(r) }), nil
+	return slicesx.Map(rows, func(r ActionHeadsRow) headRow { return headRow(r) }), nil
 }
 
 // agentCandidate is a tool row of a trace that holds an agent span of the asked agent containing it in time.
@@ -149,7 +151,7 @@ func loadAgentCandidates(ctx context.Context, tx db.TenantTx, env db.Environment
 	if err != nil {
 		return nil, fmt.Errorf("action candidates: %w", err)
 	}
-	return mapRows(rows, func(r ActionAgentCandidatesRow) agentCandidate { return agentCandidate(r) }), nil
+	return slicesx.Map(rows, func(r ActionAgentCandidatesRow) agentCandidate { return agentCandidate(r) }), nil
 }
 
 // loadCallsOfTraces is the logical calls of the traces of a page, with what each did and its user.
@@ -160,7 +162,7 @@ func loadCallsOfTraces(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if err != nil {
 		return nil, fmt.Errorf("action calls: %w", err)
 	}
-	return decodeRows[actionCallRow](rows, "action calls")
+	return jsonx.DecodeStrings[actionCallRow](rows, "action calls")
 }
 
 // loadCallUsers is the user of each logical call of the traces.
@@ -171,18 +173,7 @@ func loadCallUsers(ctx context.Context, tx db.TenantTx, env db.Environment, trac
 	if err != nil {
 		return nil, fmt.Errorf("action call users: %w", err)
 	}
-	return decodeRows[actionCallUserRow](rows, "action call users")
-}
-
-// decodeRows reads rows that the statement returned as JSON text.
-func decodeRows[T any](rows []string, what string) ([]T, error) {
-	out := make([]T, len(rows))
-	for i, r := range rows {
-		if err := json.Unmarshal([]byte(r), &out[i]); err != nil {
-			return nil, fmt.Errorf("%s: %w", what, err)
-		}
-	}
-	return out, nil
+	return jsonx.DecodeStrings[actionCallUserRow](rows, "action call users")
 }
 
 // loadConversationTitle is the title the conversation declared; nil when it declared none.

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -282,15 +283,8 @@ func omissionBodyOf(o Omission) OmissionBody {
 	return OmissionBody{
 		TurnRef: o.TurnRef, ConversationRef: o.ConversationRef, AgentID: o.AgentID, OccurredAt: o.OccurredAt, Kind: o.Kind,
 		Subject: o.Subject, ReasonCode: o.ReasonCode, Reason: o.Reason, Confidence: o.Confidence,
-		Evidence: EvidenceBody{ToolCallIDs: nonNil(o.Evidence.ToolCallIDs), ContextItemRefs: nonNil(o.Evidence.ContextItemRefs), EvidenceIDs: nonNil(o.Evidence.EvidenceIDs)},
+		Evidence: EvidenceBody{ToolCallIDs: slicesx.NonNil(o.Evidence.ToolCallIDs), ContextItemRefs: slicesx.NonNil(o.Evidence.ContextItemRefs), EvidenceIDs: slicesx.NonNil(o.Evidence.EvidenceIDs)},
 	}
-}
-
-func nonNil[T any](s []T) []T {
-	if s == nil {
-		return []T{}
-	}
-	return s
 }
 
 func turnDetailBody(d TurnDetail) TurnDetailBody {

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -150,14 +151,6 @@ func readNeverLevel[T neverRow](ctx context.Context, tx db.TenantTx, env db.Envi
 	return res, nil
 }
 
-func mapRows[T, R any](in []T, f func(T) R) []R {
-	out := make([]R, len(in))
-	for i, v := range in {
-		out[i] = f(v)
-	}
-	return out
-}
-
 // readNeverDocuments is a page of documents with live chunks nobody retrieved, most such chunks first.
 func readNeverDocuments(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, after *neverCursor, limit int) (neverRead, error) {
 	rows, err := loadNeverDocuments(ctx, tx, env, r.From, r.To, after, limit+1)
@@ -165,7 +158,7 @@ func readNeverDocuments(ctx context.Context, tx db.TenantTx, env db.Environment,
 		return neverRead{}, err
 	}
 	return readNeverLevel(ctx, tx, env, "documents", rows, limit, func(p *NeverRetrievedPage, page []neverDocument, t map[string]string) {
-		p.Documents = mapRows(page, func(d neverDocument) NeverDocumentRow { return neverDocumentRow(d, t) })
+		p.Documents = slicesx.Map(page, func(d neverDocument) NeverDocumentRow { return neverDocumentRow(d, t) })
 	})
 }
 
@@ -176,6 +169,6 @@ func readNeverChunks(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 		return neverRead{}, err
 	}
 	return readNeverLevel(ctx, tx, env, "chunks", rows, limit, func(p *NeverRetrievedPage, page []neverChunk, t map[string]string) {
-		p.Chunks = mapRows(page, func(c neverChunk) NeverChunkRow { return neverChunkRow(c, t) })
+		p.Chunks = slicesx.Map(page, func(c neverChunk) NeverChunkRow { return neverChunkRow(c, t) })
 	})
 }

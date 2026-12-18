@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -169,7 +170,7 @@ func project(c chain, seq int64, receivedAt time.Time, event eventPayload, resou
 		row.DurationMS = &d
 	}
 	if u.columns.ConversationKey != nil {
-		row.ConversationRef = ptr(wire.StableRef(c.EnvironmentID, *u.columns.ConversationKey))
+		row.ConversationRef = ptrx.To(wire.StableRef(c.EnvironmentID, *u.columns.ConversationKey))
 	}
 	return projected{
 		row: row, documents: u.documents, artifactRefs: u.artifactRefs, artifactPairs: u.artifactPairs, chunks: u.chunks,

@@ -159,6 +159,7 @@ func run(pass *analysis.Pass) (any, error) {
 		c.checkLicense(f, name)
 		c.checkImports(f)
 		c.checkBody(f)
+		c.checkGenericUtility(f)
 	}
 	return nil, nil
 }

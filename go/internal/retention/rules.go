@@ -15,18 +15,6 @@ const (
 	ledgerBatchesPerTenant = 40
 )
 
-// rotate starts items at a position that changes with k (the minute of the run), so a run that is cut short does not
-// always leave the same items at the end of the list unserved. The order of the rest is kept.
-func rotate[T any](items []T, k int64) []T {
-	if len(items) < 2 {
-		return items
-	}
-	start := int(k % int64(len(items)))
-	out := make([]T, 0, len(items))
-	out = append(out, items[start:]...)
-	return append(out, items[:start]...)
-}
-
 // budget is the batches an organization may still run in one run.
 type budget struct{ left int }
 
