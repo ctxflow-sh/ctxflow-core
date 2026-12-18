@@ -3,6 +3,8 @@
     "eslint/sonarjs/no-os-command-from-path": 1,
     "jscpd/clones": 3,
     "jscpd/duplicatedLinesPct": 0.02,
+    "jscpd-go/clones": 165,
+    "jscpd-go/duplicatedLinesPct": 3.35,
     "docs/excess": 0,
     "audit/highOrCritical": 0
   },

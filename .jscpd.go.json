@@ -1,0 +1,19 @@
+{
+  "path": ["go"],
+  "pattern": "**/*.{go,sql}",
+  "ignore": [
+    "**/node_modules/**",
+    "**/bin/**",
+    "**/testdata/**",
+    "**/*_sqlc.go",
+    "**/*_test.go",
+    "go/internal/platform/db/jet/**",
+    "go/internal/spa/web/**",
+    "go/migrations/00001_baseline.sql"
+  ],
+  "minLines": 5,
+  "minTokens": 50,
+  "reporters": ["json"],
+  "output": ".quality/go",
+  "silent": true
+}
