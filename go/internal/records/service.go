@@ -42,9 +42,6 @@ func (s *Service) Detail(ctx context.Context, t tenant.Context, environmentID st
 	}
 	err = db.WithEnvironment(ctx, s.pool, t.TenantID, t.ProjectID, environmentID, db.EnvironmentOptions{},
 		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-			if err := tx.SetLocal(ctx, db.CustomPlans()); err != nil {
-				return err
-			}
 			out, err = detail(ctx, tx, env, q, after)
 			return err
 		})

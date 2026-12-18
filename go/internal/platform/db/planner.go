@@ -39,12 +39,6 @@ func JIT(on bool) Setting { return setting("jit", onOff(on)) }
 // WorkMem sets work_mem, in megabytes.
 func WorkMem(mb int) Setting { return setting("work_mem", strconv.Itoa(mb)+"MB") }
 
-// CustomPlans makes every statement of the transaction be planned with its own parameter values
-// (plan_cache_mode = force_custom_plan). A read with optional filters (`@x IS NULL OR col = @x`) must run in it:
-// Postgres may switch a prepared statement to a generic plan after a few runs, and a generic plan cannot narrow on a
-// filter whose value it does not know (measured: 1.7 ms became 55 s in the statement-caching exec mode).
-func CustomPlans() Setting { return setting("plan_cache_mode", "force_custom_plan") }
-
 // Reset returns a Setting that puts the same setting back to its default.
 func (s Setting) Reset() Setting { return Setting{name: s.name} }
 

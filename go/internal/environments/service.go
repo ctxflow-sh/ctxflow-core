@@ -74,9 +74,6 @@ func (s *Service) Status(ctx context.Context, c tenant.Context, environmentID st
 	now := s.now()
 	err = db.WithEnvironment(ctx, s.pool, c.TenantID, c.ProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
 		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-			if err := tx.SetLocal(ctx, db.CustomPlans()); err != nil {
-				return err
-			}
 			rows, err := readStatuses(ctx, tx, env.TenantID, env.ProjectID, &env.EnvironmentID, c.Role, now)
 			if err != nil {
 				return err
