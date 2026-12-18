@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -20,6 +21,15 @@ type extras struct {
 type header struct{ name, value string }
 
 type extrasKey struct{}
+
+// clientKey carries the ClientInfo of the request in its context.
+type clientKey struct{}
+
+// clientOf returns who the request came from, for a handler that does not see the request itself.
+func clientOf(ctx context.Context) ClientInfo {
+	c, _ := ctx.Value(clientKey{}).(ClientInfo)
+	return c
+}
 
 // setHeader sets a response header of the request in ctx; addHeader appends one value. Both do
 // nothing when the request did not go through Middleware.
@@ -90,10 +100,11 @@ func (w *extrasWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // lets the Authenticator set response headers. It wraps the whole server, outside the API.
 func Middleware(cfg Config, next http.Handler) http.Handler {
 	origin, _ := OriginOf(cfg.BaseURL)
-	guarded := csrf(origin, next)
+	guarded := csrf(origin, authEdge(cfg, origin, next))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e := &extras{}
 		ctx := context.WithValue(r.Context(), extrasKey{}, e)
+		ctx = context.WithValue(ctx, clientKey{}, ClientInfo{IP: ClientIP(r, cfg.TrustedIPHeader), UserAgent: r.Header.Get("User-Agent")})
 		guarded.ServeHTTP(&extrasWriter{ResponseWriter: w, extras: e}, r.WithContext(ctx))
 	})
 }
@@ -177,4 +188,70 @@ func OriginOf(raw string) (string, bool) {
 		return u.Scheme + "://" + host, true
 	}
 	return u.Scheme + "://" + host + ":" + port, true
+}
+
+// authEdge guards /api/auth/*: the rate limit of better-auth, and the origin check of a mutating
+// request that carries a cookie (or a sign-in from a page).
+func authEdge(cfg Config, appOrigin string, next http.Handler) http.Handler {
+	lim := newLimiter()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel, ok := strings.CutPrefix(r.URL.Path, "/api/auth")
+		if !ok || (rel != "" && rel[0] != '/') {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		if allowed, retry := lim.consume(ClientIP(r, cfg.TrustedIPHeader)+rel, ruleFor(rel)); !allowed {
+			w.Header().Set("X-Retry-After", strconv.Itoa(retry))
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"message": "Too many requests. Please try again later."})
+			return
+		}
+		if !safeMethods[r.Method] && needsOriginCheck(r, rel) {
+			if f := checkOrigin(r, appOrigin); f != nil {
+				writeFailure(w, f)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// needsOriginCheck is true for a request that a browser could have made on behalf of a user: one
+// with a cookie, or a sign-in that names an origin.
+func needsOriginCheck(r *http.Request, rel string) bool {
+	if r.Header.Get("Cookie") != "" {
+		return true
+	}
+	return strings.HasPrefix(rel, "/sign-in") && (r.Header.Get("Origin") != "" || r.Header.Get("Referer") != "")
+}
+
+// checkOrigin refuses a request whose Origin (or Referer) is not the app.
+func checkOrigin(r *http.Request, appOrigin string) *Failure {
+	sender := r.Header.Get("Origin")
+	if sender == "" {
+		sender = r.Header.Get("Referer")
+	}
+	if sender == "" || sender == "null" {
+		return failure(http.StatusForbidden, "MISSING_OR_NULL_ORIGIN", "Missing or null Origin")
+	}
+	if got, ok := OriginOf(sender); !ok || got != appOrigin {
+		return failure(http.StatusForbidden, "INVALID_ORIGIN", "Invalid origin")
+	}
+	return nil
+}
+
+// writeJSON answers with a JSON document.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v) // the client is gone when this fails; nothing to do
+}
+
+// writeFailure answers with the error shape of better-auth: a code (when the rule has one) and a message.
+func writeFailure(w http.ResponseWriter, f *Failure) {
+	body := struct {
+		Code    string `json:"code,omitempty"`
+		Message string `json:"message"`
+	}{f.Code, f.Message}
+	writeJSON(w, f.Status, body)
 }

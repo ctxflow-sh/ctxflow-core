@@ -10,6 +10,52 @@ import (
 	"time"
 )
 
+const accountOrganizations = `-- name: AccountOrganizations :many
+SELECT o.id, o.name,
+       (SELECT count(*) FROM member x WHERE x.organization_id = o.id) AS members,
+       (SELECT count(*) FROM member x WHERE x.organization_id = o.id AND 'owner' = ANY (string_to_array(x.role, ','))) AS owners,
+       'owner' = ANY (string_to_array(m.role, ',')) AS is_owner
+FROM member m
+JOIN organization o ON o.id = m.organization_id
+WHERE m.user_id = $1 AND NOT ctxflow_organization_deleted(o.id)
+ORDER BY o.name
+`
+
+type AccountOrganizationsRow struct {
+	ID      string
+	Name    string
+	Members int64
+	Owners  int64
+	IsOwner bool
+}
+
+// The organizations of a user that are not marked deleted, with their member and owner counts.
+func (q *Queries) AccountOrganizations(ctx context.Context, userID string) ([]AccountOrganizationsRow, error) {
+	rows, err := q.db.Query(ctx, accountOrganizations, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccountOrganizationsRow
+	for rows.Next() {
+		var i AccountOrganizationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Members,
+			&i.Owners,
+			&i.IsOwner,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const clearActiveOrganization = `-- name: ClearActiveOrganization :exec
 UPDATE session
 SET active_organization_id = NULL
@@ -84,6 +130,25 @@ func (q *Queries) ConsumeKeyRate(ctx context.Context, arg ConsumeKeyRateParams) 
 	return result.RowsAffected(), nil
 }
 
+const consumeVerification = `-- name: ConsumeVerification :one
+DELETE FROM verification
+WHERE id = (SELECT v.id FROM verification v WHERE v.identifier = $1 ORDER BY v.created_at DESC LIMIT 1)
+RETURNING value, expires_at > now() AS live
+`
+
+type ConsumeVerificationRow struct {
+	Value string
+	Live  bool
+}
+
+// Deletes a verification and returns its value when it has not expired, atomically: one use only.
+func (q *Queries) ConsumeVerification(ctx context.Context, identifier string) (ConsumeVerificationRow, error) {
+	row := q.db.QueryRow(ctx, consumeVerification, identifier)
+	var i ConsumeVerificationRow
+	err := row.Scan(&i.Value, &i.Live)
+	return i, err
+}
+
 const deleteKey = `-- name: DeleteKey :exec
 DELETE FROM apikey WHERE id = $1
 `
@@ -100,6 +165,45 @@ DELETE FROM session WHERE token = $1
 func (q *Queries) DeleteSession(ctx context.Context, token string) error {
 	_, err := q.db.Exec(ctx, deleteSession, token)
 	return err
+}
+
+const deleteSessionsOfUser = `-- name: DeleteSessionsOfUser :exec
+DELETE FROM session WHERE user_id = $1
+`
+
+func (q *Queries) DeleteSessionsOfUser(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteSessionsOfUser, userID)
+	return err
+}
+
+const deleteUser = `-- name: DeleteUser :exec
+DELETE FROM "user" WHERE id = $1
+`
+
+// Accounts, sessions, memberships and the rest go with the user (foreign keys).
+func (q *Queries) DeleteUser(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deleteUser, id)
+	return err
+}
+
+const findCredentialAccount = `-- name: FindCredentialAccount :one
+SELECT id, password
+FROM account
+WHERE user_id = $1 AND provider_id = 'credential'
+LIMIT 1
+`
+
+type FindCredentialAccountRow struct {
+	ID       string
+	Password *string
+}
+
+// The password account of a user.
+func (q *Queries) FindCredentialAccount(ctx context.Context, userID string) (FindCredentialAccountRow, error) {
+	row := q.db.QueryRow(ctx, findCredentialAccount, userID)
+	var i FindCredentialAccountRow
+	err := row.Scan(&i.ID, &i.Password)
+	return i, err
 }
 
 const findKeyByHash = `-- name: FindKeyByHash :one
@@ -175,8 +279,35 @@ func (q *Queries) FindOrganizationState(ctx context.Context, id string) (bool, e
 	return deleted, err
 }
 
+const findProviderAccount = `-- name: FindProviderAccount :one
+SELECT id, user_id
+FROM account
+WHERE provider_id = $1 AND account_id = $2
+LIMIT 1
+`
+
+type FindProviderAccountParams struct {
+	ProviderID string
+	AccountID  string
+}
+
+type FindProviderAccountRow struct {
+	ID     string
+	UserID string
+}
+
+// The account of a user at a provider, by the provider's own id for it.
+func (q *Queries) FindProviderAccount(ctx context.Context, arg FindProviderAccountParams) (FindProviderAccountRow, error) {
+	row := q.db.QueryRow(ctx, findProviderAccount, arg.ProviderID, arg.AccountID)
+	var i FindProviderAccountRow
+	err := row.Scan(&i.ID, &i.UserID)
+	return i, err
+}
+
 const findSession = `-- name: FindSession :one
-SELECT s.id, s.expires_at, s.active_organization_id, u.id AS user_id, u.email, u.email_verified
+SELECT s.id, s.expires_at, s.created_at, s.updated_at, s.ip_address, s.user_agent, s.active_organization_id,
+       u.id AS user_id, u.name, u.email, u.email_verified, u.image,
+       u.created_at AS user_created_at, u.updated_at AS user_updated_at
 FROM session s
 JOIN "user" u ON u.id = s.user_id
 WHERE s.token = $1
@@ -185,10 +316,18 @@ WHERE s.token = $1
 type FindSessionRow struct {
 	ID                   string
 	ExpiresAt            time.Time
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	IpAddress            *string
+	UserAgent            *string
 	ActiveOrganizationID *string
 	UserID               string
+	Name                 string
 	Email                string
 	EmailVerified        bool
+	Image                *string
+	UserCreatedAt        time.Time
+	UserUpdatedAt        time.Time
 }
 
 // The session of a cookie token with its user, as better-auth reads it.
@@ -198,12 +337,228 @@ func (q *Queries) FindSession(ctx context.Context, token string) (FindSessionRow
 	err := row.Scan(
 		&i.ID,
 		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IpAddress,
+		&i.UserAgent,
 		&i.ActiveOrganizationID,
 		&i.UserID,
+		&i.Name,
 		&i.Email,
 		&i.EmailVerified,
+		&i.Image,
+		&i.UserCreatedAt,
+		&i.UserUpdatedAt,
 	)
 	return i, err
+}
+
+const findUserByEmail = `-- name: FindUserByEmail :one
+SELECT id, name, email, email_verified, image, created_at, updated_at
+FROM "user"
+WHERE email = $1
+`
+
+// A user by email (stored in lower case).
+func (q *Queries) FindUserByEmail(ctx context.Context, email string) (User, error) {
+	row := q.db.QueryRow(ctx, findUserByEmail, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.EmailVerified,
+		&i.Image,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findUserByID = `-- name: FindUserByID :one
+SELECT id, name, email, email_verified, image, created_at, updated_at
+FROM "user"
+WHERE id = $1
+`
+
+func (q *Queries) FindUserByID(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRow(ctx, findUserByID, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.EmailVerified,
+		&i.Image,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const findVerification = `-- name: FindVerification :one
+SELECT value FROM verification
+WHERE identifier = $1 AND expires_at > now()
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+// The value of a verification that has not expired.
+func (q *Queries) FindVerification(ctx context.Context, identifier string) (string, error) {
+	row := q.db.QueryRow(ctx, findVerification, identifier)
+	var value string
+	err := row.Scan(&value)
+	return value, err
+}
+
+const hasPassword = `-- name: HasPassword :one
+SELECT EXISTS (SELECT 1 FROM account WHERE user_id = $1 AND provider_id = 'credential' AND password IS NOT NULL) AS has
+`
+
+func (q *Queries) HasPassword(ctx context.Context, userID string) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPassword, userID)
+	var has bool
+	err := row.Scan(&has)
+	return has, err
+}
+
+const insertAccount = `-- name: InsertAccount :exec
+INSERT INTO account (id, account_id, provider_id, user_id, access_token, refresh_token, id_token,
+                     access_token_expires_at, scope, password, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $11)
+`
+
+type InsertAccountParams struct {
+	ID                   string
+	AccountID            string
+	ProviderID           string
+	UserID               string
+	AccessToken          *string
+	RefreshToken         *string
+	IDToken              *string
+	AccessTokenExpiresAt *time.Time
+	Scope                *string
+	Password             *string
+	Now                  time.Time
+}
+
+func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) error {
+	_, err := q.db.Exec(ctx, insertAccount,
+		arg.ID,
+		arg.AccountID,
+		arg.ProviderID,
+		arg.UserID,
+		arg.AccessToken,
+		arg.RefreshToken,
+		arg.IDToken,
+		arg.AccessTokenExpiresAt,
+		arg.Scope,
+		arg.Password,
+		arg.Now,
+	)
+	return err
+}
+
+const insertSession = `-- name: InsertSession :one
+INSERT INTO session (id, expires_at, token, created_at, updated_at, ip_address, user_agent, user_id, active_organization_id)
+VALUES ($1, $2, $3, $4, $4, $5, $6, $7,
+        (SELECT m.organization_id FROM member m
+         WHERE m.user_id = $7 AND NOT ctxflow_organization_deleted(m.organization_id)
+         ORDER BY m.created_at ASC LIMIT 1))
+RETURNING id, active_organization_id
+`
+
+type InsertSessionParams struct {
+	ID        string
+	ExpiresAt time.Time
+	Token     string
+	Now       time.Time
+	IpAddress *string
+	UserAgent *string
+	UserID    string
+}
+
+type InsertSessionRow struct {
+	ID                   string
+	ActiveOrganizationID *string
+}
+
+// A new session that starts in the oldest live organization of the user, if any.
+func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (InsertSessionRow, error) {
+	row := q.db.QueryRow(ctx, insertSession,
+		arg.ID,
+		arg.ExpiresAt,
+		arg.Token,
+		arg.Now,
+		arg.IpAddress,
+		arg.UserAgent,
+		arg.UserID,
+	)
+	var i InsertSessionRow
+	err := row.Scan(&i.ID, &i.ActiveOrganizationID)
+	return i, err
+}
+
+const insertUser = `-- name: InsertUser :one
+INSERT INTO "user" (id, name, email, email_verified, image, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
+RETURNING id, name, email, email_verified, image, created_at, updated_at
+`
+
+type InsertUserParams struct {
+	ID            string
+	Name          string
+	Email         string
+	EmailVerified bool
+	Image         *string
+	Now           time.Time
+}
+
+func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, insertUser,
+		arg.ID,
+		arg.Name,
+		arg.Email,
+		arg.EmailVerified,
+		arg.Image,
+		arg.Now,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.EmailVerified,
+		&i.Image,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertVerification = `-- name: InsertVerification :exec
+INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $5)
+`
+
+type InsertVerificationParams struct {
+	ID         string
+	Identifier string
+	Value      string
+	ExpiresAt  time.Time
+	Now        time.Time
+}
+
+func (q *Queries) InsertVerification(ctx context.Context, arg InsertVerificationParams) error {
+	_, err := q.db.Exec(ctx, insertVerification,
+		arg.ID,
+		arg.Identifier,
+		arg.Value,
+		arg.ExpiresAt,
+		arg.Now,
+	)
+	return err
 }
 
 const keyExists = `-- name: KeyExists :one
@@ -215,6 +570,46 @@ func (q *Queries) KeyExists(ctx context.Context, id string) (string, error) {
 	var id_2 string
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const noUsersYet = `-- name: NoUsersYet :one
+SELECT NOT EXISTS (SELECT 1 FROM "user") AS none
+`
+
+func (q *Queries) NoUsersYet(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, noUsersYet)
+	var none bool
+	err := row.Scan(&none)
+	return none, err
+}
+
+const pendingInvitationInviter = `-- name: PendingInvitationInviter :one
+SELECT u.email, u.email_verified
+FROM invitation i
+JOIN "user" u ON u.id = i.inviter_id
+WHERE lower(i.email) = $1
+  AND i.status = 'pending'
+  AND i.expires_at > now()
+  AND ($2::text IS NULL OR i.id = $2)
+LIMIT 1
+`
+
+type PendingInvitationInviterParams struct {
+	Email string
+	ID    *string
+}
+
+type PendingInvitationInviterRow struct {
+	Email         string
+	EmailVerified bool
+}
+
+// The inviter of a pending, unexpired invitation sent to an email; with an id, of that invitation.
+func (q *Queries) PendingInvitationInviter(ctx context.Context, arg PendingInvitationInviterParams) (PendingInvitationInviterRow, error) {
+	row := q.db.QueryRow(ctx, pendingInvitationInviter, arg.Email, arg.ID)
+	var i PendingInvitationInviterRow
+	err := row.Scan(&i.Email, &i.EmailVerified)
+	return i, err
 }
 
 const projectExists = `-- name: ProjectExists :one
@@ -253,4 +648,19 @@ func (q *Queries) RenewSession(ctx context.Context, arg RenewSessionParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateAccountPassword = `-- name: UpdateAccountPassword :exec
+UPDATE account SET password = $1, updated_at = $2 WHERE id = $3
+`
+
+type UpdateAccountPasswordParams struct {
+	Password *string
+	Now      time.Time
+	ID       string
+}
+
+func (q *Queries) UpdateAccountPassword(ctx context.Context, arg UpdateAccountPasswordParams) error {
+	_, err := q.db.Exec(ctx, updateAccountPassword, arg.Password, arg.Now, arg.ID)
+	return err
 }

@@ -20,6 +20,8 @@ type Config struct {
 	// BaseURL is the public URL of the app (BETTER_AUTH_URL): it picks the cookie names and is the
 	// origin a mutating request must come from.
 	BaseURL string
+	// TrustedIPHeader names the header that carries the client address (CTXFLOW_TRUSTED_IP_HEADER).
+	TrustedIPHeader string
 	// InstanceAdmins are the emails of the instance administrators (CTXFLOW_INSTANCE_ADMINS).
 	InstanceAdmins string
 }
