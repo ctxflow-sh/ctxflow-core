@@ -126,7 +126,7 @@ Limits to know in `cloudflare` mode:
 
 ## Upgrade
 
-What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `core` applies the migrations itself, as the owner role, before the server starts.
+What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build stops the server: core README, "Upgrades". The kit sets `auto`: `core` runs `ctxflow migrate` as the owner role and then starts the server. In `schema-manual` and `manual` it does not migrate.
 
 1. Read the release notes (`CHANGELOG.md`). **Take a backup**: `docker compose run --rm --no-deps backup now` (on a managed database also note the time, for point-in-time recovery). Migrations do not go backwards: a bad upgrade is undone by restoring (see Roll back). Note the current version.
 2. Move the kit to the new release, so the kit and the image are the same version: `git fetch --tags && git checkout v<new version>`. Compare `.env.example` with your `.env` for new variables.

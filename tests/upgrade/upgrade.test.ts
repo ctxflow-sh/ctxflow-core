@@ -24,19 +24,17 @@ import {
 } from "./docker.ts";
 
 /**
- * Upgrades a database WITH DATA from the previous release image (the TypeScript server, migrated by
- * drizzle) to the current one (the Go core, migrated by goose), as an operator does: old image (roles,
- * migrate, serve), data through the HTTP API, old container stopped, `migrate` refused until
- * `migrate adopt` records the baseline, new image started on the same database, the projection
- * rebuilt, then the public read API, the ledger chain, the API keys and the session compared with what
- * the old server held (and the spike figures in `tests/fixtures/spike/expected.json`).
+ * Upgrades a database WITH DATA from the previous release image to the current one, as an operator
+ * does: old image (roles, migrate, serve), data through the HTTP API, old container stopped, the
+ * current image migrates (`ctxflow migrate`, then serve), the projection rebuilt, then the public
+ * read API, the ledger chain, the API keys and the session compared with what the old server held
+ * (and the spike figures in `tests/fixtures/spike/expected.json`).
  *
- * `CTXFLOW_UPGRADE_FROM_IMAGE`: the previous release (default below). `CTXFLOW_UPGRADE_TO_IMAGE`: the
- * image under test (required). Both must be in the local Docker image store.
+ * `CTXFLOW_UPGRADE_FROM_IMAGE`: the previous release (required). `CTXFLOW_UPGRADE_TO_IMAGE`: the
+ * image under test (required). Both must be in the local Docker image store. They may be the same
+ * image: a same-version upgrade keeps the data and has nothing to migrate.
  */
-const FROM_IMAGE =
-  process.env["CTXFLOW_UPGRADE_FROM_IMAGE"] ??
-  "ghcr.io/ctxflow-sh/ctxflow-core:0.6.0";
+const FROM_IMAGE = process.env["CTXFLOW_UPGRADE_FROM_IMAGE"] ?? "";
 const TO_IMAGE = process.env["CTXFLOW_UPGRADE_TO_IMAGE"];
 
 /** A projection tag no release has: marks every chain as written by another projection version. */
@@ -114,6 +112,11 @@ beforeAll(async () => {
   if (TO_IMAGE === undefined || TO_IMAGE === "") {
     throw new Error(
       "CTXFLOW_UPGRADE_TO_IMAGE is not set: name the image to upgrade to (a local tag, built with `docker build -t ctxflow-core:local .`).",
+    );
+  }
+  if (FROM_IMAGE === "") {
+    throw new Error(
+      "CTXFLOW_UPGRADE_FROM_IMAGE is not set: name the image of the previous release.",
     );
   }
   requireImage("CTXFLOW_UPGRADE_FROM_IMAGE", FROM_IMAGE);
@@ -201,9 +204,13 @@ async function bodyOf<T>(res: Response): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-/** Number of migrations the database records as applied. */
+/** Number of migrations goose records as applied (the baseline counts as one). */
 const migrationCount = (): number =>
-  Number(stack.psql("select count(*) from drizzle.__drizzle_migrations"));
+  Number(
+    stack.psql(
+      "select count(*) from goose_db_version where is_applied and version_id > 0",
+    ),
+  );
 
 /** Rows of the tables the old server wrote outside the ledger: they must survive the upgrade untouched. */
 const TABLES = [
@@ -342,46 +349,26 @@ describe("upgrade from the previous release image to the current one", () => {
     expect(Number(marked)).toBeGreaterThan(0);
   });
 
-  it("upgrades: the current image refuses the drizzle database until it is adopted", () => {
+  it("upgrades: the current image migrates the database and has nothing left to apply", async () => {
     current?.stop();
     // The documented upgrade runs `bootstrap-roles` of the new image first.
     const roles = stack.bootstrapRoles(TO_IMAGE ?? "");
     expect(roles.status, roles.output).toBe(0);
-    const migrate = stack.run(TO_IMAGE ?? "", ["migrate"], {
-      CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
-    });
-    expect(migrate.status).not.toBe(0);
-    expect(migrate.output).toContain("run `ctxflow migrate adopt`");
-    expect(stack.psql("select to_regclass('goose_db_version') is null")).toBe(
-      "t\n",
-    );
-  });
-
-  it("adopts the drizzle database, and a second adopt does nothing", () => {
     const owner = { CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl() };
-    const drizzleBefore = migrationCount();
-    const adopt = stack.run(TO_IMAGE ?? "", ["migrate", "adopt"], owner);
-    expect(adopt.status, adopt.output).toBe(0);
-    expect(adopt.output).toContain("migrate: adopted: 102 drizzle migrations");
-    const again = stack.run(TO_IMAGE ?? "", ["migrate", "adopt"], owner);
-    expect(again.status, again.output).toBe(0);
-    expect(again.output).toContain("already adopted");
-    expect(adopt.output).toContain("goose version 00001");
-    // The 0.6.0 database is at the baseline: `migrate` applies the goose file after it, then has nothing left.
+    const applied = migrationCount();
+    expect(applied).toBeGreaterThan(0);
     const up = stack.run(TO_IMAGE ?? "", ["migrate"], owner);
     expect(up.status, up.output).toBe(0);
-    expect(up.output).toContain("migrate: applied 00002_project_kind.sql");
+    // A release with no new migration applies none; one with new migrations only adds to the table.
+    expect(migrationCount()).toBeGreaterThanOrEqual(applied);
     const next = stack.run(TO_IMAGE ?? "", ["migrate"], owner);
     expect(next.status, next.output).toBe(0);
     expect(next.output).toContain("migrate: nothing to apply.");
-    // The drizzle bookkeeping stays as the old server left it; the seeded project got the new column.
-    expect(migrationCount()).toBe(drizzleBefore);
-    expect(stack.psql("select distinct kind from project").trim()).toBe(
-      "standard",
+    // The app role reads the version table and cannot write it.
+    const privileges = stack.psql(
+      "select privilege_type from information_schema.role_table_grants where table_name = 'goose_db_version' and grantee = 'ctxflow_app'",
     );
-  });
-
-  it("the current image starts healthy on the adopted database", async () => {
+    expect(privileges).toBe("SELECT\n");
     current = await stack.serve("new", TO_IMAGE ?? "", {
       ...serverEnv(),
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
@@ -565,7 +552,7 @@ describe("upgrade from the previous release image to the current one", () => {
 
   it("a second start of the current image applies nothing and is healthy", async () => {
     current?.stop();
-    const drizzleBefore = migrationCount();
+    const appliedBefore = migrationCount();
     current = await stack.serve("again", TO_IMAGE ?? "", {
       ...serverEnv(),
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
@@ -573,7 +560,7 @@ describe("upgrade from the previous release image to the current one", () => {
     const log = stack.logOf(current.name);
     expect(log).toContain("migrate: nothing to apply.");
     expect(log).not.toContain("migrate: applied");
-    expect(migrationCount()).toBe(drizzleBefore);
+    expect(migrationCount()).toBe(appliedBefore);
   });
 
   /** Every item of a paged list, following the cursor. */
