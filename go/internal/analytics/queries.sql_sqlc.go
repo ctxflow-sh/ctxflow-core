@@ -397,7 +397,7 @@ from (
   where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 
   order by s.received_at desc limit 5000) w
 where w.app_protocol is not null
-order by w.received_at desc limit 1
+order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1
 `
 
 type DerivedCallsParams struct {
@@ -441,7 +441,7 @@ from (
   where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4 and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.received_at desc limit 5000) w
 where (w.tool_name is not null or w.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = w.id and d.kind = 'record')
-order by w.received_at desc limit 1
+order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1
 `
 
 type DerivedRecordReadsParams struct {
@@ -478,13 +478,16 @@ func (q *Queries) DerivedRecordReads(ctx context.Context, arg DerivedRecordReads
 }
 
 const derivedRecordWrites = `-- name: DerivedRecordWrites :many
-select coalesce(s.started_at, s.ended_at, s.received_at)::timestamptz as at
-from span s
-where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
-  and s.step_kind = 'data-write' and s.status <> 'error' and exists (
-    select 1 from span_artifact_ref r where r.span_id = s.id
-      and r.artifact_kind = 'record' and r.direction = 'output')
-order by s.received_at desc limit 1
+select coalesce(w.started_at, w.ended_at, w.received_at)::timestamptz as at
+from (
+  select s.id, s.started_at, s.ended_at, s.received_at
+  from span s
+  where s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+    and s.step_kind = 'data-write' and s.status <> 'error' and exists (
+      select 1 from span_artifact_ref r where r.span_id = s.id
+        and r.artifact_kind = 'record' and r.direction = 'output')
+  order by s.received_at desc limit 5000) w
+order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1
 `
 
 type DerivedRecordWritesParams struct {
@@ -494,7 +497,7 @@ type DerivedRecordWritesParams struct {
 	ReceivedFloor time.Time
 }
 
-// Newest successful data.write span that wrote records.
+// Newest event of the newest 5000 successful data.write spans that wrote records.
 func (q *Queries) DerivedRecordWrites(ctx context.Context, arg DerivedRecordWritesParams) ([]time.Time, error) {
 	rows, err := q.db.Query(ctx, derivedRecordWrites,
 		arg.TenantID,

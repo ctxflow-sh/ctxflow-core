@@ -1025,7 +1025,7 @@ from (
   where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor 
   order by s.received_at desc limit 5000) w
 where w.app_protocol is not null
-order by w.received_at desc limit 1;
+order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1;
 
 -- name: DerivedRecordReads :many
 -- Newest tool span that returned a record item, among the newest 5000 activity spans.
@@ -1036,17 +1036,20 @@ from (
   where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
   order by s.received_at desc limit 5000) w
 where (w.tool_name is not null or w.tool_kind is not null) and exists (select 1 from span_document d where d.span_id = w.id and d.kind = 'record')
-order by w.received_at desc limit 1;
+order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1;
 
 -- name: DerivedRecordWrites :many
--- Newest successful data.write span that wrote records.
-select coalesce(s.started_at, s.ended_at, s.received_at)::timestamptz as at
-from span s
-where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
-  and s.step_kind = 'data-write' and s.status <> 'error' and exists (
-    select 1 from span_artifact_ref r where r.span_id = s.id
-      and r.artifact_kind = 'record' and r.direction = 'output')
-order by s.received_at desc limit 1;
+-- Newest event of the newest 5000 successful data.write spans that wrote records.
+select coalesce(w.started_at, w.ended_at, w.received_at)::timestamptz as at
+from (
+  select s.id, s.started_at, s.ended_at, s.received_at
+  from span s
+  where s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @received_floor
+    and s.step_kind = 'data-write' and s.status <> 'error' and exists (
+      select 1 from span_artifact_ref r where r.span_id = s.id
+        and r.artifact_kind = 'record' and r.direction = 'output')
+  order by s.received_at desc limit 5000) w
+order by coalesce(w.started_at, w.ended_at, w.received_at) desc, w.id desc limit 1;
 
 -- name: IgnoredAttributes :one
 -- The ignored attributes of an environment as the ingest stores them: one bucket per UTC day.
