@@ -61,3 +61,23 @@ type appCallsCursorAt struct {
 	At time.Time
 	ID int64
 }
+
+// loadAppCallSpans is the exact span rows of the entries by row id.
+func loadAppCallSpans(ctx context.Context, tx db.TenantTx, env db.Environment, entries []appCallPageEntry) (map[int64]*DetailSpan, error) {
+	ids := make([]int64, len(entries))
+	for i, e := range entries {
+		ids[i] = e.ID
+	}
+	rows, err := New(db.Q(tx)).AppCallSpansByID(ctx, AppCallSpansByIDParams{
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Ids: ids, Floor: env.ReceivedFrom(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("app call spans: %w", err)
+	}
+	out := make(map[int64]*DetailSpan, len(rows))
+	for _, r := range rows {
+		s := detailSpanOf(DetailSpansRow(r))
+		out[s.ID] = &s
+	}
+	return out, nil
+}

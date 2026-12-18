@@ -632,13 +632,17 @@ func (s *Service) PipelineRun(ctx context.Context, c tenant.Context, environment
 		if err != nil {
 			return err
 		}
-		out = runDetailOf(env, runRef, run, childRefs, children, loaded)
+		calls, err := loadStepCalls(ctx, tx, env, loaded.steps, loaded.traces)
+		if err != nil {
+			return err
+		}
+		out = runDetailOf(env, runRef, run, childRefs, children, loaded, calls)
 		return nil
 	})
 	return out, err
 }
 
-func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []string, children map[string]*runRow, loaded *runSteps) PipelineRunDetail {
+func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []string, children map[string]*runRow, loaded *runSteps, calls map[string]stepCallSet) PipelineRunDetail {
 	turns := stepTurns(loaded.traces)
 	lineageStepOf := map[int64]lineageStep{}
 	for _, l := range run.Lineage {
@@ -676,12 +680,13 @@ func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []str
 			stepTurnsOf = []StepTurn{}
 		}
 		runRefCopy := runRef
+		stepCalls := calls[key].orEmpty()
 		detail.Steps = append(detail.Steps, StepView{
 			Name: st.StepName, Status: lineage.status(), Superseded: run.Superseded[st.ID], Attempt: st.StepAttempt,
 			StartedAt: textOr(st.StartedISO, ""), EndedAt: st.EndedISO, ServiceName: st.ServiceName, RunRef: &runRefCopy,
 			TraceID: st.TraceID, SpanID: st.SpanID, Declared: declaredOfStep(st), Span: spanLinkOf(env.EnvironmentID, st.TraceID, st.SpanID),
 			ParentSpanRef: parentRef, Inputs: inputs, Outputs: outputs, Discarded: discarded, Turns: stepTurnsOf,
-			Calls: []OperationView{}, NotThrough: nt, NotThroughCount: len(missing),
+			Calls: stepCalls.calls, CallsTruncated: stepCalls.truncated, NotThrough: nt, NotThroughCount: len(missing),
 		})
 	}
 	return detail
