@@ -5,5 +5,8 @@
 # a comment. The runner rejects any other line, a file that does not exist and a duplicate.
 # `pnpm test:parity --all` prints the pass/fail table of every file, used to plan the slices.
 files = [
+  "tests/integration/boot.test.ts",
   "tests/integration/end-user-keys-sql.test.ts",
+  "tests/integration/license-activation.test.ts",
+  "tests/integration/license.test.ts",
 ]
