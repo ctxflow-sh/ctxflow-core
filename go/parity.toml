@@ -6,4 +6,9 @@
 # `pnpm test:parity --all` prints the pass/fail table of every file, used to plan the slices.
 files = [
   "tests/integration/end-user-keys-sql.test.ts",
+  "tests/integration/api-keys.test.ts",
+  "tests/integration/environments.test.ts",
+  "tests/integration/faults.test.ts",
+  "tests/integration/projects.test.ts",
+  "tests/integration/world.test.ts",
 ]

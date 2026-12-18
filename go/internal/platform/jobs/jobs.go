@@ -3,8 +3,8 @@
 // A job is a function that does physical clean-up (the purge sweep). Correctness never depends on it: what a job does
 // late or not at all only delays the removal of data that is already hidden. Each run takes a database-wide lock named
 // after the job, so any number of replicas, in-process tickers and `ctxflow sweep` commands never run the same job at
-// once. The lock is a session-level advisory lock on a dedicated connection, because a run may span many transactions
-// (a transaction-level lock would end with the first one). When the process dies, Postgres drops the lock.
+// once. The lock is a transaction-level advisory lock held by an idle transaction on a dedicated connection for the whole run
+// (safe behind a transaction-mode pooler). When the process dies, the transaction ends and the lock goes.
 package jobs
 
 import (

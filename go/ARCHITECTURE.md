@@ -98,13 +98,15 @@ all, only delays the removal of data that is already hidden from every read.
 - `ctxflow serve` starts the runner: each job runs once at start-up (so a container that lives less than a minute still
   sweeps) and then every interval, with a jitter of 10% so replicas do not tick together. On shutdown the context ends
   and the process waits for the runs in progress.
-- Every run takes the session-level advisory lock `pg_try_advisory_lock(hashtextextended('ctxflow:job:<name>', 0))` on
-  a dedicated pooled connection, and releases it after the run. The lock is session-level, not transaction-level,
-  because a sweep spans many short transactions (a transaction-level lock would end with the first). N replicas, the
-  tickers and `ctxflow sweep` therefore never run one job at once; a run that finds the lock taken skips (it logs
-  `job skipped`). If the process dies, Postgres drops the lock with the session, and the steps of the sweep are
-  idempotent, so the next run goes on. The lock needs a direct or session-mode connection: a transaction-mode pooler
-  would hand the session to another client.
+- Every run takes the transaction-level advisory lock `pg_try_advisory_xact_lock(hashtextextended('ctxflow:job:<name>', 0))`
+  in a transaction on a dedicated pooled connection. That transaction stays open and idle for the whole run, while the
+  job works on other connections, and ends (rollback) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer, Hyperdrive):
+  the lock could stay on a server connection that the pooler hands to another client, and the unlock could hit another
+  backend. A transaction is pinned to one server connection, so this lock is safe there. N replicas, the tickers and
+  `ctxflow sweep` never run one job at once; a run that finds the lock taken skips (it logs `job skipped`). If the process
+  dies, the transaction ends and the lock goes; the sweep steps are idempotent, so the next run goes on. The idle
+  transaction has `SET LOCAL idle_in_transaction_session_timeout = 30min`, so the server does not kill it mid-run
+  but still ends a hung one.
 - Inside one process each job also has a mutex: the ticker, the "Delete now" kick and the test-build route all go
   through `Runner.Run`, so they never overlap. The ticker skips when a run is in progress; the others wait for it and run
   again, so the work the caller did just before is seen.

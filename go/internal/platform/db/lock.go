@@ -6,38 +6,44 @@ import (
 	"time"
 )
 
-// unlockTimeout bounds the release of a lock, which runs after the work and must not hang on a lost connection.
-const unlockTimeout = 5 * time.Second
+// lockIdleTimeout is the idle_in_transaction_session_timeout of a lock transaction. The transaction sits idle for the
+// whole run of the work it guards, so the server must not kill it mid-run. It is a ceiling for a run that hangs: the
+// server then ends the session and the lock goes with it.
+const lockIdleTimeout = 30 * time.Minute
 
-// TryLock takes the session-level advisory lock named key without waiting. ok is false when another session holds it.
-// The lock lives on one dedicated connection until release is called: use it for work that spans several transactions
-// (a transaction-level lock would end with the first one). When the connection dies, Postgres drops the lock. The
-// session needs a direct connection or a session-mode pooler: a transaction-mode pooler hands the session to other
-// clients and loses the lock.
+// releaseTimeout bounds the end of a lock transaction, which runs after the work and must not hang on a lost connection.
+const releaseTimeout = 5 * time.Second
+
+// TryLock takes the advisory lock named key without waiting. ok is false when another holder has it.
+//
+// The lock is transaction-level and the transaction stays open, idle, on one dedicated connection until release is
+// called, while the work uses other connections. Unlike a session-level lock, this is safe behind a transaction-mode
+// pooler (PgBouncer, Hyperdrive): the pooler keeps one server connection for a whole transaction, and the lock ends
+// with it, so it can never stay on a connection handed to another client. When the process dies, the transaction ends
+// and the lock goes. A hung run is cut by idle_in_transaction_session_timeout (set locally to lockIdleTimeout).
 func (p *Pool) TryLock(ctx context.Context, key string) (release func(), ok bool, err error) {
-	conn, err := p.p.Acquire(ctx)
+	tx, err := p.p.Begin(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("acquire connection for lock: %w", err)
+		return nil, false, fmt.Errorf("begin lock transaction: %w", err)
 	}
-	const take = `SELECT pg_try_advisory_lock(hashtextextended($1::text, 0))`
-	if err := conn.QueryRow(ctx, take, key).Scan(&ok); err != nil || !ok {
-		conn.Release()
+	end := func() {
+		ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+		defer cancel()
+		// A failed rollback closes the connection (pgx), and the server ends the transaction with it.
+		_ = tx.Rollback(ectx)
+	}
+	setting := fmt.Sprintf("SET LOCAL idle_in_transaction_session_timeout = %d", lockIdleTimeout.Milliseconds())
+	if _, err := tx.Exec(ctx, setting); err != nil {
+		end()
+		return nil, false, fmt.Errorf("set lock timeout: %w", err)
+	}
+	const take = `SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0))`
+	if err := tx.QueryRow(ctx, take, key).Scan(&ok); err != nil || !ok {
+		end()
 		if err != nil {
 			return nil, false, fmt.Errorf("take lock %q: %w", key, err)
 		}
 		return nil, false, nil
 	}
-	release = func() {
-		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unlockTimeout)
-		defer cancel()
-		var unlocked bool
-		const drop = `SELECT pg_advisory_unlock(hashtextextended($1::text, 0))`
-		if err := conn.QueryRow(uctx, drop, key).Scan(&unlocked); err != nil || !unlocked {
-			// The session may still hold the lock: close it instead of returning it to the pool.
-			_ = conn.Hijack().Close(uctx)
-			return
-		}
-		conn.Release()
-	}
-	return release, true, nil
+	return end, true, nil
 }
