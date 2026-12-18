@@ -42,7 +42,7 @@ const environmentSchema = z.object({
   name: z.string(),
   slug: z.string(),
   createdAt: isoDateTime,
-  /** Attributes the ingest left out, per day (`server/environments/environments.service.ts`). */
+  /** Attributes the ingest left out, per day. */
   ignoredAttributes: ignoredAttributesSchema,
   deletedAt: isoDateTime.nullable(),
   ledgerRetentionDays: z.number().int().nullable(),

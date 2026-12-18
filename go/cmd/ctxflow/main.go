@@ -121,9 +121,14 @@ func run(args []string) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// finished is set before the deferred stop runs, so that a normal exit does not log a shutdown.
+	var finished atomic.Bool
+	defer finished.Store(true)
 	// After the first signal, a second one kills the process instead of waiting for the drain.
 	context.AfterFunc(ctx, func() {
-		logger.Info("shutting down")
+		if !finished.Load() {
+			logger.Info("shutting down")
+		}
 		stop()
 	})
 

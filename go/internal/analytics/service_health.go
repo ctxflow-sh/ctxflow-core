@@ -335,7 +335,7 @@ func readHealth(ctx context.Context, tx db.TenantTx, env db.Environment, role st
 type healthInputs struct {
 	r                                             Range
 	present                                       map[Signal]bool
-	whyNoRetrieval, whyFailed, whyRetrievalFailed *why
+	whyNoRetrieval, whyFailed, whyRetrievalFailed *unavailability
 	staleContext                                  *StaleContextAggregate
 	metrics                                       []MetricResult
 	never                                         NeverRetrieved
@@ -425,7 +425,7 @@ func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in 
 }
 
 // whyOr is the unavailable figure of a reason, or the figure the build gives when there is none.
-func whyOr(w *why, build func() Figure[Ratio]) Figure[Ratio] {
+func whyOr(w *unavailability, build func() Figure[Ratio]) Figure[Ratio] {
 	if w != nil {
 		return unavailable[Ratio](w.reason, w.unlockedBy, nil)
 	}

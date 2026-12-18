@@ -28,7 +28,7 @@ export const SERVICE_KEY_MAX_DAYS_LIMIT = 36_500;
  * Rate limit of one service key or personal token, read at request time (no copy in the key's row):
  * about `maxRequests` per sliding window of `windowSeconds`. The count is an approximation: the
  * requests of the previous fixed window weigh by the part of the sliding window that still covers it
- * (`server/credentials/credentials.repo.ts`, `consumeRate`).
+ * (`go/internal/credentials`).
  */
 export const API_KEY_RATE_LIMIT = {
   windowSeconds: 60,

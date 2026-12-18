@@ -76,7 +76,7 @@ func staleContextAggregate(ctx context.Context, tx db.TenantTx, env db.Environme
 }
 
 // staleContextAvailability is why stale context cannot be shown in the scope, or nil when some retrieved item has a known state.
-func staleContextAvailability(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope) (*why, error) {
+func staleContextAvailability(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope) (*unavailability, error) {
 	return availabilityOfStaleContext(ctx, tx, env, scope)
 }
 

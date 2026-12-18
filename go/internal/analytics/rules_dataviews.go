@@ -14,15 +14,15 @@ const (
 	maxWindow = 30 * 24 * time.Hour
 )
 
-// why is the reason a figure is unavailable and what unlocks it.
-type why struct {
+// unavailability is the reason a figure is unavailable and what unlocks it.
+type unavailability struct {
 	reason     string
 	unlockedBy *string
 	docsPath   *string
 }
 
 // missingWhy is the reason and unlock of a figure that needs signals the environment lacks; nil when none is missing.
-func missingWhy(signals []Signal, present map[Signal]bool) *why {
+func missingWhy(signals []Signal, present map[Signal]bool) *unavailability {
 	m := missing(signals, present)
 	if len(m) == 0 {
 		return nil
@@ -31,11 +31,11 @@ func missingWhy(signals []Signal, present map[Signal]bool) *why {
 	if m[0] == SignalIndexWrites || m[0] == SignalSourceReads {
 		docs = signalGuidePath(m[0])
 	}
-	return &why{reason: missingSignalsReason(m), unlockedBy: strp(missingSignalsUnlockedBy(m)), docsPath: docs}
+	return &unavailability{reason: missingSignalsReason(m), unlockedBy: strp(missingSignalsUnlockedBy(m)), docsPath: docs}
 }
 
-// na is the unavailable figure of a why.
-func na[T any](w why) Figure[T] { return unavailable[T](w.reason, w.unlockedBy, w.docsPath) }
+// na is the unavailable figure of an unavailability.
+func na[T any](w unavailability) Figure[T] { return unavailable[T](w.reason, w.unlockedBy, w.docsPath) }
 
 // documentSignals are the signals as the document views read them: the source reads signal counts only when a document
 // event exists (a source read or a document delete), or when it is there and no record write is.
@@ -133,7 +133,7 @@ const (
 )
 
 // upToDateFigure is "index up to date" of a row: n/a without index writes, n/a when a hash is missing on either side.
-func upToDateFigure(upToDate *bool, whyUnknown *string, noIndex *why) Figure[bool] {
+func upToDateFigure(upToDate *bool, whyUnknown *string, noIndex *unavailability) Figure[bool] {
 	if noIndex != nil {
 		return na[bool](*noIndex)
 	}
@@ -250,7 +250,7 @@ func nextOffsetCursor(fetched, limit, offset int, asOf time.Time) *string {
 }
 
 // sourceRows are the rows of a page of sources with their titles and version facts.
-func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, titles map[string]string, noIndex *why) []SourceRow {
+func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, titles map[string]string, noIndex *unavailability) []SourceRow {
 	items := make([]SourceRow, len(page))
 	for i, r := range page {
 		row := SourceRow{
@@ -277,7 +277,7 @@ func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, tit
 }
 
 // sourcesTotalsOf are the totals of the sources list: the index ones are n/a without index writes.
-func sourcesTotalsOf(t sourcesTotals, noIndex *why) SourcesTotals {
+func sourcesTotalsOf(t sourcesTotals, noIndex *unavailability) SourcesTotals {
 	out := SourcesTotals{Observed: available(t.Observed), ChangedInRange: available(t.Changed)}
 	if noIndex != nil {
 		out.DeletedIndexed, out.IndexBehind = na[int](*noIndex), na[int](*noIndex)

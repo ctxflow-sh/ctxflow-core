@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"encoding/base64"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"math"
 	"strconv"
 	"strings"
@@ -154,7 +155,7 @@ func decodeLegacyAppCallsCursor(cursor string) (appCallsCursor, time.Time, bool)
 	}
 	id, err := strconv.ParseInt(idText, 10, 64)
 	at, atErr := time.Parse(time.RFC3339Nano, timeText)
-	if err != nil || id <= 0 || id > 1<<53-1 || atErr != nil {
+	if err != nil || id <= 0 || id > jsnum.MaxSafeInteger || atErr != nil {
 		return appCallsCursor{}, time.Time{}, false
 	}
 	at = at.UTC()

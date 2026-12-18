@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"io"
 	"math"
 	"regexp"
@@ -177,7 +178,7 @@ func toTree(v any) any {
 
 // safeInteger is true for a number that holds an integer value that JavaScript can represent exactly.
 func safeInteger(f float64) bool {
-	return !math.IsNaN(f) && !math.IsInf(f, 0) && f == math.Trunc(f) && math.Abs(f) <= 1<<53-1
+	return !math.IsNaN(f) && !math.IsInf(f, 0) && f == math.Trunc(f) && math.Abs(f) <= jsnum.MaxSafeInteger
 }
 
 // allowedValue is true when every value is a string, boolean, array, object or safe integer (no float, no null).

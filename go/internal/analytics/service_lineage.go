@@ -171,7 +171,7 @@ func lineageItemsOf(items []sliceItem) []LineageItem {
 
 // availabilityOfStaleContext probes the newest items of the scope for one with a known state and only when none has one reads the full
 // aggregate, which gives the reason (and may find an older item).
-func availabilityOfStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope) (*why, error) {
+func availabilityOfStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope) (*unavailability, error) {
 	sig, err := signalsOfLineage(ctx, tx, env)
 	if err != nil {
 		return nil, err

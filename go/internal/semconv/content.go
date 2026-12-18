@@ -45,7 +45,7 @@ func patternRegexp(pattern string) *regexp.Regexp {
 		}
 	}
 	// JavaScript's `.` does not match a line terminator: the tail of the pattern does not either.
-	return regexp.MustCompile(`^` + strings.Join(parts, `\.`) + "(?:\\.[^\n\r  ]+)?$")
+	return regexp.MustCompile(`^` + strings.Join(parts, `\.`) + "(?:\\.[^\n\r\u2028\u2029]+)?$")
 }
 
 var contentMatchers = sync.OnceValue(func() *matchers {

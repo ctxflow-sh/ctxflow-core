@@ -34,7 +34,7 @@ func (q OmissionQuery) window(env db.Environment) omissionWindow {
 
 // scopeStaleContext is why stale context cannot be shown for `stale_context` in the scope: nil when it was not asked for, the signals are
 // missing, or some retrieved item has a known state.
-func scopeStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, present map[Signal]bool, wanted bool) (*why, error) {
+func scopeStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, scope StaleContextScope, present map[Signal]bool, wanted bool) (*unavailability, error) {
 	if !wanted || !staleRequirementsMet(present) {
 		return nil, nil
 	}
@@ -42,7 +42,7 @@ func scopeStaleContext(ctx context.Context, tx db.TenantTx, env db.Environment, 
 }
 
 // loadKindReasons is why each kind is unavailable, from the signals and the retrieval probe of the environment.
-func loadKindReasons(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, staleWhy *why) (map[string]*why, error) {
+func loadKindReasons(ctx context.Context, tx db.TenantTx, env db.Environment, present map[Signal]bool, staleWhy *unavailability) (map[string]*unavailability, error) {
 	hasRetrieval, err := loadAnyRetrieval(ctx, tx, env)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func omissionSummary(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 		return OmissionSummary{}, err
 	}
 	var stale *StaleContextAggregate
-	var staleWhy *why
+	var staleWhy *unavailability
 	if staleRequirementsMet(present) {
 		agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &w.From, To: &w.To, Agent: w.Agent}, StaleContextOptions{})
 		if err != nil {

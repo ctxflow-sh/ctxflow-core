@@ -69,12 +69,12 @@ func (t *sourceStateTally) unknownGroups() []StaleContextUnknown {
 }
 
 // staleContextUnavailable is why stale context cannot be shown (no known item) and what unlocks it; nil when it can be.
-func staleContextUnavailable(c StaleContextCoverage) *why {
+func staleContextUnavailable(c StaleContextCoverage) *unavailability {
 	if c.Known > 0 {
 		return nil
 	}
 	if c.Total == 0 {
-		return &why{reason: "Nothing to count: no retrieved item in this slice"}
+		return &unavailability{reason: "Nothing to count: no retrieved item in this slice"}
 	}
 	parts := make([]string, 0, len(c.Unknown)+1)
 	for _, u := range c.Unknown {
@@ -88,7 +88,7 @@ func staleContextUnavailable(c StaleContextCoverage) *why {
 	if c.Ambiguous > 0 {
 		tail = append(tail, fmt.Sprintf("%d ambiguous", c.Ambiguous))
 	}
-	w := &why{reason: fmt.Sprintf("No retrieved item has a known source state (0 of %d): %s", c.Total, strings.Join(tail, ", "))}
+	w := &unavailability{reason: fmt.Sprintf("No retrieved item has a known source state (0 of %d): %s", c.Total, strings.Join(tail, ", "))}
 	if len(c.Unknown) > 0 {
 		w.unlockedBy = c.Unknown[0].UnlockedBy
 	}

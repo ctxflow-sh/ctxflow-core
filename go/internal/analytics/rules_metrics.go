@@ -110,7 +110,7 @@ func metricBase(id string) MetricResult {
 }
 
 // unavailableMetric is the result of a metric that cannot be computed: no figures, never 0.
-func unavailableMetric(base MetricResult, w why, coverage *StaleContextCoverage) MetricResult {
+func unavailableMetric(base MetricResult, w unavailability, coverage *StaleContextCoverage) MetricResult {
 	base.Status, base.Reason, base.UnlockedBy, base.Coverage = "unavailable", &w.reason, w.unlockedBy, coverage
 	return base
 }

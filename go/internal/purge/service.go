@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/timekey"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -188,7 +189,7 @@ func (s *Service) sweep(ctx context.Context) (SweepResult, error) {
 	if err != nil {
 		return res, err
 	}
-	for _, d := range slicesx.Rotate(items, slicesx.MinuteOf(time.Now())) {
+	for _, d := range slicesx.Rotate(items, timekey.Minute(time.Now())) {
 		s.purgeOne(ctx, d, &res)
 		if ctx.Err() != nil || res.Steps >= maxSteps {
 			break

@@ -3,6 +3,7 @@ package analytics
 import (
 	"encoding/base64"
 	"encoding/json"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
 	"math"
 	"regexp"
 	"strings"
@@ -50,7 +51,7 @@ func decodeCursor(cursor string) []any {
 // safeInt is the integer a decoded JSON number holds when it is a safe integer, as Number.isSafeInteger.
 func safeInt(v any) (int64, bool) {
 	f, ok := v.(float64)
-	if !ok || f != math.Trunc(f) || math.Abs(f) > 1<<53-1 {
+	if !ok || f != math.Trunc(f) || math.Abs(f) > jsnum.MaxSafeInteger {
 		return 0, false
 	}
 	return int64(f), true

@@ -18,6 +18,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/timekey"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 )
@@ -233,7 +234,7 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 		return res, err
 	}
 	res.Due = len(items)
-	for _, pending := range slicesx.Rotate(items, slicesx.MinuteOf(s.now())) {
+	for _, pending := range slicesx.Rotate(items, timekey.Minute(s.now())) {
 		if err := s.eraseOne(ctx, pending, &res); err != nil {
 			res.Failed++
 			s.log.Error("erasure sweep failed", "tenantId", pending.tenantID, "projectId", pending.projectID, "error", err.Error())

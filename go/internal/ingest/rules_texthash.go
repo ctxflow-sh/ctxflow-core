@@ -22,7 +22,7 @@ const (
 )
 
 // whiteSpaceRun is Unicode White_Space as an explicit class.
-var whiteSpaceRun = regexp.MustCompile("[\t-\r \u0085   -     　]+")
+var whiteSpaceRun = regexp.MustCompile("[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
 
 // hashedContentKey is the content attributes whose text hash the core derives: the documents a retrieval or a rerank returned.
 var hashedContentKey = regexp.MustCompile(`^(?:retrieval\.documents|reranker\.output_documents)\.\d+\.document\.content$`)

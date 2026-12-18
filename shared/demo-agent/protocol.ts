@@ -52,7 +52,7 @@ export const projectRegistrationSchema = z.object({
   tenantId: z.string().min(1).max(128),
   environmentId: z.uuid(),
   /**
-   * Same shape as `SECRET_RE` in `server/api-keys/api-keys.rules.ts`; keep both in step. Sent only
+   * Same shape as `secretRe` in `go/internal/apikeys/rules.go`; keep both in step. Sent only
    * when the service needs it (`needsKey`); the service keeps the one it has otherwise.
    */
   ingestKey: z

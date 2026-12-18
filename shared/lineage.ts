@@ -7,7 +7,7 @@ import { SIGNAL_CATALOG } from "./capabilities";
  * at the time of the retrieval (chunk validity) and was its source still the published one (source state). Computed at
  * read time from the observer events; every verdict that is not certain says so with a reason,
  * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the reader
- * (`server/analytics/lineage.repo.ts`) returns these codes and the API returns this shape.
+ * (`go/internal/analytics`) returns these codes and the API returns this shape.
  */
 
 /** Validity of the chunk in the index at t. */

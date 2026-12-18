@@ -87,8 +87,8 @@ func needsKnownSourceState(kind string) bool { return kind == "stale_context" }
 
 // kindReasons is why each kind is unavailable, nil when it is available. staleWhy is why stale context cannot be shown in the scope of
 // the call, nil when some item has a known state or the scope was not checked (the kind is then judged by its signals).
-func kindReasons(present map[Signal]bool, hasRetrieval bool, staleWhy *why) map[string]*why {
-	out := make(map[string]*why, len(omissionKinds))
+func kindReasons(present map[Signal]bool, hasRetrieval bool, staleWhy *unavailability) map[string]*unavailability {
+	out := make(map[string]*unavailability, len(omissionKinds))
 	for _, kind := range omissionKinds {
 		spec := omissionSpecs[kind]
 		w := unavailableWhy(spec.requires, spec.needsRetrieval, present, hasRetrieval)
@@ -108,7 +108,7 @@ func staleRequirementsMet(present map[Signal]bool) bool {
 }
 
 // availableKinds is the kinds with no reason against them, in the order of the taxonomy.
-func availableKinds(reasons map[string]*why) []string {
+func availableKinds(reasons map[string]*unavailability) []string {
 	var out []string
 	for _, kind := range omissionKinds {
 		if reasons[kind] == nil {
@@ -120,7 +120,7 @@ func availableKinds(reasons map[string]*why) []string {
 
 // splitKinds is the kinds the call asks for (all, or `only`) split into the available ones and the unavailable ones
 // with their reason.
-func splitKinds(reasons map[string]*why, only string) (available []string, unavailable []UnavailableOmissionKind) {
+func splitKinds(reasons map[string]*unavailability, only string) (available []string, unavailable []UnavailableOmissionKind) {
 	unavailable = []UnavailableOmissionKind{}
 	for _, kind := range omissionKinds {
 		if only != "" && only != kind {
@@ -137,7 +137,7 @@ func splitKinds(reasons map[string]*why, only string) (available []string, unava
 
 // omissionSummaryOf is the summary: every kind, an unavailable one with its reason and no count. stale is the stale context
 // aggregate of the slice, nil when it was not computed.
-func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*why, counts map[string]int, stale *StaleContextAggregate) OmissionSummary {
+func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*unavailability, counts map[string]int, stale *StaleContextAggregate) OmissionSummary {
 	out := OmissionSummary{EnvironmentID: env, From: from, To: to, AgentID: agent, Kinds: make([]OmissionKindSummary, len(omissionKinds))}
 	for i, kind := range omissionKinds {
 		spec := omissionLabels[kind]
@@ -158,12 +158,12 @@ func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*
 }
 
 // staleContextUnavailableOf is why stale context cannot be shown (no item has a known state) and what unlocks it; nil when it can.
-func staleContextUnavailableOf(c StaleContextCoverage) *why {
+func staleContextUnavailableOf(c StaleContextCoverage) *unavailability {
 	if c.Known > 0 {
 		return nil
 	}
 	if c.Total == 0 {
-		return &why{reason: "Nothing to count: no retrieved item in this slice"}
+		return &unavailability{reason: "Nothing to count: no retrieved item in this slice"}
 	}
 	details := make([]string, 0, len(c.Unknown)+1)
 	for _, u := range c.Unknown {
@@ -172,7 +172,7 @@ func staleContextUnavailableOf(c StaleContextCoverage) *why {
 	if c.Ambiguous > 0 {
 		details = append(details, fmt.Sprintf("%d ambiguous", c.Ambiguous))
 	}
-	out := &why{reason: fmt.Sprintf("No retrieved item has a known source state (0 of %d): %s", c.Total, strings.Join(details, ", "))}
+	out := &unavailability{reason: fmt.Sprintf("No retrieved item has a known source state (0 of %d): %s", c.Total, strings.Join(details, ", "))}
 	if len(c.Unknown) > 0 {
 		out.unlockedBy = c.Unknown[0].UnlockedBy
 	}

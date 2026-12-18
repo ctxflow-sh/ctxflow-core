@@ -324,7 +324,7 @@ curl -H "Authorization: Bearer <key>" "<core>/api/v1/environments/<environmentId
 #  "idStability":{"status":"available","value":[{"idMode":"deterministic","stability":{...}}],...},
 #  "daily":{"status":"available","value":{"range":{...},"total":42,"peak":15,
 #     "days":[{"day":"2027-01-15","inserts":10,"updates":3,"deletes":2,"total":15,"baselines":0}]},...},
-#  "lag":{"status":"available","value":{"medianSeconds":42,"p95Seconds":180,"maxSeconds":300,"measured":12,
+#  "lag":{"status":"available","value":{"medianSeconds":42,"p95Seconds":180,"maxS":300,"measured":12,
 #     "pending":{"count":1,"oldestAgeS":3600},"uncertaintyS":120},...}}
 ```
 

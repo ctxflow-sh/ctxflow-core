@@ -82,7 +82,7 @@ export type IssueCounts = z.infer<typeof issueCountsSchema>;
 
 /**
  * A ref in a path: the id of a conversation or a turn, computed from the spans with no table
- * behind it (`server/analytics/refs.repo.ts`). A turn ref is `<trace id>-<turn span id>`; a conversation
+ * behind it (`TurnRefOf` and `ConversationRefOf` in `go/internal/trace/rules.go`). A turn ref is `<trace id>-<turn span id>`; a conversation
  * ref is a hash of its environment and key (22 characters), so a URL never shows the key. A numeric
  * row id is not a ref: it matches nothing here (404).
  */
