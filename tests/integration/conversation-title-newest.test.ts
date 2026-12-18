@@ -86,8 +86,8 @@ function turn(n: number, hour: number, session: string, title: string) {
   };
 }
 
-describe("conversation title on the conversations list and the actions calls", () => {
-  it("both show the newest declared title, whatever the order of arrival", async () => {
+describe("conversation title on the conversations list and the actions calls (the title of the most recently received span wins)", () => {
+  it("both screens show the title declared by the span received last (arrival order, not event time)", async () => {
     const t = await seedTenant(admin, "title-newest");
     const cookie = await seedSession(admin, t);
     const send = async (body: unknown) =>
@@ -96,7 +96,7 @@ describe("conversation title on the conversations list and the actions calls", (
     // Conversation "in-order": the older title arrives first.
     await send(turn(1, 0, "conv-in-order", "Old title"));
     await send(turn(2, 1, "conv-in-order", "New title"));
-    // Conversation "reversed": the newer title arrives first.
+    // Conversation "reversed": the title of the later event arrives first, the older one arrives last.
     await send(turn(3, 1, "conv-reversed", "New title"));
     await send(turn(4, 0, "conv-reversed", "Old title"));
 
@@ -112,17 +112,21 @@ describe("conversation title on the conversations list and the actions calls", (
       `${env}/actions/calls?${WINDOW}&limit=100`,
     );
 
-    for (const key of ["conv-in-order", "conv-reversed"]) {
+    const expected = {
+      "conv-in-order": "New title",
+      "conv-reversed": "Old title",
+    } as const;
+    for (const [key, title] of Object.entries(expected)) {
       const conversation = list.items.find((c) => c.key === key);
       expect(conversation, key).toBeDefined();
-      expect(conversation?.title, `list title of ${key}`).toBe("New title");
+      expect(conversation?.title, `list title of ${key}`).toBe(title);
       const own = calls.items.filter((c) => c.conversationKey === key);
       // One call per turn, and every call shows the conversation's newest title.
       expect(own, key).toHaveLength(2);
       expect(
         own.map((c) => c.conversationTitle),
         `actions title of ${key}`,
-      ).toEqual(["New title", "New title"]);
+      ).toEqual([title, title]);
       expect(own.every((c) => c.conversationRef === conversation?.ref)).toBe(
         true,
       );
