@@ -49,6 +49,8 @@ type turnNeighboursOutput struct{ Body []TurnSummary }
 
 type turnDetailOutput struct{ Body TurnDetailBody }
 
+type turnTextOutput struct{ Body TurnText }
+
 // registerTurns declares the conversation and turn reads.
 func registerTurns(a *api.API, svc *Service) {
 	read := func(id, path, tag, summary, description string, mcp bool) api.Operation {
@@ -82,6 +84,12 @@ func registerTurns(a *api.API, svc *Service) {
 		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *turnPath) (*turnDetailOutput, error) {
 			out, err := svc.ReadTurn(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
 			return &turnDetailOutput{Body: turnDetailBody(out)}, err
+		})
+	api.Register(a, read("getTurnText", "turns/{turnRef}/text", turnsTag, "The text of one turn",
+		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true),
+		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *turnPath) (*turnTextOutput, error) {
+			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
+			return &turnTextOutput{Body: out}, err
 		})
 	api.Register(a, read("getTurnNeighbours", "turns/{turnRef}/neighbours", turnsTag, "The turns around one turn of its conversation",
 		"Up to `radius` turns on each side, for the turn tabs.", false),

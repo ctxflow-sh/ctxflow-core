@@ -173,3 +173,66 @@ WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_
   AND s.pipeline_ref = @pipeline_ref::text AND s.pipeline_name IS NOT NULL AND s.received_at >= @floor
 ORDER BY s.pipeline_name
 LIMIT 1;
+
+-- name: ProjectTextSettings :one
+-- The text switch and the retention of the project.
+SELECT p.store_text, p.text_retention_days::int AS retention_days
+FROM project p
+WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
+
+-- name: TextRowsBySpan :many
+-- The own text rows (span and status locations) of some spans of one trace, by key, with their omitted markers. A row
+-- is live when it holds a value received inside the text retention (live_from); a row past it, or already swept, is
+-- expired.
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.trace_id = @trace_id::text AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
+  AND t.location IN ('span', 'status') AND t.key = ANY(@keys::text[])
+ORDER BY t.seq, t.id;
+
+-- name: TextRowsByPair :many
+-- The text rows of the items shown, by (span version seq, key); one more row than the cap tells the cap cut.
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.trace_id = @trace_id::text AND t.location = 'span' AND t.received_at >= @floor
+  AND t.seq = ANY(@seqs::bigint[]) AND (t.seq::text || '|' || t.key) = ANY(@pairs::text[])
+ORDER BY t.seq, t.id
+LIMIT @row_limit;
+
+-- name: TextOmittedMarkers :many
+-- The omitted-texts marker of each span version that returned items.
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.trace_id = @trace_id::text AND t.seq = ANY(@seqs::bigint[]) AND t.key = @omitted_key::text AND t.received_at >= @floor
+  AND t.location IN ('span', 'status');
+
+-- name: TextFallbackRows :many
+-- The text rows of one role of the turn's own spans, first start (or last) first; at most row_limit.
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= @live_from)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < @live_from))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.trace_id = @trace_id::text AND t.span_id = ANY(@span_ids::text[]) AND t.received_at >= @floor
+  AND t.location = 'span' AND t.key = ANY(@keys::text[])
+ORDER BY CASE WHEN @first::bool THEN t.started_at END ASC NULLS LAST,
+         CASE WHEN NOT @first::bool THEN t.started_at END DESC NULLS LAST,
+         CASE WHEN @first::bool THEN t.seq END ASC,
+         CASE WHEN NOT @first::bool THEN t.seq END DESC
+LIMIT @row_limit;
+
+-- name: TextValues :many
+-- The values of live text rows, by id.
+SELECT t.id, t.value::text AS value
+FROM span_text t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.id = ANY(@ids::bigint[]) AND t.value IS NOT NULL AND t.received_at >= @live_from AND t.received_at >= @floor;

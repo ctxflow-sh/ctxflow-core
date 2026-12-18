@@ -606,6 +606,30 @@ func (q *Queries) PipelineRunName(ctx context.Context, arg PipelineRunNameParams
 	return name, err
 }
 
+const projectTextSettings = `-- name: ProjectTextSettings :one
+SELECT p.store_text, p.text_retention_days::int AS retention_days
+FROM project p
+WHERE p.tenant_id = $1 AND p.id = $2
+`
+
+type ProjectTextSettingsParams struct {
+	TenantID  string
+	ProjectID string
+}
+
+type ProjectTextSettingsRow struct {
+	StoreText     bool
+	RetentionDays int32
+}
+
+// The text switch and the retention of the project.
+func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettingsParams) (ProjectTextSettingsRow, error) {
+	row := q.db.QueryRow(ctx, projectTextSettings, arg.TenantID, arg.ProjectID)
+	var i ProjectTextSettingsRow
+	err := row.Scan(&i.StoreText, &i.RetentionDays)
+	return i, err
+}
+
 const recordArtifacts = `-- name: RecordArtifacts :many
 SELECT r.span_id, r.artifact_ref, r.version_label
 FROM span_artifact_ref r
@@ -681,4 +705,369 @@ func (q *Queries) ResolveConversationRef(ctx context.Context, arg ResolveConvers
 	var conversation_key string
 	err := row.Scan(&conversation_key)
 	return conversation_key, err
+}
+
+const textFallbackRows = `-- name: TextFallbackRows :many
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
+  AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
+  AND t.location = 'span' AND t.key = ANY($8::text[])
+ORDER BY CASE WHEN $9::bool THEN t.started_at END ASC NULLS LAST,
+         CASE WHEN NOT $9::bool THEN t.started_at END DESC NULLS LAST,
+         CASE WHEN $9::bool THEN t.seq END ASC,
+         CASE WHEN NOT $9::bool THEN t.seq END DESC
+LIMIT $10
+`
+
+type TextFallbackRowsParams struct {
+	LiveFrom      time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceID       string
+	SpanIds       []string
+	Floor         time.Time
+	Keys          []string
+	First         bool
+	RowLimit      int32
+}
+
+type TextFallbackRowsRow struct {
+	ID          int64
+	Seq         int64
+	SpanID      string
+	Key         string
+	Bytes       int32
+	Truncated   bool
+	ReceivedAt  time.Time
+	OmittedKeys []string
+	Live        bool
+	Expired     bool
+}
+
+// The text rows of one role of the turn's own spans, first start (or last) first; at most row_limit.
+func (q *Queries) TextFallbackRows(ctx context.Context, arg TextFallbackRowsParams) ([]TextFallbackRowsRow, error) {
+	rows, err := q.db.Query(ctx, textFallbackRows,
+		arg.LiveFrom,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceID,
+		arg.SpanIds,
+		arg.Floor,
+		arg.Keys,
+		arg.First,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextFallbackRowsRow
+	for rows.Next() {
+		var i TextFallbackRowsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.SpanID,
+			&i.Key,
+			&i.Bytes,
+			&i.Truncated,
+			&i.ReceivedAt,
+			&i.OmittedKeys,
+			&i.Live,
+			&i.Expired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textOmittedMarkers = `-- name: TextOmittedMarkers :many
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
+  AND t.trace_id = $5::text AND t.seq = ANY($6::bigint[]) AND t.key = $7::text AND t.received_at >= $8
+  AND t.location IN ('span', 'status')
+`
+
+type TextOmittedMarkersParams struct {
+	LiveFrom      time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceID       string
+	Seqs          []int64
+	OmittedKey    string
+	Floor         time.Time
+}
+
+type TextOmittedMarkersRow struct {
+	ID          int64
+	Seq         int64
+	SpanID      string
+	Key         string
+	Bytes       int32
+	Truncated   bool
+	ReceivedAt  time.Time
+	OmittedKeys []string
+	Live        bool
+	Expired     bool
+}
+
+// The omitted-texts marker of each span version that returned items.
+func (q *Queries) TextOmittedMarkers(ctx context.Context, arg TextOmittedMarkersParams) ([]TextOmittedMarkersRow, error) {
+	rows, err := q.db.Query(ctx, textOmittedMarkers,
+		arg.LiveFrom,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceID,
+		arg.Seqs,
+		arg.OmittedKey,
+		arg.Floor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextOmittedMarkersRow
+	for rows.Next() {
+		var i TextOmittedMarkersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.SpanID,
+			&i.Key,
+			&i.Bytes,
+			&i.Truncated,
+			&i.ReceivedAt,
+			&i.OmittedKeys,
+			&i.Live,
+			&i.Expired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textRowsByPair = `-- name: TextRowsByPair :many
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
+  AND t.trace_id = $5::text AND t.location = 'span' AND t.received_at >= $6
+  AND t.seq = ANY($7::bigint[]) AND (t.seq::text || '|' || t.key) = ANY($8::text[])
+ORDER BY t.seq, t.id
+LIMIT $9
+`
+
+type TextRowsByPairParams struct {
+	LiveFrom      time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceID       string
+	Floor         time.Time
+	Seqs          []int64
+	Pairs         []string
+	RowLimit      int32
+}
+
+type TextRowsByPairRow struct {
+	ID          int64
+	Seq         int64
+	SpanID      string
+	Key         string
+	Bytes       int32
+	Truncated   bool
+	ReceivedAt  time.Time
+	OmittedKeys []string
+	Live        bool
+	Expired     bool
+}
+
+// The text rows of the items shown, by (span version seq, key); one more row than the cap tells the cap cut.
+func (q *Queries) TextRowsByPair(ctx context.Context, arg TextRowsByPairParams) ([]TextRowsByPairRow, error) {
+	rows, err := q.db.Query(ctx, textRowsByPair,
+		arg.LiveFrom,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceID,
+		arg.Floor,
+		arg.Seqs,
+		arg.Pairs,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextRowsByPairRow
+	for rows.Next() {
+		var i TextRowsByPairRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.SpanID,
+			&i.Key,
+			&i.Bytes,
+			&i.Truncated,
+			&i.ReceivedAt,
+			&i.OmittedKeys,
+			&i.Live,
+			&i.Expired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textRowsBySpan = `-- name: TextRowsBySpan :many
+SELECT t.id, t.seq, t.span_id, t.key, t.bytes, t.truncated, t.received_at, t.omitted_keys,
+       (t.value IS NOT NULL AND t.received_at >= $1)::bool AS live,
+       (t.expired_at IS NOT NULL OR (t.value IS NOT NULL AND t.received_at < $1))::bool AS expired
+FROM span_text t
+WHERE t.tenant_id = $2 AND t.project_id = $3 AND t.environment_id = $4
+  AND t.trace_id = $5::text AND t.span_id = ANY($6::text[]) AND t.received_at >= $7
+  AND t.location IN ('span', 'status') AND t.key = ANY($8::text[])
+ORDER BY t.seq, t.id
+`
+
+type TextRowsBySpanParams struct {
+	LiveFrom      time.Time
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceID       string
+	SpanIds       []string
+	Floor         time.Time
+	Keys          []string
+}
+
+type TextRowsBySpanRow struct {
+	ID          int64
+	Seq         int64
+	SpanID      string
+	Key         string
+	Bytes       int32
+	Truncated   bool
+	ReceivedAt  time.Time
+	OmittedKeys []string
+	Live        bool
+	Expired     bool
+}
+
+// The own text rows (span and status locations) of some spans of one trace, by key, with their omitted markers. A row
+// is live when it holds a value received inside the text retention (live_from); a row past it, or already swept, is
+// expired.
+func (q *Queries) TextRowsBySpan(ctx context.Context, arg TextRowsBySpanParams) ([]TextRowsBySpanRow, error) {
+	rows, err := q.db.Query(ctx, textRowsBySpan,
+		arg.LiveFrom,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceID,
+		arg.SpanIds,
+		arg.Floor,
+		arg.Keys,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextRowsBySpanRow
+	for rows.Next() {
+		var i TextRowsBySpanRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.SpanID,
+			&i.Key,
+			&i.Bytes,
+			&i.Truncated,
+			&i.ReceivedAt,
+			&i.OmittedKeys,
+			&i.Live,
+			&i.Expired,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const textValues = `-- name: TextValues :many
+SELECT t.id, t.value::text AS value
+FROM span_text t
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
+  AND t.id = ANY($4::bigint[]) AND t.value IS NOT NULL AND t.received_at >= $5 AND t.received_at >= $6
+`
+
+type TextValuesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	Ids           []int64
+	LiveFrom      time.Time
+	Floor         time.Time
+}
+
+type TextValuesRow struct {
+	ID    int64
+	Value string
+}
+
+// The values of live text rows, by id.
+func (q *Queries) TextValues(ctx context.Context, arg TextValuesParams) ([]TextValuesRow, error) {
+	rows, err := q.db.Query(ctx, textValues,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.Ids,
+		arg.LiveFrom,
+		arg.Floor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TextValuesRow
+	for rows.Next() {
+		var i TextValuesRow
+		if err := rows.Scan(&i.ID, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
