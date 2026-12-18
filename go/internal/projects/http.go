@@ -206,11 +206,11 @@ func registerLifecycle(a *api.API, s *Service) {
 		"Marks it, and the environments deleted with it, to be purged without waiting for the grace period, and starts the purge. "+
 			"It cannot be undone. 404 when it is not marked deleted; 409 when its organization is deleted too. Owner and admin.",
 		apierr.NotFound, apierr.Conflict),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.PurgeOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.NowOutput, error) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID); err != nil {
 				return nil, err
 			}
-			return &purge.PurgeOutput{Body: purge.NowResultBody{Purging: true}}, nil
+			return &purge.NowOutput{Body: purge.NowResultBody{Purging: true}}, nil
 		})
 	api.Register(a, internal("restoreProject", http.MethodPost, "/restore", "Undo the delete of a project inside its grace period",
 		"The project, the environments deleted with it and the API keys that the delete revoked come back. 404 when it is not marked "+

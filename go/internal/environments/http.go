@@ -301,11 +301,11 @@ func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("purgeEnvironment", http.MethodPost, one+"/purge", "Deletes a pending environment now",
 		"Marks it to be purged without waiting for the grace period. It cannot be undone. 404 when it is not marked deleted; "+
 			"409 when its project is deleted too.", apierr.NotFound, apierr.Conflict),
-		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.PurgeOutput, error) {
+		guard.Can("environment", "delete"), func(ctx context.Context, t guard.Tenant, in *environmentPath) (*purge.NowOutput, error) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID, in.EnvironmentID); err != nil {
 				return nil, err
 			}
-			return &purge.PurgeOutput{Body: purge.NowResultBody{Purging: true}}, nil
+			return &purge.NowOutput{Body: purge.NowResultBody{Purging: true}}, nil
 		})
 	api.Register(a, internal("restoreEnvironment", http.MethodPost, one+"/restore", "Undoes the delete of an environment inside its grace period",
 		"It and the API keys that the delete revoked come back. 404 when it is not marked deleted; 409 when its project is deleted "+

@@ -70,10 +70,14 @@ func ToDeleteImpact(i Impact) DeleteImpactBody {
 	}
 }
 
-// The outputs of the lifecycle operations that the projects and the environments share.
-type (
-	DeleteOutput  struct{ Body DeleteResultBody }
-	ImpactOutput  struct{ Body DeleteImpactBody }
-	PurgeOutput   struct{ Body NowResultBody }
-	RestoreOutput struct{ Body RestoreResultBody }
-)
+// DeleteOutput is the response of a delete, shared by the projects and the environments.
+type DeleteOutput struct{ Body DeleteResultBody }
+
+// ImpactOutput is the response of a delete or pending impact.
+type ImpactOutput struct{ Body DeleteImpactBody }
+
+// NowOutput is the response of a purge now.
+type NowOutput struct{ Body NowResultBody }
+
+// RestoreOutput is the response of a restore.
+type RestoreOutput struct{ Body RestoreResultBody }
