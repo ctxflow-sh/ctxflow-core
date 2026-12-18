@@ -9,24 +9,30 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/entitlements"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/environments"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/envkeys"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
 )
 
@@ -82,6 +88,11 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 
+	acfg, mailer, err := accountSettings(cfg, logger)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+
 	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
 	if err != nil {
 		return err
@@ -91,7 +102,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, InstanceAdmins: cfg.InstanceAdmins}
+	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins}
+	accounts := auth.NewAccounts(pool, acfg, mailer, nil, logger)
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
@@ -104,6 +116,16 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		RunJob:    func(ctx context.Context, name string) error { _, err := runner.Run(ctx, name); return err },
 		PurgeIdle: purger.WhenIdle,
 	})
+	limits, err := ingest.ParseLimits(os.Getenv)
+	if err == nil {
+		err = ingest.ValidateLimits(os.Getenv)
+	}
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger)
+	ingest.NewHandler(ingestService, apikeys.NewService(pool), limits, logger).Register(contract)
+	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	serviceKeyMaxDays, err := credentials.ParseServiceMaxDays(cfg.ServiceKeyMaxDays)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
@@ -185,6 +207,31 @@ func registerTenancy(ctx context.Context, logger *slog.Logger, contract *api.API
 	environments.Register(contract, environments.NewService(pool, ent, purger, ledgerRetention))
 	envkeys.Register(contract, envkeys.NewService(pool))
 	return purger, nil
+}
+
+// accountSettings reads the sign-in, sign-up and mail settings and refuses an invalid combination.
+func accountSettings(cfg config.Serve, logger *slog.Logger) (auth.AccountsConfig, *mail.Mailer, error) {
+	mailer, mailErr := mail.New(cfg.Mail, logger)
+	if mailErr != nil {
+		return auth.AccountsConfig{}, nil, mailErr
+	}
+	// Mail only matters for the default: an explicit list never reads the mail configuration.
+	methods, methodsErr := auth.ParseMethods(cfg.AuthMethods, strings.TrimSpace(cfg.AuthMethods) == "" && mailer.Configured())
+	signup, signupErr := auth.ParseSignupMode(cfg.Signup)
+	if err := errors.Join(methodsErr, signupErr); err != nil {
+		return auth.AccountsConfig{}, nil, err
+	}
+	if err := mailer.Check(methods.Has(auth.MethodMagicLink)); err != nil {
+		return auth.AccountsConfig{}, nil, err
+	}
+	social := map[string]auth.OAuthCredentials{}
+	if cfg.GoogleClientID != "" && cfg.GoogleClientSecret != "" {
+		social["google"] = auth.OAuthCredentials{ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret}
+	}
+	if cfg.GitHubClientID != "" && cfg.GitHubClientSecret != "" {
+		social["github"] = auth.OAuthCredentials{ClientID: cfg.GitHubClientID, ClientSecret: cfg.GitHubClientSecret}
+	}
+	return auth.AccountsConfig{BaseURL: cfg.BaseURL, Methods: methods, Signup: signup, Admins: auth.InstanceAdmins(cfg.InstanceAdmins), Social: social}, mailer, nil
 }
 
 // verifySchema refuses to start on a database behind the build. A database that cannot be reached does not stop the

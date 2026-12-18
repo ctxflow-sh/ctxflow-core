@@ -1,7 +1,8 @@
 // Package auth checks the credentials of a request against the better-auth tables: the session
 // cookie, service keys and personal tokens. It implements the Authenticator of the contract layer
 // and keeps every stored format of better-auth, so the TypeScript and the Go server can share one
-// database. Signing in and out, and every other account flow, are not here.
+// database. It also serves the account flows of /api/auth (sign in and out, magic link, password
+// change, account delete, social sign-in) and the setup and join of the first accounts.
 package auth
 
 import (
