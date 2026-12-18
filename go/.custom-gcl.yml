@@ -1,0 +1,8 @@
+# golangci-lint with the `layers` analyzer (tools/layers) built in, as a module plugin.
+# `make lint-bin` builds it into bin/. The version is the one pinned in tools.mod.
+version: v2.16.0
+name: custom-gcl
+destination: ./bin
+plugins:
+  - module: github.com/ctxflow-sh/ctxflow-core/go/tools/layers
+    path: ./tools/layers
