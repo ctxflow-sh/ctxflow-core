@@ -1,1 +1,8 @@
-{ "metrics": { "nolint": 0, "nosec": 0, "lint-ignore": 0, "dupl": 81 } }
+{
+  "metrics": {
+    "dupl": 81,
+    "lint-ignore": 0,
+    "nolint": 0,
+    "nosec": 0
+  }
+}

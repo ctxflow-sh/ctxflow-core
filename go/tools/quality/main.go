@@ -6,7 +6,10 @@
 // The metrics are the suppression directives (nolint, nosec, lint-ignore) and `dupl`, the number of clone groups of
 // at least 50 tokens in the hand-written Go code (dupl.go).
 //
-// Usage: go run ./tools/quality [-root .]
+// Usage: go run ./tools/quality [-root .] [-update]
+//
+// With -update, every metric that fell is lowered in the baseline and the file is written back.
+// The flag never raises a metric: a rise still fails the run.
 package main
 
 import (
@@ -35,14 +38,15 @@ var directives = map[string]*regexp.Regexp{
 
 func main() {
 	root := flag.String("root", ".", "root of the Go module")
+	update := flag.Bool("update", false, "lower the baseline of every metric that fell")
 	flag.Parse()
-	if err := run(*root); err != nil {
+	if err := run(*root, *update); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(root string) error {
+func run(root string, update bool) error {
 	r, err := os.OpenRoot(root)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", root, err)
@@ -79,15 +83,35 @@ func run(root string) error {
 			problems = append(problems, fmt.Sprintf("%s: missing from the baseline (actual %d)", name, actual[name]))
 		case actual[name] > want:
 			problems = append(problems, fmt.Sprintf("%s rose: baseline %d, actual %d", name, want, actual[name]))
+		case actual[name] < want && update:
+			fmt.Printf("%s: %d -> %d (lowered)\n", name, want, actual[name])
+			base.Metrics[name] = actual[name]
 		case actual[name] < want:
-			problems = append(problems, fmt.Sprintf("%s fell: baseline %d, actual %d; lower the baseline", name, want, actual[name]))
+			problems = append(problems, fmt.Sprintf("%s fell: baseline %d, actual %d; run make quality-update", name, want, actual[name]))
 		default:
 			fmt.Printf("%s: %d (ok)\n", name, actual[name])
+		}
+	}
+	if update {
+		if err := writeBaseline(r, base); err != nil {
+			return err
 		}
 	}
 	problems = append(problems, guardProblems(fsys)...)
 	if len(problems) > 0 {
 		return fmt.Errorf("quality ratchet failed:\n  %s", strings.Join(problems, "\n  "))
+	}
+	return nil
+}
+
+// writeBaseline writes base back to the baseline file, indented as Prettier keeps it.
+func writeBaseline(r *os.Root, base baseline) error {
+	data, err := json.MarshalIndent(base, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode baseline: %w", err)
+	}
+	if err := r.WriteFile(baselineFile, append(data, '\n'), 0o644); err != nil {
+		return fmt.Errorf("write baseline: %w", err)
 	}
 	return nil
 }

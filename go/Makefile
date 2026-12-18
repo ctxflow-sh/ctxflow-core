@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa fmt lint lint-bin vuln quality test sqlc sqlc-check jet check
+.PHONY: build spa fmt lint lint-bin vuln quality quality-update test sqlc sqlc-check jet check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -42,6 +42,10 @@ vuln:
 
 quality:
 	(cd tools/quality && go run . -root ../..)
+
+# Lowers the baseline of every metric that fell; a rise still fails.
+quality-update:
+	(cd tools/quality && go run . -root ../.. -update)
 
 test:
 	go test ./...
