@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,8 +48,10 @@ type EnvelopeMeta struct {
 // A JavaScript undefined has no Go value, so it cannot appear; any other type returns
 // ErrUnsupported. A non-finite number returns ErrNonFinite.
 //
-// Strings are UTF-8, so an unpaired surrogate (which JSON.parse keeps) cannot be represented;
-// invalid UTF-8 bytes are written as U+FFFD.
+// Strings are UTF-8, so an unpaired surrogate (which JSON.parse keeps) cannot be represented. A
+// key or string value that is not valid UTF-8 returns ErrUnsupported, because its canonical form
+// would not be unique. A json.Number must follow the JSON number grammar of RFC 8259, or it
+// returns ErrUnsupported.
 func CanonicalJSON(value any) (string, error) {
 	var b strings.Builder
 	if err := writeValue(&b, value); err != nil {
@@ -64,6 +67,9 @@ func writeValue(b *strings.Builder, value any) error {
 	case bool:
 		b.WriteString(strconv.FormatBool(v))
 	case string:
+		if !utf8.ValidString(v) {
+			return fmt.Errorf("%w: string is not valid UTF-8", ErrUnsupported)
+		}
 		writeString(b, v)
 	case []any:
 		return writeArray(b, v)
@@ -92,6 +98,9 @@ func writeArray(b *strings.Builder, items []any) error {
 func writeObject(b *strings.Builder, members map[string]any) error {
 	keys := make([]string, 0, len(members))
 	for key := range members {
+		if !utf8.ValidString(key) {
+			return fmt.Errorf("%w: key is not valid UTF-8", ErrUnsupported)
+		}
 		keys = append(keys, key)
 	}
 	slices.SortFunc(keys, compareUTF16)
@@ -136,6 +145,9 @@ func firstUnit(r rune) rune {
 	return r
 }
 
+// jsonNumber is the number grammar of RFC 8259.
+var jsonNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+
 const hexDigits = "0123456789abcdef"
 
 // writeString writes a JSON string as JSON.stringify does: only the quote, the backslash and the
@@ -179,6 +191,9 @@ func writeNumber(b *strings.Builder, value any) error {
 	case int64:
 		f = float64(v)
 	case json.Number:
+		if !jsonNumber.MatchString(string(v)) {
+			return fmt.Errorf("%w: %q", ErrUnsupported, string(v))
+		}
 		parsed, err := strconv.ParseFloat(string(v), 64)
 		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return fmt.Errorf("%w: %q", ErrUnsupported, string(v))
