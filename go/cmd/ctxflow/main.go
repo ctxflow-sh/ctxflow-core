@@ -120,7 +120,6 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins}
-	accounts := auth.NewAccounts(pool, acfg, mailer, nil, logger)
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	licenses := license.NewService(pool, licenseCfg, logger)
@@ -139,6 +138,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err := registerIngest(logger, contract, pool); err != nil {
 		return err
 	}
+	accounts := auth.NewAccounts(pool, acfg, mailer, purger, logger)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
 	orgs := organizations.NewService(pool, licenses, mailer, cfg.BaseURL, logger)
 	organizations.RegisterAuth(contract, orgs, authenticator, logger)
