@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/domainerr"
 )
 
 // list returns the projects of the tenant, newest first; only onlyProjectID when it is not empty.
@@ -27,7 +27,7 @@ func list(ctx context.Context, tx db.TenantTx, tenantID, onlyProjectID string) (
 func find(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (Project, error) {
 	p, err := New(db.Q(tx)).GetProject(ctx, GetProjectParams{TenantID: tenantID, ID: projectID})
 	if errors.Is(err, db.ErrNoRows) {
-		return Project{}, domainerr.NotFound("Project not found")
+		return Project{}, apierr.NewNotFound("Project not found")
 	}
 	if err != nil {
 		return Project{}, fmt.Errorf("get project: %w", err)

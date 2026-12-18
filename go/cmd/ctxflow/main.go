@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
@@ -23,6 +24,9 @@ import (
 
 // shutdownGrace is how long in-flight requests get to finish after a stop signal.
 const shutdownGrace = 25 * time.Second
+
+// version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
+var version = "0.0.0-dev"
 
 const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt]"
 
@@ -73,11 +77,16 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	mux := http.NewServeMux()
-	instance.Routes(mux, instance.NewRepo(pool))
+	// No credential check exists yet: DenyAll refuses every guarded operation until it does.
+	contract := api.New(api.Config{Auth: guard.DenyAll{}, Logger: logger, Version: version})
+	instance.Register(contract, instance.NewRepo(pool))
+	handler, err := contract.Handler()
+	if err != nil {
+		return fmt.Errorf("build the API: %w", err)
+	}
 
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
-	if err := httpserver.Run(ctx, cfg.Addr(), mux, shutdownGrace, ready); err != nil {
+	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
 		return err
 	}
 	logger.Info("server stopped")

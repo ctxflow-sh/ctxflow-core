@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/domainerr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // Environment is the chain a read of one environment runs in.
@@ -26,7 +26,7 @@ type EnvironmentOptions struct {
 // WithEnvironment is WithTenant for a read of one environment of a tenant: in one transaction it finds the project of
 // the environment, sets app.project_id to it and runs fn. limitProjectID is the project a limited caller (a service
 // key) belongs to, or "" for none: the lookup then finds only environments of that project, and InProject inside fn
-// refuses any other project. It returns a domainerr NOT_FOUND when the tenant has no such environment, and the same
+// refuses any other project. It returns a apierr NOT_FOUND when the tenant has no such environment, and the same
 // for a caller limited to another project, so an environment of another tenant is never told apart from one that does
 // not exist. The tenant setting and the lookup travel in one round trip.
 func WithEnvironment(ctx context.Context, p *Pool, tenantID, limitProjectID, environmentID string, o EnvironmentOptions, fn func(ctx context.Context, tx TenantTx, env Environment) error) error {
@@ -73,7 +73,7 @@ func lookupEnvironment(ctx context.Context, tx pgx.Tx, tenantID, limitProjectID,
 	}
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return Environment{}, domainerr.NotFound("Environment not found")
+		return Environment{}, apierr.NewNotFound("Environment not found")
 	case err != nil:
 		return Environment{}, fmt.Errorf("db: find environment: %w", err)
 	}
