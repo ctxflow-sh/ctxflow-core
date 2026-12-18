@@ -22,6 +22,8 @@ type Serve struct {
 	BaseURL string `env:"BETTER_AUTH_URL"`
 	// InstanceAdmins lists the emails of the instance administrators, separated by commas.
 	InstanceAdmins string `env:"CTXFLOW_INSTANCE_ADMINS"`
+	// ServiceKeyMaxDays is the longest life of a service key, in days; empty means the default of 90.
+	ServiceKeyMaxDays string `env:"CTXFLOW_SERVICE_KEY_MAX_DAYS"`
 	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST, as in the Node server.
 	Host string `env:"HOST"`
 	// Port is the listen port. NITRO_PORT wins over PORT, as in the Node server.
