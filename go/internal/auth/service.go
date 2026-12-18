@@ -28,6 +28,13 @@ type Session struct {
 	EmailVerified        bool
 	ActiveOrganizationID string
 	ExpiresAt            time.Time
+	// Token is the cookie token of the session.
+	Token                string
+	CreatedAt, UpdatedAt time.Time
+	IPAddress, UserAgent string
+	// UserName, UserImage and the user dates complete the user of the session.
+	UserName, UserImage          string
+	UserCreatedAt, UserUpdatedAt time.Time
 	// Renewed is true when this read renewed the session: the cookie has to be written again.
 	Renewed bool
 }
@@ -84,6 +91,7 @@ func (s *Service) OpenSession(ctx context.Context, token string, renew bool) (Se
 	}
 	now := s.now()
 	out := sessionOf(row)
+	out.Token = token
 	switch {
 	case row.ExpiresAt.Before(now):
 		if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error { return dropSession(ctx, tx, token) }); err != nil {
@@ -104,13 +112,25 @@ func (s *Service) OpenSession(ctx context.Context, token string, renew bool) (Se
 		if !live { // deleted meanwhile
 			return Session{}, apierr.NewUnauthorized()
 		}
-		out.ExpiresAt, out.Renewed = next, true
+		out.ExpiresAt, out.UpdatedAt, out.Renewed = next, now, true
 	}
 	return out, nil
 }
 
 func sessionOf(row FindSessionRow) Session {
-	out := Session{ID: row.ID, UserID: row.UserID, Email: row.Email, EmailVerified: row.EmailVerified, ExpiresAt: row.ExpiresAt}
+	out := Session{
+		ID: row.ID, UserID: row.UserID, Email: row.Email, EmailVerified: row.EmailVerified, ExpiresAt: row.ExpiresAt,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, UserName: row.Name, UserCreatedAt: row.UserCreatedAt, UserUpdatedAt: row.UserUpdatedAt,
+	}
+	if row.IpAddress != nil {
+		out.IPAddress = *row.IpAddress
+	}
+	if row.UserAgent != nil {
+		out.UserAgent = *row.UserAgent
+	}
+	if row.Image != nil {
+		out.UserImage = *row.Image
+	}
 	if row.ActiveOrganizationID != nil {
 		out.ActiveOrganizationID = *row.ActiveOrganizationID
 	}

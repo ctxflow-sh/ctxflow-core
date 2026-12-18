@@ -3,3 +3,17 @@
 //   sqlc v1.31.1
 
 package auth
+
+import (
+	"time"
+)
+
+type User struct {
+	ID            string
+	Name          string
+	Email         string
+	EmailVerified bool
+	Image         *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
