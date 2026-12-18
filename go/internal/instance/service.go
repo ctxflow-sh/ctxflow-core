@@ -63,14 +63,6 @@ func (s *Service) IngestHealth(ctx context.Context) (IngestHealth, error) {
 	return ingestHealthOf(s.cfg.IngestStaleHours, &age), nil
 }
 
-// SetupOpen is true when password sign-in is on and no user exists yet: the instance waits for its first admin.
-func (s *Service) SetupOpen(ctx context.Context) (bool, error) {
-	if !s.cfg.Auth.Password {
-		return false, nil
-	}
-	return s.repo.NoUsersYet(ctx)
-}
-
 // PendingRebuild counts the chains still waiting to be rebuilt, up to a cap, and whether more wait.
 func (s *Service) PendingRebuild(ctx context.Context) (pending int, capped bool, err error) {
 	n, err := s.repo.PendingRebuildChains(ctx, ProjectionTag, maxPendingRebuild+1)
@@ -138,14 +130,37 @@ func (s *Service) Usage(ctx context.Context, tenantID string) (Usage, error) {
 	return u, nil
 }
 
+// roleCheckBudget is how long the boot waits for the database to answer the role check (it may start later than the
+// app, as in compose). Past it the boot fails: it never serves without the check.
+const roleCheckBudget = 60 * time.Second
+
+// readRole reads the role of the connection, retrying with a growing pause until roleCheckBudget is spent.
+func (s *Service) readRole(ctx context.Context) (DBRole, error) {
+	deadline := s.now().Add(roleCheckBudget)
+	pause := 500 * time.Millisecond
+	for {
+		role, err := s.repo.CurrentRole(ctx)
+		if err == nil {
+			return role, nil
+		}
+		if s.now().Add(pause).After(deadline) || ctx.Err() != nil {
+			return DBRole{}, fmt.Errorf("the database role could not be checked, so the start is refused: %w", err)
+		}
+		s.log.Warn("database role not checked yet, retrying", "error", err.Error())
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+		}
+		pause = min(pause*2, 8*time.Second)
+	}
+}
+
 // AssertAppRole refuses a database role that skips row-level security (a superuser, or with BYPASSRLS): with it the
 // tenant isolation does not apply. CTXFLOW_ALLOW_PRIVILEGED_DB_ROLE=1 turns the error into a warning.
 func (s *Service) AssertAppRole(ctx context.Context) error {
-	role, err := s.repo.CurrentRole(ctx)
+	role, err := s.readRole(ctx)
 	if err != nil {
-		// A database that cannot be reached does not stop the start: health answers 503 until it is back.
-		s.log.Warn("database role not checked", "error", err.Error())
-		return nil
+		return err
 	}
 	if !role.Privileged {
 		return nil

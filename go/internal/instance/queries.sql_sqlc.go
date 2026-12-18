@@ -59,18 +59,6 @@ func (q *Queries) IngestAgeSeconds(ctx context.Context) (float64, error) {
 	return age, err
 }
 
-const noUsersYet = `-- name: NoUsersYet :one
-SELECT NOT EXISTS (SELECT 1 FROM "user") AS none
-`
-
-// True on a fresh instance: no user exists.
-func (q *Queries) NoUsersYet(ctx context.Context) (bool, error) {
-	row := q.db.QueryRow(ctx, noUsersYet)
-	var none bool
-	err := row.Scan(&none)
-	return none, err
-}
-
 const ping = `-- name: Ping :one
 SELECT 1
 `

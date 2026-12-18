@@ -20,6 +20,8 @@ import (
 
 // Config is what the license service is built with.
 type Config struct {
+	// TrustedIPHeader names the header that carries the client address (CTXFLOW_TRUSTED_IP_HEADER).
+	TrustedIPHeader string
 	// Key is the license key of the environment (CTXFLOW_LICENSE_KEY); empty when none.
 	Key string
 	// ServerURL is the license server (CTXFLOW_LICENSE_SERVER_URL); empty means the public one.

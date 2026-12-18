@@ -4,7 +4,6 @@
 package license
 
 import (
-	"strings"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -244,23 +243,3 @@ const (
 	callFailed   = "License request failed"
 	certRejected = "Certificate rejected"
 )
-
-// splitList splits a comma-separated list, trimming and lower-casing each entry and dropping empty ones.
-func splitList(raw string) []string {
-	var out []string
-	for _, part := range strings.Split(raw, ",") {
-		if p := strings.ToLower(strings.TrimSpace(part)); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// InstanceAdmins parses CTXFLOW_INSTANCE_ADMINS: emails separated by commas, trimmed and lower-cased.
-func InstanceAdmins(raw string) map[string]bool {
-	out := map[string]bool{}
-	for _, email := range splitList(raw) {
-		out[email] = true
-	}
-	return out
-}

@@ -17,16 +17,6 @@ type LegalLinks struct {
 	TermsVersion string
 }
 
-// AuthProviders says which sign-in methods the environment enables and whether the instance can send email.
-type AuthProviders struct {
-	Password  bool
-	MagicLink bool
-	// Mail is true when a mail transport is configured.
-	Mail   bool
-	Google bool
-	GitHub bool
-}
-
 // DemoAgent is the demo agent service as the core knows it.
 type DemoAgent struct {
 	// URL is the base URL of the service, without a trailing slash.
@@ -41,9 +31,6 @@ type Config struct {
 	Legal *LegalLinks
 	// IngestStaleHours is the threshold of the ingest health check; nil when the check is off.
 	IngestStaleHours *float64
-	Auth             AuthProviders
-	// SetupAdminConfigured is true when at least one email is listed in CTXFLOW_INSTANCE_ADMINS.
-	SetupAdminConfigured bool
 	// DemoAgent is nil when the demo agent is off.
 	DemoAgent *DemoAgent
 	// DemoAgentWarning says why CTXFLOW_DEMO_AGENT_URL is set but the demo agent is off; empty otherwise.
@@ -71,10 +58,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.IngestStaleHours, err = ingestStaleHours(env("CTXFLOW_INGEST_STALE_HOURS")); err != nil {
 		errs = append(errs, err)
 	}
-	if cfg.Auth, err = authProviders(env, getenv("CTXFLOW_AUTH_METHODS")); err != nil {
-		errs = append(errs, err)
-	}
-	cfg.SetupAdminConfigured = strings.Trim(strings.ReplaceAll(env("CTXFLOW_INSTANCE_ADMINS"), ",", ""), " ") != ""
 	cfg.DemoAgent, cfg.DemoAgentWarning = demoAgent(env)
 	cfg.NoticesFile = defaultNoticesFile
 	if file := getenv("CTXFLOW_NOTICES_FILE"); file != "" {
@@ -126,59 +109,6 @@ func ingestStaleHours(raw string) (*float64, error) {
 		return nil, errors.New("CTXFLOW_INGEST_STALE_HOURS must be a positive number of hours")
 	}
 	return &hours, nil
-}
-
-// authProviders reads which sign-in methods and providers the environment enables. CTXFLOW_AUTH_METHODS is a
-// comma-separated list of password and magic-link; unset or empty means password, plus magic-link when mail is
-// configured.
-func authProviders(env func(string) string, methods string) (AuthProviders, error) {
-	mail, err := mailConfigured(env)
-	if err != nil {
-		return AuthProviders{}, err
-	}
-	var enabled []string
-	for _, name := range strings.Split(methods, ",") {
-		if n := strings.ToLower(strings.TrimSpace(name)); n != "" {
-			enabled = append(enabled, n)
-		}
-	}
-	p := AuthProviders{Mail: mail}
-	if len(enabled) == 0 {
-		p.Password, p.MagicLink = true, mail
-	}
-	for _, name := range enabled {
-		switch name {
-		case "password":
-			p.Password = true
-		case "magic-link":
-			p.MagicLink = true
-		default:
-			return AuthProviders{}, fmt.Errorf(`CTXFLOW_AUTH_METHODS must be a comma-separated list of "password", "magic-link", got %q`, methods)
-		}
-	}
-	p.Google = env("CTXFLOW_GOOGLE_CLIENT_ID") != "" && env("CTXFLOW_GOOGLE_CLIENT_SECRET") != ""
-	p.GitHub = env("CTXFLOW_GITHUB_CLIENT_ID") != "" && env("CTXFLOW_GITHUB_CLIENT_SECRET") != ""
-	if p.MagicLink && !mail {
-		return AuthProviders{}, errors.New("no mail configured, and sign-in by email link (CTXFLOW_AUTH_METHODS=magic-link) needs it to send " +
-			"the links: set CTXFLOW_SMTP_URL and CTXFLOW_MAIL_FROM, or CTXFLOW_MAIL_TRANSPORT=log for a local trial (links are written to the server log)")
-	}
-	return p, nil
-}
-
-// mailConfigured is true when a mail transport is configured: the log transport, or an SMTP URL.
-func mailConfigured(env func(string) string) (bool, error) {
-	transport := env("CTXFLOW_MAIL_TRANSPORT")
-	switch transport {
-	case "log":
-		return true, nil
-	case "", "cloudflare":
-	default:
-		return false, fmt.Errorf(`CTXFLOW_MAIL_TRANSPORT must be "log", "cloudflare" or unset, got %q`, transport)
-	}
-	if transport == "cloudflare" {
-		return false, errors.New("CTXFLOW_MAIL_TRANSPORT=cloudflare only works on Workers")
-	}
-	return env("CTXFLOW_SMTP_URL") != "", nil
 }
 
 // demoAgent reads the demo agent setting. The demo is off when the URL is unset; a bad URL or secret turns it off with

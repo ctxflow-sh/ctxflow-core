@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/caarlos0/env/v11"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 )
 
 // Serve is the configuration of the serve command.
@@ -22,6 +24,19 @@ type Serve struct {
 	BaseURL string `env:"BETTER_AUTH_URL"`
 	// InstanceAdmins lists the emails of the instance administrators, separated by commas.
 	InstanceAdmins string `env:"CTXFLOW_INSTANCE_ADMINS"`
+	// AuthMethods is the list of sign-in methods, "password" and "magic-link" (CTXFLOW_AUTH_METHODS); empty is the default.
+	AuthMethods string `env:"CTXFLOW_AUTH_METHODS"`
+	// Signup is "open" or "closed" (CTXFLOW_SIGNUP); empty means closed.
+	Signup string `env:"CTXFLOW_SIGNUP"`
+	// TrustedIPHeader names the header that the reverse proxy sets with the client address.
+	TrustedIPHeader string `env:"CTXFLOW_TRUSTED_IP_HEADER"`
+	// Mail is the transport of the sign-in and confirmation emails.
+	Mail mail.Config
+	// Google and GitHub are the optional social sign-in providers, each on when both values are set.
+	GoogleClientID     string `env:"CTXFLOW_GOOGLE_CLIENT_ID"`
+	GoogleClientSecret string `env:"CTXFLOW_GOOGLE_CLIENT_SECRET"`
+	GitHubClientID     string `env:"CTXFLOW_GITHUB_CLIENT_ID"`
+	GitHubClientSecret string `env:"CTXFLOW_GITHUB_CLIENT_SECRET"`
 	// ServiceKeyMaxDays is the longest life of a service key, in days; empty means the default of 90.
 	ServiceKeyMaxDays string `env:"CTXFLOW_SERVICE_KEY_MAX_DAYS"`
 	// Host is the listen interface; empty means all interfaces. NITRO_HOST wins over HOST, as in the Node server.

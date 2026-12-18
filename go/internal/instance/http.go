@@ -63,21 +63,6 @@ type legalBody struct {
 	TermsVersion string `json:"termsVersion"`
 }
 
-type authProvidersBody struct {
-	Password bool `json:"password"`
-	// SetupOpen is true when password is on and no user exists yet: the instance waits for its first admin to sign up.
-	SetupOpen bool `json:"setupOpen"`
-	// SetupAdminConfigured is true when at least one email is listed in CTXFLOW_INSTANCE_ADMINS. Never the emails.
-	SetupAdminConfigured bool `json:"setupAdminConfigured"`
-	MagicLink            bool `json:"magicLink"`
-	// Mail is true when a mail transport is configured.
-	Mail   bool `json:"mail"`
-	Google bool `json:"google"`
-	GitHub bool `json:"github"`
-}
-
-type authProvidersOutput struct{ Body authProvidersBody }
-
 type rebuildOutput struct {
 	Body struct {
 		Pending int  `json:"pending" minimum:"0"`
@@ -214,22 +199,6 @@ func registerLoginScreen(a *api.API, svc *Service) {
 			return &legalOutput{}, nil
 		}
 		return &legalOutput{Body: api.Of(&legalBody{TermsURL: links.TermsURL, PrivacyURL: links.PrivacyURL, TermsVersion: links.TermsVersion})}, nil
-	})
-
-	api.Register(a, api.Operation{
-		ID: "getAuthProviders", Method: http.MethodGet, Path: "/auth-providers", Tags: []string{instanceTag},
-		Summary:  "Sign-in methods that are enabled and whether mail is configured",
-		Audience: api.AudienceInternal, Status: api.StatusDone,
-	}, guard.None(), func(ctx context.Context, _ guard.Anonymous, _ *struct{}) (*authProvidersOutput, error) {
-		p := svc.cfg.Auth
-		open, err := svc.SetupOpen(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return &authProvidersOutput{Body: authProvidersBody{
-			Password: p.Password, SetupOpen: open, SetupAdminConfigured: svc.cfg.SetupAdminConfigured,
-			MagicLink: p.MagicLink, Mail: p.Mail, Google: p.Google, GitHub: p.GitHub,
-		}}, nil
 	})
 
 	api.Register(a, api.Operation{

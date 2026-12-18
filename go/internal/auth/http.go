@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -20,6 +19,8 @@ type Config struct {
 	// BaseURL is the public URL of the app (BETTER_AUTH_URL): it picks the cookie names and is the
 	// origin a mutating request must come from.
 	BaseURL string
+	// TrustedIPHeader names the header that carries the client address (CTXFLOW_TRUSTED_IP_HEADER).
+	TrustedIPHeader string
 	// InstanceAdmins are the emails of the instance administrators (CTXFLOW_INSTANCE_ADMINS).
 	InstanceAdmins string
 }
@@ -58,7 +59,7 @@ func (a *Authenticator) InstanceAdmin(r *http.Request) (guard.SessionUser, error
 	if err != nil {
 		return guard.SessionUser{}, err
 	}
-	if !sess.EmailVerified || !a.admins[strings.ToLower(sess.Email)] {
+	if !IsInstanceAdmin(a.admins, sess.Email, sess.EmailVerified) {
 		return guard.SessionUser{}, apierr.NewForbidden("")
 	}
 	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email, EmailVerified: sess.EmailVerified}, nil

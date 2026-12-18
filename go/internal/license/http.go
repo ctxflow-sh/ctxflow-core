@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -136,7 +137,7 @@ func registerStatus(a *api.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		if !svc.IsInstanceAdmin(u) {
+		if !auth.IsInstanceAdmin(svc.cfg.InstanceAdmins, u.Email, u.EmailVerified) {
 			return &statusResponse{Body: reducedStatusBodyOf(status)}, nil
 		}
 		// An instance that never stored a license has no id yet: an admin looking at the page creates it.
@@ -233,12 +234,6 @@ func statusOutputOf(status Status, err error) (*statusOutput, error) {
 	return &statusOutput{Body: statusBodyOf(status)}, nil
 }
 
-// IsInstanceAdmin is true when the user is an instance admin: a verified email that CTXFLOW_INSTANCE_ADMINS lists
-// (case-insensitive). It fails closed: with the variable unset or empty nobody is. Org roles never count.
-func (s *Service) IsInstanceAdmin(u guard.SessionUser) bool {
-	return u.EmailVerified && s.cfg.InstanceAdmins[strings.ToLower(u.Email)]
-}
-
 // orgCertPushPath is where the license server pushes the cert of one organization. It is outside the /api/v1
 // contract on purpose: the capped body and the rate limit must run before anything else reads the request.
 const orgCertPushPath = "/api/license/org-cert"
@@ -316,7 +311,7 @@ func genericCode(status int) apierr.Code {
 func registerOrgCertPush(a *api.API, svc *Service) {
 	limiter := &windows{entries: map[string]window{}}
 	api.Raw(a, http.MethodPost, orgCertPushPath, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
-		if !limiter.allow("org-cert:"+clientAddress(r), orgCertRate, orgCertWindow, svc.now()) {
+		if !limiter.allow("org-cert:"+auth.ClientIP(r, svc.cfg.TrustedIPHeader), orgCertRate, orgCertWindow, svc.now()) {
 			plainError(w, http.StatusTooManyRequests, apierr.RateLimited, "Too many requests", nil)
 			return
 		}
@@ -340,23 +335,28 @@ func registerOrgCertPush(a *api.API, svc *Service) {
 	})
 }
 
-// clientAddress is the address of the caller, without the port.
-func clientAddress(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return "unknown"
+// readObject parses the whole body as one JSON object, like JSON.parse: keys are matched exactly and anything after
+// the object is an error.
+func readObject(body io.Reader) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(body)
+	var fields map[string]json.RawMessage
+	if err := dec.Decode(&fields); err != nil {
+		return nil, err
 	}
-	return host
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("trailing data after the JSON value")
+		}
+		return nil, err
+	}
+	return fields, nil
 }
 
 // readCert reads the body of a push: JSON with a cert of 1 to 65536 characters once trimmed. It answers the refusal
 // itself and returns false.
 func readCert(w http.ResponseWriter, r *http.Request) (string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, orgCertBodyLimit)
-	var body struct {
-		Cert *string `json:"cert"`
-	}
-	err := json.NewDecoder(r.Body).Decode(&body)
+	fields, err := readObject(r.Body)
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
@@ -366,7 +366,11 @@ func readCert(w http.ResponseWriter, r *http.Request) (string, bool) {
 		plainError(w, http.StatusBadRequest, apierr.BadRequest, "Invalid JSON", nil)
 		return "", false
 	}
-	cert, ok := trimmed(body.Cert)
+	var text *string
+	if raw, present := fields["cert"]; present && json.Unmarshal(raw, &text) != nil {
+		text = nil
+	}
+	cert, ok := trimmed(text)
 	if !ok || len(utf16.Encode([]rune(cert))) > MaxCertBodyChars {
 		plainError(w, http.StatusBadRequest, apierr.BadRequest, "Invalid body", nil)
 		return "", false

@@ -50,18 +50,6 @@ func (r *Repo) IngestAgeSeconds(ctx context.Context) (age float64, found bool, e
 	return age, age >= 0, nil
 }
 
-// NoUsersYet is true on a fresh instance: no user exists.
-func (r *Repo) NoUsersYet(ctx context.Context) (none bool, err error) {
-	err = db.WithoutTenant(ctx, r.pool, true, func(ctx context.Context, tx db.Unscoped) error {
-		none, err = New(db.Q(tx)).NoUsersYet(ctx)
-		return err
-	})
-	if err != nil {
-		return false, fmt.Errorf("check users: %w", err)
-	}
-	return none, nil
-}
-
 // PendingRebuildChains counts the chains whose projection tag is not tag, up to limit.
 func (r *Repo) PendingRebuildChains(ctx context.Context, tag string, limit int32) (n int32, err error) {
 	err = db.WithoutTenant(ctx, r.pool, true, func(ctx context.Context, tx db.Unscoped) error {
