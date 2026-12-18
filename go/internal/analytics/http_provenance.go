@@ -167,7 +167,7 @@ func (in *provenanceInput) query() (ProvenanceQuery, error) {
 
 func registerProvenance(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
-		ID: "getProvenance", Method: http.MethodGet, Path: "/environments/{environmentId}/provenance", Tags: []string{"Environments"},
+		ID: "getProvenance", Method: http.MethodGet, Path: "/environments/{environmentId}/provenance", Tags: []string{environmentsTag},
 		Summary: "Provenance graph of an item, an artifact or a pipeline run",
 		Description: "From a context item (`start=item&turn&call&rank`), an artifact (`start=artifact&kind&ref&version`) or a pipeline run (`start=run&run`), " +
 			"walked `backward` (where it came from) or `forward` (what came of it) up to `depth` steps. At most 40 nodes; siblings above 6 are groups that " +

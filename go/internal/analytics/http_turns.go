@@ -2,11 +2,9 @@ package analytics
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 const (
@@ -65,18 +63,9 @@ type turnTextOutput struct{ Body TurnText }
 
 // registerTurns declares the conversation and turn reads.
 func registerTurns(a *api.API, svc *Service) {
-	read := func(id, path, tag, summary, description string, mcp bool) api.Operation {
-		return api.Operation{
-			ID: id, Method: http.MethodGet, Path: "/environments/{environmentId}/" + path, Tags: []string{tag},
-			Summary: summary, Description: description,
-			Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: mcp},
-			Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
-		}
-	}
-	api.Register(a, read("listConversations", "conversations", conversationsTag, "Conversations of an environment",
+	registerRead(a, conversationsTag, "listConversations", "conversations", "Conversations of an environment",
 		"Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). "+
-			"`dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`).", true),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *conversationsInput) (*conversationsOutput, error) {
+			"`dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`).", true, func(ctx context.Context, t guard.Tenant, in *conversationsInput) (*conversationsOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err
 			}
@@ -86,11 +75,11 @@ func registerTurns(a *api.API, svc *Service) {
 			})
 			return &conversationsOutput{Body: conversationPageBody(out)}, err
 		})
-	api.Register(a, read("getConversationIssueCounts", "conversations/issue-counts", conversationsTag,
+	registerRead(a, conversationsTag, "getConversationIssueCounts", "conversations/issue-counts",
 		"Omission counts of the conversations a filter matches",
 		"How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) "+
-			"have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0.", false),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *issueCountsInput) (*issueCountsOutput, error) {
+			"have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0.", false,
+		func(ctx context.Context, t guard.Tenant, in *issueCountsInput) (*issueCountsOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err
 			}
@@ -99,26 +88,22 @@ func registerTurns(a *api.API, svc *Service) {
 			})
 			return &issueCountsOutput{Body: out}, err
 		})
-	api.Register(a, read("listConversationTurns", "conversations/{conversationRef}/turns", conversationsTag, "Turns of a conversation",
-		"In time order. The cursor is the ref of the last turn of the previous page.", true),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *conversationTurnsInput) (*conversationTurnsOutput, error) {
+	registerRead(a, conversationsTag, "listConversationTurns", "conversations/{conversationRef}/turns", "Turns of a conversation",
+		"In time order. The cursor is the ref of the last turn of the previous page.", true, func(ctx context.Context, t guard.Tenant, in *conversationTurnsInput) (*conversationTurnsOutput, error) {
 			out, err := svc.ListConversationTurns(ctx, ctxOf(t), in.EnvironmentID, in.ConversationRef, in.Limit, in.Cursor)
 			return &conversationTurnsOutput{Body: out}, err
 		})
-	api.Register(a, read("getTurn", "turns/{turnRef}", turnsTag, "One turn with its tool calls and retrieved items", "", true),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnDetailOutput, error) {
-			out, err := svc.ReadTurn(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
-			return &turnDetailOutput{Body: turnDetailBody(out)}, err
-		})
-	api.Register(a, read("getTurnText", "turns/{turnRef}/text", turnsTag, "The text of one turn",
-		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnTextOutput, error) {
+	registerRead(a, turnsTag, "getTurn", "turns/{turnRef}", "One turn with its tool calls and retrieved items", "", true, func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnDetailOutput, error) {
+		out, err := svc.ReadTurn(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
+		return &turnDetailOutput{Body: turnDetailBody(out)}, err
+	})
+	registerRead(a, turnsTag, "getTurnText", "turns/{turnRef}/text", "The text of one turn",
+		"Prompt, answer, tool calls and retrieved items, each with a state, so a missing text always says why.", true, func(ctx context.Context, t guard.Tenant, in *TurnPath) (*turnTextOutput, error) {
 			out, err := svc.ReadTurnText(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef)
 			return &turnTextOutput{Body: out}, err
 		})
-	api.Register(a, read("getTurnNeighbours", "turns/{turnRef}/neighbours", turnsTag, "The turns around one turn of its conversation",
-		"Up to `radius` turns on each side, for the turn tabs.", false),
-		guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *turnNeighboursInput) (*turnNeighboursOutput, error) {
+	registerRead(a, turnsTag, "getTurnNeighbours", "turns/{turnRef}/neighbours", "The turns around one turn of its conversation",
+		"Up to `radius` turns on each side, for the turn tabs.", false, func(ctx context.Context, t guard.Tenant, in *turnNeighboursInput) (*turnNeighboursOutput, error) {
 			out, err := svc.TurnNeighbours(ctx, ctxOf(t), in.EnvironmentID, in.TurnRef, in.Radius)
 			return &turnNeighboursOutput{Body: out}, err
 		})
