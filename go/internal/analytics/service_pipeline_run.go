@@ -325,9 +325,9 @@ func loadRunModel(ctx context.Context, tx db.TenantTx, env db.Environment, runRe
 	return buildRunModel(graphSteps(run, loaded, writers, writerArtifacts)), loaded.truncated || len(allWriters) > maxRunSteps, nil
 }
 
-// PipelineRunGraph is the step graph of a run.
-func (s *Service) PipelineRunGraph(ctx context.Context, c tenant.Context, environmentID, runRef string) (out PipelineRunGraph, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+// readRunModel runs fn on the model of a run inside a read of the environment; NOT_FOUND when the run is not there.
+func (s *Service) readRunModel(ctx context.Context, c tenant.Context, environmentID, runRef string, fn func(env db.Environment, model *runModel, truncated bool) error) error {
+	return s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
 			return err
 		}
@@ -338,6 +338,13 @@ func (s *Service) PipelineRunGraph(ctx context.Context, c tenant.Context, enviro
 		if model == nil {
 			return noPipelineRun()
 		}
+		return fn(env, model, truncated)
+	})
+}
+
+// PipelineRunGraph is the step graph of a run.
+func (s *Service) PipelineRunGraph(ctx context.Context, c tenant.Context, environmentID, runRef string) (out PipelineRunGraph, err error) {
+	err = s.readRunModel(ctx, c, environmentID, runRef, func(env db.Environment, model *runModel, truncated bool) error {
 		out = PipelineRunGraph{Nodes: model.Nodes, Edges: model.Edges, Truncated: truncated}
 		return nil
 	})
@@ -369,17 +376,7 @@ func decodeItemCursor(cursor string) (*[3]string, bool) {
 
 // PipelineRunItems is a page of the items of a run and its kinds.
 func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, environmentID, runRef string, q RunItemsQuery) (out RunItemsPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
-			return err
-		}
-		model, truncated, err := loadRunModel(ctx, tx, env, runRef)
-		if err != nil {
-			return err
-		}
-		if model == nil {
-			return noPipelineRun()
-		}
+	err = s.readRunModel(ctx, c, environmentID, runRef, func(env db.Environment, model *runModel, truncated bool) error {
 		f := itemsFilter{Kind: optText(q.Kind), Edge: optText(q.Edge), Step: optText(q.Step), Limit: q.Limit}
 		if q.Cursor != "" {
 			after, ok := decodeItemCursor(q.Cursor)
@@ -402,17 +399,7 @@ func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, enviro
 
 // PipelineRunItemPath is the path of one item inside a run; NOT_FOUND when the run or the item is not there.
 func (s *Service) PipelineRunItemPath(ctx context.Context, c tenant.Context, environmentID, runRef, kind, ref string, version *string) (out RunItemPath, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := tx.SetLocal(ctx, db.JIT(false)); err != nil {
-			return err
-		}
-		model, truncated, err := loadRunModel(ctx, tx, env, runRef)
-		if err != nil {
-			return err
-		}
-		if model == nil {
-			return noPipelineRun()
-		}
+	err = s.readRunModel(ctx, c, environmentID, runRef, func(env db.Environment, model *runModel, truncated bool) error {
 		path := model.itemPath(pathStart{Kind: kind, Ref: ref, Version: version}, maxPathItems)
 		if path == nil {
 			return apierr.NewNotFound("Item not found")
