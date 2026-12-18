@@ -12497,6 +12497,9 @@
               "null"
             ]
           },
+          "sortScope": {
+            "$ref": "#/components/schemas/TraceSortScope"
+          },
           "window": {
             "$ref": "#/components/schemas/TraceWindowOut"
           }
@@ -12505,7 +12508,30 @@
           "items",
           "nextCursor",
           "indexing",
-          "window"
+          "window",
+          "sortScope"
+        ],
+        "type": "object"
+      },
+      "TraceSortScope": {
+        "properties": {
+          "among": {
+            "description": "The most traces a sort other than newest and oldest orders.",
+            "type": "integer"
+          },
+          "limited": {
+            "description": "The sort ordered only the newest 'among' traces of the window, because it holds more.",
+            "type": "boolean"
+          },
+          "truncated": {
+            "description": "The read hit its row budget: the page may be shorter than asked; nextCursor continues after the last item.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "limited",
+          "among",
+          "truncated"
         ],
         "type": "object"
       },
@@ -21052,7 +21078,7 @@
     },
     "/environments/{environmentId}/traces": {
       "get": {
-        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` need a window of at most one day.",
+        "description": "Keyset page of traces over a received-time window, with the state of the span index. Sorts other than `newest` and `oldest` need a window of at most one day and order only the newest 10000 traces of it (by their latest receipt): `sortScope.limited` says the window held more. `sortScope.truncated` says that a newest or oldest page without filters hit its row budget and may be shorter than asked; `nextCursor` continues after its last item.",
         "operationId": "listTraces",
         "parameters": [
           {

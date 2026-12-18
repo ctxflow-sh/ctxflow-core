@@ -438,6 +438,16 @@ const sortSelectOptions = computed(() =>
     disabled: longForSort.value && !INDEXED_SORTS.includes(option.value),
   })),
 );
+/** What to tell next to the Sort select when the server did not order the whole range (traces only). */
+const sortScopeNote = computed(() => {
+  const scope =
+    page.value && "sortScope" in page.value ? page.value.sortScope : undefined;
+  if (scope?.limited)
+    return `Sorted among the ${scope.among.toLocaleString("en-US")} most recent traces in this range.`;
+  if (scope?.truncated)
+    return "This range holds too much activity to list a full page. Use Next to continue.";
+  return undefined;
+});
 const LIMIT_OPTIONS = [10, 25, 50, 100].map((n) => ({
   value: String(n),
   label: String(n),
@@ -548,10 +558,12 @@ const filterCount = computed(
               :model-value="query.sort ?? 'newest'"
               :options="sortSelectOptions"
               label="Sort"
-              :hint="longForSort ? LONG_WINDOW_SORT_HINT : undefined"
+              :hint="longForSort ? LONG_WINDOW_SORT_HINT : sortScopeNote"
               trigger-class="max-w-48"
               testid="trace-sort"
-              hint-testid="trace-sort-hint"
+              :hint-testid="
+                longForSort ? 'trace-sort-hint' : 'trace-sort-scope-note'
+              "
               @update:model-value="change('sort', $event)"
             /><SelectField
               :model-value="query.limit ?? '25'"

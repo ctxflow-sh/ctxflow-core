@@ -2725,7 +2725,14 @@ export type TracePage = {
     indexing: TraceIndexing;
     items: Array<TraceSummary>;
     nextCursor: string | null;
+    sortScope: TraceSortScope;
     window: TraceWindowOut;
+};
+
+export type TraceSortScope = {
+    among: number;
+    limited: boolean;
+    truncated: boolean;
 };
 
 export type TraceSpanLink = {
