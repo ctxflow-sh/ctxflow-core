@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 )
 
 // Kind is the kind of a credential, as the config_id of the apikey table holds it.
@@ -139,17 +138,4 @@ func ParsePersonalMetadata(raw *string) (PersonalMetadata, error) {
 		return m, fmt.Errorf("credential metadata: no organizationId")
 	}
 	return m, nil
-}
-
-// ValidName trims a credential name and reports the problem with it, as the contract does (1 to 80 characters
-// after trimming).
-func ValidName(name string) (string, string) {
-	name = strings.TrimSpace(name)
-	switch n := len(utf16.Encode([]rune(name))); {
-	case n < 1:
-		return name, "Too small: expected string to have >=1 characters"
-	case n > NameMaxLength:
-		return name, "Too big: expected string to have <=80 characters"
-	}
-	return name, ""
 }

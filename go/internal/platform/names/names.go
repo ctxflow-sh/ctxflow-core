@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -21,10 +21,11 @@ func Issue(message string) *apierr.Error {
 }
 
 // Trim trims a name and checks its length: 1 to max characters after trimming, as the contract schemas do
-// (z.string().trim().min(1).max(max)). The error is VALIDATION on the field "name".
+// (z.string().trim().min(1).max(max)). Like zod, it counts UTF-16 code units, so a character outside the basic plane
+// counts twice. The error is VALIDATION on the field "name".
 func Trim(name string, max int) (string, error) {
 	name = strings.TrimSpace(name)
-	switch n := utf8.RuneCountInString(name); {
+	switch n := len(utf16.Encode([]rune(name))); {
 	case n < 1:
 		return "", Issue("Too small: expected string to have >=1 characters")
 	case n > max:

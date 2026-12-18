@@ -181,9 +181,9 @@ func registerServiceKeys(a *api.API, svc *Service) {
 		Errors: []apierr.Code{apierr.NotFound},
 	}, guard.Can("apiKey", "create"),
 		func(ctx context.Context, t guard.Tenant, in *createServiceKeyInput) (*createServiceOutput, error) {
-			name, problem := ValidName(in.Body.Name)
-			if problem != "" {
-				return nil, names.Issue(problem)
+			name, err := names.Trim(in.Body.Name, NameMaxLength)
+			if err != nil {
+				return nil, err
 			}
 			req := NewServiceKey{Name: name, Role: in.Body.Role, ExpiresInDays: in.Body.ExpiresInDays}
 			if in.Body.ProjectID != nil {
@@ -238,9 +238,9 @@ func registerPersonalTokens(a *api.API, svc *Service) {
 		Audience: api.AudienceInternal, Status: api.StatusDone,
 	}, guard.Can("project", "read"), // membership is the only requirement: the token acts with the caller's own role
 		func(ctx context.Context, t guard.Tenant, in *createPersonalTokenInput) (*createPersonalOutput, error) {
-			name, problem := ValidName(in.Body.Name)
-			if problem != "" {
-				return nil, names.Issue(problem)
+			name, err := names.Trim(in.Body.Name, NameMaxLength)
+			if err != nil {
+				return nil, err
 			}
 			created, err := svc.CreatePersonalToken(ctx, creatorOf(t), NewPersonalToken{Name: name, ExpiresInDays: &in.Body.ExpiresInDays})
 			if err != nil {
