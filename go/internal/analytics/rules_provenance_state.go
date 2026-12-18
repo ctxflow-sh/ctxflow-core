@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 )
 
 // The state of a version of an artifact at a time, from the writes the spans declare (no state table). A write is an
@@ -315,7 +317,7 @@ func closestNodes(nodes []stateNode) []stateNode {
 		if out[i].Depth != out[j].Depth {
 			return out[i].Depth < out[j].Depth
 		}
-		return localeCmp(out[i].Key, out[j].Key) < 0
+		return collation.Compare(out[i].Key, out[j].Key) < 0
 	})
 	return out[:min(len(out), maxChainNodes)]
 }

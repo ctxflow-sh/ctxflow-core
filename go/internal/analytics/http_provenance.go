@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
@@ -82,17 +81,17 @@ const (
 
 type provenanceInput struct {
 	EnvironmentPath
-	Start     string `query:"start" required:"true" enum:"item,run,artifact" doc:"What the graph starts from: a read item, a pipeline run or an artifact."`
-	Turn      string `query:"turn" minLength:"1" maxLength:"256" doc:"start=item: the turn ref."`
-	Call      string `query:"call" minLength:"1" maxLength:"256" doc:"start=item: the span ref of the tool call."`
-	Rank      string `query:"rank" pattern:"^[0-9]{1,7}$" doc:"start=item: the rank of the item."`
-	Run       string `query:"run" minLength:"1" maxLength:"256" doc:"start=run: the run ref."`
-	Kind      string `query:"kind" maxLength:"200" doc:"start=artifact: the kind, empty for a plain value."`
-	Ref       string `query:"ref" minLength:"1" maxLength:"4096" doc:"start=artifact: the artifact ref."`
-	Version   string `query:"version" maxLength:"4096" doc:"start=artifact: the version key; the newest one when omitted."`
-	Direction string `query:"direction" enum:"backward,forward"`
-	Depth     int    `query:"depth" minimum:"1" maximum:"12" default:"6"`
-	Expand    string `query:"expand" maxLength:"4000" doc:"Group keys to open, comma separated."`
+	Start     string            `query:"start" required:"true" enum:"item,run,artifact" doc:"What the graph starts from: a read item, a pipeline run or an artifact."`
+	Turn      string            `query:"turn" minLength:"1" maxLength:"256" doc:"start=item: the turn ref."`
+	Call      string            `query:"call" minLength:"1" maxLength:"256" doc:"start=item: the span ref of the tool call."`
+	Rank      api.Optional[int] `query:"rank" minimum:"0" maximum:"1000000" doc:"start=item: the rank of the item."`
+	Run       string            `query:"run" minLength:"1" maxLength:"256" doc:"start=run: the run ref."`
+	Kind      string            `query:"kind" maxLength:"200" doc:"start=artifact: the kind, empty for a plain value."`
+	Ref       string            `query:"ref" minLength:"1" maxLength:"4096" doc:"start=artifact: the artifact ref."`
+	Version   string            `query:"version" maxLength:"4096" doc:"start=artifact: the version key; the newest one when omitted."`
+	Direction string            `query:"direction" enum:"backward,forward"`
+	Depth     int               `query:"depth" minimum:"1" maximum:"12" default:"6"`
+	Expand    string            `query:"expand" maxLength:"4000" doc:"Group keys to open, comma separated."`
 }
 
 type provenanceOutput struct{ Body ProvenanceGraph }
@@ -107,7 +106,7 @@ func requireField(ok bool, field string) error {
 // check refuses a query that lacks the fields of its start or whose expand list is not valid.
 func (in *provenanceInput) check() error {
 	required := map[string]error{
-		"item":     firstError(requireField(in.Turn != "", "turn"), requireField(in.Call != "", "call"), requireField(in.Rank != "", "rank")),
+		"item":     firstError(requireField(in.Turn != "", "turn"), requireField(in.Call != "", "call"), requireField(in.Rank.IsSet, "rank")),
 		"run":      requireField(in.Run != "", "run"),
 		"artifact": requireField(in.Ref != "", "ref"),
 	}
@@ -152,8 +151,8 @@ func (in *provenanceInput) query() (ProvenanceQuery, error) {
 	}
 	q := ProvenanceQuery{Start: in.Start, Turn: in.Turn, Call: in.Call, Run: in.Run, Kind: in.Kind, Ref: in.Ref,
 		Direction: in.Direction, Depth: in.Depth, Expand: keys}
-	if in.Rank != "" {
-		q.Rank, _ = strconv.Atoi(in.Rank)
+	if in.Rank.IsSet {
+		q.Rank = in.Rank.Value
 	}
 	if in.Version != "" {
 		q.Version = &in.Version

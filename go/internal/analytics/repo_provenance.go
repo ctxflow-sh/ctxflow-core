@@ -53,7 +53,7 @@ func loadHopSpans(ctx context.Context, tx db.TenantTx, env db.Environment, wante
 
 func loadIsNamed(ctx context.Context, tx db.TenantTx, env db.Environment, kind, ref string) (bool, error) {
 	named, err := New(db.Q(tx)).ProvenanceIsNamed(ctx, ProvenanceIsNamedParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, Ref: ref,
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, Ref: ref, ReceivedFloor: env.ReceivedFrom(),
 	})
 	if err != nil {
 		return false, fmt.Errorf("artifact named: %w", err)
@@ -71,7 +71,7 @@ type callRow struct {
 // loadCall is the latest version of a span of a trace by its span ref; nil when there is none.
 func loadCall(ctx context.Context, tx db.TenantTx, env db.Environment, traceID, spanRef string) (*callRow, error) {
 	bodies, err := New(db.Q(tx)).ProvenanceCall(ctx, ProvenanceCallParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: traceID, SpanRef: spanRef,
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: traceID, SpanRef: spanRef, ReceivedFloor: env.ReceivedFrom(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("provenance call: %w", err)
@@ -110,7 +110,7 @@ func loadItem(ctx context.Context, tx db.TenantTx, env db.Environment, spanID in
 // loadArtifactVersions are the version keys the steps name for an artifact, newest write first.
 func loadArtifactVersions(ctx context.Context, tx db.TenantTx, env db.Environment, kind, ref string) ([]string, error) {
 	rows, err := New(db.Q(tx)).ProvenanceArtifactVersions(ctx, ProvenanceArtifactVersionsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, Ref: ref,
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, Ref: ref, ReceivedFloor: env.ReceivedFrom(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("artifact versions: %w", err)
@@ -156,7 +156,7 @@ func loadWrites(ctx context.Context, tx db.TenantTx, env db.Environment, artifac
 		return nil, fmt.Errorf("write pairs: %w", err)
 	}
 	bodies, err := New(db.Q(tx)).ProvenanceWrites(ctx, ProvenanceWritesParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Pairs: pairs,
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Pairs: pairs, ReceivedFloor: env.ReceivedFrom(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("provenance writes: %w", err)

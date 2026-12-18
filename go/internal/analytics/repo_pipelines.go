@@ -7,6 +7,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // The reads of the pipeline readers: carriers of the runs, their artifacts, the run marks of the traces. Each read is
@@ -169,8 +170,8 @@ type traceSpanRow struct {
 // labeledTrace is a trace with its latest span versions and the labels the per-trace rules give them.
 type labeledTrace struct {
 	TraceID string
-	Spans   []labelSpan
-	Labels  traceLabels
+	Spans   []trace.LabelSpan
+	Labels  trace.Labels
 }
 
 // loadLabeledTraces reads the spans of the traces (in batches) and labels each one; a trace with no span is absent.
@@ -188,19 +189,19 @@ func loadLabeledTraces(ctx context.Context, tx db.TenantTx, env db.Environment, 
 		if err != nil {
 			return nil, err
 		}
-		spans := map[string][]labelSpan{}
+		spans := map[string][]trace.LabelSpan{}
 		var order []string
 		for _, r := range rows {
 			if _, ok := spans[r.TraceID]; !ok {
 				order = append(order, r.TraceID)
 			}
-			spans[r.TraceID] = append(spans[r.TraceID], labelSpan{
-				SpanID: r.SpanID, ParentSpanID: r.ParentSpanID, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Status: r.Status,
+			spans[r.TraceID] = append(spans[r.TraceID], trace.LabelSpan{
+				TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID, StartedAt: timeOf(r.StartedAt), EndedAt: timeOf(r.EndedAt), Status: r.Status,
 				ConversationKey: r.ConversationKey, EndUserRef: r.EndUserRef, PipelineRef: r.PipelineRef, StepName: r.StepName,
 				TurnKind: r.TurnKind, ToolKind: r.ToolKind, AgentName: r.AgentName, AgentKey: r.AgentKey, LlmOperation: r.LlmOperation})
 		}
 		for _, id := range order {
-			out[id] = &labeledTrace{TraceID: id, Spans: spans[id], Labels: labelTrace(spans[id])}
+			out[id] = &labeledTrace{TraceID: id, Spans: spans[id], Labels: trace.LabelTrace(spans[id])}
 		}
 	}
 	return out, nil
@@ -463,4 +464,16 @@ func loadFacets(ctx context.Context, tx db.TenantTx, env db.Environment, limit i
 		return nil, nil, nil, nil, fmt.Errorf("facet kinds: %w", err)
 	}
 	return names, workers, steps, kinds, nil
+}
+
+// timeOf reads an ISO 8601 UTC text; nil when absent or malformed.
+func timeOf(text *string) *time.Time {
+	if text == nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *text)
+	if err != nil {
+		return nil
+	}
+	return &t
 }

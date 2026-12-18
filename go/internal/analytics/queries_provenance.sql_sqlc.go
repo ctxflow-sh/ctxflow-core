@@ -14,7 +14,7 @@ const provenanceArtifactVersions = `-- name: ProvenanceArtifactVersions :many
 SELECT r.version_label, r.version_hash
 FROM span_artifact_ref r JOIN span s ON s.id = r.span_id
 WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
-  AND r.artifact_kind = $4::text AND r.artifact_ref = $5::text
+  AND r.artifact_kind = $4::text AND r.artifact_ref = $5::text AND s.received_at >= $6
 GROUP BY r.version_label, r.version_hash
 ORDER BY max(COALESCE(s.ended_at, s.started_at)) DESC NULLS LAST, r.version_label NULLS LAST, r.version_hash NULLS LAST
 LIMIT 500
@@ -26,6 +26,7 @@ type ProvenanceArtifactVersionsParams struct {
 	EnvironmentID string
 	Kind          string
 	Ref           string
+	ReceivedFloor time.Time
 }
 
 type ProvenanceArtifactVersionsRow struct {
@@ -41,6 +42,7 @@ func (q *Queries) ProvenanceArtifactVersions(ctx context.Context, arg Provenance
 		arg.EnvironmentID,
 		arg.Kind,
 		arg.Ref,
+		arg.ReceivedFloor,
 	)
 	if err != nil {
 		return nil, err
@@ -67,7 +69,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso
   FROM span n
   WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.environment_id = $3
-    AND n.trace_id = $4::text AND n.span_ref = $5::text
+    AND n.trace_id = $4::text AND n.span_ref = $5::text AND n.received_at >= $6
   ORDER BY n.seq DESC
   LIMIT 1) x
 `
@@ -78,6 +80,7 @@ type ProvenanceCallParams struct {
 	EnvironmentID string
 	TraceID       string
 	SpanRef       string
+	ReceivedFloor time.Time
 }
 
 // The latest version of a span of a trace by its span ref: its row id and when it started.
@@ -88,6 +91,7 @@ func (q *Queries) ProvenanceCall(ctx context.Context, arg ProvenanceCallParams) 
 		arg.EnvironmentID,
 		arg.TraceID,
 		arg.SpanRef,
+		arg.ReceivedFloor,
 	)
 	if err != nil {
 		return nil, err
@@ -220,8 +224,9 @@ func (q *Queries) ProvenanceHopSpans(ctx context.Context, arg ProvenanceHopSpans
 }
 
 const provenanceIsNamed = `-- name: ProvenanceIsNamed :one
-SELECT EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.tenant_id = $1 AND r.project_id = $2
-  AND r.environment_id = $3 AND r.artifact_kind = $4::text AND r.artifact_ref = $5::text)::boolean AS named
+SELECT EXISTS (SELECT 1 FROM span_artifact_ref r JOIN span s ON s.id = r.span_id WHERE r.tenant_id = $1 AND r.project_id = $2
+  AND r.environment_id = $3 AND r.artifact_kind = $4::text AND r.artifact_ref = $5::text
+  AND s.received_at >= $6)::boolean AS named
 `
 
 type ProvenanceIsNamedParams struct {
@@ -230,6 +235,7 @@ type ProvenanceIsNamedParams struct {
 	EnvironmentID string
 	Kind          string
 	Ref           string
+	ReceivedFloor time.Time
 }
 
 // True when some step names the artifact: an artifact no step names is in no graph.
@@ -240,6 +246,7 @@ func (q *Queries) ProvenanceIsNamed(ctx context.Context, arg ProvenanceIsNamedPa
 		arg.EnvironmentID,
 		arg.Kind,
 		arg.Ref,
+		arg.ReceivedFloor,
 	)
 	var named bool
 	err := row.Scan(&named)
@@ -299,6 +306,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
   JOIN span s ON s.id = r.span_id AND s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
   WHERE r.tenant_id = $1 AND r.project_id = $2 AND r.environment_id = $3
     AND (r.artifact_kind, r.artifact_ref) IN (SELECT w.k, w.f FROM jsonb_to_recordset($4::jsonb) AS w(k text, f text))
+    AND s.received_at >= $5
     AND r.direction IN ('input', 'output') AND s.step_kind IS NOT NULL AND COALESCE(s.ended_at, s.started_at) IS NOT NULL
     AND (r.direction = 'input' AND s.step_kind = 'delete' OR r.direction = 'output' AND s.step_status IS DISTINCT FROM 'failed')
     AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = $1 AND l.project_id = $2
@@ -310,6 +318,7 @@ type ProvenanceWritesParams struct {
 	ProjectID     string
 	EnvironmentID string
 	Pairs         []byte
+	ReceivedFloor time.Time
 }
 
 // The writes and deletes of the artifacts (kind, ref): outputs of a step that did not fail, inputs of a delete step,
@@ -320,6 +329,7 @@ func (q *Queries) ProvenanceWrites(ctx context.Context, arg ProvenanceWritesPara
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.Pairs,
+		arg.ReceivedFloor,
 	)
 	if err != nil {
 		return nil, err

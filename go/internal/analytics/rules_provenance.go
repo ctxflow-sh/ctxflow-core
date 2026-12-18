@@ -4,6 +4,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 )
 
 // The provenance graph (port of the pure half of server/analytics/provenance.repo.ts): the edges of the data walk, the
@@ -201,53 +203,7 @@ func compareProvNodes(a, b *provNode) int {
 	if d := a.typeOrder() - b.typeOrder(); d != 0 {
 		return d
 	}
-	return localeCmp(a.sortKey(), b.sortKey())
-}
-
-// punctuationOrder is the order of the ASCII punctuation in the root collation (all before digits and letters).
-const punctuationOrder = "\x00 _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$"
-
-func collationWeight(r rune) (class, weight int) {
-	switch {
-	case r >= '0' && r <= '9':
-		return 1, int(r)
-	case r >= 'a' && r <= 'z':
-		return 2, int(r)
-	case r >= 'A' && r <= 'Z':
-		return 2, int(r - 'A' + 'a')
-	}
-	if i := strings.IndexRune(punctuationOrder, r); i >= 0 {
-		return 0, i
-	}
-	return 3, int(r)
-}
-
-// localeCmp is an approximation of `localeCompare(b, "en")`: punctuation, then digits, then letters without regard to
-// case; on a tie the lower case letter comes first.
-func localeCmp(a, b string) int {
-	ar, br := []rune(a), []rune(b)
-	for i := 0; i < len(ar) && i < len(br); i++ {
-		ca, wa := collationWeight(ar[i])
-		cb, wb := collationWeight(br[i])
-		if ca != cb {
-			return ca - cb
-		}
-		if wa != wb {
-			return wa - wb
-		}
-	}
-	if len(ar) != len(br) {
-		return len(ar) - len(br)
-	}
-	for i := range ar {
-		if ar[i] != br[i] {
-			if ar[i] > br[i] { // lower case first
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
+	return collation.Compare(a.sortKey(), b.sortKey())
 }
 
 // ordered keeps the insertion order of a map, as a JavaScript Map does.
@@ -569,10 +525,10 @@ func groupArtifacts(d *draft, expand []string) {
 		}
 		members := s.members.values()
 		sort.SliceStable(members, func(i, j int) bool {
-			if c := localeCmp(members[i].art.Ref, members[j].art.Ref); c != 0 {
+			if c := collation.Compare(members[i].art.Ref, members[j].art.Ref); c != 0 {
 				return c < 0
 			}
-			return localeCmp(members[i].art.ID, members[j].art.ID) < 0
+			return collation.Compare(members[i].art.ID, members[j].art.ID) < 0
 		})
 		kind := s.kind
 		hideMembers(d, groupHead{key: key, of: "artifact", kind: &kind}, members, anchor{s.anchor, s.role}, "derivation", contains(expand, key))
@@ -601,7 +557,7 @@ func groupTurns(d *draft, expand []string) {
 			if a != b {
 				return a > b
 			}
-			return localeCmp(sorted[i].turn.TurnRef, sorted[j].turn.TurnRef) < 0
+			return collation.Compare(sorted[i].turn.TurnRef, sorted[j].turn.TurnRef) < 0
 		})
 		hideMembers(d, groupHead{key: key, of: "turn"}, sorted, anchor{artifactID, "outputs"}, "consumption", contains(expand, key))
 	}

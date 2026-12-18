@@ -14,8 +14,9 @@ LIMIT @row_limit::bigint;
 
 -- name: ProvenanceIsNamed :one
 -- True when some step names the artifact: an artifact no step names is in no graph.
-SELECT EXISTS (SELECT 1 FROM span_artifact_ref r WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id
-  AND r.environment_id = @environment_id AND r.artifact_kind = @kind::text AND r.artifact_ref = @ref::text)::boolean AS named;
+SELECT EXISTS (SELECT 1 FROM span_artifact_ref r JOIN span s ON s.id = r.span_id WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id
+  AND r.environment_id = @environment_id AND r.artifact_kind = @kind::text AND r.artifact_ref = @ref::text
+  AND s.received_at >= @received_floor)::boolean AS named;
 
 -- name: ProvenanceCall :many
 -- The latest version of a span of a trace by its span ref: its row id and when it started.
@@ -25,7 +26,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
     to_char(n.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_iso
   FROM span n
   WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id
-    AND n.trace_id = @trace_id::text AND n.span_ref = @span_ref::text
+    AND n.trace_id = @trace_id::text AND n.span_ref = @span_ref::text AND n.received_at >= @received_floor
   ORDER BY n.seq DESC
   LIMIT 1) x;
 
@@ -42,7 +43,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
 SELECT r.version_label, r.version_hash
 FROM span_artifact_ref r JOIN span s ON s.id = r.span_id
 WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
-  AND r.artifact_kind = @kind::text AND r.artifact_ref = @ref::text
+  AND r.artifact_kind = @kind::text AND r.artifact_ref = @ref::text AND s.received_at >= @received_floor
 GROUP BY r.version_label, r.version_hash
 ORDER BY max(COALESCE(s.ended_at, s.started_at)) DESC NULLS LAST, r.version_label NULLS LAST, r.version_hash NULLS LAST
 LIMIT 500;
@@ -59,6 +60,7 @@ SELECT to_jsonb(x)::jsonb AS body FROM (
   JOIN span s ON s.id = r.span_id AND s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   WHERE r.tenant_id = @tenant_id AND r.project_id = @project_id AND r.environment_id = @environment_id
     AND (r.artifact_kind, r.artifact_ref) IN (SELECT w.k, w.f FROM jsonb_to_recordset(@pairs::jsonb) AS w(k text, f text))
+    AND s.received_at >= @received_floor
     AND r.direction IN ('input', 'output') AND s.step_kind IS NOT NULL AND COALESCE(s.ended_at, s.started_at) IS NOT NULL
     AND (r.direction = 'input' AND s.step_kind = 'delete' OR r.direction = 'output' AND s.step_status IS DISTINCT FROM 'failed')
     AND NOT EXISTS (SELECT 1 FROM span l WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id

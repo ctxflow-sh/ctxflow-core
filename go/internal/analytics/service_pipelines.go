@@ -11,6 +11,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // PipelinesQuery is the query of the list of runs: a window by the start of the run, filters, a group and a page.
@@ -573,9 +574,9 @@ func stepTurns(traces map[string]*labeledTrace) map[string][]StepTurn {
 	sort.Strings(ids)
 	for _, id := range ids {
 		t := traces[id]
-		turns := append([]traceTurn(nil), t.Labels.Turns...)
+		turns := append([]trace.Turn(nil), t.Labels.Turns...)
 		sort.SliceStable(turns, func(i, j int) bool {
-			a, b := textOr(turns[i].StartedAt, ""), textOr(turns[j].StartedAt, "")
+			a, b := textOr(isoOf(turns[i].StartedAt), ""), textOr(isoOf(turns[j].StartedAt), "")
 			if a != b {
 				return a < b
 			}

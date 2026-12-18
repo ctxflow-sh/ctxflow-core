@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
@@ -139,7 +141,7 @@ func sortedGraph(d *draft) ([]provNode, []ProvenanceEdge) {
 		out[i] = *n
 	}
 	edges := append([]ProvenanceEdge{}, d.edges...)
-	sort.SliceStable(edges, func(i, j int) bool { return localeCmp(edges[i].ID, edges[j].ID) < 0 })
+	sort.SliceStable(edges, func(i, j int) bool { return collation.Compare(edges[i].ID, edges[j].ID) < 0 })
 	return out, edges
 }
 

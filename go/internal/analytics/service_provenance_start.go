@@ -4,10 +4,12 @@ import (
 	"context"
 	"regexp"
 	"sort"
-	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/collation"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // ProvenanceQuery is the start of a provenance graph and how far to walk: a read item (turn, call, rank), an artifact
@@ -56,7 +58,7 @@ var turnRefPattern = regexp.MustCompile(`^([0-9a-fA-F]+)-([0-9a-fA-F]+)$`)
 // resolvedTurn is the turn a ref names: its trace and the turn the labeller found.
 type resolvedTurn struct {
 	traceID string
-	turn    traceTurn
+	turn    trace.Turn
 }
 
 // resolveTurn is the turn a ref names, or nil when the environment has no such turn.
@@ -80,13 +82,13 @@ func resolveTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref st
 }
 
 // turnNodeOf is the node of a turn the labeller found: nothing but ids, rank unknown.
-func turnNodeOf(environmentID, traceID string, t traceTurn) TurnNode {
+func turnNodeOf(environmentID, traceID string, t trace.Turn) TurnNode {
 	n := TurnNode{ID: "turn:" + traceID + "-" + t.TurnSpanID, Type: "turn", TurnRef: traceID + "-" + t.TurnSpanID}
 	if t.Conversation.Value != nil {
 		n.ConversationRef = strp(stableRefOf(environmentID, *t.Conversation.Value))
 	}
-	if at, err := time.Parse(time.RFC3339Nano, textOr(t.StartedAt, "")); err == nil {
-		n.StartedAt = strp(isoMillis(at))
+	if t.StartedAt != nil {
+		n.StartedAt = strp(isoMillis(*t.StartedAt))
 	}
 	return n
 }
@@ -232,10 +234,10 @@ func stepsOfRun(ctx context.Context, tx db.TenantTx, env db.Environment, runRef 
 		}
 	}
 	sort.SliceStable(all, func(i, j int) bool {
-		if c := localeCmp(textOr(all[i].StartedText, ""), textOr(all[j].StartedText, "")); c != 0 {
+		if c := collation.Compare(textOr(all[i].StartedText, ""), textOr(all[j].StartedText, "")); c != 0 {
 			return c < 0
 		}
-		return localeCmp(all[i].SpanRef, all[j].SpanRef) < 0
+		return collation.Compare(all[i].SpanRef, all[j].SpanRef) < 0
 	})
 	return all[:min(len(all), maxHopSpans)], len(all), nil
 }
@@ -289,7 +291,7 @@ func uniqueSorted(versions []versionRef) []versionRef {
 	for _, v := range byKey {
 		out = append(out, v)
 	}
-	sort.Slice(out, func(i, j int) bool { return localeCmp(keyOf(out[i]), keyOf(out[j])) < 0 })
+	sort.Slice(out, func(i, j int) bool { return collation.Compare(keyOf(out[i]), keyOf(out[j])) < 0 })
 	return out
 }
 

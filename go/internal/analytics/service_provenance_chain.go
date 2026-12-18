@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
 // chainInput is what the verdict of a chain needs of the read and of the walk.
@@ -149,7 +150,7 @@ func consumerNodeOf(versions *ordered[*versionNode], r consumerRow, hash *string
 }
 
 // turnOfSpan is the turn the labeller gives a span of a trace, nil when it has none.
-func turnOfSpan(t *labeledTrace, spanID string) *traceTurn {
+func turnOfSpan(t *labeledTrace, spanID string) *trace.Turn {
 	if t == nil {
 		return nil
 	}
