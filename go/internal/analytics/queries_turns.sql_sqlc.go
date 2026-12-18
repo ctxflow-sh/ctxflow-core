@@ -1202,7 +1202,8 @@ func (q *Queries) PipelineRunName(ctx context.Context, arg PipelineRunNameParams
 }
 
 const projectTextSettings = `-- name: ProjectTextSettings :one
-SELECT p.store_text, p.text_retention_days::int AS retention_days
+SELECT p.store_text, p.text_retention_days::int AS retention_days,
+       (now() - make_interval(days => p.text_retention_days))::timestamptz AS live_from
 FROM project p
 WHERE p.tenant_id = $1 AND p.id = $2
 `
@@ -1215,13 +1216,15 @@ type ProjectTextSettingsParams struct {
 type ProjectTextSettingsRow struct {
 	StoreText     bool
 	RetentionDays int32
+	LiveFrom      time.Time
 }
 
-// The text switch and the retention of the project.
+// The text switch and the retention of the project, and the instant the live text starts at: now minus the retention, by
+// the database clock (the clock the text sweep cuts at).
 func (q *Queries) ProjectTextSettings(ctx context.Context, arg ProjectTextSettingsParams) (ProjectTextSettingsRow, error) {
 	row := q.db.QueryRow(ctx, projectTextSettings, arg.TenantID, arg.ProjectID)
 	var i ProjectTextSettingsRow
-	err := row.Scan(&i.StoreText, &i.RetentionDays)
+	err := row.Scan(&i.StoreText, &i.RetentionDays, &i.LiveFrom)
 	return i, err
 }
 

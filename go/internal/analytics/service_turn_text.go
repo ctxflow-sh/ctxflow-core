@@ -3,7 +3,6 @@ package analytics
 import (
 	"context"
 	"sort"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -49,11 +48,11 @@ func readTurnText(ctx context.Context, tx db.TenantTx, env db.Environment, view 
 	if err != nil {
 		return TurnText{}, false, err
 	}
-	store, days, ok, err := loadTextSettings(ctx, tx, env)
+	store, days, liveFrom, ok, err := loadTextSettings(ctx, tx, env)
 	if err != nil || !ok {
 		return TurnText{}, false, err
 	}
-	scope := textScope{env: env, traceID: view.TraceID, liveFrom: time.Now().AddDate(0, 0, -days)}
+	scope := textScope{env: env, traceID: view.TraceID, liveFrom: liveFrom}
 	var shown []itemPair
 	for _, c := range calls {
 		for _, it := range items[c.SpanID] {

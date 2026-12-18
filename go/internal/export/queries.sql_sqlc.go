@@ -8,6 +8,8 @@ package export
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const eventsAfter = `-- name: EventsAfter :many
@@ -212,11 +214,17 @@ func (q *Queries) MaxSeq(ctx context.Context, arg MaxSeqParams) (int64, error) {
 }
 
 const textAfter = `-- name: TextAfter :many
-SELECT id, environment_id, seq, trace_id, span_id, location, "position", key, value, bytes, truncated, received_at, expired_at
-FROM span_text
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
-  AND id > $4 AND seq <= $5 AND received_at >= $6
-ORDER BY id
+WITH retention AS (
+  SELECT p.text_retention_days FROM project p WHERE p.tenant_id = $1 AND p.id = $2
+)
+SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
+       t.truncated, t.received_at, t.expired_at,
+       (t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)))::bool AS expiring,
+       now()::timestamptz AS read_at
+FROM span_text t
+WHERE t.tenant_id = $1 AND t.project_id = $2 AND t.environment_id = $3
+  AND t.id > $4 AND t.seq <= $5 AND t.received_at >= $6
+ORDER BY t.id
 LIMIT $7
 `
 
@@ -244,9 +252,13 @@ type TextAfterRow struct {
 	Truncated     bool
 	ReceivedAt    time.Time
 	ExpiredAt     *time.Time
+	Expiring      bool
+	ReadAt        pgtype.Timestamptz
 }
 
 // The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
+// expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
+// caller shows it as expired at read_at, before the sweep has run.
 func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAfterRow, error) {
 	rows, err := q.db.Query(ctx, textAfter,
 		arg.TenantID,
@@ -278,6 +290,8 @@ func (q *Queries) TextAfter(ctx context.Context, arg TextAfterParams) ([]TextAft
 			&i.Truncated,
 			&i.ReceivedAt,
 			&i.ExpiredAt,
+			&i.Expiring,
+			&i.ReadAt,
 		); err != nil {
 			return nil, err
 		}

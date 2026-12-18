@@ -17,16 +17,17 @@ type textScope struct {
 	liveFrom time.Time
 }
 
-// textSettings is the "Store text" switch and the retention days of the project; ok is false when the project is gone.
-func loadTextSettings(ctx context.Context, tx db.TenantTx, env db.Environment) (storeText bool, days int, ok bool, err error) {
+// loadTextSettings reads the "Store text" switch, the retention days and the start of the live text of the project (by
+// the database clock); ok is false when the project is gone.
+func loadTextSettings(ctx context.Context, tx db.TenantTx, env db.Environment) (storeText bool, days int, liveFrom time.Time, ok bool, err error) {
 	r, err := New(db.Q(tx)).ProjectTextSettings(ctx, ProjectTextSettingsParams{TenantID: env.TenantID, ProjectID: env.ProjectID})
 	if errors.Is(err, db.ErrNoRows) {
-		return false, 0, false, nil
+		return false, 0, time.Time{}, false, nil
 	}
 	if err != nil {
-		return false, 0, false, fmt.Errorf("text settings: %w", err)
+		return false, 0, time.Time{}, false, fmt.Errorf("text settings: %w", err)
 	}
-	return r.StoreText, int(r.RetentionDays), true, nil
+	return r.StoreText, int(r.RetentionDays), r.LiveFrom, true, nil
 }
 
 func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, spanIDs, keys []string) ([]textRow, error) {

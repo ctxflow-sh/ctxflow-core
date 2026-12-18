@@ -149,11 +149,16 @@ func eventLine(r EventsAfterRow, hidden map[string]time.Time) EventLine {
 	return line
 }
 
-// textLine maps a span_text row to its line.
+// textLine maps a span_text row to its line. A value past the text retention reads as expired as of the read, before
+// the sweep deletes it.
 func textLine(r TextAfterRow) TextLine {
-	return TextLine{
+	line := TextLine{
 		Type: "text", EnvironmentID: r.EnvironmentID, Seq: r.Seq, TraceID: r.TraceID, SpanID: r.SpanID, Location: r.Location,
 		Position: r.Position, Key: r.Key, Value: r.Value, Bytes: r.Bytes, Truncated: r.Truncated,
 		ReceivedAt: wire.ISO(r.ReceivedAt), ExpiredAt: wire.ISOPtr(r.ExpiredAt),
 	}
+	if r.Expiring {
+		line.Value, line.ExpiredAt = nil, wire.ISOPtr(&r.ReadAt.Time)
+	}
+	return line
 }

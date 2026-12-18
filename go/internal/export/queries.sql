@@ -32,9 +32,17 @@ LIMIT @row_limit;
 
 -- name: TextAfter :many
 -- The next span_text rows of an environment after a row id, up to the ledger cut, received at or after the retention floor.
-SELECT id, environment_id, seq, trace_id, span_id, location, "position", key, value, bytes, truncated, received_at, expired_at
-FROM span_text
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
-  AND id > @after AND seq <= @cut AND received_at >= @received_from
-ORDER BY id
+-- expiring marks a value past the text retention of its project (the sweep's rule, by the database clock): the
+-- caller shows it as expired at read_at, before the sweep has run.
+WITH retention AS (
+  SELECT p.text_retention_days FROM project p WHERE p.tenant_id = @tenant_id AND p.id = @project_id
+)
+SELECT t.id, t.environment_id, t.seq, t.trace_id, t.span_id, t.location, t."position", t.key, t.value, t.bytes,
+       t.truncated, t.received_at, t.expired_at,
+       (t.value IS NOT NULL AND t.received_at < now() - make_interval(days => (SELECT text_retention_days FROM retention)))::bool AS expiring,
+       now()::timestamptz AS read_at
+FROM span_text t
+WHERE t.tenant_id = @tenant_id AND t.project_id = @project_id AND t.environment_id = @environment_id
+  AND t.id > @after AND t.seq <= @cut AND t.received_at >= @received_from
+ORDER BY t.id
 LIMIT @row_limit;

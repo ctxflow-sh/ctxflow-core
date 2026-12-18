@@ -178,8 +178,10 @@ ORDER BY s.pipeline_name
 LIMIT 1;
 
 -- name: ProjectTextSettings :one
--- The text switch and the retention of the project.
-SELECT p.store_text, p.text_retention_days::int AS retention_days
+-- The text switch and the retention of the project, and the instant the live text starts at: now minus the retention, by
+-- the database clock (the clock the text sweep cuts at).
+SELECT p.store_text, p.text_retention_days::int AS retention_days,
+       (now() - make_interval(days => p.text_retention_days))::timestamptz AS live_from
 FROM project p
 WHERE p.tenant_id = @tenant_id AND p.id = @project_id;
 
