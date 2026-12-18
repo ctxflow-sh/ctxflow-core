@@ -76,8 +76,8 @@ WHERE f.tenant_id = @tenant_id AND f.project_id = @project_id AND f.environment_
 
 -- name: PipelineRunErrors :many
 -- The run-level errors of the runs: per trace of the runs, its spans in error (latest version), then their events.
-SELECT e.run::text AS run, e.exception_type AS type, e.exception_message AS message,
-  ((e.time AT TIME ZONE 'UTC')::text || '+00')::text AS time, f.trace_id::text AS trace_id, f.span_id::text AS span_id
+SELECT to_jsonb(y)::jsonb AS body FROM (SELECT e.run::text AS run, e.exception_type AS type, e.exception_message AS message,
+  (CASE WHEN e.time IS NOT NULL THEN (e.time AT TIME ZONE 'UTC')::text || '+00' END)::text AS time, f.trace_id::text AS trace_id, f.span_id::text AS span_id
 FROM unnest(@trace_ids::text[]) AS u(trace_id)
 CROSS JOIN LATERAL (
   SELECT f.id, f.trace_id, f.span_id FROM span f
@@ -93,7 +93,7 @@ CROSS JOIN LATERAL (
     AND ev.name = 'exception' AND ev.attributes ->> @run_attribute::text IS NOT NULL
     AND ev.attributes ->> @run_attribute::text = ANY(@runs::text[])
   LIMIT 100) e
-ORDER BY e.time NULLS LAST, f.span_id, e.position;
+ORDER BY e.time NULLS LAST, f.span_id, e.position) y;
 
 -- name: PipelineTracesOfRuns :many
 -- The traces that hold a span of the runs (span_pipeline_idx).
@@ -157,15 +157,17 @@ GROUP BY u.trace_id;
 -- name: TraceSpansForLabel :many
 -- The latest version of every span of the traces, with the columns the per-trace labelling rules read. Run it on a
 -- page already narrowed (a few traces by id), never on a window.
+SELECT to_jsonb(x)::jsonb AS body FROM (
 SELECT DISTINCT ON (s.trace_id, s.span_id) s.trace_id::text AS trace_id, s.span_id::text AS span_id, s.parent_span_id,
-  to_char(s.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS started_at,
-  to_char(s.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ended_at,
+  (CASE WHEN s.started_at IS NOT NULL THEN to_char(s.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)::text AS started_at,
+  (CASE WHEN s.ended_at IS NOT NULL THEN to_char(s.ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END)::text AS ended_at,
   s.status::text AS status, s.conversation_key, s.end_user_ref, s.pipeline_ref, s.step_name, s.turn_kind, s.tool_kind,
   s.agent_name, s.agent_key, s.llm_operation
 FROM span s
 WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
   AND s.trace_id = ANY(@trace_ids::text[])
-ORDER BY s.trace_id, s.span_id, s.seq DESC;
+ORDER BY s.trace_id, s.span_id, s.seq DESC) x
+ORDER BY x.trace_id, x.span_id;
 
 -- name: StepArtifactRefs :many
 -- The artifacts named by the span rows (span.id), one read by span id.

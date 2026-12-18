@@ -380,7 +380,7 @@ func encodeURIComponent(s string) string {
 
 func nodeSetOf(nodeOf []string, execs map[int]bool) []string {
 	seen := map[string]bool{}
-	var out []string
+	out := []string{}
 	for e := range execs {
 		if n := nodeOf[e]; !seen[n] {
 			seen[n] = true
