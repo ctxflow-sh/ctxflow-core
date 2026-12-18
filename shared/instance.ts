@@ -1,4 +1,4 @@
-/** What the instance says about itself on the login screen; the contract (`contract/instance.ts`) serves these shapes. */
+/** What the instance says about itself on the login screen; the instance operations of the API spec serve these shapes. */
 import { z } from "zod";
 
 /** Terms and privacy links of the login screen (`CTXFLOW_LEGAL_*`). `privacyUrl` is empty when not configured. */
@@ -11,10 +11,6 @@ export const legalLinksSchema = z.object({
 /** Length of an account password: no composition rules. */
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
-export const passwordSchema = z
-  .string()
-  .min(PASSWORD_MIN_LENGTH)
-  .max(PASSWORD_MAX_LENGTH);
 
 /** Which sign-in methods are enabled, and whether the instance can send email. */
 export const authProvidersSchema = z.object({

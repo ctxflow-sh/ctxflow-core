@@ -72,7 +72,7 @@ const props = defineProps<{
   chain: ReturnType<typeof useProvenanceGraph>;
 }>();
 
-/** Phone width (Tailwind `sm`): the graph turns vertical. Only once mounted, so SSR and the first render agree. */
+/** Phone width (Tailwind `sm`): the graph turns vertical. Only once mounted, so the first render and the render after mount agree. */
 const mounted = useMounted();
 const phoneQuery = useMediaQuery("(max-width: 639px)");
 const orientation = computed(() =>

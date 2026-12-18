@@ -1,10 +1,10 @@
 /**
  * Time formatters shared by the views and by `displayName`. One rule for the whole UI: a time of
- * day shows in the viewer's time zone with a short zone label (`09:41 CET`). The server does not
- * know the zone, so the server render and the first client render use UTC and say `UTC`; once the
+ * day shows in the viewer's time zone with a short zone label (`09:41 CET`). The app does not
+ * know the zone before it is mounted, so the first render uses UTC and says `UTC`; once the
  * app is mounted (`markClientZone`) the same calls, which read a reactive flag, render local time.
  * Whole days (`15 Nov`) are days of the same zone, and a day filter sends the instants that day
- * starts and ends in it. Only the server's daily buckets stay UTC days, and say so.
+ * starts and ends in it. Only the API's daily buckets stay UTC days, and say so.
  */
 import { ref } from "vue";
 

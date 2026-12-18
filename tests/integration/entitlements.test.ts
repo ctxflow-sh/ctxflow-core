@@ -21,9 +21,8 @@ import { z } from "zod";
 import {
   entitlementsResponseSchema,
   gateErrorSchema,
-  type EntitlementsResponse,
-} from "../../shared/entitlements";
-import { CERT_SIGNING_PREFIX, type LicenseStatus } from "../../shared/license";
+} from "./entitlements-schema.ts";
+import { CERT_SIGNING_PREFIX } from "../../shared/license";
 import {
   getRaw,
   postTraces,
@@ -42,6 +41,10 @@ import {
   type Tenant,
 } from "./seed.ts";
 import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
+import type {
+  InstanceEntitlementsBody as EntitlementsResponse,
+  LicenseStatusBody as LicenseStatus,
+} from "../../app/src/generated/api/types.gen";
 
 // Paid feature and routes of the test build (go/internal/testbuild).
 const FEATURE = "ctxflow_test_paid_feature";

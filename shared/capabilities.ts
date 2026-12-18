@@ -92,11 +92,6 @@ export const SIGNAL_CATALOG: Record<
   },
 };
 
-/** Params of `GET /api/environments/:environmentId/capabilities`. */
-export const capabilitiesParamsSchema = z.object({
-  environmentId: z.string().min(1),
-});
-
 /** Units that carry the signal over units that could: "3 of 5". Never a percentage. */
 const signalCoverageSchema = z.object({
   numerator: z.number().int(),
@@ -155,29 +150,6 @@ export type SignalCapability = z.infer<typeof signalCapabilitySchema>;
 const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
 
 export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];
-
-/**
- * `environment.ignored_attributes` as the ingest stores it: one bucket per UTC day, per reason the
- * count and the most frequent keys, and when it was written. The column is `{}` until the first write.
- */
-const storedIgnoredSchema = z.object({
-  writtenAt: z.iso.datetime(),
-  days: z.record(
-    z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    z.partialRecord(
-      z.enum(IGNORED_ATTRIBUTE_REASONS),
-      z.object({
-        count: z.number().int().min(0),
-        keys: z.record(z.string(), z.number().int().min(0)),
-      }),
-    ),
-  ),
-});
-
-/** `environment.ignored_attributes` as the API returns it: the stored buckets, or `{}` before the first write. */
-export const ignoredAttributesSchema = storedIgnoredSchema.or(
-  z.object({}).strict(),
-);
 
 /**
  * Limits of the ingest past which an attribute is left out: attributes per list (span,

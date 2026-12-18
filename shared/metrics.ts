@@ -1,23 +1,13 @@
-import { z } from "zod";
 import type { SignalId } from "./capabilities";
-import { staleContextCoverageSchema } from "./lineage";
-
-/** Metrics of the environment analytics. Single source of the wire contract. */
-const METRIC_IDS = [
-  "retrievals-with-ids",
-  "tool-calls-linked",
-  "turns-rebuilt",
-  "stale-context",
-] as const;
-export type MetricId = (typeof METRIC_IDS)[number];
 
 /** The one plain name of each trace-quality metric, on every page and in the API labels (the ids are the slugs of the API). */
-export const METRIC_NAME: Record<MetricId, string> = {
+export const METRIC_NAME = {
   "retrievals-with-ids": "Retrievals with IDs",
   "tool-calls-linked": "Tool calls linked",
   "turns-rebuilt": "Turns rebuilt",
   "stale-context": "Stale context",
-};
+} as const;
+export type MetricId = keyof typeof METRIC_NAME;
 
 /** What one metric is: its text, the unit of its numerator and denominator, and the signals it needs. */
 interface MetricSpec {
@@ -66,69 +56,3 @@ export const METRIC_CATALOG: Record<MetricId, MetricSpec> = {
     requires: ["retrieval-ids", "source-reads"],
   },
 };
-
-/** `from` inclusive and `to` exclusive, ISO 8601: the range every environment view takes. */
-export const rangeFields = {
-  from: z.iso.datetime({ offset: true }),
-  to: z.iso.datetime({ offset: true }),
-};
-
-/** True when `from` is before `to`. */
-export const rangeOrdered = (q: { from: string; to: string }): boolean =>
-  new Date(q.from) < new Date(q.to);
-
-/** The issue of a range whose `from` is not before `to`. */
-export const RANGE_ORDER_ISSUE = {
-  message: "`from` must be before `to`",
-  path: ["from"],
-};
-
-/**
- * The `agent` filter: the id of an agent as the agents list names it (`AgentRef.id`), which is the
- * agent name (`gen_ai.agent.name`) of its turn spans, else their agent key. An agent has no row of its own, so the id is that text.
- */
-export const agentFilterSchema = z.string().min(1).max(1024).optional();
-
-/** Query of `GET /api/environments/:environmentId/metrics`: `from` inclusive, `to` exclusive. */
-export const metricsQuerySchema = z
-  .object({
-    ...rangeFields,
-    agent: agentFilterSchema,
-  })
-  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
-
-/** One metric as a numerator and a denominator; the ratio is a convenience, never the only figure. */
-const metricResultSchema = z.object({
-  id: z.enum(METRIC_IDS),
-  label: z.string(),
-  unit: z.string(),
-  definition: z.string(),
-  /**
-   * `available`: every counted unit has a known state. `partial`: the figures cover the known
-   * units only (see `coverage`). `unavailable`: a signal it needs is missing, or no unit is known
-   * (see `reason`); the figures are then null, never 0.
-   */
-  status: z.enum(["available", "partial", "unavailable"]),
-  numerator: z.number().nullable(),
-  denominator: z.number().nullable(),
-  /** Null when the denominator is 0 or the metric is unavailable. */
-  ratio: z.number().nullable(),
-  /** Why the metric is unavailable or partial, or why a ratio is missing; null otherwise. */
-  reason: z.string().nullable(),
-  /** The integration that unlocks the metric (or its missing part); null when none helps or nothing is missing. */
-  unlockedBy: z.string().nullable(),
-  /** What is known and what is not (stale context only); null for the metrics that count every unit. */
-  coverage: staleContextCoverageSchema.nullable(),
-});
-export type MetricResult = z.infer<typeof metricResultSchema>;
-
-/** Response of `GET /api/environments/:environmentId/metrics`. */
-export const environmentMetricsSchema = z.object({
-  environmentId: z.string(),
-  /** The filters applied (ISO 8601 times, event time of the turn). */
-  range: z.object({ from: z.string(), to: z.string() }),
-  /** The `agent` filter as given (the agent's id); null when none. */
-  agentId: z.string().nullable(),
-  metrics: z.array(metricResultSchema),
-});
-export type EnvironmentMetrics = z.infer<typeof environmentMetricsSchema>;

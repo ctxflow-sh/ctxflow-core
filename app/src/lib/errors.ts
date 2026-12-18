@@ -3,8 +3,6 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly data: unknown;
-  /** True when the operation declared this error (its `code` and `data` are in the contract). */
-  readonly defined: boolean;
 
   constructor(
     code: string,
@@ -12,7 +10,6 @@ export class ApiError extends Error {
       status: number;
       message?: string;
       data?: unknown;
-      defined?: boolean;
     },
   ) {
     super(init.message ?? code);
@@ -20,7 +17,6 @@ export class ApiError extends Error {
     this.code = code;
     this.status = init.status;
     this.data = init.data;
-    this.defined = init.defined ?? false;
   }
 }
 
@@ -34,13 +30,12 @@ export function apiErrorOf(
   status: number,
   statusText = "",
 ): ApiError {
-  const { code, message, data, defined } = asRecord(body);
+  const { code, message, data } = asRecord(body);
   const isEnvelope = typeof code === "string";
   return new ApiError(isEnvelope ? code : "UNKNOWN", {
     status,
     message: isEnvelope && typeof message === "string" ? message : statusText,
     data: isEnvelope ? data : undefined,
-    defined: isEnvelope && defined === true,
   });
 }
 

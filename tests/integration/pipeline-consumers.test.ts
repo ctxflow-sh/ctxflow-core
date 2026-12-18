@@ -8,8 +8,10 @@ import {
 } from "./harness.ts";
 import { requestBody, spanOf, stepSpan } from "./pipeline-spans.ts";
 import { seedSession, seedTenant } from "./seed.ts";
-import type { RunItemsPage } from "../../shared/pipelines";
-import type { ProvenanceGraph } from "../../shared/provenance";
+import type {
+  AnalyticsRunItemsPage as RunItemsPage,
+  AnalyticsProvenanceGraph as ProvenanceGraph,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;

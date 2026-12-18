@@ -70,7 +70,7 @@ const emit = defineEmits<{ pick: [ref: string]; clear: [] }>();
 
 /**
  * Phone width (Tailwind `sm`): the graph turns vertical and groups the chunks by document. It
- * only counts once mounted, so the first client render equals the server render.
+ * only counts once mounted, so the first render equals the one before mount.
  */
 const mounted = useMounted();
 const phoneQuery = useMediaQuery("(max-width: 639px)");

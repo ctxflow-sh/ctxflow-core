@@ -25,12 +25,12 @@ import type {
   Page,
   TurnSummary,
 } from "../../shared/agent-read";
+import type { PipelineRunPage } from "../../shared/pipelines";
 import type {
-  PipelineGroupPage,
-  PipelineRunDetail,
-  PipelineRunPage,
-} from "../../shared/pipelines";
-import type { HealthSummary } from "../../shared/health";
+  AnalyticsPipelineGroupPage as PipelineGroupPage,
+  AnalyticsPipelineRunDetail as PipelineRunDetail,
+  AnalyticsHealthBody as HealthSummary,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;

@@ -20,11 +20,6 @@ export const deleteOrganizationResultSchema = deleteResultSchema.extend({
   activeOrganizationId: z.string().nullable(),
 });
 
-/** Body of `POST /api/organization/restore` and `POST /api/organization/purge`: a deleted organization cannot be the active one. */
-export const restoreOrganizationBodySchema = z.object({
-  organizationId: z.string().min(1),
-});
-
 /** Response of the restore routes. */
 export const restoreResultSchema = z.object({ restored: z.literal(true) });
 

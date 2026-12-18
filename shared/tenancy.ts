@@ -1,34 +1,8 @@
 import { z } from "zod";
 
-/** Body of `POST /api/organization/transfer-ownership`. */
-export const transferOwnershipSchema = z.object({
-  memberId: z.string().min(1),
-});
-
-/** Body of `POST /api/projects` and of `PATCH /api/projects/:id` (rename: the slug is the stable identifier and stays). */
-export const createProjectSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-});
-
 /** Default and bounds of `textRetentionDays`. */
 export const DEFAULT_TEXT_RETENTION_DAYS = 30;
 export const MAX_TEXT_RETENTION_DAYS = 3650;
-
-/** Body of `PATCH /api/projects/:id/settings`: the settings to change (at least one). */
-export const projectSettingsPatchSchema = z
-  .object({
-    storeText: z.boolean().optional(),
-    textRetentionDays: z
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_TEXT_RETENTION_DAYS)
-      .optional(),
-  })
-  .refine(
-    (v) => v.storeText !== undefined || v.textRetentionDays !== undefined,
-    "Nothing to change",
-  );
 
 /** Text settings of a project: «Store text» and how many days the text is kept. */
 export const projectSettingsSchema = z.object({
@@ -44,36 +18,12 @@ export const environmentSettingsSchema = z.object({
   ledgerRetentionDays: z.number().int().nullable(),
 });
 
-/** Body of `PATCH /api/projects/:id/environments/:environmentId/settings`. */
-export const environmentSettingsPatchSchema = z.object({
-  ledgerRetentionDays: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_LEDGER_RETENTION_DAYS)
-    .nullable(),
-});
-
-/** Body of `POST /api/projects/:id/environments` and of `PATCH .../environments/:environmentId` (rename: the slug stays). */
-export const createEnvironmentSchema = z.object({
-  name: z.string().trim().min(1).max(40),
-});
-
 /** Environments created with every project. */
 export const DEFAULT_ENVIRONMENTS = [
   { name: "Development", slug: "dev" },
   { name: "Staging", slug: "staging" },
   { name: "Production", slug: "prod" },
 ] as const;
-
-/**
- * Body of `POST /api/projects/:id/environments/:environmentId/api-keys` and of
- * `POST .../api-keys/:keyId/rotate` (the name of the new key; the old key is linked to it by
- * `replacedById` and keeps working until it is revoked).
- */
-export const createApiKeySchema = z.object({
-  name: z.string().trim().min(1).max(80),
-});
 
 /** Why ingestion rejected a request that can be attributed to a key (`ctxflow_record_api_key_rejection`). */
 export const API_KEY_REJECTION_REASONS = ["revoked", "wrong_secret"] as const;

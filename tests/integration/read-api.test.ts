@@ -32,13 +32,14 @@ import type {
   TurnDetail,
   TurnSummary,
 } from "../../shared/agent-read";
-import type { EnvironmentMetrics } from "../../shared/metrics";
-import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
+import type { CatalogPage } from "../../shared/catalog";
 import type {
-  CatalogChunk,
-  CatalogPage,
-  DocumentsPage,
-} from "../../shared/catalog";
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsOmissionPageBody as OmissionPage,
+  AnalyticsOmissionSummaryBody as OmissionSummary,
+  AnalyticsCatalogChunk as CatalogChunk,
+  AnalyticsCatalogDocumentsBody as DocumentsPage,
+} from "../../app/src/generated/api/types.gen";
 
 /** A conversation or turn as the tests read it: the id and the stable ref (the same string). */
 interface Row {

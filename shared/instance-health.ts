@@ -1,12 +1,5 @@
-/** Shapes of what `GET /api/health` and `GET /api/health/ingest` report. One definition for the contract and the server. */
+/** Shapes of what `GET /api/health` and `GET /api/health/ingest` report. The tests parse the answers with them. */
 import { z } from "zod";
-
-/** The report of `GET /api/health` when the database is unreachable. */
-export const degradedSchema = z.object({
-  status: z.literal("degraded"),
-  db: z.literal("unreachable"),
-  semconv: z.string(),
-});
 
 /** Result of the ingest check: ages and booleans only, never tenant data (`checkIngest`). */
 export const ingestHealthSchema = z.object({

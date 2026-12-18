@@ -82,7 +82,7 @@ const activations: ActivationState[] = [
 
 /** The error a failed API call gives for a refusal with this `data`. */
 const refused = (status: number, data: Record<string, unknown>) =>
-  new ApiError("REFUSED", { status, data, defined: true });
+  new ApiError("REFUSED", { status, data });
 
 const gates: { label: string; error: unknown; canManage: boolean }[] = [
   {

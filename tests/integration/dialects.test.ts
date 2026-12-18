@@ -14,7 +14,8 @@ import {
   spansBody,
   type SpanSpec,
 } from "./spans-body.ts";
-import type { AgentRef, IssueCounts } from "../../shared/agent-read";
+import type { AgentRef } from "../../shared/agent-read";
+import type { AnalyticsIssueCounts as IssueCounts } from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;

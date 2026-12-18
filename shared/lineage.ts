@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { isoDateTime } from "./contract/conventions";
+import { isoDateTime } from "./conventions";
 
 /**
  * Lineage of a retrieved context item: was the chunk in the index
  * at the time of the retrieval (chunk validity) and was its source still the published one (source state). Computed at
  * read time from the observer events; every verdict that is not certain says so with a reason,
- * and `unknown` / `ambiguous` are never counted as current or stale. Contract-first: the reader
+ * and `unknown` / `ambiguous` are never counted as current or stale. The reader
  * (`go/internal/analytics`) returns these codes and the API returns this shape.
  */
 
@@ -204,34 +204,3 @@ export const itemLineageSchema = z.object({
   evidenceIds: z.array(z.number()),
 });
 export type ItemLineage = z.infer<typeof itemLineageSchema>;
-
-/**
- * How much of the stale context is known in a slice, apart from the rate: the rate counts
- * `current` and `stale` only, so the reader needs this to know what it leaves out.
- */
-export const staleContextCoverageSchema = z.object({
-  /** Retrieved items in the slice, one per (turn, item_ref). */
-  total: z.number().int(),
-  /** Items whose state is `current` or `stale`. */
-  known: z.number().int(),
-  /** Items in doubt (poll window, resync gap, several sources or indexes). */
-  ambiguous: z.number().int(),
-  /** Items with no state, by reason, most frequent first. */
-  unknown: z.array(
-    z.object({
-      reasonCode: sourceStateReasonCodeSchema,
-      reason: z.string(),
-      count: z.number().int(),
-      unlockedBy: z.string().nullable(),
-    }),
-  ),
-  /** Known items by the level of the source observation that decided. */
-  knownByLevel: z.object({
-    versionsOnly: z.number().int(),
-    contentHashes: z.number().int(),
-  }),
-  /** Sources with at least one known item, over the sources the retrieved items name. */
-  sources: z.object({ known: z.number().int(), retrieved: z.number().int() }),
-  /** True when the slice held more items than the read evaluates: the newest ones are counted, the older ones are not. */
-  truncated: z.boolean(),
-});

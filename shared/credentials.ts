@@ -1,9 +1,9 @@
 /**
  * Programmatic credentials of the API: service keys (owned by an organization, for CI) and
- * personal access tokens (owned by a user, for scripts). Shared by the server and the contract.
+ * personal access tokens (owned by a user, for scripts). Shapes the tests parse the answers with.
  */
 import { z } from "zod";
-import { idSchema } from "./contract/conventions";
+import { idSchema } from "./conventions";
 
 /** Roles a service key may carry (never `owner`). */
 export const SERVICE_KEY_ROLES = ["viewer", "member", "admin"] as const;
@@ -14,8 +14,6 @@ export const SERVICE_KEY_MAX_DAYS_LIMIT = 36_500;
 
 /** Longest life of a personal token, in days. */
 export const PERSONAL_TOKEN_MAX_DAYS = 365;
-
-const nameSchema = z.string().trim().min(1).max(80);
 const expiresAt = z.iso.datetime().nullable();
 
 /** Fields every credential shows; never the hash or the secret. */
@@ -40,20 +38,6 @@ export const serviceKeySummarySchema = z.object({
   createdBy: idSchema.nullable(),
 });
 
-/** Body of the create of a service key. */
-export const createServiceKeySchema = z.object({
-  name: nameSchema,
-  role: z.enum(SERVICE_KEY_ROLES),
-  projectId: idSchema.optional(),
-  /** Days until it expires; omitted = the instance maximum (90 days unless `CTXFLOW_SERVICE_KEY_MAX_DAYS` sets another). */
-  expiresInDays: z
-    .number()
-    .int()
-    .min(1)
-    .max(SERVICE_KEY_MAX_DAYS_LIMIT)
-    .optional(),
-});
-
 /** A service key with its secret: returned by the create only. */
 export const createdServiceKeySchema = serviceKeySummarySchema.extend({
   secret: z.string(),
@@ -64,13 +48,6 @@ export const personalTokenSummarySchema = z.object({
   ...credentialBase,
   /** The organization the token is fixed to. */
   organizationId: idSchema,
-});
-
-/** Body of the create of a personal token. */
-export const createPersonalTokenSchema = z.object({
-  name: nameSchema,
-  /** Days until it expires: required, at most one year. */
-  expiresInDays: z.number().int().min(1).max(PERSONAL_TOKEN_MAX_DAYS),
 });
 
 /** A personal token with its secret: returned by the create only. */

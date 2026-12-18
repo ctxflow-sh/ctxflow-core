@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import Panel from "@/components/views/Panel.vue";
 import { STATE_LABEL, formatEpochDay } from "@/lib/license-view";
 import type { ActivationState } from "@/lib/license-view";
-import type { LicenseState } from "#shared/license";
+import type { LicenseStatusBody } from "@/generated/api/types.gen";
+
+type LicenseState = LicenseStatusBody["state"];
 
 /** The license the instance holds now, which a confirmed activation replaces. */
 export interface CurrentLicense {

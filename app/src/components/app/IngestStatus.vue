@@ -5,7 +5,7 @@
  * left out when it never sent anything. `rejected` and `no key` come from the keys and replace
  * both: "rejected: key revoked → Keys". `compact` (mobile bar, menus) shows the worst of the two
  * dots and the short word of that side; both states stay in the text for screen readers. `now` is
- * null until the page has mounted, so the server render and the first client render agree.
+ * null until the page has mounted, so the first render and the render after mount agree.
  */
 import { RouterLink } from "vue-router";
 import { computed } from "vue";

@@ -1,20 +1,15 @@
 /**
- * The "data side" views of an environment: the contract of their endpoints, one definition
- * for the server and the web. Sections: base (figures, range, catalog), index health, sources.
+ * The "data side" views of an environment: the shapes of their endpoints, for the web app and the
+ * tests. Sections: base (figures, range, catalog), index health, sources.
  * Every figure is a `Figure<T>` with a `status`: a missing signal is `unavailable` with
  * `value: null`, never 0. Ratios are computed by the API (no arithmetic in the UI).
  */
 import { z } from "zod";
-import { pageQuerySchema } from "./agent-read";
+
 import { OBSERVER_LEVELS, versionFactsSchema } from "./lineage";
 import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
-import { RANGE_ORDER_ISSUE, rangeFields, rangeOrdered } from "./metrics";
-import {
-  appliedWindowSchema,
-  checkWindow,
-  operationViewSchema,
-  windowFields,
-} from "./call-operations";
+
+import { appliedWindowSchema } from "./call-operations";
 
 // ---------------------------------------------------------------------------------------------
 // Base
@@ -26,7 +21,7 @@ export type DataStatus = "available" | "partial" | "unavailable";
  * The schema of a `Figure` of `value`: the value only when it is known, the cause and the unlock
  * when not.
  */
-export function figureSchema<S extends z.ZodType>(value: S) {
+function figureSchema<S extends z.ZodType>(value: S) {
   return z.discriminatedUnion("status", [
     z.object({
       status: z.literal("available"),
@@ -54,7 +49,7 @@ export function figureSchema<S extends z.ZodType>(value: S) {
 }
 
 /** Numerator, denominator and ratio, all computed by the API (no arithmetic in the UI). */
-export const ratioSchema = z.object({
+const ratioSchema = z.object({
   numerator: z.number(),
   denominator: z.number(),
   ratio: z.number(),
@@ -71,11 +66,6 @@ const appliedRangeSchema = z.object({
 const unlock = (id: SignalId): string =>
   `${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
 export const RETRIEVAL_IDS_UNLOCK = unlock("retrieval-ids");
-
-/** Query of the data views: `from` inclusive, `to` exclusive, ISO 8601 (as `metricsQuerySchema`). */
-export const dataViewQuerySchema = z
-  .object(rangeFields)
-  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 
 /** What a signal enables, derived from the three catalogs (one source, nothing written by hand). */
 // ---------------------------------------------------------------------------------------------
@@ -121,7 +111,7 @@ const dailyChangesSchema = z.object({
   days: z.array(dailyChangeSchema),
 });
 
-export const lagStatsSchema = z.object({
+const lagStatsSchema = z.object({
   /** Null when no change was measured yet (all are pending). */
   medianSeconds: z.number().nullable(),
   p95Seconds: z.number().nullable(),
@@ -151,12 +141,6 @@ export const indexHealthSchema = z.object({
   lag: figureSchema(lagStatsSchema),
 });
 export type IndexHealth = z.infer<typeof indexHealthSchema>;
-
-// ---------------------------------------------------------------------------------------------
-// Sources: GET /api/environments/:environmentId/data/sources?from&to&cursor&limit
-// ---------------------------------------------------------------------------------------------
-
-export const sourcesQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
 
 const sourceRowSchema = z.object({
   sourceName: z.string(),
@@ -202,12 +186,6 @@ export const sourceFreshnessSchema = z.object({
 });
 export type SourceFreshness = z.infer<typeof sourceFreshnessSchema>;
 
-// ---------------------------------------------------------------------------------------------
-// Records: GET /api/environments/:environmentId/data/records?from&to&cursor&limit
-// ---------------------------------------------------------------------------------------------
-
-export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
-
 /** A data source (`ctxflow.data.source`) and the distinct records its tool reads returned. */
 const recordSourceRowSchema = z.object({
   dataSource: z.string(),
@@ -225,18 +203,6 @@ export const recordsReadSchema = z.object({
   items: z.array(recordSourceRowSchema),
   nextCursor: z.string().nullable(),
 });
-
-/**
- * Query of `GET .../data/record-versions`: the records of the window one by one. `from` and `to`
- * are required, at most 30 days apart; `source` keeps one data source.
- */
-export const recordVersionsQuerySchema = z
-  .object({
-    ...windowFields,
-    source: z.string().min(1).max(4096).optional(),
-  })
-  .and(pageQuerySchema)
-  .superRefine(checkWindow);
 
 /** One record: when it was last read and its last written version, who wrote it and when. */
 const recordVersionRowSchema = z.object({
@@ -263,21 +229,6 @@ export const recordVersionsPageSchema = z.object({
   items: z.array(recordVersionRowSchema),
   nextCursor: z.string().nullable(),
 });
-
-// ---------------------------------------------------------------------------------------------
-// never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved`
-// ---------------------------------------------------------------------------------------------
-
-const NEVER_RETRIEVED_LEVELS = ["documents", "chunks"] as const;
-export type NeverRetrievedLevel = (typeof NEVER_RETRIEVED_LEVELS)[number];
-
-/** Query of `GET .../data/never-retrieved`: `from` inclusive, `to` exclusive, keyset pagination. */
-export const neverRetrievedQuerySchema = pageQuerySchema
-  .extend({
-    ...rangeFields,
-    level: z.enum(NEVER_RETRIEVED_LEVELS).default("documents"),
-  })
-  .refine(rangeOrdered, RANGE_ORDER_ISSUE);
 
 /** The guard against a false 0: do the retrieved ids exist in the index? Null: nothing to measure. */
 const matchGuardSchema = z.object({
@@ -391,81 +342,3 @@ export const deliveredSchema = z.object({
   range: appliedRangeSchema,
   result: figureSchema(deliveredContentSchema),
 });
-
-/** Query of the groups: `from` and `to` are required, at most 30 days apart. */
-export const appCallsQuerySchema = z
-  .object({
-    ...windowFields,
-    /** Groups to skip, most calls first: the next page starts at `nextOffset`. */
-    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
-  })
-  .superRefine(checkWindow);
-
-/** One group of app traffic: the calls of traces with no turn, by service, protocol, host and template. */
-const appCallGroupSchema = z.object({
-  /** `service.name` of the calling app; null when the span said none. */
-  serviceName: z.string().nullable(),
-  protocol: z.enum(["http", "db", "mcp"]),
-  /** HTTP host, database server address or MCP server; null when unknown. */
-  host: z.string().nullable(),
-  /** Route template, table or MCP resource; null when the call named none. */
-  targetTemplate: z.string().nullable(),
-  /**
-   * Set when the group is transport that no call of the lists carries: `model` for the HTTP
-   * of a model call, `mcp` for the JSON-RPC of an MCP call. Transport of a listed call is folded
-   * under it and counted nowhere else; this group keeps the rest visible.
-   */
-  transport: z.enum(["model", "mcp"]).nullable(),
-  /** The template was guessed from the path: the UI marks it. */
-  templateDerived: z.boolean(),
-  calls: z.number().int(),
-  /** Null for a transport group: transport is no call of the app and is in no read or write count. */
-  reads: z.number().int().nullable(),
-  writes: z.number().int().nullable(),
-  unknown: z.number().int().nullable(),
-  errors: z.number().int(),
-  medianMs: z.number().nullable(),
-  p95Ms: z.number().nullable(),
-  /** ISO 8601 start of the latest call. */
-  lastAt: z.string(),
-});
-
-export const appCallsPageSchema = z.object({
-  window: appliedWindowSchema,
-  items: z.array(appCallGroupSchema),
-  /** Distinct groups in the window; more than `items` holds when the list was cut. */
-  groupCount: z.number().int(),
-  /** `offset` of the next page of groups; null on the last one. */
-  nextOffset: z.number().int().nullable(),
-});
-export type AppCallsPage = z.infer<typeof appCallsPageSchema>;
-
-/**
- * Query of `GET .../data/app-calls/calls`: the calls of one group, newest first. The four group
- * keys (with `transport`) are the identity of the group, so an absent one means null (a call with no host).
- */
-export const appCallRowsQuerySchema = z
-  .object({
-    ...windowFields,
-    protocol: z.enum(["http", "db", "mcp"]),
-    serviceName: z.string().max(4096).optional(),
-    host: z.string().max(4096).optional(),
-    targetTemplate: z.string().max(4096).optional(),
-    /** The `transport` of the group; absent for a group of calls. */
-    transport: z.enum(["model", "mcp"]).optional(),
-  })
-  .and(pageQuerySchema)
-  .superRefine(checkWindow);
-
-/** One call of a group, with the service that made it and its trace. */
-const appCallRowSchema = operationViewSchema.extend({
-  serviceName: z.string().nullable(),
-  traceId: z.string(),
-});
-
-export const appCallRowsPageSchema = z.object({
-  window: appliedWindowSchema,
-  items: z.array(appCallRowSchema),
-  nextCursor: z.string().nullable(),
-});
-export type AppCallRowsPage = z.infer<typeof appCallRowsPageSchema>;

@@ -15,11 +15,7 @@ import {
   inject,
   it,
 } from "vitest";
-import {
-  CERT_SIGNING_PREFIX,
-  GRACE_SECONDS,
-  type LicenseStatus,
-} from "../../shared/license";
+import { CERT_SIGNING_PREFIX, GRACE_SECONDS } from "../../shared/license";
 import {
   getRaw,
   sendJson,
@@ -28,6 +24,7 @@ import {
 } from "./harness.ts";
 import { seedSession, seedTenant } from "./seed.ts";
 import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
+import type { LicenseStatusBody as LicenseStatus } from "../../app/src/generated/api/types.gen";
 
 interface TestKey {
   kid: string;

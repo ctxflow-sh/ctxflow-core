@@ -1,7 +1,6 @@
 /**
- * Contract of `GET /v1/whoami`: what an integrator can learn with only an API key. One definition
- * for the server (which parses its answer with it) and for the docs. The Python SDK
- * (`ctxflow-otel check`) validates the same shape by hand.
+ * Shape of `GET /v1/whoami`: what an integrator can learn with only an API key. The tests parse the
+ * answer with it. The Python SDK (`ctxflow-otel check`) validates the same shape by hand.
  *
  * `environment.kind` (`development | staging | production | other`, from the environment slug) lets
  * a client warn when a key is not for production. Added after the first release: a client must

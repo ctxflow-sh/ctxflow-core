@@ -48,17 +48,23 @@ import type {
   TurnDetail,
   TurnSummary,
 } from "../../shared/agent-read";
-import type { AppCallRowsPage, AppCallsPage } from "../../shared/data-views";
 import type {
-  PipelineFacets,
-  PipelineGroupPage,
-  PipelineRunDetail,
   PipelineRunPage,
   PipelineRunSummary,
 } from "../../shared/pipelines";
-import type { HealthSummary } from "../../shared/health";
 import type { TraceDetail } from "../../shared/trace-read";
-import type { ProvenanceGraph, ProvenanceNode } from "../../shared/provenance";
+import type {
+  AnalyticsProvenanceGraph,
+  AnalyticsAppCallRowsPage as AppCallRowsPage,
+  AnalyticsAppCallsPage as AppCallsPage,
+  AnalyticsPipelineFacets as PipelineFacets,
+  AnalyticsPipelineGroupPage as PipelineGroupPage,
+  AnalyticsPipelineRunDetail as PipelineRunDetail,
+  AnalyticsProvenanceGraph as ProvenanceGraph,
+  AnalyticsHealthBody as HealthSummary,
+} from "../../app/src/generated/api/types.gen";
+
+type ProvenanceNode = AnalyticsProvenanceGraph["nodes"][number];
 
 let admin: postgres.Sql;
 let server: RunningServer;

@@ -1,3 +1,4 @@
+/** Wire shapes of `GET /api/v1/entitlements` and of a refused request (403 or 409), for tests that parse a response body. */
 import { z } from "zod";
 
 /** A paid feature: a stable name and the label the UI shows. */
@@ -36,8 +37,6 @@ export const entitlementsResponseSchema = z.object({
    */
   licenseSource: z.boolean(),
 });
-
-export type EntitlementsResponse = z.infer<typeof entitlementsResponseSchema>;
 
 /** `data` of a refused request: 403 `feature_not_licensed` or 409 `limit_reached`. */
 export const gateErrorSchema = z.discriminatedUnion("code", [

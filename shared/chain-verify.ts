@@ -1,5 +1,5 @@
 /**
- * Contract of `GET /api/environments/:environmentId/chain/verify`: the result of verifying the
+ * Shape of `GET /api/environments/:environmentId/chain/verify`: the result of verifying the
  * evidence chain of an environment (hashes, links, resources and scopes, head), from the floor
  * a retention cut stored to the head.
  */

@@ -16,14 +16,18 @@ import {
   type TurnDetail,
 } from "../../shared/agent-read";
 import type { ItemLineage } from "../../shared/lineage";
-import type { HealthSummary } from "../../shared/health";
-import type { EnvironmentMetrics, MetricResult } from "../../shared/metrics";
-import type { OmissionPage, OmissionSummary } from "../../shared/omissions";
 import {
   pipelineBody,
   type KeyValue,
   type PipelineSpan,
 } from "./pipeline-spans.ts";
+import type {
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsOmissionPageBody as OmissionPage,
+  AnalyticsOmissionSummaryBody as OmissionSummary,
+  AnalyticsHealthBody as HealthSummary,
+  AnalyticsMetricResultBody as MetricResult,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;

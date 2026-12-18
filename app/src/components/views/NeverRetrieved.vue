@@ -8,7 +8,6 @@
 
 import { computed } from "vue";
 import { CircleHelp, PartyPopper } from "@lucide/vue";
-import type { NeverRetrievedLevel } from "#shared/data-views";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
@@ -39,7 +38,12 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
-import type { AnalyticsNeverRetrievedBody as NeverRetrieved } from "@/generated/api/types.gen";
+import type {
+  AnalyticsNeverRetrievedBody as NeverRetrieved,
+  AnalyticsNeverRetrievedPageBody,
+} from "@/generated/api/types.gen";
+
+type NeverRetrievedLevel = AnalyticsNeverRetrievedPageBody["level"];
 
 const props = defineProps<{
   data: NeverRetrieved;

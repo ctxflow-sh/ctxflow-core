@@ -72,11 +72,6 @@ const statusRejectionSchema = keyRejectionSchema.extend({
   keyName: z.string(),
 });
 
-/** Params of `GET /api/environments/:environmentId/status`. */
-export const environmentStatusParamsSchema = z.object({
-  environmentId: z.string().min(1),
-});
-
 /** One side of the ingest: its state and the newest event of its signals (ISO 8601; null before the first). */
 const sideStatusSchema = z.object({
   state: sideStateSchema,

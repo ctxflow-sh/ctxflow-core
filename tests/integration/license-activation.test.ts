@@ -10,11 +10,7 @@ import {
   inject,
   it,
 } from "vitest";
-import {
-  GRACE_SECONDS,
-  type LicenseStatus,
-  type LicenseStatusAdmin,
-} from "../../shared/license";
+import { GRACE_SECONDS } from "../../shared/license";
 import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
 import {
   getRaw,
@@ -23,6 +19,10 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant } from "./seed.ts";
+import type {
+  LicenseStatusBody as LicenseStatus,
+  LicenseAdminStatusBody as LicenseStatusAdmin,
+} from "../../app/src/generated/api/types.gen";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

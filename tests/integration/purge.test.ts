@@ -11,11 +11,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import type {
-  CatalogChunk,
-  DocumentsPage,
-  CatalogPage,
-} from "../../shared/catalog";
+import type { CatalogPage } from "../../shared/catalog";
 import {
   seedEnvironment,
   seedSession,
@@ -23,6 +19,10 @@ import {
   seedUser,
   type Tenant,
 } from "./seed.ts";
+import type {
+  AnalyticsCatalogChunk as CatalogChunk,
+  AnalyticsCatalogDocumentsBody as DocumentsPage,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;

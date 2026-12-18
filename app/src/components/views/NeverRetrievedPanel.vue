@@ -8,13 +8,15 @@
 import { ref, watch } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
-import type { NeverRetrievedLevel } from "#shared/data-views";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import NeverRetrievedView from "@/components/views/NeverRetrieved.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getNeverRetrievedOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsNeverRetrievedPageBody } from "@/generated/api/types.gen";
+
+type NeverRetrievedLevel = AnalyticsNeverRetrievedPageBody["level"];
 
 const props = defineProps<{
   environmentId: string;

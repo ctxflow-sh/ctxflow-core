@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { isoDateTime } from "./contract/conventions";
+import { isoDateTime } from "./conventions";
 
 /**
- * Contract of `GET /api/environments/:environmentId/turns/:turnRef/text`: the
+ * Shape of `GET /api/environments/:environmentId/turns/:turnRef/text`: the
  * text of a turn where it helps (the prompt, the answer, the input and result of each tool call
  * and the text of each retrieved chunk), each with a state, so a missing text always says why.
  */

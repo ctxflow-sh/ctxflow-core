@@ -1,13 +1,5 @@
 import { z } from "zod";
 
-/**
- * Body of the search, the erase and the cancel routes: the `user.id` (or `enduser.id`) as the
- * application sends it. Compared as is, never trimmed or lower-cased.
- */
-export const endUserBodySchema = z.object({
-  userId: z.string().min(1).max(1024),
-});
-
 /** What exists for the user in one environment. */
 const endUserCountsSchema = z.object({
   environment: z.string(),

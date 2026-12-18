@@ -1,48 +1,10 @@
 import { z } from "zod";
-import { pageQuerySchema } from "./agent-read";
-import { isoDateTime, pageOutput } from "./contract/conventions";
-import { agentFilterSchema, metricsQuerySchema } from "./metrics";
-import {
-  appliedWindowSchema,
-  checkWindow,
-  windowFields,
-} from "./call-operations";
+
+import { isoDateTime, pageOutput } from "./conventions";
+
+import { appliedWindowSchema } from "./call-operations";
 import { operationAccessSchema } from "./operation-access";
 import { spanLinkSchema } from "./trace-read";
-
-/**
- * Actions per end user: the tool calls of the agent (kind `tool`, not retrieval or
- * rerank) grouped by the user the turn names (`user.id`, identity). One action is one logical
- * call: the client and the server call of one pair count once. A call whose turn names no user is
- * in the explicit "unattributed" bucket, never dropped. No verification semantics: this is
- * who the agent says it acted for, as received.
- */
-
-/** Query of `GET /api/environments/:environmentId/actions/users`: `from` inclusive, `to` exclusive. */
-export const actionUsersQuerySchema = metricsQuerySchema.and(pageQuerySchema);
-
-/**
- * Query of `GET /api/environments/:environmentId/actions/calls`: the calls of the slice, newest
- * first. `user` (the user id as received) keeps one user; `unattributed=true` keeps the calls with
- * no user; both together are invalid; neither lists all calls.
- */
-export const actionCallsQuerySchema = metricsQuerySchema.and(
-  pageQuerySchema
-    .extend({
-      user: z.string().min(1).max(256).optional(),
-      unattributed: z
-        .boolean()
-        .or(z.stringbool())
-        .describe(
-          "Keep only the calls with no user. Accepts true/false, 1/0, yes/no, on/off.",
-        )
-        .optional(),
-    })
-    .refine((q) => !(q.user !== undefined && q.unattributed === true), {
-      message: "`user` and `unattributed` are exclusive",
-      path: ["user"],
-    }),
-);
 
 /** Calls of a user (or of the unattributed bucket) in the slice. */
 const actionTotalsSchema = z.object({
@@ -148,18 +110,6 @@ export const actionCallPageSchema = pageOutput(actionCallSchema).extend({
   unavailable: z.string().nullable(),
 });
 export type ActionCallPage = z.infer<typeof actionCallPageSchema>;
-/** Destinations listed per tool, most calls first; `targetCount` says how many there are. */
-const MAX_TARGETS_PER_TOOL = 50;
-
-/** Query of the per-tool view: `from` and `to` are required and at most 30 days apart. */
-export const toolStatsQuerySchema = z
-  .object({
-    ...windowFields,
-    agent: agentFilterSchema,
-    /** Tools to skip, most calls first: the next page of a list longer than {@link MAX_TOOLS} starts at `nextOffset`. */
-    offset: z.number().int().min(0).max(1_000_000).default(0),
-  })
-  .superRefine(checkWindow);
 
 /** An endpoint or table a tool reached: one line per distinct destination (template, derived flag). */
 const nullableText = z.string().nullable();
@@ -184,29 +134,6 @@ const durationStatsSchema = z.object({
   medianMs: z.number().nullable(),
   p95Ms: z.number().nullable(),
 });
-
-/** Most destinations of one tool a page of the targets read holds. */
-const MAX_TARGETS_PAGE = 100;
-
-/**
- * Query of `GET .../actions/tools/targets`: the destinations of one tool, most calls first, a page
- * at a time. Same window rule as the per-tool view: `from` and `to` required, at most 30 days.
- */
-export const toolTargetsQuerySchema = z
-  .object({
-    ...windowFields,
-    agent: agentFilterSchema,
-    /** The tool name as stored (`unknown` for the unnamed tool). */
-    toolName: z.string().min(1).max(4096),
-    offset: z.number().int().min(0).max(1_000_000).default(0),
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(MAX_TARGETS_PAGE)
-      .default(MAX_TARGETS_PER_TOOL),
-  })
-  .superRefine(checkWindow);
 
 export const toolTargetsPageSchema = z.object({
   window: appliedWindowSchema,

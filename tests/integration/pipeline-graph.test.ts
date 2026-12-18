@@ -16,10 +16,10 @@ import {
 } from "./pipeline-spans.ts";
 import { seedSession, seedTenant } from "./seed.ts";
 import type {
-  PipelineRunGraph,
-  RunItemPath,
-  RunItemsPage,
-} from "../../shared/pipelines";
+  AnalyticsPipelineRunGraph as PipelineRunGraph,
+  AnalyticsRunItemPath as RunItemPath,
+  AnalyticsRunItemsPage as RunItemsPage,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;

@@ -1,11 +1,11 @@
 /**
- * Contract of the calls the read API shows: the HTTP, database and MCP operations of a turn,
- * the records a tool wrote, and the window every aggregate takes. One definition for the
- * server and the web: the types are inferred from the schemas. Nothing here carries content: no
+ * Shapes of the calls the read API shows: the HTTP, database and MCP operations of a turn,
+ * the records a tool wrote, and the window every aggregate takes. The types are inferred from the
+ * schemas; the tests parse the answers with them. Nothing here carries content: no
  * query, fragment, userinfo, SQL, arguments or results.
  */
 import { z } from "zod";
-import { isoDateTime, isoDateTimeOffset } from "./contract/conventions";
+import { isoDateTime, isoDateTimeOffset } from "./conventions";
 import { spanLinkSchema } from "./trace-read";
 import {
   accessBasisSchema,
@@ -14,7 +14,7 @@ import {
 } from "./operation-access";
 
 /** One operation of a turn: an HTTP, database or MCP call, or the pair of an MCP call. */
-export const operationViewSchema = z.object({
+const operationViewSchema = z.object({
   id: z.number().int(),
   /** The received span of the call, for the trace explorer. */
   span: spanLinkSchema,
@@ -134,33 +134,6 @@ export const modelTransportSchema = z.object({
 /** Longest window an aggregate takes. The UI defaults to the last 24 hours. */
 const MAX_WINDOW_DAYS = 30;
 export const MAX_WINDOW_MS = MAX_WINDOW_DAYS * 24 * 3_600_000;
-
-/** `from` inclusive and `to` exclusive, both required, at most 30 days apart. */
-export const windowFields = {
-  from: z.iso.datetime({ offset: true }),
-  to: z.iso.datetime({ offset: true }),
-};
-
-/** `superRefine` rule of a query with `windowFields`: `from` before `to`, at most 30 days apart (400 otherwise). */
-export function checkWindow(
-  q: { from: string; to: string },
-  ctx: z.RefinementCtx,
-): void {
-  const span = new Date(q.to).getTime() - new Date(q.from).getTime();
-  if (span <= 0) {
-    ctx.addIssue({
-      code: "custom",
-      message: "`from` must be before `to`",
-      path: ["from"],
-    });
-  } else if (span > MAX_WINDOW_MS) {
-    ctx.addIssue({
-      code: "custom",
-      message: `the window is at most ${MAX_WINDOW_DAYS} days`,
-      path: ["to"],
-    });
-  }
-}
 
 /** The window as the API applied it, echoed back (ISO 8601). */
 export const appliedWindowSchema = z.object({

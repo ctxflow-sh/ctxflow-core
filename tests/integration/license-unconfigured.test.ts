@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { entitlementsResponseSchema } from "../../shared/entitlements";
+import { entitlementsResponseSchema } from "./entitlements-schema.ts";
 import {
   getRaw,
   ingestFixtureInto,

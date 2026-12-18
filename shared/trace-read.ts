@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isoDateTime } from "./contract/conventions";
+import { isoDateTime } from "./conventions";
 const commonOptions = [
   {
     value: "newest",

@@ -1,10 +1,9 @@
 import { z } from "zod";
-import { isoDateTime, pageOutput } from "./contract/conventions";
+import { isoDateTime, pageOutput } from "./conventions";
 import { itemLineageSchema, versionFactsSchema } from "./lineage";
-import { metricsQuerySchema } from "./metrics";
+
 import {
   omissionCountsSchema,
-  omissionKindSchema,
   omissionSchema,
   unavailableOmissionKindSchema,
 } from "./omission-kinds";
@@ -22,80 +21,6 @@ import { spanLinkSchema } from "./trace-read";
 /** The stored name of a tool call that names no tool; every user-facing text says "Unnamed tool". */
 export const UNNAMED_TOOL = "unknown";
 
-/** Largest page the read API returns. */
-const MAX_PAGE_SIZE = 100;
-
-/** Query of the list endpoints: keyset pagination by (time, id), newest cursor from `nextCursor`. */
-export const pageQuerySchema = z.object({
-  limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
-  cursor: z.string().min(1).max(200).optional(),
-});
-
-/**
- * Filters of the conversation list and of its issue counts: `agent` (id), `user` (the user id as
- * received, `principalRef`), `document` (the declared `source_id` of a document the conversation
- * retrieved) and `from` (inclusive) / `to` (exclusive). With `dateMode` `started` (default) the
- * range bounds the first time the conversation was seen; with `active` the conversation matches
- * when `last_seen >= from` and `first_seen < to` (any activity in the range). Same names and
- * format as the metrics and omissions queries.
- */
-export const conversationFiltersSchema = metricsQuerySchema.and(
-  z.object({
-    user: z.string().min(1).max(256).optional(),
-    /** `started` (default): first_seen in [from, to). `active`: the conversation overlaps it. */
-    dateMode: z.enum(["started", "active"]).default("started"),
-    /** The `source_id` of a document (the catalog's document key): conversations that retrieved a chunk of it. */
-    document: z.string().min(1).max(4096).optional(),
-  }),
-);
-
-/**
- * Query of `GET /api/environments/:environmentId/conversations`: the filters, a page and `kind`
- * (one omission kind: only conversations with at least one omission of it).
- */
-export const conversationsQuerySchema = conversationFiltersSchema.and(
-  pageQuerySchema.extend({ kind: omissionKindSchema.optional() }),
-);
-
-/**
- * Response of `GET .../conversations/issue-counts`: of the `conversations` the filters match,
- * how many have at least one omission of each kind. A count is null for a kind that is not
- * available (it is then in `unavailable`). `stale_context` counts the conversations with a stale
- * item in a turn of the window.
- */
-export const issueCountsSchema = z.object({
-  conversations: z.number(),
-  byKind: omissionCountsSchema,
-  /** The kinds that are null in `byKind`, each with its reason and what unlocks it. */
-  unavailable: z.array(unavailableOmissionKindSchema),
-  /** Kinds whose count covers only part of the range, each with the reason (an undercount, shown as "n+"). */
-  partial: z.array(z.object({ kind: omissionKindSchema, reason: z.string() })),
-});
-export type IssueCounts = z.infer<typeof issueCountsSchema>;
-
-/**
- * A ref in a path: the id of a conversation or a turn, computed from the spans with no table
- * behind it (`TurnRefOf` and `ConversationRefOf` in `go/internal/trace/rules.go`). A turn ref is `<trace id>-<turn span id>`; a conversation
- * ref is a hash of its environment and key (22 characters), so a URL never shows the key. A numeric
- * row id is not a ref: it matches nothing here (404).
- */
-const ref = z.string().min(1).max(128);
-
-/** Params of `GET /api/environments/:environmentId/conversations`. */
-const environmentParamsSchema = z.object({
-  environmentId: z.string().min(1),
-});
-
-/** Params of `GET .../conversations/:conversationRef/turns`. */
-export const conversationParamsSchema = environmentParamsSchema.extend({
-  conversationRef: ref,
-});
-
-/** Params of `GET .../turns/:turnRef`. */
-export const turnParamsSchema = environmentParamsSchema.extend({
-  turnRef: ref,
-});
-
 /** One page of a list; `nextCursor` is null on the last page. */
 export interface Page<T> {
   items: T[];
@@ -107,7 +32,7 @@ export interface Page<T> {
  * its turn spans, else their agent key (the value of the `agent` filter), `serviceName` the
  * service of one of them.
  */
-export const agentRefSchema = z.object({
+const agentRefSchema = z.object({
   id: z.string(),
   serviceName: z.string(),
   name: z.string().nullable(),
@@ -296,11 +221,6 @@ const conversationContextSchema = z.object({
   title: z.string().nullable(),
   /** Omissions of the whole conversation by kind (null: not measurable here, never 0). */
   omissionsByKind: omissionCountsSchema,
-});
-
-/** Query of `GET .../turns/:turnRef/neighbours`: how many turns to return on each side. */
-export const neighboursQuerySchema = z.object({
-  radius: z.number().int().min(1).max(20).default(10),
 });
 
 /** The step a turn runs in: a turn of an agent that ran inside a pipeline step has no conversation. */

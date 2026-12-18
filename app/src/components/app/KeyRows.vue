@@ -3,7 +3,7 @@
  * The keys of one environment as rows, one state per key in the fixed palette: in use (green,
  * last used), never used (grey), rejected and still sent (red, the fix behind the (i)), replaced
  * by a rotation and not revoked yet (amber, with Revoke), revoked (grey, last). Active keys carry
- * Rotate. Without a client clock (server render) a rejection is judged without its age limit.
+ * Rotate. Without a client clock (before the page is mounted) a rejection is judged without its age limit.
  */
 import { useClientNow } from "@/composables/useClientNow";
 import { computed } from "vue";

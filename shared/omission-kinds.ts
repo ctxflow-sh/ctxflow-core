@@ -1,17 +1,17 @@
 import { z } from "zod";
-import { isoDateTime } from "./contract/conventions";
+import { isoDateTime } from "./conventions";
 
 /**
  * Omission kinds this version computes (one taxonomy). A leaf module, so
  * `agent-read` and `omissions` can both use it without importing each other.
  */
-export const OMISSION_KINDS = [
+const OMISSION_KINDS = [
   "no_retrieval",
   "tool_failed",
   "retrieval_failed",
   "stale_context",
 ] as const;
-export const omissionKindSchema = z.enum(OMISSION_KINDS);
+const omissionKindSchema = z.enum(OMISSION_KINDS);
 export type OmissionKind = z.infer<typeof omissionKindSchema>;
 
 /**
