@@ -71,7 +71,7 @@ type RecordSummary struct {
 // Versions is a page of the writes of a record, newest first.
 type Versions struct {
 	Items      []RecordWrite `json:"items"`
-	NextCursor *string       `json:"nextCursor" nullable:"true"`
+	NextCursor *string       `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // Detail is one record: its writes and its reads.

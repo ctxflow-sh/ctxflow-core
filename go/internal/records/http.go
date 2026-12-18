@@ -42,7 +42,7 @@ type WriteBody struct {
 // VersionsBody is a page of the writes of a record on the wire.
 type VersionsBody struct {
 	Items      []WriteBody `json:"items"`
-	NextCursor *string     `json:"nextCursor" nullable:"true"`
+	NextCursor *string     `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // DetailBody is one record on the wire.

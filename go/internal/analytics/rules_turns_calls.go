@@ -34,8 +34,8 @@ type OperationView struct {
 	Access            string          `json:"access" enum:"read,write,unknown"`
 	AccessBasis       string          `json:"accessBasis" enum:"declared,graphql,method,none"`
 	ProtocolCall      bool            `json:"protocolCall"`
-	StartedAt         string          `json:"startedAt"`
-	EndedAt           *string         `json:"endedAt" nullable:"true"`
+	StartedAt         string          `json:"startedAt" format:"date-time"`
+	EndedAt           *string         `json:"endedAt" nullable:"true" format:"date-time"`
 	DurationMs        *int64          `json:"durationMs" nullable:"true"`
 	Transport         []OperationView `json:"transport"`
 }
@@ -46,7 +46,7 @@ type StepSummary struct {
 	Name       string         `json:"name"`
 	Status     string         `json:"status" enum:"ok,failed"`
 	Attempt    *int32         `json:"attempt" nullable:"true"`
-	StartedAt  string         `json:"startedAt"`
+	StartedAt  string         `json:"startedAt" format:"date-time"`
 	DurationMs *int64         `json:"durationMs" nullable:"true"`
 }
 

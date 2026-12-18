@@ -51,7 +51,7 @@ type AppCallRow struct {
 type AppCallRowsPage struct {
 	Window     AppliedWindow `json:"window"`
 	Items      []AppCallRow  `json:"items"`
-	NextCursor *string       `json:"nextCursor" nullable:"true"`
+	NextCursor *string       `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // appCallGroupRow is a group as the SQL reads it.

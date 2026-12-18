@@ -15,14 +15,14 @@ type CatalogDocumentBody struct {
 // CatalogDocumentsBody is the documents page on the wire.
 type CatalogDocumentsBody struct {
 	Items      []CatalogDocumentBody `json:"items"`
-	NextCursor *string               `json:"nextCursor" nullable:"true"`
+	NextCursor *string               `json:"nextCursor" nullable:"true" minLength:"1"`
 	Coverage   CatalogCoverage       `json:"coverage"`
 }
 
 // CatalogChunksBody is the chunks page on the wire.
 type CatalogChunksBody struct {
 	Items      []CatalogChunk `json:"items"`
-	NextCursor *string        `json:"nextCursor" nullable:"true"`
+	NextCursor *string        `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 func catalogDocumentsBody(p CatalogDocumentsPage) CatalogDocumentsBody {

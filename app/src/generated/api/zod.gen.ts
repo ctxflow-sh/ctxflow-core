@@ -164,7 +164,7 @@ export const zAnalyticsCatalogChunk = z.object({
 
 export const zAnalyticsCatalogChunksBody = z.object({
     items: z.array(zAnalyticsCatalogChunk),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().min(1).nullable()
 });
 
 export const zAnalyticsCatalogCoverage = z.object({
@@ -823,7 +823,7 @@ export const zAnalyticsOmissionBody = z.object({
         'retrieval_failed',
         'stale_context'
     ]),
-    occurredAt: z.string(),
+    occurredAt: z.iso.datetime(),
     reason: z.string(),
     reasonCode: z.string(),
     subject: z.string(),
@@ -838,13 +838,13 @@ export const zAnalyticsOmissionCounts = z.object({
 });
 
 export const zAnalyticsConversationContextBody = z.object({
-    endedAt: z.string().nullable(),
-    firstSeen: z.string(),
+    endedAt: z.iso.datetime().nullable(),
+    firstSeen: z.iso.datetime(),
     nextTurnRef: z.string().nullable(),
     omissionsByKind: zAnalyticsOmissionCounts,
     position: z.int(),
     prevTurnRef: z.string().nullable(),
-    startedAt: z.string().nullable(),
+    startedAt: z.iso.datetime().nullable(),
     title: z.string().nullable(),
     topics: zAnalyticsConversationTopics,
     turnCount: z.int()
@@ -952,7 +952,7 @@ export const zAnalyticsPipelineGroupPage = z.object({
 });
 
 export const zAnalyticsPipelineRunSummary = z.object({
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     failedSteps: z.int(),
     name: z.string().nullable(),
     notThrough: z.int(),
@@ -972,7 +972,7 @@ export const zAnalyticsPipelineRunSummary = z.object({
 export const zAnalyticsPipelineRunPage = z.object({
     instrumented: z.boolean(),
     items: z.array(zAnalyticsPipelineRunSummary),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().min(1).nullable()
 });
 
 export const zAnalyticsProvenanceBounds = z.object({
@@ -1230,14 +1230,14 @@ export const zAnalyticsRecordVersionRow = z.object({
 
 export const zAnalyticsRecordVersionsPage = z.object({
     items: z.array(zAnalyticsRecordVersionRow),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     window: zAnalyticsAppliedWindow
 });
 
 export const zAnalyticsRecordsRead = z.object({
     environmentId: z.string(),
     items: z.array(zAnalyticsRecordSourceRow),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     range: zAnalyticsAppliedRange
 });
 
@@ -1310,7 +1310,7 @@ export const zAnalyticsRunItem = z.object({
 export const zAnalyticsRunItemsPage = z.object({
     items: z.array(zAnalyticsRunItem),
     kinds: z.array(zAnalyticsArtifactCount),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     truncated: z.boolean()
 });
 
@@ -1567,7 +1567,7 @@ export const zAnalyticsStoppedSignalItem = z.object({
 export const zAnalyticsTextValue = z.object({
     bytes: z.int().nullable(),
     key: z.string().nullable(),
-    receivedAt: z.string().nullable(),
+    receivedAt: z.iso.datetime().nullable(),
     state: z.enum([
         'stored',
         'truncated',
@@ -1685,13 +1685,13 @@ export const zAnalyticsProvenanceGraph = z.object({
 
 export const zAnalyticsTurnSummary = z.object({
     conversationRef: z.string().nullable(),
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     id: z.string(),
     model: z.string().nullable(),
     omissionsByKind: zAnalyticsOmissionCounts,
     ref: z.string(),
     seq: z.int().nullable(),
-    startedAt: z.string().nullable(),
+    startedAt: z.iso.datetime().nullable(),
     status: z.string().nullable(),
     tokensIn: z.int().nullable(),
     tokensOut: z.int().nullable(),
@@ -1700,7 +1700,7 @@ export const zAnalyticsTurnSummary = z.object({
 
 export const zAnalyticsTurnPage = z.object({
     items: z.array(zAnalyticsTurnSummary),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().min(1).nullable()
 });
 
 export const zAnalyticsTurnText = z.object({
@@ -1756,10 +1756,10 @@ export const zAnalyticsUnavailableOmissionKind = z.object({
 
 export const zAnalyticsConversationSummaryBody = z.object({
     agent: zAnalyticsAgentRef.nullable(),
-    firstSeen: z.string(),
+    firstSeen: z.iso.datetime(),
     id: z.string(),
     key: z.string(),
-    lastSeen: z.string(),
+    lastSeen: z.iso.datetime(),
     omissionKindsUnavailable: z.array(zAnalyticsUnavailableOmissionKind),
     omissionsByKind: zAnalyticsOmissionCounts,
     principalRef: z.string().nullable(),
@@ -1771,7 +1771,7 @@ export const zAnalyticsConversationSummaryBody = z.object({
 
 export const zAnalyticsConversationPageBody = z.object({
     items: z.array(zAnalyticsConversationSummaryBody),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     omissionKindsUnavailable: z.array(zAnalyticsUnavailableOmissionKind)
 });
 
@@ -1784,7 +1784,7 @@ export const zAnalyticsIssueCounts = z.object({
 
 export const zAnalyticsOmissionPageBody = z.object({
     items: z.array(zAnalyticsOmissionBody),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     unavailable: z.array(zAnalyticsUnavailableOmissionKind)
 });
 
@@ -1799,7 +1799,7 @@ export const zAnalyticsUserActionsBody = z.object({
 
 export const zAnalyticsActionUsersPageBody = z.object({
     items: z.array(zAnalyticsUserActionsBody),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     summary: zAnalyticsActionsSummaryBody.nullable(),
     unattributed: zAnalyticsActionTotalsBody.nullable(),
     unavailable: z.string().nullable()
@@ -1827,14 +1827,14 @@ export const zAnalyticsCatalogDocumentBody = z.object({
 export const zAnalyticsCatalogDocumentsBody = z.object({
     coverage: zAnalyticsCatalogCoverage,
     items: z.array(zAnalyticsCatalogDocumentBody),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().min(1).nullable()
 });
 
 export const zAnalyticsLatestSourceBody = z.object({
     deleted: z.boolean(),
     hash: z.string().nullable(),
     level: z.enum(['versions-only', 'content-hashes']),
-    observedAt: z.string(),
+    observedAt: z.iso.datetime(),
     version: z.string().nullable(),
     versionFacts: zAnalyticsVersionFacts.nullable()
 });
@@ -1890,7 +1890,7 @@ export const zAnalyticsItemLineageBody = z.object({
         'ambiguous'
     ]),
     sourceUnlockedBy: z.string().nullable(),
-    t: z.string().nullable(),
+    t: z.iso.datetime().nullable(),
     tOrigin: z.enum(['tool_call', 'turn']).nullable(),
     validity: z.enum([
         'valid',
@@ -1954,7 +1954,7 @@ export const zAnalyticsSourceRowBody = z.object({
 export const zAnalyticsSourceFreshnessBody = z.object({
     environmentId: z.string(),
     items: z.array(zAnalyticsSourceRowBody),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     range: zAnalyticsAppliedRange,
     sort: z.literal('deleted_indexed_first'),
     totals: zAnalyticsSourcesTotalsBody
@@ -2816,7 +2816,7 @@ export const zAnalyticsActionCallBody = z.object({
 
 export const zAnalyticsActionCallPageBody = z.object({
     items: z.array(zAnalyticsActionCallBody),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     unavailable: z.string().nullable()
 });
 
@@ -2839,7 +2839,7 @@ export const zAnalyticsOperationView = z.object({
         'delete'
     ]).nullable(),
     durationMs: z.int().nullable(),
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     host: z.string().nullable(),
     id: z.int(),
     method: z.string().nullable(),
@@ -2855,7 +2855,7 @@ export const zAnalyticsOperationView = z.object({
     serverName: z.string().nullable(),
     sides: z.array(z.enum(['client', 'server'])),
     span: zTraceSpanLink,
-    startedAt: z.string(),
+    startedAt: z.iso.datetime(),
     status: z.enum(['ok', 'error']).nullable(),
     statusCode: z.int().nullable(),
     system: z.string().nullable(),
@@ -2884,7 +2884,7 @@ export const zAnalyticsAppCallRow = z.object({
         'delete'
     ]).nullable(),
     durationMs: z.int().nullable(),
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     host: z.string().nullable(),
     id: z.int(),
     method: z.string().nullable(),
@@ -2901,7 +2901,7 @@ export const zAnalyticsAppCallRow = z.object({
     serviceName: z.string().nullable(),
     sides: z.array(z.enum(['client', 'server'])),
     span: zTraceSpanLink,
-    startedAt: z.string(),
+    startedAt: z.iso.datetime(),
     status: z.enum(['ok', 'error']).nullable(),
     statusCode: z.int().nullable(),
     system: z.string().nullable(),
@@ -2914,7 +2914,7 @@ export const zAnalyticsAppCallRow = z.object({
 
 export const zAnalyticsAppCallRowsPage = z.object({
     items: z.array(zAnalyticsAppCallRow),
-    nextCursor: z.string().nullable(),
+    nextCursor: z.string().min(1).nullable(),
     window: zAnalyticsAppliedWindow
 });
 
@@ -2958,7 +2958,7 @@ export const zAnalyticsStepSummaryBody = z.object({
     durationMs: z.int().nullable(),
     name: z.string(),
     span: zTraceSpanLink,
-    startedAt: z.string(),
+    startedAt: z.iso.datetime(),
     status: z.enum(['ok', 'failed'])
 });
 
@@ -2988,7 +2988,7 @@ export const zAnalyticsStepView = z.object({
 
 export const zAnalyticsPipelineRunDetail = z.object({
     children: z.array(zAnalyticsPipelineRunSummary),
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     failedSteps: z.int(),
     name: z.string().nullable(),
     notThrough: z.int(),
@@ -3015,13 +3015,13 @@ export const zAnalyticsWriteStepBody = z.object({
     name: z.string(),
     relation: z.enum(['around', 'inside']),
     span: zTraceSpanLink,
-    startedAt: z.string(),
+    startedAt: z.iso.datetime(),
     status: z.enum(['ok', 'failed'])
 });
 
 export const zAnalyticsRecordWriteBody = z.object({
     id: z.string(),
-    observedAt: z.string(),
+    observedAt: z.iso.datetime(),
     source: z.string(),
     sourceId: z.string(),
     span: zTraceSpanLink.nullable(),
@@ -3054,7 +3054,7 @@ export const zAnalyticsToolCallBody = z.object({
         'update',
         'delete'
     ]).nullable(),
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     id: z.string(),
     kind: z.string().nullable(),
     pairId: z.string().nullable(),
@@ -3063,7 +3063,7 @@ export const zAnalyticsToolCallBody = z.object({
     side: z.string(),
     span: zTraceSpanLink,
     spanRef: z.string(),
-    startedAt: z.string().nullable(),
+    startedAt: z.iso.datetime().nullable(),
     status: z.string().nullable(),
     tool: z.boolean(),
     toolName: z.string()
@@ -3075,7 +3075,7 @@ export const zAnalyticsTurnDetailBody = z.object({
     conversation: zAnalyticsConversationContextBody.nullable(),
     conversationKey: z.string().nullable(),
     conversationRef: z.string().nullable(),
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     id: z.string(),
     model: z.string().nullable(),
     modelTransport: z.array(zAnalyticsModelTransport),
@@ -3087,7 +3087,7 @@ export const zAnalyticsTurnDetailBody = z.object({
     ref: z.string(),
     seq: z.int().nullable(),
     span: zTraceSpanLink,
-    startedAt: z.string().nullable(),
+    startedAt: z.iso.datetime().nullable(),
     status: z.string().nullable(),
     step: zAnalyticsStepContextBody.nullable(),
     tokensIn: z.int().nullable(),
@@ -3116,7 +3116,7 @@ export const zRecordsOperationView = z.object({
         'delete'
     ]).nullable(),
     durationMs: z.int().nullable(),
-    endedAt: z.string().nullable(),
+    endedAt: z.iso.datetime().nullable(),
     host: z.string().nullable(),
     id: z.int(),
     method: z.string().nullable(),
@@ -3132,7 +3132,7 @@ export const zRecordsOperationView = z.object({
     serverName: z.string().nullable(),
     sides: z.array(z.enum(['client', 'server'])),
     span: zTraceSpanLink,
-    startedAt: z.string(),
+    startedAt: z.iso.datetime(),
     status: z.enum(['ok', 'error']).nullable(),
     statusCode: z.int().nullable(),
     system: z.string().nullable(),
@@ -3175,7 +3175,7 @@ export const zRecordsWriteBody = z.object({
 
 export const zRecordsVersionsBody = z.object({
     items: z.array(zRecordsWriteBody),
-    nextCursor: z.string().nullable()
+    nextCursor: z.string().min(1).nullable()
 });
 
 export const zRecordsDetailBody = z.object({

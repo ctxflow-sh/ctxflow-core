@@ -97,7 +97,7 @@ type SourceFreshness struct {
 	Sort          string        `json:"sort" enum:"deleted_indexed_first"`
 	Totals        SourcesTotals `json:"totals"`
 	Items         []SourceRow   `json:"items"`
-	NextCursor    *string       `json:"nextCursor" nullable:"true"`
+	NextCursor    *string       `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // RecordSourceRow is a data source with the distinct records read from it and written to it.
@@ -112,7 +112,7 @@ type RecordsRead struct {
 	EnvironmentID string            `json:"environmentId"`
 	Range         AppliedRange      `json:"range"`
 	Items         []RecordSourceRow `json:"items"`
-	NextCursor    *string           `json:"nextCursor" nullable:"true"`
+	NextCursor    *string           `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // RecordVersionRow is one record: when it was last read and its last written version.
@@ -132,7 +132,7 @@ type RecordVersionRow struct {
 type RecordVersionsPage struct {
 	Window     AppliedWindow      `json:"window"`
 	Items      []RecordVersionRow `json:"items"`
-	NextCursor *string            `json:"nextCursor" nullable:"true"`
+	NextCursor *string            `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // DeliveredBucket is the turns that were delivered a number of chunks in a range.
@@ -198,7 +198,7 @@ type NeverRetrievedPage struct {
 	Level      string             `json:"level" enum:"documents,chunks"`
 	Documents  []NeverDocumentRow `json:"-"`
 	Chunks     []NeverChunkRow    `json:"-"`
-	NextCursor *string            `json:"nextCursor" nullable:"true"`
+	NextCursor *string            `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // NeverRetrievedContent is the figure of the never retrieved view.

@@ -191,6 +191,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -255,6 +256,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -499,6 +501,7 @@
             ]
           },
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -571,6 +574,7 @@
             "$ref": "#/components/schemas/TraceSpanLink"
           },
           "startedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "status": {
@@ -660,6 +664,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -1108,6 +1113,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -1214,6 +1220,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -1389,12 +1396,14 @@
       "AnalyticsConversationContextBody": {
         "properties": {
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
             ]
           },
           "firstSeen": {
+            "format": "date-time",
             "type": "string"
           },
           "nextTurnRef": {
@@ -1416,6 +1425,7 @@
             ]
           },
           "startedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -1457,6 +1467,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -1489,6 +1500,7 @@
             ]
           },
           "firstSeen": {
+            "format": "date-time",
             "type": "string"
           },
           "id": {
@@ -1498,6 +1510,7 @@
             "type": "string"
           },
           "lastSeen": {
+            "format": "date-time",
             "type": "string"
           },
           "omissionKindsUnavailable": {
@@ -4870,6 +4883,7 @@
             ]
           },
           "t": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -5113,6 +5127,7 @@
             "type": "string"
           },
           "observedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "version": {
@@ -5610,6 +5625,7 @@
             "type": "string"
           },
           "occurredAt": {
+            "format": "date-time",
             "type": "string"
           },
           "reason": {
@@ -5748,6 +5764,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -5854,6 +5871,7 @@
             ]
           },
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -5920,6 +5938,7 @@
             "$ref": "#/components/schemas/TraceSpanLink"
           },
           "startedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "status": {
@@ -6146,6 +6165,7 @@
             "type": "array"
           },
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -6348,6 +6368,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -6364,6 +6385,7 @@
       "AnalyticsPipelineRunSummary": {
         "properties": {
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -6830,6 +6852,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -6852,6 +6875,7 @@
             "type": "string"
           },
           "observedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "source": {
@@ -6921,6 +6945,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -7162,6 +7187,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -7386,6 +7412,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -7813,6 +7840,7 @@
             "$ref": "#/components/schemas/TraceSpanLink"
           },
           "startedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "status": {
@@ -8038,6 +8066,7 @@
             ]
           },
           "receivedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -8131,6 +8160,7 @@
             ]
           },
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -8170,6 +8200,7 @@
             "type": "string"
           },
           "startedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -8486,6 +8517,7 @@
             ]
           },
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -8540,6 +8572,7 @@
             "$ref": "#/components/schemas/TraceSpanLink"
           },
           "startedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -8686,6 +8719,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"
@@ -8707,6 +8741,7 @@
             ]
           },
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -8734,6 +8769,7 @@
             ]
           },
           "startedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -8948,6 +8984,7 @@
             "$ref": "#/components/schemas/TraceSpanLink"
           },
           "startedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "status": {
@@ -11874,6 +11911,7 @@
             ]
           },
           "endedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
@@ -11940,6 +11978,7 @@
             "$ref": "#/components/schemas/TraceSpanLink"
           },
           "startedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "status": {
@@ -12141,6 +12180,7 @@
             "type": "array"
           },
           "nextCursor": {
+            "minLength": 1,
             "type": [
               "string",
               "null"

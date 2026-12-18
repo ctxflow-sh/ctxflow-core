@@ -43,8 +43,8 @@ type TurnSummary struct {
 	ConversationRef *string        `json:"conversationRef" nullable:"true"`
 	Seq             *int           `json:"seq" nullable:"true"`
 	TraceID         string         `json:"traceId"`
-	StartedAt       *string        `json:"startedAt" nullable:"true"`
-	EndedAt         *string        `json:"endedAt" nullable:"true"`
+	StartedAt       *string        `json:"startedAt" nullable:"true" format:"date-time"`
+	EndedAt         *string        `json:"endedAt" nullable:"true" format:"date-time"`
 	TokensIn        *int64         `json:"tokensIn" nullable:"true"`
 	TokensOut       *int64         `json:"tokensOut" nullable:"true"`
 	Model           *string        `json:"model" nullable:"true"`
@@ -78,7 +78,7 @@ type ConversationPage struct {
 // TurnPage is one page of the turns of a conversation.
 type TurnPage struct {
 	Items      []TurnSummary `json:"items"`
-	NextCursor *string       `json:"nextCursor" nullable:"true"`
+	NextCursor *string       `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // ConversationContext is where a turn sits in its conversation, computed for the open turn.

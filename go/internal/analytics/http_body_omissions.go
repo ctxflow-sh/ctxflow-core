@@ -41,7 +41,7 @@ func omissionSummaryBody(s OmissionSummary) OmissionSummaryBody {
 // OmissionPageBody is a page of omissions, newest first.
 type OmissionPageBody struct {
 	Items       []OmissionBody            `json:"items"`
-	NextCursor  *string                   `json:"nextCursor" nullable:"true"`
+	NextCursor  *string                   `json:"nextCursor" nullable:"true" minLength:"1"`
 	Unavailable []UnavailableOmissionKind `json:"unavailable" doc:"Kinds left out because their signals are missing in the environment."`
 }
 

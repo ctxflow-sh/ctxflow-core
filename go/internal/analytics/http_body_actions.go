@@ -59,7 +59,7 @@ type ActionsSummaryBody struct {
 // ActionUsersPageBody is a page of users by calls, most first.
 type ActionUsersPageBody struct {
 	Items        []UserActionsBody                `json:"items"`
-	NextCursor   *string                          `json:"nextCursor" nullable:"true"`
+	NextCursor   *string                          `json:"nextCursor" nullable:"true" minLength:"1"`
 	Summary      api.Nullable[ActionsSummaryBody] `json:"summary" doc:"Whole-slice summary (it does not depend on the page). Only the first page (no cursor) has it: pages after it, and an unavailable environment, have null."`
 	Unattributed api.Nullable[ActionTotalsBody]   `json:"unattributed" doc:"Calls whose turn names no user; present on every page. Null when unavailable."`
 	Unavailable  *string                          `json:"unavailable" nullable:"true" doc:"Why the actions cannot be computed (tool calls not received); then no figure is a 0."`
@@ -104,7 +104,7 @@ type ActionCallBody struct {
 // ActionCallPageBody is a page of calls, newest first.
 type ActionCallPageBody struct {
 	Items       []ActionCallBody `json:"items"`
-	NextCursor  *string          `json:"nextCursor" nullable:"true"`
+	NextCursor  *string          `json:"nextCursor" nullable:"true" minLength:"1"`
 	Unavailable *string          `json:"unavailable" nullable:"true"`
 }
 

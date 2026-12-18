@@ -44,7 +44,7 @@ type PipelineRunSummary struct {
 	ParentRef     *string  `json:"parentRef" nullable:"true"`
 	ParentName    *string  `json:"parentName" nullable:"true"`
 	StartedAt     string   `json:"startedAt"`
-	EndedAt       *string  `json:"endedAt" nullable:"true"`
+	EndedAt       *string  `json:"endedAt" nullable:"true" format:"date-time"`
 	Open          bool     `json:"open"`
 	Status        string   `json:"status" enum:"ok,failed"`
 	StepCount     int      `json:"stepCount"`
@@ -59,7 +59,7 @@ type PipelineRunSummary struct {
 // PipelineRunPage is a page of runs.
 type PipelineRunPage struct {
 	Items        []PipelineRunSummary `json:"items"`
-	NextCursor   *string              `json:"nextCursor" nullable:"true"`
+	NextCursor   *string              `json:"nextCursor" nullable:"true" minLength:"1"`
 	Instrumented bool                 `json:"instrumented"`
 }
 
@@ -156,7 +156,7 @@ type PipelineRunGraph struct {
 // RunItemsPage is a page of the items of a run and its kinds.
 type RunItemsPage struct {
 	Items      []RunItem       `json:"items"`
-	NextCursor *string         `json:"nextCursor" nullable:"true"`
+	NextCursor *string         `json:"nextCursor" nullable:"true" minLength:"1"`
 	Kinds      []artifactCount `json:"kinds"`
 	Truncated  bool            `json:"truncated"`
 }

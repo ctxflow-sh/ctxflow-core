@@ -113,7 +113,7 @@ type SourceFreshnessBody struct {
 	Sort          string            `json:"sort" enum:"deleted_indexed_first"`
 	Totals        SourcesTotalsBody `json:"totals"`
 	Items         []SourceRowBody   `json:"items"`
-	NextCursor    *string           `json:"nextCursor" nullable:"true"`
+	NextCursor    *string           `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 func sourceFreshnessBody(s SourceFreshness) SourceFreshnessBody {
@@ -157,7 +157,7 @@ type NeverItemsBody = api.Either[[]NeverDocumentRow, []NeverChunkRow]
 type NeverRetrievedPageBody struct {
 	Level      string         `json:"level" enum:"documents,chunks"`
 	Items      NeverItemsBody `json:"items"`
-	NextCursor *string        `json:"nextCursor" nullable:"true"`
+	NextCursor *string        `json:"nextCursor" nullable:"true" minLength:"1"`
 }
 
 // Schema is the page of documents or the page of chunks, by level.

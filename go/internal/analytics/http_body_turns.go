@@ -13,8 +13,8 @@ type ConversationSummaryBody struct {
 	Key                      string                    `json:"key"`
 	Agent                    api.Nullable[AgentRef]    `json:"agent"`
 	PrincipalRef             *string                   `json:"principalRef" nullable:"true"`
-	FirstSeen                string                    `json:"firstSeen"`
-	LastSeen                 string                    `json:"lastSeen"`
+	FirstSeen                string                    `json:"firstSeen" format:"date-time"`
+	LastSeen                 string                    `json:"lastSeen" format:"date-time"`
 	TurnCount                int                       `json:"turnCount"`
 	Topics                   ConversationTopics        `json:"topics"`
 	Title                    *string                   `json:"title" nullable:"true"`
@@ -25,7 +25,7 @@ type ConversationSummaryBody struct {
 // ConversationPageBody is one page of conversations on the wire.
 type ConversationPageBody struct {
 	Items                    []ConversationSummaryBody `json:"items"`
-	NextCursor               *string                   `json:"nextCursor" nullable:"true"`
+	NextCursor               *string                   `json:"nextCursor" nullable:"true" minLength:"1"`
 	OmissionKindsUnavailable []UnavailableOmissionKind `json:"omissionKindsUnavailable"`
 }
 
@@ -46,7 +46,7 @@ type OmissionBody struct {
 	TurnRef         string       `json:"turnRef"`
 	ConversationRef *string      `json:"conversationRef" nullable:"true"`
 	AgentID         *string      `json:"agentId" nullable:"true"`
-	OccurredAt      string       `json:"occurredAt"`
+	OccurredAt      string       `json:"occurredAt" format:"date-time"`
 	Kind            string       `json:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
 	Subject         string       `json:"subject"`
 	ReasonCode      string       `json:"reasonCode"`
@@ -68,7 +68,7 @@ type StepSummaryBody struct {
 	Name       string         `json:"name"`
 	Status     string         `json:"status" enum:"ok,failed"`
 	Attempt    *int32         `json:"attempt" nullable:"true"`
-	StartedAt  string         `json:"startedAt"`
+	StartedAt  string         `json:"startedAt" format:"date-time"`
 	DurationMs *int64         `json:"durationMs" nullable:"true"`
 }
 
@@ -86,7 +86,7 @@ type RecordWriteBody struct {
 	ID         string                        `json:"id"`
 	Version    *string                       `json:"version" nullable:"true"`
 	Writer     string                        `json:"writer"`
-	ObservedAt string                        `json:"observedAt"`
+	ObservedAt string                        `json:"observedAt" format:"date-time"`
 	Span       api.Nullable[trace.SpanLink]  `json:"span"`
 	Write      api.Nullable[StepSummaryBody] `json:"write"`
 	Steps      []WriteStepBody               `json:"steps"`
@@ -113,14 +113,14 @@ type LatestSourceBody struct {
 	Version      *string                    `json:"version" nullable:"true"`
 	VersionFacts api.Nullable[VersionFacts] `json:"versionFacts"`
 	Hash         *string                    `json:"hash" nullable:"true"`
-	ObservedAt   string                     `json:"observedAt"`
+	ObservedAt   string                     `json:"observedAt" format:"date-time"`
 	Deleted      bool                       `json:"deleted"`
 	Level        string                     `json:"level" enum:"versions-only,content-hashes"`
 }
 
 // ItemLineageBody is the lineage of one retrieved item.
 type ItemLineageBody struct {
-	T                  *string                        `json:"t" nullable:"true"`
+	T                  *string                        `json:"t" nullable:"true" format:"date-time"`
 	TOrigin            *string                        `json:"tOrigin" nullable:"true" enum:"tool_call,turn"`
 	Validity           string                         `json:"validity" enum:"valid,not_valid,unknown,ambiguous"`
 	ValidityReasonCode string                         `json:"validityReasonCode" enum:"in_interval,deleted_before_t,not_indexed_yet,never_observed,no_index_signal,not_a_chunk,no_retrieval_time,within_poll_window,resync_gap,multiple_indexes,not_verifiable,content_mismatch,hash_ambiguous"`
@@ -168,8 +168,8 @@ type ToolCallBody struct {
 	PairID                *string           `json:"pairId" nullable:"true"`
 	CallKey               string            `json:"callKey"`
 	Remote                bool              `json:"remote"`
-	StartedAt             *string           `json:"startedAt" nullable:"true"`
-	EndedAt               *string           `json:"endedAt" nullable:"true"`
+	StartedAt             *string           `json:"startedAt" nullable:"true" format:"date-time"`
+	EndedAt               *string           `json:"endedAt" nullable:"true" format:"date-time"`
 	ContextItems          []ContextItemBody `json:"contextItems"`
 	ContextItemsTruncated bool              `json:"contextItemsTruncated"`
 	ServerName            *string           `json:"serverName" nullable:"true"`
@@ -201,9 +201,9 @@ type ConversationContextBody struct {
 	Position        int                `json:"position"`
 	PrevTurnRef     *string            `json:"prevTurnRef" nullable:"true"`
 	NextTurnRef     *string            `json:"nextTurnRef" nullable:"true"`
-	StartedAt       *string            `json:"startedAt" nullable:"true"`
-	EndedAt         *string            `json:"endedAt" nullable:"true"`
-	FirstSeen       string             `json:"firstSeen"`
+	StartedAt       *string            `json:"startedAt" nullable:"true" format:"date-time"`
+	EndedAt         *string            `json:"endedAt" nullable:"true" format:"date-time"`
+	FirstSeen       string             `json:"firstSeen" format:"date-time"`
 	Topics          ConversationTopics `json:"topics"`
 	Title           *string            `json:"title" nullable:"true"`
 	OmissionsByKind OmissionCounts     `json:"omissionsByKind"`

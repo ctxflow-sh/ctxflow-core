@@ -45,7 +45,7 @@ type TextValue struct {
 	Text       *string `json:"text" nullable:"true"`
 	Key        *string `json:"key" nullable:"true"`
 	Bytes      *int32  `json:"bytes" nullable:"true"`
-	ReceivedAt *string `json:"receivedAt" nullable:"true"`
+	ReceivedAt *string `json:"receivedAt" nullable:"true" format:"date-time"`
 }
 
 // ItemText is the text of a retrieved item, by rank.
