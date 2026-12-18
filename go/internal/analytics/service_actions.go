@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
@@ -21,11 +22,8 @@ type ToolTargetsQuery struct {
 
 // ToolTargets is the destinations of one tool beyond the first ones the per-tool view embeds: a page of lines from the
 // offset, most calls first, in the same window and agent.
-func (s *Service) ToolTargets(ctx context.Context, c tenant.Context, environmentID string, q ToolTargetsQuery) (out ToolTargetsPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
+func (s *Service) ToolTargets(ctx context.Context, c tenant.Context, environmentID string, q ToolTargetsQuery) (ToolTargetsPage, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ToolTargetsPage, error) {
 		w := toolTargetsWindow{From: env.RaiseToFloor(q.From), To: q.To, Agent: nonEmpty(q.Agent)}
 		var rows []targetRow
 		err := withoutNestedLoops(ctx, tx, func() (err error) {
@@ -33,12 +31,10 @@ func (s *Service) ToolTargets(ctx context.Context, c tenant.Context, environment
 			return err
 		})
 		if err != nil {
-			return err
+			return ToolTargetsPage{}, err
 		}
-		out = toolTargetsPageOf(AppliedWindow{From: wire.ISO(q.From), To: wire.ISO(q.To)}, q.Offset, q.Limit, rows)
-		return nil
+		return toolTargetsPageOf(AppliedWindow{From: wire.ISO(q.From), To: wire.ISO(q.To)}, q.Offset, q.Limit, rows), nil
 	})
-	return out, err
 }
 
 // ActionsQuery is the window and the agent of the per-user views, and the page of the list.
@@ -54,15 +50,10 @@ type ActionsQuery struct {
 // ActionUsers is the end users of the tool calls of a slice with their calls and failures, most calls first (keyset on
 // calls, then user), and the unattributed bucket. The cursor carries the latest arrival of the first page: later pages
 // ignore spans that arrived after it, so the order holds. The summary of the slice is only on the first page.
-func (s *Service) ActionUsers(ctx context.Context, c tenant.Context, environmentID string, q ActionsQuery) (out ActionUsersPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = readActionUsers(ctx, tx, env, q)
-		return err
+func (s *Service) ActionUsers(ctx context.Context, c tenant.Context, environmentID string, q ActionsQuery) (ActionUsersPage, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ActionUsersPage, error) {
+		return readActionUsers(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 func readActionUsers(ctx context.Context, tx db.TenantTx, env db.Environment, q ActionsQuery) (ActionUsersPage, error) {
@@ -110,15 +101,10 @@ func readActionUsers(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 // Two steps, both narrowed: the page of head rows comes straight from the window index, in order (for a user scope, kept
 // by the user of their call); then the calls of the traces of that page (and only those) are built, and the traces are
 // labelled for the conversation and the turn of each call.
-func (s *Service) ActionCalls(ctx context.Context, c tenant.Context, environmentID string, q ActionsQuery) (out ActionCallPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = readActionCalls(ctx, tx, env, q)
-		return err
+func (s *Service) ActionCalls(ctx context.Context, c tenant.Context, environmentID string, q ActionsQuery) (ActionCallPage, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ActionCallPage, error) {
+		return readActionCalls(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 func readActionCalls(ctx context.Context, tx db.TenantTx, env db.Environment, q ActionsQuery) (ActionCallPage, error) {
@@ -214,7 +200,7 @@ func agentOfTurn(labels trace.Labels, turnSpanID *string) *string {
 
 // actionCallItems builds the calls of the head rows of a page: the calls of their traces, placed in their turn and conversation.
 func actionCallItems(ctx context.Context, tx db.TenantTx, env db.Environment, page []headRow) ([]ActionCall, error) {
-	traceIDs := distinctTraces(page)
+	traceIDs := slicesx.Distinct(page, func(h headRow) string { return h.TraceID })
 	calls, err := loadCallsOfTraces(ctx, tx, env, traceIDs)
 	if err != nil {
 		return nil, err
@@ -274,16 +260,4 @@ func occurredAt(started *string, received string) string {
 		return wire.ISO(t)
 	}
 	return text
-}
-
-func distinctTraces(rows []headRow) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, r := range rows {
-		if !seen[r.TraceID] {
-			seen[r.TraceID] = true
-			out = append(out, r.TraceID)
-		}
-	}
-	return out
 }

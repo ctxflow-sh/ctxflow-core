@@ -280,6 +280,21 @@ func decodePosition(cursor string) (position, error) {
 	return position{First: t, Key: key}, nil
 }
 
+// readAgentScoped runs fn in a read of the environment after checking that the agent (when set) has a turn span in the window.
+func readAgentScoped[T any](ctx context.Context, s *Service, c tenant.Context, environmentID, agent string, from, to time.Time,
+	fn func(ctx context.Context, tx db.TenantTx, env db.Environment) (T, error)) (T, error) {
+	var out T
+	err := s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+		if err := s.requireAgent(ctx, tx, env, agent, from, to); err != nil {
+			return err
+		}
+		var err error
+		out, err = fn(ctx, tx, env)
+		return err
+	})
+	return out, err
+}
+
 func (s *Service) requireAgent(ctx context.Context, tx db.TenantTx, env db.Environment, agent string, from, to time.Time) error {
 	if agent == "" {
 		return nil
@@ -295,15 +310,10 @@ func (s *Service) requireAgent(ctx context.Context, tx db.TenantTx, env db.Envir
 }
 
 // ListConversations is the conversations of the environment that match q.
-func (s *Service) ListConversations(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (out ConversationPage, err error) {
-	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
-		if err := s.requireAgent(ctx, tx, env, q.Agent, q.From, q.To); err != nil {
-			return err
-		}
-		out, err = listConversations(ctx, tx, env, q)
-		return err
+func (s *Service) ListConversations(ctx context.Context, c tenant.Context, environmentID string, q ConversationQuery) (ConversationPage, error) {
+	return readAgentScoped(ctx, s, c, environmentID, q.Agent, q.From, q.To, func(ctx context.Context, tx db.TenantTx, env db.Environment) (ConversationPage, error) {
+		return listConversations(ctx, tx, env, q)
 	})
-	return out, err
 }
 
 // listConversations reads candidate batches of the filters and keeps the conversations whose turns pass them.

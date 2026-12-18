@@ -842,14 +842,7 @@ func (in turnCallInput) recordWriteSpans() []*DetailSpan {
 
 // callGroups gives each tool row its logical call: rows of one call share a group key.
 func callGroups(tools, toolRows []*DetailSpan) map[string]string {
-	rows := make([]pairRow, len(tools))
-	for i, t := range tools {
-		rows[i] = pairRow{
-			SpanID: t.SpanID, ParentSpanID: t.ParentSpanID, Name: callNameOf(t), Side: callSide(t), PairID: t.PairID,
-			Started: msOf(t.StartedAt), Ended: msOf(t.EndedAt),
-		}
-	}
-	keys := callKeys(rows, "span:")
+	keys := callKeys(pairRowsOf(tools, msOf), "span:")
 	var groupOf func(t *DetailSpan) string
 	groupOf = func(t *DetailSpan) string {
 		own, ok := keys[t.SpanID]

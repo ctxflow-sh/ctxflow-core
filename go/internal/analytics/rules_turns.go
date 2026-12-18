@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
@@ -230,14 +231,7 @@ func callSide(s *DetailSpan) string {
 
 // logicalKeys is the logical call of each tool span (rows with one key are one call): see callKeys.
 func logicalKeys(calls []*DetailSpan) map[string]string {
-	rows := make([]pairRow, len(calls))
-	for i, c := range calls {
-		rows[i] = pairRow{
-			SpanID: c.SpanID, ParentSpanID: c.ParentSpanID, Name: callNameOf(c), Side: callSide(c), PairID: c.PairID,
-			Started: microsOf(c.StartedAt), Ended: microsOf(c.EndedAt),
-		}
-	}
-	return callKeys(rows, "call:")
+	return callKeys(pairRowsOf(calls, microsOf), "call:")
 }
 
 // callsOfTurn is the tool call spans of a turn, in order: the tool spans the labels assign to the turn.
@@ -295,6 +289,16 @@ func callFailed(s *DetailSpan) bool {
 // Call pairing ------------------------------------------------------------------------------------------------------
 
 // pairRow is a tool row as the pairing rule sees it. Times are epoch microseconds.
+// pairRowsOf is the pairing rows of the tool spans, with their times in the unit of timeOf.
+func pairRowsOf(calls []*DetailSpan, timeOf func(*time.Time) *int64) []pairRow {
+	return slicesx.Map(calls, func(c *DetailSpan) pairRow {
+		return pairRow{
+			SpanID: c.SpanID, ParentSpanID: c.ParentSpanID, Name: callNameOf(c), Side: callSide(c), PairID: c.PairID,
+			Started: timeOf(c.StartedAt), Ended: timeOf(c.EndedAt),
+		}
+	})
+}
+
 type pairRow struct {
 	SpanID       string
 	ParentSpanID *string
@@ -794,21 +798,7 @@ func bestNamed(rows []*DetailSpan) *DetailSpan {
 // included).
 func omissionsOfTurn(v TurnView, retrieves bool) []Omission {
 	calls := callsOfTurn(v.Trace, v.SpanID)
-	occurred := time.Unix(0, 0)
-	switch {
-	case v.Turn.StartedAt != nil:
-		occurred = *v.Turn.StartedAt
-	case v.Turn.EndedAt != nil:
-		occurred = *v.Turn.EndedAt
-	default:
-		if s := v.Trace.ByID[v.SpanID]; s != nil {
-			occurred = s.ReceivedAt
-		}
-	}
-	ctx := omissionCtx{
-		v: v, calls: calls,
-		base: Omission{TurnRef: v.Ref, ConversationRef: v.ConversationRef, AgentID: v.AgentID, OccurredAt: wire.ISO(occurred)},
-	}
+	ctx := omissionCtx{v: v, calls: calls, base: omissionBaseOf(v)}
 	return append(noRetrievalOmissions(ctx, retrieves), failedOmissions(ctx)...)
 }
 

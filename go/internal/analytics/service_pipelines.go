@@ -12,7 +12,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -609,19 +608,6 @@ func stepTurns(traces map[string]*labeledTrace) map[string][]StepTurn {
 	return out
 }
 
-func declaredOfStep(r stepRow) map[string]string {
-	out := map[string]string{}
-	for k, v := range map[string]*string{
-		semconv.SourceID: r.StepSourceID, semconv.SourceVersion: r.StepVersionLabel, semconv.SourceHash: r.StepVersionHash,
-		semconv.ChunkerVersion: r.StepChunkerVer, semconv.EmbedModel: r.StepEmbedModel, semconv.IDMode: r.StepIDMode,
-	} {
-		if v != nil {
-			out[k] = *v
-		}
-	}
-	return out
-}
-
 // PipelineRun is the run with its children and steps; NOT_FOUND when the environment has no such run.
 func (s *Service) PipelineRun(ctx context.Context, c tenant.Context, environmentID, runRef string) (out PipelineRunDetail, err error) {
 	err = s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
@@ -712,7 +698,7 @@ func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []str
 		detail.Steps = append(detail.Steps, StepView{
 			Name: st.StepName, Status: lineage.status(), Superseded: run.Superseded[st.ID], Attempt: st.StepAttempt,
 			StartedAt: textOr(st.StartedISO, ""), EndedAt: st.EndedISO, ServiceName: st.ServiceName, RunRef: &runRefCopy,
-			TraceID: st.TraceID, SpanID: st.SpanID, Declared: declaredOfStep(st), Span: spanLinkOf(env.EnvironmentID, st.TraceID, st.SpanID),
+			TraceID: st.TraceID, SpanID: st.SpanID, Declared: declaredFacts(st), Span: spanLinkOf(env.EnvironmentID, st.TraceID, st.SpanID),
 			ParentSpanRef: parentRef, Inputs: inputs, Outputs: outputs, Discarded: discarded, Turns: stepTurnsOf,
 			Calls: stepCalls.calls, CallsTruncated: stepCalls.truncated, NotThrough: nt, NotThroughCount: len(missing),
 		})
@@ -728,13 +714,7 @@ func dataWriters(run *runRow) []stepRow {
 			out = append(out, u)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := textOr(out[i].StartedText, ""), textOr(out[j].StartedText, "")
-		if c := collation.Compare(a, b); c != 0 {
-			return c < 0
-		}
-		return collation.Compare(out[i].SpanID, out[j].SpanID) < 0
-	})
+	sortByStart(out)
 	return out
 }
 

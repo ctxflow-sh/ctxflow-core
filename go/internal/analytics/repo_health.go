@@ -58,13 +58,9 @@ func loadReceivedDays(ctx context.Context, tx db.TenantTx, env db.Environment, f
 
 // loadIngestEver is whether the environment received any span.
 func loadIngestEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	found, err := New(db.Q(tx)).IngestEver(ctx, IngestEverParams{
+	return queried(ctx, "ingest ever", New(db.Q(tx)).IngestEver, IngestEverParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 	})
-	if err != nil {
-		return false, fmt.Errorf("ingest ever: %w", err)
-	}
-	return found, nil
 }
 
 // loadKeyRejections is the last rejection of each key that has one, newest first.
@@ -171,13 +167,9 @@ func loadChunkWrites(ctx context.Context, tx db.TenantTx, env db.Environment, fr
 
 // loadChunkWritesEver is whether the environment ever had an index event.
 func loadChunkWritesEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	found, err := New(db.Q(tx)).ChunkWritesEver(ctx, ChunkWritesEverParams{
+	return queried(ctx, "chunk writes ever", New(db.Q(tx)).ChunkWritesEver, ChunkWritesEverParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 	})
-	if err != nil {
-		return false, fmt.Errorf("chunk writes ever: %w", err)
-	}
-	return found, nil
 }
 
 // loadLastActivity is the start of the newest activity span of the environment; nil when none has a start.

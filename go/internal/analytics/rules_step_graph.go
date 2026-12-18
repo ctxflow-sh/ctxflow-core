@@ -1,9 +1,13 @@
 package analytics
 
 import (
+	"cmp"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
@@ -452,16 +456,8 @@ func collectDataEdges(items []*modelItem, nodeOf []string) []*dataEdge {
 	for _, item := range items {
 		addItemFlows(found, item, nodeOf)
 	}
-	list := make([]*dataEdge, 0, len(found))
-	for _, e := range found {
-		list = append(list, e)
-	}
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].from != list[j].from {
-			return list[i].from < list[j].from
-		}
-		return list[i].to < list[j].to
-	})
+	list := slices.Collect(maps.Values(found))
+	slices.SortFunc(list, func(a, b *dataEdge) int { return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to)) })
 	return list
 }
 
@@ -903,15 +899,7 @@ func (m *runModel) itemPath(start pathStart, limit int) *runItemPath {
 	for i, e := range execIdx {
 		executions[i] = RunPathExecution{Node: m.nodeOf[e], TraceID: m.steps[e].TraceID, SpanID: m.steps[e].SpanID}
 	}
-	ends := make([]RunPathEnd, 0, len(st.ends))
-	for _, e := range st.ends {
-		ends = append(ends, e)
-	}
-	sort.Slice(ends, func(a, b int) bool {
-		if ends[a].Node != ends[b].Node {
-			return ends[a].Node < ends[b].Node
-		}
-		return ends[a].Kind < ends[b].Kind
-	})
+	ends := slicesx.NonNil(slices.Collect(maps.Values(st.ends)))
+	slices.SortFunc(ends, func(a, b RunPathEnd) int { return cmp.Or(cmp.Compare(a.Node, b.Node), cmp.Compare(a.Kind, b.Kind)) })
 	return &runItemPath{Nodes: m.nodesOf(st.execs), Edges: m.pathEdges(st), Items: views, Executions: executions, Ends: ends, Truncated: st.truncated}
 }
