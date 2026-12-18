@@ -21,14 +21,15 @@ import type {
   AnalyticsOperationView as OperationView,
   AnalyticsContextItemBody as ContextItemView,
 } from "@/generated/api/types.gen";
-import type {
-  DeclaredOperation,
-  OperationAccess,
-} from "#shared/operation-access";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";
 import { formatMs, versionLabel } from "@/lib/format";
+
+/** `access` of an operation: read, write or unknown. */
+type OperationAccess = OperationView["access"];
+/** What the app declared with `ctxflow.data.operation`. */
+type DeclaredOperation = NonNullable<OperationView["declaredOperation"]>;
 
 /** The one state mark of a chunk row; null when the source is current. */
 interface ChunkFlag {

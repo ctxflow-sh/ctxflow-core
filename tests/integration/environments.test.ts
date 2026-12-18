@@ -24,14 +24,14 @@ import {
 } from "./world.ts";
 import { projectSchema } from "./project-schema.ts";
 import {
-  deleteImpactSchema,
-  deleteResultSchema,
-  pendingDeletionSchema,
-  purgeNowResultSchema,
-  restoreResultSchema,
-} from "../../shared/purge";
-import { environmentRowSchema } from "../../shared/environment-status";
-import { environmentSettingsSchema } from "../../shared/tenancy";
+  zEnvironmentsRowBody,
+  zEnvironmentsSettingsBody,
+  zPurgeDeleteImpactBody,
+  zPurgeDeleteResultBody,
+  zPurgeNowResultBody,
+  zPurgePendingDeletionBody,
+  zPurgeRestoreResultBody,
+} from "../../app/src/generated/api/zod.gen";
 
 const DAY_MS = 86_400_000;
 const PROJECTS = "/api/v1/projects";
@@ -249,7 +249,7 @@ describe("environment lifecycle", () => {
     );
     // read back: oldest first
     const listed = z
-      .array(environmentRowSchema)
+      .array(zEnvironmentsRowBody)
       .parse((await api(server, owner, "GET", base)).body);
     expect(listed.map((e) => e.slug)).toEqual(["dev", "staging", "prod", "qa"]);
     expect(listed.at(-1)).toMatchObject({
@@ -297,7 +297,7 @@ describe("environment lifecycle", () => {
     expect(await envRow(E)).toEqual({ ...row, name: "Quality" });
     expect(
       z
-        .array(environmentRowSchema)
+        .array(zEnvironmentsRowBody)
         .parse((await api(server, owner, "GET", base)).body)
         .find((e) => e.id === E),
     ).toMatchObject({ name: "Quality", slug: "qa" });
@@ -309,7 +309,7 @@ describe("environment lifecycle", () => {
     const set30 = await api(server, owner, "PATCH", `${base}/${E}/settings`, {
       ledgerRetentionDays: 30,
     });
-    expect(environmentSettingsSchema.parse(set30.body)).toEqual({
+    expect(zEnvironmentsSettingsBody.parse(set30.body)).toEqual({
       ledgerRetentionDays: 30,
     });
     expect((await envRow(E))?.ledger_retention_days).toBe(30);
@@ -319,7 +319,7 @@ describe("environment lifecycle", () => {
     const setNull = await api(server, owner, "PATCH", `${base}/${E}/settings`, {
       ledgerRetentionDays: null,
     });
-    expect(environmentSettingsSchema.parse(setNull.body)).toEqual({
+    expect(zEnvironmentsSettingsBody.parse(setNull.body)).toEqual({
       ledgerRetentionDays: null,
     });
     expect(await envRow(E)).toEqual({
@@ -359,7 +359,7 @@ describe("environment lifecycle", () => {
     )?.revoked_at;
     expect(handRevokedAt).toBeInstanceOf(Date);
     expect(await ingest(key.secret)).toBe(200);
-    const impact = deleteImpactSchema.parse(
+    const impact = zPurgeDeleteImpactBody.parse(
       (await api(server, owner, "GET", `${base}/${E}/delete-impact`)).body,
     );
     expect(impact).toMatchObject({
@@ -374,7 +374,7 @@ describe("environment lifecycle", () => {
     const defaultKeys = await Promise.all(defaults.map((e) => keyRowsOf(e.id)));
     const deleted = await api(server, owner, "DELETE", `${base}/${E}`);
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
-    const result = deleteResultSchema.parse(deleted.body);
+    const result = zPurgeDeleteResultBody.parse(deleted.body);
     expect(result.graceDays).toBe(7);
     const T = (await envRow(E))?.deleted_at;
     if (!T) throw new Error("environment not marked deleted");
@@ -409,7 +409,7 @@ describe("environment lifecycle", () => {
     // read back
     expect(
       z
-        .array(environmentRowSchema)
+        .array(zEnvironmentsRowBody)
         .parse((await api(server, owner, "GET", base)).body)
         .map((e) => e.id),
     ).toEqual(defaults.map((e) => e.id));
@@ -435,7 +435,7 @@ describe("environment lifecycle", () => {
     );
     expect(await auditOf(E, "requested")).toHaveLength(1);
     const pending = z
-      .array(pendingDeletionSchema)
+      .array(zPurgePendingDeletionBody)
       .parse(
         (
           await api(
@@ -455,7 +455,7 @@ describe("environment lifecycle", () => {
         purging: false,
       },
     ]);
-    const pendingImpact = deleteImpactSchema.parse(
+    const pendingImpact = zPurgeDeleteImpactBody.parse(
       (await api(server, owner, "GET", `${base}/${E}/pending-impact`)).body,
     );
     expect(pendingImpact).toMatchObject({
@@ -479,7 +479,7 @@ describe("environment lifecycle", () => {
       `${base}/${E}/restore`,
       {},
     );
-    expect(restoreResultSchema.parse(restored.body)).toEqual({
+    expect(zPurgeRestoreResultBody.parse(restored.body)).toEqual({
       restored: true,
     });
     expect(await envRow(E)).toEqual({
@@ -507,7 +507,7 @@ describe("environment lifecycle", () => {
     // read back
     expect(
       z
-        .array(environmentRowSchema)
+        .array(zEnvironmentsRowBody)
         .parse((await api(server, owner, "GET", base)).body)
         .map((e) => e.id),
     ).toEqual([...defaults.map((e) => e.id), E]);
@@ -532,7 +532,7 @@ describe("environment lifecycle", () => {
       200,
     );
     const purge = await api(server, owner, "POST", `${base}/${E}/purge`, {});
-    expect(purgeNowResultSchema.parse(purge.body)).toEqual({ purging: true });
+    expect(zPurgeNowResultBody.parse(purge.body)).toEqual({ purging: true });
     const expedited = await auditOf(E, "expedited");
     expect(expedited).toHaveLength(1);
     expect(expedited[0]).toMatchObject({
@@ -554,7 +554,7 @@ describe("environment lifecycle", () => {
       {},
     );
     const latePending = z
-      .array(pendingDeletionSchema)
+      .array(zPurgePendingDeletionBody)
       .parse(
         (
           await api(

@@ -18,13 +18,13 @@ import {
   type PipelineSpan,
 } from "./pipeline-spans.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import type { Page } from "../../shared/agent-read";
 import type {
-  ConversationSummary,
-  Page,
-  TurnDetail,
-  TurnSummary,
-} from "../../shared/agent-read";
-import type { SourceFreshness } from "../../shared/data-views";
+  AnalyticsConversationSummaryBody,
+  AnalyticsSourceFreshnessBody,
+  AnalyticsTurnDetailBody,
+  AnalyticsTurnSummary,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -48,19 +48,19 @@ async function send(tenant: Tenant, body: unknown): Promise<void> {
 const api = (t: Tenant) => `/api/v1/environments/${t.environmentId}`;
 
 async function turnOf(tenant: Tenant, cookie: string, label: string) {
-  const conversations = await getJson<Page<ConversationSummary>>(
+  const conversations = await getJson<Page<AnalyticsConversationSummaryBody>>(
     server,
     cookie,
     `${api(tenant)}/conversations?${WINDOW}&limit=100`,
   );
   const c = conversations.items.find((x) => x.key === `s-${label}`);
   if (c === undefined) throw new Error(`no conversation s-${label}`);
-  const turns = await getJson<Page<TurnSummary>>(
+  const turns = await getJson<Page<AnalyticsTurnSummary>>(
     server,
     cookie,
     `${api(tenant)}/conversations/${c.ref}/turns`,
   );
-  return getJson<TurnDetail>(
+  return getJson<AnalyticsTurnDetailBody>(
     server,
     cookie,
     `${api(tenant)}/turns/${turns.items[0]!.ref}`,
@@ -264,7 +264,7 @@ describe("deleted chunks and sources, direct writes and record reads", () => {
 
     // Sources: a deleted chunk list leaves its document as a document (0 live chunks); the
     // cleanup and the direct write are documents with their live chunks.
-    const sources = await getJson<SourceFreshness>(
+    const sources = await getJson<AnalyticsSourceFreshnessBody>(
       server,
       cookie,
       `${api(tenant)}/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z`,

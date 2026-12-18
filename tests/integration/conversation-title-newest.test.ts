@@ -8,8 +8,11 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant } from "./seed.ts";
-import type { ConversationSummary, Page } from "../../shared/agent-read";
-import type { ActionCallPage } from "../../shared/actions";
+import type { Page } from "../../shared/agent-read";
+import type {
+  AnalyticsActionCallPageBody,
+  AnalyticsConversationSummaryBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -101,12 +104,12 @@ describe("conversation title on the conversations list and the actions calls (th
     await send(turn(4, 0, "conv-reversed", "Old title"));
 
     const env = `/api/v1/environments/${t.environmentId}`;
-    const list = await getJson<Page<ConversationSummary>>(
+    const list = await getJson<Page<AnalyticsConversationSummaryBody>>(
       server,
       cookie,
       `${env}/conversations?${WINDOW}&limit=100`,
     );
-    const calls = await getJson<ActionCallPage>(
+    const calls = await getJson<AnalyticsActionCallPageBody>(
       server,
       cookie,
       `${env}/actions/calls?${WINDOW}&limit=100`,

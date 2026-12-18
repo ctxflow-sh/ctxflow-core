@@ -1,25 +1,28 @@
-import { z } from "zod";
-import { API_KEY_REJECTION_REASONS } from "./tenancy";
-import type { ApiKeySummary } from "./tenancy";
-
 /** A rejection older than this no longer says why data is missing now. */
 const RECENT_REJECTION_MS = 60 * 60 * 1000;
 
 /** A key's last rejection: when and why. */
-export const keyRejectionSchema = z.object({
-  at: z.iso.datetime(),
-  reason: z.enum(API_KEY_REJECTION_REASONS),
-});
-export type KeyRejection = z.infer<typeof keyRejectionSchema>;
+export interface KeyRejection<Reason extends string> {
+  /** ISO 8601 time of the rejection. */
+  at: string;
+  reason: Reason;
+}
+
+/** What the rules read of an environment key: the use and the last rejection of the key. */
+export interface KeyActivity<Reason extends string> {
+  lastUsedAt: string | null;
+  lastRejectedAt: string | null;
+  lastRejectionReason: Reason | null;
+}
 
 /**
  * The last 401 of a key that still matters: after the key's last accepted request (a key that
  * works again is not a problem) and, when `nowMs` is given, not older than {@link RECENT_REJECTION_MS}.
  */
-export function pendingRejection(
-  key: ApiKeySummary,
+export function pendingRejection<Reason extends string>(
+  key: KeyActivity<Reason>,
   nowMs?: number,
-): KeyRejection | null {
+): KeyRejection<Reason> | null {
   if (key.lastRejectedAt === null || key.lastRejectionReason === null)
     return null;
   const at = Date.parse(key.lastRejectedAt);
@@ -29,11 +32,11 @@ export function pendingRejection(
 }
 
 /** The most recent pending rejection among `keys`, or null. */
-export function latestRejection(
-  keys: readonly ApiKeySummary[],
+export function latestRejection<Reason extends string>(
+  keys: readonly KeyActivity<Reason>[],
   nowMs?: number,
-): KeyRejection | null {
-  let latest: KeyRejection | null = null;
+): KeyRejection<Reason> | null {
+  let latest: KeyRejection<Reason> | null = null;
   for (const key of keys) {
     const rejection = pendingRejection(key, nowMs);
     if (

@@ -38,18 +38,16 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
-import type { EnvironmentCapabilities } from "../../shared/capabilities";
-import type {
-  ConversationSummary,
-  Page,
-  TurnDetail,
-  TurnSummary,
-} from "../../shared/agent-read";
-import type { TraceDetail } from "../../shared/trace-read";
+import type { Page } from "../../shared/agent-read";
 import type { OmissionKind } from "../../shared/omissions";
 import type {
   AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
   AnalyticsOmissionSummaryBody as OmissionSummary,
+  AnalyticsConversationSummaryBody,
+  AnalyticsEnvironmentCapabilitiesBody,
+  AnalyticsTurnDetailBody,
+  AnalyticsTurnSummary,
+  TraceDetail,
 } from "../../app/src/generated/api/types.gen";
 
 const cases = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
@@ -437,7 +435,7 @@ async function traceTurns(
   cookie: string,
   t: Tenant,
   traceId: string,
-): Promise<TurnDetail[]> {
+): Promise<AnalyticsTurnDetailBody[]> {
   const detail = await getJson<TraceDetail>(
     server,
     cookie,
@@ -445,13 +443,17 @@ async function traceTurns(
   );
   return Promise.all(
     detail.links.turns.map((turn) =>
-      getJson<TurnDetail>(server, cookie, `${apiOf(t)}/turns/${turn.ref}`),
+      getJson<AnalyticsTurnDetailBody>(
+        server,
+        cookie,
+        `${apiOf(t)}/turns/${turn.ref}`,
+      ),
     ),
   );
 }
 
 /** The tool calls of the turns as `name/side/kind`, sorted, and the items by call side, in rank order. */
-function callsAndItems(turns: TurnDetail[]) {
+function callsAndItems(turns: AnalyticsTurnDetailBody[]) {
   const calls = turns.flatMap((t) => t.toolCalls);
   return {
     calls: calls
@@ -520,7 +522,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
     // The refs are the ids of the links: a conversation ref hashes the environment and its key, a
     // turn ref is `<trace>-<turn span>`.
     const [conversation] = (
-      await getJson<Page<ConversationSummary>>(
+      await getJson<Page<AnalyticsConversationSummaryBody>>(
         server,
         cookie,
         `${base}/conversations?${WINDOW}`,
@@ -530,7 +532,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
       stableRef(tenant.environmentId, "dedup-session"),
     );
     const [turn] = (
-      await getJson<Page<TurnSummary>>(
+      await getJson<Page<AnalyticsTurnSummary>>(
         server,
         cookie,
         `${base}/conversations/${conversation?.ref}/turns`,
@@ -618,7 +620,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
     // Index writes and source reads are present in the capabilities, with first and last seen (the spans start one
     // second before they end).
     const capabilitiesOf = (environmentId: string) =>
-      getJson<EnvironmentCapabilities>(
+      getJson<AnalyticsEnvironmentCapabilitiesBody>(
         server,
         cookie,
         `/api/v1/environments/${environmentId}/capabilities`,
@@ -718,7 +720,7 @@ describe("traces without a step keep the turns of today", () => {
   async function turnsOfTrace(t: Tenant, n: number) {
     return traceTurns(await cookieOf(t), t, traceOf(n));
   }
-  const toolSpans = (turn: TurnDetail) =>
+  const toolSpans = (turn: AnalyticsTurnDetailBody) =>
     turn.toolCalls.map((c) => c.id).sort();
 
   it("the spans of two agents in two steps, with no step or pipeline key, give one turn of the trace that owns every tool call, item and operation", async () => {
@@ -861,7 +863,7 @@ describe("traces without a step keep the turns of today", () => {
       dataWriteSpan({ trace: 2, span: 12, parent: 11, from: 100, to: 4000 }),
       httpSpan({ trace: 2, span: 13, parent: 12, from: 200, to: 300 }),
     );
-    const opsOfTurn = (turn: TurnDetail | undefined) =>
+    const opsOfTurn = (turn: AnalyticsTurnDetailBody | undefined) =>
       turn?.outsideTool.operations.map((o) => o.span.spanRef);
     const [first] = await turnsOfTrace(tenant, 1);
     const [second] = await turnsOfTrace(tenant, 2);

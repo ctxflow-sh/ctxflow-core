@@ -7,11 +7,11 @@ import {
   type Attr,
   type SpanSpec,
 } from "./spans-body.ts";
+import type { Page } from "../../shared/agent-read";
 import type {
-  ConversationSummary,
-  Page,
-  TurnDetail,
-} from "../../shared/agent-read";
+  AnalyticsConversationSummaryBody,
+  AnalyticsTurnDetailBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -31,7 +31,7 @@ async function turnOf(
   label: string,
   traceId: string,
   spans: SpanSpec[],
-): Promise<TurnDetail> {
+): Promise<AnalyticsTurnDetailBody> {
   const read = await ingestTrace(admin, server, label, traceId, spans);
   return readTurn(server, read);
 }
@@ -280,7 +280,7 @@ describe("a LlamaIndex agent whose tool retrieves", () => {
       "f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3",
       llamaIndexTurn(),
     );
-    const list = await getJson<Page<ConversationSummary>>(
+    const list = await getJson<Page<AnalyticsConversationSummaryBody>>(
       server,
       read.cookie,
       `${envOf(read)}/conversations?${WINDOW}&limit=10`,
@@ -315,7 +315,7 @@ describe("a LlamaIndex agent whose tool retrieves", () => {
         },
       ],
     );
-    const list = await getJson<Page<ConversationSummary>>(
+    const list = await getJson<Page<AnalyticsConversationSummaryBody>>(
       server,
       read.cookie,
       `${envOf(read)}/conversations?${WINDOW}&limit=10`,

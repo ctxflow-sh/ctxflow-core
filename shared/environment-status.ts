@@ -1,20 +1,11 @@
-import { z } from "zod";
-import { keyRejectionSchema } from "./api-keys";
-import { SIGNALS } from "./capabilities";
-
 /**
  * Overall ingest state of one environment, in priority order: a pending key rejection, no live key
  * and no data, then the state of the agent (waiting, silent or receiving). The ingestion pipeline
- * never changes it: it is reported on its own (`ingestion`).
+ * never changes it: it is reported on its own (`ingestion`). The values are the ones of the status
+ * the API returns; a new value there fails the type check where it reaches these rules.
  */
-const ingestStateSchema = z.enum([
-  "rejected",
-  "waiting",
-  "no_key",
-  "silent",
-  "receiving",
-]);
-export type IngestState = z.infer<typeof ingestStateSchema>;
+export type IngestState =
+  "rejected" | "waiting" | "no_key" | "silent" | "receiving";
 
 /** No event of any signal for longer than this makes an environment `silent`. */
 export const SILENT_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -27,7 +18,6 @@ export const ENVIRONMENT_KINDS = [
   "other",
 ] as const;
 export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
-const environmentKindSchema = z.enum(ENVIRONMENT_KINDS);
 
 /** Tone of an ingest state in the fixed palette (aqua is never a state). */
 export type IngestTone = "ok" | "attention" | "failed" | "neutral";
@@ -63,61 +53,7 @@ export function sideTone(
 }
 
 /** State of one side (agent or ingestion): no data yet, silent for over a day, or receiving. */
-const sideStateSchema = z.enum(["waiting", "silent", "receiving"]);
-export type SideState = z.infer<typeof sideStateSchema>;
-
-/** The newest pending rejection plus the key it hit, so the line can name it. */
-const statusRejectionSchema = keyRejectionSchema.extend({
-  keyId: z.string(),
-  keyName: z.string(),
-});
-
-/** One side of the ingest: its state and the newest event of its signals (ISO 8601; null before the first). */
-const sideStatusSchema = z.object({
-  state: sideStateSchema,
-  lastEventAt: z.iso.datetime().nullable(),
-});
-
-/**
- * Response of `GET /api/environments/:environmentId/status`, and the `status` of every row of
- * `GET /api/projects/:projectId/environments`.
- */
-export const environmentStatusSchema = z.object({
-  environmentId: z.string(),
-  kind: environmentKindSchema,
-  /** Overall state: `rejected` and `no_key` come from the keys and cover both sides, else the agent's. */
-  state: ingestStateSchema,
-  /** The agent's traces. Never `silent` before its first trace. */
-  agent: sideStatusSchema,
-  /** The instrumented ingestion; null when it never sent anything. */
-  ingestion: sideStatusSchema.nullable(),
-  /** Same as `agent.lastEventAt`. */
-  lastEventAt: z.iso.datetime().nullable(),
-  /** Set only in `rejected`: the newest pending 401. Null for callers without `apiKey:read`. */
-  rejection: statusRejectionSchema.nullable(),
-  /** Agent-side signals in state `stopped` while turns keep arriving. */
-  stopped: z.array(
-    z.object({
-      signal: z.enum(SIGNALS),
-      name: z.string(),
-      daysAgo: z.number().int(),
-    }),
-  ),
-  /** Keys that are not revoked. */
-  activeKeys: z.number().int(),
-});
-export type EnvironmentStatus = z.infer<typeof environmentStatusSchema>;
-
-/** A row of `GET /api/projects/:projectId/environments`. */
-export const environmentRowSchema = z.object({
-  id: z.string(),
-  projectId: z.string(),
-  name: z.string(),
-  slug: z.string(),
-  /** ISO 8601. */
-  createdAt: z.iso.datetime(),
-  status: environmentStatusSchema,
-});
+export type SideState = "waiting" | "silent" | "receiving";
 
 const SIDE_RANK: Record<SideState, number> = {
   silent: 3,
@@ -126,7 +62,12 @@ const SIDE_RANK: Record<SideState, number> = {
 };
 
 /** The one glyph of an environment: the keys' state, else the worse of the agent and the ingestion. */
-export function glyphOf(status: EnvironmentStatus): {
+export function glyphOf(status: {
+  state: IngestState;
+  kind: EnvironmentKind;
+  agent: { state: SideState };
+  ingestion: { state: SideState } | null;
+}): {
   state: IngestState;
   tone: IngestTone;
 } {

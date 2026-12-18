@@ -8,11 +8,7 @@ import {
   omissionsByConversation,
   WINDOW,
 } from "../integration/harness.ts";
-import type {
-  ConversationSummary,
-  Page,
-  TurnSummary,
-} from "../../shared/agent-read";
+import type { Page } from "../../shared/agent-read";
 import type { OmissionKind } from "../../shared/omissions";
 import {
   APP_PASSWORD,
@@ -24,6 +20,8 @@ import {
 import type {
   AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
   AnalyticsOmissionSummaryBody as OmissionSummary,
+  AnalyticsConversationSummaryBody,
+  AnalyticsTurnSummary,
 } from "../../app/src/generated/api/types.gen";
 
 /**
@@ -419,15 +417,15 @@ describe("upgrade from the previous release image to the current one", () => {
       const want = expected[name];
       const base = envBase(env.id);
 
-      const conversations = await listAll<ConversationSummary>(
+      const conversations = await listAll<AnalyticsConversationSummaryBody>(
         `${base}/conversations?${WINDOW}&limit=100`,
       );
       expect(conversations).toHaveLength(want.conversations);
 
-      const turns: TurnSummary[] = [];
+      const turns: AnalyticsTurnSummary[] = [];
       for (const c of conversations) {
         turns.push(
-          ...(await listAll<TurnSummary>(
+          ...(await listAll<AnalyticsTurnSummary>(
             `${base}/conversations/${c.ref}/turns?limit=100`,
           )),
         );

@@ -8,12 +8,15 @@ import { gzipSync } from "node:zlib";
 import postgres from "postgres";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { chainVerifyResponseSchema } from "../../shared/chain-verify";
-import { environmentCapabilitiesSchema } from "../../shared/capabilities";
-import { spanPageSchema, traceDetailSchema } from "../../shared/trace-read";
 import { postTraces, startServer, type RunningServer } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
+import {
+  zAnalyticsEnvironmentCapabilitiesBody,
+  zLedgerVerifyBody,
+  zTraceDetail,
+  zTraceSpanPage,
+} from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -197,7 +200,7 @@ async function getSpans(cookie: string, t: Tenant) {
     `/api/v1/environments/${t.environmentId}/spans?limit=100`,
   );
   expect(res.status).toBe(200);
-  return spanPageSchema.parse(res.body);
+  return zTraceSpanPage.parse(res.body);
 }
 
 async function getTrace(cookie: string, t: Tenant, traceId: string) {
@@ -208,7 +211,7 @@ async function getTrace(cookie: string, t: Tenant, traceId: string) {
     `/api/v1/environments/${t.environmentId}/traces/${stableRef(t.environmentId, traceId)}`,
   );
   expect(res.status).toBe(200);
-  return traceDetailSchema.parse(res.body);
+  return zTraceDetail.parse(res.body);
 }
 
 async function ignoredAttributes(cookie: string, t: Tenant) {
@@ -219,7 +222,8 @@ async function ignoredAttributes(cookie: string, t: Tenant) {
     `/api/v1/environments/${t.environmentId}/capabilities`,
   );
   expect(res.status).toBe(200);
-  return environmentCapabilitiesSchema.parse(res.body).ignoredAttributes;
+  return zAnalyticsEnvironmentCapabilitiesBody.parse(res.body)
+    .ignoredAttributes;
 }
 
 async function verify(cookie: string, t: Tenant) {
@@ -230,7 +234,7 @@ async function verify(cookie: string, t: Tenant) {
     `/api/v1/environments/${t.environmentId}/chain/verify`,
   );
   expect(res.status).toBe(200);
-  return chainVerifyResponseSchema.parse(res.body);
+  return zLedgerVerifyBody.parse(res.body);
 }
 
 async function setStoreText(

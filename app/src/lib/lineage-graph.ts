@@ -8,8 +8,10 @@
  * `item_ref`); the name is only the visible label.
  */
 import { DECLARED_SOURCE_ID } from "#shared/agent-read";
-import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
-import type { SourceState } from "#shared/lineage";
+import type {
+  AnalyticsTurnDetailBody as TurnDetail,
+  AnalyticsItemLineageBody,
+} from "@/generated/api/types.gen";
 import type { CanvasLayout, Orientation, PlacedNode } from "@/lib/graph-canvas";
 import { makeBase, measureEpoch, routedLayout } from "@/lib/graph-layout";
 import { formatMs, plural, statusHint, statusLabel } from "@/lib/format";
@@ -18,6 +20,9 @@ import type { CallRow, ChunkRow } from "@/lib/turn-view";
 
 type NodeKind =
   "source" | "version" | "chunk" | "record" | "retrieval" | "answer" | "group";
+/** The state of the source of a retrieved item. */
+type SourceState = AnalyticsItemLineageBody["sourceState"];
+
 export type NodeState = SourceState | "not_measured" | "failed";
 
 /** Columns from the source to the answer. */

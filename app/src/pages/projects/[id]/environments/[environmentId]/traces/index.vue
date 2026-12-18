@@ -2,6 +2,7 @@
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
+import { z } from "zod";
 import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { useTraceDetail } from "@/composables/useTraceDetail";
@@ -17,12 +18,14 @@ import {
   LONG_WINDOW_SORT_HINT,
   MAX_TRACE_WINDOW_MS,
   MAX_UNINDEXED_SORT_WINDOW_MS,
-  tracesQuerySchema,
-  spansQuerySchema,
-  traceDetailQuerySchema,
   TRACE_SORT_OPTIONS,
   SPAN_SORT_OPTIONS,
 } from "#shared/trace-read";
+import {
+  zGetTraceQuery,
+  zListSpansQuery,
+  zListTracesQuery,
+} from "@/generated/api/zod.gen";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -92,8 +95,8 @@ function validSortOrFilter(
 ) {
   const schema =
     key === "sort" && tab === "spans"
-      ? spansQuerySchema.shape.sort
-      : tracesQuerySchema.shape[key];
+      ? zListSpansQuery.shape.sort
+      : zListTracesQuery.shape[key];
   // The URL holds text; `limit` is a number in the contract.
   return schema.safeParse(key === "limit" ? Number(value) : value).success;
 }
@@ -123,6 +126,8 @@ function canonicalFilters(raw: Record<string, string>) {
   }
   return { next, changedBinding };
 }
+/** A time in the URL: ISO 8601, with a `Z` or an offset (the API takes both; the generated schema allows `Z` only). */
+const URL_TIME = z.iso.datetime({ offset: true });
 /** The window a cursor was issued for, when the URL pins it and it is a valid one. */
 function pinnedWindow(
   raw: Record<string, string>,
@@ -131,8 +136,8 @@ function pinnedWindow(
   const to = raw.windowTo;
   return from &&
     to &&
-    tracesQuerySchema.shape.from.safeParse(from).success &&
-    tracesQuerySchema.shape.to.safeParse(to).success &&
+    URL_TIME.safeParse(from).success &&
+    URL_TIME.safeParse(to).success &&
     Date.parse(to) > Date.parse(from)
     ? { from, to }
     : null;
@@ -142,9 +147,7 @@ const MAX_TRACE_PARAM = 64;
 /** The `trace` (and its `span`) of the URL when they can name one: a span without a trace goes. */
 function openedParams(raw: Record<string, string>): Record<string, string> {
   if (!raw.trace || raw.trace.length > MAX_TRACE_PARAM) return {};
-  const span = traceDetailQuerySchema.shape.span.safeParse(
-    raw.span || undefined,
-  );
+  const span = zGetTraceQuery.shape.span.safeParse(raw.span || undefined);
   return {
     trace: raw.trace,
     ...(span.success && span.data ? { span: span.data } : {}),
@@ -281,7 +284,7 @@ function switchTab(value: string) {
   const next = { ...validQuery.value };
   delete next.cursor;
   if (value === "spans") next.tab = "spans";
-  const schema = value === "spans" ? spansQuerySchema : tracesQuerySchema;
+  const schema = value === "spans" ? zListSpansQuery : zListTracesQuery;
   if (next.sort && !schema.shape.sort.safeParse(next.sort).success)
     delete next.sort;
   replaceQuery(next);
@@ -329,8 +332,8 @@ const readQuery = computed(() => ({
   limit:
     query.value.limit === undefined ? undefined : Number(query.value.limit),
 }));
-const traceInput = computed(() => tracesQuerySchema.safeParse(readQuery.value));
-const spanInput = computed(() => spansQuerySchema.safeParse(readQuery.value));
+const traceInput = computed(() => zListTracesQuery.safeParse(readQuery.value));
+const spanInput = computed(() => zListSpansQuery.safeParse(readQuery.value));
 // Only the open tab reads: the other has its own read.
 const traceRead = useWindowRead(reads, {
   query: () =>

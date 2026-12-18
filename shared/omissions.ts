@@ -1,8 +1,11 @@
 import type { SignalId } from "./capabilities";
 
-import type { OmissionKind } from "./omission-kinds";
-
-export { type OmissionKind };
+/**
+ * Omission kinds this version computes (one taxonomy). The catalog below is keyed by them, so a kind the
+ * API adds fails the type check where the app reads the catalog.
+ */
+export type OmissionKind =
+  "no_retrieval" | "tool_failed" | "retrieval_failed" | "stale_context";
 
 /** What an omission kind is and what the environment must have for it to be computed. */
 interface OmissionSpec {

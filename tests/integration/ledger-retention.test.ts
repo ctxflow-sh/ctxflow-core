@@ -12,7 +12,6 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { chainVerifyResponseSchema } from "../../shared/chain-verify.ts";
 import { seedEnvironment, seedSession, type Tenant } from "./seed.ts";
 import {
   api,
@@ -21,6 +20,7 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
+import { zLedgerVerifyBody } from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -74,7 +74,7 @@ async function expectChainVerifies(
     `/api/v1/environments/${t.environmentId}/chain/verify`,
   );
   expect(res.status).toBe(200);
-  expect(chainVerifyResponseSchema.parse(await res.json())).toEqual({
+  expect(zLedgerVerifyBody.parse(await res.json())).toEqual({
     ok: true,
     checked: headSeq - floor,
     floor,

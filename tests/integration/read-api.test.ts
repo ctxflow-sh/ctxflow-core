@@ -24,22 +24,19 @@ import {
   snapshotTenant,
   type World,
 } from "./world.ts";
-import { turnSummarySchema } from "../../shared/agent-read";
 import { z } from "zod";
-import type {
-  ConversationSummary,
-  Page,
-  TurnDetail,
-  TurnSummary,
-} from "../../shared/agent-read";
-import type { CatalogPage } from "../../shared/catalog";
+import type { Page } from "../../shared/agent-read";
 import type {
   AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
   AnalyticsOmissionPageBody as OmissionPage,
   AnalyticsOmissionSummaryBody as OmissionSummary,
   AnalyticsCatalogChunk as CatalogChunk,
   AnalyticsCatalogDocumentsBody as DocumentsPage,
+  AnalyticsConversationSummaryBody,
+  AnalyticsTurnDetailBody,
+  AnalyticsTurnSummary,
 } from "../../app/src/generated/api/types.gen";
+import { zAnalyticsTurnSummary } from "../../app/src/generated/api/zod.gen";
 
 /** A conversation or turn as the tests read it: the id and the stable ref (the same string). */
 interface Row {
@@ -116,7 +113,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
 
   it("returns the data of org A on the same endpoints", async () => {
     const base = `/api/v1/environments/${a.environmentId}`;
-    const conversations = await getJson<Page<ConversationSummary>>(
+    const conversations = await getJson<Page<AnalyticsConversationSummaryBody>>(
       server,
       cookieA,
       `${base}/conversations?${WINDOW}&limit=100`,
@@ -125,7 +122,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     expect(conversations.items.map((c) => c.id)).toContain(convA.id);
     expect(conversations.items.map((c) => c.id)).not.toContain(convB.id);
 
-    const turns = await getJson<Page<TurnSummary>>(
+    const turns = await getJson<Page<AnalyticsTurnSummary>>(
       server,
       cookieA,
       `${base}/conversations/${convA.ref}/turns`,
@@ -135,7 +132,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
       true,
     );
 
-    const detail = await getJson<TurnDetail>(
+    const detail = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookieA,
       `${base}/turns/${turnA.ref}`,
@@ -173,7 +170,7 @@ describe("read API tenant isolation (HTTP, signed-in user of org A)", () => {
     );
     expect(documents.items.length).toBeGreaterThan(0);
     const first = documents.items[0];
-    const chunks = await getJson<CatalogPage<CatalogChunk>>(
+    const chunks = await getJson<Page<CatalogChunk>>(
       server,
       cookieA,
       `/api/v1/projects/${a.projectId}/catalog/chunks?${
@@ -319,7 +316,7 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
     const items: T[] = [];
     let cursor: string | null = null;
     for (let pages = 0; pages < 20; pages++) {
-      const page: CatalogPage<T> = await getJson<CatalogPage<T>>(
+      const page: Page<T> = await getJson<Page<T>>(
         server,
         cookie,
         path(
@@ -390,11 +387,7 @@ describe("catalog endpoints (HTTP): counters and cursor pagination over a seeded
   it("counts retrieved per chunk", async () => {
     const own = async (query: string) =>
       (
-        await getJson<CatalogPage<CatalogChunk>>(
-          server,
-          cookie,
-          chunksPath(query),
-        )
+        await getJson<Page<CatalogChunk>>(server, cookie, chunksPath(query))
       ).items.map((c) => ({ itemRef: c.itemRef, ...counts(c) }));
     expect(await own("source=doc%3A%2F%2Fa")).toEqual([
       { itemRef: "a1", retrieved: 3, turns: 3 },
@@ -478,7 +471,7 @@ describe("lineage tenant isolation (HTTP): ingest events of another environment 
   }
 
   async function lineage() {
-    const result = await getJson<TurnDetail>(
+    const result = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookieA,
       `/api/v1/environments/${a.environmentId}/turns/${turnRef}`,
@@ -551,7 +544,7 @@ describe("turns.neighbours (GET .../turns/{turnRef}/neighbours): the turn and up
   let env: string;
   const ref = (n: number) => `${fx.tid(n)}-${fx.sid(n, 1)}`;
   const T = fx.CHUNK_TURNS;
-  const list = z.array(turnSummarySchema);
+  const list = z.array(zAnalyticsTurnSummary);
 
   beforeAll(async () => {
     world = await seedWorld(admin, server);

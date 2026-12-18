@@ -15,7 +15,6 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
 import { projectSchema } from "./project-schema.ts";
-import { spanPageSchema } from "../../shared/trace-read";
 import {
   EMBED_TOKEN_MAX_SECONDS,
   projectRegistrationSchema,
@@ -33,6 +32,7 @@ import {
   type TenantSnapshot,
   type World,
 } from "./world.ts";
+import { zTraceSpanPage } from "../../app/src/generated/api/zod.gen";
 
 const SECRET = "demo-shared-secret-0123456789-abcdef";
 
@@ -282,7 +282,7 @@ async function devSpanEnds(
       `/api/v1/environments/${environmentId}/spans?limit=100${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
     );
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    const page = spanPageSchema.parse(res.body);
+    const page = zTraceSpanPage.parse(res.body);
     for (const span of page.items)
       if (span.endedAt !== null) ends.push(Date.parse(span.endedAt));
     cursor = page.nextCursor;

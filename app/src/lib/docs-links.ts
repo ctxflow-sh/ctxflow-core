@@ -3,15 +3,10 @@
  * signal ids and lineage reason codes to guide URLs.
  */
 import { DOCS, signalGuidePath } from "#shared/docs";
-import type {
-  ChunkValidityReasonCode,
-  SourceStateReasonCode,
-} from "#shared/lineage";
+import type { LineageReasonCode } from "#shared/lineage";
 
 /** Guide URL by lineage reason code. */
-const REASON_GUIDE: Partial<
-  Record<ChunkValidityReasonCode | SourceStateReasonCode, string>
-> = {
+const REASON_GUIDE: Partial<Record<LineageReasonCode, string>> = {
   no_index_signal: DOCS.ingestion,
   never_observed: DOCS.sourceIdentity,
   no_source_signal: DOCS.ingestion,

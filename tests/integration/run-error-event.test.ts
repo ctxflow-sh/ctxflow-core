@@ -20,16 +20,14 @@ import {
   type OtlpSpan,
 } from "./pipeline-spans.ts";
 import { seedSession, seedTenant } from "./seed.ts";
-import type {
-  ConversationSummary,
-  Page,
-  TurnSummary,
-} from "../../shared/agent-read";
-import type { PipelineRunPage } from "../../shared/pipelines";
+import type { Page } from "../../shared/agent-read";
 import type {
   AnalyticsPipelineGroupPage as PipelineGroupPage,
   AnalyticsPipelineRunDetail as PipelineRunDetail,
   AnalyticsHealthBody as HealthSummary,
+  AnalyticsConversationSummaryBody,
+  AnalyticsPipelineRunPage,
+  AnalyticsTurnSummary,
 } from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
@@ -139,7 +137,7 @@ describe("a run-level error on the exception event", () => {
       }),
     );
 
-    const list = await getJson<PipelineRunPage>(
+    const list = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api}/pipelines?${WINDOW}&limit=50`,
@@ -151,7 +149,7 @@ describe("a run-level error on the exception event", () => {
       "crm-sync-004": "ok",
       "crm-sync-005": "failed",
     });
-    const failed = await getJson<PipelineRunPage>(
+    const failed = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api}/pipelines?${WINDOW}&status=failed`,
@@ -160,7 +158,7 @@ describe("a run-level error on the exception event", () => {
       "crm-sync-003",
       "crm-sync-005",
     ]);
-    const okOnly = await getJson<PipelineRunPage>(
+    const okOnly = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api}/pipelines?${WINDOW}&status=ok`,
@@ -217,7 +215,7 @@ describe("a run-level error on the exception event", () => {
     );
     expect(res.status).toBe(200);
 
-    const list = await getJson<PipelineRunPage>(
+    const list = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api}/pipelines?${WINDOW}&limit=50`,
@@ -230,7 +228,7 @@ describe("a run-level error on the exception event", () => {
       stepNameCount: 0,
       failedSteps: 0,
     });
-    const failed = await getJson<PipelineRunPage>(
+    const failed = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api}/pipelines?${WINDOW}&status=failed`,
@@ -290,14 +288,14 @@ describe("a run-level error on the exception event", () => {
     );
     expect(res.status).toBe(200);
 
-    const conversations = await getJson<Page<ConversationSummary>>(
+    const conversations = await getJson<Page<AnalyticsConversationSummaryBody>>(
       server,
       cookie,
       `${api}/conversations?${WINDOW}&limit=100`,
     );
     const found = conversations.items.find((c) => c.key === "s-marked");
     if (found === undefined) throw new Error("no conversation s-marked");
-    const turns = await getJson<Page<TurnSummary>>(
+    const turns = await getJson<Page<AnalyticsTurnSummary>>(
       server,
       cookie,
       `${api}/conversations/${found.ref}/turns`,

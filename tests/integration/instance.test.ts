@@ -6,13 +6,6 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
 import type { OrgRole } from "../../shared/access";
-import { ingestHealthSchema } from "../../shared/instance-health";
-import {
-  authProvidersSchema,
-  legalLinksSchema,
-  rebuildStatusSchema,
-} from "../../shared/instance";
-import { usageSchema } from "../../shared/limits";
 import { spawn } from "node:child_process";
 import {
   createEmptyInstance,
@@ -32,6 +25,13 @@ import {
   snapshotTenant,
   type World,
 } from "./world.ts";
+import {
+  zAuthProvidersBody,
+  zInstanceIngestBody,
+  zInstanceLegalBody,
+  zInstanceUsageBody,
+  zRebuildOutputBody,
+} from "../../app/src/generated/api/zod.gen";
 
 /**
  * Instance reads (license, entitlements and
@@ -181,7 +181,7 @@ describe("ingest health (contract getIngestHealth)", () => {
   it("is 200 off while CTXFLOW_INGEST_STALE_HOURS is unset", async () => {
     const res = await fetch(`${server.baseUrl}/api/v1/health/ingest`);
     expect(res.status).toBe(200);
-    expect(ingestHealthSchema.parse(await res.json())).toEqual({
+    expect(zInstanceIngestBody.parse(await res.json())).toEqual({
       status: "off",
       stale: false,
       ageSeconds: null,
@@ -199,13 +199,13 @@ describe("ingest health (contract getIngestHealth)", () => {
 
     const none = await fetch(`${emptyServer.baseUrl}/api/v1/health/ingest`);
     expect(none.status).toBe(200);
-    expect(ingestHealthSchema.parse(await none.json())).toEqual({
+    expect(zInstanceIngestBody.parse(await none.json())).toEqual({
       status: "empty",
       stale: false,
       ageSeconds: null,
       staleAfterHours: 24,
     });
-    expect(rebuildStatusSchema.parse((await rebuild()).body)).toEqual({
+    expect(zRebuildOutputBody.parse((await rebuild()).body)).toEqual({
       pending: 0,
       capped: false,
     });
@@ -218,14 +218,14 @@ describe("ingest health (contract getIngestHealth)", () => {
     expect(ingest.status).toBe(200);
     const fresh = await fetch(`${emptyServer.baseUrl}/api/v1/health/ingest`);
     expect(fresh.status).toBe(200);
-    const body = ingestHealthSchema.parse(await fresh.json());
+    const body = zInstanceIngestBody.parse(await fresh.json());
     expect(body).toMatchObject({
       status: "fresh",
       stale: false,
       staleAfterHours: 24,
     });
     expect(body.ageSeconds ?? 99999).toBeLessThan(600);
-    expect(rebuildStatusSchema.parse((await rebuild()).body)).toEqual({
+    expect(zRebuildOutputBody.parse((await rebuild()).body)).toEqual({
       pending: 0,
       capped: false,
     });
@@ -233,7 +233,7 @@ describe("ingest health (contract getIngestHealth)", () => {
     const stale = await fetch(`${staleServer.baseUrl}/api/v1/health/ingest`);
     expect(stale.status).toBe(503);
     const refusal = z
-      .object({ code: z.string(), data: ingestHealthSchema })
+      .object({ code: z.string(), data: zInstanceIngestBody })
       .parse(await stale.json());
     expect(refusal.code).toBe("INGEST_STALE");
     expect(refusal.data).toMatchObject({
@@ -285,7 +285,7 @@ describe("legal links (contract getLegalLinks)", () => {
   it("returns the configured terms, privacy and version", async () => {
     const res = await fetch(`${legalServer.baseUrl}/api/v1/legal`);
     expect(res.status).toBe(200);
-    expect(legalLinksSchema.parse(await res.json())).toEqual({
+    expect(zInstanceLegalBody.parse(await res.json())).toEqual({
       termsUrl: "https://example.test/terms",
       privacyUrl: "https://example.test/privacy",
       termsVersion: "2026-01",
@@ -297,7 +297,7 @@ describe("sign-in methods (contract getAuthProviders)", () => {
   it("reports magic link and mail on, password and OAuth off, and who may set up", async () => {
     const plain = await fetch(`${server.baseUrl}/api/v1/auth-providers`);
     expect(plain.status).toBe(200);
-    expect(authProvidersSchema.parse(await plain.json())).toEqual({
+    expect(zAuthProvidersBody.parse(await plain.json())).toEqual({
       password: false,
       setupOpen: false,
       setupAdminConfigured: false,
@@ -309,7 +309,7 @@ describe("sign-in methods (contract getAuthProviders)", () => {
     const configured = await fetch(
       `${adminServer.baseUrl}/api/v1/auth-providers`,
     );
-    expect(authProvidersSchema.parse(await configured.json())).toMatchObject({
+    expect(zAuthProvidersBody.parse(await configured.json())).toMatchObject({
       setupAdminConfigured: true,
     });
   });
@@ -365,7 +365,7 @@ describe("usage (contract getUsage)", () => {
         "/api/v1/usage",
       );
       expect(res.status).toBe(200);
-      return usageSchema.parse(res.body);
+      return zInstanceUsageBody.parse(res.body);
     };
     const beforeA = await read(A);
     const beforeB = await read(B);
@@ -395,7 +395,7 @@ describe("usage (contract getUsage)", () => {
     for (const { name, credential } of apiCredentials(world.A)) {
       const res = await api(server, credential, "GET", "/api/v1/usage");
       expect(res.status, name).toBe(200);
-      usageSchema.parse(res.body);
+      zInstanceUsageBody.parse(res.body);
     }
   });
 

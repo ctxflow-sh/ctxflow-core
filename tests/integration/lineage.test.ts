@@ -9,13 +9,7 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
-import {
-  UNNAMED_TOOL,
-  type ConversationSummary,
-  type Page,
-  type TurnDetail,
-} from "../../shared/agent-read";
-import type { ItemLineage } from "../../shared/lineage";
+import { UNNAMED_TOOL, type Page } from "../../shared/agent-read";
 import {
   pipelineBody,
   type KeyValue,
@@ -27,6 +21,9 @@ import type {
   AnalyticsOmissionSummaryBody as OmissionSummary,
   AnalyticsHealthBody as HealthSummary,
   AnalyticsMetricResultBody as MetricResult,
+  AnalyticsConversationSummaryBody,
+  AnalyticsItemLineageBody,
+  AnalyticsTurnDetailBody,
 } from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
@@ -382,9 +379,9 @@ async function lineageOf(
   tenant: Tenant,
   cookie: string,
   ref: string | undefined,
-): Promise<ItemLineage> {
+): Promise<AnalyticsItemLineageBody> {
   if (ref === undefined) throw new Error("no turn");
-  const detail = await getJson<TurnDetail>(
+  const detail = await getJson<AnalyticsTurnDetailBody>(
     server,
     cookie,
     `/api/v1/environments/${tenant.environmentId}/turns/${ref}`,
@@ -1047,7 +1044,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       status: "available",
       count: staleContext.numerator,
     });
-    const conversations = await getJson<Page<ConversationSummary>>(
+    const conversations = await getJson<Page<AnalyticsConversationSummaryBody>>(
       server,
       cookie,
       `/api/v1/environments/${tenant.environmentId}/conversations?${WINDOW}`,
@@ -1305,7 +1302,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
       status: "unavailable",
       count: null,
     });
-    const conversations = await getJson<Page<ConversationSummary>>(
+    const conversations = await getJson<Page<AnalyticsConversationSummaryBody>>(
       server,
       cookie,
       `/api/v1/environments/${tenant.environmentId}/conversations?${WINDOW}`,
@@ -1314,7 +1311,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
     expect(conversations.items[0]?.omissionKindsUnavailable).toEqual(
       expect.arrayContaining([expect.objectContaining(unavailable)]),
     );
-    const detail = await getJson<TurnDetail>(
+    const detail = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookie,
       `/api/v1/environments/${tenant.environmentId}/turns/${turnId ?? ""}`,
@@ -1354,7 +1351,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    const detail = await getJson<TurnDetail>(
+    const detail = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookie,
       `/api/v1/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
@@ -1448,7 +1445,7 @@ describe("lineage golden timeline (POST /v1/traces, GET .../turns/:id, /metrics,
         )
       ).status,
     ).toBe(200);
-    const detail = await getJson<TurnDetail>(
+    const detail = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookie,
       `/api/v1/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,
@@ -1566,7 +1563,7 @@ describe("operations of a turn (POST /v1/traces, GET .../turns/:id)", () => {
       ],
     });
     expect(res.status).toBe(200);
-    const detail = await getJson<TurnDetail>(
+    const detail = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookie,
       `/api/v1/environments/${tenant.environmentId}/turns/${await onlyTurnRef(tenant)}`,

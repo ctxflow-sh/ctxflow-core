@@ -10,11 +10,13 @@ import postgres from "postgres";
 import protobuf from "protobufjs";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import { environmentStatusSchema } from "../../shared/environment-status";
-import { spanPageSchema } from "../../shared/trace-read";
 import { startServer, type RunningServer } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 import { api, snapshotTenant } from "./world.ts";
+import {
+  zEnvironmentsStatusBody,
+  zTraceSpanPage,
+} from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -355,7 +357,7 @@ describe("POST /v1/traces: accepted formats", () => {
         `/api/v1/environments/${t.environmentId}/spans?limit=10`,
       );
       expect(spans.status).toBe(200);
-      const page = spanPageSchema.parse(spans.body);
+      const page = zTraceSpanPage.parse(spans.body);
       expect(page.items).toHaveLength(1);
       expect(page.items[0]).toMatchObject({
         traceId: TRACE,
@@ -942,7 +944,7 @@ describe("POST /v1/traces: the rejection a key records (401)", () => {
       `/api/v1/environments/${t.environmentId}/status`,
     );
     expect(status.status).toBe(200);
-    expect(environmentStatusSchema.parse(status.body)).toMatchObject({
+    expect(zEnvironmentsStatusBody.parse(status.body)).toMatchObject({
       state: "rejected",
       rejection: { keyId: t.keyId, reason: "revoked" },
     });
@@ -989,7 +991,7 @@ describe("POST /v1/traces: the rejection a key records (401)", () => {
       "GET",
       `/api/v1/environments/${t.environmentId}/status`,
     );
-    expect(environmentStatusSchema.parse(status.body)).toMatchObject({
+    expect(zEnvironmentsStatusBody.parse(status.body)).toMatchObject({
       state: "rejected",
       rejection: { keyId: t.keyId, reason: "wrong_secret" },
     });

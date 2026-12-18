@@ -2,24 +2,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import {
-  conversationPageSchema,
-  type ConversationPage,
-} from "../../shared/agent-read";
-import type { EnvironmentCapabilities } from "../../shared/capabilities";
-import {
-  chainVerifyResponseSchema,
-  type ChainVerifyResponse,
-} from "../../shared/chain-verify";
-import {
-  endUserErasureResultSchema,
-  endUserSearchResultSchema,
-  pendingErasureListSchema,
-  type EndUserErasureResult,
-  type EndUserSearchResult,
-} from "../../shared/end-user-erasure";
-import { exportLineSchema, type ExportLine } from "../../shared/project-export";
-import { spanPageSchema, tracePageSchema } from "../../shared/trace-read";
+import { exportLineSchema, type ExportLine } from "./project-export-lines.ts";
 import {
   WINDOW,
   getRaw,
@@ -38,6 +21,22 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
+import {
+  zAnalyticsConversationPageBody,
+  zErasurePendingListBody,
+  zErasureResultBody,
+  zErasureSearchBody,
+  zLedgerVerifyBody,
+  zTracePage,
+  zTraceSpanPage,
+} from "../../app/src/generated/api/zod.gen";
+import type {
+  AnalyticsConversationPageBody,
+  AnalyticsEnvironmentCapabilitiesBody,
+  ErasureResultBody,
+  ErasureSearchBody,
+  LedgerVerifyBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -192,7 +191,7 @@ async function conversations(cookie: string, t: Tenant): Promise<string[]> {
     `/api/v1/environments/${t.environmentId}/conversations?${WINDOW}&limit=100`,
   );
   expect(res.status).toBe(200);
-  return ((await res.json()) as ConversationPage).items.map(
+  return ((await res.json()) as AnalyticsConversationPageBody).items.map(
     (c) => c.principalRef ?? "",
   );
 }
@@ -243,7 +242,7 @@ async function signalsOf(cookie: string, t: Tenant): Promise<object[]> {
     `/api/v1/environments/${t.environmentId}/capabilities`,
   );
   expect(res.status).toBe(200);
-  return ((await res.json()) as EnvironmentCapabilities).signals
+  return ((await res.json()) as AnalyticsEnvironmentCapabilitiesBody).signals
     .filter((s) =>
       [
         "agent-turns",
@@ -284,22 +283,17 @@ describe("end-user erasure by user.id", () => {
     );
 
     // Search: counts per environment, by trace (the third-party span counts).
-    const found = await post<EndUserSearchResult>(cookie, t, "search", USER_A);
+    const found = await post<ErasureSearchBody>(cookie, t, "search", USER_A);
     expect(found.status).toBe(200);
     expect(found.body.pending).toBeNull();
     expect(found.body.rows).toEqual([
       { environment: "prod", traces: 2, spans: 3, conversations: 1, turns: 2 },
     ]);
-    const nobody = await post<EndUserSearchResult>(
-      cookie,
-      t,
-      "search",
-      "nobody",
-    );
+    const nobody = await post<ErasureSearchBody>(cookie, t, "search", "nobody");
     expect(nobody.body.rows).toEqual([]);
 
     // Erase: A disappears from the read APIs, B stays.
-    const erased = await post<EndUserErasureResult>(cookie, t, "erase", USER_A);
+    const erased = await post<ErasureResultBody>(cookie, t, "erase", USER_A);
     expect(erased.status).toBe(200);
     expect(erased.body.status).toBe("pending");
     // eraseAt is the server's requested_at + 7 days; one trace row per hidden trace of the request.
@@ -315,7 +309,7 @@ describe("end-user erasure by user.id", () => {
       ),
     ).toBe(2);
     // The request is listed with the same eraseAt (read back).
-    const listed = pendingErasureListSchema.parse(
+    const listed = zErasurePendingListBody.parse(
       (await api(server, { cookie }, "GET", `${base(t)}/erasures`)).body,
     );
     expect(listed.erasures).toEqual([
@@ -382,12 +376,7 @@ describe("end-user erasure by user.id", () => {
       ),
     ).toBeGreaterThan(0);
     // The search shows the pending request; a second request is a 409.
-    const pending = await post<EndUserSearchResult>(
-      cookie,
-      t,
-      "search",
-      USER_A,
-    );
+    const pending = await post<ErasureSearchBody>(cookie, t, "search", USER_A);
     expect(pending.body.pending?.userId).toBe(USER_A);
     const beforeConflict = await snapshotTenant(admin, t.tenantId);
     expect((await post<unknown>(cookie, t, "erase", USER_A)).status).toBe(409);
@@ -416,7 +405,7 @@ describe("end-user erasure by user.id", () => {
     expect(await listedTraces(cookie, t)).not.toContain(traceId(4));
 
     // Cancel: A comes back.
-    const cancelled = await post<EndUserErasureResult>(
+    const cancelled = await post<ErasureResultBody>(
       cookie,
       t,
       "erase/cancel",
@@ -539,7 +528,7 @@ describe("end-user erasure by user.id", () => {
       `/api/v1/environments/${t.environmentId}/chain/verify`,
     );
     expect(verify.status).toBe(200);
-    expect(chainVerifyResponseSchema.parse(await verify.json()).ok).toBe(true);
+    expect(zLedgerVerifyBody.parse(await verify.json()).ok).toBe(true);
 
     // The export still parses and carries the tombstones as tombstones.
     const exported = await getRaw(
@@ -601,11 +590,11 @@ describe("end-user erasure finds a user wherever the span names it", () => {
       [USER_E, 11],
       [USER_N, 12],
     ] as const) {
-      const found = await post<EndUserSearchResult>(cookie, t, "search", user);
+      const found = await post<ErasureSearchBody>(cookie, t, "search", user);
       expect(found.body.rows).toEqual([
         expect.objectContaining({ environment: "prod", traces: 1, spans: 2 }),
       ]);
-      const erased = await post<EndUserErasureResult>(cookie, t, "erase", user);
+      const erased = await post<ErasureResultBody>(cookie, t, "erase", user);
       expect(erased.status).toBe(200);
       expect(await listedTraces(cookie, t)).not.toContain(traceId(n));
       expect(
@@ -691,7 +680,7 @@ describe("end-user erasure preview counts turns like the conversation pages", ()
         },
       ]),
     ]);
-    const found = await post<EndUserSearchResult>(cookie, t, "search", user);
+    const found = await post<ErasureSearchBody>(cookie, t, "search", user);
     const [row] = found.body.rows;
     // What the conversation API shows for the conversation of the user.
     const list = (await (
@@ -745,7 +734,9 @@ describe("end-user erasure and the label of a shared conversation", () => {
       cookie,
       `/api/v1/environments/${t.environmentId}/conversations?${WINDOW}&user=${alice}`,
     );
-    expect(((await filtered.json()) as ConversationPage).items).toEqual([]);
+    expect(
+      ((await filtered.json()) as AnalyticsConversationPageBody).items,
+    ).toEqual([]);
 
     expect((await post<unknown>(cookie, t, "erase/cancel", alice)).status).toBe(
       200,
@@ -917,7 +908,7 @@ async function wListedTraces(): Promise<string[]> {
       `${envBase()}/traces?limit=100`,
     );
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    const page = tracePageSchema.parse(res.body);
+    const page = zTracePage.parse(res.body);
     if (page.indexing.state === "ready") {
       return page.items.map((i) => i.traceId);
     }
@@ -930,7 +921,7 @@ async function wListedTraces(): Promise<string[]> {
 async function listedSpanTraces(): Promise<string[]> {
   const res = await api(server, owner(), "GET", `${envBase()}/spans?limit=100`);
   expect(res.status, JSON.stringify(res.body)).toBe(200);
-  return spanPageSchema.parse(res.body).items.map((i) => i.traceId);
+  return zTraceSpanPage.parse(res.body).items.map((i) => i.traceId);
 }
 
 async function conversationPrincipals(): Promise<string[]> {
@@ -941,7 +932,7 @@ async function conversationPrincipals(): Promise<string[]> {
     `${envBase()}/conversations?${WINDOW}&limit=100`,
   );
   expect(res.status).toBe(200);
-  return conversationPageSchema
+  return zAnalyticsConversationPageBody
     .parse(res.body)
     .items.map((c) => c.principalRef ?? "");
 }
@@ -1056,7 +1047,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     // E1 search: the traces the erasure would take, with the user's own counts.
     const found = await call("search", USER);
     expect(found.status).toBe(200);
-    expect(endUserSearchResultSchema.parse(found.body)).toMatchObject({
+    expect(zErasureSearchBody.parse(found.body)).toMatchObject({
       userId: USER,
       rows: [
         {
@@ -1089,7 +1080,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     // E2 erase. Response.
     const erased = await call("erase", USER);
     expect(erased.status).toBe(200);
-    const result = endUserErasureResultSchema.parse(erased.body);
+    const result = zErasureResultBody.parse(erased.body);
     expect(result).toMatchObject({
       userId: USER,
       status: "pending",
@@ -1153,7 +1144,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     expect(await spanRows(wTraceId(T_OTHER))).toBe(otherSpans);
 
     // Read back (E4, E1, and the reads): the whole trace is hidden at once.
-    const list = pendingErasureListSchema.parse(
+    const list = zErasurePendingListBody.parse(
       (await api(server, owner(), "GET", erasuresPath())).body,
     );
     expect(list.erasures.find((e) => e.userId === USER)).toEqual({
@@ -1162,9 +1153,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
       requestedAt: row?.requested_at.toISOString(),
       eraseAt: result.eraseAt,
     });
-    const pending = endUserSearchResultSchema.parse(
-      (await call("search", USER)).body,
-    );
+    const pending = zErasureSearchBody.parse((await call("search", USER)).body);
     expect(pending.pending).toEqual({ userId: USER, eraseAt: result.eraseAt });
     expect(pending.rows).toEqual([
       { environment: "prod", traces: 1, spans: 0, conversations: 0, turns: 0 },
@@ -1219,9 +1208,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
         admin`select count(*)::int as n from end_user_erasure_trace where tenant_id = ${tenantId} and trace_id = any(${[wTraceId(T), wTraceId(3)]})`,
       ),
     ).toBe(2);
-    const late = endUserSearchResultSchema.parse(
-      (await call("search", USER)).body,
-    );
+    const late = zErasureSearchBody.parse((await call("search", USER)).body);
     expect(late.rows).toEqual([
       { environment: "prod", traces: 2, spans: 0, conversations: 0, turns: 0 },
     ]);
@@ -1268,7 +1255,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     // E3 cancel. Response.
     const cancelled = await call("erase/cancel", USER);
     expect(cancelled.status).toBe(200);
-    expect(endUserErasureResultSchema.parse(cancelled.body)).toEqual({
+    expect(zErasureResultBody.parse(cancelled.body)).toEqual({
       userId: USER,
       status: "cancelled",
       environments: 1,
@@ -1306,11 +1293,11 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     expect(await spanRows(wTraceId(3))).toBe(1);
     expect(await textRows(wTraceId(T))).toBeGreaterThan(textBefore);
     // Read back.
-    const afterCancel = pendingErasureListSchema.parse(
+    const afterCancel = zErasurePendingListBody.parse(
       (await api(server, owner(), "GET", erasuresPath())).body,
     );
     expect(afterCancel.erasures.map((e) => e.userId)).not.toContain(USER);
-    const searched = endUserSearchResultSchema.parse(
+    const searched = zErasureSearchBody.parse(
       (await call("search", USER)).body,
     );
     expect(searched.pending).toBeNull();
@@ -1494,12 +1481,10 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
       ),
     ).toBe(0);
     // Read back: nothing left for the user, the list is empty, the chain verifies, the export keeps tombstones.
-    const empty = endUserSearchResultSchema.parse(
-      (await call("search", USER)).body,
-    );
+    const empty = zErasureSearchBody.parse((await call("search", USER)).body);
     expect(empty).toMatchObject({ rows: [], pending: null });
     expect(
-      pendingErasureListSchema
+      zErasurePendingListBody
         .parse(
           (
             await api(
@@ -1519,9 +1504,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
       `${envBase()}/chain/verify`,
     );
     expect(verify.status).toBe(200);
-    const verified: ChainVerifyResponse = chainVerifyResponseSchema.parse(
-      verify.body,
-    );
+    const verified: LedgerVerifyBody = zLedgerVerifyBody.parse(verify.body);
     expect(verified.ok).toBe(true);
     const finalLines = await exportLines(owner());
     const finalTombstones = finalLines.flatMap((l) =>
@@ -1556,9 +1539,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
     );
     expect(await spanRows(wTraceId(N))).toBe(3);
     expect(await listedSpanTraces()).toContain(wTraceId(N));
-    const found = endUserSearchResultSchema.parse(
-      (await call("search", user)).body,
-    );
+    const found = zErasureSearchBody.parse((await call("search", user)).body);
     expect(found.rows).toMatchObject([{ traces: 1, spans: 3 }]);
 
     // The detail reads of the contract (traces/{traceRef}, turns/{turnRef} and its neighbours and text).
@@ -1568,7 +1549,7 @@ describe("end-user erasure lifecycle: search, erase, list, late spans, cancel, s
       "GET",
       `${envBase()}/traces?limit=100`,
     );
-    const traceRef = tracePageSchema
+    const traceRef = zTracePage
       .parse(traces.body)
       .items.find((i) => i.traceId === wTraceId(N))?.traceRef;
     expect(traceRef).toBeDefined();
@@ -1734,12 +1715,12 @@ describe("end-user erasure: roles, other organization and invalid input", () => 
       expect(res.status).toBe(status);
       if (status === 200) {
         if (route.name === "search") {
-          expect(endUserSearchResultSchema.parse(res.body)).toMatchObject({
+          expect(zErasureSearchBody.parse(res.body)).toMatchObject({
             rows: [],
             pending: null,
           });
         } else {
-          expect(pendingErasureListSchema.parse(res.body).erasures).toEqual(
+          expect(zErasurePendingListBody.parse(res.body).erasures).toEqual(
             expect.any(Array),
           );
         }
@@ -1835,7 +1816,7 @@ describe("end-user erasure: roles, other organization and invalid input", () => 
   it("search accepts a userId of exactly 1024 characters (E1 bounds 1..1024)", async () => {
     const res = await call("search", "y".repeat(1024));
     expect(res.status).toBe(200);
-    expect(endUserSearchResultSchema.parse(res.body).rows).toEqual([]);
+    expect(zErasureSearchBody.parse(res.body).rows).toEqual([]);
   });
 
   it("every management credential list of the world is covered by the role table", () => {

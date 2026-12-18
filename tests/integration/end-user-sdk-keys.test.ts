@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import type { ActionUsersPage } from "../../shared/actions";
-import type {
-  EndUserErasureResult,
-  EndUserSearchResult,
-} from "../../shared/end-user-erasure";
 import {
   WINDOW,
   getRaw,
@@ -15,6 +10,11 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import type {
+  AnalyticsActionUsersPageBody,
+  ErasureResultBody,
+  ErasureSearchBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -155,14 +155,14 @@ describe("end-user erasure of users sent as ctxflow.end_user.id", () => {
     const env = `/api/v1/environments/${t.environmentId}`;
     const actionUsers = async () =>
       (
-        await get<ActionUsersPage>(
+        await get<AnalyticsActionUsersPageBody>(
           cookie,
           `${env}/actions/users?${WINDOW}&limit=100`,
         )
       ).items.map((i) => i.userRef);
 
     for (const u of Object.values(users)) {
-      const found = await post<EndUserSearchResult>(cookie, t, "search", u.id);
+      const found = await post<ErasureSearchBody>(cookie, t, "search", u.id);
       expect(found.body.rows).toEqual([
         expect.objectContaining({ traces: 1, conversations: 1 }),
       ]);
@@ -175,17 +175,17 @@ describe("end-user erasure of users sent as ctxflow.end_user.id", () => {
     // Cancel brings back what an erase hid.
     const first = users.both;
     expect(
-      (await post<EndUserErasureResult>(cookie, t, "erase", first.id)).status,
+      (await post<ErasureResultBody>(cookie, t, "erase", first.id)).status,
     ).toBe(200);
     expect(await actionUsers()).not.toContain(first.id);
     expect(
-      (await post<EndUserErasureResult>(cookie, t, "erase/cancel", first.id))
+      (await post<ErasureResultBody>(cookie, t, "erase/cancel", first.id))
         .status,
     ).toBe(200);
     await expect.poll(actionUsers, { timeout: 60_000 }).toContain(first.id);
 
     for (const u of Object.values(users)) {
-      const erased = await post<EndUserErasureResult>(cookie, t, "erase", u.id);
+      const erased = await post<ErasureResultBody>(cookie, t, "erase", u.id);
       expect(erased.status).toBe(200);
     }
     // Every view hides the erased users and keeps the other one.

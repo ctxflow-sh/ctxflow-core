@@ -4,10 +4,13 @@
  * value plus a "partial" chip. `unavailable`: an "n/a" chip, never a 0. The definition, the
  * reason, what unlocks it and the guide link live behind the (i) popover.
  */
-import type { DataStatus } from "#shared/data-views";
+import type { AnalyticsFigureBodyInt } from "@/generated/api/types.gen";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import StatusChip from "@/components/views/StatusChip.vue";
+
+/** Whether a figure has its value, part of it, or none. */
+type DataStatus = AnalyticsFigureBodyInt["status"];
 
 const FRAME: Record<DataStatus, string> = {
   available: "border-border",

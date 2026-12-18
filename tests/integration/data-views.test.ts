@@ -19,20 +19,20 @@ import * as fx from "./reads-fixtures.ts";
 import { seedWorld, snapshotTenant, type World } from "./world.ts";
 import type { z } from "zod";
 import { signalGuidePath } from "../../shared/docs";
+import { RETRIEVAL_IDS_UNLOCK } from "../../shared/data-views";
 import {
-  RETRIEVAL_IDS_UNLOCK,
-  deliveredSchema,
-  indexHealthSchema,
-  neverRetrievedSchema,
-  recordVersionsPageSchema,
-  recordsReadSchema,
-  sourceFreshnessSchema,
-} from "../../shared/data-views";
+  zAnalyticsDeliveredBody,
+  zAnalyticsIndexHealthBody,
+  zAnalyticsNeverRetrievedBody,
+  zAnalyticsRecordVersionsPage,
+  zAnalyticsRecordsRead,
+  zAnalyticsSourceFreshnessBody,
+} from "../../app/src/generated/api/zod.gen";
 import type {
-  IndexHealth,
-  SourceFreshness,
-  SourceRow,
-} from "../../shared/data-views";
+  AnalyticsIndexHealthBody,
+  AnalyticsSourceFreshnessBody,
+  AnalyticsSourceRowBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -332,16 +332,27 @@ const sourcesPath = (a: Account, query = RANGE): string =>
   `/api/v1/environments/${a.tenant.environmentId}/data/sources?${query}`;
 
 const readIndexHealth = (a: Account, query?: string) =>
-  getJson<IndexHealth>(server, a.cookie, indexHealthPath(a, query));
+  getJson<AnalyticsIndexHealthBody>(
+    server,
+    a.cookie,
+    indexHealthPath(a, query),
+  );
 const readSources = (a: Account, query?: string) =>
-  getJson<SourceFreshness>(server, a.cookie, sourcesPath(a, query));
+  getJson<AnalyticsSourceFreshnessBody>(
+    server,
+    a.cookie,
+    sourcesPath(a, query),
+  );
 
 /** Account that has the events of the main scenario, plus a second environment and a second tenant with others. */
 let main: Account;
 let otherEnv: Account;
 let otherTenant: Account;
 /** The figures of `main` read before any event of another scope was ingested. */
-let beforeNoise: { health: IndexHealth; sources: SourceFreshness };
+let beforeNoise: {
+  health: AnalyticsIndexHealthBody;
+  sources: AnalyticsSourceFreshnessBody;
+};
 
 beforeAll(async () => {
   main = await account("dv-main");
@@ -526,7 +537,7 @@ describe("GET /api/v1/environments/:id/data/index-health", () => {
 
 describe("GET /api/v1/environments/:id/data/sources", () => {
   /** The compact view of a row the assertions compare. */
-  const brief = (r: SourceRow) => [
+  const brief = (r: AnalyticsSourceRowBody) => [
     r.sourceId,
     r.sourceName,
     r.op,
@@ -721,7 +732,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
       const before = await snapshotTenant(admin, world.A.tenant.tenantId);
       const out = await read(
         url(chunkEnv, "delivered", fx.RANGE_ALL),
-        deliveredSchema,
+        zAnalyticsDeliveredBody,
       );
       expect(out.environmentId).toBe(chunkEnv.environmentId);
       expect(out.range).toMatchObject(fx.RANGE_ALL);
@@ -754,7 +765,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     ])("keeps the turns of %s only", async (_name, range, chunks, turns) => {
       const out = await read(
         url(chunkEnv, "delivered", range),
-        deliveredSchema,
+        zAnalyticsDeliveredBody,
       );
       expect(out.result.value).toMatchObject({ chunks, turns });
     });
@@ -762,7 +773,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("has no turn and no per-turn figure in a window with no data", async () => {
       const out = await read(
         url(chunkEnv, "delivered", fx.RANGE_NONE),
-        deliveredSchema,
+        zAnalyticsDeliveredBody,
       );
       expect(out.result.value).toMatchObject({
         chunks: 0,
@@ -775,7 +786,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("says unavailable, with the signal that unlocks it and no value, in an environment without retrievals", async () => {
       const out = await read(
         url(emptyEnv, "delivered", fx.RANGE_ALL),
-        deliveredSchema,
+        zAnalyticsDeliveredBody,
       );
       expect(out.result.status).toBe("unavailable");
       expect(out.result.value).toBeNull();
@@ -788,7 +799,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("lists by document the live chunks that no agent retrieved, with the guard that the ids match", async () => {
       const out = await read(
         url(chunkEnv, "never-retrieved", fx.RANGE_ALL),
-        neverRetrievedSchema,
+        zAnalyticsNeverRetrievedBody,
       );
       expect(out.result.status).toBe("available");
       const value = out.result.value;
@@ -823,7 +834,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
           level: "chunks",
           limit: 1,
         }),
-        neverRetrievedSchema,
+        zAnalyticsNeverRetrievedBody,
       );
       const second = await read(
         url(chunkEnv, "never-retrieved", {
@@ -832,7 +843,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
           limit: 1,
           cursor: first.result.value?.page.nextCursor ?? undefined,
         }),
-        neverRetrievedSchema,
+        zAnalyticsNeverRetrievedBody,
       );
       const ids = [first, second].flatMap((o) =>
         (o.result.value?.page.items ?? []).map((i) =>
@@ -853,7 +864,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("is unavailable in an environment with no index", async () => {
       const out = await read(
         url(emptyEnv, "never-retrieved", fx.RANGE_ALL),
-        neverRetrievedSchema,
+        zAnalyticsNeverRetrievedBody,
       );
       expect(out.result.status).toBe("unavailable");
       expect(out.result.value).toBeNull();
@@ -864,7 +875,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("measures the declared source coverage and the changes per day of the index", async () => {
       const out = await read(
         url(chunkEnv, "index-health", fx.RANGE_ALL),
-        indexHealthSchema,
+        zAnalyticsIndexHealthBody,
       );
       expect(out.coverage.indexes).toMatchObject([
         { indexName: "kb-main", liveChunks: 6 },
@@ -891,7 +902,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("lists the sources, deleted-still-indexed and index-behind first, then the latest change first", async () => {
       const out = await read(
         url(chunkEnv, "sources", fx.RANGE_ALL),
-        sourceFreshnessSchema,
+        zAnalyticsSourceFreshnessBody,
       );
       expect(
         out.items.map((i) => [
@@ -925,7 +936,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
       const before = await snapshotTenant(admin, world.A.tenant.tenantId);
       const out = await read(
         url(recordEnv, "records", fx.RANGE_ALL),
-        recordsReadSchema,
+        zAnalyticsRecordsRead,
       );
       expect(out.environmentId).toBe(recordEnv.environmentId);
       // the first versions named cz (a read) and cX, kX (writes): none of them is a record
@@ -942,12 +953,12 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("keeps the activity of the window only", async () => {
       const d1 = await read(
         url(recordEnv, "records", fx.RANGE_D1),
-        recordsReadSchema,
+        zAnalyticsRecordsRead,
       );
       expect(d1.items).toEqual([{ dataSource: "crm", records: 2, written: 1 }]);
       const d2 = await read(
         url(recordEnv, "records", fx.RANGE_D2),
-        recordsReadSchema,
+        zAnalyticsRecordsRead,
       );
       expect(d2.items).toEqual([
         { dataSource: "crm", records: 1, written: 1 },
@@ -958,7 +969,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("pages with a cursor: one source per page, none repeated", async () => {
       const first = await read(
         url(recordEnv, "records", { ...fx.RANGE_ALL, limit: 1 }),
-        recordsReadSchema,
+        zAnalyticsRecordsRead,
       );
       expect(first.items.map((i) => i.dataSource)).toEqual(["crm"]);
       expect(first.nextCursor).not.toBeNull();
@@ -968,7 +979,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
           limit: 1,
           cursor: first.nextCursor ?? undefined,
         }),
-        recordsReadSchema,
+        zAnalyticsRecordsRead,
       );
       expect(second.items.map((i) => i.dataSource)).toEqual(["kv"]);
       expect(second.nextCursor).toBeNull();
@@ -977,7 +988,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("is empty for an environment with no records", async () => {
       const empty = await read(
         url(emptyEnv, "records", fx.RANGE_ALL),
-        recordsReadSchema,
+        zAnalyticsRecordsRead,
       );
       expect(empty.items).toEqual([]);
       expect(empty.nextCursor).toBeNull();
@@ -991,7 +1002,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
       const before = await snapshotTenant(admin, world.A.tenant.tenantId);
       const out = await read(
         url(recordEnv, "record-versions", fx.RANGE_ALL),
-        recordVersionsPageSchema,
+        zAnalyticsRecordVersionsPage,
       );
       expect(out.window).toMatchObject(fx.RANGE_ALL);
       expect(out.items.map((i) => i.sourceId)).toEqual(ORDER);
@@ -1034,17 +1045,17 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("filters by source and by window", async () => {
       const kv = await read(
         url(recordEnv, "record-versions", { ...fx.RANGE_ALL, source: "kv" }),
-        recordVersionsPageSchema,
+        zAnalyticsRecordVersionsPage,
       );
       expect(kv.items.map((i) => i.sourceId)).toEqual(["kv/k1", "kv/k7"]);
       const d2 = await read(
         url(recordEnv, "record-versions", fx.RANGE_D2),
-        recordVersionsPageSchema,
+        zAnalyticsRecordVersionsPage,
       );
       expect(d2.items.map((i) => i.sourceId)).toEqual(ORDER.slice(0, 4));
       const none = await read(
         url(recordEnv, "record-versions", fx.RANGE_NONE),
-        recordVersionsPageSchema,
+        zAnalyticsRecordVersionsPage,
       );
       expect(none.items).toEqual([]);
     });
@@ -1060,7 +1071,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
             limit: 2,
             cursor,
           }),
-          recordVersionsPageSchema,
+          zAnalyticsRecordVersionsPage,
         );
         expect(page.items.length).toBeLessThanOrEqual(2);
         seen.push(...page.items.map((i) => i.sourceId));
@@ -1074,7 +1085,7 @@ describe("data views over the read scenarios (HTTP, viewer)", () => {
     it("is empty in an environment with no records", async () => {
       const empty = await read(
         url(emptyEnv, "record-versions", fx.RANGE_ALL),
-        recordVersionsPageSchema,
+        zAnalyticsRecordVersionsPage,
       );
       expect(empty.items).toEqual([]);
     });

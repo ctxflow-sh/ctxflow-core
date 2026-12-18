@@ -17,9 +17,11 @@ import { errorEnvelope } from "./error-envelope.ts";
 import { specOperations } from "./openapi.ts";
 import { seedEnvironment } from "./seed.ts";
 import { api, type Credential, type World } from "./world.ts";
-import { conversationPageSchema } from "../../shared/agent-read";
-import { pipelineRunPageSchema } from "../../shared/pipelines";
-import { tracePageSchema } from "../../shared/trace-read";
+import {
+  zAnalyticsConversationPageBody,
+  zAnalyticsPipelineRunPage,
+  zTracePage,
+} from "../../app/src/generated/api/zod.gen";
 
 /** An attribute value: a scalar or a list of strings. */
 export type Value = Attr | string[];
@@ -1135,21 +1137,21 @@ export async function seedReadWorld(
     server,
     owner,
     `${base}/conversations${query(RANGE_ALL)}`,
-    conversationPageSchema,
+    zAnalyticsConversationPageBody,
   );
   const alice = conversations.items.find((c) => c.key === "c-alice");
   const traces = await readOk(
     server,
     owner,
     `${base}/traces${query(RANGE_ALL)}`,
-    tracePageSchema,
+    zTracePage,
   );
   const trace = traces.items.find((t) => t.traceId === tid(CHUNK_TURNS.T2.n));
   const runs = await readOk(
     server,
     owner,
     `${base}/pipelines${query(RANGE_ALL)}`,
-    pipelineRunPageSchema,
+    zAnalyticsPipelineRunPage,
   );
   const run = runs.items.find((r) => r.name === "nightly");
   if (alice === undefined || trace === undefined || run === undefined) {

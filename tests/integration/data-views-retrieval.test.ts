@@ -21,14 +21,12 @@ import {
   type PipelineSpan,
 } from "./pipeline-spans.ts";
 import type {
-  EnvironmentCapabilities,
-  SignalCapability,
-} from "../../shared/capabilities";
-import type {
-  NeverChunkRow,
-  NeverDocumentRow,
-  NeverRetrieved,
-} from "../../shared/data-views";
+  AnalyticsEnvironmentCapabilitiesBody,
+  AnalyticsNeverChunkRow,
+  AnalyticsNeverDocumentRow,
+  AnalyticsNeverRetrievedBody,
+  AnalyticsSignalCapabilityBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -206,8 +204,8 @@ function neverRetrieved(
   tenant: Tenant,
   cookie: string,
   query = WINDOW,
-): Promise<NeverRetrieved> {
-  return getJson<NeverRetrieved>(
+): Promise<AnalyticsNeverRetrievedBody> {
+  return getJson<AnalyticsNeverRetrievedBody>(
     server,
     cookie,
     `/api/v1/environments/${tenant.environmentId}/data/never-retrieved?${query}`,
@@ -217,8 +215,8 @@ function neverRetrieved(
 function capabilities(
   tenant: Tenant,
   cookie: string,
-): Promise<EnvironmentCapabilities> {
-  return getJson<EnvironmentCapabilities>(
+): Promise<AnalyticsEnvironmentCapabilitiesBody> {
+  return getJson<AnalyticsEnvironmentCapabilitiesBody>(
     server,
     cookie,
     `/api/v1/environments/${tenant.environmentId}/capabilities`,
@@ -226,9 +224,9 @@ function capabilities(
 }
 
 function signalOf(
-  caps: EnvironmentCapabilities,
+  caps: AnalyticsEnvironmentCapabilitiesBody,
   signal: string,
-): SignalCapability {
+): AnalyticsSignalCapabilityBody {
   const found = caps.signals.find((s) => s.signal === signal);
   if (found === undefined) throw new Error(`no ${signal} in the capabilities`);
   return found;
@@ -291,7 +289,7 @@ const INDEX_EVENTS: IndexChange[] = [
   },
 ];
 
-const bySource = (a: NeverDocumentRow, b: NeverDocumentRow) =>
+const bySource = (a: AnalyticsNeverDocumentRow, b: AnalyticsNeverDocumentRow) =>
   `${a.sourceId}`.localeCompare(`${b.sourceId}`);
 
 describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () => {
@@ -385,7 +383,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const chunks = await neverRetrieved(a, cookieA, `${WINDOW}&level=chunks`);
     const page = chunks.result.value?.page;
     if (page?.level !== "chunks") throw new Error("no chunk page");
-    const rows: NeverChunkRow[] = [...page.items].sort((x, y) =>
+    const rows: AnalyticsNeverChunkRow[] = [...page.items].sort((x, y) =>
       x.chunkId.localeCompare(y.chunkId),
     );
     expect(rows).toEqual([

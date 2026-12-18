@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import type { EndUserSearchResult } from "../../shared/end-user-erasure";
 import {
   postTraces,
   sendJson,
@@ -9,6 +8,7 @@ import {
   type RunningServer,
 } from "./harness.ts";
 import { seedEnvironment, seedSession, seedTenant } from "./seed.ts";
+import type { ErasureSearchBody } from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -77,7 +77,7 @@ async function search(
   cookie: string,
   projectId: string,
   userId: string,
-): Promise<EndUserSearchResult> {
+): Promise<ErasureSearchBody> {
   const res = await sendJson(
     server,
     cookie,
@@ -86,7 +86,7 @@ async function search(
     { userId },
   );
   expect(res.status).toBe(200);
-  return (await res.json()) as EndUserSearchResult;
+  return (await res.json()) as ErasureSearchBody;
 }
 
 const id = (n: number) => n.toString(16).padStart(16, "0");

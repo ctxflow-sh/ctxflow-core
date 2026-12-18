@@ -13,20 +13,21 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
-import type { ActionCallPage, ActionUsersPage } from "../../shared/actions";
-import {
-  actionCallPageSchema,
-  actionUsersPageSchema,
-  toolStatsPageSchema,
-  toolTargetsPageSchema,
-} from "../../shared/actions";
-import {
-  conversationPageSchema,
-  turnDetailSchema,
-} from "../../shared/agent-read";
 import * as fx from "./reads-fixtures.ts";
 import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
 import type { z } from "zod";
+import {
+  zAnalyticsActionCallPageBody,
+  zAnalyticsActionUsersPageBody,
+  zAnalyticsConversationPageBody,
+  zAnalyticsToolStatsPageBody,
+  zAnalyticsToolTargetsPageBody,
+  zAnalyticsTurnDetailBody,
+} from "../../app/src/generated/api/zod.gen";
+import type {
+  AnalyticsActionCallPageBody,
+  AnalyticsActionUsersPageBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -272,7 +273,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   }, 240_000);
 
   it("counts per user match the seeded data, with the unattributed bucket", async () => {
-    const users = await getJson<ActionUsersPage>(
+    const users = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieA,
       `${base(a)}/users?${WINDOW}`,
@@ -319,7 +320,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     const total =
       users.items.reduce((n, u) => n + u.calls, 0) +
       (users.unattributed?.calls ?? 0);
-    const all = await getJson<ActionCallPage>(
+    const all = await getJson<AnalyticsActionCallPageBody>(
       server,
       cookieA,
       `${base(a)}/calls?${WINDOW}&limit=100`,
@@ -328,14 +329,14 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect(total).toBe(5);
 
     // Keyset pagination of users.
-    const first = await getJson<ActionUsersPage>(
+    const first = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieA,
       `${base(a)}/users?${WINDOW}&limit=1`,
     );
     expect(first.items.map((u) => u.userRef)).toEqual(["alice"]);
     expect(first.nextCursor).not.toBeNull();
-    const second = await getJson<ActionUsersPage>(
+    const second = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieA,
       `${base(a)}/users?${WINDOW}&limit=1&cursor=${encodeURIComponent(first.nextCursor ?? "")}`,
@@ -349,7 +350,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   });
 
   it("lists the calls of a user, of the unattributed bucket and in time range", async () => {
-    const aliceCalls = await getJson<ActionCallPage>(
+    const aliceCalls = await getJson<AnalyticsActionCallPageBody>(
       server,
       cookieA,
       `${base(a)}/calls?${WINDOW}&user=alice`,
@@ -367,12 +368,12 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect(first?.conversationRef).not.toBeNull();
     expect(aliceCalls.items[2]?.sides).toEqual(["client", "server"]);
 
-    const pageOne = await getJson<ActionCallPage>(
+    const pageOne = await getJson<AnalyticsActionCallPageBody>(
       server,
       cookieA,
       `${base(a)}/calls?${WINDOW}&user=alice&limit=2`,
     );
-    const pageTwo = await getJson<ActionCallPage>(
+    const pageTwo = await getJson<AnalyticsActionCallPageBody>(
       server,
       cookieA,
       `${base(a)}/calls?${WINDOW}&user=alice&limit=2&cursor=${encodeURIComponent(pageOne.nextCursor ?? "")}`,
@@ -380,7 +381,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect([...pageOne.items, ...pageTwo.items]).toEqual(aliceCalls.items);
     expect(pageTwo.nextCursor).toBeNull();
 
-    const none = await getJson<ActionCallPage>(
+    const none = await getJson<AnalyticsActionCallPageBody>(
       server,
       cookieA,
       `${base(a)}/calls?${WINDOW}&unattributed=true`,
@@ -392,7 +393,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     // `from` is inclusive and `to` exclusive on the arrival of the span: hours 1 and 2 only.
     const from = new Date(Number(T0 + HOUR)).toISOString();
     const to = new Date(Number(T0 + 3n * HOUR)).toISOString();
-    const ranged = await getJson<ActionUsersPage>(
+    const ranged = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieA,
       `${base(a)}/users?from=${from}&to=${to}`,
@@ -412,7 +413,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
 
   it("keeps tenants apart: another tenant's environment and agent are 404, own data is visible", async () => {
     // B sees only its own data.
-    const own = await getJson<ActionUsersPage>(
+    const own = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieB,
       `${base(b)}/users?${WINDOW}`,
@@ -456,13 +457,13 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   });
 
   it("keeps environments of one tenant apart", async () => {
-    const users = await getJson<ActionUsersPage>(
+    const users = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieA,
       `${base(a)}/users?${WINDOW}`,
     );
     expect(users.items.map((u) => u.userRef)).not.toContain("carol");
-    const other = await getJson<ActionUsersPage>(
+    const other = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieA,
       `${base(staging)}/users?${WINDOW}`,
@@ -474,7 +475,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
   });
 
   it("says unavailable, not 0, when identity is missing, and still lists calls", async () => {
-    const users = await getJson<ActionUsersPage>(
+    const users = await getJson<AnalyticsActionUsersPageBody>(
       server,
       cookieA,
       `${base(anonymous)}/users?${WINDOW}`,
@@ -484,7 +485,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
     expect(users.unavailable).toContain("Identity");
     expect(users.unavailable).toContain("session.id");
     for (const q of ["user=x", "unattributed=true"]) {
-      const calls = await getJson<ActionCallPage>(
+      const calls = await getJson<AnalyticsActionCallPageBody>(
         server,
         cookieA,
         `${base(anonymous)}/calls?${WINDOW}&${q}`,
@@ -492,7 +493,7 @@ describe("actions per end user (HTTP API, signed-in user)", () => {
       expect(calls.unavailable).toContain("Identity");
     }
     // Without a user filter the calls only need tools.
-    const all = await getJson<ActionCallPage>(
+    const all = await getJson<AnalyticsActionCallPageBody>(
       server,
       cookieA,
       `${base(anonymous)}/calls?${WINDOW}`,
@@ -597,7 +598,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
       const before = await snapshotTenant(admin, world.A.tenant.tenantId);
       const page = await read(
         callsUrl(actionEnv, fx.RANGE_ALL),
-        actionCallPageSchema,
+        zAnalyticsActionCallPageBody,
       );
       expect(page.unavailable).toBeNull();
       expect(page.nextCursor).toBeNull();
@@ -625,17 +626,17 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
     it("gives each call the id the turn page names it with, and the conversation ref of the conversations list", async () => {
       const page = await read(
         callsUrl(actionEnv, fx.RANGE_ALL),
-        actionCallPageSchema,
+        zAnalyticsActionCallPageBody,
       );
       const conversations = await read(
         `${env(actionEnv)}/conversations${fx.query(fx.RANGE_ALL)}`,
-        conversationPageSchema,
+        zAnalyticsConversationPageBody,
       );
       const refOf = new Map(conversations.items.map((c) => [c.key, c.ref]));
       for (const call of page.items) {
         const turn = await read(
           `${env(actionEnv)}/turns/${call.turnRef}`,
-          turnDetailSchema,
+          zAnalyticsTurnDetailBody,
         );
         const view = turn.toolCalls.find((t) => t.spanRef === call.id);
         expect([call.id, view?.toolName]).toEqual([call.id, call.toolName]);
@@ -651,7 +652,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
         extra: Record<string, string | number | undefined>,
       ) =>
         (
-          await read(callsUrl(actionEnv, extra), actionCallPageSchema)
+          await read(callsUrl(actionEnv, extra), zAnalyticsActionCallPageBody)
         ).items.map((c) => c.toolName);
       expect(await tools({ ...fx.RANGE_ALL, user: "alice" })).toEqual([
         "get_order",
@@ -673,7 +674,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
     it("pages with a cursor: the pages joined are the whole list, in order", async () => {
       const whole = await read(
         callsUrl(actionEnv, fx.RANGE_ALL),
-        actionCallPageSchema,
+        zAnalyticsActionCallPageBody,
       );
       const seen: string[] = [];
       let cursor: string | undefined;
@@ -681,7 +682,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
       do {
         const page = await read(
           callsUrl(actionEnv, { ...fx.RANGE_ALL, limit: 2, cursor }),
-          actionCallPageSchema,
+          zAnalyticsActionCallPageBody,
         );
         seen.push(...page.items.map((c) => c.id));
         cursor = page.nextCursor ?? undefined;
@@ -713,7 +714,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
     it("is empty for an environment with no calls", async () => {
       const empty = await read(
         callsUrl(emptyEnv, fx.RANGE_ALL),
-        actionCallPageSchema,
+        zAnalyticsActionCallPageBody,
       );
       expect(empty.items).toEqual([]);
     });
@@ -729,7 +730,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
       const before = await snapshotTenant(admin, world.A.tenant.tenantId);
       const page = await read(
         url(actionEnv, fx.RANGE_ALL),
-        toolStatsPageSchema,
+        zAnalyticsToolStatsPageBody,
       );
       expect(page.unavailable).toBeNull();
       expect(page.toolCount).toBe(2);
@@ -775,18 +776,21 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
     });
 
     it("filters by window and by agent", async () => {
-      const d2 = await read(url(actionEnv, fx.RANGE_D2), toolStatsPageSchema);
+      const d2 = await read(
+        url(actionEnv, fx.RANGE_D2),
+        zAnalyticsToolStatsPageBody,
+      );
       expect(d2.items.map((i) => [i.toolName, i.calls])).toEqual([
         ["update_order", 1],
       ]);
       const none = await read(
         url(actionEnv, fx.RANGE_NONE),
-        toolStatsPageSchema,
+        zAnalyticsToolStatsPageBody,
       );
       expect(none.items).toEqual([]);
       const agent = await read(
         url(actionEnv, { ...fx.RANGE_ALL, agent: "ops" }),
-        toolStatsPageSchema,
+        zAnalyticsToolStatsPageBody,
       );
       expect(agent.toolCount).toBe(2);
     });
@@ -794,7 +798,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
     it("is empty for an environment with no calls", async () => {
       const empty = await read(
         url(emptyEnv, fx.RANGE_ALL),
-        toolStatsPageSchema,
+        zAnalyticsToolStatsPageBody,
       );
       expect(empty.items).toEqual([]);
     });
@@ -805,7 +809,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
       `${env(actionEnv)}/actions/tools/targets${fx.query({ ...fx.RANGE_ALL, toolName: "update_order", ...extra })}`;
 
     it("lists the destinations of one tool, most calls first, a page at a time from offset", async () => {
-      const all = await read(url({}), toolTargetsPageSchema);
+      const all = await read(url({}), zAnalyticsToolTargetsPageBody);
       expect(all.targetCount).toBe(2);
       expect(all.nextOffset).toBeNull();
       expect(
@@ -820,12 +824,15 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
         ["http", "POST", "/customers/{id}", 2, "write"],
         ["db", "UPDATE", "client.orders", 1, "write"],
       ]);
-      const first = await read(url({ limit: 1 }), toolTargetsPageSchema);
+      const first = await read(
+        url({ limit: 1 }),
+        zAnalyticsToolTargetsPageBody,
+      );
       expect(first.items.map((t) => t.target)).toEqual(["/customers/{id}"]);
       expect(first.nextOffset).toBe(1);
       const second = await read(
         url({ limit: 1, offset: 1 }),
-        toolTargetsPageSchema,
+        zAnalyticsToolTargetsPageBody,
       );
       expect(second.items.map((t) => t.target)).toEqual(["client.orders"]);
       expect(second.nextOffset).toBeNull();
@@ -836,7 +843,7 @@ describe("action reads over the read scenarios (HTTP, viewer)", () => {
     it("counts calls, failures and remote or local per user, the unattributed bucket and the whole-slice summary", async () => {
       const page = await read(
         `${env(actionEnv)}/actions/users${fx.query(fx.RANGE_ALL)}`,
-        actionUsersPageSchema,
+        zAnalyticsActionUsersPageBody,
       );
       const zero = { remoteCalls: 0 };
       expect(page.items).toMatchObject([

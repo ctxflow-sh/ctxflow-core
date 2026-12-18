@@ -1,4 +1,9 @@
-import type { ApiKeyRejectionReason } from "#shared/tenancy";
+import type { EnvkeysKeyBody } from "@/generated/api/types.gen";
+
+/** Why ingestion rejected a request that can be attributed to a key. */
+export type ApiKeyRejectionReason = NonNullable<
+  EnvkeysKeyBody["lastRejectionReason"]
+>;
 
 /** One word per reason, as shown after "Rejected 2 min ago". */
 export const REJECTION_LABEL: Record<ApiKeyRejectionReason, string> = {

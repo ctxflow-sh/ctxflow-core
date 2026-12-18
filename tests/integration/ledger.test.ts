@@ -5,7 +5,6 @@
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { chainVerifyResponseSchema } from "../../shared/chain-verify";
 import { postTraces, startServer, type RunningServer } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 import {
@@ -15,6 +14,7 @@ import {
   snapshotTenant,
   type World,
 } from "./world.ts";
+import { zLedgerVerifyBody } from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 /** Superuser connection with triggers off (`session_replication_role = replica`): the append-only triggers also stop the superuser. */
@@ -375,7 +375,7 @@ describe("chain verify: tampering (done as superuser: a state the API cannot rea
 
       const res = await verifyRaw(cookie, t);
       expect(res.status).toBe(200);
-      expect(chainVerifyResponseSchema.parse(res.body)).toEqual({
+      expect(zLedgerVerifyBody.parse(res.body)).toEqual({
         ok: false,
         checked: 0,
         error: { seq, reason },
@@ -410,7 +410,7 @@ describe("chain verify: who may call it", () => {
       const res = await api(server, credential, "GET", path);
       if (ALLOWED.has(name)) {
         expect(res.status, name).toBe(200);
-        expect(chainVerifyResponseSchema.parse(res.body), name).toEqual({
+        expect(zLedgerVerifyBody.parse(res.body), name).toEqual({
           ok: true,
           checked: rows.length,
         });

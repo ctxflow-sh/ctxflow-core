@@ -1,5 +1,4 @@
 import { formatDateTime, formatDay } from "./format-time";
-import type { ConversationTopics } from "./agent-read";
 import { NO_VERSION } from "./version-key";
 
 /**
@@ -14,6 +13,14 @@ export interface DisplayName {
   label: string;
   /** `sdk`: a title the instrumentation declared; `derived`: composed from the facts. */
   origin: "sdk" | "derived";
+}
+
+/** What a conversation was about (the `topics` of a conversation summary): the names shown and the totals. */
+interface ConversationTopics {
+  documents: string[];
+  documentCount: number;
+  tools: string[];
+  toolCount: number;
 }
 
 /** Facts of a conversation. `sdkTitle` is `ConversationSummary.title`. */

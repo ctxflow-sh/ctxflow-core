@@ -42,17 +42,7 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
-import type {
-  ConversationSummary,
-  Page,
-  TurnDetail,
-  TurnSummary,
-} from "../../shared/agent-read";
-import type {
-  PipelineRunPage,
-  PipelineRunSummary,
-} from "../../shared/pipelines";
-import type { TraceDetail } from "../../shared/trace-read";
+import type { Page } from "../../shared/agent-read";
 import type {
   AnalyticsProvenanceGraph,
   AnalyticsAppCallRowsPage as AppCallRowsPage,
@@ -62,6 +52,12 @@ import type {
   AnalyticsPipelineRunDetail as PipelineRunDetail,
   AnalyticsProvenanceGraph as ProvenanceGraph,
   AnalyticsHealthBody as HealthSummary,
+  AnalyticsConversationSummaryBody,
+  AnalyticsPipelineRunPage,
+  AnalyticsPipelineRunSummary,
+  AnalyticsTurnDetailBody,
+  AnalyticsTurnSummary,
+  TraceDetail,
 } from "../../app/src/generated/api/types.gen";
 
 type ProvenanceNode = AnalyticsProvenanceGraph["nodes"][number];
@@ -96,7 +92,7 @@ const edgesOf = (tenant: Tenant) => edgesOfIn(admin, tenant);
 /** Runs of the environment as the API lists them (`GET .../pipelines?${WINDOW}`), by ref. */
 async function runsOf(tenant: Tenant) {
   const cookie = await seedSession(admin, tenant);
-  const page = await getJson<PipelineRunPage>(
+  const page = await getJson<AnalyticsPipelineRunPage>(
     server,
     cookie,
     `/api/v1/environments/${tenant.environmentId}/pipelines?${WINDOW}&limit=50`,
@@ -486,7 +482,7 @@ describe("steps, pipelines and step turns from the SDK spans (POST /v1/traces)",
     expect((await stepsOf(tenant)).map((s) => s.name)).toEqual(["summarize"]);
     // The step has no agent: the trace goes through the rules of today, synthesized turn included.
     const cookie = await seedSession(admin, tenant);
-    const turn = await getJson<TurnDetail>(
+    const turn = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookie,
       `${api(tenant)}/turns/${traceOf(1)}-${spanOf(1)}`,
@@ -632,7 +628,7 @@ describe("steps, pipelines and step turns from the SDK spans (POST /v1/traces)",
     await sendSpans(tenant, ...agentsInSteps(1, true));
     const cookie = await seedSession(admin, tenant);
     const turnOf = (span: number) =>
-      getJson<TurnDetail>(
+      getJson<AnalyticsTurnDetailBody>(
         server,
         cookie,
         `${api(tenant)}/turns/${traceOf(1)}-${spanOf(span)}`,
@@ -770,7 +766,7 @@ describe("steps, pipelines and step turns from the SDK spans (POST /v1/traces)",
     await sendSpans(tenant, ...shape(2, { chain: false, agentTokens: 17 }));
     const cookie = await seedSession(admin, tenant);
     const turnOf = (trace: number, span: number) =>
-      getJson<TurnDetail>(
+      getJson<AnalyticsTurnDetailBody>(
         server,
         cookie,
         `${api(tenant)}/turns/${traceOf(trace)}-${spanOf(span)}`,
@@ -994,21 +990,21 @@ async function readTurnOf(
   cookie: string,
   label: string,
 ): Promise<{ turnRef: string; call: string }> {
-  const conversations = await getJson<Page<ConversationSummary>>(
+  const conversations = await getJson<Page<AnalyticsConversationSummaryBody>>(
     server,
     cookie,
     `${api(tenant)}/conversations?${WINDOW}&limit=100`,
   );
   const conversation = conversations.items.find((c) => c.key === `s-${label}`);
   if (conversation === undefined) throw new Error(`no conversation s-${label}`);
-  const turns = await getJson<Page<TurnSummary>>(
+  const turns = await getJson<Page<AnalyticsTurnSummary>>(
     server,
     cookie,
     `${api(tenant)}/conversations/${conversation.ref}/turns`,
   );
   const first = turns.items[0];
   if (first === undefined) throw new Error("no turn");
-  const detail = await getJson<TurnDetail>(
+  const detail = await getJson<AnalyticsTurnDetailBody>(
     server,
     cookie,
     `${api(tenant)}/turns/${first.ref}`,
@@ -1436,7 +1432,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       }),
     );
 
-    const list = await getJson<PipelineRunPage>(
+    const list = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}&limit=50`,
@@ -1469,7 +1465,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       parentRef: pdfRun.ref,
       parentName: "pdf-ingest",
     });
-    const failed = await getJson<PipelineRunPage>(
+    const failed = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}&status=failed`,
@@ -1477,10 +1473,11 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     expect(failed.items.map((r) => r.name)).toEqual(["broken"]);
 
     // Search, filters, groups: the same dataset. A run of a trace is named by its step.
-    const runName = (r: PipelineRunSummary) => r.name ?? r.stepNames[0];
+    const runName = (r: AnalyticsPipelineRunSummary) =>
+      r.name ?? r.stepNames[0];
     const names = async (query: string) =>
       (
-        await getJson<PipelineRunPage>(
+        await getJson<AnalyticsPipelineRunPage>(
           server,
           cookie,
           `${api(tenant)}/pipelines?${WINDOW}&limit=50&${query}`,
@@ -1526,12 +1523,12 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     expect(
       await names("worker=idx-a&artifactKind=chunk&artifactRef=m-1"),
     ).toEqual([]);
-    const svcFirst = await getJson<PipelineRunPage>(
+    const svcFirst = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}&worker=svc&limit=3`,
     );
-    const svcSecond = await getJson<PipelineRunPage>(
+    const svcSecond = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}&worker=svc&limit=3&cursor=${svcFirst.nextCursor}`,
@@ -1616,7 +1613,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       svc: [2, 0, 0],
       "dedup-worker": [1, 0, 0],
     });
-    const groupPaged = await getJson<PipelineRunPage>(
+    const groupPaged = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}&groupBy=day&group=2027-01-15&limit=2`,
@@ -1646,7 +1643,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       "step=ocr",
       "artifactKind=chunk&artifactRef=m-1",
     ]) {
-      const theirs = await getJson<PipelineRunPage>(
+      const theirs = await getJson<AnalyticsPipelineRunPage>(
         server,
         otherCookie,
         `${api(other)}/pipelines?${WINDOW}&${query}`,
@@ -1743,7 +1740,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     // And the other way: B sees only its own rows.
     const namesB = async (query: string) =>
       (
-        await getJson<PipelineRunPage>(
+        await getJson<AnalyticsPipelineRunPage>(
           server,
           cookie,
           `${api(envB)}/pipelines?${WINDOW}&limit=50&${query}`,
@@ -1764,12 +1761,12 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       ).workers,
     ).toEqual(["b-worker", "svc"]);
     // Paging by keyset: two pages of two give the same rows as one.
-    const first = await getJson<PipelineRunPage>(
+    const first = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}&limit=2`,
     );
-    const second = await getJson<PipelineRunPage>(
+    const second = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}&limit=2&cursor=${first.nextCursor}`,
@@ -1986,7 +1983,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const plain = await seedTenant(admin, "pv-uc16-plain");
     const plainCookie = await seedSession(admin, plain);
     await send(plain, chunkReadBody("1", "09:00:00", ["x-1"], [hash(5)]));
-    const none = await getJson<PipelineRunPage>(
+    const none = await getJson<AnalyticsPipelineRunPage>(
       server,
       plainCookie,
       `${api(plain)}/pipelines?${WINDOW}`,
@@ -2142,7 +2139,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
       );
       expect([template, rows.items.length]).toEqual([template, found]);
     }
-    const list = await getJson<PipelineRunPage>(
+    const list = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}`,
@@ -2199,7 +2196,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const tenant = await seedTenant(admin, "pv-turn-step");
     const cookie = await seedSession(admin, tenant);
     await sendSpans(tenant, ...agentsInSteps(1, true));
-    const list = await getJson<PipelineRunPage>(
+    const list = await getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}`,
@@ -2218,7 +2215,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     ]);
     const turnRef = extract?.turns[0]?.ref;
     if (turnRef === undefined) throw new Error("turn");
-    const turn = await getJson<TurnDetail>(
+    const turn = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookie,
       `${api(tenant)}/turns/${turnRef}`,
@@ -2236,7 +2233,7 @@ describe("provenance reads over HTTP: chain of an item, runs and forward walk, A
     const outsideCookie = await seedSession(admin, outside);
     await send(outside, chunkReadBody("1", "09:00:00", ["c-1"], [hex("1")]));
     const { turnRef: plainRef } = await readTurnOf(outside, outsideCookie, "1");
-    const plain = await getJson<TurnDetail>(
+    const plain = await getJson<AnalyticsTurnDetailBody>(
       server,
       outsideCookie,
       `${api(outside)}/turns/${plainRef}`,
@@ -2346,7 +2343,7 @@ describe("freshness of the chain at the read and inputs that did not get through
   /** Chunk validity and stale context of the item of the read `label`, as the turn page gives them. */
   async function lineageOf(tenant: Tenant, cookie: string) {
     const { turnRef } = await readTurnOf(tenant, cookie, "1");
-    const turn = await getJson<TurnDetail>(
+    const turn = await getJson<AnalyticsTurnDetailBody>(
       server,
       cookie,
       `${api(tenant)}/turns/${turnRef}`,
@@ -2719,7 +2716,7 @@ describe("freshness of the chain at the read and inputs that did not get through
     return { tenant, cookie };
   }
   const runsOfApi = (tenant: Tenant, cookie: string) =>
-    getJson<PipelineRunPage>(
+    getJson<AnalyticsPipelineRunPage>(
       server,
       cookie,
       `${api(tenant)}/pipelines?${WINDOW}`,
@@ -2732,7 +2729,7 @@ describe("freshness of the chain at the read and inputs that did not get through
     expect(run).toMatchObject({ status: "failed", notThrough: 1 });
     // The group of runs with inputs not through holds the run.
     const ntGroup = (query: string) =>
-      getJson<PipelineRunPage>(
+      getJson<AnalyticsPipelineRunPage>(
         server,
         open.cookie,
         `${api(open.tenant)}/pipelines?${WINDOW}&groupBy=status&group=notThrough${query}`,

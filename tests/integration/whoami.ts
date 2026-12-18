@@ -7,7 +7,7 @@
  * treat a missing or unknown `kind` as "unknown", not as an error.
  */
 import { z } from "zod";
-import { ENVIRONMENT_KINDS } from "./environment-status";
+import { ENVIRONMENT_KINDS } from "../../shared/environment-status";
 
 /** Response of `GET /v1/whoami`: the key's project and environment and when data last arrived. */
 export const whoamiResponseSchema = z.object({

@@ -3,10 +3,13 @@ import { gunzipSync } from "node:zlib";
 import type postgres from "postgres";
 import { inject } from "vitest";
 import { startBuiltServer, type RunningServer } from "../support/server.ts";
-import type { ConversationSummary, Page } from "../../shared/agent-read";
+import type { Page } from "../../shared/agent-read";
 import type { OmissionKind } from "../../shared/omissions";
 import { AUTH_SECRET, seedTenant, type Tenant } from "./seed.ts";
-import type { AnalyticsOmissionPageBody as OmissionPage } from "../../app/src/generated/api/types.gen";
+import type {
+  AnalyticsOmissionPageBody as OmissionPage,
+  AnalyticsConversationSummaryBody,
+} from "../../app/src/generated/api/types.gen";
 
 export type { RunningServer };
 
@@ -106,7 +109,7 @@ export async function omissionsByConversation(
 ): Promise<Record<string, Partial<Record<OmissionKind, number>>>> {
   const keyOf = new Map(
     (
-      await getJson<Page<ConversationSummary>>(
+      await getJson<Page<AnalyticsConversationSummaryBody>>(
         server,
         cookie,
         `${base}/conversations?${WINDOW}&limit=100`,

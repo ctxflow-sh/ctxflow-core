@@ -86,19 +86,19 @@ The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, c
 
 ### Layout
 
-| Path                 | What it is                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `go/`                | The server: one Go module (`cmd/ctxflow`, `internal/<module>`, migrations)                              |
-| `go/migrations/`     | The schema, as goose migrations (the baseline plus every change after it)                               |
-| `go/openapi.json`    | The OpenAPI document of the API, produced by the Go binary                                              |
-| `app/`               | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                                                      |
-| `app/src/generated/` | The API client of the web UI, generated from `go/openapi.json`                                          |
-| `shared/`            | Code the web UI and the tests share (display rules, constants; roles and error codes generated from Go) |
-| `tests/`             | Integration, e2e and upgrade suites: black-box over HTTP against the binary                             |
-| `scripts/`           | Scripts of the TypeScript side (API client check, quality ratchet)                                      |
-| `docker/`            | The image entrypoint and the script that creates the database roles                                     |
-| `deploy/`            | The self-hosting kit (compose stack, Caddy, backups): [deploy/README.md](deploy/README.md)              |
-| `docs/`              | [Getting started](docs/onboarding.md): sign-in, projects, API keys, the read API                        |
+| Path                 | What it is                                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `go/`                | The server: one Go module (`cmd/ctxflow`, `internal/<module>`, migrations)                                                             |
+| `go/migrations/`     | The schema, as goose migrations (the baseline plus every change after it)                                                              |
+| `go/openapi.json`    | The OpenAPI document of the API, produced by the Go binary                                                                             |
+| `app/`               | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                                                                                     |
+| `app/src/generated/` | The API client, types and zod schemas of the web UI and the tests, generated from `go/openapi.json`                                    |
+| `shared/`            | What the web UI and the tests share that Go does not define: display rules and constants (roles and error codes are generated from Go) |
+| `tests/`             | Integration, e2e and upgrade suites: black-box over HTTP against the binary                                                            |
+| `scripts/`           | Scripts of the TypeScript side (API client check, quality ratchet)                                                                     |
+| `docker/`            | The image entrypoint and the script that creates the database roles                                                                    |
+| `deploy/`            | The self-hosting kit (compose stack, Caddy, backups): [deploy/README.md](deploy/README.md)                                             |
+| `docs/`              | [Getting started](docs/onboarding.md): sign-in, projects, API keys, the read API                                                       |
 
 How `go/` is layered and which rules are enforced: [go/ARCHITECTURE.md](go/ARCHITECTURE.md). Rules for contributors: [AGENTS.md](AGENTS.md).
 
