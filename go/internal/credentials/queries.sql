@@ -34,3 +34,7 @@ DELETE FROM apikey WHERE expires_at IS NOT NULL AND expires_at < now();
 -- name: ProjectExists :one
 -- Whether the tenant has the project (the row-level security policy of the transaction applies too).
 SELECT id FROM project WHERE tenant_id = @tenant_id AND id = @id;
+
+-- name: DeleteOwnedKey :exec
+-- Deletes a credential of a reference (the compensation of a failed creation); no error when it is gone.
+DELETE FROM apikey WHERE config_id = @config_id AND reference_id = @reference_id AND id = @id;

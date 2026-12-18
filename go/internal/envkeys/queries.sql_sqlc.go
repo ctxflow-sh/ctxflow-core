@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+const deleteKey = `-- name: DeleteKey :exec
+DELETE FROM api_key
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND id = $4
+`
+
+type DeleteKeyParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	ID            string
+}
+
+// Deletes a key that was never handed out (the compensation of a failed creation); no error when it is gone.
+func (q *Queries) DeleteKey(ctx context.Context, arg DeleteKeyParams) error {
+	_, err := q.db.Exec(ctx, deleteKey,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.ID,
+	)
+	return err
+}
+
 const environmentExists = `-- name: EnvironmentExists :one
 SELECT EXISTS (
     SELECT 1 FROM environment WHERE tenant_id = $1 AND project_id = $2 AND id = $3

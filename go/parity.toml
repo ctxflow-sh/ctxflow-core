@@ -21,4 +21,5 @@ files = [
   "tests/integration/world.test.ts",
   "tests/integration/license-activation.test.ts",
   "tests/integration/license.test.ts",
+  "tests/integration/project-export.test.ts",
 ]
