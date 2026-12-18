@@ -14,5 +14,6 @@ export default defineConfig({
       operations: { strategy: "flat" },
     },
     { name: "@tanstack/vue-query", comments: false },
+    { name: "zod", comments: false },
   ],
 });
