@@ -53,7 +53,11 @@ func (o object) field(name string) (any, bool) {
 	return v, ok
 }
 
-func isInteger(f float64) bool { return !math.IsInf(f, 0) && !math.IsNaN(f) && f == math.Trunc(f) }
+// maxSafeInteger is Number.MAX_SAFE_INTEGER: zod's int() accepts no integer beyond it.
+const maxSafeInteger = 1<<53 - 1
+
+// isInteger is Number.isSafeInteger.
+func isInteger(f float64) bool { return math.Abs(f) <= maxSafeInteger && f == math.Trunc(f) }
 
 const maxUint32 = 0xffffffff
 

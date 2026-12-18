@@ -23,7 +23,7 @@ type Service struct {
 	pool   *db.Pool
 	ledger *ledger.Service
 	texts  *spantext.Service
-	getenv func(string) string
+	cap    HardCapSource
 	log    *slog.Logger
 	now    func() time.Time
 
@@ -36,9 +36,9 @@ type pendingIgnored struct {
 	tried time.Time
 }
 
-// NewService returns a Service. getenv reads the limits of the deployment.
-func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, getenv func(string) string, log *slog.Logger) *Service {
-	return &Service{pool: pool, ledger: l, texts: t, getenv: getenv, log: log, now: time.Now, pending: map[string]*pendingIgnored{}}
+// NewService returns a Service; cap says the monthly hard cap of an organization.
+func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, cap HardCapSource, log *slog.Logger) *Service {
+	return &Service{pool: pool, ledger: l, texts: t, cap: cap, log: log, now: time.Now, pending: map[string]*pendingIgnored{}}
 }
 
 // StoresText is «Store text» of the project of the chain.
@@ -68,12 +68,17 @@ func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRe
 
 // checkHardCap refuses a request when the organization ingested its hard cap of spans this month. No cap, no query.
 func (s *Service) checkHardCap(ctx context.Context, c ledger.Context) error {
-	limit, ok := HardCap(s.getenv)
+	limit, ok, err := s.cap.HardCap(ctx, c.TenantID)
+	if err != nil {
+		// Ingest fails open: it must not drop data because the limits could not be read.
+		s.log.Error("limits: could not read the limits, no hard cap", "error", err)
+		return nil
+	}
 	if !ok {
 		return nil
 	}
 	var used int64
-	err := db.WithTenant(ctx, s.pool, c.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) (err error) {
+	err = db.WithTenant(ctx, s.pool, c.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) (err error) {
 		used, err = spansInMonth(ctx, tx, c.TenantID, s.now())
 		return err
 	})

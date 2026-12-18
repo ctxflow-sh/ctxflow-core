@@ -60,8 +60,9 @@ func ParseLimits(getenv func(string) string) (Limits, error) {
 		if text == "" {
 			return fallback
 		}
-		v, err := strconv.ParseInt(text, 10, 64)
-		if err != nil || v < 1 || v > upper {
+		f, ok := jsNumber(text)
+		v := int64(f)
+		if !ok || f != math.Trunc(f) || f < 1 || f > float64(upper) {
 			errs = append(errs, fmt.Sprintf("%s must be a whole number from 1 to %d, or empty for the default of %d (got %q)", name, upper, fallback, text))
 			return fallback
 		}
@@ -75,4 +76,14 @@ func ParseLimits(getenv func(string) string) (Limits, error) {
 		return Limits{}, fmt.Errorf("%s", strings.Join(errs, "\n"))
 	}
 	return l, nil
+}
+
+// jsNumber reads text like Number() of JavaScript for a decimal: `1e6` and `1000.0` are numbers; false for text that
+// is not a finite number.
+func jsNumber(text string) (float64, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+		return 0, false
+	}
+	return f, true
 }

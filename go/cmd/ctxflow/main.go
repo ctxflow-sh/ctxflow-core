@@ -85,10 +85,13 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	contract := api.New(api.Config{Auth: guard.DenyAll{}, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
 	limits, err := ingest.ParseLimits(os.Getenv)
+	if err == nil {
+		err = ingest.ValidateLimits(os.Getenv)
+	}
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), os.Getenv, logger)
+	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger)
 	ingest.NewHandler(ingestService, apikeys.NewService(pool), limits, logger).Register(contract)
 	handler, err := contract.Handler()
 	if err != nil {

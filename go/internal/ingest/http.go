@@ -154,9 +154,10 @@ func (h *Handler) ingest(w http.ResponseWriter, r *http.Request, format WireForm
 		fail(w, FormatJSON, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Type must be application/x-protobuf or application/json")
 		return nil
 	}
-	encoding := strings.ToLower(r.Header.Get("Content-Encoding"))
-	if encoding == "" {
-		encoding = "identity"
+	// An absent header is identity; an empty one is not, and repeated headers are joined as Node does.
+	encoding := "identity"
+	if values := r.Header.Values("Content-Encoding"); len(values) > 0 {
+		encoding = strings.ToLower(strings.Join(values, ", "))
 	}
 	if encoding != "gzip" && encoding != "identity" {
 		fail(w, format, http.StatusUnsupportedMediaType, rpcInvalidArgument, "Content-Encoding must be gzip or identity")
