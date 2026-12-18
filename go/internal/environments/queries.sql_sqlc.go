@@ -70,17 +70,20 @@ func (q *Queries) InsertEnvironment(ctx context.Context, arg InsertEnvironmentPa
 }
 
 const listEnvironments = `-- name: ListEnvironments :many
-SELECT id, tenant_id, project_id, name, slug, created_at, ignored_attributes, deleted_at, ledger_retention_days FROM environment WHERE tenant_id = $1 AND project_id = $2 ORDER BY created_at, id
+SELECT id, tenant_id, project_id, name, slug, created_at, ignored_attributes, deleted_at, ledger_retention_days FROM environment
+WHERE tenant_id = $1 AND project_id = $2 AND ($3::text IS NULL OR id = $3::text)
+ORDER BY created_at, id
 `
 
 type ListEnvironmentsParams struct {
 	TenantID  string
 	ProjectID string
+	Only      *string
 }
 
 // The live environments of a project, oldest first.
 func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsParams) ([]Environment, error) {
-	rows, err := q.db.Query(ctx, listEnvironments, arg.TenantID, arg.ProjectID)
+	rows, err := q.db.Query(ctx, listEnvironments, arg.TenantID, arg.ProjectID, arg.Only)
 	if err != nil {
 		return nil, err
 	}
@@ -113,11 +116,13 @@ const listProjectKeys = `-- name: ListProjectKeys :many
 SELECT environment_id, id, name, prefix, created_at, last_used_at, revoked_at, last_rejected_at, last_rejection_reason, replaced_by_id
 FROM api_key
 WHERE tenant_id = $1 AND project_id = $2
+  AND ($3::text IS NULL OR environment_id = $3::text)
 `
 
 type ListProjectKeysParams struct {
 	TenantID  string
 	ProjectID string
+	Only      *string
 }
 
 type ListProjectKeysRow struct {
@@ -135,7 +140,7 @@ type ListProjectKeysRow struct {
 
 // The keys of a project (the summary columns, never the hash), to derive the status of its environments.
 func (q *Queries) ListProjectKeys(ctx context.Context, arg ListProjectKeysParams) ([]ListProjectKeysRow, error) {
-	rows, err := q.db.Query(ctx, listProjectKeys, arg.TenantID, arg.ProjectID)
+	rows, err := q.db.Query(ctx, listProjectKeys, arg.TenantID, arg.ProjectID, arg.Only)
 	if err != nil {
 		return nil, err
 	}

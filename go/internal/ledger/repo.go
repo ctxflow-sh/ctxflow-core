@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -143,4 +144,46 @@ func saveEndUserTraces(ctx context.Context, tx db.TenantTx, c Context, users []E
 		}
 	}
 	return nil
+}
+
+// readPageSize is the rows a verification reads at once.
+const readPageSize = 1000
+
+// readFloor is the floor a retention cut stored for the chain, nil when it has none.
+func readFloor(ctx context.Context, tx db.TenantTx, c Context) (*Floor, error) {
+	row, err := New(db.Q(tx)).ChainFloor(ctx, ChainFloorParams(c))
+	if errors.Is(err, db.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ledger: read floor: %w", err)
+	}
+	return &Floor{Seq: row.Seq, Hash: row.Hash, ReceivedAt: row.ReceivedAt}, nil
+}
+
+// readPage is the next page of stored rows after afterSeq, by seq.
+func readPage(ctx context.Context, tx db.TenantTx, c Context, afterSeq int64) ([]StoredEvent, error) {
+	rows, err := New(db.Q(tx)).ChainPage(ctx, ChainPageParams{
+		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, AfterSeq: afterSeq, PageSize: readPageSize,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ledger: read page: %w", err)
+	}
+	out := make([]StoredEvent, len(rows))
+	for i, r := range rows {
+		out[i] = StoredEvent(r)
+	}
+	return out, nil
+}
+
+// readHead is the stored head of the chain; the zero Head when it has none.
+func readHead(ctx context.Context, tx db.TenantTx, c Context) (Head, error) {
+	row, err := New(db.Q(tx)).ChainHead(ctx, ChainHeadParams(c))
+	if errors.Is(err, db.ErrNoRows) {
+		return Head{}, nil
+	}
+	if err != nil {
+		return Head{}, fmt.Errorf("ledger: read head: %w", err)
+	}
+	return Head(row), nil
 }

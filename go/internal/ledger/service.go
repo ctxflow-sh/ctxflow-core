@@ -138,3 +138,62 @@ func writeRows(ctx context.Context, tx db.TenantTx, c Context, rows []NewEvent, 
 	}
 	return nil
 }
+
+// Verification is the result of a chain verification.
+type Verification struct {
+	// OK is false when Failure is set.
+	OK bool
+	// Checked is the events checked: those after the floor up to the head.
+	Checked int64
+	// Floor is the seq of the floor a retention cut stored; nil for a chain never cut.
+	Floor   *int64
+	Failure *Failure
+}
+
+// Verify checks the chain from its retention floor to its head in one snapshot: gapless seq, prev_hash links, hashes,
+// the columns derived from the payloads, that every span references a resource and a scope stored earlier (and still
+// stored), and the head. It reads the whole remaining chain and writes nothing.
+func (s *Service) Verify(ctx context.Context, tenantID, limitProjectID, environmentID string) (out Verification, err error) {
+	err = db.WithEnvironment(ctx, s.pool, tenantID, limitProjectID, environmentID, db.EnvironmentOptions{Snapshot: true},
+		func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
+			out, err = verifyChain(ctx, tx, Context{TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID})
+			return err
+		})
+	return out, err
+}
+
+func verifyChain(ctx context.Context, tx db.TenantTx, c Context) (Verification, error) {
+	floor, err := readFloor(ctx, tx, c)
+	if err != nil {
+		return Verification{}, err
+	}
+	state := NewVerifyState(floor)
+	for {
+		page, err := readPage(ctx, tx, c, state.ExpectedSeq-1)
+		if err != nil {
+			return Verification{}, err
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, row := range page {
+			if f := state.Verify(c, row); f != nil {
+				return Verification{Failure: f}, nil
+			}
+		}
+	}
+	head, err := readHead(ctx, tx, c)
+	if err != nil {
+		return Verification{}, err
+	}
+	length := state.ExpectedSeq - 1
+	if head.Seq != length || !sameText(head.Hash, state.PrevHash) {
+		return Verification{Failure: &Failure{Seq: length, Reason: "chain head mismatch"}}, nil
+	}
+	out := Verification{OK: true, Checked: length}
+	if floor != nil {
+		out.Floor = &floor.Seq
+		out.Checked -= floor.Seq
+	}
+	return out, nil
+}

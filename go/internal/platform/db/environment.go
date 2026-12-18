@@ -54,6 +54,12 @@ type EnvironmentOptions struct {
 // refuses any other project. It returns a apierr NOT_FOUND when the tenant has no such environment, and the same
 // for a caller limited to another project, so an environment of another tenant is never told apart from one that does
 // not exist. The tenant setting and the lookup travel in one round trip.
+//
+// A transaction of WithEnvironment plans every statement with its own parameter values (plan_cache_mode =
+// force_custom_plan, in the same round trip as the tenant). The readers of an environment take optional filters
+// (`@x IS NULL OR col = @x`): Postgres may switch a prepared statement to a generic plan after a few runs, and a generic
+// plan cannot narrow on a filter whose value it does not know (measured: 1.7 ms became 55 s in the statement-caching
+// exec mode). Setting it here, and not per reader, means no reader can forget it.
 func WithEnvironment(ctx context.Context, p *Pool, tenantID, limitProjectID, environmentID string, o EnvironmentOptions, fn func(ctx context.Context, tx TenantTx, env Environment) error) error {
 	if tenantID == "" {
 		return errors.New("db: empty tenantID")
@@ -87,7 +93,7 @@ func lookupEnvironment(ctx context.Context, tx pgx.Tx, tenantID, limitProjectID,
 		only = &limitProjectID
 	}
 	var b pgx.Batch
-	b.Queue(`select set_config('app.tenant_id', $1, true), set_config('app.project_id', '', true)`, tenantID)
+	b.Queue(`select set_config('app.tenant_id', $1, true), set_config('app.project_id', '', true), set_config('plan_cache_mode', 'force_custom_plan', true)`, tenantID)
 	b.Queue(lookupEnvironmentSQL, tenantID, environmentID, only)
 	br := tx.SendBatch(ctx, &b)
 	if _, err := br.Exec(); err != nil {

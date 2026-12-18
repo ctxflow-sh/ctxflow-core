@@ -112,13 +112,14 @@ type StatusRow struct {
 
 // readStatuses reads the environments of a project with their ingest status. The keys come in one query for the whole
 // project, and the signals in one per environment.
-func readStatuses(ctx context.Context, tx db.TenantTx, tenantID, projectID, role string, now time.Time) ([]StatusRow, error) {
+// readStatuses is the status of every environment of a project, or only of the environment `only` (nil: all).
+func readStatuses(ctx context.Context, tx db.TenantTx, tenantID, projectID string, only *string, role string, now time.Time) ([]StatusRow, error) {
 	q := New(db.Q(tx))
-	envs, err := q.ListEnvironments(ctx, ListEnvironmentsParams{TenantID: tenantID, ProjectID: projectID})
+	envs, err := q.ListEnvironments(ctx, ListEnvironmentsParams{TenantID: tenantID, ProjectID: projectID, Only: only})
 	if err != nil {
 		return nil, fmt.Errorf("list environments: %w", err)
 	}
-	keyRows, err := q.ListProjectKeys(ctx, ListProjectKeysParams{TenantID: tenantID, ProjectID: projectID})
+	keyRows, err := q.ListProjectKeys(ctx, ListProjectKeysParams{TenantID: tenantID, ProjectID: projectID, Only: only})
 	if err != nil {
 		return nil, fmt.Errorf("list keys: %w", err)
 	}
