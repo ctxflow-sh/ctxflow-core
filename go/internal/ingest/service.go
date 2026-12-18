@@ -1,0 +1,127 @@
+package ingest
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
+)
+
+// ignoredWriteEvery is the least time between two writes of the ignored attributes of one environment.
+const ignoredWriteEvery = time.Minute
+
+// ErrHardCap means the organization is at or over its monthly span hard cap.
+var ErrHardCap = errors.New("monthly span limit reached")
+
+// Service is the use case of ingestion: from a decoded request to the ledger.
+type Service struct {
+	pool   *db.Pool
+	ledger *ledger.Service
+	texts  *spantext.Service
+	getenv func(string) string
+	log    *slog.Logger
+	now    func() time.Time
+
+	mu      sync.Mutex
+	pending map[string]*pendingIgnored
+}
+
+type pendingIgnored struct {
+	tally *Tally
+	tried time.Time
+}
+
+// NewService returns a Service. getenv reads the limits of the deployment.
+func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, getenv func(string) string, log *slog.Logger) *Service {
+	return &Service{pool: pool, ledger: l, texts: t, getenv: getenv, log: log, now: time.Now, pending: map[string]*pendingIgnored{}}
+}
+
+// StoresText is «Store text» of the project of the chain.
+func (s *Service) StoresText(ctx context.Context, c ledger.Context) (bool, error) {
+	return s.texts.ProjectStoresText(ctx, c)
+}
+
+// Ingest splits a decoded request, checks the monthly hard cap and appends it. It returns ErrHardCap when the
+// organization is at or over the cap, ledger.ErrBatchTooLarge for a batch over the append limit, and a Rejection or
+// TooLarge for a request the conventions refuse.
+func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRequest, storeText bool, limits Limits) error {
+	batch, err := ToLedgerBatch(request, storeText, limits)
+	if err != nil {
+		return err
+	}
+	if len(batch.Batch.Spans) > 0 {
+		if err := s.checkHardCap(ctx, c); err != nil {
+			return err
+		}
+		if _, err := s.ledger.Append(ctx, c, batch.Batch, spantext.Hook(c, batch.Texts)); err != nil {
+			return err
+		}
+	}
+	s.recordIgnored(c, batch.Ignored)
+	return nil
+}
+
+// checkHardCap refuses a request when the organization ingested its hard cap of spans this month. No cap, no query.
+func (s *Service) checkHardCap(ctx context.Context, c ledger.Context) error {
+	limit, ok := HardCap(s.getenv)
+	if !ok {
+		return nil
+	}
+	var used int64
+	err := db.WithTenant(ctx, s.pool, c.TenantID, db.Options{}, func(ctx context.Context, tx db.TenantTx) (err error) {
+		used, err = spansInMonth(ctx, tx, c.TenantID, s.now())
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if used >= limit {
+		return ErrHardCap
+	}
+	return nil
+}
+
+// recordIgnored keeps what was left out of a request and writes it in the background, at most once a minute per
+// environment: what was left out is counted, never silent.
+func (s *Service) recordIgnored(c ledger.Context, tally *Tally) {
+	s.mu.Lock()
+	entry, ok := s.pending[c.EnvironmentID]
+	if !ok {
+		if tally.Total() == 0 {
+			s.mu.Unlock()
+			return
+		}
+		entry = &pendingIgnored{tally: NewTally()}
+		s.pending[c.EnvironmentID] = entry
+	}
+	entry.tally.Merge(tally)
+	now := s.now()
+	if entry.tally.Total() == 0 || now.Sub(entry.tried) < ignoredWriteEvery {
+		s.mu.Unlock()
+		return
+	}
+	entry.tried = now
+	batch := entry.tally
+	entry.tally = NewTally()
+	s.mu.Unlock()
+	go s.writeIgnored(c, batch, now, entry)
+}
+
+func (s *Service) writeIgnored(c ledger.Context, batch *Tally, now time.Time, entry *pendingIgnored) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err := db.WithTenant(ctx, s.pool, c.TenantID, db.Options{ProjectID: c.ProjectID}, func(ctx context.Context, tx db.TenantTx) error {
+		return mergeIgnored(ctx, tx, c, batch, now)
+	})
+	if err != nil {
+		s.mu.Lock()
+		entry.tally.Merge(batch)
+		s.mu.Unlock()
+		s.log.Error("ingest: ignored attributes not recorded", "error", err)
+	}
+}

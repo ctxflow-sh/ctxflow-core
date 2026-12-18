@@ -12,7 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/instance"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/config"
@@ -20,6 +23,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 )
 
 // shutdownGrace is how long in-flight requests get to finish after a stop signal.
@@ -80,6 +84,12 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	// No credential check exists yet: DenyAll refuses every guarded operation until it does.
 	contract := api.New(api.Config{Auth: guard.DenyAll{}, Logger: logger, Version: version})
 	instance.Register(contract, instance.NewRepo(pool))
+	limits, err := ingest.ParseLimits(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	ingestService := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), os.Getenv, logger)
+	ingest.NewHandler(ingestService, apikeys.NewService(pool), limits, logger).Register(contract)
 	handler, err := contract.Handler()
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)

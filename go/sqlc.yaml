@@ -40,6 +40,34 @@ sql:
         <<: *gogen
         package: instance
         out: internal/instance
+  - <<: *module
+    queries: internal/ledger/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: ledger
+        out: internal/ledger
+  - <<: *module
+    queries: internal/apikeys/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: apikeys
+        out: internal/apikeys
+  - <<: *module
+    queries: internal/spantext/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: spantext
+        out: internal/spantext
+  - <<: *module
+    queries: internal/ingest/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: ingest
+        out: internal/ingest
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
