@@ -13,7 +13,7 @@ import (
 const labelSpans = `-- name: LabelSpans :many
 SELECT DISTINCT ON (trace_id, span_id) trace_id, span_id, parent_span_id, started_at, ended_at, status, conversation_key, end_user_ref, pipeline_ref, step_name, turn_kind, tool_kind, agent_name, agent_key, llm_operation, llm_model, llm_tokens_in, llm_tokens_out
 FROM span
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND trace_id = ANY($4::text[])
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND received_at >= $4 AND trace_id = ANY($5::text[])
 ORDER BY trace_id, span_id, seq DESC
 `
 
@@ -21,6 +21,7 @@ type LabelSpansParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	TraceIds      []string
 }
 
@@ -52,6 +53,7 @@ func (q *Queries) LabelSpans(ctx context.Context, arg LabelSpansParams) ([]Label
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.TraceIds,
 	)
 	if err != nil {
@@ -99,29 +101,30 @@ FROM (
   SELECT tenant_id, project_id, environment_id, seq, trace_ref, span_ref, trace_id, span_id, parent_span_id, name, kind, service_name, scope_name, scope_version, started_at, ended_at, received_at, duration_ms, status, sort_num FROM (
     SELECT n.tenant_id, n.project_id, n.environment_id, n.seq, n.trace_ref, n.span_ref, n.trace_id, n.span_id, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status, (CASE WHEN TRUE THEN n.duration_ms END) AS sort_num
     FROM span n
-    WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.environment_id = $3
-    AND n.received_at >= $4 AND n.received_at < $5
-    AND ($6::text IS NULL OR n.trace_id = $6::text)
-    AND ($7::text IS NULL OR n.span_id = $7::text)
-      AND ($8::text IS NULL OR n.service_name = $8::text)
-    AND ($9::text IS NULL OR n.status = $9::text)
-    AND ($10::text IS NULL OR n.name ILIKE $10::text OR n.trace_id ILIKE $10::text
-         OR n.span_id ILIKE $10::text)
+    WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.environment_id = $3 AND n.received_at >= $4
+    AND n.received_at >= $5 AND n.received_at < $6
+    AND ($7::text IS NULL OR n.trace_id = $7::text)
+    AND ($8::text IS NULL OR n.span_id = $8::text)
+      AND ($9::text IS NULL OR n.service_name = $9::text)
+    AND ($10::text IS NULL OR n.status = $10::text)
+    AND ($11::text IS NULL OR n.name ILIKE $11::text OR n.trace_id ILIKE $11::text
+         OR n.span_id ILIKE $11::text)
   ) s
-  WHERE (NOT $11::bool
-     OR ($12::bool AND s.sort_num IS NULL AND span_ref > $13::text)
-     OR (NOT $12::bool AND (($14::bool AND s.sort_num > $15::float8) OR (NOT $14::bool AND s.sort_num < $15::float8) OR s.sort_num IS NULL
-                                OR (s.sort_num = $15::float8 AND span_ref > $13::text))))
-  ORDER BY CASE WHEN $14::bool THEN s.sort_num END ASC NULLS LAST, CASE WHEN NOT $14::bool THEN s.sort_num END DESC NULLS LAST, span_ref ASC
-  LIMIT $16::int
+  WHERE (NOT $12::bool
+     OR ($13::bool AND s.sort_num IS NULL AND span_ref > $14::text)
+     OR (NOT $13::bool AND (($15::bool AND s.sort_num > $16::float8) OR (NOT $15::bool AND s.sort_num < $16::float8) OR s.sort_num IS NULL
+                                OR (s.sort_num = $16::float8 AND span_ref > $14::text))))
+  ORDER BY CASE WHEN $15::bool THEN s.sort_num END ASC NULLS LAST, CASE WHEN NOT $15::bool THEN s.sort_num END DESC NULLS LAST, span_ref ASC
+  LIMIT $17::int
 ) k
-ORDER BY CASE WHEN $14::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $14::bool THEN k.sort_num END DESC NULLS LAST, k.span_ref ASC
+ORDER BY CASE WHEN $15::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $15::bool THEN k.sort_num END DESC NULLS LAST, k.span_ref ASC
 `
 
 type ListSpansByDurationParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	TraceID       *string
@@ -164,6 +167,7 @@ func (q *Queries) ListSpansByDuration(ctx context.Context, arg ListSpansByDurati
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.TraceID,
@@ -225,23 +229,23 @@ FROM (
            CASE $1::text WHEN 'name' THEN lower(n.name) COLLATE "C" WHEN 'service' THEN lower(n.service_name) COLLATE "C"
          ELSE n.status COLLATE "C" END AS sort_txt
     FROM span n
-    WHERE n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4
-    AND n.received_at >= $5 AND n.received_at < $6
-    AND ($7::text IS NULL OR n.trace_id = $7::text)
-    AND ($8::text IS NULL OR n.span_id = $8::text)
-      AND ($9::text IS NULL OR n.service_name = $9::text)
-    AND ($10::text IS NULL OR n.status = $10::text)
-    AND ($11::text IS NULL OR n.name ILIKE $11::text OR n.trace_id ILIKE $11::text
-         OR n.span_id ILIKE $11::text)
+    WHERE n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.received_at >= $5
+    AND n.received_at >= $6 AND n.received_at < $7
+    AND ($8::text IS NULL OR n.trace_id = $8::text)
+    AND ($9::text IS NULL OR n.span_id = $9::text)
+      AND ($10::text IS NULL OR n.service_name = $10::text)
+    AND ($11::text IS NULL OR n.status = $11::text)
+    AND ($12::text IS NULL OR n.name ILIKE $12::text OR n.trace_id ILIKE $12::text
+         OR n.span_id ILIKE $12::text)
   ) s
-  WHERE (NOT $12::bool
-     OR ($13::bool AND s.sort_txt IS NULL AND span_ref > $14::text)
-     OR (NOT $13::bool AND (($15::bool AND s.sort_txt > $16::text) OR (NOT $15::bool AND s.sort_txt < $16::text) OR s.sort_txt IS NULL
-                                OR (s.sort_txt = $16::text AND span_ref > $14::text))))
-  ORDER BY CASE WHEN $15::bool THEN s.sort_txt END ASC NULLS LAST, CASE WHEN NOT $15::bool THEN s.sort_txt END DESC NULLS LAST, span_ref ASC
-  LIMIT $17::int
+  WHERE (NOT $13::bool
+     OR ($14::bool AND s.sort_txt IS NULL AND span_ref > $15::text)
+     OR (NOT $14::bool AND (($16::bool AND s.sort_txt > $17::text) OR (NOT $16::bool AND s.sort_txt < $17::text) OR s.sort_txt IS NULL
+                                OR (s.sort_txt = $17::text AND span_ref > $15::text))))
+  ORDER BY CASE WHEN $16::bool THEN s.sort_txt END ASC NULLS LAST, CASE WHEN NOT $16::bool THEN s.sort_txt END DESC NULLS LAST, span_ref ASC
+  LIMIT $18::int
 ) k
-ORDER BY CASE WHEN $15::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $15::bool THEN k.sort_txt END DESC NULLS LAST, k.span_ref ASC
+ORDER BY CASE WHEN $16::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $16::bool THEN k.sort_txt END DESC NULLS LAST, k.span_ref ASC
 `
 
 type ListSpansByTextParams struct {
@@ -249,6 +253,7 @@ type ListSpansByTextParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	TraceID       *string
@@ -292,6 +297,7 @@ func (q *Queries) ListSpansByText(ctx context.Context, arg ListSpansByTextParams
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.TraceID,
@@ -350,19 +356,19 @@ SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name,
 FROM (
   SELECT s.tenant_id, s.project_id, s.environment_id, s.seq, s.trace_ref, s.span_ref, s.trace_id, s.span_id, s.parent_span_id, s.name, s.kind, s.service_name, s.scope_name, s.scope_version, s.started_at, s.ended_at, s.received_at, s.duration_ms, s.status
   FROM span s
-  WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-    AND s.received_at >= $4 AND s.received_at < $5
-    AND ($6::text IS NULL OR s.trace_id = $6::text)
-    AND ($7::text IS NULL OR s.span_id = $7::text)
-    AND (NOT $8::bool OR s.received_at <= $9)
-    AND ($10::text IS NULL OR s.service_name = $10::text)
-    AND ($11::text IS NULL OR s.status = $11::text)
-    AND ($12::text IS NULL OR s.name ILIKE $12::text OR s.trace_id ILIKE $12::text
-         OR s.span_id ILIKE $12::text)
-    AND (NOT $13::bool
-         OR (s.received_at < $14 OR (s.received_at = $14 AND s.span_ref > $15::text)))
+  WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+    AND s.received_at >= $5 AND s.received_at < $6
+    AND ($7::text IS NULL OR s.trace_id = $7::text)
+    AND ($8::text IS NULL OR s.span_id = $8::text)
+    AND (NOT $9::bool OR s.received_at <= $10)
+    AND ($11::text IS NULL OR s.service_name = $11::text)
+    AND ($12::text IS NULL OR s.status = $12::text)
+    AND ($13::text IS NULL OR s.name ILIKE $13::text OR s.trace_id ILIKE $13::text
+         OR s.span_id ILIKE $13::text)
+    AND (NOT $14::bool
+         OR (s.received_at < $15 OR (s.received_at = $15 AND s.span_ref > $16::text)))
   ORDER BY s.received_at DESC NULLS LAST, s.span_ref ASC
-  LIMIT $16::int
+  LIMIT $17::int
 ) c
 ORDER BY c.received_at DESC NULLS LAST, c.span_ref ASC
 `
@@ -371,6 +377,7 @@ type ListSpansNewestParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	TraceID       *string
@@ -415,6 +422,7 @@ func (q *Queries) ListSpansNewest(ctx context.Context, arg ListSpansNewestParams
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.TraceID,
@@ -473,19 +481,19 @@ SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name,
 FROM (
   SELECT s.tenant_id, s.project_id, s.environment_id, s.seq, s.trace_ref, s.span_ref, s.trace_id, s.span_id, s.parent_span_id, s.name, s.kind, s.service_name, s.scope_name, s.scope_version, s.started_at, s.ended_at, s.received_at, s.duration_ms, s.status
   FROM span s
-  WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3
-    AND s.received_at >= $4 AND s.received_at < $5
-    AND ($6::text IS NULL OR s.trace_id = $6::text)
-    AND ($7::text IS NULL OR s.span_id = $7::text)
-    AND (NOT $8::bool OR s.received_at >= $9)
-    AND ($10::text IS NULL OR s.service_name = $10::text)
-    AND ($11::text IS NULL OR s.status = $11::text)
-    AND ($12::text IS NULL OR s.name ILIKE $12::text OR s.trace_id ILIKE $12::text
-         OR s.span_id ILIKE $12::text)
-    AND (NOT $13::bool
-         OR (s.received_at > $14 OR (s.received_at = $14 AND s.span_ref > $15::text)))
+  WHERE s.tenant_id = $1 AND s.project_id = $2 AND s.environment_id = $3 AND s.received_at >= $4
+    AND s.received_at >= $5 AND s.received_at < $6
+    AND ($7::text IS NULL OR s.trace_id = $7::text)
+    AND ($8::text IS NULL OR s.span_id = $8::text)
+    AND (NOT $9::bool OR s.received_at >= $10)
+    AND ($11::text IS NULL OR s.service_name = $11::text)
+    AND ($12::text IS NULL OR s.status = $12::text)
+    AND ($13::text IS NULL OR s.name ILIKE $13::text OR s.trace_id ILIKE $13::text
+         OR s.span_id ILIKE $13::text)
+    AND (NOT $14::bool
+         OR (s.received_at > $15 OR (s.received_at = $15 AND s.span_ref > $16::text)))
   ORDER BY s.received_at ASC NULLS LAST, s.span_ref ASC
-  LIMIT $16::int
+  LIMIT $17::int
 ) c
 ORDER BY c.received_at ASC NULLS LAST, c.span_ref ASC
 `
@@ -494,6 +502,7 @@ type ListSpansOldestParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	TraceID       *string
@@ -538,6 +547,7 @@ func (q *Queries) ListSpansOldest(ctx context.Context, arg ListSpansOldestParams
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.TraceID,
@@ -608,17 +618,17 @@ WITH grouped AS MATERIALIZED (
   FROM (
     SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.parent_span_id, n.service_name, n.started_at, n.ended_at, n.received_at
     FROM span n
-    WHERE n.tenant_id = $10 AND n.project_id = $11 AND n.environment_id = $12
-    AND n.received_at >= $13 AND n.received_at < $14
-    AND ($15::text IS NULL OR n.trace_id = $15::text)
+    WHERE n.tenant_id = $10 AND n.project_id = $11 AND n.environment_id = $12 AND n.received_at >= $13
+    AND n.received_at >= $14 AND n.received_at < $15
+    AND ($16::text IS NULL OR n.trace_id = $16::text)
     ORDER BY n.trace_id, n.span_id, n.seq DESC
   ) s
   GROUP BY s.trace_ref
 ), keyed AS (
   SELECT g.trace_ref, g.trace_id, g.first_started_at, g.last_ended_at, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.root_count, g.service_names, g.span_names, g.name,
-         (CASE $16::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
+         (CASE $17::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
                             WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
-         (CASE $16::text WHEN 'name' THEN lower(g.name) COLLATE "C"
+         (CASE $17::text WHEN 'name' THEN lower(g.name) COLLATE "C"
                             WHEN 'service' THEN lower(g.service_names[1]) COLLATE "C" END) AS sort_txt
   FROM grouped g
 )
@@ -656,6 +666,7 @@ type ListTracesAllParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	TraceID       *string
@@ -695,6 +706,7 @@ func (q *Queries) ListTracesAll(ctx context.Context, arg ListTracesAllParams) ([
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.TraceID,
@@ -738,17 +750,17 @@ const listTracesFiltered = `-- name: ListTracesFiltered :many
 WITH latest_in_window AS (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.service_name
   FROM span n
-  WHERE n.tenant_id = $10 AND n.project_id = $11 AND n.environment_id = $12
-    AND n.received_at >= $13 AND n.received_at < $14
-    AND ($15::text IS NULL OR n.trace_id = $15::text)
+  WHERE n.tenant_id = $10 AND n.project_id = $11 AND n.environment_id = $12 AND n.received_at >= $13
+    AND n.received_at >= $14 AND n.received_at < $15
+    AND ($16::text IS NULL OR n.trace_id = $16::text)
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ), candidates AS MATERIALIZED (
   SELECT DISTINCT trace_ref AS candidate_ref
   FROM latest_in_window l
-  WHERE ($16::text IS NULL OR l.service_name = $16::text)
-    AND ($17::text IS NULL OR l.status = $17::text)
-    AND ($18::text IS NULL OR l.name ILIKE $18::text OR l.trace_id ILIKE $18::text
-         OR l.span_id ILIKE $18::text)
+  WHERE ($17::text IS NULL OR l.service_name = $17::text)
+    AND ($18::text IS NULL OR l.status = $18::text)
+    AND ($19::text IS NULL OR l.name ILIKE $19::text OR l.trace_id ILIKE $19::text
+         OR l.span_id ILIKE $19::text)
 ), grouped AS MATERIALIZED (
   SELECT s.trace_ref AS trace_ref,
          min(s.trace_id)::text AS trace_id,
@@ -768,16 +780,16 @@ WITH latest_in_window AS (
   CROSS JOIN LATERAL (
     SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
     FROM span l
-    WHERE l.tenant_id = $10 AND l.project_id = $11 AND l.environment_id = $12 AND l.trace_ref = c.candidate_ref
+    WHERE l.tenant_id = $10 AND l.project_id = $11 AND l.environment_id = $12 AND l.received_at >= $13 AND l.trace_ref = c.candidate_ref
     ORDER BY l.trace_id, l.span_id, l.seq DESC
   ) s
-  WHERE s.received_at >= $13 AND s.received_at < $14
+  WHERE s.received_at >= $14 AND s.received_at < $15
   GROUP BY s.trace_ref
 ), keyed AS (
   SELECT g.trace_ref, g.trace_id, g.first_started_at, g.last_ended_at, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.root_count, g.service_names, g.span_names, g.name,
-         (CASE $19::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
+         (CASE $20::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
                             WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
-         (CASE $19::text WHEN 'name' THEN lower(g.name) COLLATE "C"
+         (CASE $20::text WHEN 'name' THEN lower(g.name) COLLATE "C"
                             WHEN 'service' THEN lower(g.service_names[1]) COLLATE "C" END) AS sort_txt
   FROM grouped g
 )
@@ -815,6 +827,7 @@ type ListTracesFilteredParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	TraceID       *string
@@ -858,6 +871,7 @@ func (q *Queries) ListTracesFiltered(ctx context.Context, arg ListTracesFiltered
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.TraceID,
@@ -903,8 +917,8 @@ func (q *Queries) ListTracesFiltered(ctx context.Context, arg ListTracesFiltered
 const listTracesWalked = `-- name: ListTracesWalked :many
 WITH candidates AS MATERIALIZED (
   SELECT w.trace_ref AS candidate_ref FROM span w
-  WHERE w.tenant_id = $8 AND w.project_id = $9 AND w.environment_id = $10 AND w.received_at >= $11 AND w.received_at < $12
-    AND (NOT $13::bool OR ($2::bool AND w.received_at <= $14) OR (NOT $2::bool AND w.received_at >= $14))
+  WHERE w.tenant_id = $8 AND w.project_id = $9 AND w.environment_id = $10 AND w.received_at >= $11 AND w.received_at >= $12 AND w.received_at < $13
+    AND (NOT $14::bool OR ($2::bool AND w.received_at <= $15) OR (NOT $2::bool AND w.received_at >= $15))
     AND (NOT $1::bool OR ($2::bool AND w.received_at > (timestamptz 'epoch' + ($3::bigint) * interval '1 microsecond')) OR (NOT $2::bool AND w.received_at < (timestamptz 'epoch' + ($3::bigint) * interval '1 microsecond')))
   GROUP BY w.trace_ref
 ), grouped AS MATERIALIZED (
@@ -926,10 +940,10 @@ WITH candidates AS MATERIALIZED (
   CROSS JOIN LATERAL (
     SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
     FROM span l
-    WHERE l.tenant_id = $8 AND l.project_id = $9 AND l.environment_id = $10 AND l.trace_ref = c.candidate_ref
+    WHERE l.tenant_id = $8 AND l.project_id = $9 AND l.environment_id = $10 AND l.received_at >= $11 AND l.trace_ref = c.candidate_ref
     ORDER BY l.trace_id, l.span_id, l.seq DESC
   ) s
-  WHERE s.received_at >= $11 AND s.received_at < $12
+  WHERE s.received_at >= $12 AND s.received_at < $13
   GROUP BY s.trace_ref
 )
 SELECT g.trace_ref, g.trace_id, g.first_started_at, g.last_ended_at, g.last_received_at, g.duration_ms, g.span_count,
@@ -955,6 +969,7 @@ type ListTracesWalkedParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	HasBound      bool
@@ -994,6 +1009,7 @@ func (q *Queries) ListTracesWalked(ctx context.Context, arg ListTracesWalkedPara
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.HasBound,
@@ -1035,7 +1051,7 @@ func (q *Queries) ListTracesWalked(ctx context.Context, arg ListTracesWalkedPara
 
 const pipelineNames = `-- name: PipelineNames :many
 SELECT pipeline_ref::text AS pipeline_ref, min(pipeline_name)::text AS name FROM span
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND trace_id = $4 AND pipeline_ref IS NOT NULL AND pipeline_name IS NOT NULL
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND received_at >= $4 AND trace_id = $5 AND pipeline_ref IS NOT NULL AND pipeline_name IS NOT NULL
 GROUP BY pipeline_ref
 `
 
@@ -1043,6 +1059,7 @@ type PipelineNamesParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	TraceID       string
 }
 
@@ -1057,6 +1074,7 @@ func (q *Queries) PipelineNames(ctx context.Context, arg PipelineNamesParams) ([
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.TraceID,
 	)
 	if err != nil {
@@ -1106,13 +1124,14 @@ func (q *Queries) ProjectionState(ctx context.Context, arg ProjectionStateParams
 
 const spanIdsOfTrace = `-- name: SpanIdsOfTrace :many
 SELECT DISTINCT span_id FROM span
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND trace_ref = $4 AND span_id = ANY($5::text[])
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND received_at >= $4 AND trace_ref = $5 AND span_id = ANY($6::text[])
 `
 
 type SpanIdsOfTraceParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	TraceRef      string
 	SpanIds       []string
 }
@@ -1123,6 +1142,7 @@ func (q *Queries) SpanIdsOfTrace(ctx context.Context, arg SpanIdsOfTraceParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.TraceRef,
 		arg.SpanIds,
 	)
@@ -1149,8 +1169,8 @@ SELECT (CASE WHEN $1::bool THEN lower(t.name) COLLATE "C" ELSE lower(t.service_n
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.name, n.service_name
   FROM span n
-  WHERE n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.trace_ref = $5 AND n.span_ref = $6
-    AND n.received_at >= $7 AND n.received_at < $8
+  WHERE n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.received_at >= $5 AND n.trace_ref = $6 AND n.span_ref = $7
+    AND n.received_at >= $8 AND n.received_at < $9
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) t
 `
@@ -1160,6 +1180,7 @@ type TextAnchorSpanParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	TraceRef      string
 	SpanRef       string
 	FromAt        time.Time
@@ -1173,6 +1194,7 @@ func (q *Queries) TextAnchorSpan(ctx context.Context, arg TextAnchorSpanParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.TraceRef,
 		arg.SpanRef,
 		arg.FromAt,
@@ -1203,7 +1225,7 @@ SELECT (CASE WHEN $1::bool
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.name, n.service_name, n.parent_span_id, n.started_at
   FROM span n
-  WHERE n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.trace_ref = $5 AND n.received_at >= $6 AND n.received_at < $7
+  WHERE n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.received_at >= $5 AND n.trace_ref = $6 AND n.received_at >= $7 AND n.received_at < $8
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) t
 HAVING count(*) > 0
@@ -1214,6 +1236,7 @@ type TextAnchorTraceParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	TraceRef      string
 	FromAt        time.Time
 	ToAt          time.Time
@@ -1226,6 +1249,7 @@ func (q *Queries) TextAnchorTrace(ctx context.Context, arg TextAnchorTraceParams
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.TraceRef,
 		arg.FromAt,
 		arg.ToAt,
@@ -1253,19 +1277,20 @@ SELECT t.trace_ref, t.span_ref, t.trace_id, t.span_id, t.parent_span_id, t.name,
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.id, n.tenant_id, n.project_id, n.environment_id, n.trace_id, n.span_id, n.trace_ref, n.span_ref, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status, n.seq, n.conversation_key, n.conversation_title, n.end_user_ref, n.agent_key, n.runtime, n.llm_provider, n.llm_model, n.llm_tokens_in, n.llm_tokens_out, n.llm_tokens_cache_read, n.llm_tokens_cache_write, n.llm_tokens_reasoning, n.tool_name, n.tool_kind, n.tool_side, n.tool_call_id, n.tool_remote, n.tool_server, n.tool_declared_op, n.app_protocol, n.app_operation, n.app_host, n.app_port, n.app_target, n.app_target_template, n.app_system, n.app_status_code, n.app_access, n.step_name, n.step_attempt, n.step_derivation, n.step_status, n.pipeline_ref, n.pipeline_name, n.pipeline_parent_ref, n.step_version_label, n.step_version_hash, n.obs_op, n.obs_level, n.obs_event_id, n.obs_observed_at, n.obs_since, n.obs_poll_interval_s, n.obs_config_version, n.obs_resync, n.obs_version, n.obs_index_name, n.obs_chunk_id, n.obs_text_hash, n.obs_source_name, n.obs_source_id, n.obs_source_version, n.obs_source_hash, n.obs_source_kind, n.obs_etag, n.obs_last_modified, n.obs_size, n.obs_id_mode, n.obs_chunker_version, n.obs_embed_model, n.obs_data_source, n.agent_name, n.turn_kind, n.turn_status, n.turn_confidence, n.turn_adapter, n.llm_operation, n.llm_confidence, n.transport_dialect, n.tool_status, n.tool_confidence, n.tool_adapter, n.tool_side_inferred, n.pair_id, n.app_scheme, n.app_side, n.app_template_derived, n.app_server, n.app_declared_op, n.app_access_basis, n.app_protocol_call, n.app_graphql_type, n.app_status, n.app_adapter, n.step_kind, n.step_source_id, n.step_id_mode, n.step_chunker_version, n.step_embed_model, n.step_truncated, n.step_ignored, n.obs_kind, n.conversation_ref
   FROM span n
-  WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.environment_id = $3 AND n.trace_ref = $4
-    AND (NOT $5::bool OR n.span_ref = $6::text)
-    AND (NOT $7::bool OR n.span_ref <> $6::text)
+  WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.environment_id = $3 AND n.received_at >= $4 AND n.trace_ref = $5
+    AND (NOT $6::bool OR n.span_ref = $7::text)
+    AND (NOT $8::bool OR n.span_ref <> $7::text)
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) t
 ORDER BY t.span_id ASC
-LIMIT $8::int
+LIMIT $9::int
 `
 
 type TraceSpansParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	TraceRef      string
 	OnlySpan      bool
 	SpanRef       string
@@ -1297,6 +1322,7 @@ func (q *Queries) TraceSpans(ctx context.Context, arg TraceSpansParams) ([]Trace
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.TraceRef,
 		arg.OnlySpan,
 		arg.SpanRef,
@@ -1341,7 +1367,7 @@ const traceSummary = `-- name: TraceSummary :one
 WITH s AS (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.parent_span_id, n.service_name, n.started_at, n.ended_at, n.received_at
     FROM span n
-    WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.environment_id = $3 AND n.trace_ref = $4
+    WHERE n.tenant_id = $1 AND n.project_id = $2 AND n.environment_id = $3 AND n.received_at >= $4 AND n.trace_ref = $5
     ORDER BY n.trace_id, n.span_id, n.seq DESC
 )
 SELECT s.trace_ref AS trace_ref,
@@ -1366,6 +1392,7 @@ type TraceSummaryParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	TraceRef      string
 }
 
@@ -1390,6 +1417,7 @@ func (q *Queries) TraceSummary(ctx context.Context, arg TraceSummaryParams) (Tra
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.TraceRef,
 	)
 	var i TraceSummaryRow
@@ -1412,16 +1440,17 @@ func (q *Queries) TraceSummary(ctx context.Context, arg TraceSummaryParams) (Tra
 
 const walkEdgeNewest = `-- name: WalkEdgeNewest :one
 SELECT received_at FROM span
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND received_at >= $4 AND received_at < $5
-  AND (NOT $6::bool OR received_at <= $7)
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND received_at >= $4 AND received_at >= $5 AND received_at < $6
+  AND (NOT $7::bool OR received_at <= $8)
 ORDER BY received_at DESC NULLS LAST
-OFFSET $8::bigint LIMIT 1
+OFFSET $9::bigint LIMIT 1
 `
 
 type WalkEdgeNewestParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	HasBound      bool
@@ -1436,6 +1465,7 @@ func (q *Queries) WalkEdgeNewest(ctx context.Context, arg WalkEdgeNewestParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.HasBound,
@@ -1449,16 +1479,17 @@ func (q *Queries) WalkEdgeNewest(ctx context.Context, arg WalkEdgeNewestParams) 
 
 const walkEdgeOldest = `-- name: WalkEdgeOldest :one
 SELECT received_at FROM span
-WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND received_at >= $4 AND received_at < $5
-  AND (NOT $6::bool OR received_at >= $7)
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3 AND received_at >= $4 AND received_at >= $5 AND received_at < $6
+  AND (NOT $7::bool OR received_at >= $8)
 ORDER BY received_at ASC NULLS LAST
-OFFSET $8::bigint LIMIT 1
+OFFSET $9::bigint LIMIT 1
 `
 
 type WalkEdgeOldestParams struct {
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
+	FloorAt       time.Time
 	FromAt        time.Time
 	ToAt          time.Time
 	HasBound      bool
@@ -1473,6 +1504,7 @@ func (q *Queries) WalkEdgeOldest(ctx context.Context, arg WalkEdgeOldestParams) 
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
+		arg.FloorAt,
 		arg.FromAt,
 		arg.ToAt,
 		arg.HasBound,

@@ -38,6 +38,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/records"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/retention"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/testbuild"
@@ -161,6 +162,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	analytics.Register(contract, analytics.NewService(pool))
 	trace.Register(contract, trace.NewService(pool))
 	ledger.Register(contract, ledger.NewService(pool))
+	records.Register(contract, records.NewService(pool))
 	testbuild.Register(contract, testbuild.Hooks{
 		RunJob:    func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle: purger.WhenIdle,

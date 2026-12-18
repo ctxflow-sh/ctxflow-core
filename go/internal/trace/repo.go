@@ -47,12 +47,12 @@ func textAnchor(ctx context.Context, tx db.TenantTx, env db.Environment, q Query
 	var err error
 	if q.Type == TypeSpan {
 		got, err = New(db.Q(tx)).TextAnchorSpan(ctx, TextAnchorSpanParams{
-			ByName: byName, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			ByName: byName, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			TraceRef: c.TraceRef, SpanRef: c.SpanRef, FromAt: w.From, ToAt: w.To,
 		})
 	} else {
 		got, err = New(db.Q(tx)).TextAnchorTrace(ctx, TextAnchorTraceParams{
-			ByName: byName, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			ByName: byName, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			TraceRef: c.TraceRef, FromAt: w.From, ToAt: w.To,
 		})
 	}
@@ -122,7 +122,7 @@ func spanRows(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 	switch {
 	case q.Sort == "newest" || q.Sort == "oldest":
 		p := ListSpansNewestParams{
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			FromAt: plan.Window.From, ToAt: plan.Window.To, TraceID: f.TraceID, SpanID: f.SpanID,
 			HasBound: a.Has && a.IsTime, BoundAt: a.At, Service: f.Service, Status: f.Status, Term: f.Term,
 			HasAfter: a.Has, AfterRef: a.Ref, AfterAt: a.At, MaxRows: maxRows,
@@ -137,7 +137,7 @@ func spanRows(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 	case SortField(q.Sort) == "duration":
 		var got []ListSpansByDurationRow
 		got, err = qs.ListSpansByDuration(ctx, ListSpansByDurationParams{
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			FromAt: plan.Window.From, ToAt: plan.Window.To, TraceID: f.TraceID, SpanID: f.SpanID, Service: f.Service,
 			Status: f.Status, Term: f.Term, HasAfter: a.Has, AfterRef: a.Ref, AfterNull: a.Null, Ascending: Ascending(q.Sort),
 			AfterNum: a.Num, MaxRows: maxRows,
@@ -146,7 +146,7 @@ func spanRows(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 	default:
 		var got []ListSpansByTextRow
 		got, err = qs.ListSpansByText(ctx, ListSpansByTextParams{
-			Field: SortField(q.Sort), TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+			Field: SortField(q.Sort), TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			FromAt: plan.Window.From, ToAt: plan.Window.To, TraceID: f.TraceID, SpanID: f.SpanID, Service: f.Service,
 			Status: f.Status, Term: f.Term, HasAfter: a.Has, AfterRef: a.Ref, AfterNull: a.Null, Ascending: Ascending(q.Sort),
 			AfterTxt: a.Txt, MaxRows: maxRows,
@@ -269,7 +269,7 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 	if f.Unfiltered() {
 		rows, err := qs.ListTracesAll(ctx, ListTracesAllParams{
 			HasAfter: a.Has, AfterNull: a.Null, AfterRef: a.Ref, Kind: kind, Ascending: Ascending(q.Sort), AfterUs: micros(a.At),
-			AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1, TenantID: env.TenantID, ProjectID: env.ProjectID,
+			AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID,
 			EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From, ToAt: plan.Window.To, TraceID: f.TraceID,
 			Field: SortField(q.Sort),
 		})
@@ -280,7 +280,7 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 	}
 	rows, err := qs.ListTracesFiltered(ctx, ListTracesFilteredParams{
 		HasAfter: a.Has, AfterNull: a.Null, AfterRef: a.Ref, Kind: kind, Ascending: Ascending(q.Sort), AfterUs: micros(a.At),
-		AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1, TenantID: env.TenantID, ProjectID: env.ProjectID,
+		AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID,
 		EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From, ToAt: plan.Window.To, TraceID: f.TraceID,
 		Service: f.Service, Status: f.Status, Term: f.Term, Field: SortField(q.Sort),
 	})
@@ -298,12 +298,12 @@ func walkEdge(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 	var err error
 	if newest {
 		at, err = qs.WalkEdgeNewest(ctx, WalkEdgeNewestParams{
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From,
+			TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From,
 			ToAt: plan.Window.To, HasBound: a.Has && a.IsTime, BoundAt: a.At, Skip: skip,
 		})
 	} else {
 		at, err = qs.WalkEdgeOldest(ctx, WalkEdgeOldestParams{
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From,
+			TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From,
 			ToAt: plan.Window.To, HasBound: a.Has && a.IsTime, BoundAt: a.At, Skip: skip,
 		})
 	}
@@ -325,7 +325,7 @@ func walkedPage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pl
 	}
 	rows, err := New(db.Q(tx)).ListTracesWalked(ctx, ListTracesWalkedParams{
 		HasEdge: edge != nil, Newest: newest, EdgeUs: edgeUs, HasAfter: a.Has, AfterRef: a.Ref, AfterUs: micros(a.At),
-		PageLimit: plan.Limit + 1, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		PageLimit: plan.Limit + 1, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		FromAt: plan.Window.From, ToAt: plan.Window.To, HasBound: a.Has && a.IsTime, BoundAt: a.At,
 	})
 	if err != nil {
@@ -337,7 +337,7 @@ func walkedPage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pl
 // traceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.
 func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef string) (Summary, bool, error) {
 	r, err := New(db.Q(tx)).TraceSummary(ctx, TraceSummaryParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
+		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
 	})
 	if errors.Is(err, db.ErrNoRows) {
 		return Summary{}, false, nil
@@ -351,7 +351,7 @@ func readTraceSummary(ctx context.Context, tx db.TenantTx, env db.Environment, t
 // traceSpans reads the latest version of the spans of a trace by span id: only spanRef, or every span but it, or all.
 func readTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef, spanRef string, only, without bool, maxRows int32) ([]SpanSummary, error) {
 	rows, err := New(db.Q(tx)).TraceSpans(ctx, TraceSpansParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
+		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef,
 		OnlySpan: only, SpanRef: spanRef, WithoutSpan: without, MaxRows: maxRows,
 	})
 	if err != nil {
@@ -372,7 +372,7 @@ func readTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 // knownSpanIDs are the ids among spanIDs that the trace holds a span (of any version) for.
 func knownSpanIDs(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef string, spanIDs []string) (map[string]bool, error) {
 	ids, err := New(db.Q(tx)).SpanIdsOfTrace(ctx, SpanIdsOfTraceParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef, SpanIds: spanIDs,
+		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceRef: traceRef, SpanIds: spanIDs,
 	})
 	if err != nil {
 		return nil, readError("trace: span ids", err)
@@ -390,7 +390,7 @@ type LabelledTraces map[string][]LabelSpan
 // loadTraceSpans reads the latest version of every span of the traces (a few, already narrowed; never a window).
 func loadTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (LabelledTraces, error) {
 	rows, err := New(db.Q(tx)).LabelSpans(ctx, LabelSpansParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
+		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceIds: traceIDs,
 	})
 	if err != nil {
 		return nil, readError("trace: label spans", err)
@@ -405,7 +405,7 @@ func loadTraceSpans(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 // pipelineNames are the names of the pipelines the spans of a trace name, by pipeline ref.
 func readPipelineNames(ctx context.Context, tx db.TenantTx, env db.Environment, traceID string) (map[string]string, error) {
 	rows, err := New(db.Q(tx)).PipelineNames(ctx, PipelineNamesParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: traceID,
+		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, TraceID: traceID,
 	})
 	if err != nil {
 		return nil, readError("trace: pipeline names", err)
@@ -413,6 +413,26 @@ func readPipelineNames(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {
 		out[r.PipelineRef] = r.Name
+	}
+	return out, nil
+}
+
+// maxTracesPerLoad is the most traces one labelling read takes.
+const maxTracesPerLoad = 100
+
+// LabelTraces labels each of the traces (raw trace ids): the labels of the latest versions of its spans. A trace with
+// no span in the environment has no entry. Run it on a few traces that are already narrowed, never on a window.
+func LabelTraces(ctx context.Context, tx db.TenantTx, env db.Environment, traceIDs []string) (map[string]Labels, error) {
+	out := make(map[string]Labels, len(traceIDs))
+	for start := 0; start < len(traceIDs); start += maxTracesPerLoad {
+		part := traceIDs[start:min(start+maxTracesPerLoad, len(traceIDs))]
+		loaded, err := loadTraceSpans(ctx, tx, env, part)
+		if err != nil {
+			return nil, err
+		}
+		for id, spans := range loaded {
+			out[id] = LabelTrace(spans)
+		}
 	}
 	return out, nil
 }

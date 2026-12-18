@@ -173,6 +173,13 @@ sql:
         <<: *gogen
         package: erasure
         out: internal/erasure
+  - <<: *module
+    queries: internal/records/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: records
+        out: internal/records
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql
