@@ -90,22 +90,18 @@ func in(m map[string]struct{}, key string) bool {
 
 // NormalizeHTTPMethod is the HTTP method as shown: upper case when it is a known method, as received otherwise.
 func NormalizeHTTPMethod(method string) string {
-	upper := toUpperJS(method)
+	upper := ToUpperJS(method)
 	if in(httpRead, upper) || in(httpWrite, upper) || upper == "CONNECT" {
 		return upper
 	}
 	return method
 }
 
-// toUpperJS is String.prototype.toUpperCase for the text of a method or a verb. The full mapping of a few letters
-// that expand to several (`ß` to `SS`) is not applied: no HTTP method or database verb has one.
-func toUpperJS(s string) string { return strings.ToUpper(s) }
-
 func accessOfHTTPMethod(method string) Access {
 	if method == "" {
 		return Unknown
 	}
-	upper := toUpperJS(method)
+	upper := ToUpperJS(method)
 	if in(httpRead, upper) {
 		return Read
 	}
@@ -125,7 +121,7 @@ var (
 // DBVerb is the verb of a `db.operation.name`: the first word that is in the verb table (`BATCH INSERT` gives
 // `INSERT`), else the first word, upper case. "" for an empty value.
 func DBVerb(operation string) string {
-	words := spaces.Split(toUpperJS(JSTrim(operation)), -1)
+	words := spaces.Split(ToUpperJS(JSTrim(operation)), -1)
 	first := words[0]
 	if first == "" {
 		return ""

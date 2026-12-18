@@ -347,7 +347,7 @@ func requestOf(kind string, a *Attributes) requestFacts {
 	if raw == nil {
 		raw = a.textPtr(semconv.CallTarget)
 	}
-	facts := requestFacts{protocol: ptr("http"), operation: ptr(sliceUTF16(strings.ToUpper(*method), 16))}
+	facts := requestFacts{protocol: ptr("http"), operation: ptr(sliceUTF16(operationaccess.ToUpperJS(*method), 16))}
 	if raw != nil {
 		if target := nilIfEmpty(operationaccess.SafeTarget(*raw)); target != nil {
 			facts.target = ptr(sliceUTF16(*target, maxTarget))

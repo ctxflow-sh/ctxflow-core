@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
@@ -111,7 +112,7 @@ func buildProjected(c chain, events []decodedEvent, resources, scopes map[string
 		if err := json.Unmarshal(rawScope, &scope); err != nil {
 			return nil, fmt.Errorf("projection: scope of seq %d: %w", e.record.Seq, err)
 		}
-		out = append(out, project(c, e.record.Seq, e.record.ReceivedAt, e.payload, resource, scope))
+		out = append(out, project(c, e.record.Seq, e.record.ReceivedAt.Truncate(time.Millisecond), e.payload, resource, scope))
 	}
 	return out, nil
 }
