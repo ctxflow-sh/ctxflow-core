@@ -23,13 +23,14 @@ func UniqueViolation(err error) (constraint string, ok bool) {
 	return "", false
 }
 
-// statementTimeout is the SQLSTATE of a statement cancelled by statement_timeout.
-const statementTimeout = "57014"
-
-// IsStatementTimeout reports whether err is Postgres cancelling a statement that ran past statement_timeout.
-func IsStatementTimeout(err error) bool {
+// ErrorCode is the SQLSTATE of a database error, or "" when err is not one. A database function that raises with a
+// chosen ERRCODE (the erasure functions do) is told apart by it.
+func ErrorCode(err error) string {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == statementTimeout
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
 }
 
 // lastOwnerConstraint is the constraint the member_keep_owner trigger raises when a change would leave an
@@ -45,3 +46,6 @@ func LastOwnerViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == checkViolation && pgErr.ConstraintName == lastOwnerConstraint
 }
+
+// IsStatementTimeout reports whether err is Postgres cancelling a statement that ran past statement_timeout.
+func IsStatementTimeout(err error) bool { return ErrorCode(err) == "57014" }
