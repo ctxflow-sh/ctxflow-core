@@ -13,6 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
 // Mailer sends the emails of the account flows.
@@ -281,7 +282,7 @@ func (s *Accounts) RequestMagicLink(ctx context.Context, in MagicLinkInput) erro
 	}
 	now := s.now()
 	err = s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		return storeVerification(ctx, tx, id, "magic-link:"+HashToken(token), string(value), now.Add(magicLinkLifetime), now)
+		return storeVerification(ctx, tx, id, "magic-link:"+secretbox.SHA256Base64(token), string(value), now.Add(magicLinkLifetime), now)
 	})
 	if err != nil {
 		return err
@@ -325,7 +326,7 @@ func (s *Accounts) VerifyMagicLink(ctx context.Context, token string, client Cli
 	if !s.cfg.Methods.Has(MethodMagicLink) {
 		return MagicLinkResult{}, failure(404, "", "Sign-in by email link is not enabled.")
 	}
-	identifier := "magic-link:" + HashToken(token)
+	identifier := "magic-link:" + secretbox.SHA256Base64(token)
 	var raw string
 	err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error

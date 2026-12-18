@@ -22,13 +22,6 @@ func found[T any](v T, err error, what string) (T, error) {
 	return v, nil
 }
 
-func wrap(err error, what string) error {
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
-}
-
 func queries(tx db.Unscoped) *Queries { return New(db.Q(tx)) }
 
 func clientByIDTx(ctx context.Context, tx db.Unscoped, id string) (GetClientRow, error) {
@@ -37,29 +30,29 @@ func clientByIDTx(ctx context.Context, tx db.Unscoped, id string) (GetClientRow,
 }
 
 func insertClientTx(ctx context.Context, tx db.Unscoped, p InsertClientParams) error {
-	return wrap(queries(tx).InsertClient(ctx, p), "insert client")
+	return db.Wrap(queries(tx).InsertClient(ctx, p), "insert client")
 }
 
 func updateClientDocumentTx(ctx context.Context, tx db.Unscoped, p UpdateClientFromDocumentParams) error {
-	return wrap(queries(tx).UpdateClientFromDocument(ctx, p), "update client")
+	return db.Wrap(queries(tx).UpdateClientFromDocument(ctx, p), "update client")
 }
 
 func ensureResourceTx(ctx context.Context, tx db.Unscoped, id, identifier string) error {
-	return wrap(queries(tx).EnsureResource(ctx, EnsureResourceParams{ID: id, Identifier: identifier}), "ensure resource")
+	return db.Wrap(queries(tx).EnsureResource(ctx, EnsureResourceParams{ID: id, Identifier: identifier}), "ensure resource")
 }
 
 func linkClientResourceTx(ctx context.Context, tx db.Unscoped, id, clientID, resource string) error {
-	return wrap(queries(tx).LinkClientResource(ctx, LinkClientResourceParams{ID: id, ClientID: clientID, ResourceID: resource}), "link client resource")
+	return db.Wrap(queries(tx).LinkClientResource(ctx, LinkClientResourceParams{ID: id, ClientID: clientID, ResourceID: resource}), "link client resource")
 }
 
 func clientLinkedTx(ctx context.Context, tx db.Unscoped, clientID, resource string) (bool, error) {
 	ok, err := queries(tx).ClientLinkedToResource(ctx, ClientLinkedToResourceParams{ClientID: clientID, ResourceID: resource})
-	return ok, wrap(err, "check client resource")
+	return ok, db.Wrap(err, "check client resource")
 }
 
 func countDynamicClientsTx(ctx context.Context, tx db.Unscoped, since, until time.Time) (int64, error) {
 	n, err := queries(tx).CountDynamicClients(ctx, CountDynamicClientsParams{Since: &since, Until: &until})
-	return n, wrap(err, "count clients")
+	return n, db.Wrap(err, "count clients")
 }
 
 func consentOfTx(ctx context.Context, tx db.Unscoped, userID, clientID string, referenceID *string) (FindConsentRow, error) {
@@ -68,11 +61,11 @@ func consentOfTx(ctx context.Context, tx db.Unscoped, userID, clientID string, r
 }
 
 func insertConsentTx(ctx context.Context, tx db.Unscoped, p InsertConsentParams) error {
-	return wrap(queries(tx).InsertConsent(ctx, p), "insert consent")
+	return db.Wrap(queries(tx).InsertConsent(ctx, p), "insert consent")
 }
 
 func updateConsentTx(ctx context.Context, tx db.Unscoped, p UpdateConsentParams) error {
-	return wrap(queries(tx).UpdateConsent(ctx, p), "update consent")
+	return db.Wrap(queries(tx).UpdateConsent(ctx, p), "update consent")
 }
 
 func liveConsentScopesTx(ctx context.Context, tx db.Unscoped, userID, clientID, organizationID string) ([]string, error) {
@@ -113,7 +106,7 @@ func deleteConsentWithTokensTx(ctx context.Context, tx db.Unscoped, userID, cons
 		return false, fmt.Errorf("delete consent: %w", err)
 	}
 	err = q.DeleteRefreshOfGrant(ctx, DeleteRefreshOfGrantParams{UserID: userID, ClientID: row.ClientID, ReferenceID: row.ReferenceID})
-	return true, wrap(err, "delete grant tokens")
+	return true, db.Wrap(err, "delete grant tokens")
 }
 
 func refreshByHashTx(ctx context.Context, tx db.Unscoped, hash string) (FindRefreshRow, error) {
@@ -122,21 +115,21 @@ func refreshByHashTx(ctx context.Context, tx db.Unscoped, hash string) (FindRefr
 }
 
 func insertRefreshTx(ctx context.Context, tx db.Unscoped, p InsertRefreshParams) error {
-	return wrap(queries(tx).InsertRefresh(ctx, p), "insert refresh token")
+	return db.Wrap(queries(tx).InsertRefresh(ctx, p), "insert refresh token")
 }
 
 func rotateRefreshTx(ctx context.Context, tx db.Unscoped, id string, now, replayUntil time.Time) (bool, error) {
 	n, err := queries(tx).RotateRefresh(ctx, RotateRefreshParams{ID: id, Now: &now, ReplayUntil: &replayUntil})
-	return n > 0, wrap(err, "rotate refresh token")
+	return n > 0, db.Wrap(err, "rotate refresh token")
 }
 
 func storeReplayTx(ctx context.Context, tx db.Unscoped, id, response string) error {
-	return wrap(queries(tx).StoreRefreshReplay(ctx, StoreRefreshReplayParams{ID: id, Response: &response}), "store replay")
+	return db.Wrap(queries(tx).StoreRefreshReplay(ctx, StoreRefreshReplayParams{ID: id, Response: &response}), "store replay")
 }
 
 func revokeRefreshTx(ctx context.Context, tx db.Unscoped, id string, now time.Time) (bool, error) {
 	n, err := queries(tx).RevokeRefresh(ctx, RevokeRefreshParams{ID: id, Now: &now})
-	return n > 0, wrap(err, "revoke refresh token")
+	return n > 0, db.Wrap(err, "revoke refresh token")
 }
 
 // deleteFamilyTx ends every refresh token of a client and user, and the access tokens linked to a refresh token.
@@ -145,7 +138,7 @@ func deleteFamilyTx(ctx context.Context, tx db.Unscoped, clientID, userID string
 	if err := q.DeleteAccessFamily(ctx, DeleteAccessFamilyParams{ClientID: clientID, UserID: &userID}); err != nil {
 		return fmt.Errorf("delete access tokens: %w", err)
 	}
-	return wrap(q.DeleteRefreshFamily(ctx, DeleteRefreshFamilyParams{ClientID: clientID, UserID: userID}), "delete refresh tokens")
+	return db.Wrap(q.DeleteRefreshFamily(ctx, DeleteRefreshFamilyParams{ClientID: clientID, UserID: userID}), "delete refresh tokens")
 }
 
 // deleteTokensOfCodeTx deletes what an authorization code issued (RFC 6749 4.1.2).
@@ -154,11 +147,11 @@ func deleteTokensOfCodeTx(ctx context.Context, tx db.Unscoped, codeID string) er
 	if err := q.DeleteAccessOfCode(ctx, &codeID); err != nil {
 		return fmt.Errorf("delete access tokens: %w", err)
 	}
-	return wrap(q.DeleteRefreshOfCode(ctx, &codeID), "delete refresh tokens")
+	return db.Wrap(q.DeleteRefreshOfCode(ctx, &codeID), "delete refresh tokens")
 }
 
 func insertVerificationTx(ctx context.Context, tx db.Unscoped, p InsertVerificationParams) error {
-	return wrap(queries(tx).InsertVerification(ctx, p), "insert code")
+	return db.Wrap(queries(tx).InsertVerification(ctx, p), "insert code")
 }
 
 func verificationByIdentifierTx(ctx context.Context, tx db.Unscoped, identifier string) (FindVerificationRow, error) {
@@ -172,7 +165,7 @@ func claimVerificationTx(ctx context.Context, tx db.Unscoped, identifier string)
 	if errors.Is(err, db.ErrNoRows) {
 		return false, nil
 	}
-	return err == nil, wrap(err, "claim code")
+	return err == nil, db.Wrap(err, "claim code")
 }
 
 func sessionActiveTx(ctx context.Context, tx db.Unscoped, id string) (bool, error) {
@@ -180,21 +173,21 @@ func sessionActiveTx(ctx context.Context, tx db.Unscoped, id string) (bool, erro
 	if errors.Is(err, db.ErrNoRows) {
 		return false, nil
 	}
-	return err == nil, wrap(err, "find session")
+	return err == nil, db.Wrap(err, "find session")
 }
 
 func userPresentTx(ctx context.Context, tx db.Unscoped, id string) (bool, error) {
 	ok, err := queries(tx).UserExists(ctx, id)
-	return ok, wrap(err, "find user")
+	return ok, db.Wrap(err, "find user")
 }
 
 func listKeysTx(ctx context.Context, tx db.Unscoped) ([]ListKeysRow, error) {
 	rows, err := queries(tx).ListKeys(ctx)
-	return rows, wrap(err, "list keys")
+	return rows, db.Wrap(err, "list keys")
 }
 
 func insertKeyTx(ctx context.Context, tx db.Unscoped, p InsertKeyParams) error {
-	return wrap(queries(tx).InsertKey(ctx, p), "insert key")
+	return db.Wrap(queries(tx).InsertKey(ctx, p), "insert key")
 }
 
 func membershipOfTx(ctx context.Context, tx db.Unscoped, userID, organizationID string) (FindMembershipRow, error) {
@@ -204,12 +197,12 @@ func membershipOfTx(ctx context.Context, tx db.Unscoped, userID, organizationID 
 
 func countLiveOrganizationsTx(ctx context.Context, tx db.Unscoped, userID string) (int64, error) {
 	n, err := queries(tx).CountLiveOrganizations(ctx, userID)
-	return n, wrap(err, "count organizations")
+	return n, db.Wrap(err, "count organizations")
 }
 
 func liveMembershipsTx(ctx context.Context, tx db.Unscoped, userID string) ([]ListLiveMembershipsRow, error) {
 	rows, err := queries(tx).ListLiveMemberships(ctx, userID)
-	return rows, wrap(err, "list memberships")
+	return rows, db.Wrap(err, "list memberships")
 }
 
 // sweepBatch is what one batch of the sweep deleted.
@@ -240,5 +233,5 @@ func sweepOnceTx(ctx context.Context, tx db.Unscoped, now, refreshCutoff, idleCu
 // insertAssertionTx records a client assertion id; false when it was already recorded (a replay).
 func insertAssertionTx(ctx context.Context, tx db.Unscoped, id string, expires time.Time) (bool, error) {
 	n, err := queries(tx).InsertAssertion(ctx, InsertAssertionParams{ID: id, ExpiresAt: expires})
-	return n == 1, wrap(err, "insert assertion")
+	return n == 1, db.Wrap(err, "insert assertion")
 }

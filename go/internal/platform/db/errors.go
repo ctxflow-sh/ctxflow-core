@@ -2,6 +2,7 @@ package db
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -49,3 +50,11 @@ func LastOwnerViolation(err error) bool {
 
 // IsStatementTimeout reports whether err is Postgres cancelling a statement that ran past statement_timeout.
 func IsStatementTimeout(err error) bool { return ErrorCode(err) == "57014" }
+
+// Wrap names what failed: err prefixed with what, or nil when err is nil.
+func Wrap(err error, what string) error {
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}

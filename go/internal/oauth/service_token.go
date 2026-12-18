@@ -2,9 +2,7 @@ package oauth
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -13,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
 // TokenRequest is a request to the token or revoke endpoint: the form, and the client credentials of an
@@ -81,7 +80,7 @@ func (s *Service) authenticate(ctx context.Context, in TokenRequest, grant strin
 		return nil, in.invalidClient("client secret must be provided")
 	case secret != "" && row.ClientSecret == nil:
 		return nil, in.invalidClient("public client, client secret should not be received")
-	case secret != "" && subtle.ConstantTimeCompare([]byte(Hash(secret)), []byte(*row.ClientSecret)) != 1:
+	case secret != "" && subtle.ConstantTimeCompare([]byte(secretbox.SHA256Base64(secret)), []byte(*row.ClientSecret)) != 1:
 		return nil, in.invalidClient("invalid client_secret")
 	}
 	if grant != "" && !clientGrants(row.GrantTypes, grant) {
@@ -221,8 +220,7 @@ func checkPKCE(v storedCode, verifier string) error {
 	case v.Query.CodeChallenge == "":
 		return nil
 	}
-	sum := sha256.Sum256([]byte(verifier))
-	if v.Query.Method != "S256" || base64.RawURLEncoding.EncodeToString(sum[:]) != v.Query.CodeChallenge {
+	if v.Query.Method != "S256" || secretbox.SHA256Base64(verifier) != v.Query.CodeChallenge {
 		return refuse("invalid_grant", "code verification failed")
 	}
 	return nil
@@ -274,7 +272,7 @@ func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]an
 	if err != nil {
 		return nil, err
 	}
-	codeID := Hash(code)
+	codeID := secretbox.SHA256Base64(code)
 	v, err := s.codeFor(ctx, codeID)
 	if err != nil {
 		return nil, err
@@ -332,7 +330,7 @@ func (s *Service) issueRefresh(ctx context.Context, p issueParams, now time.Time
 				return refuse("invalid_grant", "invalid refresh token")
 			}
 		}
-		return insertRefreshTx(ctx, tx, InsertRefreshParams{ID: id, Token: Hash(raw), ClientID: p.client.ClientID, SessionID: p.sessionID,
+		return insertRefreshTx(ctx, tx, InsertRefreshParams{ID: id, Token: secretbox.SHA256Base64(raw), ClientID: p.client.ClientID, SessionID: p.sessionID,
 			UserID: p.userID, ReferenceID: p.referenceID, AuthorizationCodeID: p.codeID, Resources: p.resources, Scopes: p.scopes,
 			AuthTime: &authTime, Now: now, ExpiresAt: now.Add(RefreshTokenTTL)})
 	})
@@ -449,7 +447,7 @@ func (s *Service) loadRefresh(ctx context.Context, token string) (FindRefreshRow
 	var missing, live bool
 	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		var err error
-		old, err = refreshByHashTx(ctx, tx, Hash(token))
+		old, err = refreshByHashTx(ctx, tx, secretbox.SHA256Base64(token))
 		if errors.Is(err, errGone) {
 			missing, err = true, nil
 		}
@@ -550,7 +548,7 @@ func (s *Service) refreshGrant(ctx context.Context, in TokenRequest) (map[string
 // revokeRow revokes the refresh token row for the client. The refusal to answer is returned apart, so that the
 // deletion of a family it may cause is committed.
 func (s *Service) revokeRow(ctx context.Context, tx db.Unscoped, clientID, token string) (after error, err error) {
-	row, err := refreshByHashTx(ctx, tx, Hash(token))
+	row, err := refreshByHashTx(ctx, tx, secretbox.SHA256Base64(token))
 	if errors.Is(err, errGone) {
 		return refuse("invalid_request", "token not found"), nil
 	}

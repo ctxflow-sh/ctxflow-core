@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The reads of the actions readers. Each is pinned by the chain key and the retention floor, and narrowed by what the
@@ -23,7 +24,7 @@ type toolTargetsWindow struct {
 func loadToolTargets(ctx context.Context, tx db.TenantTx, env db.Environment, w toolTargetsWindow, tool string, offset, limit int) ([]targetRow, error) {
 	row, err := New(db.Q(tx)).ToolTargets(ctx, ToolTargetsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
-		Agent: w.Agent, Floor: env.ReceivedFrom(), ToolName: tool, TargetOffset: clampInt32(offset), TargetEnd: clampInt32(offset + limit),
+		Agent: w.Agent, Floor: env.ReceivedFrom(), ToolName: tool, TargetOffset: wire.Int32(offset), TargetEnd: wire.Int32(offset + limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tool targets: %w", err)
@@ -60,10 +61,10 @@ func loadActionUsers(ctx context.Context, tx db.TenantTx, env db.Environment, w 
 	params := ActionUsersParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 		Agent: w.Agent, Floor: env.ReceivedFrom(), AsOfBefore: time.UnixMilli(p.AsOf + 1).UTC(),
-		RowLimit: clampInt32(p.Limit + 1), First: p.First, TopTools: topTools,
+		RowLimit: wire.Int32(p.Limit + 1), First: p.First, TopTools: topTools,
 	}
 	if p.After != nil {
-		n, user := clampInt32(p.After.Calls), p.After.User
+		n, user := wire.Int32(p.After.Calls), p.After.User
 		params.AfterN, params.AfterUser = &n, &user
 	}
 	row, err := New(db.Q(tx)).ActionUsers(ctx, params)
@@ -115,7 +116,7 @@ func loadHeads(ctx context.Context, tx db.TenantTx, env db.Environment, w headWi
 		rows, err := q.ActionHeadsNewest(ctx, ActionHeadsNewestParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 			FloorAt: env.ReceivedFrom(), Agent: w.Agent, AfterTime: afterTime, AfterRef: afterRef, AtOrBefore: afterTime,
-			ScanRows: agentTopRows, RowLimit: clampInt32(n),
+			ScanRows: agentTopRows, RowLimit: wire.Int32(n),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("action heads: %w", err)
@@ -125,7 +126,7 @@ func loadHeads(ctx context.Context, tx db.TenantTx, env db.Environment, w headWi
 	rows, err := q.ActionHeads(ctx, ActionHeadsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 		FloorAt: env.ReceivedFrom(), Agent: w.Agent, AfterTime: afterTime, AfterRef: afterRef, RecvGe: sc.RecvGE, RecvLt: sc.RecvLT,
-		TraceIds: sc.TraceIDs, User: sc.User, RowLimit: clampInt32(n),
+		TraceIds: sc.TraceIDs, User: sc.User, RowLimit: wire.Int32(n),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("action heads: %w", err)
@@ -143,7 +144,7 @@ type agentCandidate struct {
 func loadAgentCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, w headWindow, agent string, le, lt *string, batch int) ([]agentCandidate, error) {
 	rows, err := New(db.Q(tx)).ActionAgentCandidates(ctx, ActionAgentCandidatesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
-		Agent: agent, BoundLe: le, BoundLt: lt, Batch: clampInt32(batch),
+		Agent: agent, BoundLe: le, BoundLt: lt, Batch: wire.Int32(batch),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("action candidates: %w", err)

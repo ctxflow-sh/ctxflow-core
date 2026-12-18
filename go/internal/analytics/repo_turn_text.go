@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // textScope is what every text read of a turn shares: the trace and the retention bounds.
@@ -46,7 +47,7 @@ func (s textScope) rowsBySpan(ctx context.Context, tx db.TenantTx, spanIDs, keys
 func (s textScope) rowsByPair(ctx context.Context, tx db.TenantTx, seqs []int64, pairs []string, limit int) ([]textRow, error) {
 	rows, err := New(db.Q(tx)).TextRowsByPair(ctx, TextRowsByPairParams{
 		LiveFrom: s.liveFrom, TenantID: s.env.TenantID, ProjectID: s.env.ProjectID, EnvironmentID: s.env.EnvironmentID, TraceID: s.traceID,
-		Floor: s.env.ReceivedFrom(), Seqs: seqs, Pairs: pairs, RowLimit: clampInt32(limit),
+		Floor: s.env.ReceivedFrom(), Seqs: seqs, Pairs: pairs, RowLimit: wire.Int32(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("item text rows: %w", err)

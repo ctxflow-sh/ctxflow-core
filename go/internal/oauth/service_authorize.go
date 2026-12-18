@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
 // AuthorizeRequest is an authorization request: its parameters, the session it came with (nil for none) and where
@@ -393,7 +394,7 @@ func (s *Service) issueCode(ctx context.Context, q url.Values, scopes, resources
 	}
 	now := s.now()
 	if err := s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
-		return insertVerificationTx(ctx, tx, InsertVerificationParams{ID: id, Identifier: Hash(code), Value: string(value), ExpiresAt: now.Add(codeTTL), Now: now})
+		return insertVerificationTx(ctx, tx, InsertVerificationParams{ID: id, Identifier: secretbox.SHA256Base64(code), Value: string(value), ExpiresAt: now.Add(codeTTL), Now: now})
 	}); err != nil {
 		return "", err
 	}

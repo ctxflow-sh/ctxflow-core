@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -75,7 +75,7 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 		ids = append(ids, c.ID)
 	}
 	rows, err := New(db.Q(tx)).CallItems(ctx, CallItemsParams{
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids, PerCall: clampInt32(perCall),
+		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanIds: ids, PerCall: wire.Int32(perCall),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("call items: %w", err)
@@ -146,7 +146,7 @@ func loadCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, f c
 		Active: f.Active, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		HasFloor: env.Floor != nil, Floor: env.ReceivedFrom(),
 		HasAgent: f.Agent != "", Agent: f.Agent, HasUser: f.User != "", EndUser: f.User, HasDocument: f.Document != "", Document: f.Document,
-		FromAt: f.From, ToAt: f.To, MaxRows: clampInt32(limit),
+		FromAt: f.From, ToAt: f.To, MaxRows: wire.Int32(limit),
 	}
 	if after != nil {
 		p.HasAfter, p.AfterFirst, p.AfterKey = true, after.First, after.Key
@@ -320,15 +320,4 @@ func loadRunName(ctx context.Context, tx db.TenantTx, env db.Environment, runRef
 		return nil, fmt.Errorf("run name: %w", err)
 	}
 	return &name, nil
-}
-
-// clampInt32 is n limited to the range of an int32: a row limit is never near it.
-func clampInt32(n int) int32 {
-	if n > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if n < math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(n)
 }

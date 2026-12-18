@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
 // The reads of the omissions and the tool stats. Every read starts from a narrowed set: the activity spans of the window,
@@ -181,7 +182,7 @@ func loadSubjectHashes(ctx context.Context, tx db.TenantTx, subjects []string) (
 func loadToolStats(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, offset int) ([]toolRow, []targetRow, error) {
 	row, err := New(db.Q(tx)).ToolStats(ctx, ToolStatsParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
-		Agent: w.Agent, Floor: env.ReceivedFrom(), ToolOffset: clampInt32(offset), MaxTools: maxTools, MaxTargets: maxTargetsPerTool,
+		Agent: w.Agent, Floor: env.ReceivedFrom(), ToolOffset: wire.Int32(offset), MaxTools: maxTools, MaxTargets: maxTargetsPerTool,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("tool stats: %w", err)

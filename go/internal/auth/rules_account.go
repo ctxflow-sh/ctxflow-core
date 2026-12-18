@@ -2,9 +2,7 @@ package auth
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -198,12 +196,6 @@ func randomString(n int, alphabet string) (string, error) {
 
 // NewID returns an id as better-auth makes them: 32 letters and digits.
 func NewID() (string, error) { return randomString(32, alphaID) }
-
-// HashToken is the stored form of a magic-link token: SHA-256, base64url without padding.
-func HashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
 
 // Lifetimes of the account flows.
 const (

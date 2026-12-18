@@ -277,7 +277,10 @@ func (s *Service) signJWT(ctx context.Context, claims map[string]any) (string, e
 		return "", fmt.Errorf("sign token: %w", err)
 	}
 	out, err := signed.CompactSerialize()
-	return out, wrap(err, "sign token")
+	if err != nil {
+		return "", fmt.Errorf("sign token: %w", err)
+	}
+	return out, nil
 }
 
 // ---- access tokens on the MCP endpoint ---------------------------------------------------------------------------

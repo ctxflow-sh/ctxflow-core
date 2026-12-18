@@ -43,13 +43,6 @@ func need[T any](miss error) func(T, bool, error) (T, error) {
 	}
 }
 
-func wrap(err error, what string) error {
-	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
-}
-
 func orgByID(ctx context.Context, tx db.Handle, id string) (Organization, bool, error) {
 	o, err := New(db.Q(tx)).GetOrganization(ctx, id)
 	return found(o, err, "get organization")
@@ -62,33 +55,33 @@ func orgBySlug(ctx context.Context, tx db.Handle, slug string) (Organization, bo
 
 func addOrg(ctx context.Context, tx db.Handle, o InsertOrganizationParams) (Organization, error) {
 	row, err := New(db.Q(tx)).InsertOrganization(ctx, o)
-	return row, wrap(err, "insert organization")
+	return row, db.Wrap(err, "insert organization")
 }
 
 func updateOrg(ctx context.Context, tx db.Handle, p UpdateOrganizationParams) (Organization, error) {
 	row, err := New(db.Q(tx)).UpdateOrganization(ctx, p)
-	return row, wrap(err, "update organization")
+	return row, db.Wrap(err, "update organization")
 }
 
 func countOrgsOf(ctx context.Context, tx db.Handle, userID string) (int64, error) {
 	n, err := New(db.Q(tx)).CountOrganizationsOf(ctx, userID)
-	return n, wrap(err, "count organizations")
+	return n, db.Wrap(err, "count organizations")
 }
 
 func liveOrgsOf(ctx context.Context, tx db.Handle, userID string) ([]Organization, error) {
 	rows, err := New(db.Q(tx)).ListLiveOrganizationsOf(ctx, userID)
-	return rows, wrap(err, "list organizations")
+	return rows, db.Wrap(err, "list organizations")
 }
 
 // deletedAmong returns the ids of the organizations that are marked deleted.
 func deletedAmong(ctx context.Context, tx db.Handle, ids []string) ([]string, error) {
 	rows, err := New(db.Q(tx)).DeletedOrganizationIDs(ctx, ids)
-	return rows, wrap(err, "deleted organizations")
+	return rows, db.Wrap(err, "deleted organizations")
 }
 
 func idsBySlug(ctx context.Context, tx db.Handle, slugs []string) ([]string, error) {
 	rows, err := New(db.Q(tx)).OrganizationIDsBySlug(ctx, slugs)
-	return rows, wrap(err, "organizations by slug")
+	return rows, db.Wrap(err, "organizations by slug")
 }
 
 func memberOf(ctx context.Context, tx db.Handle, userID, organizationID string) (MemberUser, bool, error) {
@@ -123,12 +116,12 @@ func listMembersOf(ctx context.Context, tx db.Handle, organizationID string, lim
 
 func countMembersOf(ctx context.Context, tx db.Handle, organizationID string) (int64, error) {
 	n, err := New(db.Q(tx)).CountMembers(ctx, organizationID)
-	return n, wrap(err, "count members")
+	return n, db.Wrap(err, "count members")
 }
 
 func addMember(ctx context.Context, tx db.Handle, p InsertMemberParams) (Member, error) {
 	m, err := New(db.Q(tx)).InsertMember(ctx, p)
-	return m, wrap(lastOwner(err), "insert member")
+	return m, db.Wrap(lastOwner(err), "insert member")
 }
 
 func setMemberRole(ctx context.Context, tx db.Handle, id, role string) (Member, bool, error) {
@@ -137,7 +130,7 @@ func setMemberRole(ctx context.Context, tx db.Handle, id, role string) (Member, 
 }
 
 func deleteMemberRow(ctx context.Context, tx db.Handle, id string) error {
-	return wrap(lastOwner(New(db.Q(tx)).DeleteMember(ctx, id)), "delete member")
+	return db.Wrap(lastOwner(New(db.Q(tx)).DeleteMember(ctx, id)), "delete member")
 }
 
 // lockTransfer locks the rows of the caller and of the target, in the order of member id.
@@ -165,12 +158,12 @@ func livePending(ctx context.Context, tx db.Handle, organizationID, email string
 		e = &email
 	}
 	rows, err := New(db.Q(tx)).ListLivePendingInvitations(ctx, ListLivePendingInvitationsParams{OrganizationID: organizationID, Email: e})
-	return rows, wrap(err, "list pending invitations")
+	return rows, db.Wrap(err, "list pending invitations")
 }
 
 func addInvitation(ctx context.Context, tx db.Handle, p InsertInvitationParams) (Invitation, error) {
 	i, err := New(db.Q(tx)).InsertInvitation(ctx, p)
-	return i, wrap(err, "insert invitation")
+	return i, db.Wrap(err, "insert invitation")
 }
 
 // moveInvitation sets the status; from, when not empty, is the status the invitation must have. False when no row changed.
@@ -184,17 +177,17 @@ func moveInvitation(ctx context.Context, tx db.Handle, id, status, from string) 
 }
 
 func prolongInvitation(ctx context.Context, tx db.Handle, id string, expiresAt time.Time) error {
-	return wrap(New(db.Q(tx)).ExtendInvitation(ctx, ExtendInvitationParams{ID: id, ExpiresAt: expiresAt}), "extend invitation")
+	return db.Wrap(New(db.Q(tx)).ExtendInvitation(ctx, ExtendInvitationParams{ID: id, ExpiresAt: expiresAt}), "extend invitation")
 }
 
 func invitationsOf(ctx context.Context, tx db.Handle, organizationID string) ([]Invitation, error) {
 	rows, err := New(db.Q(tx)).ListInvitations(ctx, organizationID)
-	return rows, wrap(err, "list invitations")
+	return rows, db.Wrap(err, "list invitations")
 }
 
 func invitationsTo(ctx context.Context, tx db.Handle, email string) ([]ListUserInvitationsRow, error) {
 	rows, err := New(db.Q(tx)).ListUserInvitations(ctx, email)
-	return rows, wrap(err, "list user invitations")
+	return rows, db.Wrap(err, "list user invitations")
 }
 
 func invitationPreview(ctx context.Context, tx db.Handle, id string) (GetInvitationPreviewRow, bool, error) {
@@ -213,7 +206,7 @@ func setActive(ctx context.Context, tx db.Handle, sessionID, organizationID stri
 	if organizationID != "" {
 		o = &organizationID
 	}
-	return wrap(New(db.Q(tx)).SetSessionActiveOrganization(ctx, SetSessionActiveOrganizationParams{SessionID: sessionID, OrganizationID: o}), "set active organization")
+	return db.Wrap(New(db.Q(tx)).SetSessionActiveOrganization(ctx, SetSessionActiveOrganizationParams{SessionID: sessionID, OrganizationID: o}), "set active organization")
 }
 
 func findUserByEmail(ctx context.Context, tx db.Handle, email string) (string, bool, error) {

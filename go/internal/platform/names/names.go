@@ -15,8 +15,8 @@ import (
 // maxSlugLength is the longest slug.
 const maxSlugLength = 48
 
-// issue is a VALIDATION error on the field "name", worded like zod.
-func issue(message string) *apierr.Error {
+// Issue is a VALIDATION error on the field "name", worded like zod.
+func Issue(message string) *apierr.Error {
 	return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"name"}, Message: message}})
 }
 
@@ -26,9 +26,9 @@ func Trim(name string, max int) (string, error) {
 	name = strings.TrimSpace(name)
 	switch n := utf8.RuneCountInString(name); {
 	case n < 1:
-		return "", issue("Too small: expected string to have >=1 characters")
+		return "", Issue("Too small: expected string to have >=1 characters")
 	case n > max:
-		return "", issue("Too big: expected string to have <=" + strconv.Itoa(max) + " characters")
+		return "", Issue("Too big: expected string to have <=" + strconv.Itoa(max) + " characters")
 	}
 	return name, nil
 }
@@ -37,7 +37,7 @@ func Trim(name string, max int) (string, error) {
 func Slug(name string) (string, error) {
 	s := Make(name)
 	if s == "" {
-		return "", issue("Invalid name")
+		return "", Issue("Invalid name")
 	}
 	return s, nil
 }

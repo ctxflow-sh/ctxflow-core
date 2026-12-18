@@ -9,6 +9,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/names"
 )
 
 const (
@@ -155,11 +156,6 @@ func creatorOf(t guard.Tenant) Creator {
 	return c
 }
 
-// nameIssue is the VALIDATION error of a name that is blank once trimmed.
-func nameIssue(message string) error {
-	return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"name"}, Message: message}})
-}
-
 func registerServiceKeys(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "listServiceKeys", Method: http.MethodGet, Path: serviceKeysPath, Tags: []string{serviceKeysTag},
@@ -187,7 +183,7 @@ func registerServiceKeys(a *api.API, svc *Service) {
 		func(ctx context.Context, t guard.Tenant, in *createServiceKeyInput) (*createServiceOutput, error) {
 			name, problem := ValidName(in.Body.Name)
 			if problem != "" {
-				return nil, nameIssue(problem)
+				return nil, names.Issue(problem)
 			}
 			req := NewServiceKey{Name: name, Role: in.Body.Role, ExpiresInDays: in.Body.ExpiresInDays}
 			if in.Body.ProjectID != nil {
@@ -244,7 +240,7 @@ func registerPersonalTokens(a *api.API, svc *Service) {
 		func(ctx context.Context, t guard.Tenant, in *createPersonalTokenInput) (*createPersonalOutput, error) {
 			name, problem := ValidName(in.Body.Name)
 			if problem != "" {
-				return nil, nameIssue(problem)
+				return nil, names.Issue(problem)
 			}
 			created, err := svc.CreatePersonalToken(ctx, creatorOf(t), NewPersonalToken{Name: name, ExpiresInDays: &in.Body.ExpiresInDays})
 			if err != nil {

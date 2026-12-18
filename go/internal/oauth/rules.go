@@ -7,7 +7,6 @@ package oauth
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -161,12 +160,6 @@ func Challenge(enabled bool, id Identity, tokenSent bool) string {
 		value = `Bearer error="invalid_token", resource_metadata="` + id.ResourceMetadataURL() + `"`
 	}
 	return value
-}
-
-// Hash is the storage hash of a token, a code or a client secret: SHA-256, base64url without padding.
-func Hash(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // Alphabets of generated values.
