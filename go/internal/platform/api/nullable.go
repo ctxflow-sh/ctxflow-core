@@ -1,39 +1,44 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// Nullable is an object that may be null: a field of this type is the schema of T or null, and marshals as null when
-// V is nil. (A pointer field cannot carry the nullable tag when it holds an object.)
-type Nullable[T any] struct{ V *T }
+// Nullable is an object that may be null on the wire. huma cannot mark a pointer to a struct nullable (the field is a
+// $ref), so the field holds a Nullable[T] and the document says "T or null". A nil Value is JSON null.
+type Nullable[T any] struct {
+	Value *T
+}
 
-// Of wraps a pointer.
-func Of[T any](v *T) Nullable[T] { return Nullable[T]{V: v} }
+// Some is a Nullable holding v.
+func Some[T any](v T) Nullable[T] { return Nullable[T]{Value: &v} }
 
 // MarshalJSON writes null for no value, else the value.
 func (n Nullable[T]) MarshalJSON() ([]byte, error) {
-	if n.V == nil {
+	if n.Value == nil {
 		return []byte("null"), nil
 	}
-	return json.Marshal(n.V)
+	return json.Marshal(n.Value)
 }
 
 // UnmarshalJSON reads null as no value.
 func (n *Nullable[T]) UnmarshalJSON(b []byte) error {
-	if string(b) == "null" {
-		n.V = nil
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		n.Value = nil
 		return nil
 	}
-	n.V = new(T)
-	return json.Unmarshal(b, n.V)
+	n.Value = new(T)
+	return json.Unmarshal(b, n.Value)
 }
 
 // Schema is T or null.
 func (Nullable[T]) Schema(r huma.Registry) *huma.Schema {
-	inner := r.Schema(reflect.TypeFor[T](), true, "")
-	return &huma.Schema{OneOf: []*huma.Schema{inner, {Type: huma.TypeNull}}}
+	return &huma.Schema{AnyOf: []*huma.Schema{
+		r.Schema(reflect.TypeFor[T](), true, ""),
+		{Type: huma.TypeNull},
+	}}
 }

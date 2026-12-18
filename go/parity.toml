@@ -7,6 +7,11 @@
 files = [
   "tests/integration/boot.test.ts",
   "tests/integration/end-user-keys-sql.test.ts",
+  "tests/integration/api-keys.test.ts",
+  "tests/integration/environments.test.ts",
+  "tests/integration/faults.test.ts",
+  "tests/integration/projects.test.ts",
+  "tests/integration/world.test.ts",
   "tests/integration/license-activation.test.ts",
   "tests/integration/license.test.ts",
 ]

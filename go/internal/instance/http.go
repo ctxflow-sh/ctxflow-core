@@ -198,7 +198,7 @@ func registerLoginScreen(a *api.API, svc *Service) {
 		if links == nil {
 			return &legalOutput{}, nil
 		}
-		return &legalOutput{Body: api.Of(&legalBody{TermsURL: links.TermsURL, PrivacyURL: links.PrivacyURL, TermsVersion: links.TermsVersion})}, nil
+		return &legalOutput{Body: api.Some(legalBody{TermsURL: links.TermsURL, PrivacyURL: links.PrivacyURL, TermsVersion: links.TermsVersion})}, nil
 	})
 
 	api.Register(a, api.Operation{
@@ -284,7 +284,7 @@ func entitlementsBodyOf(ent license.Entitlements, source bool) entitlementsBody 
 		body.Limits = map[string]float64{}
 	}
 	if l := ent.License; l != nil {
-		body.License = api.Of(&entitlementLicenseBody{Scope: string(l.Scope), Plan: l.Plan, State: string(l.State), Exp: l.Exp, SubEnd: l.SubEnd})
+		body.License = api.Some(entitlementLicenseBody{Scope: string(l.Scope), Plan: l.Plan, State: string(l.State), Exp: l.Exp, SubEnd: l.SubEnd})
 	}
 	return body
 }

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // Name is the stable name of a limit. The code carries names, never figures: the value of each comes
@@ -128,4 +130,70 @@ func NextUTCMonthStart(at time.Time) time.Time {
 func NextUTCDayStart(at time.Time) time.Time {
 	y, m, d := at.UTC().Date()
 	return time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
+}
+
+// Effective is the effective value of each limit that has one, by name (see license.Entitlements): a limit that is
+// absent has no limit. It holds the rules that apply a limit to a request.
+type Effective map[string]float64
+
+// Check is LIMIT_EXCEEDED when one more would pass a count limit; current is the count that exists. A limit below the
+// current use only stops new items.
+func (e Effective) Check(name Name, current int64) error {
+	if max, ok := e[string(name)]; ok && float64(current) >= max {
+		return apierr.NewLimitExceeded(string(name), max)
+	}
+	return nil
+}
+
+// CheckCeiling is LIMIT_EXCEEDED when value is above the limit (equal passes).
+func (e Effective) CheckCeiling(name Name, value float64) error {
+	if max, ok := e[string(name)]; ok && value > max {
+		return apierr.NewLimitExceeded(string(name), max)
+	}
+	return nil
+}
+
+// CheckCeilingOrForever is CheckCeiling for a setting where nil means "no end": nil is above any limit.
+func (e Effective) CheckCeilingOrForever(name Name, value *int) error {
+	if value == nil {
+		if max, ok := e[string(name)]; ok {
+			return apierr.NewLimitExceeded(string(name), max)
+		}
+		return nil
+	}
+	return e.CheckCeiling(name, float64(*value))
+}
+
+// CapToLimit is a default for a setting with a ceiling: value capped at the limit, and the limit itself when value is
+// nil ("no end"). Without a limit, value as it is.
+func (e Effective) CapToLimit(name Name, value *float64) *float64 {
+	max, ok := e[string(name)]
+	if !ok {
+		return value
+	}
+	if value == nil || *value > max {
+		return &max
+	}
+	return value
+}
+
+// Cap is value capped at the limit; without a limit, value as it is.
+func (e Effective) Cap(name Name, value int) int {
+	if max, ok := e[string(name)]; ok {
+		return int(math.Min(float64(value), max))
+	}
+	return value
+}
+
+// CapNullable is Cap for a setting where nil means "no end": the limit itself when there is one.
+func (e Effective) CapNullable(name Name, value *int) *int {
+	if value == nil {
+		if max, ok := e[string(name)]; ok {
+			n := int(max)
+			return &n
+		}
+		return nil
+	}
+	n := e.Cap(name, *value)
+	return &n
 }

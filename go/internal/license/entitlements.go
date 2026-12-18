@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
@@ -231,38 +230,18 @@ func (s *Service) OrgLimit(ctx context.Context, tenantID string, name limits.Nam
 // HasFeature is true when the paid feature is on.
 func (e Entitlements) HasFeature(name string) bool { return slices.Contains(e.Features, name) }
 
-// limit is the value of a limit, and false when it has no limit.
-func (e Entitlements) limit(name limits.Name) (float64, bool) {
-	v, ok := e.Limits[string(name)]
-	return v, ok
-}
-
 // CheckLimit fails with LIMIT_EXCEEDED when one more would pass a count limit; current is the count that exists. A
 // limit below the current use only stops new items. Rate limits (ingest, export) are 429.
 func (e Entitlements) CheckLimit(name limits.Name, current int64) error {
-	if max, ok := e.limit(name); ok && float64(current) >= max {
-		return apierr.NewLimitExceeded(string(name), max)
-	}
-	return nil
+	return limits.Effective(e.Limits).Check(name, current)
 }
 
-// CapToLimit is a default for a setting with a ceiling: value capped at the limit, and the limit itself when value
-// is nil ("no end"). Without a limit, value as it is.
+// CapToLimit is a default for a setting with a ceiling: see limits.Effective.CapToLimit.
 func (e Entitlements) CapToLimit(name limits.Name, value *float64) *float64 {
-	max, ok := e.limit(name)
-	if !ok {
-		return value
-	}
-	if value == nil || *value > max {
-		return &max
-	}
-	return value
+	return limits.Effective(e.Limits).CapToLimit(name, value)
 }
 
 // CheckCeiling fails with LIMIT_EXCEEDED when value is above the limit (equal passes).
 func (e Entitlements) CheckCeiling(name limits.Name, value float64) error {
-	if max, ok := e.limit(name); ok && value > max {
-		return apierr.NewLimitExceeded(string(name), max)
-	}
-	return nil
+	return limits.Effective(e.Limits).CheckCeiling(name, value)
 }
