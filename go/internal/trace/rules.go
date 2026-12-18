@@ -879,15 +879,16 @@ const SortScopeTraces = 10_000
 
 // SortScope tells how much of the window the sort of a page of traces covered.
 type SortScope struct {
-	// Limited is true when the window holds more than Among traces and the sort ordered only the newest Among of them
-	// (by the latest receipt). It is false when the sort ordered every trace of the window, and always for the
-	// newest and oldest sorts.
-	Limited bool `json:"limited" doc:"The sort ordered only the newest 'among' traces of the window, because it holds more."`
+	// Limited is true when the sort ordered only some of the traces of the window: the newest Among of them (by the
+	// latest receipt; with filters, by the latest receipt of a span that matches), or fewer when Truncated is also true.
+	// It is false when the sort ordered every trace of the window, and always for the newest and oldest sorts.
+	Limited bool `json:"limited" doc:"The sort ordered only the newest 'among' traces of the window, or fewer when truncated is also true."`
 	// Among is the most traces a sort other than newest and oldest orders (SortScopeTraces).
 	Among int `json:"among" doc:"The most traces a sort other than newest and oldest orders."`
-	// Truncated is true when the read stopped at its row budget before it could fill the page: the items are correct
-	// and in order, but there may be more after them (the cursor, when there is one, continues).
-	Truncated bool `json:"truncated" doc:"The read hit its row budget: the page may be shorter than asked; nextCursor continues after the last item."`
+	// Truncated is true when the read stopped at its row budget. For newest and oldest the page may be shorter than
+	// asked: the items are correct and in order, and the cursor continues. For another sort (with Limited) the sort
+	// ordered only the traces the budget allowed reading, fewer than Among.
+	Truncated bool `json:"truncated" doc:"The read hit its row budget. Newest and oldest: the page may be shorter than asked, nextCursor continues. Other sorts (limited is true too): only the traces read were ordered, fewer than 'among'."`
 }
 
 // Page is a page of traces.

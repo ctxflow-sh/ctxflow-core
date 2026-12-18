@@ -442,6 +442,8 @@ const sortSelectOptions = computed(() =>
 const sortScopeNote = computed(() => {
   const scope =
     page.value && "sortScope" in page.value ? page.value.sortScope : undefined;
+  if (scope?.limited && scope.truncated)
+    return `Sorted among the newest traces this range allows reading, fewer than ${scope.among.toLocaleString("en-US")}.`;
   if (scope?.limited)
     return `Sorted among the newest ${scope.among.toLocaleString("en-US")} traces.`;
   if (scope?.truncated) return "Page cut short for this range. Use Next.";

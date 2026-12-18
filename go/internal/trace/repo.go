@@ -269,6 +269,10 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 	if scan.Walk {
 		source = "walk"
 	}
+	var chosen int32
+	if scan.ScopeLimit > 0 && !scan.Walk {
+		chosen = scan.ScopeLimit + 1
+	}
 	var edgeUs int64
 	if scan.Edge != nil {
 		edgeUs = micros(*scan.Edge)
@@ -277,7 +281,7 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		Source: source, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 		FromAt: plan.Window.From, ToAt: plan.Window.To, HasBound: scan.Walk && a.Has && a.IsTime, WalkNewest: scan.WalkNewest, BoundAt: a.At,
 		HasEdge: scan.Edge != nil, EdgeUs: edgeUs, TraceID: f.TraceID, Service: f.Service, Status: f.Status, Term: f.Term,
-		Field: SortField(q.Sort), ScopeLimit: scan.ScopeLimit, Kind: kind, Ascending: Ascending(q.Sort), HasAfter: a.Has,
+		Field: SortField(q.Sort), ScopeLimit: scan.ScopeLimit, ChosenLimit: chosen, Kind: kind, Ascending: Ascending(q.Sort), HasAfter: a.Has,
 		AfterNull: a.Null, AfterRef: a.Ref, AfterUs: micros(a.At), AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1,
 	})
 	if err != nil {
@@ -314,6 +318,19 @@ func walkEdge(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 		return nil, readError("trace: walk edge", err)
 	}
 	return &at, nil
+}
+
+// walkMatched walks rows spans that match f from the newest end of the received index: the time of the last one read
+// (the edge; none when the range holds fewer) and how many traces have a matching row after it.
+func walkMatched(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, rows int64, f Filters) (edge *time.Time, traces int, err error) {
+	r, err := New(db.Q(tx)).MatchedWalk(ctx, MatchedWalkParams{
+		TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+		FromAt: plan.Window.From, ToAt: plan.Window.To, WalkRows: rows, TraceID: f.TraceID, Service: f.Service, Status: f.Status, Term: f.Term,
+	})
+	if err != nil {
+		return nil, 0, readError("trace: matched walk", err)
+	}
+	return timeOf(r.EdgeAt), int(r.Traces), nil
 }
 
 // traceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.
