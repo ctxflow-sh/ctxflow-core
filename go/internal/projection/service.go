@@ -102,3 +102,23 @@ func projectEvents(ctx context.Context, tx db.TenantTx, c chain, events []eventR
 	}
 	return len(entries), nil
 }
+
+// reprojectChunk is the traces per read of Reproject.
+const reprojectChunk = 200
+
+// Reproject projects the span events of the given traces again, in the transaction of the caller: it overwrites their
+// `span` rows and replaces their child rows, and leaves out the traces of a pending end-user erasure. The erasure uses
+// it to hide the traces it marks and to show them again when it is cancelled.
+func (s *Service) Reproject(ctx context.Context, tx db.TenantTx, c ledger.Context, traceIDs []string) error {
+	ch := chainOf(c)
+	for start := 0; start < len(traceIDs); start += reprojectChunk {
+		events, err := loadEventsByTraces(ctx, tx, ch, traceIDs[start:min(start+reprojectChunk, len(traceIDs))])
+		if err != nil {
+			return err
+		}
+		if _, err := projectEvents(ctx, tx, ch, events); err != nil {
+			return err
+		}
+	}
+	return nil
+}

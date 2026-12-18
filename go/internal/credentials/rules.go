@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf16"
 )
 
@@ -140,18 +139,6 @@ func ParsePersonalMetadata(raw *string) (PersonalMetadata, error) {
 		return m, fmt.Errorf("credential metadata: no organizationId")
 	}
 	return m, nil
-}
-
-// ISO formats a time like JavaScript's toISOString: UTC, milliseconds, a Z.
-func ISO(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
-
-// ISOPtr is ISO for a nullable time.
-func ISOPtr(t *time.Time) *string {
-	if t == nil {
-		return nil
-	}
-	s := ISO(*t)
-	return &s
 }
 
 // ValidName trims a credential name and reports the problem with it, as the contract does (1 to 80 characters

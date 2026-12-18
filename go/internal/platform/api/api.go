@@ -51,6 +51,8 @@ type API struct {
 	log    *slog.Logger
 
 	entries map[routeKey]*entry
+	// keep405 are the route patterns whose wrong-method answer stays 405 (see Answer405).
+	keep405 map[string]bool
 	ids     map[string]bool
 	sealed  bool
 	docs    docs
@@ -94,6 +96,7 @@ func New(cfg Config) *API {
 		router:  chi.NewRouter(),
 		log:     cfg.Logger,
 		entries: map[routeKey]*entry{},
+		keep405: map[string]bool{},
 		ids:     map[string]bool{},
 	}
 	// GetHead answers HEAD with the handler of the GET route (net/http drops the body), so an
@@ -192,11 +195,24 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 	a.entries[key] = &entry{guard: g.Kind(), info: &info}
 }
 
+// RawOption changes how a Raw route behaves.
+type RawOption func(a *API, path string)
+
+// Answer405 makes a wrong method on this path answer 405 with an Allow header. Under the API prefix the default is 404,
+// as in the TS server, where a method and a path together select a procedure; a protocol endpoint that has its own
+// rules for the methods (MCP) asks for the 405.
+func Answer405() RawOption {
+	return func(a *API, path string) { a.keep405[path] = true }
+}
+
 // Raw mounts a plain handler outside the contract (a file, a stream, a protocol of its own). It
 // still needs a guard, and it is not in the OpenAPI document. path is absolute, not under Prefix.
 // A raw route is never public for the guards: a key is refused, as for an internal operation.
-func Raw[P any](a *API, method, path string, g guard.Guard[P], h func(w http.ResponseWriter, r *http.Request, principal P)) {
+func Raw[P any](a *API, method, path string, g guard.Guard[P], h func(w http.ResponseWriter, r *http.Request, principal P), opts ...RawOption) {
 	a.mustBeOpen()
+	for _, o := range opts {
+		o(a, path)
+	}
 	if !g.Valid() {
 		panic(fmt.Sprintf("api: raw route %s %s registered with a zero Guard", method, path))
 	}

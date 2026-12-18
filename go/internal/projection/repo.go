@@ -92,6 +92,21 @@ func loadEventsBySeq(ctx context.Context, tx db.TenantTx, c chain, seqs []int64)
 	return out, nil
 }
 
+// loadEventsByTraces reads the span events of the given traces.
+func loadEventsByTraces(ctx context.Context, tx db.TenantTx, c chain, traceIDs []string) ([]eventRecord, error) {
+	rows, err := New(db.Q(tx)).EventsByTraces(ctx, EventsByTracesParams{
+		TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, TraceIds: traceIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("projection: read events of traces: %w", err)
+	}
+	out := make([]eventRecord, len(rows))
+	for i, r := range rows {
+		out[i] = eventRecord(r)
+	}
+	return out, nil
+}
+
 // loadEventsAfter reads the next ledger events after a seq, in seq order.
 func loadEventsAfter(ctx context.Context, tx db.TenantTx, c chain, after int64, size int64) ([]eventRecord, error) {
 	rows, err := New(db.Q(tx)).EventsAfter(ctx, EventsAfterParams{

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -49,7 +48,7 @@ func (a *Authenticator) Session(r *http.Request) (guard.SessionUser, error) {
 	if err != nil {
 		return guard.SessionUser{}, err
 	}
-	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email}, nil
+	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email, EmailVerified: sess.EmailVerified}, nil
 }
 
 // InstanceAdmin returns the signed-in user when their verified email is listed in
@@ -60,10 +59,28 @@ func (a *Authenticator) InstanceAdmin(r *http.Request) (guard.SessionUser, error
 	if err != nil {
 		return guard.SessionUser{}, err
 	}
-	if !sess.EmailVerified || !a.admins[strings.ToLower(sess.Email)] {
+	if !IsInstanceAdmin(a.admins, sess.Email, sess.EmailVerified) {
 		return guard.SessionUser{}, apierr.NewForbidden("")
 	}
-	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email}, nil
+	return guard.SessionUser{UserID: sess.UserID, Email: sess.Email, EmailVerified: sess.EmailVerified}, nil
+}
+
+// SessionTenant returns the signed-in user and the active organization of the session, checked against the
+// membership of the user. A session with no active organization gives an empty TenantID.
+func (a *Authenticator) SessionTenant(r *http.Request) (guard.SessionTenant, error) {
+	sess, err := a.session(r)
+	if err != nil {
+		return guard.SessionTenant{}, err
+	}
+	user := guard.SessionUser{UserID: sess.UserID, Email: sess.Email, EmailVerified: sess.EmailVerified}
+	if sess.ActiveOrganizationID == "" {
+		return guard.SessionTenant{User: user}, nil
+	}
+	p, err := a.svc.SessionPrincipal(r.Context(), sess)
+	if err != nil {
+		return guard.SessionTenant{}, err
+	}
+	return guard.SessionTenant{User: user, TenantID: p.TenantID}, nil
 }
 
 // Caller returns who calls and in which organization when the role holds want. A request with

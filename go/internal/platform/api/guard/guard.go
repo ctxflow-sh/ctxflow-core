@@ -22,6 +22,7 @@ const (
 	KindSession       Kind = "session"
 	KindInstanceAdmin Kind = "instance-admin"
 	KindPermission    Kind = "permission"
+	KindSessionTenant Kind = "session-tenant"
 )
 
 // Permissions is a set of actions per resource, e.g. {"project": {"read"}}: what a role must allow.
@@ -104,6 +105,17 @@ func InstanceAdmin() Guard[SessionUser] {
 		kind:  KindInstanceAdmin,
 		errs:  []apierr.Code{apierr.Unauthorized, apierr.Forbidden},
 		check: func(a Authenticator, c Call) (SessionUser, error) { return a.InstanceAdmin(c.Request) },
+	}
+}
+
+// OptionalTenant requires a signed-in user and, when their session has an active organization, checks that they are
+// still a member of it: 401 without a session, 403 for a non-member. A session with no active organization passes,
+// with an empty TenantID.
+func OptionalTenant() Guard[SessionTenant] {
+	return Guard[SessionTenant]{
+		kind:  KindSessionTenant,
+		errs:  []apierr.Code{apierr.Unauthorized, apierr.NoActiveOrganization, apierr.Forbidden},
+		check: func(a Authenticator, c Call) (SessionTenant, error) { return a.SessionTenant(c.Request) },
 	}
 }
 
