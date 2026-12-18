@@ -71,14 +71,15 @@ func callerOf(t guard.Tenant) tenant.Context {
 
 // Register declares the trace reads on a.
 func Register(a *api.API, svc Reader) {
-	errs := []apierr.Code{apierr.NotFound, apierr.Unavailable, apierr.SortWindowTooLong}
+	errs := []apierr.Code{apierr.NotFound, apierr.Unavailable}
+	spanErrs := append([]apierr.Code{apierr.SortWindowTooLong}, errs...)
 
 	api.Register(a, api.Operation{
 		ID: "listSpans", Method: http.MethodGet, Path: "/environments/{environmentId}/spans", Tags: []string{tracesTag},
 		Summary: "Received spans of an environment",
 		Description: "Newest first by default, filtered and paged with a cursor. Without `from` and `to` the window is the last 24 hours. " +
 			"A sort other than `newest` and `oldest` needs a window of at most 1 day. A read that takes over 3 seconds is cancelled (503).",
-		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
+		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: spanErrs,
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *spansInput) (*spanPageOutput, error) {
 		q := in.queryOf(TypeSpan, in.Sort)
 		q.SpanID, q.HasSpanID = in.SpanID, in.SpanID != ""
@@ -90,7 +91,9 @@ func Register(a *api.API, svc Reader) {
 		ID: "listTraces", Method: http.MethodGet, Path: "/environments/{environmentId}/traces", Tags: []string{tracesTag},
 		Summary: "Traces of an environment",
 		Description: "Keyset page of traces over a received-time window, with the state of the span index. " +
-			"Sorts other than `newest` and `oldest` need a window of at most one day.",
+			"Sorts other than `newest` and `oldest` accept any window and order only the newest 10000 traces of it " +
+			"(by their latest receipt): `sortScope.limited` says the window held more. `sortScope.truncated` says that a newest or oldest " +
+			"page without filters hit its row budget and may be shorter than asked; `nextCursor` continues after its last item.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true}, Errors: errs,
 	}, guard.Can("environment", "read"), func(ctx context.Context, t guard.Tenant, in *tracesInput) (*tracePageOutput, error) {
 		page, err := svc.ListTraces(ctx, callerOf(t), in.EnvironmentID, in.queryOf(TypeTrace, in.Sort))

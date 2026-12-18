@@ -599,373 +599,130 @@ func (q *Queries) ListSpansOldest(ctx context.Context, arg ListSpansOldestParams
 	return items, nil
 }
 
-const listTracesAll = `-- name: ListTracesAll :many
-WITH grouped AS MATERIALIZED (
+const listTraces = `-- name: ListTraces :many
+WITH raw AS MATERIALIZED (
+  SELECT w.trace_ref AS candidate_ref FROM span w
+  WHERE $1::text = 'walk' AND w.tenant_id = $2 AND w.project_id = $3 AND w.environment_id = $4 AND w.received_at >= $5
+    AND w.received_at >= $6 AND w.received_at < $7
+    AND (NOT $8::bool OR ($9::bool AND w.received_at <= $10) OR (NOT $9::bool AND w.received_at >= $10))
+    AND (NOT $11::bool OR ($9::bool AND w.received_at > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')) OR (NOT $9::bool AND w.received_at < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')))
+  GROUP BY w.trace_ref
+  UNION
+  SELECT n.trace_ref AS candidate_ref FROM span n
+  WHERE $1::text = 'index' AND n.tenant_id = $2 AND n.project_id = $3 AND n.environment_id = $4 AND n.received_at >= $5
+    AND n.received_at >= $6 AND n.received_at < $7
+    AND ($13::text IS NULL OR n.trace_id = $13::text)
+    AND ($14::text IS NULL OR n.service_name = $14::text)
+    AND ($15::text IS NULL OR n.status = $15::text)
+    AND ($16::text IS NULL OR n.name ILIKE $16::text OR n.trace_id ILIKE $16::text
+         OR n.span_id ILIKE $16::text)
+  GROUP BY n.trace_ref
+), candidates AS MATERIALIZED (
+  SELECT r.candidate_ref FROM raw r
+  WHERE ($14::text IS NULL AND $15::text IS NULL AND $16::text IS NULL)
+     OR EXISTS (
+       SELECT 1 FROM (
+         SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_id, l.span_id, l.name, l.status, l.service_name
+         FROM span l
+         WHERE l.tenant_id = $2 AND l.project_id = $3 AND l.environment_id = $4 AND l.received_at >= $5
+           AND l.trace_ref = r.candidate_ref AND l.received_at >= $6 AND l.received_at < $7
+         ORDER BY l.trace_id, l.span_id, l.seq DESC
+       ) x
+       WHERE ($14::text IS NULL OR x.service_name = $14::text)
+         AND ($15::text IS NULL OR x.status = $15::text)
+         AND ($16::text IS NULL OR x.name ILIKE $16::text OR x.trace_id ILIKE $16::text
+              OR x.span_id ILIKE $16::text))
+), lean AS MATERIALIZED (
   SELECT s.trace_ref AS trace_ref,
-         min(s.trace_id)::text AS trace_id,
-         min(s.started_at) AS first_started_at,
-         max(s.ended_at) AS last_ended_at,
          max(s.received_at) AS last_received_at,
          (CASE WHEN max(s.ended_at) >= min(s.started_at)
                THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
          count(*)::int AS span_count,
          (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
-         coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
-                   FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
-         (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
-         (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name
-  FROM (
-    SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.parent_span_id, n.service_name, n.started_at, n.ended_at, n.received_at
-    FROM span n
-    WHERE n.tenant_id = $10 AND n.project_id = $11 AND n.environment_id = $12 AND n.received_at >= $13
-    AND n.received_at >= $14 AND n.received_at < $15
-    AND ($16::text IS NULL OR n.trace_id = $16::text)
-    ORDER BY n.trace_id, n.span_id, n.seq DESC
+         (CASE WHEN $17::text = 'name'
+               THEN (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1] END)::text AS name,
+         min(s.service_name COLLATE "C") AS first_service
+  FROM candidates c
+  CROSS JOIN LATERAL (
+    SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
+    FROM span l
+    WHERE l.tenant_id = $2 AND l.project_id = $3 AND l.environment_id = $4 AND l.received_at >= $5 AND l.trace_ref = c.candidate_ref
+    ORDER BY l.trace_id, l.span_id, l.seq DESC
   ) s
+  WHERE s.received_at >= $6 AND s.received_at < $7
   GROUP BY s.trace_ref
+), scoped AS (
+  SELECT g.trace_ref, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.name, g.first_service,
+         (row_number() OVER (ORDER BY g.last_received_at DESC NULLS LAST, g.trace_ref))::int AS scope_rank,
+         (count(*) OVER ())::int AS scope_total
+  FROM lean g
+  WHERE $18::int = 0 OR NOT $11::bool
+     OR ($9::bool AND g.last_received_at > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond'))
+     OR (NOT $9::bool AND g.last_received_at < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond'))
 ), keyed AS (
-  SELECT g.trace_ref, g.trace_id, g.first_started_at, g.last_ended_at, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.root_count, g.service_names, g.span_names, g.name,
+  SELECT g.trace_ref, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.name, g.first_service, g.scope_rank, g.scope_total,
          (CASE $17::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
                             WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
          (CASE $17::text WHEN 'name' THEN lower(g.name) COLLATE "C"
-                            WHEN 'service' THEN lower(g.service_names[1]) COLLATE "C" END) AS sort_txt
-  FROM grouped g
+                            WHEN 'service' THEN lower(g.first_service) COLLATE "C" END) AS sort_txt
+  FROM scoped g
+  WHERE $18::int = 0 OR g.scope_rank <= $18::int
+), page AS (
+  SELECT k.trace_ref, k.last_received_at, k.sort_num, k.sort_txt, k.scope_total,
+         (row_number() OVER (ORDER BY CASE WHEN $19::text = 'ts' AND $20::bool THEN k.last_received_at END ASC NULLS LAST,
+                                    CASE WHEN $19::text = 'ts' AND NOT $20::bool THEN k.last_received_at END DESC NULLS LAST,
+                                    CASE WHEN $20::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $20::bool THEN k.sort_num END DESC NULLS LAST,
+                                    CASE WHEN $20::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $20::bool THEN k.sort_txt END DESC NULLS LAST,
+                                    k.trace_ref ASC))::int AS pos
+  FROM keyed k
+  WHERE (NOT $21::bool
+     OR ($22::bool AND k.trace_ref > $23::text AND (
+           ($19::text = 'ts' AND k.last_received_at IS NULL) OR ($19::text = 'num' AND k.sort_num IS NULL)
+           OR ($19::text = 'txt' AND k.sort_txt IS NULL)))
+     OR (NOT $22::bool AND (
+           ($19::text = 'ts' AND (($20::bool AND k.last_received_at > (timestamptz 'epoch' + ($24::bigint) * interval '1 microsecond')) OR (NOT $20::bool AND k.last_received_at < (timestamptz 'epoch' + ($24::bigint) * interval '1 microsecond'))
+               OR k.last_received_at = (timestamptz 'epoch' + ($24::bigint) * interval '1 microsecond') AND k.trace_ref > $23::text))
+           OR ($19::text = 'num' AND (($20::bool AND k.sort_num > $25::float8) OR (NOT $20::bool AND k.sort_num < $25::float8)
+               OR k.sort_num IS NULL OR (k.sort_num = $25::float8 AND k.trace_ref > $23::text)))
+           OR ($19::text = 'txt' AND (($20::bool AND k.sort_txt > $26::text) OR (NOT $20::bool AND k.sort_txt < $26::text)
+               OR k.sort_txt IS NULL OR (k.sort_txt = $26::text AND k.trace_ref > $23::text))))))
+  ORDER BY pos
+  LIMIT $27::int
+), summary AS (
+SELECT p.trace_ref AS trace_ref, p.pos AS pos,
+       min(s.trace_id)::text AS trace_id,
+       min(s.started_at) AS first_started_at,
+       max(s.ended_at) AS last_ended_at,
+       max(s.received_at) AS last_received_at,
+       (CASE WHEN max(s.ended_at) >= min(s.started_at)
+             THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
+       count(*)::int AS span_count,
+       (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
+       (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
+       coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
+                 FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
+       (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
+       (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name,
+       p.sort_num AS sort_num, p.sort_txt AS sort_txt,
+       (CASE WHEN TRUE THEN ($11::bool AND (($9::bool AND max(s.received_at) > (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')) OR (NOT $9::bool AND max(s.received_at) < (timestamptz 'epoch' + ($12::bigint) * interval '1 microsecond')))) END) AS beyond,
+       p.scope_total AS scope_total
+FROM page p
+CROSS JOIN LATERAL (
+  SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
+  FROM span l
+  WHERE l.tenant_id = $2 AND l.project_id = $3 AND l.environment_id = $4 AND l.received_at >= $5 AND l.trace_ref = p.trace_ref
+  ORDER BY l.trace_id, l.span_id, l.seq DESC
+) s
+WHERE s.received_at >= $6 AND s.received_at < $7
+GROUP BY p.trace_ref, p.pos, p.sort_num, p.sort_txt, p.scope_total
 )
-SELECT k.trace_ref, k.trace_id, k.first_started_at, k.last_ended_at, k.last_received_at, k.duration_ms, k.span_count, k.error_count, k.root_count, k.service_names, k.span_names, k.name, k.sort_num, k.sort_txt, NULL AS beyond
-FROM keyed k
-WHERE (NOT $1::bool
-   OR ($2::bool AND k.trace_ref > $3::text AND (
-         ($4::text = 'ts' AND k.last_received_at IS NULL) OR ($4::text = 'num' AND k.sort_num IS NULL)
-         OR ($4::text = 'txt' AND k.sort_txt IS NULL)))
-   OR (NOT $2::bool AND (
-         ($4::text = 'ts' AND (($5::bool AND k.last_received_at > (timestamptz 'epoch' + ($6::bigint) * interval '1 microsecond')) OR (NOT $5::bool AND k.last_received_at < (timestamptz 'epoch' + ($6::bigint) * interval '1 microsecond'))
-             OR k.last_received_at = (timestamptz 'epoch' + ($6::bigint) * interval '1 microsecond') AND k.trace_ref > $3::text))
-         OR ($4::text = 'num' AND (($5::bool AND k.sort_num > $7::float8) OR (NOT $5::bool AND k.sort_num < $7::float8)
-             OR k.sort_num IS NULL OR (k.sort_num = $7::float8 AND k.trace_ref > $3::text)))
-         OR ($4::text = 'txt' AND (($5::bool AND k.sort_txt > $8::text) OR (NOT $5::bool AND k.sort_txt < $8::text)
-             OR k.sort_txt IS NULL OR (k.sort_txt = $8::text AND k.trace_ref > $3::text))))))
-ORDER BY CASE WHEN $4::text = 'ts' AND $5::bool THEN k.last_received_at END ASC NULLS LAST,
-         CASE WHEN $4::text = 'ts' AND NOT $5::bool THEN k.last_received_at END DESC NULLS LAST,
-         CASE WHEN $5::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $5::bool THEN k.sort_num END DESC NULLS LAST,
-         CASE WHEN $5::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $5::bool THEN k.sort_txt END DESC NULLS LAST,
-         k.trace_ref ASC
-LIMIT $9::int
+SELECT m.trace_ref, m.trace_id, m.first_started_at, m.last_ended_at, m.last_received_at, m.duration_ms, m.span_count, m.error_count, m.root_count, m.service_names, m.span_names, m.name, m.sort_num, m.sort_txt, m.beyond, m.scope_total
+FROM summary m
+ORDER BY m.pos
 `
 
-type ListTracesAllParams struct {
-	HasAfter      bool
-	AfterNull     bool
-	AfterRef      string
-	Kind          string
-	Ascending     bool
-	AfterUs       int64
-	AfterNum      float64
-	AfterTxt      string
-	PageLimit     int32
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	FloorAt       time.Time
-	FromAt        time.Time
-	ToAt          time.Time
-	TraceID       *string
-	Field         string
-}
-
-type ListTracesAllRow struct {
-	TraceRef       string
-	TraceID        string
-	FirstStartedAt interface{}
-	LastEndedAt    interface{}
-	LastReceivedAt interface{}
-	DurationMs     interface{}
-	SpanCount      int32
-	ErrorCount     int32
-	RootCount      int32
-	ServiceNames   []string
-	SpanNames      []string
-	Name           string
-	SortNum        interface{}
-	SortTxt        interface{}
-	Beyond         interface{}
-}
-
-// One page of trace summaries over the latest version of each span received in the window, no filter. kind: ts (the received time), num or txt; field: the sort field (received, duration, spans, errors, name, service).
-func (q *Queries) ListTracesAll(ctx context.Context, arg ListTracesAllParams) ([]ListTracesAllRow, error) {
-	rows, err := q.db.Query(ctx, listTracesAll,
-		arg.HasAfter,
-		arg.AfterNull,
-		arg.AfterRef,
-		arg.Kind,
-		arg.Ascending,
-		arg.AfterUs,
-		arg.AfterNum,
-		arg.AfterTxt,
-		arg.PageLimit,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.FloorAt,
-		arg.FromAt,
-		arg.ToAt,
-		arg.TraceID,
-		arg.Field,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTracesAllRow
-	for rows.Next() {
-		var i ListTracesAllRow
-		if err := rows.Scan(
-			&i.TraceRef,
-			&i.TraceID,
-			&i.FirstStartedAt,
-			&i.LastEndedAt,
-			&i.LastReceivedAt,
-			&i.DurationMs,
-			&i.SpanCount,
-			&i.ErrorCount,
-			&i.RootCount,
-			&i.ServiceNames,
-			&i.SpanNames,
-			&i.Name,
-			&i.SortNum,
-			&i.SortTxt,
-			&i.Beyond,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTracesFiltered = `-- name: ListTracesFiltered :many
-WITH latest_in_window AS (
-  SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.service_name
-  FROM span n
-  WHERE n.tenant_id = $10 AND n.project_id = $11 AND n.environment_id = $12 AND n.received_at >= $13
-    AND n.received_at >= $14 AND n.received_at < $15
-    AND ($16::text IS NULL OR n.trace_id = $16::text)
-  ORDER BY n.trace_id, n.span_id, n.seq DESC
-), candidates AS MATERIALIZED (
-  SELECT DISTINCT trace_ref AS candidate_ref
-  FROM latest_in_window l
-  WHERE ($17::text IS NULL OR l.service_name = $17::text)
-    AND ($18::text IS NULL OR l.status = $18::text)
-    AND ($19::text IS NULL OR l.name ILIKE $19::text OR l.trace_id ILIKE $19::text
-         OR l.span_id ILIKE $19::text)
-), grouped AS MATERIALIZED (
-  SELECT s.trace_ref AS trace_ref,
-         min(s.trace_id)::text AS trace_id,
-         min(s.started_at) AS first_started_at,
-         max(s.ended_at) AS last_ended_at,
-         max(s.received_at) AS last_received_at,
-         (CASE WHEN max(s.ended_at) >= min(s.started_at)
-               THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
-         count(*)::int AS span_count,
-         (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
-         coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
-                   FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
-         (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
-         (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name
-  FROM candidates c
-  CROSS JOIN LATERAL (
-    SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
-    FROM span l
-    WHERE l.tenant_id = $10 AND l.project_id = $11 AND l.environment_id = $12 AND l.received_at >= $13 AND l.trace_ref = c.candidate_ref
-    ORDER BY l.trace_id, l.span_id, l.seq DESC
-  ) s
-  WHERE s.received_at >= $14 AND s.received_at < $15
-  GROUP BY s.trace_ref
-), keyed AS (
-  SELECT g.trace_ref, g.trace_id, g.first_started_at, g.last_ended_at, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.root_count, g.service_names, g.span_names, g.name,
-         (CASE $20::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
-                            WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
-         (CASE $20::text WHEN 'name' THEN lower(g.name) COLLATE "C"
-                            WHEN 'service' THEN lower(g.service_names[1]) COLLATE "C" END) AS sort_txt
-  FROM grouped g
-)
-SELECT k.trace_ref, k.trace_id, k.first_started_at, k.last_ended_at, k.last_received_at, k.duration_ms, k.span_count, k.error_count, k.root_count, k.service_names, k.span_names, k.name, k.sort_num, k.sort_txt, NULL AS beyond
-FROM keyed k
-WHERE (NOT $1::bool
-   OR ($2::bool AND k.trace_ref > $3::text AND (
-         ($4::text = 'ts' AND k.last_received_at IS NULL) OR ($4::text = 'num' AND k.sort_num IS NULL)
-         OR ($4::text = 'txt' AND k.sort_txt IS NULL)))
-   OR (NOT $2::bool AND (
-         ($4::text = 'ts' AND (($5::bool AND k.last_received_at > (timestamptz 'epoch' + ($6::bigint) * interval '1 microsecond')) OR (NOT $5::bool AND k.last_received_at < (timestamptz 'epoch' + ($6::bigint) * interval '1 microsecond'))
-             OR k.last_received_at = (timestamptz 'epoch' + ($6::bigint) * interval '1 microsecond') AND k.trace_ref > $3::text))
-         OR ($4::text = 'num' AND (($5::bool AND k.sort_num > $7::float8) OR (NOT $5::bool AND k.sort_num < $7::float8)
-             OR k.sort_num IS NULL OR (k.sort_num = $7::float8 AND k.trace_ref > $3::text)))
-         OR ($4::text = 'txt' AND (($5::bool AND k.sort_txt > $8::text) OR (NOT $5::bool AND k.sort_txt < $8::text)
-             OR k.sort_txt IS NULL OR (k.sort_txt = $8::text AND k.trace_ref > $3::text))))))
-ORDER BY CASE WHEN $4::text = 'ts' AND $5::bool THEN k.last_received_at END ASC NULLS LAST,
-         CASE WHEN $4::text = 'ts' AND NOT $5::bool THEN k.last_received_at END DESC NULLS LAST,
-         CASE WHEN $5::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT $5::bool THEN k.sort_num END DESC NULLS LAST,
-         CASE WHEN $5::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT $5::bool THEN k.sort_txt END DESC NULLS LAST,
-         k.trace_ref ASC
-LIMIT $9::int
-`
-
-type ListTracesFilteredParams struct {
-	HasAfter      bool
-	AfterNull     bool
-	AfterRef      string
-	Kind          string
-	Ascending     bool
-	AfterUs       int64
-	AfterNum      float64
-	AfterTxt      string
-	PageLimit     int32
-	TenantID      string
-	ProjectID     string
-	EnvironmentID string
-	FloorAt       time.Time
-	FromAt        time.Time
-	ToAt          time.Time
-	TraceID       *string
-	Service       *string
-	Status        *string
-	Term          *string
-	Field         string
-}
-
-type ListTracesFilteredRow struct {
-	TraceRef       string
-	TraceID        string
-	FirstStartedAt interface{}
-	LastEndedAt    interface{}
-	LastReceivedAt interface{}
-	DurationMs     interface{}
-	SpanCount      int32
-	ErrorCount     int32
-	RootCount      int32
-	ServiceNames   []string
-	SpanNames      []string
-	Name           string
-	SortNum        interface{}
-	SortTxt        interface{}
-	Beyond         interface{}
-}
-
-// As ListTracesAll for a query with filters: the candidates are the traces with a matching span at its latest
-// receipt in the window, summarized over the latest receipt of each of their spans (kept when in the window).
-func (q *Queries) ListTracesFiltered(ctx context.Context, arg ListTracesFilteredParams) ([]ListTracesFilteredRow, error) {
-	rows, err := q.db.Query(ctx, listTracesFiltered,
-		arg.HasAfter,
-		arg.AfterNull,
-		arg.AfterRef,
-		arg.Kind,
-		arg.Ascending,
-		arg.AfterUs,
-		arg.AfterNum,
-		arg.AfterTxt,
-		arg.PageLimit,
-		arg.TenantID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.FloorAt,
-		arg.FromAt,
-		arg.ToAt,
-		arg.TraceID,
-		arg.Service,
-		arg.Status,
-		arg.Term,
-		arg.Field,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTracesFilteredRow
-	for rows.Next() {
-		var i ListTracesFilteredRow
-		if err := rows.Scan(
-			&i.TraceRef,
-			&i.TraceID,
-			&i.FirstStartedAt,
-			&i.LastEndedAt,
-			&i.LastReceivedAt,
-			&i.DurationMs,
-			&i.SpanCount,
-			&i.ErrorCount,
-			&i.RootCount,
-			&i.ServiceNames,
-			&i.SpanNames,
-			&i.Name,
-			&i.SortNum,
-			&i.SortTxt,
-			&i.Beyond,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTracesWalked = `-- name: ListTracesWalked :many
-WITH candidates AS MATERIALIZED (
-  SELECT w.trace_ref AS candidate_ref FROM span w
-  WHERE w.tenant_id = $8 AND w.project_id = $9 AND w.environment_id = $10 AND w.received_at >= $11 AND w.received_at >= $12 AND w.received_at < $13
-    AND (NOT $14::bool OR ($2::bool AND w.received_at <= $15) OR (NOT $2::bool AND w.received_at >= $15))
-    AND (NOT $1::bool OR ($2::bool AND w.received_at > (timestamptz 'epoch' + ($3::bigint) * interval '1 microsecond')) OR (NOT $2::bool AND w.received_at < (timestamptz 'epoch' + ($3::bigint) * interval '1 microsecond')))
-  GROUP BY w.trace_ref
-), grouped AS MATERIALIZED (
-  SELECT s.trace_ref AS trace_ref,
-         min(s.trace_id)::text AS trace_id,
-         min(s.started_at) AS first_started_at,
-         max(s.ended_at) AS last_ended_at,
-         max(s.received_at) AS last_received_at,
-         (CASE WHEN max(s.ended_at) >= min(s.started_at)
-               THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
-         count(*)::int AS span_count,
-         (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
-         coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
-                   FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
-         (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
-         (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name
-  FROM candidates c
-  CROSS JOIN LATERAL (
-    SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
-    FROM span l
-    WHERE l.tenant_id = $8 AND l.project_id = $9 AND l.environment_id = $10 AND l.received_at >= $11 AND l.trace_ref = c.candidate_ref
-    ORDER BY l.trace_id, l.span_id, l.seq DESC
-  ) s
-  WHERE s.received_at >= $12 AND s.received_at < $13
-  GROUP BY s.trace_ref
-)
-SELECT g.trace_ref, g.trace_id, g.first_started_at, g.last_ended_at, g.last_received_at, g.duration_ms, g.span_count,
-       g.error_count, g.root_count, g.service_names, g.span_names, g.name, NULL AS sort_num, NULL AS sort_txt,
-       (CASE WHEN TRUE THEN ($1::bool AND (($2::bool AND g.last_received_at > (timestamptz 'epoch' + ($3::bigint) * interval '1 microsecond')) OR (NOT $2::bool AND g.last_received_at < (timestamptz 'epoch' + ($3::bigint) * interval '1 microsecond')))) END) AS beyond
-FROM grouped g
-WHERE (NOT $4::bool
-   OR ($2::bool AND (g.last_received_at < (timestamptz 'epoch' + ($5::bigint) * interval '1 microsecond') OR (g.last_received_at = (timestamptz 'epoch' + ($5::bigint) * interval '1 microsecond') AND g.trace_ref > $6::text)))
-   OR (NOT $2::bool AND (g.last_received_at > (timestamptz 'epoch' + ($5::bigint) * interval '1 microsecond') OR (g.last_received_at = (timestamptz 'epoch' + ($5::bigint) * interval '1 microsecond') AND g.trace_ref > $6::text))))
-ORDER BY CASE WHEN $2::bool THEN g.last_received_at END DESC NULLS LAST,
-         CASE WHEN NOT $2::bool THEN g.last_received_at END ASC NULLS LAST, g.trace_ref ASC
-LIMIT $7::int
-`
-
-type ListTracesWalkedParams struct {
-	HasEdge       bool
-	Newest        bool
-	EdgeUs        int64
-	HasAfter      bool
-	AfterUs       int64
-	AfterRef      string
-	PageLimit     int32
+type ListTracesParams struct {
+	Source        string
 	TenantID      string
 	ProjectID     string
 	EnvironmentID string
@@ -973,10 +730,28 @@ type ListTracesWalkedParams struct {
 	FromAt        time.Time
 	ToAt          time.Time
 	HasBound      bool
+	WalkNewest    bool
 	BoundAt       time.Time
+	HasEdge       bool
+	EdgeUs        int64
+	TraceID       *string
+	Service       *string
+	Status        *string
+	Term          *string
+	Field         string
+	ScopeLimit    int32
+	Kind          string
+	Ascending     bool
+	HasAfter      bool
+	AfterNull     bool
+	AfterRef      string
+	AfterUs       int64
+	AfterNum      float64
+	AfterTxt      string
+	PageLimit     int32
 }
 
-type ListTracesWalkedRow struct {
+type ListTracesRow struct {
 	TraceRef       string
 	TraceID        string
 	FirstStartedAt interface{}
@@ -992,20 +767,24 @@ type ListTracesWalkedRow struct {
 	SortNum        interface{}
 	SortTxt        interface{}
 	Beyond         interface{}
+	ScopeTotal     int32
 }
 
-// The page of the received-time sorts without filters, from the traces met by a walk of the received index (the
-// candidates: received before the edge when newest, after it when oldest; every trace when there is no edge).
-// beyond says that the summary is past the edge, so no trace outside the walk can come before it.
-func (q *Queries) ListTracesWalked(ctx context.Context, arg ListTracesWalkedParams) ([]ListTracesWalkedRow, error) {
-	rows, err := q.db.Query(ctx, listTracesWalked,
-		arg.HasEdge,
-		arg.Newest,
-		arg.EdgeUs,
-		arg.HasAfter,
-		arg.AfterUs,
-		arg.AfterRef,
-		arg.PageLimit,
+// One page of trace summaries over the latest version of each span received in the window, in two phases.
+// Phase 1 names candidate traces, a superset of the answer: source 'walk' takes the traces with a span received
+// before the edge of a walk of the received index (every trace when there is no edge); source 'index' takes the
+// traces with a span row matching the filters (served by the service, status and received indexes).
+// Phase 2 takes the latest version of each candidate's spans, re-checks the exact filter (a trace stays when a span
+// at its latest receipt in the window matches), computes the sort keys, applies the scope, the cursor and the page,
+// and summarizes only the traces of the page.
+// kind: ts (the received time), num or txt; field: the sort field (received, duration, spans, errors, name, service).
+// scope_limit > 0 sorts only the newest scope_limit traces (by the latest receipt): over the traces a walk settled
+// (those past its edge), or all of them when there is no edge. scope_total is the number of traces the scope chose from
+// (more than scope_limit means the sort was limited).
+// beyond says that the summary is past the edge of the walk, so no trace outside the walk can come before it.
+func (q *Queries) ListTraces(ctx context.Context, arg ListTracesParams) ([]ListTracesRow, error) {
+	rows, err := q.db.Query(ctx, listTraces,
+		arg.Source,
 		arg.TenantID,
 		arg.ProjectID,
 		arg.EnvironmentID,
@@ -1013,15 +792,33 @@ func (q *Queries) ListTracesWalked(ctx context.Context, arg ListTracesWalkedPara
 		arg.FromAt,
 		arg.ToAt,
 		arg.HasBound,
+		arg.WalkNewest,
 		arg.BoundAt,
+		arg.HasEdge,
+		arg.EdgeUs,
+		arg.TraceID,
+		arg.Service,
+		arg.Status,
+		arg.Term,
+		arg.Field,
+		arg.ScopeLimit,
+		arg.Kind,
+		arg.Ascending,
+		arg.HasAfter,
+		arg.AfterNull,
+		arg.AfterRef,
+		arg.AfterUs,
+		arg.AfterNum,
+		arg.AfterTxt,
+		arg.PageLimit,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTracesWalkedRow
+	var items []ListTracesRow
 	for rows.Next() {
-		var i ListTracesWalkedRow
+		var i ListTracesRow
 		if err := rows.Scan(
 			&i.TraceRef,
 			&i.TraceID,
@@ -1038,6 +835,7 @@ func (q *Queries) ListTracesWalked(ctx context.Context, arg ListTracesWalkedPara
 			&i.SortNum,
 			&i.SortTxt,
 			&i.Beyond,
+			&i.ScopeTotal,
 		); err != nil {
 			return nil, err
 		}

@@ -219,9 +219,11 @@ type Candidate struct {
 	Sort SortValue
 	// Beyond says (for a walked page) that the summary is past the edge of the walk.
 	Beyond bool
+	// ScopeTotal is how many traces a scoped sort chose from (0 when the sort has no scope).
+	ScopeTotal int
 }
 
-func candidateOf(r ListTracesAllRow) Candidate {
+func candidateOf(r ListTracesRow) Candidate {
 	c := traceCols{
 		TraceRef: r.TraceRef, TraceID: r.TraceID, FirstStartedAt: r.FirstStartedAt, LastEndedAt: r.LastEndedAt,
 		LastReceivedAt: r.LastReceivedAt, DurationMs: r.DurationMs, SpanCount: r.SpanCount, ErrorCount: r.ErrorCount,
@@ -233,24 +235,28 @@ func candidateOf(r ListTracesAllRow) Candidate {
 	}
 	out.Sort.Num, out.Sort.Text = floatOf(r.SortNum), textOf(r.SortTxt)
 	out.Beyond = r.Beyond == true
-	return out
-}
-
-func candidatesOf[R any](rows []R, convert func(R) ListTracesAllRow) []Candidate {
-	out := make([]Candidate, len(rows))
-	for i, r := range rows {
-		out[i] = candidateOf(convert(r))
-	}
+	out.ScopeTotal = int(r.ScopeTotal)
 	return out
 }
 
 // micros is the Unix time in microseconds, how a timestamp parameter reaches a query on a derived column.
 func micros(t time.Time) int64 { return t.UnixMicro() }
 
-// tracePage reads one page (limit + 1 rows) of trace summaries with the generic query: every trace of the window
-// when there is no filter, else the traces with a matching span.
-func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, q Query, a Anchor) ([]Candidate, error) {
-	qs := New(db.Q(tx))
+// traceScan says how a read of trace summaries finds its candidate traces and how far its sort reaches.
+type traceScan struct {
+	// Walk takes the candidates from a walk of the received index (the traces with a span past Edge, every trace
+	// when Edge is nil); otherwise from the span rows that match the filters.
+	Walk bool
+	// WalkNewest is the direction of the walk.
+	WalkNewest bool
+	Edge       *time.Time
+	// ScopeLimit, when positive, sorts only the newest ScopeLimit traces (of those past the edge of a walk).
+	ScopeLimit int32
+}
+
+// tracePage reads one page (limit + 1 rows) of trace summaries in the two phases of ListTraces: the candidate
+// traces by scan, then the exact filter, the scope, the cursor and the page over their latest spans.
+func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, q Query, a Anchor, scan traceScan) ([]Candidate, error) {
 	f := q.Filters()
 	kind := "txt"
 	switch KindOf(q.Sort) {
@@ -259,28 +265,29 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 	case KeyNumber:
 		kind = "num"
 	}
-	if f.Unfiltered() {
-		rows, err := qs.ListTracesAll(ctx, ListTracesAllParams{
-			HasAfter: a.Has, AfterNull: a.Null, AfterRef: a.Ref, Kind: kind, Ascending: Ascending(q.Sort), AfterUs: micros(a.At),
-			AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID,
-			EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From, ToAt: plan.Window.To, TraceID: f.TraceID,
-			Field: SortField(q.Sort),
-		})
-		if err != nil {
-			return nil, readError("trace: list traces", err)
-		}
-		return candidatesOf(rows, func(r ListTracesAllRow) ListTracesAllRow { return r }), nil
+	source := "index"
+	if scan.Walk {
+		source = "walk"
 	}
-	rows, err := qs.ListTracesFiltered(ctx, ListTracesFilteredParams{
-		HasAfter: a.Has, AfterNull: a.Null, AfterRef: a.Ref, Kind: kind, Ascending: Ascending(q.Sort), AfterUs: micros(a.At),
-		AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID,
-		EnvironmentID: env.EnvironmentID, FromAt: plan.Window.From, ToAt: plan.Window.To, TraceID: f.TraceID,
-		Service: f.Service, Status: f.Status, Term: f.Term, Field: SortField(q.Sort),
+	var edgeUs int64
+	if scan.Edge != nil {
+		edgeUs = micros(*scan.Edge)
+	}
+	rows, err := New(db.Q(tx)).ListTraces(ctx, ListTracesParams{
+		Source: source, TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
+		FromAt: plan.Window.From, ToAt: plan.Window.To, HasBound: scan.Walk && a.Has && a.IsTime, WalkNewest: scan.WalkNewest, BoundAt: a.At,
+		HasEdge: scan.Edge != nil, EdgeUs: edgeUs, TraceID: f.TraceID, Service: f.Service, Status: f.Status, Term: f.Term,
+		Field: SortField(q.Sort), ScopeLimit: scan.ScopeLimit, Kind: kind, Ascending: Ascending(q.Sort), HasAfter: a.Has,
+		AfterNull: a.Null, AfterRef: a.Ref, AfterUs: micros(a.At), AfterNum: a.Num, AfterTxt: a.Txt, PageLimit: plan.Limit + 1,
 	})
 	if err != nil {
 		return nil, readError("trace: list traces", err)
 	}
-	return candidatesOf(rows, func(r ListTracesFilteredRow) ListTracesAllRow { return ListTracesAllRow(r) }), nil
+	out := make([]Candidate, len(rows))
+	for i, r := range rows {
+		out[i] = candidateOf(r)
+	}
+	return out, nil
 }
 
 // walkEdge is the time of the first row left out by a walk of skip rows of the received index from the sort end; none
@@ -307,24 +314,6 @@ func walkEdge(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan
 		return nil, readError("trace: walk edge", err)
 	}
 	return &at, nil
-}
-
-// walkedPage reads one page of the received-time sorts from the traces a walk met (those received before the edge
-// when newest, after it when oldest; every trace without an edge).
-func walkedPage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Plan, newest bool, a Anchor, edge *time.Time) ([]Candidate, error) {
-	var edgeUs int64
-	if edge != nil {
-		edgeUs = micros(*edge)
-	}
-	rows, err := New(db.Q(tx)).ListTracesWalked(ctx, ListTracesWalkedParams{
-		HasEdge: edge != nil, Newest: newest, EdgeUs: edgeUs, HasAfter: a.Has, AfterRef: a.Ref, AfterUs: micros(a.At),
-		PageLimit: plan.Limit + 1, TenantID: env.TenantID, FloorAt: env.ReceivedFrom(), ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
-		FromAt: plan.Window.From, ToAt: plan.Window.To, HasBound: a.Has && a.IsTime, BoundAt: a.At,
-	})
-	if err != nil {
-		return nil, readError("trace: list traces", err)
-	}
-	return candidatesOf(rows, func(r ListTracesWalkedRow) ListTracesAllRow { return ListTracesAllRow(r) }), nil
 }
 
 // traceSummary reads the summary of one trace over the latest version of each of its spans; false when it has none.

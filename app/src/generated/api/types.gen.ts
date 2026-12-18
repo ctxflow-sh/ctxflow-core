@@ -2725,7 +2725,14 @@ export type TracePage = {
     indexing: TraceIndexing;
     items: Array<TraceSummary>;
     nextCursor: string | null;
+    sortScope: TraceSortScope;
     window: TraceWindowOut;
+};
+
+export type TraceSortScope = {
+    among: number;
+    limited: boolean;
+    truncated: boolean;
 };
 
 export type TraceSpanLink = {
@@ -4168,7 +4175,7 @@ export type ListTracesData = {
 };
 
 export type ListTracesErrors = {
-    400: SortWindowTooLongError | ValidationError | UndefinedError;
+    400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;
@@ -4198,7 +4205,7 @@ export type GetTraceData = {
 };
 
 export type GetTraceErrors = {
-    400: SortWindowTooLongError | ValidationError | UndefinedError;
+    400: ValidationError | UndefinedError;
     401: UnauthorizedError | UndefinedError;
     403: ForbiddenError | UndefinedError;
     404: NotFoundError | UndefinedError;

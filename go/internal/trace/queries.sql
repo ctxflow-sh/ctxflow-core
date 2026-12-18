@@ -125,92 +125,61 @@ FROM (
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) t;
 
--- name: ListTracesAll :many
--- One page of trace summaries over the latest version of each span received in the window, no filter. kind: ts (the received time), num or txt; field: the sort field (received, duration, spans, errors, name, service).
-WITH grouped AS MATERIALIZED (
-  SELECT s.trace_ref AS trace_ref,
-         min(s.trace_id)::text AS trace_id,
-         min(s.started_at) AS first_started_at,
-         max(s.ended_at) AS last_ended_at,
-         max(s.received_at) AS last_received_at,
-         (CASE WHEN max(s.ended_at) >= min(s.started_at)
-               THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
-         count(*)::int AS span_count,
-         (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
-         coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
-                   FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
-         (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
-         (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name
-  FROM (
-    SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.parent_span_id, n.service_name, n.started_at, n.ended_at, n.received_at
-    FROM span n
-    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at
+-- name: ListTraces :many
+-- One page of trace summaries over the latest version of each span received in the window, in two phases.
+-- Phase 1 names candidate traces, a superset of the answer: source 'walk' takes the traces with a span received
+-- before the edge of a walk of the received index (every trace when there is no edge); source 'index' takes the
+-- traces with a span row matching the filters (served by the service, status and received indexes).
+-- Phase 2 takes the latest version of each candidate's spans, re-checks the exact filter (a trace stays when a span
+-- at its latest receipt in the window matches), computes the sort keys, applies the scope, the cursor and the page,
+-- and summarizes only the traces of the page.
+-- kind: ts (the received time), num or txt; field: the sort field (received, duration, spans, errors, name, service).
+-- scope_limit > 0 sorts only the newest scope_limit traces (by the latest receipt): over the traces a walk settled
+-- (those past its edge), or all of them when there is no edge. scope_total is the number of traces the scope chose from
+-- (more than scope_limit means the sort was limited).
+-- beyond says that the summary is past the edge of the walk, so no trace outside the walk can come before it.
+WITH raw AS MATERIALIZED (
+  SELECT w.trace_ref AS candidate_ref FROM span w
+  WHERE @source::text = 'walk' AND w.tenant_id = @tenant_id AND w.project_id = @project_id AND w.environment_id = @environment_id AND w.received_at >= @floor_at
+    AND w.received_at >= @from_at AND w.received_at < @to_at
+    AND (NOT @has_bound::bool OR (@walk_newest::bool AND w.received_at <= @bound_at) OR (NOT @walk_newest::bool AND w.received_at >= @bound_at))
+    AND (NOT @has_edge::bool OR (@walk_newest::bool AND w.received_at > (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')) OR (NOT @walk_newest::bool AND w.received_at < (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')))
+  GROUP BY w.trace_ref
+  UNION
+  SELECT n.trace_ref AS candidate_ref FROM span n
+  WHERE @source::text = 'index' AND n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at
     AND n.received_at >= @from_at AND n.received_at < @to_at
     AND (sqlc.narg('trace_id')::text IS NULL OR n.trace_id = sqlc.narg('trace_id')::text)
-    ORDER BY n.trace_id, n.span_id, n.seq DESC
-  ) s
-  GROUP BY s.trace_ref
-), keyed AS (
-  SELECT g.*,
-         (CASE @field::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
-                            WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
-         (CASE @field::text WHEN 'name' THEN lower(g.name) COLLATE "C"
-                            WHEN 'service' THEN lower(g.service_names[1]) COLLATE "C" END) AS sort_txt
-  FROM grouped g
-)
-SELECT k.trace_ref, k.trace_id, k.first_started_at, k.last_ended_at, k.last_received_at, k.duration_ms, k.span_count, k.error_count, k.root_count, k.service_names, k.span_names, k.name, k.sort_num, k.sort_txt, NULL AS beyond
-FROM keyed k
-WHERE (NOT @has_after::bool
-   OR (@after_null::bool AND k.trace_ref > @after_ref::text AND (
-         (@kind::text = 'ts' AND k.last_received_at IS NULL) OR (@kind::text = 'num' AND k.sort_num IS NULL)
-         OR (@kind::text = 'txt' AND k.sort_txt IS NULL)))
-   OR (NOT @after_null::bool AND (
-         (@kind::text = 'ts' AND ((@ascending::bool AND k.last_received_at > (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond')) OR (NOT @ascending::bool AND k.last_received_at < (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond'))
-             OR k.last_received_at = (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond') AND k.trace_ref > @after_ref::text))
-         OR (@kind::text = 'num' AND ((@ascending::bool AND k.sort_num > @after_num::float8) OR (NOT @ascending::bool AND k.sort_num < @after_num::float8)
-             OR k.sort_num IS NULL OR (k.sort_num = @after_num::float8 AND k.trace_ref > @after_ref::text)))
-         OR (@kind::text = 'txt' AND ((@ascending::bool AND k.sort_txt > @after_txt::text) OR (NOT @ascending::bool AND k.sort_txt < @after_txt::text)
-             OR k.sort_txt IS NULL OR (k.sort_txt = @after_txt::text AND k.trace_ref > @after_ref::text))))))
-ORDER BY CASE WHEN @kind::text = 'ts' AND @ascending::bool THEN k.last_received_at END ASC NULLS LAST,
-         CASE WHEN @kind::text = 'ts' AND NOT @ascending::bool THEN k.last_received_at END DESC NULLS LAST,
-         CASE WHEN @ascending::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT @ascending::bool THEN k.sort_num END DESC NULLS LAST,
-         CASE WHEN @ascending::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT @ascending::bool THEN k.sort_txt END DESC NULLS LAST,
-         k.trace_ref ASC
-LIMIT @page_limit::int;
-
--- name: ListTracesFiltered :many
--- As ListTracesAll for a query with filters: the candidates are the traces with a matching span at its latest
--- receipt in the window, summarized over the latest receipt of each of their spans (kept when in the window).
-WITH latest_in_window AS (
-  SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.service_name
-  FROM span n
-  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at
-    AND n.received_at >= @from_at AND n.received_at < @to_at
-    AND (sqlc.narg('trace_id')::text IS NULL OR n.trace_id = sqlc.narg('trace_id')::text)
-  ORDER BY n.trace_id, n.span_id, n.seq DESC
+    AND (sqlc.narg('service')::text IS NULL OR n.service_name = sqlc.narg('service')::text)
+    AND (sqlc.narg('status')::text IS NULL OR n.status = sqlc.narg('status')::text)
+    AND (sqlc.narg('term')::text IS NULL OR n.name ILIKE sqlc.narg('term')::text OR n.trace_id ILIKE sqlc.narg('term')::text
+         OR n.span_id ILIKE sqlc.narg('term')::text)
+  GROUP BY n.trace_ref
 ), candidates AS MATERIALIZED (
-  SELECT DISTINCT trace_ref AS candidate_ref
-  FROM latest_in_window l
-  WHERE (sqlc.narg('service')::text IS NULL OR l.service_name = sqlc.narg('service')::text)
-    AND (sqlc.narg('status')::text IS NULL OR l.status = sqlc.narg('status')::text)
-    AND (sqlc.narg('term')::text IS NULL OR l.name ILIKE sqlc.narg('term')::text OR l.trace_id ILIKE sqlc.narg('term')::text
-         OR l.span_id ILIKE sqlc.narg('term')::text)
-), grouped AS MATERIALIZED (
+  SELECT r.candidate_ref FROM raw r
+  WHERE (sqlc.narg('service')::text IS NULL AND sqlc.narg('status')::text IS NULL AND sqlc.narg('term')::text IS NULL)
+     OR EXISTS (
+       SELECT 1 FROM (
+         SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_id, l.span_id, l.name, l.status, l.service_name
+         FROM span l
+         WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @floor_at
+           AND l.trace_ref = r.candidate_ref AND l.received_at >= @from_at AND l.received_at < @to_at
+         ORDER BY l.trace_id, l.span_id, l.seq DESC
+       ) x
+       WHERE (sqlc.narg('service')::text IS NULL OR x.service_name = sqlc.narg('service')::text)
+         AND (sqlc.narg('status')::text IS NULL OR x.status = sqlc.narg('status')::text)
+         AND (sqlc.narg('term')::text IS NULL OR x.name ILIKE sqlc.narg('term')::text OR x.trace_id ILIKE sqlc.narg('term')::text
+              OR x.span_id ILIKE sqlc.narg('term')::text))
+), lean AS MATERIALIZED (
   SELECT s.trace_ref AS trace_ref,
-         min(s.trace_id)::text AS trace_id,
-         min(s.started_at) AS first_started_at,
-         max(s.ended_at) AS last_ended_at,
          max(s.received_at) AS last_received_at,
          (CASE WHEN max(s.ended_at) >= min(s.started_at)
                THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
          count(*)::int AS span_count,
          (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
-         coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
-                   FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
-         (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
-         (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name
+         (CASE WHEN @field::text = 'name'
+               THEN (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1] END)::text AS name,
+         min(s.service_name COLLATE "C") AS first_service
   FROM candidates c
   CROSS JOIN LATERAL (
     SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
@@ -220,33 +189,74 @@ WITH latest_in_window AS (
   ) s
   WHERE s.received_at >= @from_at AND s.received_at < @to_at
   GROUP BY s.trace_ref
+), scoped AS (
+  SELECT g.trace_ref, g.last_received_at, g.duration_ms, g.span_count, g.error_count, g.name, g.first_service,
+         (row_number() OVER (ORDER BY g.last_received_at DESC NULLS LAST, g.trace_ref))::int AS scope_rank,
+         (count(*) OVER ())::int AS scope_total
+  FROM lean g
+  WHERE @scope_limit::int = 0 OR NOT @has_edge::bool
+     OR (@walk_newest::bool AND g.last_received_at > (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond'))
+     OR (NOT @walk_newest::bool AND g.last_received_at < (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond'))
 ), keyed AS (
   SELECT g.*,
          (CASE @field::text WHEN 'duration' THEN g.duration_ms WHEN 'spans' THEN g.span_count::float8
                             WHEN 'errors' THEN g.error_count::float8 END) AS sort_num,
          (CASE @field::text WHEN 'name' THEN lower(g.name) COLLATE "C"
-                            WHEN 'service' THEN lower(g.service_names[1]) COLLATE "C" END) AS sort_txt
-  FROM grouped g
+                            WHEN 'service' THEN lower(g.first_service) COLLATE "C" END) AS sort_txt
+  FROM scoped g
+  WHERE @scope_limit::int = 0 OR g.scope_rank <= @scope_limit::int
+), page AS (
+  SELECT k.trace_ref, k.last_received_at, k.sort_num, k.sort_txt, k.scope_total,
+         (row_number() OVER (ORDER BY CASE WHEN @kind::text = 'ts' AND @ascending::bool THEN k.last_received_at END ASC NULLS LAST,
+                                    CASE WHEN @kind::text = 'ts' AND NOT @ascending::bool THEN k.last_received_at END DESC NULLS LAST,
+                                    CASE WHEN @ascending::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT @ascending::bool THEN k.sort_num END DESC NULLS LAST,
+                                    CASE WHEN @ascending::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT @ascending::bool THEN k.sort_txt END DESC NULLS LAST,
+                                    k.trace_ref ASC))::int AS pos
+  FROM keyed k
+  WHERE (NOT @has_after::bool
+     OR (@after_null::bool AND k.trace_ref > @after_ref::text AND (
+           (@kind::text = 'ts' AND k.last_received_at IS NULL) OR (@kind::text = 'num' AND k.sort_num IS NULL)
+           OR (@kind::text = 'txt' AND k.sort_txt IS NULL)))
+     OR (NOT @after_null::bool AND (
+           (@kind::text = 'ts' AND ((@ascending::bool AND k.last_received_at > (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond')) OR (NOT @ascending::bool AND k.last_received_at < (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond'))
+               OR k.last_received_at = (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond') AND k.trace_ref > @after_ref::text))
+           OR (@kind::text = 'num' AND ((@ascending::bool AND k.sort_num > @after_num::float8) OR (NOT @ascending::bool AND k.sort_num < @after_num::float8)
+               OR k.sort_num IS NULL OR (k.sort_num = @after_num::float8 AND k.trace_ref > @after_ref::text)))
+           OR (@kind::text = 'txt' AND ((@ascending::bool AND k.sort_txt > @after_txt::text) OR (NOT @ascending::bool AND k.sort_txt < @after_txt::text)
+               OR k.sort_txt IS NULL OR (k.sort_txt = @after_txt::text AND k.trace_ref > @after_ref::text))))))
+  ORDER BY pos
+  LIMIT @page_limit::int
+), summary AS (
+SELECT p.trace_ref AS trace_ref, p.pos AS pos,
+       min(s.trace_id)::text AS trace_id,
+       min(s.started_at) AS first_started_at,
+       max(s.ended_at) AS last_ended_at,
+       max(s.received_at) AS last_received_at,
+       (CASE WHEN max(s.ended_at) >= min(s.started_at)
+             THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
+       count(*)::int AS span_count,
+       (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
+       (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
+       coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
+                 FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
+       (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
+       (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name,
+       p.sort_num AS sort_num, p.sort_txt AS sort_txt,
+       (CASE WHEN TRUE THEN (@has_edge::bool AND ((@walk_newest::bool AND max(s.received_at) > (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')) OR (NOT @walk_newest::bool AND max(s.received_at) < (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')))) END) AS beyond,
+       p.scope_total AS scope_total
+FROM page p
+CROSS JOIN LATERAL (
+  SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
+  FROM span l
+  WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @floor_at AND l.trace_ref = p.trace_ref
+  ORDER BY l.trace_id, l.span_id, l.seq DESC
+) s
+WHERE s.received_at >= @from_at AND s.received_at < @to_at
+GROUP BY p.trace_ref, p.pos, p.sort_num, p.sort_txt, p.scope_total
 )
-SELECT k.trace_ref, k.trace_id, k.first_started_at, k.last_ended_at, k.last_received_at, k.duration_ms, k.span_count, k.error_count, k.root_count, k.service_names, k.span_names, k.name, k.sort_num, k.sort_txt, NULL AS beyond
-FROM keyed k
-WHERE (NOT @has_after::bool
-   OR (@after_null::bool AND k.trace_ref > @after_ref::text AND (
-         (@kind::text = 'ts' AND k.last_received_at IS NULL) OR (@kind::text = 'num' AND k.sort_num IS NULL)
-         OR (@kind::text = 'txt' AND k.sort_txt IS NULL)))
-   OR (NOT @after_null::bool AND (
-         (@kind::text = 'ts' AND ((@ascending::bool AND k.last_received_at > (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond')) OR (NOT @ascending::bool AND k.last_received_at < (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond'))
-             OR k.last_received_at = (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond') AND k.trace_ref > @after_ref::text))
-         OR (@kind::text = 'num' AND ((@ascending::bool AND k.sort_num > @after_num::float8) OR (NOT @ascending::bool AND k.sort_num < @after_num::float8)
-             OR k.sort_num IS NULL OR (k.sort_num = @after_num::float8 AND k.trace_ref > @after_ref::text)))
-         OR (@kind::text = 'txt' AND ((@ascending::bool AND k.sort_txt > @after_txt::text) OR (NOT @ascending::bool AND k.sort_txt < @after_txt::text)
-             OR k.sort_txt IS NULL OR (k.sort_txt = @after_txt::text AND k.trace_ref > @after_ref::text))))))
-ORDER BY CASE WHEN @kind::text = 'ts' AND @ascending::bool THEN k.last_received_at END ASC NULLS LAST,
-         CASE WHEN @kind::text = 'ts' AND NOT @ascending::bool THEN k.last_received_at END DESC NULLS LAST,
-         CASE WHEN @ascending::bool THEN k.sort_num END ASC NULLS LAST, CASE WHEN NOT @ascending::bool THEN k.sort_num END DESC NULLS LAST,
-         CASE WHEN @ascending::bool THEN k.sort_txt END ASC NULLS LAST, CASE WHEN NOT @ascending::bool THEN k.sort_txt END DESC NULLS LAST,
-         k.trace_ref ASC
-LIMIT @page_limit::int;
+SELECT m.trace_ref, m.trace_id, m.first_started_at, m.last_ended_at, m.last_received_at, m.duration_ms, m.span_count, m.error_count, m.root_count, m.service_names, m.span_names, m.name, m.sort_num, m.sort_txt, m.beyond, m.scope_total
+FROM summary m
+ORDER BY m.pos;
 
 -- name: WalkEdgeNewest :one
 -- The time of the first row left out by a walk of skip rows of the received index from the newest end. No row
@@ -265,52 +275,6 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @
   AND (NOT @has_bound::bool OR received_at >= @bound_at)
 ORDER BY received_at ASC NULLS LAST
 OFFSET @skip::bigint LIMIT 1;
-
--- name: ListTracesWalked :many
--- The page of the received-time sorts without filters, from the traces met by a walk of the received index (the
--- candidates: received before the edge when newest, after it when oldest; every trace when there is no edge).
--- beyond says that the summary is past the edge, so no trace outside the walk can come before it.
-WITH candidates AS MATERIALIZED (
-  SELECT w.trace_ref AS candidate_ref FROM span w
-  WHERE w.tenant_id = @tenant_id AND w.project_id = @project_id AND w.environment_id = @environment_id AND w.received_at >= @floor_at AND w.received_at >= @from_at AND w.received_at < @to_at
-    AND (NOT @has_bound::bool OR (@newest::bool AND w.received_at <= @bound_at) OR (NOT @newest::bool AND w.received_at >= @bound_at))
-    AND (NOT @has_edge::bool OR (@newest::bool AND w.received_at > (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')) OR (NOT @newest::bool AND w.received_at < (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')))
-  GROUP BY w.trace_ref
-), grouped AS MATERIALIZED (
-  SELECT s.trace_ref AS trace_ref,
-         min(s.trace_id)::text AS trace_id,
-         min(s.started_at) AS first_started_at,
-         max(s.ended_at) AS last_ended_at,
-         max(s.received_at) AS last_received_at,
-         (CASE WHEN max(s.ended_at) >= min(s.started_at)
-               THEN (extract(epoch FROM (max(s.ended_at) - min(s.started_at))) * 1000)::float8 END) AS duration_ms,
-         count(*)::int AS span_count,
-         (count(*) FILTER (WHERE s.status = 'error'))::int AS error_count,
-         (count(*) FILTER (WHERE s.parent_span_id IS NULL))::int AS root_count,
-         coalesce((array_agg(DISTINCT s.service_name COLLATE "C" ORDER BY s.service_name COLLATE "C")
-                   FILTER (WHERE s.service_name IS NOT NULL))[1:20], ARRAY[]::text[])::text[] AS service_names,
-         (array_agg(DISTINCT s.name COLLATE "C" ORDER BY s.name COLLATE "C"))[1:20]::text[] AS span_names,
-         (array_agg(s.name ORDER BY (s.parent_span_id IS NOT NULL), s.started_at NULLS LAST, s.name COLLATE "C"))[1]::text AS name
-  FROM candidates c
-  CROSS JOIN LATERAL (
-    SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
-    FROM span l
-    WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @floor_at AND l.trace_ref = c.candidate_ref
-    ORDER BY l.trace_id, l.span_id, l.seq DESC
-  ) s
-  WHERE s.received_at >= @from_at AND s.received_at < @to_at
-  GROUP BY s.trace_ref
-)
-SELECT g.trace_ref, g.trace_id, g.first_started_at, g.last_ended_at, g.last_received_at, g.duration_ms, g.span_count,
-       g.error_count, g.root_count, g.service_names, g.span_names, g.name, NULL AS sort_num, NULL AS sort_txt,
-       (CASE WHEN TRUE THEN (@has_edge::bool AND ((@newest::bool AND g.last_received_at > (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')) OR (NOT @newest::bool AND g.last_received_at < (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')))) END) AS beyond
-FROM grouped g
-WHERE (NOT @has_after::bool
-   OR (@newest::bool AND (g.last_received_at < (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond') OR (g.last_received_at = (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond') AND g.trace_ref > @after_ref::text)))
-   OR (NOT @newest::bool AND (g.last_received_at > (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond') OR (g.last_received_at = (timestamptz 'epoch' + (@after_us::bigint) * interval '1 microsecond') AND g.trace_ref > @after_ref::text))))
-ORDER BY CASE WHEN @newest::bool THEN g.last_received_at END DESC NULLS LAST,
-         CASE WHEN NOT @newest::bool THEN g.last_received_at END ASC NULLS LAST, g.trace_ref ASC
-LIMIT @page_limit::int;
 
 -- name: TextAnchorTrace :many
 -- The text sort value of a trace over the latest versions of its spans in the window (no row when none is left).
