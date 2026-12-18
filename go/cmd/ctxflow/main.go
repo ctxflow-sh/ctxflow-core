@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/analytics"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/apikeys"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/credentials"
@@ -126,6 +127,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
 	projection.Register(contract, projections, kick)
+	analytics.Register(contract, analytics.NewService(pool))
 	testbuild.Register(contract)
 	apiHandler, err := contract.Handler()
 	if err != nil {
