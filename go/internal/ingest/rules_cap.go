@@ -59,29 +59,20 @@ func ValidateLimits(getenv func(string) string) error {
 	return nil
 }
 
-// HardCapSource says at how many spans per month an organization stops ingesting. The license slice provides its own
-// implementation; EnvHardCap is the one of a deployment configured by environment.
+// HardCapSource says at how many spans per month an organization stops ingesting. The effective limits (license or
+// environment) provide it.
 type HardCapSource interface {
 	// HardCap is the cap of the organization, or false for none. An error means the limits could not be read.
 	HardCap(ctx context.Context, tenantID string) (int64, bool, error)
 }
 
-// EnvHardCap is the hard cap from CTXFLOW_LIMITS_SPANS_PER_MONTH times CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR, the same
-// for every organization. No cap when either is unset or invalid: ingest fails open, and ValidateLimits reports the
-// error at start.
-type EnvHardCap struct{ Getenv func(string) string }
+// HardCapFunc adapts a function that cannot fail (one that fails open and logs itself) to a HardCapSource.
+type HardCapFunc func(ctx context.Context, tenantID string) (int64, bool)
 
 // HardCap implements HardCapSource.
-func (e EnvHardCap) HardCap(_ context.Context, _ string) (int64, bool, error) {
-	quota, ok := limitValue(e.Getenv, limitConfigs[0])
-	if !ok {
-		return 0, false, nil
-	}
-	factor, ok := limitValue(e.Getenv, limitConfigs[1])
-	if !ok {
-		return 0, false, nil
-	}
-	return int64(math.Ceil(quota * factor)), true, nil
+func (f HardCapFunc) HardCap(ctx context.Context, tenantID string) (int64, bool, error) {
+	n, ok := f(ctx, tenantID)
+	return n, ok, nil
 }
 
 // MonthBounds are the first day of the UTC month of at and of the next one, as `YYYY-MM-DD`.

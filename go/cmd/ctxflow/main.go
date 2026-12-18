@@ -157,7 +157,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	purger := tenancy.purger
-	kicker, ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, purger)
+	kicker, ingester, err := registerIngest(ctx, logger, contract, pool, runner, instances, meter, purger)
 	if err != nil {
 		return err
 	}
@@ -216,8 +216,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 }
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
-// status and the retention and erasure operations (they need the projection). The limits come from the environment.
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, purger *purge.Service) (*projection.Kicker, *ingest.Service, error) {
+// status and the retention and erasure operations (they need the projection). The hard cap comes from the effective limits (license or environment).
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, meter *limits.Service, purger *purge.Service) (*projection.Kicker, *ingest.Service, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
@@ -230,7 +230,7 @@ func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API,
 	if err != nil {
 		return nil, nil, err
 	}
-	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
+	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, projections.Hook)
 	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
 	return kicker, service, registerRetention(logger, contract, pool, runner, projections, purger)
 }
