@@ -16,6 +16,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/background"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
@@ -509,7 +510,7 @@ func (s *Service) activateLicense(ctx context.Context, cred credential, opts act
 	}
 	out, held, err := withLease(ctx, s, func(owner string) (lifecycle, error) {
 		if skip, err := s.skipActivation(ctx, opts); err != nil || skip != nil {
-			return derefLifecycle(skip), err
+			return ptrx.Or(skip), err
 		}
 		call := s.client.activate(ctx, activateRequest{Key: cred.key, ActivationToken: cred.activationToken, callFields: s.callFields(inst.ID)})
 		return s.store(ctx, call, owner)
@@ -544,13 +545,6 @@ func (s *Service) skipActivation(ctx context.Context, opts activateOptions) (*li
 		return &refused, nil
 	}
 	return nil, nil
-}
-
-func derefLifecycle(l *lifecycle) lifecycle {
-	if l == nil {
-		return lifecycle{}
-	}
-	return *l
 }
 
 // ActivateInstance activates on the request of an instance admin: with a key, or with an activation token when key

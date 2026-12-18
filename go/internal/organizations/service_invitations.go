@@ -12,6 +12,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -118,7 +119,7 @@ func (s *Service) inviteTarget(ctx context.Context, tx db.Handle, orgID, email s
 
 // resend extends a pending invitation by the time an invitation lives.
 func (s *Service) resend(ctx context.Context, tx db.Handle, inviter MemberUser, inv Invitation) (Invitation, error) {
-	if !hasRole(inviter.Role, creatorRole) && hasRole(deref(inv.Role), creatorRole) {
+	if !hasRole(inviter.Role, creatorRole) && hasRole(ptrx.Or(inv.Role), creatorRole) {
 		return Invitation{}, errInviteRole
 	}
 	inv.ExpiresAt = s.now().Add(invitationTTLSeconds * time.Second)
@@ -160,7 +161,7 @@ func (s *Service) sendInvitation(ctx context.Context, inv Invitation, org Organi
 		To:      strings.ToLower(inv.Email),
 		Subject: "Invitation to join " + name + " on ctxflow",
 		Text: fmt.Sprintf("You were invited to join %s on ctxflow as %s.\n\nAccept the invitation: %s\n\nThe invitation expires in 48 hours.",
-			name, deref(inv.Role), url),
+			name, ptrx.Or(inv.Role), url),
 	})
 	if err != nil {
 		s.log.Error("auth: could not send the invitation", "error", err.Error())
@@ -242,7 +243,7 @@ func (s *Service) joinAs(ctx context.Context, tx db.Handle, c Caller, inv Invita
 		return Member{}, err
 	}
 	m, err := addMember(ctx, tx, InsertMemberParams{
-		ID: memberID, OrganizationID: inv.OrganizationID, UserID: c.UserID, Role: strings.Join(ParseRoleList(deref(inv.Role)), ","), CreatedAt: s.now(),
+		ID: memberID, OrganizationID: inv.OrganizationID, UserID: c.UserID, Role: strings.Join(ParseRoleList(ptrx.Or(inv.Role)), ","), CreatedAt: s.now(),
 	})
 	if err != nil {
 		return m, err

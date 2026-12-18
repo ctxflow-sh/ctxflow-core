@@ -10,6 +10,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
 // MarkedDeleted is when something was marked deleted and when the sweep may start on it.
@@ -45,18 +46,10 @@ type due struct {
 	environmentID string
 }
 
-// nullable is the *string a query takes for an id: nil when the scope has none.
-func nullable(id string) *string {
-	if id == "" {
-		return nil
-	}
-	return &id
-}
-
 // readMark calls ctxflow_mark_deleted; false when the live target does not exist.
 func readMark(ctx context.Context, tx db.TenantTx, scope Scope, t Target, requestedBy string) (MarkedDeleted, bool, error) {
 	at, err := New(db.Q(tx)).MarkDeleted(ctx, MarkDeletedParams{
-		Scope: string(scope), TenantID: t.TenantID, ProjectID: nullable(t.ProjectID), EnvironmentID: nullable(t.EnvironmentID),
+		Scope: string(scope), TenantID: t.TenantID, ProjectID: ptrx.NilIfZero(t.ProjectID), EnvironmentID: ptrx.NilIfZero(t.EnvironmentID),
 		RequestedBy: requestedBy,
 	})
 	if err != nil {
@@ -71,7 +64,7 @@ func readMark(ctx context.Context, tx db.TenantTx, scope Scope, t Target, reques
 // readCancel calls ctxflow_cancel_deletion and returns its status.
 func readCancel(ctx context.Context, tx db.TenantTx, scope Scope, t Target, cancelledBy string) (string, error) {
 	status, err := New(db.Q(tx)).CancelDeletion(ctx, CancelDeletionParams{
-		Scope: string(scope), TenantID: t.TenantID, ProjectID: nullable(t.ProjectID), EnvironmentID: nullable(t.EnvironmentID),
+		Scope: string(scope), TenantID: t.TenantID, ProjectID: ptrx.NilIfZero(t.ProjectID), EnvironmentID: ptrx.NilIfZero(t.EnvironmentID),
 		CancelledBy: cancelledBy,
 	})
 	if err != nil {
@@ -83,7 +76,7 @@ func readCancel(ctx context.Context, tx db.TenantTx, scope Scope, t Target, canc
 // readExpedite calls ctxflow_expedite_deletion and returns its status.
 func readExpedite(ctx context.Context, tx db.TenantTx, scope Scope, t Target, expeditedBy string) (string, error) {
 	status, err := New(db.Q(tx)).ExpediteDeletion(ctx, ExpediteDeletionParams{
-		Scope: string(scope), TenantID: t.TenantID, ProjectID: nullable(t.ProjectID), EnvironmentID: nullable(t.EnvironmentID),
+		Scope: string(scope), TenantID: t.TenantID, ProjectID: ptrx.NilIfZero(t.ProjectID), EnvironmentID: ptrx.NilIfZero(t.EnvironmentID),
 		ExpeditedBy: expeditedBy,
 	})
 	if err != nil {
@@ -95,7 +88,7 @@ func readExpedite(ctx context.Context, tx db.TenantTx, scope Scope, t Target, ex
 // listPending lists the environments of a project, or the projects of the tenant, in their grace period.
 func listPending(ctx context.Context, tx db.TenantTx, scope Scope, tenantID, projectID string) ([]Pending, error) {
 	rows, err := New(db.Q(tx)).ListPendingDeletions(ctx, ListPendingDeletionsParams{
-		Scope: string(scope), TenantID: tenantID, ProjectID: nullable(projectID),
+		Scope: string(scope), TenantID: tenantID, ProjectID: ptrx.NilIfZero(projectID),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list pending deletions: %w", err)
@@ -110,8 +103,8 @@ func listPending(ctx context.Context, tx db.TenantTx, scope Scope, tenantID, pro
 // readPendingImpact reads what a "delete now" takes, for something that is pending deletion.
 func readPendingImpact(ctx context.Context, tx db.TenantTx, scope Scope, t Target, userID string) (Impact, error) {
 	row, err := New(db.Q(tx)).PendingImpact(ctx, PendingImpactParams{
-		Scope: string(scope), TenantID: t.TenantID, ProjectID: nullable(t.ProjectID), EnvironmentID: nullable(t.EnvironmentID),
-		UserID: nullable(userID),
+		Scope: string(scope), TenantID: t.TenantID, ProjectID: ptrx.NilIfZero(t.ProjectID), EnvironmentID: ptrx.NilIfZero(t.EnvironmentID),
+		UserID: ptrx.NilIfZero(userID),
 	})
 	if err != nil {
 		return Impact{}, fmt.Errorf("pending impact: %w", err)
@@ -142,7 +135,7 @@ func readPendingImpact(ctx context.Context, tx db.TenantTx, scope Scope, t Targe
 func deleteImpact(ctx context.Context, tx db.TenantTx, scope Scope, t Target) (Impact, error) {
 	q := New(db.Q(tx))
 	row, err := q.CountCovered(ctx, CountCoveredParams{
-		TenantID: t.TenantID, ProjectID: nullable(t.ProjectID), EnvironmentID: nullable(t.EnvironmentID),
+		TenantID: t.TenantID, ProjectID: ptrx.NilIfZero(t.ProjectID), EnvironmentID: ptrx.NilIfZero(t.EnvironmentID),
 	})
 	if err != nil {
 		return Impact{}, fmt.Errorf("count covered: %w", err)
@@ -186,7 +179,7 @@ func readDue(ctx context.Context, tx db.Unscoped, limit int32) ([]due, error) {
 // runStep does one bounded step on a target and reports the rows it deleted and whether the target is gone.
 func runStep(ctx context.Context, tx db.Unscoped, d due, batch int32) (rows int64, finished bool, err error) {
 	row, err := New(db.Q(tx)).PurgeStep(ctx, PurgeStepParams{
-		Scope: d.scope, TenantID: d.tenantID, ProjectID: nullable(d.projectID), EnvironmentID: nullable(d.environmentID), Batch: batch,
+		Scope: d.scope, TenantID: d.tenantID, ProjectID: ptrx.NilIfZero(d.projectID), EnvironmentID: ptrx.NilIfZero(d.environmentID), Batch: batch,
 	})
 	if err != nil {
 		return 0, false, fmt.Errorf("purge step: %w", err)

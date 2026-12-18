@@ -13,6 +13,8 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 )
 
 // The statuses of the failures, as numbers: rules and services know no HTTP.
@@ -285,4 +287,12 @@ func resolveTransferParties(rows []memberRow, userID, memberID string) (transfer
 		return transferParties{}, apierr.NewConflict("That member is already an owner")
 	}
 	return transferParties{self: *self, target: *target}, nil
+}
+
+// visibleInvitations hides the invitations to the creator role from a member who is not one.
+func visibleInvitations(list []Invitation, memberRole string) []Invitation {
+	if hasRole(memberRole, creatorRole) {
+		return list
+	}
+	return slicesx.Filter(list, func(i Invitation) bool { return !hasRole(ptrx.Or(i.Role), creatorRole) })
 }

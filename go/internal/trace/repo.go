@@ -202,15 +202,8 @@ func (c traceCols) summary() Summary {
 		TraceRef: c.TraceRef, TraceID: c.TraceID, FirstStartedAt: isoOf(timeOf(c.FirstStartedAt)),
 		LastEndedAt: isoOf(timeOf(c.LastEndedAt)), LastReceivedAt: ISOMicros(received), DurationMs: floatOf(c.DurationMs),
 		SpanCount: int(c.SpanCount), ErrorCount: int(c.ErrorCount), RootCount: int(c.RootCount),
-		ServiceNames: nonNil(c.ServiceNames), SpanNames: nonNil(c.SpanNames), Name: c.Name,
+		ServiceNames: slicesx.NonNil(c.ServiceNames), SpanNames: slicesx.NonNil(c.SpanNames), Name: c.Name,
 	}
-}
-
-func nonNil(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
 }
 
 // Candidate is a trace summary of a page with its sort value.
