@@ -16,7 +16,7 @@ SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name,
 FROM (
   SELECT s.tenant_id, s.project_id, s.environment_id, s.seq, s.trace_ref, s.span_ref, s.trace_id, s.span_id, s.parent_span_id, s.name, s.kind, s.service_name, s.scope_name, s.scope_version, s.started_at, s.ended_at, s.received_at, s.duration_ms, s.status
   FROM span s
-  WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @floor_at
     AND s.received_at >= @from_at AND s.received_at < @to_at
     AND (sqlc.narg('trace_id')::text IS NULL OR s.trace_id = sqlc.narg('trace_id')::text)
     AND (sqlc.narg('span_id')::text IS NULL OR s.span_id = sqlc.narg('span_id')::text)
@@ -42,7 +42,7 @@ SELECT c.trace_ref, c.span_ref, c.trace_id, c.span_id, c.parent_span_id, c.name,
 FROM (
   SELECT s.tenant_id, s.project_id, s.environment_id, s.seq, s.trace_ref, s.span_ref, s.trace_id, s.span_id, s.parent_span_id, s.name, s.kind, s.service_name, s.scope_name, s.scope_version, s.started_at, s.ended_at, s.received_at, s.duration_ms, s.status
   FROM span s
-  WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id
+  WHERE s.tenant_id = @tenant_id AND s.project_id = @project_id AND s.environment_id = @environment_id AND s.received_at >= @floor_at
     AND s.received_at >= @from_at AND s.received_at < @to_at
     AND (sqlc.narg('trace_id')::text IS NULL OR s.trace_id = sqlc.narg('trace_id')::text)
     AND (sqlc.narg('span_id')::text IS NULL OR s.span_id = sqlc.narg('span_id')::text)
@@ -67,7 +67,7 @@ FROM (
   SELECT * FROM (
     SELECT n.tenant_id, n.project_id, n.environment_id, n.seq, n.trace_ref, n.span_ref, n.trace_id, n.span_id, n.parent_span_id, n.name, n.kind, n.service_name, n.scope_name, n.scope_version, n.started_at, n.ended_at, n.received_at, n.duration_ms, n.status, (CASE WHEN TRUE THEN n.duration_ms END) AS sort_num
     FROM span n
-    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id
+    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at
     AND n.received_at >= @from_at AND n.received_at < @to_at
     AND (sqlc.narg('trace_id')::text IS NULL OR n.trace_id = sqlc.narg('trace_id')::text)
     AND (sqlc.narg('span_id')::text IS NULL OR n.span_id = sqlc.narg('span_id')::text)
@@ -96,7 +96,7 @@ FROM (
            CASE @field::text WHEN 'name' THEN lower(n.name) COLLATE "C" WHEN 'service' THEN lower(n.service_name) COLLATE "C"
          ELSE n.status COLLATE "C" END AS sort_txt
     FROM span n
-    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id
+    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at
     AND n.received_at >= @from_at AND n.received_at < @to_at
     AND (sqlc.narg('trace_id')::text IS NULL OR n.trace_id = sqlc.narg('trace_id')::text)
     AND (sqlc.narg('span_id')::text IS NULL OR n.span_id = sqlc.narg('span_id')::text)
@@ -120,7 +120,7 @@ SELECT (CASE WHEN @by_name::bool THEN lower(t.name) COLLATE "C" ELSE lower(t.ser
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.name, n.service_name
   FROM span n
-  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.trace_ref = @trace_ref AND n.span_ref = @span_ref
+  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at AND n.trace_ref = @trace_ref AND n.span_ref = @span_ref
     AND n.received_at >= @from_at AND n.received_at < @to_at
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) t;
@@ -145,7 +145,7 @@ WITH grouped AS MATERIALIZED (
   FROM (
     SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.parent_span_id, n.service_name, n.started_at, n.ended_at, n.received_at
     FROM span n
-    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id
+    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at
     AND n.received_at >= @from_at AND n.received_at < @to_at
     AND (sqlc.narg('trace_id')::text IS NULL OR n.trace_id = sqlc.narg('trace_id')::text)
     ORDER BY n.trace_id, n.span_id, n.seq DESC
@@ -185,7 +185,7 @@ LIMIT @page_limit::int;
 WITH latest_in_window AS (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.service_name
   FROM span n
-  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id
+  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at
     AND n.received_at >= @from_at AND n.received_at < @to_at
     AND (sqlc.narg('trace_id')::text IS NULL OR n.trace_id = sqlc.narg('trace_id')::text)
   ORDER BY n.trace_id, n.span_id, n.seq DESC
@@ -215,7 +215,7 @@ WITH latest_in_window AS (
   CROSS JOIN LATERAL (
     SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
     FROM span l
-    WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.trace_ref = c.candidate_ref
+    WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @floor_at AND l.trace_ref = c.candidate_ref
     ORDER BY l.trace_id, l.span_id, l.seq DESC
   ) s
   WHERE s.received_at >= @from_at AND s.received_at < @to_at
@@ -252,7 +252,7 @@ LIMIT @page_limit::int;
 -- The time of the first row left out by a walk of skip rows of the received index from the newest end. No row
 -- when the walk reaches the end of the range.
 SELECT received_at FROM span
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @from_at AND received_at < @to_at
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @floor_at AND received_at >= @from_at AND received_at < @to_at
   AND (NOT @has_bound::bool OR received_at <= @bound_at)
 ORDER BY received_at DESC NULLS LAST
 OFFSET @skip::bigint LIMIT 1;
@@ -261,7 +261,7 @@ OFFSET @skip::bigint LIMIT 1;
 -- The time of the first row left out by a walk of skip rows of the received index from the oldest end. No row
 -- when the walk reaches the end of the range.
 SELECT received_at FROM span
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @from_at AND received_at < @to_at
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @floor_at AND received_at >= @from_at AND received_at < @to_at
   AND (NOT @has_bound::bool OR received_at >= @bound_at)
 ORDER BY received_at ASC NULLS LAST
 OFFSET @skip::bigint LIMIT 1;
@@ -272,7 +272,7 @@ OFFSET @skip::bigint LIMIT 1;
 -- beyond says that the summary is past the edge, so no trace outside the walk can come before it.
 WITH candidates AS MATERIALIZED (
   SELECT w.trace_ref AS candidate_ref FROM span w
-  WHERE w.tenant_id = @tenant_id AND w.project_id = @project_id AND w.environment_id = @environment_id AND w.received_at >= @from_at AND w.received_at < @to_at
+  WHERE w.tenant_id = @tenant_id AND w.project_id = @project_id AND w.environment_id = @environment_id AND w.received_at >= @floor_at AND w.received_at >= @from_at AND w.received_at < @to_at
     AND (NOT @has_bound::bool OR (@newest::bool AND w.received_at <= @bound_at) OR (NOT @newest::bool AND w.received_at >= @bound_at))
     AND (NOT @has_edge::bool OR (@newest::bool AND w.received_at > (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')) OR (NOT @newest::bool AND w.received_at < (timestamptz 'epoch' + (@edge_us::bigint) * interval '1 microsecond')))
   GROUP BY w.trace_ref
@@ -295,7 +295,7 @@ WITH candidates AS MATERIALIZED (
   CROSS JOIN LATERAL (
     SELECT DISTINCT ON (l.trace_id, l.span_id) l.trace_ref, l.trace_id, l.span_id, l.name, l.status, l.parent_span_id, l.service_name, l.started_at, l.ended_at, l.received_at
     FROM span l
-    WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.trace_ref = c.candidate_ref
+    WHERE l.tenant_id = @tenant_id AND l.project_id = @project_id AND l.environment_id = @environment_id AND l.received_at >= @floor_at AND l.trace_ref = c.candidate_ref
     ORDER BY l.trace_id, l.span_id, l.seq DESC
   ) s
   WHERE s.received_at >= @from_at AND s.received_at < @to_at
@@ -320,7 +320,7 @@ SELECT (CASE WHEN @by_name::bool
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.name, n.service_name, n.parent_span_id, n.started_at
   FROM span n
-  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.trace_ref = @trace_ref AND n.received_at >= @from_at AND n.received_at < @to_at
+  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at AND n.trace_ref = @trace_ref AND n.received_at >= @from_at AND n.received_at < @to_at
   ORDER BY n.trace_id, n.span_id, n.seq DESC
 ) t
 HAVING count(*) > 0;
@@ -330,7 +330,7 @@ HAVING count(*) > 0;
 WITH s AS (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.trace_ref, n.trace_id, n.span_id, n.name, n.status, n.parent_span_id, n.service_name, n.started_at, n.ended_at, n.received_at
     FROM span n
-    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.trace_ref = @trace_ref
+    WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at AND n.trace_ref = @trace_ref
     ORDER BY n.trace_id, n.span_id, n.seq DESC
 )
 SELECT s.trace_ref AS trace_ref,
@@ -356,7 +356,7 @@ SELECT t.trace_ref, t.span_ref, t.trace_id, t.span_id, t.parent_span_id, t.name,
 FROM (
   SELECT DISTINCT ON (n.trace_id, n.span_id) n.*
   FROM span n
-  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.trace_ref = @trace_ref
+  WHERE n.tenant_id = @tenant_id AND n.project_id = @project_id AND n.environment_id = @environment_id AND n.received_at >= @floor_at AND n.trace_ref = @trace_ref
     AND (NOT @only_span::bool OR n.span_ref = @span_ref::text)
     AND (NOT @without_span::bool OR n.span_ref <> @span_ref::text)
   ORDER BY n.trace_id, n.span_id, n.seq DESC
@@ -367,18 +367,18 @@ LIMIT @max_rows::int;
 -- name: SpanIdsOfTrace :many
 -- The ids among the given ones that the trace has a span (of any version) for.
 SELECT DISTINCT span_id FROM span
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND trace_ref = @trace_ref AND span_id = ANY(@span_ids::text[]);
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @floor_at AND trace_ref = @trace_ref AND span_id = ANY(@span_ids::text[]);
 
 -- name: LabelSpans :many
 -- The latest version of every span of the traces, with the columns the per-trace labelling reads. Run it on a few
 -- traces that are already narrowed, never on a window.
 SELECT DISTINCT ON (trace_id, span_id) trace_id, span_id, parent_span_id, started_at, ended_at, status, conversation_key, end_user_ref, pipeline_ref, step_name, turn_kind, tool_kind, agent_name, agent_key, llm_operation, llm_model, llm_tokens_in, llm_tokens_out
 FROM span
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND trace_id = ANY(@trace_ids::text[])
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @floor_at AND trace_id = ANY(@trace_ids::text[])
 ORDER BY trace_id, span_id, seq DESC;
 
 -- name: PipelineNames :many
 -- The names of the pipelines named by the spans of a trace.
 SELECT pipeline_ref::text AS pipeline_ref, min(pipeline_name)::text AS name FROM span
-WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND trace_id = @trace_id AND pipeline_ref IS NOT NULL AND pipeline_name IS NOT NULL
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id AND received_at >= @floor_at AND trace_id = @trace_id AND pipeline_ref IS NOT NULL AND pipeline_name IS NOT NULL
 GROUP BY pipeline_ref;

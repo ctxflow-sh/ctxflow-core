@@ -132,13 +132,13 @@ sql:
         package: license
         out: internal/license
   - <<: *module
-  - <<: *module
     queries: internal/trace/queries.sql
     gen:
       go:
         <<: *gogen
         package: trace
         out: internal/trace
+  - <<: *module
     queries: internal/retention/queries.sql
     gen:
       go:
@@ -152,6 +152,13 @@ sql:
         <<: *gogen
         package: erasure
         out: internal/erasure
+  - <<: *module
+    queries: internal/records/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: records
+        out: internal/records
   # Next module:
   # - <<: *module
   #   queries: internal/<module>/queries.sql

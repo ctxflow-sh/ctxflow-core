@@ -24,4 +24,5 @@ files = [
   "tests/integration/traces-read.test.ts",
   "tests/integration/ledger.test.ts",
   "tests/integration/ingest-wire.test.ts",
+  "tests/integration/record-detail.test.ts",
 ]
