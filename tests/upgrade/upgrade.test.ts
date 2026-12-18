@@ -242,7 +242,7 @@ const chainHead = (envId: string): string =>
     )
     .trim();
 
-/** The ledger holds the spans of the spike fixtures, as the integration spike test checks. */
+/** The ledger holds the spans of the agent-traces fixtures, as the span-read integration test checks. */
 function expectLedger(): void {
   for (const name of CASES) {
     const env = envs.get(name);
@@ -291,7 +291,7 @@ describe("upgrade from the previous release image to the current one", () => {
       "POST",
       "/api/v1/projects",
       {
-        name: "spike",
+        name: "agent-traces",
       },
     );
     projectId = (await bodyOf<{ id: string }>(created)).id;
@@ -319,7 +319,7 @@ describe("upgrade from the previous release image to the current one", () => {
     }
   });
 
-  it("ingests the spike fixtures by OTLP/HTTP", async () => {
+  it("ingests the agent-traces fixtures by OTLP/HTTP", async () => {
     if (current === undefined) throw new Error("the old server is not up");
     for (const name of CASES) {
       const env = envs.get(name);
@@ -331,7 +331,7 @@ describe("upgrade from the previous release image to the current one", () => {
     }
   });
 
-  it("holds every ledger span of the spike before the upgrade", () => {
+  it("holds every ledger span of the fixtures before the upgrade", () => {
     expectLedger();
   });
 
@@ -412,7 +412,7 @@ describe("upgrade from the previous release image to the current one", () => {
   });
 
   for (const name of CASES) {
-    it(`${name}: the read API matches the spike`, async () => {
+    it(`${name}: the read API matches the reference`, async () => {
       if (current === undefined) throw new Error("the new server is not up");
       const env = envs.get(name);
       if (env === undefined) throw new Error("no environment");
@@ -434,7 +434,7 @@ describe("upgrade from the previous release image to the current one", () => {
       }
       expect(turns).toHaveLength(want.turns);
 
-      // Tool calls and retrieved chunks as the integration spike test counts them: from the rows of `span`.
+      // Tool calls and retrieved chunks as the span-read integration test counts them: from the rows of `span`.
       const [row = ""] = stack
         .psql(
           `select
@@ -578,7 +578,7 @@ describe("upgrade from the previous release image to the current one", () => {
     return items;
   }
 
-  /** retrievals with ids to turns rebuilt, stale context and the omission counts of the spike, as the integration spike test checks them. */
+  /** retrievals with ids to turns rebuilt, stale context and the omission counts of the fixtures, as the span-read integration test checks them. */
   async function expectUsage(base: string, name: Case): Promise<void> {
     if (current === undefined) throw new Error("no server");
     const usage = expected.usage[name];

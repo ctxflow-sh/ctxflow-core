@@ -176,7 +176,7 @@ function fixtureRequests(file: string): unknown[] {
   ) as unknown[];
 }
 
-/** Seeds an environment and posts every request of a spike fixture. */
+/** Seeds an environment and posts every request of an agent-traces fixture. */
 export async function ingestFixture(
   admin: postgres.Sql,
   server: Pick<RunningServer, "baseUrl">,
@@ -188,15 +188,15 @@ export async function ingestFixture(
   return tenant;
 }
 
-/** End of the latest span of the `spike` fixtures (2026-11-18T18:26:49Z): the anchor of {@link shiftFixtureToNow}. */
-const SPIKE_FIXTURE_END_MS = Date.UTC(2026, 10, 18, 18, 27);
+/** End of the latest span of the agent-traces fixtures (2026-11-18T18:26:49Z): the anchor of {@link shiftFixtureToNow}. */
+const AGENT_TRACES_END_MS = Date.UTC(2026, 10, 18, 18, 27);
 
 /**
- * A `transform` for {@link IngestOptions} that moves every `*UnixNano` time of a `spike` fixture request so that the
+ * A `transform` for {@link IngestOptions} that moves every `*UnixNano` time of an agent-traces fixture request so that the
  * fixture ends now. Specs that open a page on its default window (the last 30 days) need it: a fixed date ages out.
  */
 export function shiftFixtureToNow(body: unknown): void {
-  const offsetNs = BigInt(Date.now() - SPIKE_FIXTURE_END_MS) * 1_000_000n;
+  const offsetNs = BigInt(Date.now() - AGENT_TRACES_END_MS) * 1_000_000n;
   const shift = (node: unknown): void => {
     if (Array.isArray(node)) node.forEach(shift);
     else if (typeof node === "object" && node !== null) {

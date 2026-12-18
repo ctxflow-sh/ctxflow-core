@@ -10,7 +10,7 @@
  *
  * The service keeps a pinned copy of this folder and its CI diffs it against the core, so these
  * files are self-contained: they import only `zod`, and use only WebCrypto
- * (they run on Node and on Cloudflare Workers).
+ * (they run wherever WebCrypto does).
  */
 import { z } from "zod";
 

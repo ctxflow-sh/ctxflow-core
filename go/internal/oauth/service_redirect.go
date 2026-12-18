@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Redirect address rules: web addresses and the private-use schemes of native apps (RFC 8252). A redirect address is sent to a browser that navigates to it, so a script scheme (javascript:,
-// data:, vbscript:) must never pass.
+// Redirect address rules: web addresses and the private-use schemes of native apps (RFC 8252). A redirect address is sent to a browser that
+// navigates to it, so a script scheme (javascript:, data:, vbscript:) must never pass.
 
 var reverseDomainScheme = regexp.MustCompile(`(?i)^[a-z](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
 

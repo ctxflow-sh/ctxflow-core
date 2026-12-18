@@ -76,7 +76,7 @@ func (k FetchKind) timeout() string {
 	return fmt.Sprintf("Metadata document fetch timed out after %dms", fetchTimeout.Milliseconds())
 }
 
-// fetchError is a failure to read a metadata document, (the client sees its text).
+// fetchError is a failure to read a metadata document (the client sees its text).
 type fetchError string
 
 func (e fetchError) Error() string { return string(e) }

@@ -81,7 +81,7 @@ interface Expected {
 
 type Unavailable = { unavailable: string };
 
-/** Spike figures of the metrics and the omissions of one database (see `usage.note`). */
+/** Reference figures of the metrics and the omissions of one database (see `usage.note`). */
 interface Usage {
   metrics: Record<
     string,
@@ -90,7 +90,7 @@ interface Usage {
   omissions: Record<string, number | Unavailable>;
   /** Omission counts per conversation key and kind. */
   byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
-  /** Spike split of the retrieved chunks by stale context state; absent when the DB has none. */
+  /** Reference split of the retrieved chunks by stale context state; absent when the DB has none. */
   staleContextCoverage?: {
     status: string;
     total: number;
@@ -100,7 +100,7 @@ interface Usage {
   };
 }
 
-/** Counts of the spike views (`v_turns`, `v_tool_calls`, `v_retrieved_chunks`) per database. */
+/** Counts of the reference views (`v_turns`, `v_tool_calls`, `v_retrieved_chunks`) per database. */
 const expected = JSON.parse(readFileSync(fixture("expected.json"), "utf8")) as {
   ctxobs: Expected;
   ctxobs_sql: Expected;
@@ -133,7 +133,7 @@ async function counts(t: Tenant) {
   return row;
 }
 
-describe("span read model parity with the spike views (POST /v1/traces)", () => {
+describe("span read model parity with the reference views (POST /v1/traces)", () => {
   const tenants = new Map<string, Tenant>();
   beforeAll(async () => {
     for (const name of cases)
@@ -149,7 +149,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       return tenant;
     };
 
-    it(`${name}: ledger, conversations, turns and retrieved items match the spike`, async () => {
+    it(`${name}: ledger, conversations, turns and retrieved items match the reference`, async () => {
       const [ledger] = await admin<
         { spans: number }[]
       >`select count(*)::int as spans from evidence_event where environment_id = ${tenantOf().environmentId} and kind = 'span'`;
@@ -158,13 +158,13 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       expect(ledger?.spans).toBe(want.spans);
       const got = await counts(tenantOf());
       expect(got.conversations).toBe(want.conversations);
-      // Turns that come from an `agent.turn` span are exactly the spike's turns ...
+      // Turns that come from an `agent.turn` span are exactly the reference turns ...
       expect(got.turns).toBe(want.turns);
       expect(got.items).toBe(want.retrieved_chunks);
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
 
-    it(`${name}: retrievals with ids to turns rebuilt and the omissions match the spike (HTTP API, signed-in user)`, async () => {
+    it(`${name}: retrievals with ids to turns rebuilt and the omissions match the reference (HTTP API, signed-in user)`, async () => {
       const t = tenantOf();
       const cookie = await seedSession(admin, t);
       const base = `/api/v1/environments/${t.environmentId}`;
@@ -173,7 +173,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
         cookie,
         `${base}/metrics?${WINDOW}`,
       );
-      // The spike pinned stale context from index and source events. It is
+      // The reference pinned stale context from index and source events. It is
       // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (source reads), and
       // its 71 retrieved items all have a known source state (current, content-hashes) with none stale. The other
       // fixtures carry no source reads, so stale context is unavailable and says what unlocks it.
@@ -269,7 +269,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       expect(perConversation).toEqual(expectedByConversation);
     });
 
-    it(`${name}: tool calls by side match the spike`, async () => {
+    it(`${name}: tool calls by side match the reference`, async () => {
       const got = await counts(tenantOf());
       expect({
         tool_calls: got.tool_calls,
@@ -344,7 +344,7 @@ const IDENTITY = { "session.id": "dedup-session", "user.id": "dedup-user" };
 
 /**
  * The same turn, two search calls and one mail action, as `ctxflow-otel` emits it. The retrieval
- * span is under the server `mcp.tool` span (the shape of the spike).
+ * span is under the server `mcp.tool` span (the shape of the reference fixtures).
  */
 const ctxflowSpans: SpanSpec[] = [
   {
@@ -563,7 +563,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
 const ingestSpans: PipelineSpan[] = [
   {
     name: "ingest.upsert",
-    service: "spike",
+    service: "pipeline",
     trace: 1,
     span: 1,
     at: "2027-01-15T08:00:00.123Z",
@@ -573,7 +573,7 @@ const ingestSpans: PipelineSpan[] = [
   },
   {
     name: "ingest.delete",
-    service: "spike",
+    service: "pipeline",
     trace: 2,
     span: 2,
     at: "2027-01-15T08:05:00.000Z",

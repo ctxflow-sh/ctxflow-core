@@ -232,7 +232,7 @@ const spanTables = [
   "span_link",
 ] as const;
 
-describe("RLS of the span read tables (real ingest of the spike fixture with its ingest spans, in both tenants)", () => {
+describe("RLS of the span read tables (real ingest of the agent-traces fixture with its ingest spans, in both tenants)", () => {
   let server: RunningServer;
   let va: Tenant;
   let vb: Tenant;

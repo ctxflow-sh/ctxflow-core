@@ -62,8 +62,8 @@ func registerJobRoutes(a *api.API, h Hooks) {
 		func(w http.ResponseWriter, _ *http.Request, _ guard.Anonymous) {
 			writeJSON(w, http.StatusOK, `{"ok":true}`)
 		})
-	// Runs a scheduled task now, so a test does not wait for the minute cron. It runs it twice: a run in progress (the
-	// cron, a kicked sweep) listed what was due before the request; the second run sees what the test just set up.
+	// Runs a scheduled task now, so a test does not wait for the next sweep. It runs it twice: a run in progress (a
+	// kicked sweep) listed what was due before the request; the second run sees what the test just set up.
 	api.Raw(a, http.MethodPost, tasksPrefix+"{name}", guard.None(),
 		func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
 			name, err := url.PathUnescape(strings.TrimPrefix(r.URL.Path, tasksPrefix))

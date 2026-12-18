@@ -1,6 +1,6 @@
 /**
  * Embed token: a compact HS256 JWS that the core signs and the demo agent service verifies.
- * WebCrypto only, so it runs on Node and on Cloudflare Workers. Part of the demo agent protocol;
+ * WebCrypto only, so it runs wherever WebCrypto does. Part of the demo agent protocol;
  * the service vendors this folder (see `protocol.ts`).
  */
 import { z } from "zod";
