@@ -10,10 +10,10 @@ import (
 
 // The loaders of the health read: each is one narrowed statement over the chain key and the retention floor.
 
-// withoutNestedLoops runs a window aggregate with nested loops off, then puts them back on. With them on, the planner
+// healthNestedLoopsOff runs a window aggregate with nested loops off, then puts them back on. With them on, the planner
 // can rescan a CTE per row; an aggregate reads many rows on purpose and has no use for a nested loop. A failed read
 // leaves the transaction aborted, so nothing is reset and the original error is kept.
-func withoutNestedLoops(ctx context.Context, tx db.TenantTx, read func() error) error {
+func healthNestedLoopsOff(ctx context.Context, tx db.TenantTx, read func() error) error {
 	if err := tx.SetLocal(ctx, db.NestedLoops(false)); err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func loadLastActivity(ctx context.Context, tx db.TenantTx, env db.Environment) (
 // loadTurnsByDay is the turns of the window turn set per UTC day of their start, over the days [from, to).
 func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (map[string]int, error) {
 	var rows []TurnsByDayRow
-	err := withoutNestedLoops(ctx, tx, func() (err error) {
+	err := healthNestedLoopsOff(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).TurnsByDay(ctx, TurnsByDayParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 			FromAt: env.RaiseToFloor(from), ToAt: to, DayFrom: from, DayTo: to,
@@ -212,7 +212,7 @@ func loadTurnsByDay(ctx context.Context, tx db.TenantTx, env db.Environment, fro
 // agent and the failed tool calls per tool.
 func loadWindowFigures(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]WindowFiguresRow, error) {
 	var rows []WindowFiguresRow
-	err := withoutNestedLoops(ctx, tx, func() (err error) {
+	err := healthNestedLoopsOff(ctx, tx, func() (err error) {
 		rows, err = New(db.Q(tx)).WindowFigures(ctx, WindowFiguresParams{
 			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to,
 		})

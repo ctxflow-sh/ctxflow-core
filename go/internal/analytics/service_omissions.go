@@ -198,15 +198,6 @@ func wantedOf(kinds []string) wantedKinds {
 	}
 }
 
-func hasString(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 // omissionScan is the state of the read of one page: what it found so far and where it would continue.
 type omissionScan struct {
 	tx    db.TenantTx
