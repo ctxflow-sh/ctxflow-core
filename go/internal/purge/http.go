@@ -69,3 +69,11 @@ func ToDeleteImpact(i Impact) DeleteImpactBody {
 		LastIngestAt: wire.ISOPtr(i.LastIngestAt),
 	}
 }
+
+// The outputs of the lifecycle operations that the projects and the environments share.
+type (
+	DeleteOutput  struct{ Body DeleteResultBody }
+	ImpactOutput  struct{ Body DeleteImpactBody }
+	PurgeOutput   struct{ Body NowResultBody }
+	RestoreOutput struct{ Body RestoreResultBody }
+)

@@ -73,11 +73,7 @@ type (
 		ProjectID string `path:"projectId" minLength:"1"`
 		Body      SettingsPatchBody
 	}
-	deleteOutput  struct{ Body purge.DeleteResultBody }
-	impactOutput  struct{ Body purge.DeleteImpactBody }
 	pendingOutput struct{ Body []purge.PendingDeletionBody }
-	purgeOutput   struct{ Body purge.NowResultBody }
-	restoreOutput struct{ Body purge.RestoreResultBody }
 )
 
 // Register declares the operations of the projects module on a.
@@ -172,30 +168,30 @@ func internal(id, method, path, summary, description string, errs ...apierr.Code
 func registerLifecycle(a *api.API, s *Service) {
 	api.Register(a, internal("deleteProject", http.MethodDelete, "", "Delete a project with its environments",
 		"It disappears at once and its API keys stop working (401); its data is purged after the grace period.", apierr.NotFound),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*deleteOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.DeleteOutput, error) {
 			m, err := s.Delete(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
 				return nil, err
 			}
-			return &deleteOutput{Body: purge.ToDeleteResult(m)}, nil
+			return &purge.DeleteOutput{Body: purge.ToDeleteResult(m)}, nil
 		})
 	api.Register(a, internal("getProjectPendingImpact", http.MethodGet, "/pending-impact",
 		"What \"Delete now\" removes for a project pending deletion", "Counts only. Owner and admin.", apierr.NotFound),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*impactOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.ImpactOutput, error) {
 			i, err := s.PendingImpact(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
 				return nil, err
 			}
-			return &impactOutput{Body: purge.ToDeleteImpact(i)}, nil
+			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
 		})
 	api.Register(a, internal("getProjectDeleteImpact", http.MethodGet, "/delete-impact", "What deleting the project removes",
 		"Environments, spans (approximate), active keys and the last ingest.", apierr.NotFound),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*impactOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.ImpactOutput, error) {
 			i, err := s.DeleteImpact(ctx, tenant.From(t), in.ProjectID)
 			if err != nil {
 				return nil, err
 			}
-			return &impactOutput{Body: purge.ToDeleteImpact(i)}, nil
+			return &purge.ImpactOutput{Body: purge.ToDeleteImpact(i)}, nil
 		})
 	api.Register(a, internal("listDeletedEnvironments", http.MethodGet, "/deleted-environments",
 		"Environments of the project that can still be restored", "Owner and admin."),
@@ -210,19 +206,19 @@ func registerLifecycle(a *api.API, s *Service) {
 		"Marks it, and the environments deleted with it, to be purged without waiting for the grace period, and starts the purge. "+
 			"It cannot be undone. 404 when it is not marked deleted; 409 when its organization is deleted too. Owner and admin.",
 		apierr.NotFound, apierr.Conflict),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purgeOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.PurgeOutput, error) {
 			if err := s.PurgeNow(ctx, tenant.From(t), in.ProjectID); err != nil {
 				return nil, err
 			}
-			return &purgeOutput{Body: purge.NowResultBody{Purging: true}}, nil
+			return &purge.PurgeOutput{Body: purge.NowResultBody{Purging: true}}, nil
 		})
 	api.Register(a, internal("restoreProject", http.MethodPost, "/restore", "Undo the delete of a project inside its grace period",
 		"The project, the environments deleted with it and the API keys that the delete revoked come back. 404 when it is not marked "+
 			"deleted; 409 once its purge has started. Owner and admin.", apierr.NotFound, apierr.Conflict),
-		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*restoreOutput, error) {
+		guard.Can("project", "delete"), func(ctx context.Context, t guard.Tenant, in *projectPath) (*purge.RestoreOutput, error) {
 			if err := s.Restore(ctx, tenant.From(t), in.ProjectID); err != nil {
 				return nil, err
 			}
-			return &restoreOutput{Body: purge.RestoreResultBody{Restored: true}}, nil
+			return &purge.RestoreOutput{Body: purge.RestoreResultBody{Restored: true}}, nil
 		})
 }
