@@ -1,10 +1,7 @@
 import { z } from "zod";
 
 /** Version of the export format; bump it when a line changes in a way readers must know. */
-export const EXPORT_FORMAT_VERSION = 1;
-
-/** Params of `GET /api/projects/:projectId/export`. */
-export const exportParamsSchema = z.object({ projectId: z.string().min(1) });
+const EXPORT_FORMAT_VERSION = 1;
 
 /** First line: the format version, the project, its environments and when the export started. */
 const exportManifestLineSchema = z.object({
@@ -72,22 +69,9 @@ export const exportLineSchema = z.discriminatedUnion("type", [
   exportTextLineSchema,
   exportEndLineSchema,
 ]);
-
-export type ExportManifestLine = z.infer<typeof exportManifestLineSchema>;
 export type ExportEventLine = z.infer<typeof exportEventLineSchema>;
 export type ExportTextLine = z.infer<typeof exportTextLineSchema>;
 export type ExportLine = z.infer<typeof exportLineSchema>;
-
-/** Query of `GET /api/projects/:projectId/export`: NDJSON by default; CSV needs the table. */
-export const exportQuerySchema = z
-  .object({
-    format: z.enum(["ndjson", "csv"]).default("ndjson"),
-    type: z.enum(["events", "text"]).optional(),
-  })
-  .refine((q) => q.format !== "csv" || q.type !== undefined, {
-    message: "format=csv requires type=events|text",
-    path: ["type"],
-  });
 
 /** CSV header of `type=events`: the fields of an `event` line, in order. */
 export const EXPORT_EVENT_COLUMNS = [
@@ -120,36 +104,3 @@ export const EXPORT_TEXT_COLUMNS = [
   "received_at",
   "expired_at",
 ] as const satisfies readonly (keyof ExportTextLine)[];
-
-/**
- * One CSV field (RFC 4180): quoted when it holds a quote, comma, CR or LF; null is empty. A text
- * (a string, or the string form of any other value but a number) that starts with `=`, `+`, `-`,
- * `@`, TAB or CR, after any leading spaces, tabs, CR or LF, is prefixed with `'` so a spreadsheet
- * does not run it as a formula (CSV injection). Numbers are exported as they are. The prefix
- * changes the value, so CSV is for reading and NDJSON is the lossless format.
- */
-function csvField(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  let text =
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-      ? String(value)
-      : JSON.stringify(value);
-  // Numbers are exported as they are: they cannot carry a formula.
-  if (
-    typeof value !== "number" &&
-    (/^[=+\-@\t\r]/.test(text) || /^[=+\-@]/.test(text.trimStart()))
-  ) {
-    text = `'${text}`;
-  }
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
-/** One CSV record of `row` in `columns` order, CRLF-terminated; objects become JSON strings. */
-export function csvRecord<T extends object>(
-  row: T,
-  columns: readonly (keyof T)[],
-): string {
-  return `${columns.map((c) => csvField(row[c])).join(",")}\r\n`;
-}

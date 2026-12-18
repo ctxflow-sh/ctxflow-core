@@ -28,7 +28,6 @@ export const omissionCountsSchema = z.record(
   omissionKindSchema,
   z.number().nullable(),
 );
-export type OmissionCounts = z.infer<typeof omissionCountsSchema>;
 
 /** A kind the environment cannot compute: why, never a count of 0. */
 export const unavailableOmissionKindSchema = z.object({
@@ -37,9 +36,6 @@ export const unavailableOmissionKindSchema = z.object({
   /** The integration that unlocks the kind; null when none helps. */
   unlockedBy: z.string().nullable(),
 });
-export type UnavailableOmissionKind = z.infer<
-  typeof unavailableOmissionKindSchema
->;
 
 /** What proves an omission: the spans of the calls, the items and the ledger events behind them. */
 const omissionEvidenceSchema = z.object({
@@ -71,4 +67,3 @@ export const omissionSchema = z.object({
   confidence: omissionConfidenceSchema,
   evidence: omissionEvidenceSchema,
 });
-export type Omission = z.infer<typeof omissionSchema>;

@@ -17,4 +17,3 @@ export const whoamiResponseSchema = z.object({
   /** ISO 8601 time of the newest event ingested for the environment; null before the first. */
   lastEventAt: z.string().nullable(),
 });
-export type WhoamiResponse = z.infer<typeof whoamiResponseSchema>;

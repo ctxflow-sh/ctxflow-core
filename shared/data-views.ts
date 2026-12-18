@@ -7,19 +7,8 @@
 import { z } from "zod";
 import { pageQuerySchema } from "./agent-read";
 import { OBSERVER_LEVELS, versionFactsSchema } from "./lineage";
-import { signalGuidePath } from "./docs";
-import {
-  SIGNAL_CATALOG,
-  type SignalId,
-  type SignalUnlock,
-} from "./capabilities";
-import {
-  METRIC_CATALOG,
-  RANGE_ORDER_ISSUE,
-  rangeFields,
-  rangeOrdered,
-} from "./metrics";
-import { OMISSION_CATALOG } from "./omissions";
+import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
+import { RANGE_ORDER_ISSUE, rangeFields, rangeOrdered } from "./metrics";
 import {
   appliedWindowSchema,
   checkWindow,
@@ -64,16 +53,12 @@ export function figureSchema<S extends z.ZodType>(value: S) {
   ]);
 }
 
-/** A figure of a data view: the value only when it is known, the cause and the unlock when not. */
-export type Figure<T> = z.infer<ReturnType<typeof figureSchema<z.ZodType<T>>>>;
-
 /** Numerator, denominator and ratio, all computed by the API (no arithmetic in the UI). */
 export const ratioSchema = z.object({
   numerator: z.number(),
   denominator: z.number(),
   ratio: z.number(),
 });
-export type Ratio = z.infer<typeof ratioSchema>;
 
 /** The range the API applied, echoed back. `defaulted` is true when the server chose it. */
 const appliedRangeSchema = z.object({
@@ -82,157 +67,17 @@ const appliedRangeSchema = z.object({
   defaulted: z.boolean(),
   label: z.string(),
 });
-export type AppliedRange = z.infer<typeof appliedRangeSchema>;
-
-/** An `available` figure: the value, no reason. */
-export function available<T>(value: T): Figure<T> {
-  return {
-    status: "available",
-    value,
-    reason: null,
-    unlockedBy: null,
-    docsPath: null,
-  };
-}
-
-/** A `partial` figure: the value, and why it may be off. */
-export function partial<T>(
-  value: T,
-  reason: string,
-  unlockedBy: string | null = null,
-  docsPath: string | null = null,
-): Figure<T> {
-  return { status: "partial", value, reason, unlockedBy, docsPath };
-}
-
-/** An `unavailable` figure: no value, the reason and what unlocks it. */
-export function unavailable<T>(
-  reason: string,
-  unlockedBy: string | null,
-  docsPath: string | null = null,
-): Figure<T> {
-  return { status: "unavailable", value: null, reason, unlockedBy, docsPath };
-}
-
-/** The same figure with its value mapped by `fn` (status, reason and unlock kept). */
-export function mapFigure<T, U>(f: Figure<T>, fn: (value: T) => U): Figure<U> {
-  switch (f.status) {
-    case "available":
-      return available(fn(f.value));
-    case "partial":
-      return partial(fn(f.value), f.reason, f.unlockedBy, f.docsPath);
-    case "unavailable":
-      return unavailable(f.reason, f.unlockedBy, f.docsPath);
-  }
-}
-
-/** Numerator over denominator with the ratio; the denominator must be above 0. */
-export function ratioOf(numerator: number, denominator: number): Ratio {
-  if (denominator <= 0) {
-    throw new Error("ratioOf: the denominator must be above 0");
-  }
-  return { numerator, denominator, ratio: numerator / denominator };
-}
-
-/** Guide section of each ingestion signal (the `docsPath` of its unlock). */
-export const OBSERVER_DOCS = {
-  "index-writes": signalGuidePath("index-writes"),
-  "source-reads": signalGuidePath("source-reads"),
-} as const;
 
 const unlock = (id: SignalId): string =>
   `${SIGNAL_CATALOG[id].name}: ${SIGNAL_CATALOG[id].unlockedBy}`;
 export const RETRIEVAL_IDS_UNLOCK = unlock("retrieval-ids");
-export const CONTENT_HASHES_UNLOCK =
-  "ctxflow.source_hash on the source reads and on the chunks the ingestion writes (the ctxflow SDK sends both)";
-
-/** Wording of a data view in the catalog; `requires` feeds the "unlocks" of the signals page. */
-interface DataViewSpec {
-  label: string;
-  definition: string;
-  requires: readonly SignalId[];
-}
-
-export type DataViewId =
-  "index-health" | "sources" | "never-retrieved" | "delivered";
-
-/** Catalog of the data views, the twin of `METRIC_CATALOG`. */
-export const DATA_VIEW_CATALOG: Record<DataViewId, DataViewSpec> = {
-  "index-health": {
-    label: "Index health",
-    definition:
-      "Source coverage of the live chunks, ID stability, adds and deletes per day, lag source to index.",
-    requires: ["index-writes"],
-  },
-  sources: {
-    label: "Source freshness",
-    definition:
-      "Per source: the last version, when it changed, and whether the index has it.",
-    requires: ["source-reads"],
-  },
-  "never-retrieved": {
-    label: "Never retrieved",
-    definition:
-      "Live chunks and documents that no agent retrieved in the range.",
-    requires: ["retrieval-ids", "index-writes"],
-  },
-  delivered: {
-    label: "Context delivered",
-    definition:
-      "Chunks given to the model: the items a retrieval or tool call of the turn returned, counted once per turn. Says what the model was handed, not what it did with it.",
-    requires: ["retrieval-ids"],
-  },
-};
 
 /** Query of the data views: `from` inclusive, `to` exclusive, ISO 8601 (as `metricsQuerySchema`). */
 export const dataViewQuerySchema = z
   .object(rangeFields)
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
-export type DataViewQuery = z.infer<typeof dataViewQuerySchema>;
-
-/** `2026-11-17` for a midnight UTC, else `2026-11-17 09:30 UTC`. */
-function boundLabel(iso: string): string {
-  const d = new Date(iso).toISOString();
-  return d.endsWith("T00:00:00.000Z")
-    ? d.slice(0, 10)
-    : `${d.slice(0, 10)} ${d.slice(11, 16)} UTC`;
-}
-
-/** The applied range of a query: the bounds as ISO 8601 and the label the page shows. */
-export function appliedRange(
-  from: string | null,
-  to: string | null,
-  defaulted = false,
-  label?: string,
-): AppliedRange {
-  const start = from === null ? "start" : boundLabel(from);
-  const end = to === null ? "now" : boundLabel(to);
-  const text = from === null && to === null ? "All time" : `${start} to ${end}`;
-  return {
-    from: from === null ? null : new Date(from).toISOString(),
-    to: to === null ? null : new Date(to).toISOString(),
-    defaulted,
-    label: label ?? text,
-  };
-}
 
 /** What a signal enables, derived from the three catalogs (one source, nothing written by hand). */
-export type { SignalUnlock } from "./capabilities";
-
-/** Metrics, omission kinds and views whose catalog `requires` the signal. */
-export function unlocksOf(signal: SignalId): SignalUnlock[] {
-  const metrics = Object.entries(METRIC_CATALOG)
-    .filter(([, m]) => m.requires.includes(signal))
-    .map(([id, m]) => ({ kind: "metric" as const, id, label: m.label }));
-  const omissions = Object.entries(OMISSION_CATALOG)
-    .filter(([, o]) => o.requires.includes(signal))
-    .map(([id, o]) => ({ kind: "omission" as const, id, label: o.label }));
-  const views = Object.entries(DATA_VIEW_CATALOG)
-    .filter(([, v]) => v.requires.includes(signal))
-    .map(([id, v]) => ({ kind: "view" as const, id, label: v.label }));
-  return [...metrics, ...omissions, ...views];
-}
-
 // ---------------------------------------------------------------------------------------------
 // Index health: GET /api/environments/:environmentId/data/index-health?from&to
 // ---------------------------------------------------------------------------------------------
@@ -244,7 +89,6 @@ const indexCoverageSchema = z.object({
   liveChunks: z.number().int(),
   coverage: figureSchema(ratioSchema),
 });
-export type IndexCoverage = z.infer<typeof indexCoverageSchema>;
 
 /** `id_mode` of an index event; any other value is `unknown`. */
 const idModeSchema = z.enum(["default", "deterministic", "unknown"]);
@@ -254,7 +98,6 @@ const idStabilityRowSchema = z.object({
   idMode: idModeSchema,
   stability: figureSchema(ratioSchema),
 });
-export type IdStabilityRow = z.infer<typeof idStabilityRowSchema>;
 
 const dailyChangeSchema = z.object({
   /** UTC day, `YYYY-MM-DD`. */
@@ -267,7 +110,6 @@ const dailyChangeSchema = z.object({
   /** `resync` baselines: not changes, counted apart. */
   baselines: z.number().int(),
 });
-export type DailyChange = z.infer<typeof dailyChangeSchema>;
 
 const dailyChangesSchema = z.object({
   /** The range of the series: the query's range, cut to its last days when longer than the cap (`defaulted`). */
@@ -278,7 +120,6 @@ const dailyChangesSchema = z.object({
   peak: z.number().int(),
   days: z.array(dailyChangeSchema),
 });
-export type DailyChanges = z.infer<typeof dailyChangesSchema>;
 
 export const lagStatsSchema = z.object({
   /** Null when no change was measured yet (all are pending). */
@@ -295,7 +136,6 @@ export const lagStatsSchema = z.object({
   /** Largest sum of the two polling windows of a measured change: how far a lag can be off. */
   uncertaintyS: z.number(),
 });
-export type LagStats = z.infer<typeof lagStatsSchema>;
 
 export const indexHealthSchema = z.object({
   environmentId: z.string(),
@@ -317,7 +157,6 @@ export type IndexHealth = z.infer<typeof indexHealthSchema>;
 // ---------------------------------------------------------------------------------------------
 
 export const sourcesQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
-export type SourcesQuery = z.infer<typeof sourcesQuerySchema>;
 
 const sourceRowSchema = z.object({
   sourceName: z.string(),
@@ -368,7 +207,6 @@ export type SourceFreshness = z.infer<typeof sourceFreshnessSchema>;
 // ---------------------------------------------------------------------------------------------
 
 export const recordsQuerySchema = dataViewQuerySchema.and(pageQuerySchema);
-export type RecordsQuery = z.infer<typeof recordsQuerySchema>;
 
 /** A data source (`ctxflow.data.source`) and the distinct records its tool reads returned. */
 const recordSourceRowSchema = z.object({
@@ -387,7 +225,6 @@ export const recordsReadSchema = z.object({
   items: z.array(recordSourceRowSchema),
   nextCursor: z.string().nullable(),
 });
-export type RecordsRead = z.infer<typeof recordsReadSchema>;
 
 /**
  * Query of `GET .../data/record-versions`: the records of the window one by one. `from` and `to`
@@ -400,7 +237,6 @@ export const recordVersionsQuerySchema = z
   })
   .and(pageQuerySchema)
   .superRefine(checkWindow);
-export type RecordVersionsQuery = z.infer<typeof recordVersionsQuerySchema>;
 
 /** One record: when it was last read and its last written version, who wrote it and when. */
 const recordVersionRowSchema = z.object({
@@ -427,7 +263,6 @@ export const recordVersionsPageSchema = z.object({
   items: z.array(recordVersionRowSchema),
   nextCursor: z.string().nullable(),
 });
-export type RecordVersionsPage = z.infer<typeof recordVersionsPageSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // never-retrieved: `GET /api/environments/:environmentId/data/never-retrieved`
@@ -443,7 +278,6 @@ export const neverRetrievedQuerySchema = pageQuerySchema
     level: z.enum(NEVER_RETRIEVED_LEVELS).default("documents"),
   })
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
-export type NeverRetrievedQuery = z.infer<typeof neverRetrievedQuerySchema>;
 
 /** The guard against a false 0: do the retrieved ids exist in the index? Null: nothing to measure. */
 const matchGuardSchema = z.object({
@@ -457,7 +291,6 @@ const matchGuardSchema = z.object({
   /** Both rates are 100 % (or null): the list is exact. The figure is `partial` otherwise. */
   complete: z.boolean(),
 });
-export type MatchGuard = z.infer<typeof matchGuardSchema>;
 
 /**
  * A document (`source_id`, across the indexes of the environment) with live chunks nobody retrieved. A document that a
@@ -502,7 +335,6 @@ const neverRetrievedItemsSchema = z.discriminatedUnion("level", [
     nextCursor: z.string().nullable(),
   }),
 ]);
-export type NeverRetrievedItems = z.infer<typeof neverRetrievedItemsSchema>;
 
 const neverRetrievedContentSchema = z.object({
   guard: matchGuardSchema,
@@ -510,7 +342,6 @@ const neverRetrievedContentSchema = z.object({
   total: ratioSchema,
   page: neverRetrievedItemsSchema,
 });
-export type NeverRetrievedContent = z.infer<typeof neverRetrievedContentSchema>;
 
 /** Response of `GET .../data/never-retrieved`. */
 export const neverRetrievedSchema = z.object({
@@ -541,9 +372,6 @@ const deliveredDocumentSchema = z.object({
   turns: z.number().int(),
 });
 
-/** Most documents {@link DeliveredContent.topDocuments} lists. */
-export const DELIVERED_TOP_DOCUMENTS = 5;
-
 const deliveredContentSchema = z.object({
   /** Items delivered in the range (chunks and records; the field keeps its name `chunks`): distinct (turn, item) pairs. */
   chunks: z.number().int(),
@@ -556,7 +384,6 @@ const deliveredContentSchema = z.object({
   /** Documents with most chunks delivered, at most {@link DELIVERED_TOP_DOCUMENTS}; chunks with no `source_id` are not listed. */
   topDocuments: z.array(deliveredDocumentSchema),
 });
-export type DeliveredContent = z.infer<typeof deliveredContentSchema>;
 
 /** Response of `GET .../data/delivered`. */
 export const deliveredSchema = z.object({
@@ -564,14 +391,6 @@ export const deliveredSchema = z.object({
   range: appliedRangeSchema,
   result: figureSchema(deliveredContentSchema),
 });
-export type Delivered = z.infer<typeof deliveredSchema>;
-
-// ---------------------------------------------------------------------------------------------
-// App calls: GET /api/environments/:environmentId/data/app-calls
-// ---------------------------------------------------------------------------------------------
-
-/** Groups listed per response, most calls first. */
-export const MAX_APP_CALL_GROUPS = 200;
 
 /** Query of the groups: `from` and `to` are required, at most 30 days apart. */
 export const appCallsQuerySchema = z
@@ -581,7 +400,6 @@ export const appCallsQuerySchema = z
     offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   })
   .superRefine(checkWindow);
-export type AppCallsQuery = z.infer<typeof appCallsQuerySchema>;
 
 /** One group of app traffic: the calls of traces with no turn, by service, protocol, host and template. */
 const appCallGroupSchema = z.object({
@@ -611,7 +429,6 @@ const appCallGroupSchema = z.object({
   /** ISO 8601 start of the latest call. */
   lastAt: z.string(),
 });
-export type AppCallGroup = z.infer<typeof appCallGroupSchema>;
 
 export const appCallsPageSchema = z.object({
   window: appliedWindowSchema,
@@ -639,14 +456,12 @@ export const appCallRowsQuerySchema = z
   })
   .and(pageQuerySchema)
   .superRefine(checkWindow);
-export type AppCallRowsQuery = z.infer<typeof appCallRowsQuerySchema>;
 
 /** One call of a group, with the service that made it and its trace. */
 const appCallRowSchema = operationViewSchema.extend({
   serviceName: z.string().nullable(),
   traceId: z.string(),
 });
-export type AppCallRow = z.infer<typeof appCallRowSchema>;
 
 export const appCallRowsPageSchema = z.object({
   window: appliedWindowSchema,

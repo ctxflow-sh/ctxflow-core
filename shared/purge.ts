@@ -8,36 +8,12 @@ import { ORG_ROLES } from "./access";
  */
 export const PURGE_GRACE_DAYS = 7;
 
-const DAY_MS = 86_400_000;
-
-/** When the grace period of something deleted or requested at `at` ends. */
-export function graceEnd(at: Date): Date {
-  return new Date(at.getTime() + PURGE_GRACE_DAYS * DAY_MS);
-}
-
-/** What can be deleted. */
-export const PURGE_SCOPES = ["environment", "project", "organization"] as const;
-export type PurgeScope = (typeof PURGE_SCOPES)[number];
-
-/** Ids that name each kind of target (the tenant is always the caller's, never from the client). */
-export interface PurgeIds {
-  organization: { tenantId: string };
-  project: { tenantId: string; projectId: string };
-  environment: { tenantId: string; projectId: string; environmentId: string };
-}
-
 /** Response of the delete routes: when the data is erased for good. */
 export const deleteResultSchema = z.object({
   /** ISO 8601 time at which `purge:sweep` may start. */
   purgeAfter: z.iso.datetime(),
   graceDays: z.number().int(),
 });
-export type DeleteResult = z.infer<typeof deleteResultSchema>;
-
-/** The response of a delete route for a target marked deleted with `purgeAfter` as its purge time. */
-export function toDeleteResult(purgeAfter: Date): DeleteResult {
-  return { purgeAfter: purgeAfter.toISOString(), graceDays: PURGE_GRACE_DAYS };
-}
 
 /** Response of `DELETE /api/organization`: also the organization the session moved to (null: none left). */
 export const deleteOrganizationResultSchema = deleteResultSchema.extend({
@@ -51,25 +27,6 @@ export const restoreOrganizationBodySchema = z.object({
 
 /** Response of the restore routes. */
 export const restoreResultSchema = z.object({ restored: z.literal(true) });
-
-/** What `ctxflow_cancel_deletion` answers: `restored`, or why nothing was restored. */
-export const restoreStatusSchema = z.enum([
-  "restored",
-  "forbidden",
-  "not_pending",
-  "parent_deleted",
-  "purge_started",
-]);
-export type RestoreStatus = z.infer<typeof restoreStatusSchema>;
-
-/** What `ctxflow_expedite_deletion` answers: `expedited`, or why nothing was marked. */
-export const purgeNowStatusSchema = z.enum([
-  "expedited",
-  "forbidden",
-  "not_pending",
-  "parent_deleted",
-]);
-export type PurgeNowStatus = z.infer<typeof purgeNowStatusSchema>;
 
 /** Response of the purge-now routes: the purge is marked and has been started; it finishes in the background. */
 export const purgeNowResultSchema = z.object({ purging: z.literal(true) });
@@ -85,7 +42,6 @@ export const pendingDeletionSchema = z.object({
   /** "Delete now" was confirmed: it can no longer be restored and is being purged. */
   purging: z.boolean(),
 });
-export type PendingDeletion = z.infer<typeof pendingDeletionSchema>;
 
 /** An organization in its grace period, as listed to its owners. */
 export const pendingOrganizationSchema = z.object({
@@ -98,7 +54,6 @@ export const pendingOrganizationSchema = z.object({
   /** "Delete now" was confirmed: it can no longer be restored and is being purged. */
   purging: z.boolean(),
 });
-export type PendingOrganization = z.infer<typeof pendingOrganizationSchema>;
 
 /**
  * What a delete takes with it; the response of the `delete-impact` routes. Counts come from
@@ -122,7 +77,6 @@ export const deleteImpactSchema = z.object({
   /** Organizations that go with the account because the user is their only member. */
   alsoDeletesOrganizations: z.array(z.string()).optional(),
 });
-export type DeleteImpact = z.infer<typeof deleteImpactSchema>;
 
 /** Response of `GET /api/account/delete-impact`: the impact and what blocks the delete. */
 export const accountDeleteImpactSchema = z.object({

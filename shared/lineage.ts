@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { isoDateTime } from "./contract/conventions";
-import { SIGNAL_CATALOG } from "./capabilities";
 
 /**
  * Lineage of a retrieved context item: was the chunk in the index
@@ -67,30 +66,6 @@ const sourceStateReasonCodeSchema = z.enum([
 ]);
 export type SourceStateReasonCode = z.infer<typeof sourceStateReasonCodeSchema>;
 
-/** The state each source state reason implies; a pair outside this table is a bug. */
-export const SOURCE_REASON_STATE: Record<SourceStateReasonCode, SourceState> = {
-  source_deleted: "stale",
-  chunk_deleted: "stale",
-  hash_mismatch: "stale",
-  hash_match: "current",
-  version_mismatch: "stale",
-  version_match: "current",
-  not_verifiable: "unknown",
-  content_mismatch: "ambiguous",
-  hash_ambiguous: "ambiguous",
-  within_poll_window: "ambiguous",
-  resync_gap: "ambiguous",
-  multiple_sources: "ambiguous",
-  multiple_indexes: "ambiguous",
-  no_source_id: "unknown",
-  no_item_hash: "unknown",
-  source_not_observed: "unknown",
-  source_level_versions_only: "unknown",
-  no_published_hash: "unknown",
-  no_source_signal: "unknown",
-  no_retrieval_time: "unknown",
-};
-
 /** One sentence per reason code, in the words the UI and the omissions show. */
 export const LINEAGE_REASON_TEXT: Record<
   ChunkValidityReasonCode | SourceStateReasonCode,
@@ -139,26 +114,6 @@ export const LINEAGE_REASON_TEXT: Record<
   no_source_signal: "The environment has no source reads",
 };
 
-/** What the reader can do to turn an `unknown` verdict into a known one, by reason code. */
-export const LINEAGE_UNLOCKED_BY: Partial<
-  Record<ChunkValidityReasonCode | SourceStateReasonCode, string>
-> = {
-  no_index_signal: `${SIGNAL_CATALOG["index-writes"].name}: ${SIGNAL_CATALOG["index-writes"].unlockedBy}`,
-  no_source_signal: `${SIGNAL_CATALOG["source-reads"].name}: ${SIGNAL_CATALOG["source-reads"].unlockedBy}`,
-  never_observed:
-    "Ingestion with ctxflow-otel (index writes) running when the chunk was written: only chunks written after it started can be judged",
-  no_retrieval_time: "A start time on the tool call or turn span",
-  no_source_id: "ctxflow.source_id in document.metadata of the retriever spans",
-  no_item_hash:
-    "ctxflow.source_hash and ctxflow.source_version in document.metadata of the retriever spans (the ingestion writes them with ctxflow-otel)",
-  source_not_observed:
-    "Ingestion with ctxflow-otel (source reads) that read the source before the retrieval: only retrievals after its first read can be judged",
-  source_level_versions_only:
-    "ctxflow.source_hash on the source reads of the ingestion (the ctxflow SDK sends it)",
-  no_published_hash:
-    "ctxflow.source_hash on the source reads of the ingestion, or an explicit source version (CTXFLOW_SOURCE_VERSION)",
-};
-
 /** Who decided: `span` = the hash the agent saw, `index` = the declared source of the index interval. */
 const hashOriginSchema = z.enum(["span", "index"]);
 
@@ -168,7 +123,6 @@ const lineageConfidenceSchema = z.enum(["verified", "observed", "unresolved"]);
 /** Level of an observer event: `versions-only` (no hash of the original) or `content-hashes`. */
 export const OBSERVER_LEVELS = ["versions-only", "content-hashes"] as const;
 const observerLevelSchema = z.enum(OBSERVER_LEVELS);
-export type ObserverLevel = z.infer<typeof observerLevelSchema>;
 
 /**
  * Facts of one version of a source, the input of the version name (`displayName`, kind `version`).
@@ -183,7 +137,6 @@ export const versionFactsSchema = z.object({
   versionOrdinal: z.number().int(),
   firstSeenAt: isoDateTime.nullable(),
 });
-export type VersionFacts = z.infer<typeof versionFactsSchema>;
 
 /**
  * State of the source of an item NOW: its newest observer event, whatever the retrieval time. It
@@ -205,7 +158,6 @@ const latestSourceSchema = z.object({
   deleted: z.boolean(),
   level: observerLevelSchema,
 });
-export type LatestSource = z.infer<typeof latestSourceSchema>;
 
 /**
  * Lineage of one retrieved context item (`ContextItemView.lineage`): the state of the chunk in
@@ -283,32 +235,3 @@ export const staleContextCoverageSchema = z.object({
   /** True when the slice held more items than the read evaluates: the newest ones are counted, the older ones are not. */
   truncated: z.boolean(),
 });
-export type StaleContextCoverage = z.infer<typeof staleContextCoverageSchema>;
-
-/** Why stale context cannot be shown (no known item) and what unlocks it; null when it can. */
-export function staleContextUnavailable(
-  coverage: StaleContextCoverage,
-): { reason: string; unlockedBy: string | null } | null {
-  if (coverage.known > 0) return null;
-  if (coverage.total === 0) {
-    return {
-      reason: "Nothing to count: no retrieved item in this slice",
-      unlockedBy: null,
-    };
-  }
-  const top = coverage.unknown[0];
-  const detail = coverage.unknown
-    .map((u) => `${u.count} ${u.reasonCode}`)
-    .join(", ");
-  const doubt =
-    coverage.ambiguous > 0 ? `${coverage.ambiguous} ambiguous` : null;
-  return {
-    reason: `No retrieved item has a known source state (0 of ${coverage.total}): ${[
-      detail === "" ? null : detail,
-      doubt,
-    ]
-      .filter((x) => x !== null)
-      .join(", ")}`,
-    unlockedBy: top?.unlockedBy ?? null,
-  };
-}

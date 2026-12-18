@@ -9,9 +9,6 @@ import { operationViewSchema } from "./call-operations";
 import { pageQuerySchema } from "./agent-read";
 import { spanLinkSchema } from "./trace-read";
 
-/** Most reads the page lists; `reads.total` counts all of them. */
-export const MAX_RECORD_READS = 10;
-
 /**
  * Query of `GET /api/environments/:environmentId/data/record`. `source` is the declared data source
  * (empty: the record has none) and `id` the record id, both as stored: either may hold a `/`.
@@ -21,7 +18,6 @@ export const recordDetailQuerySchema = pageQuerySchema.extend({
   source: z.string().max(4096),
   id: z.string().min(1).max(4096),
 });
-export type RecordDetailQuery = z.infer<typeof recordDetailQuerySchema>;
 
 /** A step span next to a write: its declared name (or span name), outcome and received span. */
 const recordWriteStepSchema = z.object({
@@ -32,7 +28,6 @@ const recordWriteStepSchema = z.object({
   attempt: z.number().int().nullable(),
   span: spanLinkSchema,
 });
-export type RecordWriteStep = z.infer<typeof recordWriteStepSchema>;
 
 /** The turn a write ran in, and the tool call when the write was inside one. */
 const recordWriteTurnSchema = z.object({
@@ -64,7 +59,6 @@ const recordWriteOriginSchema = z.object({
   outsideCall: z.boolean(),
   span: spanLinkSchema,
 });
-export type RecordWriteOrigin = z.infer<typeof recordWriteOriginSchema>;
 
 /** One write of the record: a `record` source event. */
 const recordWriteSchema = z.object({
@@ -101,7 +95,6 @@ const recordReadSchema = z.object({
   /** The version of the record the read got, as the tool declared it; null when it declared none. */
   version: z.string().nullable(),
 });
-export type RecordRead = z.infer<typeof recordReadSchema>;
 
 /** The facts of a record and its latest reads: computed on the first page of the writes only. */
 const recordSummarySchema = z.object({
@@ -117,7 +110,6 @@ const recordSummarySchema = z.object({
     items: z.array(recordReadSchema),
   }),
 });
-export type RecordSummary = z.infer<typeof recordSummarySchema>;
 
 export const recordDetailSchema = z.object({
   environmentId: z.string(),

@@ -146,8 +146,8 @@ export const LONG_WINDOW_SORT_HINT =
   "Other sorts need a range of 1 day or less.";
 /** The sorts that follow the received-time index. */
 export const INDEXED_SORTS: readonly string[] = ["newest", "oldest"];
-export type TraceSort = (typeof TRACE_SORT_OPTIONS)[number]["value"];
-export type SpanSort = (typeof SPAN_SORT_OPTIONS)[number]["value"];
+type TraceSort = (typeof TRACE_SORT_OPTIONS)[number]["value"];
+type SpanSort = (typeof SPAN_SORT_OPTIONS)[number]["value"];
 export type SortOption = {
   value: TraceSort | SpanSort;
   label: string;
@@ -193,7 +193,6 @@ export const spanLinkSchema = z.object({
   traceRef: z.string(),
   spanRef: z.string(),
 });
-export type SpanLink = z.infer<typeof spanLinkSchema>;
 /** Query of the trace detail: `span` is a span that must be among the spans returned. */
 export const traceDetailQuerySchema = z.object({
   span: z
@@ -201,18 +200,14 @@ export const traceDetailQuerySchema = z.object({
     .regex(/^[A-Za-z0-9_-]{22}$/)
     .optional(),
 });
-export type SpansQuery = z.infer<typeof spansQuerySchema>;
-export type TracesQuery = z.infer<typeof tracesQuerySchema>;
 const traceIndexingSchema = z.object({
   state: z.enum(["ready", "building"]),
 });
-export type TraceIndexing = z.infer<typeof traceIndexingSchema>;
 const traceWindowSchema = z.object({
   from: isoDateTime,
   to: isoDateTime,
 });
-export type TraceWindow = z.infer<typeof traceWindowSchema>;
-export const spanSummarySchema = z.object({
+const spanSummarySchema = z.object({
   traceRef: z.string(),
   spanRef: z.string(),
   traceId: z.string(),
@@ -229,8 +224,7 @@ export const spanSummarySchema = z.object({
   durationMs: z.number().nullable(),
   status: z.string(),
 });
-export type SpanSummary = z.infer<typeof spanSummarySchema>;
-export const traceSummarySchema = z.object({
+const traceSummarySchema = z.object({
   traceRef: z.string(),
   traceId: z.string(),
   firstStartedAt: isoDateTime.nullable(),
@@ -276,7 +270,6 @@ const traceLinksSchema = z.object({
     }),
   ),
 });
-export type TraceLinks = z.infer<typeof traceLinksSchema>;
 export const traceDetailSchema = z.object({
   summary: traceSummarySchema,
   spans: z.array(spanSummarySchema),

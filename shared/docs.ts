@@ -23,16 +23,6 @@ export const DOCS = {
   collectorDeploy: docsUrl("/collector/deploy/"),
 } as const;
 
-/**
- * Old app-served guide paths (`/docs`, `/docs/<slug>`) and where they live now; the server
- * redirects them (301), so links from before the docs site keep working.
- */
-export const LEGACY_DOCS_REDIRECTS: Readonly<Record<string, string>> = {
-  "/docs": DOCS.home,
-  "/docs/onboarding": DOCS.quickstart,
-  "/docs/quickstart": DOCS.pythonSdk,
-};
-
 /** Guide of the integration that brings each signal; none for the ones with no guide. */
 const SIGNAL_GUIDE: Partial<Record<SignalId, string>> = {
   "agent-turns": DOCS.pythonSdk,

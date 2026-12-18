@@ -39,23 +39,10 @@ export const HEALTH_FIGURE_LABEL: Record<HealthFigureId, string> = {
   "index-lag": "Index lag",
 };
 
-/** Rows of "Needs attention" the response carries; the rest is counted in `moreAttention`. */
-export const MAX_ATTENTION = 5;
-
-/** Days of the turns sparkline. */
-export const TURNS_SPARK_DAYS = 7;
-
 /** Query of `GET /api/environments/:environmentId/health`: `from` inclusive, `to` exclusive. */
 export const healthQuerySchema = z
   .object(rangeFields)
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
-export type HealthQuery = z.infer<typeof healthQuerySchema>;
-
-/** Most days of the per-day series of the data figures: the series covers the range, its last days when longer (or with no start). */
-export const KPI_SPARK_DAYS = 90;
-
-/** Pipelines listed by "last run per pipeline"; the rest is counted in `more`. */
-export const MAX_LAST_RUNS = 5;
 
 /** Spans the ledger received in the range per UTC day; a trace counts once, on the day of its first span in the range. */
 const ingestReceivedSchema = z.object({
@@ -69,7 +56,6 @@ const ingestReceivedSchema = z.object({
     }),
   ),
 });
-export type IngestReceived = z.infer<typeof ingestReceivedSchema>;
 
 /** The last 401 of a key (the only one kept: there is no count). */
 const keyLastRejectionSchema = z.object({
@@ -79,7 +65,6 @@ const keyLastRejectionSchema = z.object({
   at: z.string(),
   reason: z.enum(API_KEY_REJECTION_REASONS),
 });
-export type KeyLastRejection = z.infer<typeof keyLastRejectionSchema>;
 
 /** The newest run of a pipeline name. */
 const pipelineLastRunSchema = z.object({
@@ -95,14 +80,12 @@ const pipelineLastRunSchema = z.object({
   /** `failed` before `open` before `ok`, as the run page shows it. */
   status: z.enum(["ok", "failed", "open"]),
 });
-export type PipelineLastRun = z.infer<typeof pipelineLastRunSchema>;
 
 /** Runs started in the range, in total and per UTC day. */
 const pipelineRunCountsSchema = z.object({
   total: z.number().int(),
   byDay: z.array(z.object({ day: z.string(), runs: z.number().int() })),
 });
-export type PipelineRunCounts = z.infer<typeof pipelineRunCountsSchema>;
 
 /** Run duration (first step start to last step end) of the closed runs of the range. */
 const runDurationSchema = z.object({
@@ -111,7 +94,6 @@ const runDurationSchema = z.object({
   /** Closed runs the percentiles are over. */
   runs: z.number().int(),
 });
-export type RunDuration = z.infer<typeof runDurationSchema>;
 
 /** New artifacts and new versions of one `kind` (`""` is a plain value). */
 const artifactKindCountSchema = z.object({
@@ -131,14 +113,12 @@ const artifactsCreatedSchema = z.object({
     }),
   ),
 });
-export type ArtifactsCreated = z.infer<typeof artifactsCreatedSchema>;
 
 /** Chunk writes (insert, update) and deletes the index events recorded in the range. */
 const chunkWritesSchema = z.object({
   written: z.number().int(),
   deleted: z.number().int(),
 });
-export type ChunkWrites = z.infer<typeof chunkWritesSchema>;
 
 /** Turns that received an item whose version was already replaced when it was read, per UTC day. */
 const freshnessTrendSchema = z.object({
@@ -152,7 +132,6 @@ const freshnessTrendSchema = z.object({
     }),
   ),
 });
-export type FreshnessTrend = z.infer<typeof freshnessTrendSchema>;
 
 /** The figures of the data side. A figure with no signal is `unavailable` with the reason, never 0. */
 const healthDataSchema = z.object({
@@ -189,7 +168,6 @@ const healthDataSchema = z.object({
   }),
   freshness: figureSchema(freshnessTrendSchema),
 });
-export type HealthData = z.infer<typeof healthDataSchema>;
 
 /** The headline of the delivered context: items over turns. */
 const deliveredSummarySchema = z.object({
@@ -198,7 +176,6 @@ const deliveredSummarySchema = z.object({
   /** Items over turns (the field is `chunks` for compatibility: it counts chunks and records). */
   perTurn: z.number(),
 });
-export type DeliveredSummary = z.infer<typeof deliveredSummarySchema>;
 
 /** One "Needs attention" row. The server ranks them (red first, then by count). */
 const attentionItemSchema = z.discriminatedUnion("kind", [
@@ -237,7 +214,6 @@ const attentionItemSchema = z.discriminatedUnion("kind", [
     daysAgo: z.number().int(),
   }),
 ]);
-export type AttentionItem = z.infer<typeof attentionItemSchema>;
 
 /**
  * A figure Health cannot measure, and the signal that would unlock it. Only signals this version
@@ -250,7 +226,6 @@ const notMeasuredSchema = z.object({
   signal: z.enum(SIGNALS),
   docsPath: z.string().nullable(),
 });
-export type NotMeasured = z.infer<typeof notMeasuredSchema>;
 
 /** Response of `GET /api/environments/:environmentId/health`. */
 export const healthSummarySchema = z.object({

@@ -20,9 +20,6 @@ const endUserCountsSchema = z.object({
 /** Most traces per environment that the search labels; the rest make the result partial. */
 export const MAX_LABELED_TRACES = 2000;
 
-/** Most other end users listed in `shared.users`. */
-export const SHARED_USERS_SHOWN = 20;
-
 /** Another end-user id marked in the traces of the user. */
 const sharedUserSchema = z.object({
   environment: z.string(),
@@ -32,7 +29,6 @@ const sharedUserSchema = z.object({
   /** Conversation refs of those turns (the first few). */
   conversations: z.array(z.string()),
 });
-export type SharedUser = z.infer<typeof sharedUserSchema>;
 
 /**
  * What else the traces of the user hold. The erasure is per trace, so all of it is erased too.
@@ -98,4 +94,3 @@ const pendingErasureItemSchema = z.object({
 export const pendingErasureListSchema = z.object({
   erasures: z.array(pendingErasureItemSchema),
 });
-export type PendingErasureList = z.infer<typeof pendingErasureListSchema>;

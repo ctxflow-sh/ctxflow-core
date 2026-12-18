@@ -12,14 +12,6 @@ import { spanLinkSchema } from "./trace-read";
 
 /** Largest page of runs. */
 const MAX_RUN_PAGE_SIZE = 50;
-/** Steps names a summary lists, and children a detail lists. */
-export const RUN_STEP_NAMES_SHOWN = 3;
-export const MAX_RUN_CHILDREN = 50;
-export const MAX_STEP_CALLS = 50;
-/** Steps one run detail lists; a longer run is cut (`stepsTruncated`). */
-export const MAX_RUN_STEPS = 2000;
-/** Items one item path lists; a longer closure is cut (`truncated`). */
-export const MAX_PATH_ITEMS = 500;
 /** Largest page of run items. */
 const MAX_RUN_ITEMS_PAGE = 100;
 
@@ -31,9 +23,6 @@ export const runParamsSchema = z.object({
 
 /** Largest text of a filter value (a name, a worker, a step name, an artifact id). */
 const MAX_FILTER_TEXT = 400;
-/** Most groups a grouped list returns, and most values a facet lists. */
-export const MAX_RUN_GROUPS = 100;
-export const MAX_FACET_VALUES = 300;
 
 /** What the list groups by. A run can fall in several `worker` groups (and in two `status` groups), in one group of the others. */
 export const PIPELINE_GROUP_BYS = ["name", "worker", "status", "day"] as const;
@@ -89,7 +78,6 @@ export const pipelinesQuerySchema = metricsQuerySchema
   .refine((q) => q.group === undefined || q.groupBy !== undefined, {
     message: "group needs groupBy",
   });
-export type PipelinesQuery = z.infer<typeof pipelinesQuerySchema>;
 
 /**
  * One group of the grouped list. For `day` the key is the day `YYYY-MM-DD` in the viewer's zone (`tz`, UTC when absent); `""` is no name / no worker.
@@ -107,7 +95,6 @@ const pipelineRunGroupSchema = z.object({
   /** ISO 8601 start of the newest run of the group. */
   lastStartedAt: isoOrEmpty,
 });
-export type PipelineRunGroup = z.infer<typeof pipelineRunGroupSchema>;
 
 /** Answer of `GET .../pipelines?groupBy=...` with no `group`: the groups, newest first, at most `MAX_RUN_GROUPS`. */
 export const pipelineGroupPageSchema = z.object({
@@ -164,9 +151,6 @@ export const pipelineRunPageSchema = pageOutput(
 });
 export type PipelineRunPage = z.infer<typeof pipelineRunPageSchema>;
 
-/** Most inputs a step lists as not through; the rest is in `notThroughCount`. */
-export const MAX_STEP_NOT_THROUGH = 50;
-
 /** An input of a failed step that no later attempt took: what it is, never its content. */
 const notThroughInputSchema = z.object({
   kind: z.string(),
@@ -175,14 +159,12 @@ const notThroughInputSchema = z.object({
   /** The version the step read, by the same key the lineage compares (the label, else the hash); `""` when none. */
   versionKey: z.string(),
 });
-export type NotThroughInput = z.infer<typeof notThroughInputSchema>;
 
 /** A number of artifacts of one kind on one side of a step; `kind` is `""` for plain values. */
 const artifactCountSchema = z.object({
   kind: z.string(),
   count: z.number(),
 });
-export type ArtifactCount = z.infer<typeof artifactCountSchema>;
 
 const stepViewSchema = stepFactsSchema.extend({
   /** The received span of the step, for the trace explorer. */
@@ -208,7 +190,6 @@ const stepViewSchema = stepFactsSchema.extend({
   notThrough: z.array(notThroughInputSchema),
   notThroughCount: z.number(),
 });
-export type StepView = z.infer<typeof stepViewSchema>;
 
 /** An error raised in a run outside any step (the exception event carries the run id). It fails the run; no later attempt takes it over. */
 const pipelineRunErrorSchema = z.object({
@@ -221,7 +202,6 @@ const pipelineRunErrorSchema = z.object({
   /** The span that holds the event, for the trace explorer. */
   span: spanLinkSchema,
 });
-export type PipelineRunError = z.infer<typeof pipelineRunErrorSchema>;
 
 export const pipelineRunDetailSchema = pipelineRunSummarySchema.extend({
   /** Errors raised in the run outside a step. */
@@ -253,7 +233,6 @@ const runGraphNodeSchema = z.object({
   endedAt: isoDateTime.nullable(),
   serviceName: z.string().nullable(),
 });
-export type RunGraphNode = z.infer<typeof runGraphNodeSchema>;
 
 /**
  * `data`: an execution of `from` outputs an item that an execution of `to` takes as input; `items` counts the
@@ -270,7 +249,6 @@ const runGraphEdgeSchema = z.object({
   /** A data edge with a node that holds other nodes (a container step, such as `ingest-page` around its steps) at one end: it can be drawn to the border of the box, or hidden. Always false for `order`. */
   container: z.boolean(),
 });
-export type RunGraphEdge = z.infer<typeof runGraphEdgeSchema>;
 
 /** Answer of `GET .../pipelines/:runRef/graph`: one node per step name of the run, and how data flows between them. */
 export const pipelineRunGraphSchema = z.object({
@@ -295,7 +273,6 @@ const runItemSchema = z.object({
   /** Node ids of the steps that take it as input. */
   consumedBy: z.array(z.string()),
 });
-export type RunItem = z.infer<typeof runItemSchema>;
 
 /** Params of `GET .../pipelines/:runRef/items`. `edge` is an edge id of the graph, `step` a node id. */
 export const runItemsQuerySchema = runParamsSchema.and(
@@ -307,7 +284,6 @@ export const runItemsQuerySchema = runParamsSchema.and(
     limit: z.number().int().min(1).max(MAX_RUN_ITEMS_PAGE).default(50),
   }),
 );
-export type RunItemsQuery = z.infer<typeof runItemsQuerySchema>;
 
 /** Answer of `GET .../pipelines/:runRef/items`: a page of items by kind, ref and version, and the kinds of the whole run. */
 export const runItemsPageSchema = pageOutput(runItemSchema).extend({
@@ -326,7 +302,6 @@ export const runItemPathQuerySchema = runParamsSchema.and(
     version: z.string().max(MAX_FILTER_TEXT).optional(),
   }),
 );
-export type RunItemPathQuery = z.infer<typeof runItemPathQuerySchema>;
 
 /** Answer of `GET .../pipelines/:runRef/items/path`: the lineage of one item inside the run, both ways. */
 export const runItemPathSchema = z.object({

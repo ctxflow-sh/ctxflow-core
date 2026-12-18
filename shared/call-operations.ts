@@ -59,7 +59,6 @@ export const operationViewSchema = z.object({
     return z.array(operationViewSchema);
   },
 });
-export type OperationView = z.infer<typeof operationViewSchema>;
 
 /** A step span as the turn shows it: name, outcome and time. */
 const stepSummarySchema = z.object({
@@ -75,7 +74,6 @@ const stepSummarySchema = z.object({
   /** Milliseconds between start and end; null when the span has no end. */
   durationMs: z.number().nullable(),
 });
-export type StepSummary = z.infer<typeof stepSummarySchema>;
 
 /** A step in the chain of a record write: `around` runs above the write, `inside` runs under its span. */
 const writeStepViewSchema = stepSummarySchema.extend({
@@ -83,7 +81,6 @@ const writeStepViewSchema = stepSummarySchema.extend({
   /** Nesting level among the steps of the same relation (0 is the outermost `around`, the first `inside`). */
   depth: z.number(),
 });
-export type WriteStepView = z.infer<typeof writeStepViewSchema>;
 
 /** A record a `data.write` declared as written: "wrote <source> · <id> v8". */
 const recordWriteViewSchema = z.object({
@@ -104,7 +101,6 @@ const recordWriteViewSchema = z.object({
   /** Steps around the write (between its tool and it, outermost first) and inside it, in trace order. */
   steps: z.array(writeStepViewSchema),
 });
-export type RecordWriteView = z.infer<typeof recordWriteViewSchema>;
 
 /** What a tool call, or "Outside a tool", did in the turn. */
 export const callActivitySchema = z.object({
@@ -113,7 +109,6 @@ export const callActivitySchema = z.object({
   /** The JSON-RPC HTTP calls of the MCP call this tool call is (a `tools/call`), folded under it. */
   transport: z.array(operationViewSchema),
 });
-export type CallActivity = z.infer<typeof callActivitySchema>;
 
 /** MCP protocol calls of the turn, one line to unfold: "N protocol calls (initialize, tools/list)". */
 export const protocolCallsSchema = z.object({
@@ -122,7 +117,6 @@ export const protocolCallsSchema = z.object({
   methods: z.array(z.string()),
   operations: z.array(operationViewSchema),
 });
-export type ProtocolCalls = z.infer<typeof protocolCallsSchema>;
 
 /** The HTTP transport of one model call, folded under it. */
 export const modelTransportSchema = z.object({
@@ -132,7 +126,6 @@ export const modelTransportSchema = z.object({
   llmCall: spanLinkSchema,
   operations: z.array(operationViewSchema),
 });
-export type ModelTransport = z.infer<typeof modelTransportSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Window of the aggregates

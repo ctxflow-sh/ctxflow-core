@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { SIGNAL_CATALOG, type SignalId } from "./capabilities";
+import type { SignalId } from "./capabilities";
 import { staleContextCoverageSchema } from "./lineage";
 
 /** Metrics of the environment analytics. Single source of the wire contract. */
-export const METRIC_IDS = [
+const METRIC_IDS = [
   "retrievals-with-ids",
   "tool-calls-linked",
   "turns-rebuilt",
@@ -96,7 +96,6 @@ export const metricsQuerySchema = z
     agent: agentFilterSchema,
   })
   .refine(rangeOrdered, RANGE_ORDER_ISSUE);
-export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 
 /** One metric as a numerator and a denominator; the ratio is a convenience, never the only figure. */
 const metricResultSchema = z.object({
@@ -133,27 +132,3 @@ export const environmentMetricsSchema = z.object({
   metrics: z.array(metricResultSchema),
 });
 export type EnvironmentMetrics = z.infer<typeof environmentMetricsSchema>;
-
-/** Reason of a metric that needs retrieval calls the environment has not recorded. */
-export const NO_RETRIEVAL_REASON =
-  "Needs retrieval calls: none recorded in this environment";
-
-/** Why something cannot be computed and the integration that unlocks it. */
-export interface Unavailable {
-  reason: string;
-  unlockedBy: string | null;
-}
-
-/** The integrations that unlock the signals in `missing`, one per line of text. */
-export function missingSignalsUnlockedBy(missing: readonly SignalId[]): string {
-  return missing
-    .map((s) => `${SIGNAL_CATALOG[s].name}: ${SIGNAL_CATALOG[s].unlockedBy}`)
-    .join("; ");
-}
-
-/** Reason text of a metric that needs signals the environment lacks. */
-export function missingSignalsReason(missing: readonly SignalId[]): string {
-  return `Needs ${missing
-    .map((s) => `${SIGNAL_CATALOG[s].name} (${SIGNAL_CATALOG[s].unlockedBy})`)
-    .join("; ")}`;
-}

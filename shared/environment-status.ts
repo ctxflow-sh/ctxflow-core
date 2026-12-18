@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { keyRejectionSchema, pendingRejection } from "./api-keys";
+import { keyRejectionSchema } from "./api-keys";
 import { SIGNALS } from "./capabilities";
-import type { EnvironmentCapabilities, SignalId } from "./capabilities";
-import type { ApiKeySummary } from "./tenancy";
 
 /**
  * Overall ingest state of one environment, in priority order: a pending key rejection, no live key
@@ -30,20 +28,6 @@ export const ENVIRONMENT_KINDS = [
 ] as const;
 export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
 const environmentKindSchema = z.enum(ENVIRONMENT_KINDS);
-
-/** Kind of an environment from its slug (`dev`, `staging`, `prod` are the defaults of every project). */
-export function environmentKindOf(slug: string): EnvironmentKind {
-  switch (slug) {
-    case "dev":
-      return "development";
-    case "staging":
-      return "staging";
-    case "prod":
-      return "production";
-    default:
-      return "other";
-  }
-}
 
 /** Tone of an ingest state in the fixed palette (aqua is never a state). */
 export type IngestTone = "ok" | "attention" | "failed" | "neutral";
@@ -87,7 +71,6 @@ const statusRejectionSchema = keyRejectionSchema.extend({
   keyId: z.string(),
   keyName: z.string(),
 });
-type StatusRejection = z.infer<typeof statusRejectionSchema>;
 
 /** Params of `GET /api/environments/:environmentId/status`. */
 export const environmentStatusParamsSchema = z.object({
@@ -99,7 +82,6 @@ const sideStatusSchema = z.object({
   state: sideStateSchema,
   lastEventAt: z.iso.datetime().nullable(),
 });
-type SideStatus = z.infer<typeof sideStatusSchema>;
 
 /**
  * Response of `GET /api/environments/:environmentId/status`, and the `status` of every row of
@@ -141,84 +123,6 @@ export const environmentRowSchema = z.object({
   createdAt: z.iso.datetime(),
   status: environmentStatusSchema,
 });
-
-const INGESTION_SIGNALS: readonly SignalId[] = ["index-writes", "source-reads"];
-
-/** Newest `lastSeen` among `signals` of the capabilities, ISO 8601; null when none was ever seen. */
-function newestEvent(
-  caps: EnvironmentCapabilities,
-  signals: readonly SignalId[],
-): string | null {
-  let newest: string | null = null;
-  for (const s of caps.signals) {
-    if (
-      signals.includes(s.signal) &&
-      s.lastSeen !== null &&
-      (newest === null || Date.parse(s.lastSeen) > Date.parse(newest))
-    )
-      newest = s.lastSeen;
-  }
-  return newest;
-}
-
-/** Newest event of each side (ISO 8601); null for a side that never sent anything. */
-export function lastEventBySide(caps: EnvironmentCapabilities): {
-  agent: string | null;
-  ingestion: string | null;
-} {
-  return {
-    agent: newestEvent(caps, ["agent-turns"]),
-    ingestion: newestEvent(caps, INGESTION_SIGNALS),
-  };
-}
-
-function sideOf(lastEventAt: string | null, now: number): SideStatus {
-  if (lastEventAt === null) return { state: "waiting", lastEventAt };
-  const silent = now - Date.parse(lastEventAt) > SILENT_AFTER_MS;
-  return { state: silent ? "silent" : "receiving", lastEventAt };
-}
-
-/** The ingest status of an environment from its keys and signals at `now` (ms since epoch). */
-export function deriveStatus(
-  keys: readonly ApiKeySummary[],
-  capabilities: EnvironmentCapabilities,
-  environmentKind: EnvironmentKind,
-  now: number,
-): EnvironmentStatus {
-  const agent = sideOf(newestEvent(capabilities, ["agent-turns"]), now);
-  const ingestionLast = newestEvent(capabilities, INGESTION_SIGNALS);
-  const ingestion = ingestionLast === null ? null : sideOf(ingestionLast, now);
-  const activeKeys = keys.filter((k) => k.revokedAt === null).length;
-  const stopped = capabilities.signals.flatMap((s) =>
-    s.state === "stopped" && s.stoppedDaysAgo !== null
-      ? [{ signal: s.signal, name: s.name, daysAgo: s.stoppedDaysAgo }]
-      : [],
-  );
-  let rejection: StatusRejection | null = null;
-  for (const k of keys) {
-    const r = pendingRejection(k, now);
-    if (
-      r !== null &&
-      (rejection === null || Date.parse(r.at) > Date.parse(rejection.at))
-    )
-      rejection = { ...r, keyId: k.id, keyName: k.name };
-  }
-  let state: IngestState = agent.state;
-  if (rejection !== null) state = "rejected";
-  else if (activeKeys === 0 && agent.lastEventAt === null && ingestion === null)
-    state = "no_key";
-  return {
-    environmentId: capabilities.environmentId,
-    kind: environmentKind,
-    state,
-    agent,
-    ingestion,
-    lastEventAt: agent.lastEventAt,
-    rejection,
-    stopped,
-    activeKeys,
-  };
-}
 
 const SIDE_RANK: Record<SideState, number> = {
   silent: 3,

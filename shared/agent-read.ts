@@ -19,13 +19,8 @@ import {
 } from "./operation-access";
 import { spanLinkSchema } from "./trace-read";
 
-export type { OmissionCounts } from "./omission-kinds";
-
 /** The stored name of a tool call that names no tool; every user-facing text says "Unnamed tool". */
 export const UNNAMED_TOOL = "unknown";
-
-/** Context items returned per tool call; more set `contextItemsTruncated`. */
-export const MAX_ITEMS_PER_CALL = 200;
 
 /** Largest page the read API returns. */
 const MAX_PAGE_SIZE = 100;
@@ -53,7 +48,6 @@ export const conversationFiltersSchema = metricsQuerySchema.and(
     document: z.string().min(1).max(4096).optional(),
   }),
 );
-export type ConversationListFilters = z.infer<typeof conversationFiltersSchema>;
 
 /**
  * Query of `GET /api/environments/:environmentId/conversations`: the filters, a page and `kind`
@@ -62,7 +56,6 @@ export type ConversationListFilters = z.infer<typeof conversationFiltersSchema>;
 export const conversationsQuerySchema = conversationFiltersSchema.and(
   pageQuerySchema.extend({ kind: omissionKindSchema.optional() }),
 );
-export type ConversationsQuery = z.infer<typeof conversationsQuerySchema>;
 
 /**
  * Response of `GET .../conversations/issue-counts`: of the `conversations` the filters match,
@@ -136,9 +129,6 @@ const conversationTopicsSchema = z.object({
   toolCount: z.number(),
 });
 export type ConversationTopics = z.infer<typeof conversationTopicsSchema>;
-
-/** Names kept per list of `ConversationTopics`. */
-export const TOPICS_SHOWN = 2;
 
 const conversationSummarySchema = z.object({
   /** The conversation ref (the same as `ref`): a key for lists. */
@@ -242,7 +232,6 @@ const contextItemViewSchema = z.object({
    */
   lineage: itemLineageSchema,
 });
-export type ContextItemView = z.infer<typeof contextItemViewSchema>;
 
 const toolCallViewSchema = z.object({
   /** The span id of the call: unique inside the turn. */
@@ -284,7 +273,6 @@ const toolCallViewSchema = z.object({
   /** Its HTTP, database and MCP calls (protocol calls and model transport are apart), and the records it wrote. */
   activity: callActivitySchema,
 });
-export type ToolCallView = z.infer<typeof toolCallViewSchema>;
 
 /**
  * Where a turn sits in its conversation, computed by the server for the open turn (turns are
@@ -309,7 +297,6 @@ const conversationContextSchema = z.object({
   /** Omissions of the whole conversation by kind (null: not measurable here, never 0). */
   omissionsByKind: omissionCountsSchema,
 });
-export type ConversationContext = z.infer<typeof conversationContextSchema>;
 
 /** Query of `GET .../turns/:turnRef/neighbours`: how many turns to return on each side. */
 export const neighboursQuerySchema = z.object({
@@ -326,7 +313,6 @@ const turnStepContextSchema = z.object({
   stepStatus: z.enum(["ok", "failed"]),
   attempt: z.number().nullable(),
 });
-export type TurnStepContext = z.infer<typeof turnStepContextSchema>;
 
 export const turnDetailSchema = turnSummarySchema.extend({
   /** The received root span of the turn, for the trace explorer. */

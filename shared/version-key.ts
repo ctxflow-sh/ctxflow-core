@@ -19,11 +19,3 @@ export function declaredVersion(
     ? null
     : version;
 }
-
-/** The key of the version an event names: its declared version, else its hash; null when neither. */
-export function versionKey(
-  version: string | null | undefined,
-  hash: string | null | undefined,
-): string | null {
-  return declaredVersion(version) ?? (hash ? hash : null);
-}

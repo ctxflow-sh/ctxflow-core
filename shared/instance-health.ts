@@ -18,5 +18,3 @@ export const ingestHealthSchema = z.object({
   /** The configured threshold in hours, null when the check is off. */
   staleAfterHours: z.number().positive().nullable(),
 });
-
-export type IngestHealth = z.infer<typeof ingestHealthSchema>;

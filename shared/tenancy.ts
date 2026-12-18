@@ -1,25 +1,5 @@
 import { z } from "zod";
 
-/** Organization name: trimmed, 1-80 characters, no control, format or line-separator characters. */
-export const organizationNameSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(80)
-  .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Invalid characters in the name");
-
-/**
- * Fields of the Better Auth member endpoints (`update-member-role`, `remove-member`, `leave`)
- * that the server checks for the last-owner and admin-owner rules before the endpoint runs.
- */
-export const memberChangeBodySchema = z.object({
-  // Empty strings are accepted: Better Auth reads them as missing, and the guard must too.
-  organizationId: z.string().optional(),
-  memberId: z.string().optional(),
-  memberIdOrEmail: z.string().optional(),
-  role: z.union([z.string(), z.array(z.string())]).optional(),
-});
-
 /** Body of `POST /api/organization/transfer-ownership`. */
 export const transferOwnershipSchema = z.object({
   memberId: z.string().min(1),

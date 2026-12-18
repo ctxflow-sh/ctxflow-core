@@ -109,7 +109,6 @@ const signalUnlockSchema = z.object({
   id: z.string(),
   label: z.string(),
 });
-export type SignalUnlock = z.infer<typeof signalUnlockSchema>;
 
 /**
  * `active`: arriving. `stopped`: an agent-side signal (identity to item content hash) seen, then silent while turns keep arriving (the last
@@ -122,19 +121,6 @@ const signalStateSchema = z.enum([
   "never_seen",
   "not_collected",
 ]);
-export type SignalState = z.infer<typeof signalStateSchema>;
-
-/** Signals that can be `stopped`: the agent-side ones, which arrive with every turn they cover. */
-export const STOPPABLE_SIGNALS: readonly SignalId[] = [
-  "identity",
-  "tools",
-  "retrieval-ids",
-  "item-metadata",
-  "item-hash",
-];
-
-/** A signal is `stopped` when its last event is more than this many days before the last turn. */
-export const STOPPED_AFTER_DAYS = 7;
 
 const signalCapabilitySchema = z.object({
   signal: z.enum(SIGNALS),
@@ -166,7 +152,7 @@ export type SignalCapability = z.infer<typeof signalCapabilitySchema>;
  * `ctxflow.*` key this core does not know (an SDK newer than the core); `over_limit`, past a limit
  * of the ingest (attributes per list, key length, value size, array length), or a URL attribute whose value is not a string.
  */
-export const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
+const IGNORED_ATTRIBUTE_REASONS = ["unknown_key", "over_limit"] as const;
 
 export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];
 
@@ -174,7 +160,7 @@ export type IgnoredAttributeReason = (typeof IGNORED_ATTRIBUTE_REASONS)[number];
  * `environment.ignored_attributes` as the ingest stores it: one bucket per UTC day, per reason the
  * count and the most frequent keys, and when it was written. The column is `{}` until the first write.
  */
-export const storedIgnoredSchema = z.object({
+const storedIgnoredSchema = z.object({
   writtenAt: z.iso.datetime(),
   days: z.record(
     z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -207,8 +193,6 @@ export const ATTRIBUTE_LIMITS = {
 
 /** Days the ignored attributes are counted over. */
 export const IGNORED_ATTRIBUTES_DAYS = 7;
-/** Most frequent ignored keys returned. */
-export const IGNORED_TOP_KEYS = 10;
 
 /** One of the most frequent ignored keys. */
 const ignoredAttributeKeySchema = z.object({
@@ -221,7 +205,6 @@ const ignoredAttributeKeySchema = z.object({
   reason: z.enum(IGNORED_ATTRIBUTE_REASONS),
   count: z.number().int(),
 });
-export type IgnoredAttributeKey = z.infer<typeof ignoredAttributeKeySchema>;
 
 /**
  * Attributes the ingest of an environment left out in the last {@link IGNORED_ATTRIBUTES_DAYS}
@@ -240,37 +223,11 @@ export type IgnoredAttributesSummary = z.infer<
 >;
 
 /** What the core derives from rows it already keeps, with no S-signal of its own (no DB enum). */
-export const DERIVED_CAPABILITY_IDS = [
+const DERIVED_CAPABILITY_IDS = [
   "calls",
   "record_reads",
   "record_writes",
 ] as const;
-export type DerivedCapabilityId = (typeof DERIVED_CAPABILITY_IDS)[number];
-
-/** Each derived capability: the group of Data received it belongs to, its name and what unlocks it. */
-export const DERIVED_CAPABILITIES: Record<
-  DerivedCapabilityId,
-  { side: "agent" | "ingestion"; name: string; unlockedBy: string }
-> = {
-  calls: {
-    side: "agent",
-    name: "Calls (HTTP, DB, MCP)",
-    unlockedBy:
-      "HTTP, database or MCP spans on the agent (OTel client and server spans with http.request.method, db.system.name or an MCP method)",
-  },
-  record_reads: {
-    side: "agent",
-    name: "Record reads",
-    unlockedBy:
-      "Tool spans that return records: a retriever or tool span with ctxflow.data.source and the record ids",
-  },
-  record_writes: {
-    side: "ingestion",
-    name: "Record writes",
-    unlockedBy:
-      "data.write spans of the ctxflow SDK (ctxflow.data.source and the record ids written); they come from the pipeline that writes the data",
-  },
-};
 
 /** A capability derived from the rows of calls, record items or record writes (see {@link DERIVED_CAPABILITIES}). */
 const derivedCapabilitySchema = z.object({
@@ -288,7 +245,6 @@ const derivedCapabilitySchema = z.object({
   /** The integration that unlocks it; null whenever it is present. */
   unlockedBy: z.string().nullable(),
 });
-export type DerivedCapability = z.infer<typeof derivedCapabilitySchema>;
 
 /** Response of `GET /api/environments/:environmentId/capabilities`: always every signal. */
 export const environmentCapabilitiesSchema = z.object({

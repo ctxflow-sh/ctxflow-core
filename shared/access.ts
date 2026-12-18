@@ -80,15 +80,3 @@ export const ROLE_DESCRIPTIONS: Record<OrgRole, string> = {
 export function parseOrgRole(value: string | null | undefined): OrgRole | null {
   return ORG_ROLES.find((r) => r === value) ?? null;
 }
-
-/** Counts role values (a stored role may be comma-separated: its first role counts) by role. */
-export function countByRole(
-  values: readonly string[],
-): Partial<Record<OrgRole, number>> {
-  const counts: Partial<Record<OrgRole, number>> = {};
-  for (const value of values) {
-    const role = parseOrgRole(value.split(",")[0]);
-    if (role !== null) counts[role] = (counts[role] ?? 0) + 1;
-  }
-  return counts;
-}

@@ -20,7 +20,6 @@ import { spanLinkSchema } from "./trace-read";
 
 /** Query of `GET /api/environments/:environmentId/actions/users`: `from` inclusive, `to` exclusive. */
 export const actionUsersQuerySchema = metricsQuerySchema.and(pageQuerySchema);
-export type ActionUsersQuery = z.infer<typeof actionUsersQuerySchema>;
 
 /**
  * Query of `GET /api/environments/:environmentId/actions/calls`: the calls of the slice, newest
@@ -44,7 +43,6 @@ export const actionCallsQuerySchema = metricsQuerySchema.and(
       path: ["user"],
     }),
 );
-export type ActionCallsQuery = z.infer<typeof actionCallsQuerySchema>;
 
 /** Calls of a user (or of the unattributed bucket) in the slice. */
 const actionTotalsSchema = z.object({
@@ -65,7 +63,6 @@ const actionTotalsSchema = z.object({
   /** ISO 8601, event time of the latest turn with a call; null when there are none. */
   lastCallAt: isoDateTime.nullable(),
 });
-export type ActionTotals = z.infer<typeof actionTotalsSchema>;
 
 const userActionsSchema = actionTotalsSchema.extend({
   /** The user id as received (`user.id`); pass it as `user` to list the calls. */
@@ -109,8 +106,6 @@ export const actionUsersPageSchema = pageOutput(userActionsSchema).extend({
 });
 export type ActionUsersPage = z.infer<typeof actionUsersPageSchema>;
 
-export type ActionSide = "client" | "server";
-
 /** One logical tool call. */
 const actionCallSchema = z.object({
   /**
@@ -147,22 +142,14 @@ const actionCallSchema = z.object({
   /** Milliseconds from the first start to the last end of the call's sides; null when no span reported them. */
   durationMs: z.number().nullable(),
 });
-export type ActionCall = z.infer<typeof actionCallSchema>;
 
 /** Response of `GET .../actions/calls`: newest first. */
 export const actionCallPageSchema = pageOutput(actionCallSchema).extend({
   unavailable: z.string().nullable(),
 });
 export type ActionCallPage = z.infer<typeof actionCallPageSchema>;
-
-// ---------------------------------------------------------------------------------------------
-// Tools: GET /api/environments/:environmentId/actions/tools?from&to&agent
-// ---------------------------------------------------------------------------------------------
-
-/** Tools listed per response, most calls first. */
-export const MAX_TOOLS = 200;
 /** Destinations listed per tool, most calls first; `targetCount` says how many there are. */
-export const MAX_TARGETS_PER_TOOL = 50;
+const MAX_TARGETS_PER_TOOL = 50;
 
 /** Query of the per-tool view: `from` and `to` are required and at most 30 days apart. */
 export const toolStatsQuerySchema = z
@@ -173,7 +160,6 @@ export const toolStatsQuerySchema = z
     offset: z.number().int().min(0).max(1_000_000).default(0),
   })
   .superRefine(checkWindow);
-export type ToolStatsQuery = z.infer<typeof toolStatsQuerySchema>;
 
 /** An endpoint or table a tool reached: one line per distinct destination (template, derived flag). */
 const nullableText = z.string().nullable();
@@ -192,7 +178,6 @@ const toolTargetSchema = z.object({
   /** `write` if any call of the line wrote, else `read` if all read, else `unknown`. */
   access: operationAccessSchema,
 });
-export type ToolTarget = z.infer<typeof toolTargetSchema>;
 
 /** Median and 95th percentile of the duration of the calls, in milliseconds; null with no duration. */
 const durationStatsSchema = z.object({
@@ -222,7 +207,6 @@ export const toolTargetsQuerySchema = z
       .default(MAX_TARGETS_PER_TOOL),
   })
   .superRefine(checkWindow);
-export type ToolTargetsQuery = z.infer<typeof toolTargetsQuerySchema>;
 
 export const toolTargetsPageSchema = z.object({
   window: appliedWindowSchema,
@@ -232,7 +216,6 @@ export const toolTargetsPageSchema = z.object({
   /** `offset` of the next page; null on the last one. */
   nextOffset: z.number().nullable(),
 });
-export type ToolTargetsPage = z.infer<typeof toolTargetsPageSchema>;
 
 const toolStatsSchema = z.object({
   /** The tool name as stored: `unknown` is the tool without a name, shown as "Unnamed tool". */
@@ -260,4 +243,3 @@ export const toolStatsPageSchema = z.object({
   /** Why the actions cannot be computed (tool calls not received); then no figure is a 0. */
   unavailable: z.string().nullable(),
 });
-export type ToolStatsPage = z.infer<typeof toolStatsPageSchema>;

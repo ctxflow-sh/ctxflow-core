@@ -36,14 +36,12 @@ const textValueSchema = z.object({
   /** When the core received it (ISO 8601); null when `not_received`. */
   receivedAt: isoDateTime.nullable(),
 });
-export type TextValue = z.infer<typeof textValueSchema>;
 
 /** Text of a retrieved item, by its rank in the call (`ContextItemView.rank`). */
 const itemTextSchema = z.object({
   rank: z.number(),
   content: textValueSchema,
 });
-export type ItemText = z.infer<typeof itemTextSchema>;
 
 /** Text of a tool call (`ToolCallView.id`): its input, its result and its error message. */
 const toolCallTextSchema = z.object({
@@ -53,7 +51,6 @@ const toolCallTextSchema = z.object({
   error: textValueSchema,
   items: z.array(itemTextSchema),
 });
-export type ToolCallText = z.infer<typeof toolCallTextSchema>;
 
 export const turnTextSchema = z.object({
   /** «Store text» of the project now (it may have been different when the turn arrived). */

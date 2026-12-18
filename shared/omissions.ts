@@ -8,17 +8,10 @@ import {
   omissionKindSchema,
   omissionSchema,
   unavailableOmissionKindSchema,
-  type Omission,
   type OmissionKind,
-  type UnavailableOmissionKind,
 } from "./omission-kinds";
 
-export {
-  OMISSION_KINDS,
-  type Omission,
-  type OmissionKind,
-  type UnavailableOmissionKind,
-};
+export { type OmissionKind };
 
 /** What an omission kind is and what the environment must have for it to be computed. */
 interface OmissionSpec {
@@ -66,7 +59,6 @@ export const OMISSION_CATALOG: Record<OmissionKind, OmissionSpec> = {
 export const omissionsQuerySchema = metricsQuerySchema.and(
   pageQuerySchema.extend({ kind: z.enum(OMISSION_KINDS).optional() }),
 );
-export type OmissionsQuery = z.infer<typeof omissionsQuerySchema>;
 
 /** Response of `GET /api/environments/:environmentId/omissions`: newest first. */
 export const omissionPageSchema = pageOutput(omissionSchema).extend({
@@ -89,7 +81,6 @@ const omissionKindSummarySchema = z.object({
   /** Set when `count` is an undercount (a read cap cut the evaluation): why. Null when exact. */
   partialReason: z.string().nullable(),
 });
-export type OmissionKindSummary = z.infer<typeof omissionKindSummarySchema>;
 
 /** Response of `GET /api/environments/:environmentId/omissions/summary`: always every kind. */
 export const omissionSummarySchema = z.object({

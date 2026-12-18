@@ -10,12 +10,6 @@ import { stepFactsSchema } from "./steps";
 /** Steps the walk goes back or forward by default, and at most. */
 const DEFAULT_PROVENANCE_DEPTH = 6;
 const MAX_PROVENANCE_DEPTH = 12;
-/** Hard cap of nodes of one response; what does not fit is counted in `bounds.nodesCut`. */
-export const MAX_PROVENANCE_NODES = 40;
-/** Siblings of one step and side (or turns of one artifact) above this many are one `group` node. */
-export const PROVENANCE_GROUP_THRESHOLD = 6;
-/** Members one expanded group shows; the rest stays in the group. */
-export const MAX_EXPANDED_GROUP = 100;
 /** Group keys `expand` takes at once. */
 const MAX_EXPAND_KEYS = 8;
 
@@ -65,7 +59,6 @@ export const provenanceQuerySchema = z.discriminatedUnion("start", [
     ...walkFields,
   }),
 ]);
-export type ProvenanceQuery = z.infer<typeof provenanceQuerySchema>;
 
 /**
  * State of a version NOW (not when an item read it): `current` has a live row; `replaced` has none but
@@ -78,7 +71,6 @@ const versionStateSchema = z.enum([
   "deleted",
   "unknown",
 ]);
-export type VersionState = z.infer<typeof versionStateSchema>;
 
 /** Freshness of a link or of a whole chain at the time the item was read; never `current` from `unknown`. */
 const chainStateSchema = z.enum(["current", "stale", "unknown"]);
@@ -130,11 +122,6 @@ export const CHAIN_REASON_TEXT: Record<ChainReason, string> = {
   no_retrieval_time: "the time of the read is not known",
 };
 
-/** Most nodes of artifact one chain verdict judges; more is `chain_cut`. */
-export const MAX_CHAIN_NODES = 200;
-/** Most stale nodes and most gaps one chain lists. */
-export const MAX_CHAIN_LISTED = 10;
-
 /** How a context item was resolved to an artifact. */
 const consumptionMatchSchema = z.enum([
   "version",
@@ -142,7 +129,6 @@ const consumptionMatchSchema = z.enum([
   "ambiguous",
   "artifact",
 ]);
-export type ConsumptionMatch = z.infer<typeof consumptionMatchSchema>;
 
 /** Facts a visible name is made of (`displayName`); null when unknown. */
 const artifactFactsSchema = z.object({
@@ -151,7 +137,6 @@ const artifactFactsSchema = z.object({
   chunkOrdinal: z.number().int().nullable(),
   dataSource: z.string().nullable(),
 });
-export type ArtifactFacts = z.infer<typeof artifactFactsSchema>;
 
 /** The verdict of one version at the read of an item. */
 const atReadSchema = z.object({
@@ -164,7 +149,6 @@ const atReadSchema = z.object({
   /** `step:<id>` of the step that wrote it, when an edge says so. */
   newerStepId: z.string().nullable(),
 });
-export type AtRead = z.infer<typeof atReadSchema>;
 
 const artifactNodeSchema = z.object({
   /** Stable in the response and across requests: `artifact:<id>:<version id or 0>`. */
@@ -203,7 +187,6 @@ const artifactNodeSchema = z.object({
    */
   atRead: atReadSchema.nullable(),
 });
-export type ArtifactNode = z.infer<typeof artifactNodeSchema>;
 
 /** The inputs of a failed step of the runs of the chain that did not get through. */
 const chainGapSchema = z.object({
@@ -212,7 +195,6 @@ const chainGapSchema = z.object({
   name: z.string(),
   notThrough: z.number().int(),
 });
-export type ChainGap = z.infer<typeof chainGapSchema>;
 
 /** Freshness of the chain of an item at the time it was read; only with `start=item`. */
 const chainFreshnessSchema = z.object({
@@ -227,7 +209,6 @@ const chainFreshnessSchema = z.object({
   /** Failed steps of the runs of the chain with inputs that did not get through, at most `MAX_CHAIN_LISTED`. */
   gaps: z.array(chainGapSchema),
 });
-export type ChainFreshness = z.infer<typeof chainFreshnessSchema>;
 
 const stepNodeSchema = stepFactsSchema.extend({
   /** `step:<id>`. */
@@ -235,7 +216,6 @@ const stepNodeSchema = stepFactsSchema.extend({
   type: z.literal("step"),
   depth: z.number().int(),
 });
-export type StepNode = z.infer<typeof stepNodeSchema>;
 
 const turnNodeSchema = z.object({
   /** `turn:<ref>`. */
@@ -250,7 +230,6 @@ const turnNodeSchema = z.object({
   startedAt: z.string().nullable(),
   depth: z.number().int(),
 });
-export type TurnNode = z.infer<typeof turnNodeSchema>;
 
 const groupNodeSchema = z.object({
   /** `group:<groupKey>`. */
@@ -266,7 +245,6 @@ const groupNodeSchema = z.object({
   states: z.partialRecord(versionStateSchema, z.number().int()),
   depth: z.number().int(),
 });
-export type GroupNode = z.infer<typeof groupNodeSchema>;
 
 const provenanceNodeSchema = z.discriminatedUnion("type", [
   artifactNodeSchema,
@@ -294,7 +272,6 @@ const provenanceEdgeSchema = z.object({
   /** Consumption only. */
   match: consumptionMatchSchema.nullable(),
 });
-export type ProvenanceEdge = z.infer<typeof provenanceEdgeSchema>;
 
 export const provenanceGraphSchema = z.object({
   /** The direction applied. */

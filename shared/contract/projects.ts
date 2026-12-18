@@ -51,8 +51,6 @@ export const projectSchema = z.object({
   deletedAt: isoDateTime.nullable(),
 });
 
-export type Project = z.infer<typeof projectSchema>;
-
 const projectTags = ["Projects"] as const;
 const lifecycleErrors = {
   ...keyErrors,

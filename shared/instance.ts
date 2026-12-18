@@ -38,6 +38,3 @@ export const rebuildStatusSchema = z.object({
   pending: z.number().int().min(0),
   capped: z.boolean(),
 });
-
-export type LegalLinks = z.infer<typeof legalLinksSchema>;
-export type AuthProviders = z.infer<typeof authProvidersSchema>;
