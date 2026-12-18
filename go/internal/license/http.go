@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -287,6 +288,9 @@ func plainError(w http.ResponseWriter, status int, code apierr.Code, message str
 		body["data"] = data
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if status == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", strconv.Itoa(int(orgCertWindow.Seconds())))
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body) // the client is gone when this fails; nothing to do
 }

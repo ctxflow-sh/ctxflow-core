@@ -362,7 +362,7 @@ func (rt *routes) verifyMagicLink(w http.ResponseWriter, r *http.Request) {
 	}
 	base := rt.cfg.BaseURL + "/api/auth"
 	callback := resolveURL(orDefault(q.Get("callbackURL"), "/"), base)
-	errorURL := resolveURL(orDefault(q.Get("errorCallbackURL"), callback), base)
+	errorURL := resolveURL(orDefault(q.Get("errorCallbackURL"), loginErrorURL(callback)), base)
 	res, err := rt.svc.VerifyMagicLink(r.Context(), token, rt.client(r))
 	if err != nil {
 		rt.fail(w, r, err)
@@ -389,6 +389,17 @@ func (rt *routes) verifyMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, callback)
+}
+
+// loginErrorURL is where a refused link goes when the link names no error page: the sign-in page, which shows the error
+// and, once the user signs in, lands on the page the link was for. The callback itself is no place for an error: a
+// visitor without a session is sent to sign in from there and the error is lost.
+func loginErrorURL(callback string) string {
+	u, err := url.Parse(callback)
+	if err != nil || (u.Path == "" || u.Path == "/") && u.RawQuery == "" {
+		return "/login"
+	}
+	return "/login?next=" + url.QueryEscape(u.RequestURI())
 }
 
 func orDefault(s, d string) string {

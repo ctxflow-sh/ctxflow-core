@@ -73,6 +73,9 @@ func (rt *routes) fail(w http.ResponseWriter, err error) {
 			w.Header().Set("WWW-Authenticate", ref.Challenge)
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if ref.Status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "60")
+		}
 		if ref.Code == "" {
 			httpserver.WriteJSON(w, ref.Status, map[string]string{"message": ref.Description})
 			return

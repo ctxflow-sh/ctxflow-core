@@ -208,10 +208,13 @@ func authEdge(cfg Config, appOrigin string, next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
-		if allowed, retry := lim.consume(ClientIP(r, cfg.TrustedIPHeader)+rel, ruleFor(rel)); !allowed {
-			w.Header().Set("X-Retry-After", strconv.Itoa(retry))
-			httpserver.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"message": "Too many requests. Please try again later."})
-			return
+		if rule, limited := ruleFor(rel); limited {
+			if allowed, retry := lim.consume(ClientIP(r, cfg.TrustedIPHeader)+rel, rule); !allowed {
+				w.Header().Set("Retry-After", strconv.Itoa(retry))
+				w.Header().Set("X-Retry-After", strconv.Itoa(retry))
+				httpserver.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"message": "Too many requests. Please try again later."})
+				return
+			}
 		}
 		if !safeMethods[r.Method] && needsOriginCheck(r, rel) {
 			if f := checkOrigin(r, appOrigin); f != nil {

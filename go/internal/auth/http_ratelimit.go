@@ -18,26 +18,31 @@ type rateRule struct {
 // ruleFor is the rate rule of an /api/auth path (relative to /api/auth), as better-auth sets it: ten
 // seconds and 100 requests, three for the sign-in, sign-up and password change routes, five a
 // minute for the magic link, and the OAuth server routes.
-func ruleFor(path string) rateRule {
+//
+// Reading one's own session (`/get-session`) has no rule: it needs the session cookie, guesses nothing, and the app
+// calls it on every page, so a shared client address (a whole organization behind one proxy) must not lock it out.
+func ruleFor(path string) (rateRule, bool) {
 	switch {
+	case path == "/get-session":
+		return rateRule{}, false
 	// The OAuth endpoints, a minute window each.
 	case path == "/oauth2/token":
-		return rateRule{60 * time.Second, 20}
+		return rateRule{60 * time.Second, 20}, true
 	case path == "/oauth2/authorize", path == "/oauth2/revoke":
-		return rateRule{60 * time.Second, 30}
+		return rateRule{60 * time.Second, 30}, true
 	case path == "/oauth2/register":
-		return rateRule{60 * time.Second, 5}
+		return rateRule{60 * time.Second, 5}, true
 	case path == "/organization/invite-member":
-		return rateRule{60 * time.Second, 10}
+		return rateRule{60 * time.Second, 10}, true
 	case strings.HasPrefix(path, "/sign-in/magic-link"), strings.HasPrefix(path, "/magic-link/verify"):
-		return rateRule{60 * time.Second, 5}
+		return rateRule{60 * time.Second, 5}, true
 	case strings.HasPrefix(path, "/sign-in"), strings.HasPrefix(path, "/sign-up"),
 		strings.HasPrefix(path, "/change-password"), strings.HasPrefix(path, "/change-email"):
-		return rateRule{10 * time.Second, 3}
+		return rateRule{10 * time.Second, 3}, true
 	case path == "/request-password-reset", path == "/send-verification-email":
-		return rateRule{60 * time.Second, 3}
+		return rateRule{60 * time.Second, 3}, true
 	}
-	return rateRule{10 * time.Second, 100}
+	return rateRule{10 * time.Second, 100}, true
 }
 
 type rateEntry struct {
