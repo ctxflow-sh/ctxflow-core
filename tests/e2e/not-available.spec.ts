@@ -152,7 +152,7 @@ test("views say what is not available and which integration unlocks it, never a 
       await expect(page.getByTestId("waiting-check")).toBeVisible();
       await expectAgentPrompt(page, [base.secret, keyPrefix]);
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("card-m3")).toHaveCount(0);
+      await expect(page.getByTestId("card-retrievals-with-ids")).toHaveCount(0);
     }
     // The same block in the dialog of a new key; the shown secret is not in the prompt.
     await page.goto(viewPath(base, "keys"));
@@ -217,7 +217,13 @@ test("views say what is not available and which integration unlocks it, never a 
 
     // Usage: every figure is unavailable with the reason of the server, no value and no link.
     await page.goto(viewPath(tenant, "usage"));
-    for (const id of ["stale", "delivered", "m3", "m4", "m5"]) {
+    for (const id of [
+      "stale",
+      "delivered",
+      "retrievals-with-ids",
+      "tool-calls-linked",
+      "turns-rebuilt",
+    ]) {
       const card = page.getByTestId(`card-${id}`);
       await expect(card).toHaveAttribute("data-status", "unavailable");
       await expect(card.getByTestId(`card-${id}-unavailable`)).toBeVisible();
@@ -291,14 +297,14 @@ test("views say what is not available and which integration unlocks it, never a 
     await page.goto(viewPath(tenant, "usage"));
     // Usage: retrievals with ids and the delivered chunks are still figures; stale context (needs source reads) folds into one collapsed
     // line per missing signal, never a card with a 0 %: opened, each item is "n/a" with what unlocks it.
-    await expect(page.getByTestId("card-m3")).toHaveAttribute(
+    await expect(page.getByTestId("card-retrievals-with-ids")).toHaveAttribute(
       "data-status",
       "available",
     );
     await expect(
-      page.getByTestId("card-m3").getByTestId("card-value"),
+      page.getByTestId("card-retrievals-with-ids").getByTestId("card-value"),
     ).toBeVisible();
-    await expect(page.getByTestId("card-m3")).toContainText(
+    await expect(page.getByTestId("card-retrievals-with-ids")).toContainText(
       /\d+ of \d+ retrieval calls/,
     );
     await expect(page.getByTestId("card-delivered")).toHaveAttribute(
