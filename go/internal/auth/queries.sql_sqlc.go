@@ -97,7 +97,6 @@ SET rate_prev_count = CASE
     rate_window_start = CASE
       WHEN apikey.rate_window_start > t.current_window THEN apikey.rate_window_start
       ELSE t.current_window END,
-    last_request = now(),
     updated_at = now()
 FROM (
   SELECT to_timestamp(floor(e.epoch / w.secs) * w.secs) AS current_window,
@@ -123,8 +122,7 @@ type ConsumeKeyRateParams struct {
 	WindowSeconds float64
 }
 
-// Counts one request of a key against its rate limit and records its use (last_request, updated_at, as the
-// api-key plugin does when it verifies one), in one atomic UPDATE; no row is updated when the
+// Counts one request of a key against its rate limit in one atomic UPDATE; no row is updated when the
 // estimate would pass the maximum. Approximate sliding window over fixed windows aligned to the epoch
 // (database clock, so every worker agrees):
 //
@@ -681,6 +679,17 @@ func (q *Queries) RenewSession(ctx context.Context, arg RenewSessionParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const touchKey = `-- name: TouchKey :exec
+UPDATE apikey SET last_request = now() WHERE id = $1
+`
+
+// Records the use of a key (last_request), as the api-key plugin does when it verifies one: before the
+// rate limit, so a limited request moves it too.
+func (q *Queries) TouchKey(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, touchKey, id)
+	return err
 }
 
 const updateAccountPassword = `-- name: UpdateAccountPassword :exec

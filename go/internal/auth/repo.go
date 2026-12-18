@@ -75,6 +75,9 @@ func dropKey(ctx context.Context, tx db.Unscoped, id string) error {
 
 // countKeyRequest counts one request of the key and records its use; false when the limit is reached.
 func countKeyRequest(ctx context.Context, tx db.Unscoped, id string, window time.Duration, maxRequests int) (bool, error) {
+	if err := New(db.Q(tx)).TouchKey(ctx, id); err != nil {
+		return false, fmt.Errorf("touch key: %w", err)
+	}
 	n, err := New(db.Q(tx)).ConsumeKeyRate(ctx, ConsumeKeyRateParams{ID: id, WindowSeconds: window.Seconds(), MaxRequests: float64(maxRequests)})
 	if err != nil {
 		return false, fmt.Errorf("consume key rate: %w", err)
