@@ -8,11 +8,12 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/license"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/limits"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 )
 
 // ProjectionTag is the tag of the code that writes the span rows from the ledger: a chain written with another tag
 // needs a full re-projection.
-const ProjectionTag = "span-projection@3+semconv@" + SemconvVersion
+const ProjectionTag = projection.ProjectionTag
 
 // maxPendingRebuild is the most chains the rebuild status counts; one more is read to know that there are more.
 const maxPendingRebuild = 1000
@@ -38,7 +39,13 @@ type Service struct {
 	log   *slog.Logger
 	demo  *demoProbe
 	now   func() time.Time
+	// onPending is called, without waiting, when the rebuild status finds chains pending.
+	onPending func()
 }
+
+// OnRebuildPending sets what the rebuild status starts when chains are pending (the background rebuild). Call it
+// before the service serves requests.
+func (s *Service) OnRebuildPending(f func()) { s.onPending = f }
 
 // NewService returns a Service that reads through repo.
 func NewService(repo *Repo, cfg Config, ent Entitler, meter Meter, log *slog.Logger) *Service {
@@ -68,6 +75,9 @@ func (s *Service) PendingRebuild(ctx context.Context) (pending int, capped bool,
 	n, err := s.repo.PendingRebuildChains(ctx, ProjectionTag, maxPendingRebuild+1)
 	if err != nil {
 		return 0, false, err
+	}
+	if n > 0 && s.onPending != nil {
+		s.onPending()
 	}
 	return int(min(n, maxPendingRebuild)), n > maxPendingRebuild, nil
 }

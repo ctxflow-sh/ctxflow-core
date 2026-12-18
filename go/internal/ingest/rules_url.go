@@ -5,23 +5,14 @@ import (
 	"strings"
 
 	whatwg "github.com/nationallibraryofnorway/whatwg-url/url"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
 )
 
 // URL parts derived by the core: the ingest takes the full URL off the span (it is content, it may carry a query or
 // credentials), so the parts that are safe to show are made here, before, and kept as standard attributes. Never the
 // query, the fragment or the userinfo. The reference is server/ingest/url-parts.ts and `safeTarget` of
 // shared/operation-access.ts; URLs are parsed as the WHATWG URL standard says, as `URL` does.
-
-// jsTrim is String.prototype.trim.
-func jsTrim(s string) string {
-	return strings.TrimFunc(s, func(r rune) bool {
-		switch r {
-		case '\t', '\n', '\v', '\f', '\r', ' ', 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
-			return true
-		}
-		return r >= 0x2000 && r <= 0x200A
-	})
-}
 
 // urlParts are the safe parts of an absolute URL. Port is only the explicit one ("" when none).
 type urlParts struct {
@@ -33,7 +24,7 @@ type urlParts struct {
 
 // parseURLParts is the parts of an absolute URL with a host; false for anything else (relative, malformed, no host).
 func parseURLParts(text string) (urlParts, bool) {
-	u, err := whatwg.Parse(jsTrim(text))
+	u, err := whatwg.Parse(operationaccess.JSTrim(text))
 	if err != nil {
 		return urlParts{}, false
 	}
@@ -125,44 +116,6 @@ var (
 	urlHostKeys = map[string]struct{}{"server.address": {}, "net.peer.name": {}, "url.domain": {}}
 )
 
-// cutUserinfo cuts userinfo from a URI the parser rejects: everything after the scheme separator (`://`, or a leading
-// `//`) up to the LAST `@` goes. It can cut more than the userinfo; it never leaves a password behind.
-func cutUserinfo(text string) string {
-	start := -1
-	if sep := strings.Index(text, "://"); sep >= 0 {
-		start = sep + 3
-	} else if strings.HasPrefix(text, "//") {
-		start = 2
-	}
-	if start < 0 {
-		return text
-	}
-	rest := text[start:]
-	return text[:start] + rest[strings.LastIndex(rest, "@")+1:]
-}
-
-// stripQuery is a target cut at the first `?` or `#`.
-func stripQuery(target string) string {
-	if cut := strings.IndexAny(target, "?#"); cut >= 0 {
-		return target[:cut]
-	}
-	return target
-}
-
-// safeTarget is a URL or MCP resource without userinfo, query or fragment. Parsed as a URL when it can be (the
-// `file:` and `postgres:` forms too); otherwise cut by hand at the last `@` of the authority.
-func safeTarget(text string) string {
-	trimmed := jsTrim(text)
-	if u, err := whatwg.Parse(trimmed); err == nil && (u.Host() != "" || u.Scheme() == "file") {
-		u.SetUsername("")
-		u.SetPassword("")
-		u.SetSearch("")
-		u.SetHash("")
-		return u.Href(false)
-	}
-	return stripQuery(cutUserinfo(trimmed))
-}
-
 // redactURLAttribute is the attribute with its URL secrets removed, or false when nothing of it may be kept: a bare
 // query string or fragment, or a value of a URL key that is not a string (counted in tally). Other keys pass through
 // unchanged.
@@ -179,7 +132,7 @@ func redactURLAttribute(a KeyValue, tally *Tally) (KeyValue, bool) {
 		tally.Add(ReasonOverLimit, a.Key, 1)
 		return KeyValue{}, false
 	}
-	safe := safeTarget(*a.Value.String)
+	safe := operationaccess.SafeTarget(*a.Value.String)
 	if !isValue {
 		safe = safe[strings.LastIndex(safe, "@")+1:]
 	}

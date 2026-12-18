@@ -31,6 +31,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/spantext"
@@ -43,7 +44,7 @@ const shutdownGrace = 25 * time.Second
 // version is the version of this build; a release build sets it with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt] | ctxflow sweep [job...]"
+const usage = "usage: ctxflow serve | ctxflow migrate [up|status|adopt] | ctxflow sweep [job...] | ctxflow span rebuild [options]"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -51,7 +52,8 @@ func main() {
 
 func run(args []string) int {
 	logger := logging.New(os.Stdout, os.Stderr, slog.LevelInfo)
-	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate" && args[0] != "sweep") || (args[0] == "serve" && len(args) != 1) {
+	if len(args) == 0 || (args[0] != "serve" && args[0] != "migrate" && args[0] != "sweep" && args[0] != "span") || (args[0] == "serve" && len(args) != 1) ||
+		(args[0] == "span" && (len(args) < 2 || args[1] != "rebuild")) {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
@@ -68,6 +70,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "migrate":
 		err = migrate.Run(ctx, args[1:], os.Getenv, os.Stdout)
+	case "span":
+		return runSpanRebuild(ctx, args[2:], os.Getenv, os.Stdout, os.Stderr)
 	case "sweep":
 		err = sweep(ctx, logger, args[1:])
 	default:
@@ -135,7 +139,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if err := registerIngest(logger, contract, pool); err != nil {
+	kicker, err := registerIngest(ctx, logger, contract, pool, runner, instances)
+	if err != nil {
 		return err
 	}
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
@@ -163,7 +168,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	} else {
 		logger.Info("background jobs are off (CTXFLOW_JOBS=off)")
 	}
-	defer drainJobs(ctx, logger, runner, purger)
+	defer drainJobs(ctx, logger, runner, purger, kicker)
+
 	ready := func(a net.Addr) { logger.Info("server listening", "addr", a.String()) }
 	if err := httpserver.Run(ctx, cfg.Addr(), handler, shutdownGrace, ready); err != nil {
 		return err
@@ -172,29 +178,59 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	return nil
 }
 
-// registerIngest declares the ingest operations; the limits come from the environment.
-func registerIngest(logger *slog.Logger, contract *api.API, pool *db.Pool) error {
+// registerIngest declares the ingest operations, with the span projection in the append transaction, and the rebuild
+// status. The limits come from the environment.
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service) (*projection.Kicker, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
 	}
 	if err != nil {
-		return fmt.Errorf("invalid configuration:\n%w", err)
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger)
+	projections := projection.NewService(pool, logger)
+	kicker, err := registerProjection(ctx, logger, instances, runner, projections)
+	if err != nil {
+		return nil, err
+	}
+	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
 	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
-	return nil
+	return kicker, nil
 }
 
 // drainJobs waits for the runs in progress. The jobs and a purge that "delete now" started share the process context,
 // which ends with the server; this runs before the pool closes.
-func drainJobs(ctx context.Context, logger *slog.Logger, runner *jobs.Runner, purger *purge.Service) {
+func drainJobs(ctx context.Context, logger *slog.Logger, runner *jobs.Runner, purger *purge.Service, kicker *projection.Kicker) {
 	runner.Wait()
+	kicker.Wait()
 	idle, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	defer cancel()
 	if err := purger.WhenIdle(idle); err != nil {
 		logger.Warn("a purge was still running at shutdown", "error", err.Error())
 	}
+}
+
+// registerProjection plugs the rebuild into the instance status. The background rebuild is a job of the runner,
+// unless CTXFLOW_UPGRADE_MODE is manual (then `ctxflow sweep span:rebuild` or `ctxflow span rebuild` does it). The
+// status request kicks it when chains are pending.
+func registerProjection(ctx context.Context, logger *slog.Logger, instances *instance.Service, runner *jobs.Runner, projections *projection.Service) (*projection.Kicker, error) {
+	mode, err := projection.ParseUpgradeMode(os.Getenv(projection.UpgradeModeVar))
+	if err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	kicker := projection.NewKicker(ctx, func(ctx context.Context) error {
+		_, err := runner.Run(ctx, projection.JobName)
+		return err
+	}, logger)
+	kick := func() {}
+	if mode != projection.UpgradeManual {
+		if err := projections.RegisterJob(runner); err != nil {
+			return nil, err
+		}
+		kick = kicker.Kick
+	}
+	instances.OnRebuildPending(kick)
+	return kicker, nil
 }
 
 // sweep runs the named jobs (all of them when none is named) once, with the same lock as the in-process runner, for an
@@ -211,6 +247,9 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	defer pool.Close()
 	runner := jobs.New(pool, logger)
 	if _, err := purge.NewService(ctx, pool, runner, logger); err != nil {
+		return err
+	}
+	if err := projection.NewService(pool, logger).RegisterJob(runner); err != nil {
 		return err
 	}
 	if len(names) == 0 {

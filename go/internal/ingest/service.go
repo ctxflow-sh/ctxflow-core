@@ -23,6 +23,7 @@ type Service struct {
 	pool   *db.Pool
 	ledger *ledger.Service
 	texts  *spantext.Service
+	hooks  []HookFactory
 	cap    HardCapSource
 	log    *slog.Logger
 	now    func() time.Time
@@ -36,9 +37,13 @@ type pendingIgnored struct {
 	tried time.Time
 }
 
-// NewService returns a Service; cap says the monthly hard cap of an organization.
-func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, cap HardCapSource, log *slog.Logger) *Service {
-	return &Service{pool: pool, ledger: l, texts: t, cap: cap, log: log, now: time.Now, pending: map[string]*pendingIgnored{}}
+// HookFactory makes the append hook of a chain. The hooks of a Service run in the append transaction, after the one
+// that stores the text.
+type HookFactory func(ledger.Context) ledger.AppendHook
+
+// NewService returns a Service; cap says the monthly hard cap of an organization, hooks the extra append hooks.
+func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, cap HardCapSource, log *slog.Logger, hooks ...HookFactory) *Service {
+	return &Service{pool: pool, ledger: l, texts: t, hooks: hooks, cap: cap, log: log, now: time.Now, pending: map[string]*pendingIgnored{}}
 }
 
 // StoresText is «Store text» of the project of the chain.
@@ -58,7 +63,7 @@ func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRe
 		if err := s.checkHardCap(ctx, c); err != nil {
 			return err
 		}
-		if _, err := s.ledger.Append(ctx, c, batch.Batch, spantext.Hook(c, batch.Texts)); err != nil {
+		if _, err := s.ledger.Append(ctx, c, batch.Batch, s.hookOf(c, batch.Texts)); err != nil {
 			return err
 		}
 	}
@@ -129,4 +134,13 @@ func (s *Service) writeIgnored(c ledger.Context, batch *Tally, now time.Time, en
 		s.mu.Unlock()
 		s.log.Error("ingest: ignored attributes not recorded", "error", err)
 	}
+}
+
+// hookOf is the append hook of a chain: the one of the text, then the extra ones.
+func (s *Service) hookOf(c ledger.Context, texts []spantext.SpanTexts) ledger.AppendHook {
+	hooks := []ledger.AppendHook{spantext.Hook(c, texts)}
+	for _, f := range s.hooks {
+		hooks = append(hooks, f(c))
+	}
+	return ledger.ComposeHooks(hooks...)
 }

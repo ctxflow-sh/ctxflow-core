@@ -104,6 +104,13 @@ sql:
         package: credentials
         out: internal/credentials
   - <<: *module
+    queries: internal/projection/queries.sql
+    gen:
+      go:
+        <<: *gogen
+        package: projection
+        out: internal/projection
+  - <<: *module
     queries: internal/limits/queries.sql
     gen:
       go:
