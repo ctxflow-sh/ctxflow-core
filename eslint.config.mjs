@@ -45,6 +45,8 @@ export default defineConfig(
       ".nitro/**",
       ".output/**",
       "dist/**",
+      // The built web app that `make -C go spa` copies into the Go binary (git-ignored).
+      "go/internal/spa/web/**",
       // Standalone Ajv output (scripts/compile-validators.ts).
       "server/semconv/*.generated.mjs",
       "server/ingest/otlp.generated.*",
