@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 // The pure rules of the end-user erasure: what a user owns inside candidate traces, per turn, and how the search result
@@ -189,14 +192,11 @@ type SearchResult struct {
 	Pending *Pending
 }
 
-// compareText orders strings the way a locale-aware compare does for plain text: ignoring case first, lower case first
-// on a tie.
-func compareText(a, b string) int {
-	if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
-		return c
-	}
-	return -strings.Compare(a, b)
-}
+// collator orders text like JavaScript's localeCompare with the default locale.
+var collator = collate.New(language.Und)
+
+// compareText orders two strings the way localeCompare does.
+func compareText(a, b string) int { return collator.CompareString(a, b) }
 
 // searchResult puts the per-environment rows and the shared users together: the users that share the traces, most
 // turns first.

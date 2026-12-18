@@ -40,7 +40,7 @@ func registerJobRoutes(a *api.API, h Hooks) {
 				writeJSON(w, http.StatusNotFound, `{"message":"unknown task"}`)
 				return
 			}
-			var result any
+			var result json.RawMessage
 			for range 2 {
 				result, err = h.RunJob(r.Context(), name)
 				if errors.Is(err, jobs.ErrUnknown) {

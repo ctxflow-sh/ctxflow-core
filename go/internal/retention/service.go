@@ -6,6 +6,7 @@ package retention
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -48,8 +49,8 @@ type Service struct {
 func NewService(pool *db.Pool, runner *jobs.Runner, log *slog.Logger) (*Service, error) {
 	s := &Service{pool: pool, log: log, now: time.Now}
 	for _, j := range []jobs.Job{
-		{Name: TextSweepJob, Interval: sweepInterval, Report: func(ctx context.Context) (any, error) { return s.SweepText(ctx) }},
-		{Name: LedgerSweepJob, Interval: sweepInterval, Report: func(ctx context.Context) (any, error) { return s.SweepLedger(ctx) }},
+		{Name: TextSweepJob, Interval: sweepInterval, Report: func(ctx context.Context) (json.RawMessage, error) { return jobs.Report(s.SweepText(ctx)) }},
+		{Name: LedgerSweepJob, Interval: sweepInterval, Report: func(ctx context.Context) (json.RawMessage, error) { return jobs.Report(s.SweepLedger(ctx)) }},
 	} {
 		if err := runner.Register(j); err != nil {
 			return nil, fmt.Errorf("register %s: %w", j.Name, err)

@@ -136,7 +136,7 @@ func callRequest(ctx context.Context, tx db.TenantTx, scope Scope, userID, reque
 	return environments, requestedAt, nil
 }
 
-// erasureTraces is the traces of an erasure, per environment.
+// readErasureTraces is the traces of an erasure, per environment.
 func readErasureTraces(ctx context.Context, tx db.TenantTx, erasureID string) (map[string][]string, error) {
 	rows, err := New(db.Q(tx)).ListErasureTraces(ctx, erasureID)
 	if err != nil {

@@ -10,6 +10,7 @@ package jobs
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -33,7 +34,7 @@ type Job struct {
 	// Run does the work. A job that has something to report sets Report instead.
 	Run func(ctx context.Context) error
 	// Report is Run that also returns what the run did (counts), for the test build; the runner logs nothing of it.
-	Report func(ctx context.Context) (any, error)
+	Report func(ctx context.Context) (json.RawMessage, error)
 }
 
 // Outcome says what a call to Run did.
@@ -108,7 +109,7 @@ func (r *Runner) Run(ctx context.Context, name string) (Outcome, error) {
 }
 
 // RunReport is Run that also returns what the job reported (nil for a job that reports nothing, or a skipped run).
-func (r *Runner) RunReport(ctx context.Context, name string) (Outcome, any, error) {
+func (r *Runner) RunReport(ctx context.Context, name string) (Outcome, json.RawMessage, error) {
 	e, err := r.find(name)
 	if err != nil {
 		return Ran, nil, err
@@ -128,7 +129,7 @@ func (r *Runner) tick(ctx context.Context, e *entry) {
 	_, _, _ = r.runLocked(ctx, e)
 }
 
-func (r *Runner) runLocked(ctx context.Context, e *entry) (Outcome, any, error) {
+func (r *Runner) runLocked(ctx context.Context, e *entry) (Outcome, json.RawMessage, error) {
 	release, ok, err := r.locker.TryLock(ctx, lockPrefix+e.job.Name)
 	if err != nil {
 		r.log.Error("job lock failed", "job", e.job.Name, "error", err.Error())
@@ -140,7 +141,7 @@ func (r *Runner) runLocked(ctx context.Context, e *entry) (Outcome, any, error) 
 	}
 	defer release()
 	start := time.Now()
-	var report any
+	var report json.RawMessage
 	if e.job.Report != nil {
 		report, err = e.job.Report(ctx)
 	} else {
@@ -196,3 +197,15 @@ func (r *Runner) loop(ctx context.Context, e *entry) {
 
 // Wait returns when every run that Start began has finished. Cancel the context of Start first.
 func (r *Runner) Wait() { r.wg.Wait() }
+
+// Report is the JSON of what a run did, for a job's Report function.
+func Report[T any](v T, err error) (json.RawMessage, error) {
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("encode job report: %w", err)
+	}
+	return b, nil
+}

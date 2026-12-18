@@ -8,6 +8,7 @@ package erasure
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,12 +19,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
 )
-
-// SweepJob is the name of the job that erases what is due.
-const SweepJob = "erasure:sweep"
-
-// sweepInterval is how often the sweep runs, as the cron of the Node server did.
-const sweepInterval = time.Minute
 
 // Sweep limits.
 const (
@@ -59,17 +54,15 @@ type Service struct {
 	now       func() time.Time
 }
 
-// NewService returns a Service on pool and registers the erasure sweep as a job of runner. labeler may be nil: the
-// search then fails with ErrNoLabeler, the other operations work.
-func NewService(pool *db.Pool, runner *jobs.Runner, projector Reprojector, labeler TurnLabeler, log *slog.Logger) (*Service, error) {
-	s := &Service{pool: pool, projector: projector, labeler: labeler, log: log, now: time.Now}
-	err := runner.Register(jobs.Job{
-		Name: SweepJob, Interval: sweepInterval, Report: func(ctx context.Context) (any, error) { return s.Sweep(ctx) },
-	})
-	if err != nil {
-		return nil, fmt.Errorf("register %s: %w", SweepJob, err)
-	}
-	return s, nil
+// NewService returns a Service on pool. labeler may be nil: the search then fails with ErrNoLabeler, the other
+// operations work. The sweep is not a job of its own: the purge sweep runs it first (see purge.Service.BeforeSweep).
+func NewService(pool *db.Pool, projector Reprojector, labeler TurnLabeler, log *slog.Logger) *Service {
+	return &Service{pool: pool, projector: projector, labeler: labeler, log: log, now: time.Now}
+}
+
+// SweepReport is Sweep as the JSON of its counts.
+func (s *Service) SweepReport(ctx context.Context) (json.RawMessage, error) {
+	return jobs.Report(s.Sweep(ctx))
 }
 
 func (s *Service) inProject(ctx context.Context, scope Scope, snapshot bool, fn func(ctx context.Context, tx db.TenantTx) error) error {
@@ -99,10 +92,10 @@ func (s *Service) ListPending(ctx context.Context, scope Scope) (out []PendingEr
 // turns that resolve to no user and spans outside any turn are reported apart (`Shared`): the erasure takes them too.
 // While an erasure is pending there is nothing left to count.
 func (s *Service) Search(ctx context.Context, scope Scope, userID string) (out SearchResult, err error) {
-	if s.labeler == nil {
-		return out, ErrNoLabeler
-	}
 	err = s.inProject(ctx, scope, true, func(ctx context.Context, tx db.TenantTx) error {
+		if s.labeler == nil {
+			return ErrNoLabeler
+		}
 		pending, err := readPending(ctx, tx, scope, userID)
 		if err != nil {
 			return err

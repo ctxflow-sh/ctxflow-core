@@ -99,15 +99,14 @@ all, only delays the removal of data that is already hidden from every read.
 
   | Job              | Module      | Does                                                                                          |
   | ---------------- | ----------- | --------------------------------------------------------------------------------------------- |
-  | `purge:sweep`    | `purge`     | Deletes for good the environments, projects and organizations past their grace period.        |
-  | `erasure:sweep`  | `erasure`   | Erases the end-user data of the requests past their grace period (tombstones, text, rows).    |
+  | `purge:sweep`    | `purge`     | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
   | `text:sweep`     | `retention` | Expires the text past the retention of its project (the row stays, `value` null).             |
   | `ledger:sweep`   | `retention` | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.      |
   | `span:rebuild`   | `projection`| The background rebuild of the span projection (see its package).                              |
 
-  The Node server ran the erasure inside `purge:sweep` and also had `auth:sweep` (expired auth and OAuth rows); the
-  latter belongs to the OAuth module. In the test build the task `purge:sweep` runs `erasure:sweep` and then
-  `purge:sweep` and answers `{erasures, ...purge}` like the Node route.
+  As in the Node server, the erasure runs inside `purge:sweep` (first, in the same locked run) and the report is
+  `{erasures, ...purge}`. The Node server also had `auth:sweep` (expired auth and OAuth rows); it belongs to the OAuth
+  module.
 - `ctxflow serve` starts the runner: each job runs once at start-up (so a container that lives less than a minute still
   sweeps) and then every interval, with a jitter of 10% so replicas do not tick together. On shutdown the context ends
   and the process waits for the runs in progress.
@@ -145,7 +144,7 @@ physical clean-up later.
     follow their span through `span_id`).
   - **No environment lookup** (a read of a whole project, as the catalog): read the floor of each live environment
     (`ledger_retention_days` of `environment`, the same `date_trunc('day', now() at time zone 'UTC' - make_interval(...))`)
-    and put one range per environment, as `catalog.repo.ts` does on the `feature/0.7-sin-crons-suelo-ledger` branch.
+    and put one range per environment, the way the TypeScript catalog reader does.
   - Already applied: the signals of the environment status (`ReadSignals` in `internal/environments`).
 - **Text retention.** `span_text` text is live when `value IS NOT NULL` and `received_at >= now() - make_interval(days =>
   project.text_retention_days)`. A reader shows a row past it as expired (the state the sweep leaves: `value` null and

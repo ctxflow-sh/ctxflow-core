@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -141,7 +142,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	kicker, err := registerIngest(ctx, logger, contract, pool, runner, instances)
+	kicker, err := registerIngest(ctx, logger, contract, pool, runner, instances, purger)
 	if err != nil {
 		return err
 	}
@@ -156,7 +157,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	credentials.Register(contract, credentials.NewService(pool, logger, serviceKeyMaxDays))
 	testbuild.Register(contract, testbuild.Hooks{
-		RunJob:    func(ctx context.Context, name string) (any, error) { return runTask(ctx, runner, name) },
+		RunJob:    func(ctx context.Context, name string) (json.RawMessage, error) { return runTask(ctx, runner, name) },
 		PurgeIdle: purger.WhenIdle,
 		Entitler:  licenses,
 	})
@@ -186,7 +187,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 
 // registerIngest declares the ingest operations, with the span projection in the append transaction, the rebuild
 // status and the retention and erasure operations (they need the projection). The limits come from the environment.
-func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service) (*projection.Kicker, error) {
+func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, instances *instance.Service, purger *purge.Service) (*projection.Kicker, error) {
 	ingestLimits, err := ingest.ParseLimits(os.Getenv)
 	if err == nil {
 		err = ingest.ValidateLimits(os.Getenv)
@@ -201,43 +202,32 @@ func registerIngest(ctx context.Context, logger *slog.Logger, contract *api.API,
 	}
 	service := ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.EnvHardCap{Getenv: os.Getenv}, logger, projections.Hook)
 	ingest.NewHandler(service, apikeys.NewService(pool), ingestLimits, logger).Register(contract)
-	return kicker, registerRetention(logger, contract, pool, runner, projections)
+	return kicker, registerRetention(logger, contract, pool, runner, projections, purger)
 }
 
-// registerRetention registers the sweeps of what has expired (text, ledger) and the end-user erasure. The search of the
-// erasure needs a TurnLabeler from the trace reader; until one is wired it answers with an error.
-func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, projections *projection.Service) error {
+// registerRetention registers the sweeps of what has expired (text, ledger) and the end-user erasure, which the purge
+// sweep runs first. The search of the erasure needs a TurnLabeler from the trace reader; until one is wired it answers
+// with an error.
+func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, runner *jobs.Runner, projections *projection.Service, purger *purge.Service) error {
 	if _, err := retention.NewService(pool, runner, logger); err != nil {
 		return err
 	}
-	erasures, err := erasure.NewService(pool, runner, projections, nil, logger)
-	if err != nil {
-		return err
-	}
+	erasures := erasure.NewService(pool, projections, nil, logger)
+	purger.BeforeSweep(erasures.SweepReport)
 	erasure.Register(contract, erasures)
 	return nil
 }
 
-// runTask runs a job now and returns what it reported. The `purge:sweep` task of the Node server also erased the end
-// users past their grace period, first, and answered with both: `{erasures, ...purge}`.
-func runTask(ctx context.Context, runner *jobs.Runner, name string) (any, error) {
-	if name != purge.SweepJob {
-		_, report, err := runner.RunReport(ctx, name)
-		return report, err
+// errSkipped means the task did not run because another process holds its lock.
+var errSkipped = errors.New("task skipped: another process is running it")
+
+// runTask runs a job now and returns what it reported (the `purge:sweep` report includes the erasures, as in Node).
+func runTask(ctx context.Context, runner *jobs.Runner, name string) (json.RawMessage, error) {
+	outcome, report, err := runner.RunReport(ctx, name)
+	if err == nil && outcome == jobs.Skipped {
+		err = errSkipped
 	}
-	_, erasures, err := runner.RunReport(ctx, erasure.SweepJob)
-	if err != nil {
-		return nil, err
-	}
-	_, purged, err := runner.RunReport(ctx, purge.SweepJob)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{"erasures": erasures}
-	if res, ok := purged.(purge.SweepResult); ok {
-		out["due"], out["steps"], out["rows"], out["finished"], out["failed"] = res.Due, res.Steps, res.Rows, res.Finished, res.Failed
-	}
-	return out, nil
+	return report, err
 }
 
 // drainJobs waits for the runs in progress. The jobs and a purge that "delete now" started share the process context,
@@ -288,17 +278,16 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 	}
 	defer pool.Close()
 	runner := jobs.New(pool, logger)
-	if _, err := purge.NewService(ctx, pool, runner, logger); err != nil {
+	purger, err := purge.NewService(ctx, pool, runner, logger)
+	if err != nil {
 		return err
 	}
 	projections := projection.NewService(pool, logger)
+	purger.BeforeSweep(erasure.NewService(pool, projections, nil, logger).SweepReport)
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
 	if _, err := retention.NewService(pool, runner, logger); err != nil {
-		return err
-	}
-	if _, err := erasure.NewService(pool, runner, projections, nil, logger); err != nil {
 		return err
 	}
 	if len(names) == 0 {
