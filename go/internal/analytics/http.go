@@ -115,6 +115,7 @@ func Register(a *api.API, svc *Service) {
 	registerDataViews(a, svc)
 	registerCapabilities(a, svc)
 	registerPipelines(a, svc)
+	registerProvenance(a, svc)
 }
 
 type capabilitiesOutput struct{ Body EnvironmentCapabilitiesBody }

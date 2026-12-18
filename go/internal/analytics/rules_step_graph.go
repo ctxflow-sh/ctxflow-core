@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"net/url"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -135,7 +134,6 @@ type runModel struct {
 type itemBuilder struct {
 	items    map[string]*modelItem
 	specific map[string]*[]versionLabelEntry
-	order    []string
 }
 
 type versionLabelEntry struct {
@@ -143,30 +141,31 @@ type versionLabelEntry struct {
 	label *string
 }
 
+// noteVersion records the named version of an artifact; the first label seen for a version stays.
+func (b *itemBuilder) noteVersion(m versionRef) {
+	entries := b.specific[m.artifactKey()]
+	if entries == nil {
+		entries = &[]versionLabelEntry{}
+		b.specific[m.artifactKey()] = entries
+	}
+	for i := range *entries {
+		if (*entries)[i].key == m.VersionKey {
+			if (*entries)[i].label == nil {
+				(*entries)[i].label = m.VersionLabel
+			}
+			return
+		}
+	}
+	*entries = append(*entries, versionLabelEntry{m.VersionKey, m.VersionLabel})
+}
+
 func newItemBuilder(steps []graphStep) *itemBuilder {
 	b := &itemBuilder{items: map[string]*modelItem{}, specific: map[string]*[]versionLabelEntry{}}
 	for _, s := range steps {
 		for _, list := range [][]versionRef{s.Inputs, s.Outputs} {
 			for _, m := range list {
-				if m.VersionKey == "" {
-					continue
-				}
-				entries := b.specific[m.artifactKey()]
-				if entries == nil {
-					entries = &[]versionLabelEntry{}
-					b.specific[m.artifactKey()] = entries
-				}
-				found := false
-				for i := range *entries {
-					if (*entries)[i].key == m.VersionKey {
-						found = true
-						if (*entries)[i].label == nil {
-							(*entries)[i].label = m.VersionLabel
-						}
-					}
-				}
-				if !found {
-					*entries = append(*entries, versionLabelEntry{m.VersionKey, m.VersionLabel})
+				if m.VersionKey != "" {
+					b.noteVersion(m)
 				}
 			}
 		}
@@ -265,14 +264,64 @@ func textOr(p *string, or string) string {
 	return *p
 }
 
-// buildNodes are the nodes (one per step name, writers left out), the parent of each and its figures.
-func buildNodes(all []graphStep) ([]RunGraphNode, map[string]firstRun) {
-	var steps []graphStep
-	for _, s := range all {
-		if !s.Writer {
-			steps = append(steps, s)
+// nodeFigures is what the executions of one step name add up to.
+type nodeFigures struct {
+	parents, services, ends []string
+	failed, retried         int
+	startedAt               string
+}
+
+// enclosingName is the name of the step the execution runs in when it is another name; "" otherwise.
+func enclosingName(s graphStep, name string, nameOfSpan map[string]string) string {
+	if s.ParentSpanID == nil {
+		return ""
+	}
+	if p, ok := nameOfSpan[s.TraceID+"/"+*s.ParentSpanID]; ok && p != name {
+		return p
+	}
+	return ""
+}
+
+func figuresOf(list []graphStep, name string, nameOfSpan map[string]string) nodeFigures {
+	var f nodeFigures
+	for _, s := range list {
+		if p := enclosingName(s, name, nameOfSpan); p != "" {
+			f.parents = append(f.parents, p)
+		}
+		if s.Failed && s.Superseded {
+			f.retried++
+		} else if s.Failed {
+			f.failed++
+		}
+		if s.EndedISO != nil {
+			f.ends = append(f.ends, *s.EndedISO)
+		}
+		if s.ServiceName != nil {
+			f.services = append(f.services, *s.ServiceName)
+		}
+		if f.startedAt == "" && s.StartedISO != nil {
+			f.startedAt = *s.StartedISO
 		}
 	}
+	return f
+}
+
+func nodeOfFigures(name string, count int, f nodeFigures) RunGraphNode {
+	n := RunGraphNode{ID: name, Name: name, Parent: mostCommon(f.parents), Executions: count, Failed: f.failed, Retried: f.retried,
+		Status: "ok", StartedAt: f.startedAt, ServiceName: mostCommon(f.services)}
+	if f.failed > 0 {
+		n.Status = "failed"
+	}
+	if len(f.ends) > 0 {
+		sort.Strings(f.ends)
+		last := f.ends[len(f.ends)-1]
+		n.EndedAt = &last
+	}
+	return n
+}
+
+// groupByName groups the executions by step name, in order of first start; the names in order of first appearance.
+func groupByName(steps []graphStep) (map[string][]graphStep, []string) {
 	idx := make([]int, len(steps))
 	for i := range idx {
 		idx[i] = i
@@ -280,10 +329,6 @@ func buildNodes(all []graphStep) ([]RunGraphNode, map[string]firstRun) {
 	sort.SliceStable(idx, func(a, b int) bool {
 		return textOr(steps[idx[a]].StartedText, noTime) < textOr(steps[idx[b]].StartedText, noTime)
 	})
-	nameOfSpan := map[string]string{}
-	for _, s := range steps {
-		nameOfSpan[s.TraceID+"/"+s.SpanID] = s.Name
-	}
 	byName := map[string][]graphStep{}
 	var names []string
 	for _, i := range idx {
@@ -293,47 +338,26 @@ func buildNodes(all []graphStep) ([]RunGraphNode, map[string]firstRun) {
 		}
 		byName[s.Name] = append(byName[s.Name], s)
 	}
+	return byName, names
+}
+
+// buildNodes are the nodes (one per step name, writers left out), the parent of each and its figures.
+func buildNodes(all []graphStep) ([]RunGraphNode, map[string]firstRun) {
+	var steps []graphStep
+	nameOfSpan := map[string]string{}
+	for _, s := range all {
+		if !s.Writer {
+			steps = append(steps, s)
+			nameOfSpan[s.TraceID+"/"+s.SpanID] = s.Name
+		}
+	}
+	byName, names := groupByName(steps)
 	nodes := make([]RunGraphNode, 0, len(names))
 	first := map[string]firstRun{}
 	for _, name := range names {
 		list := byName[name]
 		first[name] = firstRun{textOr(list[0].StartedText, noTime), textOr(list[0].EndedText, noTime)}
-		var parents, services, ends []string
-		failed, retried := 0, 0
-		startedAt := ""
-		for _, s := range list {
-			if s.ParentSpanID != nil {
-				if p, ok := nameOfSpan[s.TraceID+"/"+*s.ParentSpanID]; ok && p != name {
-					parents = append(parents, p)
-				}
-			}
-			if s.Failed && !s.Superseded {
-				failed++
-			}
-			if s.Failed && s.Superseded {
-				retried++
-			}
-			if s.EndedISO != nil {
-				ends = append(ends, *s.EndedISO)
-			}
-			if s.ServiceName != nil {
-				services = append(services, *s.ServiceName)
-			}
-			if startedAt == "" && s.StartedISO != nil {
-				startedAt = *s.StartedISO
-			}
-		}
-		n := RunGraphNode{ID: name, Name: name, Parent: mostCommon(parents), Executions: len(list), Failed: failed, Retried: retried,
-			Status: "ok", StartedAt: startedAt, ServiceName: mostCommon(services)}
-		if failed > 0 {
-			n.Status = "failed"
-		}
-		if len(ends) > 0 {
-			sort.Strings(ends)
-			last := ends[len(ends)-1]
-			n.EndedAt = &last
-		}
-		nodes = append(nodes, n)
+		nodes = append(nodes, nodeOfFigures(name, len(list), figuresOf(list, name, nameOfSpan)))
 	}
 	return breakParentCycles(nodes), first
 }
@@ -370,12 +394,19 @@ func edgeID(kind, from, to string) string {
 
 // encodeURIComponent is JavaScript's: everything but letters, digits and -_.!~*'() is percent-encoded.
 func encodeURIComponent(s string) string {
-	escaped := url.QueryEscape(s)
-	escaped = strings.ReplaceAll(escaped, "+", "%20")
-	for _, c := range []string{"!", "'", "(", ")", "*"} {
-		escaped = strings.ReplaceAll(escaped, url.QueryEscape(c), c)
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-_.!~*'()", c) >= 0 {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(hex[c>>4])
+		b.WriteByte(hex[c&15])
 	}
-	return escaped
+	return b.String()
 }
 
 func nodeSetOf(nodeOf []string, execs map[int]bool) []string {
@@ -391,30 +422,36 @@ func nodeSetOf(nodeOf []string, execs map[int]bool) []string {
 	return out
 }
 
-func buildDataEdges(items []*modelItem, nodeOf []string, containers map[string]bool) ([]RunGraphEdge, map[string]map[string]bool) {
-	type edge struct {
-		from, to string
-		items    []*modelItem
-	}
-	found := map[string]*edge{}
-	for _, item := range items {
-		to := nodeSetOf(nodeOf, item.consumers)
-		for _, from := range nodeSetOf(nodeOf, item.producers) {
-			for _, target := range to {
-				if from == target {
-					continue
-				}
-				key := from + keySep + target
-				e := found[key]
-				if e == nil {
-					e = &edge{from: from, to: target}
-					found[key] = e
-				}
-				e.items = append(e.items, item)
+type dataEdge struct {
+	from, to string
+	items    []*modelItem
+}
+
+func addItemFlows(found map[string]*dataEdge, item *modelItem, nodeOf []string) {
+	to := nodeSetOf(nodeOf, item.consumers)
+	for _, from := range nodeSetOf(nodeOf, item.producers) {
+		for _, target := range to {
+			if from == target {
+				continue
 			}
+			key := from + keySep + target
+			e := found[key]
+			if e == nil {
+				e = &dataEdge{from: from, to: target}
+				found[key] = e
+			}
+			e.items = append(e.items, item)
 		}
 	}
-	list := make([]*edge, 0, len(found))
+}
+
+// collectDataEdges groups the items by the (producer node, consumer node) pair they flow on.
+func collectDataEdges(items []*modelItem, nodeOf []string) []*dataEdge {
+	found := map[string]*dataEdge{}
+	for _, item := range items {
+		addItemFlows(found, item, nodeOf)
+	}
+	list := make([]*dataEdge, 0, len(found))
 	for _, e := range found {
 		list = append(list, e)
 	}
@@ -424,6 +461,11 @@ func buildDataEdges(items []*modelItem, nodeOf []string, containers map[string]b
 		}
 		return list[i].to < list[j].to
 	})
+	return list
+}
+
+func buildDataEdges(items []*modelItem, nodeOf []string, containers map[string]bool) ([]RunGraphEdge, map[string]map[string]bool) {
+	list := collectDataEdges(items, nodeOf)
 	edgeItems := map[string]map[string]bool{}
 	edges := make([]RunGraphEdge, 0, len(list))
 	for _, e := range list {
@@ -441,12 +483,15 @@ func buildDataEdges(items []*modelItem, nodeOf []string, containers map[string]b
 	return edges, edgeItems
 }
 
-// buildOrderEdges are the order edges: each sibling to the next one (by first execution) when no data edge links them.
-func buildOrderEdges(nodes []RunGraphNode, data []RunGraphEdge, first map[string]firstRun) []RunGraphEdge {
-	linked := map[string]bool{}
-	for _, e := range data {
-		linked[e.From+keySep+e.To] = true
+func firstOr(first map[string]firstRun, n RunGraphNode, pick func(firstRun) string) string {
+	if f, ok := first[n.ID]; ok {
+		return pick(f)
 	}
+	return noTime
+}
+
+// siblingsOf groups the nodes by parent.
+func siblingsOf(nodes []RunGraphNode) map[string][]RunGraphNode {
 	siblings := map[string][]RunGraphNode{}
 	for _, n := range nodes {
 		key := ""
@@ -455,20 +500,19 @@ func buildOrderEdges(nodes []RunGraphNode, data []RunGraphEdge, first map[string
 		}
 		siblings[key] = append(siblings[key], n)
 	}
-	startOf := func(n RunGraphNode) string {
-		if f, ok := first[n.ID]; ok {
-			return f.start
-		}
-		return noTime
+	return siblings
+}
+
+// buildOrderEdges are the order edges: each sibling to the next one (by first execution) when no data edge links them.
+func buildOrderEdges(nodes []RunGraphNode, data []RunGraphEdge, first map[string]firstRun) []RunGraphEdge {
+	linked := map[string]bool{}
+	for _, e := range data {
+		linked[e.From+keySep+e.To] = true
 	}
-	endOf := func(n RunGraphNode) string {
-		if f, ok := first[n.ID]; ok {
-			return f.end
-		}
-		return noTime
-	}
+	startOf := func(n RunGraphNode) string { return firstOr(first, n, func(f firstRun) string { return f.start }) }
+	endOf := func(n RunGraphNode) string { return firstOr(first, n, func(f firstRun) string { return f.end }) }
 	out := []RunGraphEdge{}
-	for _, group := range siblings {
+	for _, group := range siblingsOf(nodes) {
 		sorted := append([]RunGraphNode(nil), group...)
 		sort.SliceStable(sorted, func(i, j int) bool {
 			a, b := sorted[i], sorted[j]
@@ -492,14 +536,8 @@ func buildOrderEdges(nodes []RunGraphNode, data []RunGraphEdge, first map[string
 	return out
 }
 
-// buildRunModel is everything the three reads of a run need, built once from its executions.
-func buildRunModel(steps []graphStep) *runModel {
-	nodes, first := buildNodes(steps)
-	nodeOf := make([]string, len(steps))
-	for i, s := range steps {
-		nodeOf[i] = s.Name
-	}
-	b := newItemBuilder(steps)
+// linkItems records which executions produce and take each item.
+func linkItems(b *itemBuilder, steps []graphStep) {
 	for index, s := range steps {
 		for _, m := range s.Outputs {
 			for _, o := range b.resolve(m) {
@@ -512,12 +550,28 @@ func buildRunModel(steps []graphStep) *runModel {
 			}
 		}
 	}
+}
+
+func containerNodes(nodes []RunGraphNode) map[string]bool {
 	containers := map[string]bool{}
 	for _, n := range nodes {
 		if n.Parent != nil {
 			containers[*n.Parent] = true
 		}
 	}
+	return containers
+}
+
+// buildRunModel is everything the three reads of a run need, built once from its executions.
+func buildRunModel(steps []graphStep) *runModel {
+	nodes, first := buildNodes(steps)
+	nodeOf := make([]string, len(steps))
+	for i, s := range steps {
+		nodeOf[i] = s.Name
+	}
+	b := newItemBuilder(steps)
+	linkItems(b, steps)
+	containers := containerNodes(nodes)
 	all := make([]*modelItem, 0, len(b.items))
 	for _, it := range b.items {
 		all = append(all, it)
@@ -617,6 +671,27 @@ type itemsFilter struct {
 	Limit int
 }
 
+// keeps is true when the item passes the filters of a page.
+func (m *runModel) keeps(i *modelItem, f itemsFilter, onEdge map[string]bool) bool {
+	atStep := func(execs map[int]bool) bool {
+		for e := range execs {
+			if m.nodeOf[e] == *f.Step {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case f.Kind != nil && i.kind != *f.Kind:
+	case onEdge != nil && !onEdge[i.key]:
+	case f.Step != nil && !atStep(i.producers) && !atStep(i.consumers):
+	case f.After != nil && compareItemPos(i, *f.After) <= 0:
+	default:
+		return true
+	}
+	return false
+}
+
 // itemsPage is a page of items in the order kind, ref, version key; next is the position after its last item when more follow.
 func (m *runModel) itemsPage(f itemsFilter) (items []RunItem, next *[3]string) {
 	var onEdge map[string]bool
@@ -626,22 +701,9 @@ func (m *runModel) itemsPage(f itemsFilter) (items []RunItem, next *[3]string) {
 			onEdge = map[string]bool{}
 		}
 	}
-	atStep := func(execs map[int]bool) bool {
-		for e := range execs {
-			if m.nodeOf[e] == *f.Step {
-				return true
-			}
-		}
-		return false
-	}
 	var keep []*modelItem
 	for _, i := range m.items {
-		switch {
-		case f.Kind != nil && i.kind != *f.Kind:
-		case onEdge != nil && !onEdge[i.key]:
-		case f.Step != nil && !atStep(i.producers) && !atStep(i.consumers):
-		case f.After != nil && compareItemPos(i, *f.After) <= 0:
-		default:
+		if m.keeps(i, f, onEdge) {
 			keep = append(keep, i)
 		}
 	}
@@ -789,16 +851,7 @@ func (m *runModel) walkPath(st *pathState, starts []*modelItem, forward bool, li
 func (m *runModel) pathEdges(st *pathState) []string {
 	edges := map[string]bool{}
 	for _, i := range st.items {
-		for p := range i.producers {
-			for c := range i.consumers {
-				if !st.execs[p] || !st.execs[c] {
-					continue
-				}
-				if id, ok := m.dataEdge[m.nodeOf[p]+keySep+m.nodeOf[c]]; ok {
-					edges[id] = true
-				}
-			}
-		}
+		m.addItemEdges(st, i, edges)
 	}
 	out := make([]string, 0, len(edges))
 	for e := range edges {
@@ -806,6 +859,19 @@ func (m *runModel) pathEdges(st *pathState) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func (m *runModel) addItemEdges(st *pathState, i *modelItem, edges map[string]bool) {
+	for p := range i.producers {
+		for c := range i.consumers {
+			if !st.execs[p] || !st.execs[c] {
+				continue
+			}
+			if id, ok := m.dataEdge[m.nodeOf[p]+keySep+m.nodeOf[c]]; ok {
+				edges[id] = true
+			}
+		}
+	}
 }
 
 // itemPath is the lineage of an item inside the run: forward through the executions that take it and the items they

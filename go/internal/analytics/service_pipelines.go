@@ -56,6 +56,7 @@ func readRunFacts(ctx context.Context, tx db.TenantTx, env db.Environment, refs 
 			}
 		}
 		for ref, f := range chunkFacts {
+			f.StepLineage, f.UnitLineage = lineageOf(f.Steps), lineageOf(f.Units)
 			facts[ref] = f
 		}
 	}
@@ -85,6 +86,14 @@ func unmarkedUnitsOf(ctx context.Context, tx db.TenantTx, env db.Environment, re
 	return out, nil
 }
 
+func lineageOf(rows []stepRow) []lineageStep {
+	out := make([]lineageStep, len(rows))
+	for i, r := range rows {
+		out[i] = r.lineage()
+	}
+	return out
+}
+
 // readRunRows are the runs refs with their steps, status, failures and inputs not through.
 func readRunRows(ctx context.Context, tx db.TenantTx, env db.Environment, refs []string) (map[string]*runRow, error) {
 	out := map[string]*runRow{}
@@ -97,15 +106,35 @@ func readRunRows(ctx context.Context, tx db.TenantTx, env db.Environment, refs [
 	}
 	var allUnits []lineageStep
 	for _, f := range facts {
-		for _, u := range f.Units {
-			allUnits = append(allUnits, u.lineage())
-		}
+		allUnits = append(allUnits, f.UnitLineage...)
 	}
 	artifacts, err := loadStepArtifacts(ctx, tx, env, candidatesOf(allUnits))
 	if err != nil {
 		return nil, err
 	}
 	lo := decideLineage(facts, artifacts)
+	errs, names, err := loadRunExtras(ctx, tx, env, facts)
+	if err != nil {
+		return nil, err
+	}
+	for ref, f := range facts {
+		out[ref] = buildRunRow(f, lo, errs[ref], parentNameOf(f, names))
+	}
+	return out, nil
+}
+
+func parentNameOf(f *runFacts, names map[string]string) *string {
+	if f.ParentRef == nil {
+		return nil
+	}
+	if n, ok := names[*f.ParentRef]; ok {
+		return &n
+	}
+	return nil
+}
+
+// loadRunExtras are the errors of the runs and the names of their parents.
+func loadRunExtras(ctx context.Context, tx db.TenantTx, env db.Environment, facts map[string]*runFacts) (map[string][]runError, map[string]string, error) {
 	keys := make([]string, 0, len(facts))
 	var parents []string
 	for k, f := range facts {
@@ -116,22 +145,10 @@ func readRunRows(ctx context.Context, tx db.TenantTx, env db.Environment, refs [
 	}
 	errs, err := loadRunErrors(ctx, tx, env, keys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	names, err := loadRunNames(ctx, tx, env, parents)
-	if err != nil {
-		return nil, err
-	}
-	for ref, f := range facts {
-		var parentName *string
-		if f.ParentRef != nil {
-			if n, ok := names[*f.ParentRef]; ok {
-				parentName = &n
-			}
-		}
-		out[ref] = buildRunRow(f, lo, errs[ref], parentName)
-	}
-	return out, nil
+	return errs, names, err
 }
 
 // pipelineConditions is what a query asks of the runs: the filter SQL decides and what is left to check once read.
@@ -152,32 +169,40 @@ func runConditions(q PipelinesQuery, offCarrier []string) (pipelineConditions, e
 	}
 	exact := exactFilter{Status: q.Status}
 	if q.GroupBy != "" && q.Group != "" {
-		switch q.GroupBy {
-		case "name":
-			f.GroupName = &q.Group
-		case "worker":
-			f.GroupWorker = &q.Group
-		case "day":
-			day, ok := validDay(q.Group)
-			loc, okZone := zoneOf(q.TZ)
-			if !ok || !okZone {
-				return pipelineConditions{}, invalidGroup()
-			}
-			from, to := dayBounds(day, loc)
-			f.DayFrom, f.DayTo = &from, &to
-		case "status":
-			switch q.Group {
-			case "ok", "failed":
-				exact.Status = q.Group
-			case "notThrough":
-				exact.NotThrough = true
-			default:
-				return pipelineConditions{}, invalidGroup()
-			}
+		if err := applyGroup(q, &f, &exact); err != nil {
+			return pipelineConditions{}, err
 		}
 	}
 	f.WantFailed = exact.Status == "failed" || exact.NotThrough
 	return pipelineConditions{filter: f, exact: exact}, nil
+}
+
+// applyGroup narrows the filter to the group the query chose.
+func applyGroup(q PipelinesQuery, f *runPageFilter, exact *exactFilter) error {
+	switch q.GroupBy {
+	case "name":
+		f.GroupName = &q.Group
+	case "worker":
+		f.GroupWorker = &q.Group
+	case "day":
+		day, ok := validDay(q.Group)
+		loc, okZone := zoneOf(q.TZ)
+		if !ok || !okZone {
+			return invalidGroup()
+		}
+		from, to := dayBounds(day, loc)
+		f.DayFrom, f.DayTo = &from, &to
+	case "status":
+		switch q.Group {
+		case "ok", "failed":
+			exact.Status = q.Group
+		case "notThrough":
+			exact.NotThrough = true
+		default:
+			return invalidGroup()
+		}
+	}
+	return nil
 }
 
 // failedOffCarrier are the runs that may fail without a failed carrier; read only when the query wants failed runs.
@@ -196,16 +221,71 @@ type passingRun struct {
 	orderAt string
 }
 
+// pageScan is the state of the rounds of a page of runs.
+type pageScan struct {
+	found []passingRun
+	after *runCursor
+	more  bool
+}
+
+// scanRound reads one batch of runs and keeps those that pass the exact filter; done is true when the scan ends.
+func scanRound(ctx context.Context, tx db.TenantTx, env db.Environment, cond pipelineConditions, st *pageScan, take int) (done bool, err error) {
+	batch := take
+	if cond.needsRows() {
+		batch = max(take*2, 50)
+	}
+	f := cond.filter
+	f.After, f.Limit = st.after, &batch
+	refs, err := loadRunPage(ctx, tx, env, f)
+	if err != nil {
+		return true, err
+	}
+	names := make([]string, len(refs))
+	for i, r := range refs {
+		names[i] = r.Ref
+	}
+	rows, err := readRunRows(ctx, tx, env, names)
+	if err != nil {
+		return true, err
+	}
+	for _, r := range refs {
+		if row := rows[r.Ref]; row != nil && cond.exact.passes(row) {
+			st.found = append(st.found, passingRun{row, r.OrderAt})
+		}
+	}
+	if len(refs) == 0 || len(refs) < batch {
+		st.more = false
+		return true, nil
+	}
+	last := refs[len(refs)-1]
+	c, _ := decodeRunCursor(encodedCursorText(last.OrderAt, last.Ref))
+	st.after = &c
+	st.more = true
+	return len(st.found) >= take || !cond.needsRows(), nil
+}
+
+// nextCursorOf is the cursor after the page: past the last run shown, or past the last run read.
+func nextCursorOf(st *pageScan, page []passingRun, limit int) *string {
+	switch {
+	case len(st.found) > limit && len(page) > 0:
+		last := page[len(page)-1]
+		return encodeRunCursor(last.orderAt, last.row.Ref)
+	case st.more && st.after != nil:
+		return encodeRunCursor(st.after.Text, st.after.Ref)
+	}
+	return nil
+}
+
 // listRuns is a page of runs, newest first. A filter on the exact status of a run reads runs in rounds until the
 // page is full.
 func listRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery) (PipelineRunPage, error) {
-	var after *runCursor
+	st := &pageScan{}
 	if q.Cursor != "" {
 		c, ok := decodeRunCursor(q.Cursor)
 		if !ok {
 			return PipelineRunPage{}, invalidCursor()
 		}
-		after = &c
+		st.after = &c
 	}
 	off, err := failedOffCarrier(ctx, tx, env, q)
 	if err != nil {
@@ -215,56 +295,18 @@ func listRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipelin
 	if err != nil {
 		return PipelineRunPage{}, err
 	}
-	take := q.Limit + 1
-	var found []passingRun
-	more := false
 	for round := 0; round < maxListRounds; round++ {
-		batch := take
-		if cond.needsRows() {
-			batch = max(take*2, 50)
-		}
-		f := cond.filter
-		f.After, f.Limit = after, &batch
-		refs, err := loadRunPage(ctx, tx, env, f)
+		done, err := scanRound(ctx, tx, env, cond, st, q.Limit+1)
 		if err != nil {
 			return PipelineRunPage{}, err
 		}
-		names := make([]string, len(refs))
-		for i, r := range refs {
-			names[i] = r.Ref
-		}
-		rows, err := readRunRows(ctx, tx, env, names)
-		if err != nil {
-			return PipelineRunPage{}, err
-		}
-		for _, r := range refs {
-			if row := rows[r.Ref]; row != nil && cond.exact.passes(row) {
-				found = append(found, passingRun{row, r.OrderAt})
-			}
-		}
-		if len(refs) == 0 || len(refs) < batch {
-			more = false
-			break
-		}
-		last := refs[len(refs)-1]
-		c, _ := decodeRunCursor(encodedCursorText(last.OrderAt, last.Ref))
-		after = &c
-		more = true
-		if len(found) >= take || !cond.needsRows() {
+		if done {
 			break
 		}
 	}
-	page := found
+	page := st.found
 	if len(page) > q.Limit {
 		page = page[:q.Limit]
-	}
-	var next *string
-	switch {
-	case len(found) > q.Limit && len(page) > 0:
-		last := page[len(page)-1]
-		next = encodeRunCursor(last.orderAt, last.row.Ref)
-	case more && after != nil:
-		next = encodeRunCursor(after.Text, after.Ref)
 	}
 	instrumented, err := loadInstrumented(ctx, tx, env)
 	if err != nil {
@@ -274,7 +316,7 @@ func listRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipelin
 	for i, p := range page {
 		items[i] = p.row.summary()
 	}
-	return PipelineRunPage{Items: items, NextCursor: next, Instrumented: instrumented}, nil
+	return PipelineRunPage{Items: items, NextCursor: nextCursorOf(st, page, q.Limit), Instrumented: instrumented}, nil
 }
 
 // encodedCursorText is a cursor of a position, so that it goes through the same validation as one from a client.
@@ -285,59 +327,29 @@ func encodedCursorText(text, ref string) string {
 	return ""
 }
 
-func groupedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery, groupBy string) (ordered []PipelineRunGroup, refs []runPageEntry, rows map[string]*runRow, truncated bool, err error) {
-	off, err := failedOffCarrier(ctx, tx, env, q)
-	if err != nil {
-		return nil, nil, nil, false, err
-	}
-	cond, err := runConditions(q, off)
-	if err != nil {
-		return nil, nil, nil, false, err
-	}
-	limit := maxGroupRuns + 1
-	f := cond.filter
-	f.Limit = &limit
-	refs, err = loadRunPage(ctx, tx, env, f)
-	if err != nil {
-		return nil, nil, nil, false, err
-	}
-	names := make([]string, 0, len(refs))
-	for _, r := range refs[:min(len(refs), maxGroupRuns)] {
-		names = append(names, r.Ref)
-	}
-	rows, err = readRunRows(ctx, tx, env, names)
-	if err != nil {
-		return nil, nil, nil, false, err
-	}
-	loc, _ := zoneOf(q.TZ)
-	if loc == nil {
-		loc = time.UTC
-	}
-	groups := map[string]*PipelineRunGroup{}
-	for _, name := range names {
-		r := rows[name]
-		if r == nil || !cond.exact.passes(r) {
-			continue
+// addToGroups counts a run in each group it belongs to.
+func addToGroups(groups map[string]*PipelineRunGroup, r *runRow, groupBy string, loc *time.Location) {
+	for _, key := range groupKeys(r, groupBy, loc) {
+		g := groups[key]
+		if g == nil {
+			g = &PipelineRunGroup{Key: key, Label: groupLabel(groupBy, key)}
+			groups[key] = g
 		}
-		for _, key := range groupKeys(r, groupBy, loc) {
-			g := groups[key]
-			if g == nil {
-				g = &PipelineRunGroup{Key: key, Label: groupLabel(groupBy, key)}
-				groups[key] = g
-			}
-			g.Runs++
-			if r.Status == "failed" {
-				g.FailedRuns++
-			}
-			if r.NotThrough > 0 {
-				g.NotThroughRuns++
-			}
-			if textOr(r.StartedISO, "") > g.LastStartedAt {
-				g.LastStartedAt = textOr(r.StartedISO, "")
-			}
+		g.Runs++
+		if r.Status == "failed" {
+			g.FailedRuns++
+		}
+		if r.NotThrough > 0 {
+			g.NotThroughRuns++
+		}
+		if started := textOr(r.StartedISO, ""); started > g.LastStartedAt {
+			g.LastStartedAt = started
 		}
 	}
-	ordered = make([]PipelineRunGroup, 0, len(groups))
+}
+
+func sortedGroups(groups map[string]*PipelineRunGroup) []PipelineRunGroup {
+	ordered := make([]PipelineRunGroup, 0, len(groups))
 	for _, g := range groups {
 		ordered = append(ordered, *g)
 	}
@@ -347,11 +359,49 @@ func groupedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipe
 		}
 		return ordered[i].Key < ordered[j].Key
 	})
-	return ordered, refs, rows, len(refs) > maxGroupRuns, nil
+	return ordered
+}
+
+// groupedRuns are the groups of the runs of the window, and whether more runs than the cap matched.
+func groupedRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery, groupBy string) (ordered []PipelineRunGroup, truncated bool, err error) {
+	off, err := failedOffCarrier(ctx, tx, env, q)
+	if err != nil {
+		return nil, false, err
+	}
+	cond, err := runConditions(q, off)
+	if err != nil {
+		return nil, false, err
+	}
+	limit := maxGroupRuns + 1
+	f := cond.filter
+	f.Limit = &limit
+	refs, err := loadRunPage(ctx, tx, env, f)
+	if err != nil {
+		return nil, false, err
+	}
+	names := make([]string, 0, len(refs))
+	for _, r := range refs[:min(len(refs), maxGroupRuns)] {
+		names = append(names, r.Ref)
+	}
+	rows, err := readRunRows(ctx, tx, env, names)
+	if err != nil {
+		return nil, false, err
+	}
+	loc, _ := zoneOf(q.TZ)
+	if loc == nil {
+		loc = time.UTC
+	}
+	groups := map[string]*PipelineRunGroup{}
+	for _, name := range names {
+		if r := rows[name]; r != nil && cond.exact.passes(r) {
+			addToGroups(groups, r, groupBy, loc)
+		}
+	}
+	return sortedGroups(groups), len(refs) > maxGroupRuns, nil
 }
 
 func listRunGroups(ctx context.Context, tx db.TenantTx, env db.Environment, q PipelinesQuery) (PipelineGroupPage, error) {
-	ordered, _, _, truncated, err := groupedRuns(ctx, tx, env, q, q.GroupBy)
+	ordered, truncated, err := groupedRuns(ctx, tx, env, q, q.GroupBy)
 	if err != nil {
 		return PipelineGroupPage{}, err
 	}
@@ -636,6 +686,67 @@ func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []str
 	return detail
 }
 
+// dataWriters are the record writes of the run, oldest first: lineage spans, not steps.
+func dataWriters(run *runRow) []stepRow {
+	var out []stepRow
+	for _, u := range run.Units {
+		if !u.IsStep && u.StepKind != nil && *u.StepKind == "data-write" {
+			out = append(out, u)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := textOr(out[i].StartedText, ""), textOr(out[j].StartedText, "")
+		if a != b {
+			return a < b
+		}
+		return out[i].SpanID < out[j].SpanID
+	})
+	return out
+}
+
+// graphStepOf is a step or a record write as the graph model reads it.
+func graphStepOf(run *runRow, s stepRow, a *stepArtifacts, name string, parent *string, writer bool) graphStep {
+	l := s.lineage()
+	if a == nil {
+		a = &stepArtifacts{}
+	}
+	g := graphStep{TraceID: s.TraceID, SpanID: s.SpanID, Name: name, ParentSpanID: parent, Writer: writer, Failed: l.Failed,
+		Superseded: run.Superseded[s.ID], StartedText: s.StartedText, StartedISO: s.StartedISO, EndedText: s.EndedText,
+		EndedISO: s.EndedISO, ServiceName: s.ServiceName}
+	for _, e := range stepEdges(l, *a) {
+		switch {
+		case e.Input != nil && e.Output == nil:
+			g.Inputs = append(g.Inputs, *e.Input)
+		case e.Output != nil && e.Input == nil:
+			g.Outputs = append(g.Outputs, *e.Output)
+		case e.Input != nil && e.Output != nil:
+			g.Pairs = append(g.Pairs, mentionPair{*e.Input, *e.Output})
+		}
+	}
+	return g
+}
+
+// graphSteps are the steps of the run and its record writes, each write named for the step it runs in.
+func graphSteps(run *runRow, loaded *runSteps, writers []stepRow, writerArtifacts map[int64]*stepArtifacts) []graphStep {
+	writerParents := stepParents(writers, loaded.steps, loaded.traces)
+	nameOfStep := map[string]string{}
+	var steps []graphStep
+	for _, s := range loaded.steps {
+		nameOfStep[s.TraceID+"/"+s.SpanID] = s.StepName
+		steps = append(steps, graphStepOf(run, s, loaded.artifacts[s.ID], s.StepName, loaded.parents[s.TraceID+"/"+s.SpanID], false))
+	}
+	for _, w := range writers {
+		above := writerParents[w.TraceID+"/"+w.SpanID]
+		if above == nil {
+			continue
+		}
+		if name, ok := nameOfStep[w.TraceID+"/"+*above]; ok {
+			steps = append(steps, graphStepOf(run, w, writerArtifacts[w.ID], name, above, true))
+		}
+	}
+	return steps
+}
+
 // loadRunModel is the model of the run for the graph reads; nil when the environment has no such run.
 func loadRunModel(ctx context.Context, tx db.TenantTx, env db.Environment, runRef string) (*runModel, bool, error) {
 	rows, err := readRunRows(ctx, tx, env, []string{runRef})
@@ -650,24 +761,8 @@ func loadRunModel(ctx context.Context, tx db.TenantTx, env db.Environment, runRe
 	if err != nil {
 		return nil, false, err
 	}
-	// The record writes (`data.write`) are lineage spans, not steps: each belongs to the step it runs in.
-	var allWriters []stepRow
-	for _, u := range run.Units {
-		if !u.IsStep && u.StepKind != nil && *u.StepKind == "data-write" {
-			allWriters = append(allWriters, u)
-		}
-	}
-	sort.SliceStable(allWriters, func(i, j int) bool {
-		a, b := textOr(allWriters[i].StartedText, ""), textOr(allWriters[j].StartedText, "")
-		if a != b {
-			return a < b
-		}
-		return allWriters[i].SpanID < allWriters[j].SpanID
-	})
-	writers := allWriters
-	if len(writers) > maxRunSteps {
-		writers = writers[:maxRunSteps]
-	}
+	allWriters := dataWriters(run)
+	writers := allWriters[:min(len(allWriters), maxRunSteps)]
 	ids := make([]int64, len(writers))
 	for i, w := range writers {
 		ids[i] = w.ID
@@ -676,47 +771,7 @@ func loadRunModel(ctx context.Context, tx db.TenantTx, env db.Environment, runRe
 	if err != nil {
 		return nil, false, err
 	}
-	writerParents := stepParents(writers, loaded.steps, loaded.traces)
-	nameOfStep := map[string]string{}
-	for _, s := range loaded.steps {
-		nameOfStep[s.TraceID+"/"+s.SpanID] = s.StepName
-	}
-	graphStepOf := func(s stepRow, a *stepArtifacts, name string, parent *string, writer bool) graphStep {
-		l := s.lineage()
-		if a == nil {
-			a = &stepArtifacts{}
-		}
-		g := graphStep{TraceID: s.TraceID, SpanID: s.SpanID, Name: name, ParentSpanID: parent, Writer: writer, Failed: l.Failed,
-			Superseded: run.Superseded[s.ID], StartedText: s.StartedText, StartedISO: s.StartedISO, EndedText: s.EndedText,
-			EndedISO: s.EndedISO, ServiceName: s.ServiceName}
-		for _, e := range stepEdges(l, *a) {
-			switch {
-			case e.Input != nil && e.Output == nil:
-				g.Inputs = append(g.Inputs, *e.Input)
-			case e.Output != nil && e.Input == nil:
-				g.Outputs = append(g.Outputs, *e.Output)
-			case e.Input != nil && e.Output != nil:
-				g.Pairs = append(g.Pairs, mentionPair{*e.Input, *e.Output})
-			}
-		}
-		return g
-	}
-	var steps []graphStep
-	for _, s := range loaded.steps {
-		steps = append(steps, graphStepOf(s, loaded.artifacts[s.ID], s.StepName, loaded.parents[s.TraceID+"/"+s.SpanID], false))
-	}
-	for _, w := range writers {
-		above := writerParents[w.TraceID+"/"+w.SpanID]
-		if above == nil {
-			continue
-		}
-		name, ok := nameOfStep[w.TraceID+"/"+*above]
-		if !ok {
-			continue
-		}
-		steps = append(steps, graphStepOf(w, writerArtifacts[w.ID], name, above, true))
-	}
-	return buildRunModel(steps), loaded.truncated || len(allWriters) > maxRunSteps, nil
+	return buildRunModel(graphSteps(run, loaded, writers, writerArtifacts)), loaded.truncated || len(allWriters) > maxRunSteps, nil
 }
 
 // PipelineRunGraph is the step graph of a run.

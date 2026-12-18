@@ -319,43 +319,6 @@ func linkKind(a versionRef) string {
 	return "declared"
 }
 
-// endedOf is why nothing came out of an input of a step, for the `input -> step` edges of a forward walk.
-func endedOf(w *walkStep, input versionRef) *string {
-	edges := stepEdges(w.step, w.artifacts)
-	var pairs, outputs []stepEdge
-	for _, e := range edges {
-		if e.Input != nil && e.Output != nil {
-			pairs = append(pairs, e)
-		}
-		if e.Output != nil && e.Input == nil {
-			outputs = append(outputs, e)
-		}
-	}
-	inKey := versionOnly(input).itemKey()
-	for _, o := range outputs {
-		key := versionOnly(*o.Output).itemKey()
-		matched, anyPairOut := false, false
-		for _, p := range pairs {
-			if versionOnly(*p.Output).itemKey() == key {
-				anyPairOut = true
-				if versionOnly(*p.Input).itemKey() == inKey {
-					matched = true
-				}
-			}
-		}
-		if matched || !anyPairOut {
-			return nil
-		}
-	}
-	if w.step.Failed {
-		return strp("failed")
-	}
-	if len(pairs) > 0 {
-		return strp("discarded")
-	}
-	return strp("no_output")
-}
-
 type splitEdgeSet struct {
 	pairs   []stepEdge
 	outputs []versionRef
@@ -377,31 +340,6 @@ func splitEdges(w *walkStep) splitEdgeSet {
 	return s
 }
 
-// declaredRoute is true when a step of the level takes `from` as input and outputs `to` (a pair names both, or the
-// output has no pair at all): a declared route that joins the same two versions hides the unobserved link of an upsert.
-func declaredRoute(steps []*walkStep, from, to versionRef) bool {
-	fk, tk := from.itemKey(), to.itemKey()
-	for _, w := range steps {
-		s := splitEdges(w)
-		if !containsKey(s.outputs, tk) || !containsKey(s.inputs, fk) {
-			continue
-		}
-		paired, any := false, false
-		for _, p := range s.pairs {
-			if versionOnly(*p.Output).itemKey() == tk {
-				paired = true
-				if versionOnly(*p.Input).itemKey() == fk {
-					any = true
-				}
-			}
-		}
-		if !paired || any {
-			return true
-		}
-	}
-	return false
-}
-
 func containsKey(list []versionRef, key string) bool {
 	for _, v := range list {
 		if versionOnly(v).itemKey() == key {
@@ -410,8 +348,6 @@ func containsKey(list []versionRef, key string) bool {
 	}
 	return false
 }
-
-func sameKey(a, b versionRef) bool { return versionOnly(a).itemKey() == versionOnly(b).itemKey() }
 
 // walkLevel is what one level of the walk shares: its steps, its depth, the edge sink and the frontier test.
 type walkLevel struct {
@@ -447,87 +383,6 @@ func edgeSink(edges *[]walkEdge, seenEdge, visited map[string]bool, next *[]vers
 }
 
 func vp(v versionRef) *versionRef { x := versionOnly(v); return &x }
-
-func addUnobservedBackward(w *walkStep, o versionRef, lv walkLevel) {
-	if len(w.artifacts.Documents) == 0 || w.step.Failed {
-		return
-	}
-	doc := versionOnly(w.artifacts.Documents[0].versionRef)
-	if declaredRoute(lv.steps, doc, versionOnly(o)) {
-		return
-	}
-	lv.add(walkEdge{kind: "unobserved", from: &doc, to: vp(o), link: "unobserved", depth: lv.depth}, &doc)
-}
-
-// walkBackward is one step of a backward level: the outputs on the frontier, the inputs that feed them and the upsert document.
-func walkBackward(w *walkStep, lv walkLevel) {
-	s := splitEdges(w)
-	for _, o := range s.outputs {
-		if !lv.hit(o) {
-			continue
-		}
-		lv.add(walkEdge{kind: "output", step: w, to: vp(o), link: linkKind(o), depth: lv.depth}, nil)
-		var paired []stepEdge
-		for _, p := range s.pairs {
-			if sameKey(*p.Output, o) {
-				paired = append(paired, p)
-			}
-		}
-		for _, i := range s.inputs {
-			feeds := len(paired) == 0
-			for _, p := range paired {
-				if sameKey(*p.Input, i) {
-					feeds = true
-				}
-			}
-			if feeds {
-				lv.add(walkEdge{kind: "input", step: w, from: vp(i), link: linkKind(i), depth: lv.depth}, vp(i))
-			}
-		}
-		addUnobservedBackward(w, o, lv)
-	}
-}
-
-// walkForward is one step of a forward level: the inputs on the frontier, the outputs they reach and the upsert outputs of a document.
-func walkForward(w *walkStep, lv walkLevel) {
-	s := splitEdges(w)
-	for _, i := range s.inputs {
-		if !lv.hit(i) {
-			continue
-		}
-		lv.add(walkEdge{kind: "input", step: w, from: vp(i), link: linkKind(i), depth: lv.depth, ended: endedOf(w, i)}, nil)
-		for _, o := range s.outputs {
-			reached := false
-			anyPairOut := false
-			for _, p := range s.pairs {
-				if sameKey(*p.Output, o) {
-					anyPairOut = true
-					if sameKey(*p.Input, i) {
-						reached = true
-					}
-				}
-			}
-			if reached || !anyPairOut {
-				lv.add(walkEdge{kind: "output", step: w, to: vp(o), link: linkKind(o), depth: lv.depth}, vp(o))
-			}
-		}
-	}
-	if w.step.Failed {
-		return
-	}
-	for _, d := range w.artifacts.Documents {
-		doc := versionOnly(d.versionRef)
-		if !lv.hit(doc) {
-			continue
-		}
-		for _, o := range s.outputs {
-			if declaredRoute(lv.steps, doc, versionOnly(o)) {
-				continue
-			}
-			lv.add(walkEdge{kind: "unobserved", from: &doc, to: vp(o), link: "unobserved", depth: lv.depth}, vp(o))
-		}
-	}
-}
 
 // versionNode is a version node of the walk before its facts are read.
 type versionNode struct {
@@ -565,86 +420,6 @@ type walkGraph struct {
 	versions *ordered[*versionNode]
 	steps    *ordered[*stepAt]
 	edges    []ProvenanceEdge
-}
-
-// graphOfEdges is the graph the walk edges describe: version nodes by id, step nodes, edges, depths.
-func graphOfEdges(environmentID string, edges []walkEdge, direction string, starts []versionRef) walkGraph {
-	idOf := func(v versionRef) string {
-		return "artifact:" + stableRefOf(environmentID, v.Kind, v.Ref, v.VersionKey)
-	}
-	open := openArtifacts(edges, starts)
-	fold := func(v versionRef) versionRef {
-		v = versionOnly(v)
-		if open[v.artifactKey()] {
-			v.VersionKey = ""
-		}
-		return v
-	}
-	g := walkGraph{versions: newOrdered[*versionNode](), steps: newOrdered[*stepAt]()}
-	farTo := direction == "forward"
-	touch := func(v0 versionRef, depth int, w *walkStep) string {
-		v := fold(v0)
-		id := idOf(v)
-		if known, ok := g.versions.get(id); ok {
-			known.depth = min(known.depth, depth)
-			if known.via == nil {
-				known.via = w
-			}
-		} else {
-			g.versions.set(id, &versionNode{versionRef: v, depth: depth, via: w})
-		}
-		return id
-	}
-	for i := range edges {
-		e := &edges[i]
-		var stepID string
-		if e.step != nil {
-			stepID = "step:" + e.step.row.SpanRef
-			depth := e.depth
-			if known, ok := g.steps.get(stepID); ok {
-				depth = min(known.depth, e.depth)
-			}
-			g.steps.set(stepID, &stepAt{e.step, depth})
-		}
-		near := e.depth - 1
-		depthOf := func(isFar bool) int {
-			if isFar {
-				return e.depth
-			}
-			return near
-		}
-		var from, to string
-		switch e.kind {
-		case "input":
-			from = touch(*e.from, depthOf(!farTo), e.step)
-			to = stepID
-		case "output":
-			from = stepID
-			to = touch(*e.to, depthOf(farTo), e.step)
-		default:
-			from = touch(*e.from, depthOf(!farTo), nil)
-			to = touch(*e.to, depthOf(farTo), nil)
-		}
-		pe := ProvenanceEdge{ID: e.kind[:1] + ":" + from + ">" + to, From: from, To: to, Kind: "derivation", Confidence: strp(e.link)}
-		if e.kind == "input" {
-			pe.Ended = e.ended
-		}
-		g.edges = append(g.edges, pe)
-	}
-	for _, s := range starts {
-		sv := fold(s)
-		hit := false
-		for _, n := range g.versions.values() {
-			if sameVersionOf(n.versionRef, sv) {
-				n.start = true
-				hit = true
-			}
-		}
-		if !hit {
-			g.versions.set(idOf(sv), &versionNode{versionRef: sv, start: true})
-		}
-	}
-	return g
 }
 
 // draft is the graph as the grouping and the limits see it: nodes by id, edges, and what each may hide.
@@ -695,11 +470,9 @@ func moveEdgesToGroup(edges []ProvenanceEdge, ids map[string]bool, groupID, anch
 			out = append(out, e)
 			continue
 		}
-		other := e.To
+		other := e.From
 		if ids[e.From] {
 			other = e.To
-		} else {
-			other = e.From
 		}
 		if other == anchorID || ids[other] {
 			continue
@@ -736,75 +509,6 @@ func groupNodeOf(g groupHead, id string, hidden []*provNode, known *provNode) *p
 		depth = min(depth, m.depth())
 	}
 	return &provNode{group: &GroupNode{ID: id, Type: "group", GroupKey: g.key, Of: g.of, Kind: g.kind, Count: count, States: states, Depth: depth}}
-}
-
-// hideMembers hides the members of a group behind one `group` node: they leave the nodes, their edges to the anchor
-// become one edge, and their other edges leave from the group. With expanded, the first maxExpandedGroup members stay.
-func hideMembers(d *draft, g groupHead, members []*provNode, a anchor, edgeKind string, expanded bool) {
-	var visible []*provNode
-	for _, m := range members {
-		if _, ok := d.nodes.get(m.id()); ok {
-			visible = append(visible, m)
-		}
-	}
-	if len(visible) < len(members) && len(visible) <= groupThreshold {
-		return
-	}
-	hidden := visible
-	if expanded {
-		shown := visible
-		if len(shown) > maxExpandedGroup {
-			shown = shown[:maxExpandedGroup]
-			hidden = visible[maxExpandedGroup:]
-		} else {
-			hidden = nil
-		}
-		d.expanded = append(d.expanded, expandedGroup{group: g, anchor: a, edgeKind: edgeKind, shown: shown})
-	}
-	if len(hidden) == 0 {
-		return
-	}
-	ids := map[string]bool{}
-	for _, m := range hidden {
-		ids[m.id()] = true
-	}
-	id := "group:" + g.key
-	known, _ := d.nodes.get(id)
-	d.nodes.set(id, groupNodeOf(g, id, hidden, known))
-	outputs := a.role == "outputs"
-	var first *ProvenanceEdge
-	for i := range d.edges {
-		e := d.edges[i]
-		if (outputs && e.From == a.id && ids[e.To]) || (!outputs && ids[e.From] && e.To == a.id) {
-			first = &d.edges[i]
-			break
-		}
-	}
-	var firstCopy ProvenanceEdge
-	if first != nil {
-		firstCopy = *first
-	} else {
-		firstCopy = ProvenanceEdge{Kind: "derivation"}
-	}
-	d.edges = moveEdgesToGroup(d.edges, ids, id, a.id)
-	for _, m := range hidden {
-		d.nodes.del(m.id())
-	}
-	has := false
-	for _, e := range d.edges {
-		if e.ID == id+":edge" {
-			has = true
-		}
-	}
-	if !has {
-		firstCopy.ID, firstCopy.Kind = id+":edge", edgeKind
-		if outputs {
-			firstCopy.From, firstCopy.To = a.id, id
-		} else {
-			firstCopy.From, firstCopy.To = id, a.id
-		}
-		d.edges = append(d.edges, firstCopy)
-	}
 }
 
 type sibling struct {
@@ -903,113 +607,6 @@ func groupTurns(d *draft, expand []string) {
 	}
 }
 
-// pruneToStart keeps the nodes joined to a start node by the edges that are left.
-func pruneToStart(d *draft) {
-	next := map[string][]string{}
-	for _, e := range d.edges {
-		next[e.From] = append(next[e.From], e.To)
-		next[e.To] = append(next[e.To], e.From)
-	}
-	reached := map[string]bool{}
-	var queue []string
-	for _, n := range d.nodes.values() {
-		if n.art != nil && n.art.Start {
-			reached[n.id()] = true
-			queue = append(queue, n.id())
-		}
-	}
-	for len(queue) > 0 {
-		at := queue[0]
-		queue = queue[1:]
-		for _, to := range next[at] {
-			if !reached[to] {
-				reached[to] = true
-				queue = append(queue, to)
-			}
-		}
-	}
-	for _, id := range append([]string(nil), d.nodes.keys...) {
-		if !reached[id] {
-			d.nodes.del(id)
-		}
-	}
-	var kept []ProvenanceEdge
-	for _, e := range d.edges {
-		if reached[e.From] && reached[e.To] {
-			kept = append(kept, e)
-		}
-	}
-	d.edges = kept
-}
-
-// foldExpandedOverCap folds the members of expanded groups that do not fit back into their group (a remainder group).
-func foldExpandedOverCap(d *draft) {
-	if len(d.expanded) == 0 {
-		return
-	}
-	type live struct {
-		expandedGroup
-	}
-	var lives []live
-	for _, x := range d.expanded {
-		var shown []*provNode
-		for _, m := range x.shown {
-			if _, ok := d.nodes.get(m.id()); ok {
-				shown = append(shown, m)
-			}
-		}
-		x.shown = shown
-		lives = append(lives, live{x})
-	}
-	uniq := newOrdered[*provNode]()
-	for _, x := range lives {
-		for _, m := range x.shown {
-			uniq.set(m.id(), m)
-		}
-	}
-	members := uniq.values()
-	sort.SliceStable(members, func(i, j int) bool { return compareProvNodes(members[i], members[j]) < 0 })
-	base := d.nodes.size() - len(members)
-	room := max(0, maxProvenanceNodes-base)
-	keepOf := func(room int) map[string]bool {
-		keep := map[string]bool{}
-		for _, m := range members[:min(room, len(members))] {
-			keep[m.id()] = true
-		}
-		return keep
-	}
-	for again := true; again; {
-		keep := keepOf(room)
-		needed := 0
-		for _, x := range lives {
-			folded := false
-			for _, m := range x.shown {
-				if !keep[m.id()] {
-					folded = true
-				}
-			}
-			if _, has := d.nodes.get("group:" + x.group.key); folded && !has {
-				needed++
-			}
-		}
-		next := max(0, maxProvenanceNodes-base-needed)
-		again = next < room
-		room = next
-	}
-	keep := keepOf(room)
-	for _, x := range lives {
-		var folded []*provNode
-		for _, m := range x.shown {
-			if !keep[m.id()] {
-				folded = append(folded, m)
-			}
-		}
-		if len(folded) > 0 {
-			hideMembers(d, x.group, folded, x.anchor, x.edgeKind, false)
-		}
-	}
-}
-
 // capNodes keeps at most maxProvenanceNodes nodes: the structure nearest to the start first, then the turns that read
 // it. The turn of the item the graph starts from (own) is never cut.
 func capNodes(d *draft, own string) {
@@ -1087,39 +684,6 @@ func factsOfVersion(n *versionNode) ArtifactFacts {
 	return f
 }
 
-// namespacesOf are the writers (`service.name`) of each artifact among the steps of the walk.
-func namespacesOf(steps *ordered[*stepAt]) map[string][]string {
-	out := map[string]map[string]bool{}
-	for _, s := range steps.values() {
-		w := s.w
-		if w.row.ServiceName == nil || w.step.Failed {
-			continue
-		}
-		for _, list := range [][]stepArtifact{w.artifacts.Outputs, w.artifacts.Inputs} {
-			for _, a := range list {
-				if !contains(writers[a.Kind], w.step.kind()) {
-					continue
-				}
-				key := a.artifactKey()
-				if out[key] == nil {
-					out[key] = map[string]bool{}
-				}
-				out[key][*w.row.ServiceName] = true
-			}
-		}
-	}
-	res := map[string][]string{}
-	for k, set := range out {
-		list := make([]string, 0, len(set))
-		for s := range set {
-			list = append(list, s)
-		}
-		sort.Strings(list)
-		res[k] = list
-	}
-	return res
-}
-
 func artifactNodeOf(id string, n *versionNode, namespaces map[string][]string) *ArtifactNode {
 	a := &ArtifactNode{ID: id, Type: "artifact", Kind: n.Kind, Ref: n.Ref, Depth: n.depth, Start: n.start, VersionState: "unknown",
 		Namespaces: []string{}, Plain: plainOf(n.versionRef), Facts: factsOfVersion(n)}
@@ -1133,20 +697,4 @@ func artifactNodeOf(id string, n *versionNode, namespaces map[string][]string) *
 		}
 	}
 	return a
-}
-
-func stepNodeOf(w *walkStep, depth int, superseded map[int64]bool, runOf runOfSpan) *StepNode {
-	r := w.row
-	var runRef *string
-	if runOf != nil {
-		runRef = runOf(r.SpanID)
-	} else {
-		runRef = r.PipelineRef
-	}
-	if runRef == nil && runOf != nil {
-		runRef = nil
-	}
-	return &StepNode{ID: "step:" + r.SpanRef, Type: "step", Depth: depth, Name: r.StepName, Status: w.step.status(), Superseded: superseded[r.ID],
-		Attempt: r.StepAttempt, StartedAt: textOr(r.StartedISO, ""), EndedAt: r.EndedISO, ServiceName: r.ServiceName, RunRef: runRef,
-		TraceID: r.TraceID, SpanID: r.SpanID, Declared: declaredOfStep(r)}
 }

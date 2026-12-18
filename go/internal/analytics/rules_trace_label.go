@@ -106,6 +106,31 @@ func containersOf(id string, start, end tm, marks []mark) []mark {
 	return out
 }
 
+// tighter is true when m is a tighter container than best: later start, then earlier end, then lower id.
+func tighter(m, best *mark) bool {
+	if best == nil || m.start.v > best.start.v {
+		return true
+	}
+	if m.start.v != best.start.v {
+		return false
+	}
+	return m.end.v < best.end.v || (m.end.v == best.end.v && m.id < best.id)
+}
+
+// nestsOrSame is true when the containers nest around best, touch at one instant, or all hold best's value.
+func nestsOrSame(containers []mark, best *mark) bool {
+	nest, same := true, true
+	for _, m := range containers {
+		if m.end.v < best.end.v && m.end.v != best.start.v {
+			nest = false
+		}
+		if m.value != best.value {
+			same = false
+		}
+	}
+	return nest || same
+}
+
 // innermost is rule 2: the innermost of the containers of a span (latest start, then earliest end, then lowest id),
 // when they nest, touch at one instant or all hold the same value; nil otherwise.
 func innermost(containers []mark) *mark {
@@ -113,30 +138,15 @@ func innermost(containers []mark) *mark {
 	minEnd := int64(1<<63 - 1)
 	for i := range containers {
 		m := &containers[i]
-		if m.end.v < minEnd {
-			minEnd = m.end.v
-		}
-		if best == nil || m.start.v > best.start.v ||
-			(m.start.v == best.start.v && (m.end.v < best.end.v || (m.end.v == best.end.v && m.id < best.id))) {
+		minEnd = min(minEnd, m.end.v)
+		if tighter(m, best) {
 			best = m
 		}
 	}
 	if best == nil {
 		return nil
 	}
-	if best.end.v == minEnd {
-		return best
-	}
-	nest, same := true, true
-	for _, m := range containers {
-		if !(m.end.v >= best.end.v || m.end.v == best.start.v) {
-			nest = false
-		}
-		if m.value != best.value {
-			same = false
-		}
-	}
-	if nest || same {
+	if best.end.v == minEnd || nestsOrSame(containers, best) {
 		return best
 	}
 	return nil
@@ -218,58 +228,65 @@ func byStartLess(times spanTimes) func(a, b labelSpan) bool {
 	}
 }
 
+// isSubAgentSpan is true when an agent or tool span encloses s before any step does.
+func isSubAgentSpan(s labelSpan, byID map[string]labelSpan) bool {
+	id := s.ParentSpanID
+	for hop := 0; hop < maxAgentHops && id != nil; hop++ {
+		p, ok := byID[*id]
+		if !ok {
+			return false
+		}
+		if isAgentSpan(p) || isToolSpan(p) {
+			return true
+		}
+		if isStepSpan(p) {
+			return false
+		}
+		id = p.ParentSpanID
+	}
+	return false
+}
+
+func hasActivity(spans []labelSpan) bool {
+	for _, s := range spans {
+		if isAgentSpan(s) || isLlmSpan(s) || isToolSpan(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// firstRoot is the first span (in order) with no parent in the trace; the first span when there is none.
+func firstRoot(sorted []labelSpan, byID map[string]labelSpan) labelSpan {
+	for _, s := range sorted {
+		if s.ParentSpanID == nil {
+			return s
+		}
+		if _, in := byID[*s.ParentSpanID]; !in {
+			return s
+		}
+	}
+	return sorted[0]
+}
+
 // turnMarks are the turn spans: an agent span that is not a sub-agent; with none, the earliest parentless span of a
 // trace that has activity (the trace is then one turn).
 func turnMarks(spans []labelSpan, byID map[string]labelSpan, less func(a, b labelSpan) bool) (marks []labelSpan, traceTurn bool) {
-	isSubAgent := func(s labelSpan) bool {
-		id := s.ParentSpanID
-		for hop := 0; hop < maxAgentHops && id != nil; hop++ {
-			p, ok := byID[*id]
-			if !ok {
-				return false
-			}
-			if isAgentSpan(p) || isToolSpan(p) {
-				return true
-			}
-			if isStepSpan(p) {
-				return false
-			}
-			id = p.ParentSpanID
-		}
-		return false
-	}
 	var agents []labelSpan
 	for _, s := range spans {
-		if isAgentSpan(s) && !isSubAgent(s) {
+		if isAgentSpan(s) && !isSubAgentSpan(s, byID) {
 			agents = append(agents, s)
 		}
 	}
 	if len(agents) > 0 {
 		return agents, false
 	}
-	active := false
-	for _, s := range spans {
-		if isAgentSpan(s) || isLlmSpan(s) || isToolSpan(s) {
-			active = true
-		}
-	}
-	if !active {
+	if !hasActivity(spans) {
 		return nil, false
 	}
 	sorted := append([]labelSpan(nil), spans...)
 	sort.SliceStable(sorted, func(i, j int) bool { return less(sorted[i], sorted[j]) })
-	root := sorted[0]
-	for _, s := range sorted {
-		if s.ParentSpanID == nil {
-			root = s
-			break
-		}
-		if _, in := byID[*s.ParentSpanID]; !in {
-			root = s
-			break
-		}
-	}
-	return []labelSpan{root}, true
+	return []labelSpan{firstRoot(sorted, byID)}, true
 }
 
 // segmentMarks is the marks of the conversation and turn dimensions over a whole trace.
@@ -301,53 +318,60 @@ func turnResolved(s labelSpan, seg segment, stepMark *mark, inherited *resolved,
 	return resolveMark(id, st, en, turns)
 }
 
+// marksOfMembers are the marks that belong to the spans in ids.
+func marksOfMembers(all []mark, ids map[string]bool) []mark {
+	var out []mark
+	for _, m := range all {
+		if ids[m.id] {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func stepMarkOf(seg segment) *mark {
+	if seg.key == nil {
+		return nil
+	}
+	for i := range seg.marks.stepMarks {
+		if seg.marks.stepMarks[i].id == *seg.key {
+			return &seg.marks.stepMarks[i]
+		}
+	}
+	return nil
+}
+
+func hasLlmOrTool(members []labelSpan) bool {
+	for _, s := range members {
+		if isLlmSpan(s) || isToolSpan(s) {
+			return true
+		}
+	}
+	return false
+}
+
 // labelSegment sets the conversation and turn of the spans of one segment; true when its step is a turn itself.
 func labelSegment(seg segment, conversation, turn map[string]resolved) bool {
 	ids := make(map[string]bool, len(seg.members))
 	for _, s := range seg.members {
 		ids[s.SpanID] = true
 	}
-	var convMarks, turnMarkList []mark
-	for _, m := range seg.marks.convAll {
-		if ids[m.id] {
-			convMarks = append(convMarks, m)
-		}
-	}
-	if seg.marks.traceTurn {
-		turnMarkList = seg.marks.turnAll
-	} else {
-		for _, m := range seg.marks.turnAll {
-			if ids[m.id] {
-				turnMarkList = append(turnMarkList, m)
-			}
-		}
+	convMarks := marksOfMembers(seg.marks.convAll, ids)
+	turnMarkList := seg.marks.turnAll
+	if !seg.marks.traceTurn {
+		turnMarkList = marksOfMembers(seg.marks.turnAll, ids)
 	}
 	conv, turns := newMarkSet(convMarks), newMarkSet(turnMarkList)
-	var stepMark *mark
-	if seg.key != nil {
-		for i := range seg.marks.stepMarks {
-			if seg.marks.stepMarks[i].id == *seg.key {
-				stepMark = &seg.marks.stepMarks[i]
-				break
-			}
-		}
-	}
+	stepMark := stepMarkOf(seg)
 	var convInherited, turnInherited *resolved
 	if stepMark != nil && len(convMarks) == 0 {
 		convInherited = inheritMark(*stepMark, seg.marks.outerConv)
 	}
-	if stepMark != nil && !seg.marks.traceTurn && len(turnMarkList) == 0 {
+	noTurnMarks := stepMark != nil && !seg.marks.traceTurn && len(turnMarkList) == 0
+	if noTurnMarks {
 		turnInherited = inheritMark(*stepMark, seg.marks.outerTurns)
 	}
-	asStepTurn := false
-	if stepMark != nil && !seg.marks.traceTurn && len(turnMarkList) == 0 && turnInherited == nil {
-		for _, s := range seg.members {
-			if isLlmSpan(s) || isToolSpan(s) {
-				asStepTurn = true
-				break
-			}
-		}
-	}
+	asStepTurn := noTurnMarks && turnInherited == nil && hasLlmOrTool(seg.members)
 	for _, s := range seg.members {
 		if convInherited != nil {
 			conversation[s.SpanID] = *convInherited
@@ -382,106 +406,155 @@ func extentOf(members []labelSpan, times spanTimes, less func(a, b labelSpan) bo
 	return first, last
 }
 
-// labelTrace labels one trace (spans: the latest versions of its spans).
-func labelTrace(spans []labelSpan) traceLabels {
-	byID := make(map[string]labelSpan, len(spans))
-	times := spanTimes{}
+// traceCtx is what the labelling of one trace shares.
+type traceCtx struct {
+	spans   []labelSpan
+	byID    map[string]labelSpan
+	times   spanTimes
+	less    func(a, b labelSpan) bool
+	ordered []labelSpan
+}
+
+func newTraceCtx(spans []labelSpan) traceCtx {
+	c := traceCtx{spans: spans, byID: make(map[string]labelSpan, len(spans)), times: spanTimes{}}
 	for _, s := range spans {
-		byID[s.SpanID] = s
-		times[s.SpanID] = struct{ start, end tm }{microsOf(s.StartedAt), microsOf(s.EndedAt)}
+		c.byID[s.SpanID] = s
+		c.times[s.SpanID] = struct{ start, end tm }{microsOf(s.StartedAt), microsOf(s.EndedAt)}
 	}
-	less := byStartLess(times)
-	node := func(s labelSpan) (string, tm, tm) { return s.SpanID, times[s.SpanID].start, times[s.SpanID].end }
-	ordered := append([]labelSpan(nil), spans...)
-	sort.SliceStable(ordered, func(i, j int) bool { return less(ordered[i], ordered[j]) })
-	markOf := func(s labelSpan, value string) mark {
-		_, st, en := node(s)
-		return mark{id: s.SpanID, value: value, start: st, end: en}
-	}
+	c.less = byStartLess(c.times)
+	c.ordered = append([]labelSpan(nil), spans...)
+	sort.SliceStable(c.ordered, func(i, j int) bool { return c.less(c.ordered[i], c.ordered[j]) })
+	return c
+}
 
-	var stepMarks, runMarks []mark
-	for _, s := range ordered {
-		if isStepSpan(s) {
-			stepMarks = append(stepMarks, markOf(s, s.SpanID))
-		}
-		if s.PipelineRef != nil {
-			runMarks = append(runMarks, markOf(s, *s.PipelineRef))
-		}
-	}
-	stepSet, runSet := newMarkSet(stepMarks), newMarkSet(runMarks)
-	step := make(map[string]resolved, len(spans))
-	run := make(map[string]resolved, len(spans))
-	for _, s := range spans {
-		id, st, en := node(s)
-		step[s.SpanID] = resolveMark(id, st, en, stepSet)
-		run[s.SpanID] = resolveMark(id, st, en, runSet)
-	}
+func (c traceCtx) node(s labelSpan) (string, tm, tm) {
+	return s.SpanID, c.times[s.SpanID].start, c.times[s.SpanID].end
+}
 
-	turnSpans, wholeTrace := turnMarks(spans, byID, less)
-	var convAll, turnAll []mark
-	for _, s := range ordered {
-		if s.ConversationKey != nil {
-			convAll = append(convAll, markOf(s, *s.ConversationKey))
+func (c traceCtx) markOf(s labelSpan, value string) mark {
+	_, st, en := c.node(s)
+	return mark{id: s.SpanID, value: value, start: st, end: en}
+}
+
+// marksBy are the marks of the spans (in order) whose value is not nil.
+func (c traceCtx) marksBy(value func(s labelSpan) *string) []mark {
+	var out []mark
+	for _, s := range c.ordered {
+		if v := value(s); v != nil {
+			out = append(out, c.markOf(s, *v))
 		}
 	}
-	for _, s := range turnSpans {
-		turnAll = append(turnAll, markOf(s, s.SpanID))
-	}
+	return out
+}
 
-	// The steps split the trace: with more than one step span, each step is a segment.
-	var keys []*string
-	segments := map[string][]labelSpan{}
-	var outside []labelSpan
-	var haveOutside bool
-	for _, s := range ordered {
+// resolveAll resolves one dimension for every span.
+func (c traceCtx) resolveAll(set markSet) map[string]resolved {
+	out := make(map[string]resolved, len(c.spans))
+	for _, s := range c.spans {
+		id, st, en := c.node(s)
+		out[s.SpanID] = resolveMark(id, st, en, set)
+	}
+	return out
+}
+
+// segmentation is the spans of a trace split by step: the keys in order (nil is the spans outside any step).
+type segmentation struct {
+	keys     []*string
+	segments map[string][]labelSpan
+	outside  []labelSpan
+}
+
+// splitByStep splits the trace: with more than one step span, each step is a segment.
+func splitByStep(c traceCtx, multiStep bool, step map[string]resolved) segmentation {
+	g := segmentation{segments: map[string][]labelSpan{}}
+	haveOutside := false
+	for _, s := range c.ordered {
 		var key *string
-		if len(stepMarks) > 1 {
-			if m := step[s.SpanID].mark; m != nil {
-				id := m.id
-				key = &id
-			}
+		if m := step[s.SpanID].mark; multiStep && m != nil {
+			id := m.id
+			key = &id
 		}
 		if key == nil {
 			if !haveOutside {
-				keys = append(keys, nil)
+				g.keys = append(g.keys, nil)
 				haveOutside = true
 			}
-			outside = append(outside, s)
+			g.outside = append(g.outside, s)
 			continue
 		}
-		if _, seen := segments[*key]; !seen {
-			keys = append(keys, key)
+		if _, seen := g.segments[*key]; !seen {
+			g.keys = append(g.keys, key)
 		}
-		segments[*key] = append(segments[*key], s)
+		g.segments[*key] = append(g.segments[*key], s)
 	}
-	outerIDs := map[string]bool{}
-	for _, s := range outside {
-		outerIDs[s.SpanID] = true
+	return g
+}
+
+func (g segmentation) membersOf(key *string) []labelSpan {
+	if key == nil {
+		return g.outside
 	}
-	var outerConv, outerTurns []mark
-	for _, m := range convAll {
-		if outerIDs[m.id] {
-			outerConv = append(outerConv, m)
+	return g.segments[*key]
+}
+
+// labelSegments labels the conversation and turn of every segment; it returns the step spans that are turns.
+func labelSegments(c traceCtx, g segmentation, marks segmentMarks) (conversation, turn map[string]resolved, stepTurns []labelSpan) {
+	conversation, turn = map[string]resolved{}, map[string]resolved{}
+	for _, key := range g.keys {
+		seg := segment{key: key, members: g.membersOf(key), marks: marks, node: c.node}
+		if labelSegment(seg, conversation, turn) {
+			stepTurns = append(stepTurns, c.byID[*key])
 		}
 	}
-	for _, m := range turnAll {
-		if outerIDs[m.id] {
-			outerTurns = append(outerTurns, m)
-		}
+	return conversation, turn, stepTurns
+}
+
+// buildTurn is the turn a span makes; a whole-trace turn spans the extent of the trace.
+func buildTurn(c traceCtx, labels map[string]spanLabel, t labelSpan, wholeTrace, isStepTurn bool) traceTurn {
+	first, last := t.StartedAt, t.EndedAt
+	if wholeTrace {
+		first, last = extentOf(c.spans, c.times, c.less)
 	}
+	agent := t.AgentName
+	if agent == nil {
+		agent = t.AgentKey
+	}
+	l := labels[t.SpanID]
+	return traceTurn{TurnSpanID: t.SpanID, TraceTurn: wholeTrace, StepTurn: isStepTurn, StartedAt: first, EndedAt: last,
+		Status: t.Status, Conversation: l.Conversation, Agent: agent, Step: l.Step}
+}
+
+func marksIn(all []mark, spans []labelSpan) []mark {
+	ids := make(map[string]bool, len(spans))
+	for _, s := range spans {
+		ids[s.SpanID] = true
+	}
+	return marksOfMembers(all, ids)
+}
+
+// labelTrace labels one trace (spans: the latest versions of its spans).
+func labelTrace(spans []labelSpan) traceLabels {
+	c := newTraceCtx(spans)
+	stepMarks := c.marksBy(func(s labelSpan) *string {
+		if !isStepSpan(s) {
+			return nil
+		}
+		id := s.SpanID
+		return &id
+	})
+	runMarks := c.marksBy(func(s labelSpan) *string { return s.PipelineRef })
+	step, run := c.resolveAll(newMarkSet(stepMarks)), c.resolveAll(newMarkSet(runMarks))
+
+	turnSpans, wholeTrace := turnMarks(spans, c.byID, c.less)
+	convAll := c.marksBy(func(s labelSpan) *string { return s.ConversationKey })
+	var turnAll []mark
+	for _, s := range turnSpans {
+		turnAll = append(turnAll, c.markOf(s, s.SpanID))
+	}
+	g := splitByStep(c, len(stepMarks) > 1, step)
 	marks := segmentMarks{stepMarks: stepMarks, convAll: convAll, turnAll: turnAll, traceTurn: wholeTrace,
-		outerConv: newMarkSet(outerConv), outerTurns: newMarkSet(outerTurns)}
-	conversation, turn := map[string]resolved{}, map[string]resolved{}
-	var stepTurns []labelSpan
-	for _, key := range keys {
-		members := outside
-		if key != nil {
-			members = segments[*key]
-		}
-		if labelSegment(segment{key: key, members: members, marks: marks, node: node}, conversation, turn) {
-			stepTurns = append(stepTurns, byID[*key])
-		}
-	}
+		outerConv: newMarkSet(marksIn(convAll, g.outside)), outerTurns: newMarkSet(marksIn(turnAll, g.outside))}
+	conversation, turn, stepTurns := labelSegments(c, g, marks)
 
 	labels := make(map[string]spanLabel, len(spans))
 	for _, s := range spans {
@@ -491,25 +564,12 @@ func labelTrace(spans []labelSpan) traceLabels {
 		}
 	}
 	var turns []traceTurn
-	build := func(t labelSpan, isStepTurn bool) traceTurn {
-		first, last := t.StartedAt, t.EndedAt
-		if wholeTrace {
-			first, last = extentOf(spans, times, less)
-		}
-		agent := t.AgentName
-		if agent == nil {
-			agent = t.AgentKey
-		}
-		l := labels[t.SpanID]
-		return traceTurn{TurnSpanID: t.SpanID, TraceTurn: wholeTrace, StepTurn: isStepTurn, StartedAt: first, EndedAt: last,
-			Status: t.Status, Conversation: l.Conversation, Agent: agent, Step: l.Step}
-	}
 	for _, t := range turnSpans {
-		turns = append(turns, build(t, false))
+		turns = append(turns, buildTurn(c, labels, t, wholeTrace, false))
 	}
 	for _, t := range stepTurns {
-		turns = append(turns, build(t, true))
+		turns = append(turns, buildTurn(c, labels, t, wholeTrace, true))
 	}
-	sort.SliceStable(turns, func(i, j int) bool { return less(byID[turns[i].TurnSpanID], byID[turns[j].TurnSpanID]) })
+	sort.SliceStable(turns, func(i, j int) bool { return c.less(c.byID[turns[i].TurnSpanID], c.byID[turns[j].TurnSpanID]) })
 	return traceLabels{Spans: labels, Turns: turns}
 }

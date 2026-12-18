@@ -230,6 +230,8 @@ type runFacts struct {
 	Steps      []stepRow
 	// Units are the steps and lineage spans (`ingest.*`, `data.write`): what decides the status of the run.
 	Units []stepRow
+	// StepLineage and UnitLineage are Steps and Units as the lineage rules read them; the service fills them.
+	StepLineage, UnitLineage []lineageStep
 }
 
 func smallest(values []*string) *string {
@@ -242,6 +244,66 @@ func smallest(values []*string) *string {
 	return out
 }
 
+// carrierSummary is what the carriers of one run add up to.
+type carrierSummary struct {
+	steps, units   []stepRow
+	traces         map[string]bool
+	first, last    *stepRow
+	names, parents []*string
+}
+
+func (c *carrierSummary) add(r *stepRow) {
+	c.traces[r.TraceID] = true
+	c.names = append(c.names, r.PipelineName)
+	c.parents = append(c.parents, r.PipelineParentRef)
+	if r.IsStep {
+		c.steps = append(c.steps, *r)
+	}
+	if r.IsStep || r.StepKind != nil {
+		c.units = append(c.units, *r)
+	}
+	if r.StartedText != nil && (c.first == nil || *r.StartedText < *c.first.StartedText) {
+		c.first = r
+	}
+	if r.EndedText != nil && (c.last == nil || *r.EndedText > *c.last.EndedText) {
+		c.last = r
+	}
+}
+
+func sortByStart(steps []stepRow) {
+	sort.SliceStable(steps, func(i, j int) bool {
+		a, b := textOr(steps[i].StartedText, ""), textOr(steps[j].StartedText, "")
+		if a != b {
+			return a < b
+		}
+		return steps[i].SpanID < steps[j].SpanID
+	})
+}
+
+func factsOfRun(ref string, carriers []stepRow) *runFacts {
+	c := &carrierSummary{traces: map[string]bool{}}
+	for i := range carriers {
+		c.add(&carriers[i])
+	}
+	sortByStart(c.steps)
+	f := &runFacts{Ref: ref, Name: smallest(c.names), TraceCount: len(c.traces), Steps: c.steps, Units: c.units}
+	if p := smallest(c.parents); p != nil && *p != ref {
+		f.ParentRef = p
+	}
+	if c.first != nil {
+		f.StartedISO = c.first.StartedISO
+	}
+	if c.last != nil {
+		f.EndedISO = c.last.EndedISO
+	}
+	for _, s := range c.steps {
+		if s.EndedText == nil {
+			f.Open = true
+		}
+	}
+	return f
+}
+
 // factsOf groups the carrier rows by `pipeline_ref`.
 func factsOf(rows []stepRow) map[string]*runFacts {
 	by := map[string][]stepRow{}
@@ -252,51 +314,7 @@ func factsOf(rows []stepRow) map[string]*runFacts {
 	}
 	out := make(map[string]*runFacts, len(by))
 	for ref, carriers := range by {
-		var steps, units []stepRow
-		traces := map[string]bool{}
-		var first, last *stepRow
-		var names, parents []*string
-		for i := range carriers {
-			c := &carriers[i]
-			traces[c.TraceID] = true
-			names = append(names, c.PipelineName)
-			parents = append(parents, c.PipelineParentRef)
-			if c.IsStep {
-				steps = append(steps, *c)
-			}
-			if c.IsStep || c.StepKind != nil {
-				units = append(units, *c)
-			}
-			if c.StartedText != nil && (first == nil || *c.StartedText < *first.StartedText) {
-				first = c
-			}
-			if c.EndedText != nil && (last == nil || *c.EndedText > *last.EndedText) {
-				last = c
-			}
-		}
-		sort.SliceStable(steps, func(i, j int) bool {
-			a, b := textOr(steps[i].StartedText, ""), textOr(steps[j].StartedText, "")
-			if a != b {
-				return a < b
-			}
-			return steps[i].SpanID < steps[j].SpanID
-		})
-		f := &runFacts{Ref: ref, Name: smallest(names), TraceCount: len(traces), Steps: steps, Units: units}
-		if p := smallest(parents); p != nil && *p != ref {
-			f.ParentRef = p
-		}
-		if first != nil {
-			f.StartedISO = first.StartedISO
-		}
-		if last != nil {
-			f.EndedISO = last.EndedISO
-		}
-		for _, s := range steps {
-			if s.EndedText == nil {
-				f.Open = true
-			}
-		}
-		out[ref] = f
+		out[ref] = factsOfRun(ref, carriers)
 	}
 	return out
 }
@@ -328,43 +346,39 @@ type lineageOutcome struct {
 func decideLineage(facts map[string]*runFacts, artifacts map[int64]*stepArtifacts) lineageOutcome {
 	var allSteps, allUnits []lineageStep
 	for _, f := range facts {
-		for _, s := range f.Steps {
-			allSteps = append(allSteps, s.lineage())
-		}
-		for _, u := range f.Units {
-			allUnits = append(allUnits, u.lineage())
-		}
+		allSteps = append(allSteps, f.StepLineage...)
+		allUnits = append(allUnits, f.UnitLineage...)
 	}
 	sup := supersededSteps(allUnits, artifacts)
 	return lineageOutcome{Superseded: sup, NotThroughBy: notThroughOf(allSteps, artifacts, sup)}
 }
 
-func buildRunRow(f *runFacts, lo lineageOutcome, errs []runError, parentName *string) *runRow {
-	lineage := make([]lineageStep, len(f.Steps))
-	for i, s := range f.Steps {
-		lineage[i] = s.lineage()
-	}
-	failedUnits, failedSteps, retried := 0, 0, 0
-	for _, u := range f.Units {
-		if l := u.lineage(); l.Failed && !lo.Superseded[l.RowID] {
+// failureCounts are the failed units, failed steps, retried steps and distinct inputs not through of a run.
+func failureCounts(f *runFacts, lo lineageOutcome) (failedUnits, failedSteps, retried, notThrough int) {
+	for _, l := range f.UnitLineage {
+		if l.Failed && !lo.Superseded[l.RowID] {
 			failedUnits++
 		}
 	}
 	nt := map[string]bool{}
-	for _, l := range lineage {
-		if l.Failed && !lo.Superseded[l.RowID] {
-			failedSteps++
-		}
+	for _, l := range f.StepLineage {
 		if l.Failed && lo.Superseded[l.RowID] {
 			retried++
+		} else if l.Failed {
+			failedSteps++
 		}
 		for _, n := range lo.NotThroughBy[l.RowID] {
 			nt[n.itemKey()] = true
 		}
 	}
-	names, workers := []string{}, []string{}
+	return failedUnits, failedSteps, retried, len(nt)
+}
+
+// namesAndWorkers are the distinct step names and workers of the steps, in order of appearance.
+func namesAndWorkers(steps []stepRow) (names, workers []string) {
+	names, workers = []string{}, []string{}
 	seenName, seenWorker := map[string]bool{}, map[string]bool{}
-	for _, s := range f.Steps {
+	for _, s := range steps {
 		if !seenName[s.StepName] {
 			seenName[s.StepName] = true
 			names = append(names, s.StepName)
@@ -375,6 +389,12 @@ func buildRunRow(f *runFacts, lo lineageOutcome, errs []runError, parentName *st
 			workers = append(workers, w)
 		}
 	}
+	return names, workers
+}
+
+func buildRunRow(f *runFacts, lo lineageOutcome, errs []runError, parentName *string) *runRow {
+	failedUnits, failedSteps, retried, notThrough := failureCounts(f, lo)
+	names, workers := namesAndWorkers(f.Steps)
 	status := "ok"
 	if failedUnits > 0 || len(errs) > 0 {
 		status = "failed"
@@ -384,7 +404,7 @@ func buildRunRow(f *runFacts, lo lineageOutcome, errs []runError, parentName *st
 		shown = shown[:runStepNamesShown]
 	}
 	return &runRow{runFacts: *f, ParentName: parentName, Status: status, FailedSteps: failedSteps, RetriedSteps: retried,
-		RunErrors: errs, NotThrough: len(nt), StepNames: shown, StepNameCount: len(names), Workers: workers, Lineage: lineage,
+		RunErrors: errs, NotThrough: notThrough, StepNames: shown, StepNameCount: len(names), Workers: workers, Lineage: f.StepLineage,
 		Superseded: lo.Superseded, NotThroughBy: lo.NotThroughBy}
 }
 

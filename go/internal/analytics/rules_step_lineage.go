@@ -109,43 +109,48 @@ func linkOf(input, output *versionRef) string {
 
 type artifactLink struct{ input, output stepArtifact }
 
+func findArtifact(list []stepArtifact, pos int) *stepArtifact {
+	for i := range list {
+		if list[i].Position == pos {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+func pairsByPosition(a stepArtifacts, outputs []stepArtifact) []artifactLink {
+	var pairs []artifactLink
+	for _, o := range outputs {
+		if in := findArtifact(a.Inputs, o.Position); in != nil {
+			pairs = append(pairs, artifactLink{*in, o})
+		}
+	}
+	return pairs
+}
+
+func pairsExplicit(a stepArtifacts, outputs []stepArtifact) []artifactLink {
+	var pairs []artifactLink
+	for _, p := range a.Pairs {
+		in, out := findArtifact(a.Inputs, p.Input), findArtifact(outputs, p.Output)
+		if in != nil && out != nil {
+			pairs = append(pairs, artifactLink{*in, *out})
+		}
+	}
+	return pairs
+}
+
 // derivedPairs are the (input, output) pairs a step derives, by position (`pairs`) or as declared (`explicit`).
 func derivedPairs(step lineageStep, a stepArtifacts, outputs []stepArtifact) []artifactLink {
-	var pairs []artifactLink
 	if step.Derivation == nil {
-		return nil
-	}
-	findIn := func(pos int) *stepArtifact {
-		for i := range a.Inputs {
-			if a.Inputs[i].Position == pos {
-				return &a.Inputs[i]
-			}
-		}
 		return nil
 	}
 	switch *step.Derivation {
 	case "pairs":
-		for _, o := range outputs {
-			if in := findIn(o.Position); in != nil {
-				pairs = append(pairs, artifactLink{*in, o})
-			}
-		}
+		return pairsByPosition(a, outputs)
 	case "explicit":
-		for _, p := range a.Pairs {
-			in := findIn(p.Input)
-			var out *stepArtifact
-			for i := range outputs {
-				if outputs[i].Position == p.Output {
-					out = &outputs[i]
-					break
-				}
-			}
-			if in != nil && out != nil {
-				pairs = append(pairs, artifactLink{*in, *out})
-			}
-		}
+		return pairsExplicit(a, outputs)
 	}
-	return pairs
+	return nil
 }
 
 // stepEdges are the edges of one step: always `input -> step` and `step -> output`, plus a pair when the step derives
@@ -252,46 +257,61 @@ func candidatesOf(steps []lineageStep) []int64 {
 // notThrough is an input of a failed step that no later attempt took: the artifact and its version.
 type notThrough = versionRef
 
+func pairedInputs(f lineageStep, a *stepArtifacts) map[string]bool {
+	paired := map[string]bool{}
+	for _, e := range stepEdges(f, *a) {
+		if e.Input != nil && e.Output != nil {
+			paired[e.Input.itemKey()] = true
+		}
+	}
+	return paired
+}
+
+func laterOkStep(f, s lineageStep) bool {
+	return !s.Failed && s.StepName == f.StepName && f.PipelineRef != nil && s.PipelineRef != nil &&
+		*s.PipelineRef == *f.PipelineRef && s.StartedAt != nil && f.StartedAt != nil && *s.StartedAt > *f.StartedAt
+}
+
+// takenInputs are the inputs that a later `ok` step of the same name and pipeline took.
+func takenInputs(f lineageStep, steps []lineageStep, artifacts map[int64]*stepArtifacts) map[string]bool {
+	taken := map[string]bool{}
+	for _, s := range steps {
+		if !laterOkStep(f, s) {
+			continue
+		}
+		if sa := artifacts[s.RowID]; sa != nil {
+			for _, i := range sa.Inputs {
+				taken[i.itemKey()] = true
+			}
+		}
+	}
+	return taken
+}
+
+func missingInputs(a *stepArtifacts, paired, taken map[string]bool) []notThrough {
+	seen := map[string]bool{}
+	var found []notThrough
+	for _, in := range a.Inputs {
+		key := in.itemKey()
+		if paired[key] || taken[key] || seen[key] {
+			continue
+		}
+		seen[key] = true
+		found = append(found, in.versionRef)
+	}
+	return found
+}
+
 // notThroughOf are the inputs each failed step (not taken over by a retry) did not get through, by step row id: an
 // input with no pair that derives an output from it, which no later `ok` step of the same name and pipeline took.
 func notThroughOf(steps []lineageStep, artifacts map[int64]*stepArtifacts, superseded map[int64]bool) map[int64][]notThrough {
 	out := map[int64][]notThrough{}
 	for _, f := range steps {
-		if !f.Failed || superseded[f.RowID] {
-			continue
-		}
 		a := artifacts[f.RowID]
-		if a == nil {
+		if !f.Failed || superseded[f.RowID] || a == nil {
 			continue
 		}
-		paired := map[string]bool{}
-		for _, e := range stepEdges(f, *a) {
-			if e.Input != nil && e.Output != nil {
-				paired[e.Input.itemKey()] = true
-			}
-		}
-		taken := map[string]bool{}
-		for _, s := range steps {
-			if !s.Failed && s.StepName == f.StepName && f.PipelineRef != nil && s.PipelineRef != nil &&
-				*s.PipelineRef == *f.PipelineRef && s.StartedAt != nil && f.StartedAt != nil && *s.StartedAt > *f.StartedAt {
-				if sa := artifacts[s.RowID]; sa != nil {
-					for _, i := range sa.Inputs {
-						taken[i.itemKey()] = true
-					}
-				}
-			}
-		}
-		seen := map[string]bool{}
-		var found []notThrough
-		for _, in := range a.Inputs {
-			key := in.itemKey()
-			if paired[key] || taken[key] || seen[key] {
-				continue
-			}
-			seen[key] = true
-			found = append(found, in.versionRef)
-		}
-		if len(found) > 0 {
+		if found := missingInputs(a, pairedInputs(f, a), takenInputs(f, steps, artifacts)); len(found) > 0 {
 			out[f.RowID] = found
 		}
 	}
@@ -317,23 +337,17 @@ func countKinds(kinds []string) []artifactCount {
 	return out
 }
 
-// edgeFacts are the counts of artifacts by kind on each side of a step, and the inputs it dropped by an explicit
-// derivation.
-func edgeFacts(step lineageStep, a *stepArtifacts) (inputs, outputs []artifactCount, discarded int) {
-	if a == nil {
-		return []artifactCount{}, []artifactCount{}, 0
+func kindsOf(list []stepArtifact) []string {
+	ks := make([]string, len(list))
+	for i, x := range list {
+		ks[i] = x.Kind
 	}
-	kindsOf := func(list []stepArtifact) []string {
-		ks := make([]string, len(list))
-		for i, x := range list {
-			ks[i] = x.Kind
-		}
-		return ks
-	}
-	outs := a.Outputs
-	if step.Failed && writerKinds[step.kind()] {
-		outs = nil
-	}
+	return ks
+}
+
+// discardedInputs are the inputs dropped by a derivation: only when the step derives every output from some input and
+// some input has no output.
+func discardedInputs(step lineageStep, a *stepArtifacts, outs []stepArtifact) int {
 	paired, covered := map[string]bool{}, map[string]bool{}
 	npairs := 0
 	for _, e := range stepEdges(step, *a) {
@@ -343,21 +357,32 @@ func edgeFacts(step lineageStep, a *stepArtifacts) (inputs, outputs []artifactCo
 			covered[e.Output.itemKey()] = true
 		}
 	}
-	// Inputs are dropped only when the step derives every output from some input and some input has no output.
-	every := npairs > 0
+	if npairs == 0 {
+		return 0
+	}
 	for _, o := range outs {
 		if !covered[o.itemKey()] {
-			every = false
+			return 0
 		}
 	}
-	if every {
-		drop := map[string]bool{}
-		for _, i := range a.Inputs {
-			if !paired[i.itemKey()] {
-				drop[i.itemKey()] = true
-			}
+	drop := map[string]bool{}
+	for _, i := range a.Inputs {
+		if !paired[i.itemKey()] {
+			drop[i.itemKey()] = true
 		}
-		discarded = len(drop)
 	}
-	return countKinds(kindsOf(a.Inputs)), countKinds(kindsOf(outs)), discarded
+	return len(drop)
+}
+
+// edgeFacts are the counts of artifacts by kind on each side of a step, and the inputs it dropped by an explicit
+// derivation.
+func edgeFacts(step lineageStep, a *stepArtifacts) (inputs, outputs []artifactCount, discarded int) {
+	if a == nil {
+		return []artifactCount{}, []artifactCount{}, 0
+	}
+	outs := a.Outputs
+	if step.Failed && writerKinds[step.kind()] {
+		outs = nil
+	}
+	return countKinds(kindsOf(a.Inputs)), countKinds(kindsOf(outs)), discardedInputs(step, a, outs)
 }

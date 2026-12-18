@@ -1,0 +1,156 @@
+package analytics
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+)
+
+// ProvenanceNode is an artifact, a step, a turn or a group.
+type ProvenanceNode = api.Either[ArtifactNode, api.Either[StepNode, api.Either[TurnNode, GroupNode]]]
+
+// ProvenanceGraph is the chain of an item, an artifact or a pipeline run. It holds no content: ids, versions, declared
+// names, counts and states.
+type ProvenanceGraph struct {
+	Direction    string           `json:"direction" enum:"backward,forward"`
+	Nodes        []ProvenanceNode `json:"nodes"`
+	Edges        []ProvenanceEdge `json:"edges"`
+	Start        ProvenanceStart  `json:"start"`
+	Bounds       ProvenanceBounds `json:"bounds"`
+	Instrumented bool             `json:"instrumented"`
+	Chain        *ChainFreshness  `json:"chain" nullable:"true"`
+}
+
+func nodeView(n provNode) ProvenanceNode {
+	switch {
+	case n.art != nil:
+		return ProvenanceNode{A: n.art}
+	case n.step != nil:
+		return ProvenanceNode{B: &api.Either[StepNode, api.Either[TurnNode, GroupNode]]{A: n.step}}
+	case n.turn != nil:
+		return ProvenanceNode{B: &api.Either[StepNode, api.Either[TurnNode, GroupNode]]{
+			B: &api.Either[TurnNode, GroupNode]{A: n.turn}}}
+	}
+	return ProvenanceNode{B: &api.Either[StepNode, api.Either[TurnNode, GroupNode]]{
+		B: &api.Either[TurnNode, GroupNode]{B: n.group}}}
+}
+
+func graphBody(r ProvenanceResult) ProvenanceGraph {
+	nodes := make([]ProvenanceNode, len(r.Nodes))
+	for i, n := range r.Nodes {
+		nodes[i] = nodeView(n)
+	}
+	return ProvenanceGraph{Direction: r.Direction, Nodes: nodes, Edges: r.Edges, Start: r.Start, Bounds: r.Bounds, Instrumented: r.Instrumented, Chain: r.Chain}
+}
+
+const (
+	maxExpandKeys = 8
+	maxRankValue  = 1_000_000
+)
+
+type provenanceInput struct {
+	EnvironmentPath
+	Start     string `query:"start" required:"true" enum:"item,run,artifact" doc:"What the graph starts from: a read item, a pipeline run or an artifact."`
+	Turn      string `query:"turn" minLength:"1" maxLength:"256" doc:"start=item: the turn ref."`
+	Call      string `query:"call" minLength:"1" maxLength:"256" doc:"start=item: the span ref of the tool call."`
+	Rank      *int   `query:"rank" minimum:"0" maximum:"1000000" doc:"start=item: the rank of the item."`
+	Run       string `query:"run" minLength:"1" maxLength:"256" doc:"start=run: the run ref."`
+	Kind      string `query:"kind" maxLength:"200" doc:"start=artifact: the kind, empty for a plain value."`
+	Ref       string `query:"ref" minLength:"1" maxLength:"4096" doc:"start=artifact: the artifact ref."`
+	Version   string `query:"version" maxLength:"4096" doc:"start=artifact: the version key; the newest one when omitted."`
+	Direction string `query:"direction" enum:"backward,forward"`
+	Depth     int    `query:"depth" minimum:"1" maximum:"12" default:"6"`
+	Expand    string `query:"expand" maxLength:"4000" doc:"Group keys to open, comma separated."`
+}
+
+type provenanceOutput struct{ Body ProvenanceGraph }
+
+func requireField(ok bool, field string) error {
+	if ok {
+		return nil
+	}
+	return validationAt(field, "Required for this start")
+}
+
+// check refuses a query that lacks the fields of its start or whose expand list is not valid.
+func (in *provenanceInput) check() error {
+	required := map[string]error{
+		"item":     firstError(requireField(in.Turn != "", "turn"), requireField(in.Call != "", "call"), requireField(in.Rank != nil, "rank")),
+		"run":      requireField(in.Run != "", "run"),
+		"artifact": requireField(in.Ref != "", "ref"),
+	}
+	if err := required[in.Start]; err != nil {
+		return err
+	}
+	_, err := in.expandKeys()
+	return err
+}
+
+func firstError(errs ...error) error {
+	for _, e := range errs {
+		if e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// expandKeys are the group keys of `expand`: up to maxExpandKeys, each 1 to 400 characters.
+func (in *provenanceInput) expandKeys() ([]string, error) {
+	var keys []string
+	for _, k := range strings.Split(in.Expand, ",") {
+		if k == "" {
+			continue
+		}
+		if len(k) > 400 {
+			return nil, validationAt("expand", "A group key is too long")
+		}
+		keys = append(keys, k)
+	}
+	if len(keys) > maxExpandKeys {
+		return nil, validationAt("expand", "Too many group keys")
+	}
+	return keys, nil
+}
+
+func (in *provenanceInput) query() (ProvenanceQuery, error) {
+	keys, err := in.expandKeys()
+	if err != nil {
+		return ProvenanceQuery{}, err
+	}
+	q := ProvenanceQuery{Start: in.Start, Turn: in.Turn, Call: in.Call, Run: in.Run, Kind: in.Kind, Ref: in.Ref,
+		Direction: in.Direction, Depth: in.Depth, Expand: keys}
+	if in.Rank != nil {
+		q.Rank = *in.Rank
+	}
+	if in.Version != "" {
+		q.Version = &in.Version
+	}
+	return q, nil
+}
+
+func registerProvenance(a *api.API, svc *Service) {
+	api.Register(a, api.Operation{
+		ID: "getProvenance", Method: http.MethodGet, Path: "/environments/{environmentId}/provenance", Tags: []string{"Environments"},
+		Summary: "Provenance graph of an item, an artifact or a pipeline run",
+		Description: "From a context item (`start=item&turn&call&rank`), an artifact (`start=artifact&kind&ref&version`) or a pipeline run (`start=run&run`), " +
+			"walked `backward` (where it came from) or `forward` (what came of it) up to `depth` steps. At most 40 nodes; siblings above 6 are groups that " +
+			"`expand` opens. Never content: ids, versions, declared names, counts and states.",
+		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject, MCP: &api.MCP{Expose: true},
+		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},
+	}, guard.Permission(readEnvironment), func(ctx context.Context, t guard.Tenant, in *provenanceInput) (*provenanceOutput, error) {
+		if err := in.check(); err != nil {
+			return nil, err
+		}
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		out, err := svc.Provenance(ctx, ctxOf(t), in.EnvironmentID, q)
+		return &provenanceOutput{Body: graphBody(out)}, err
+	})
+}
