@@ -185,6 +185,14 @@ WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @
 ORDER BY seq
 LIMIT @max_rows::bigint;
 
+-- name: EventsByTraces :many
+-- The span events of the given traces (a re-projection after an erasure is cancelled).
+SELECT seq, kind, received_at, trace_id, redacted_at, payload
+FROM evidence_event
+WHERE tenant_id = @tenant_id AND project_id = @project_id AND environment_id = @environment_id
+  AND kind = 'span' AND trace_id = ANY(@trace_ids::text[])
+ORDER BY seq;
+
 -- name: InsertCursor :exec
 -- Creates the cursor of a chain when missing.
 INSERT INTO span_rebuild_cursor (tenant_id, project_id, environment_id, last_seq, projection_tag)

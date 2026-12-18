@@ -252,6 +252,63 @@ func (q *Queries) EventsBySeq(ctx context.Context, arg EventsBySeqParams) ([]Eve
 	return items, nil
 }
 
+const eventsByTraces = `-- name: EventsByTraces :many
+SELECT seq, kind, received_at, trace_id, redacted_at, payload
+FROM evidence_event
+WHERE tenant_id = $1 AND project_id = $2 AND environment_id = $3
+  AND kind = 'span' AND trace_id = ANY($4::text[])
+ORDER BY seq
+`
+
+type EventsByTracesParams struct {
+	TenantID      string
+	ProjectID     string
+	EnvironmentID string
+	TraceIds      []string
+}
+
+type EventsByTracesRow struct {
+	Seq        int64
+	Kind       string
+	ReceivedAt time.Time
+	TraceID    *string
+	RedactedAt *time.Time
+	Payload    []byte
+}
+
+// The span events of the given traces (a re-projection after an erasure is cancelled).
+func (q *Queries) EventsByTraces(ctx context.Context, arg EventsByTracesParams) ([]EventsByTracesRow, error) {
+	rows, err := q.db.Query(ctx, eventsByTraces,
+		arg.TenantID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.TraceIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventsByTracesRow
+	for rows.Next() {
+		var i EventsByTracesRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.Kind,
+			&i.ReceivedAt,
+			&i.TraceID,
+			&i.RedactedAt,
+			&i.Payload,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertCursor = `-- name: InsertCursor :exec
 INSERT INTO span_rebuild_cursor (tenant_id, project_id, environment_id, last_seq, projection_tag)
 VALUES ($1, $2, $3, $4, $5)

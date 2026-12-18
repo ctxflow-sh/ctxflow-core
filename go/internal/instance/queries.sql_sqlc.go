@@ -9,6 +9,56 @@ import (
 	"context"
 )
 
+const countPendingRebuildChains = `-- name: CountPendingRebuildChains :one
+SELECT count(*)::int AS n FROM ctxflow_span_rebuild_chains($1::text, false, NULL, NULL, $2::int)
+`
+
+type CountPendingRebuildChainsParams struct {
+	Tag     string
+	MaxRows int32
+}
+
+// Chains whose projection tag is not the code's, up to a limit: one call to the function, no per-chain work.
+func (q *Queries) CountPendingRebuildChains(ctx context.Context, arg CountPendingRebuildChainsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countPendingRebuildChains, arg.Tag, arg.MaxRows)
+	var n int32
+	err := row.Scan(&n)
+	return n, err
+}
+
+const currentRole = `-- name: CurrentRole :one
+SELECT r.rolname::text AS name, coalesce(r.rolsuper, false)::bool AS superuser, coalesce(r.rolbypassrls, false)::bool AS bypass_rls
+FROM pg_catalog.pg_roles r
+WHERE r.rolname = current_user
+`
+
+type CurrentRoleRow struct {
+	Name      string
+	Superuser bool
+	BypassRls bool
+}
+
+// The database role of the connection and whether it skips row-level security.
+func (q *Queries) CurrentRole(ctx context.Context) (CurrentRoleRow, error) {
+	row := q.db.QueryRow(ctx, currentRole)
+	var i CurrentRoleRow
+	err := row.Scan(&i.Name, &i.Superuser, &i.BypassRls)
+	return i, err
+}
+
+const ingestAgeSeconds = `-- name: IngestAgeSeconds :one
+SELECT coalesce(extract(epoch FROM (now() - ctxflow_last_ingest()))::float8, -1)::float8 AS age
+`
+
+// Age in seconds of the newest ledger event of the whole deployment (ctxflow_last_ingest), by the database clock;
+// -1 when there is none. One primary-key lookup.
+func (q *Queries) IngestAgeSeconds(ctx context.Context) (float64, error) {
+	row := q.db.QueryRow(ctx, ingestAgeSeconds)
+	var age float64
+	err := row.Scan(&age)
+	return age, err
+}
+
 const ping = `-- name: Ping :one
 SELECT 1
 `
