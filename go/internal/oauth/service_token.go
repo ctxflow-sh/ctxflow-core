@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 )
 
@@ -311,11 +312,11 @@ type issueParams struct {
 
 // issueRefresh stores a new refresh token and, on a refresh, rotates the old row in the same transaction.
 func (s *Service) issueRefresh(ctx context.Context, p issueParams, now time.Time) (string, error) {
-	raw, err := Random(32, Letters)
+	raw, err := randx.String(32, randx.Letters)
 	if err != nil {
 		return "", err
 	}
-	id, err := Random(32, Alphanumeric)
+	id, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return "", err
 	}
@@ -339,7 +340,7 @@ func (s *Service) issueRefresh(ctx context.Context, p issueParams, now time.Time
 
 // accessClaims are the claims of an access token (RFC 9068), with the organization of the grant.
 func (s *Service) accessClaims(p issueParams, iat, exp int64) (map[string]any, error) {
-	jti, err := Random(32, Alphanumeric)
+	jti, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return nil, err
 	}

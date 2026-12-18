@@ -13,6 +13,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
@@ -269,7 +270,7 @@ func (s *Accounts) RequestMagicLink(ctx context.Context, in MagicLinkInput) erro
 	if !s.cfg.Methods.Has(MethodMagicLink) {
 		return failure(404, "", "Sign-in by email link is not enabled.")
 	}
-	token, err := randomString(32, alphaMagic)
+	token, err := randx.String(32, alphaMagic)
 	if err != nil {
 		return err
 	}
@@ -427,7 +428,7 @@ func (s *Accounts) DeleteRequest(ctx context.Context, user User, callbackURL str
 	if err := s.assertDeletable(ctx, user.ID); err != nil {
 		return err
 	}
-	token, err := randomString(32, alphaToken)
+	token, err := randx.String(32, alphaToken)
 	if err != nil {
 		return err
 	}
