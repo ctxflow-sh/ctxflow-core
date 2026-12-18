@@ -28,7 +28,7 @@ The layer of a file is its name. The `layers` analyzer enforces it (see [Enforce
 | ----------------------- | ---------------------------------------------------- | -------------------------------------------------- |
 | `repo*.go`, sqlc output | `pgx`, `go-jet`, the database handle                 | `net/http`, the contract, other modules' internals |
 | `service*.go`           | the repos and rules of its module, `context`, `slog` | `net/http`, the contract, `pgx`, `go-jet`          |
-| `rules*.go`             | the standard library                                 | everything else: it is pure                        |
+| `rules*.go`             | the standard library, `internal/platform` helpers, pure packages of other modules | `platform/db`, `os`, `net`, I/O, repos and services: it is pure |
 | `http*.go`              | `net/http`, the contract, services, repos            | `pgx`, `go-jet`, SQL                               |
 
 ## Libraries

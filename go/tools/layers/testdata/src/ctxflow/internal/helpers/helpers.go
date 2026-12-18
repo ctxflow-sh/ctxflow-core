@@ -48,3 +48,17 @@ func plain(v int) *int { return &v }
 type holder struct{}
 
 func (holder) method() {}
+
+// An alias is read through: an alias of a type of this module is domain code, an alias of a standard-library type is not.
+type project = projects.Project
+
+type names = []string
+
+func viaAlias[T any](v T, p project) {}
+
+func ofNames[T any](v T, n names) {} // want `ofNames is a general utility`
+
+// A method of a generic type is a method: allowed.
+type bag[T any] struct{ items []T }
+
+func (b *bag[T]) put(v T) { b.items = append(b.items, v) }
