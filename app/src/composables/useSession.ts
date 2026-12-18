@@ -17,7 +17,9 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A failed read says nothing about the sign-in when it was throttled (429), a server error (5xx) or no answer at all. */
 function isTransient(status: number | undefined): boolean {
-  return status === undefined || status === 0 || status === 429 || status >= 500;
+  return (
+    status === undefined || status === 0 || status === 429 || status >= 500
+  );
 }
 
 /**
@@ -28,7 +30,7 @@ function isTransient(status: number | undefined): boolean {
 export async function loadSession(): Promise<AuthSession | null> {
   let failure: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-    if (attempt > 0) await wait(RETRY_DELAYS_MS[attempt - 1]);
+    if (attempt > 0) await wait(RETRY_DELAYS_MS[attempt - 1] ?? 0);
     try {
       const { data, error } = await useAuthClient().getSession();
       if (error === null || error === undefined) {
@@ -45,5 +47,7 @@ export async function loadSession(): Promise<AuthSession | null> {
     }
   }
   if (session.value !== undefined) return session.value;
-  throw failure instanceof Error ? failure : new Error("The session could not be read");
+  throw failure instanceof Error
+    ? failure
+    : new Error("The session could not be read");
 }

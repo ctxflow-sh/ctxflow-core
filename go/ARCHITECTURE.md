@@ -108,13 +108,13 @@ already hidden from every read.
 - A job is a name, an interval and a function (`Run`, or `Report` when it returns the counts of the run, which the test
   build route answers with). A module registers its jobs on the runner when it is built:
 
-  | Job            | Module       | Interval | Does                                                                                                                                              |
-  | -------------- | ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `purge:sweep`  | `purge`      | 1 hour   | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
-  | `text:sweep`   | `retention`  | 1 hour   | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
-  | `ledger:sweep` | `retention`  | 1 hour   | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
-  | `auth:sweep`   | `oauth`      | 1 hour   | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
-  | `span:rebuild` | `projection` | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                     |
+  | Job            | Module       | Interval  | Does                                                                                                                                              |
+  | -------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `purge:sweep`  | `purge`      | 1 hour    | First erases the end-user data past its grace period (`erasure`), then deletes for good the environments, projects and organizations past theirs. |
+  | `text:sweep`   | `retention`  | 1 hour    | Expires the text past the retention of its project (the row stays, `value` null).                                                                 |
+  | `ledger:sweep` | `retention`  | 1 hour    | Deletes `span_text`, `span` and ledger rows below the retention cut of each environment.                                                          |
+  | `auth:sweep`   | `oauth`      | 1 hour    | Deletes expired OAuth tokens, assertions, verification rows and idle clients.                                                                     |
+  | `span:rebuild` | `projection` | on demand | The background rebuild of the span projection (see its package). Not claimed by activity, no `job_run` row.                                       |
 
   The erasure runs inside `purge:sweep` (first, in the same locked run) and the report is `{erasures, ...purge}`.
 

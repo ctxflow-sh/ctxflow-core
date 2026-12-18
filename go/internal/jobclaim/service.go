@@ -6,6 +6,7 @@ package jobclaim
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync/atomic"
@@ -102,7 +103,7 @@ func (t *Trigger) WarnMissingRows(ctx context.Context) {
 		return err
 	})
 	if err != nil {
-		t.log.Error("job_run check failed", "error", err.Error())
+		t.log.Error("job_run check failed", "error", fmt.Errorf("list job rows: %w", err).Error())
 		return
 	}
 	for _, j := range t.runner.Schedule() {

@@ -24,9 +24,5 @@ func claimJobs(ctx context.Context, tx db.Unscoped, due []jobs.Job) ([]string, e
 
 // listJobNames returns the names of the jobs that have a row in job_run.
 func listJobNames(ctx context.Context, tx db.Unscoped) ([]string, error) {
-	names, err := New(db.Q(tx)).ListNames(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list job rows: %w", err)
-	}
-	return names, nil
+	return New(db.Q(tx)).ListNames(ctx)
 }
