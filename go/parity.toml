@@ -42,4 +42,8 @@ files = [
   "tests/integration/end-user-shared-trace.test.ts",
   "tests/integration/demo-agent.test.ts",
   "tests/integration/url-redact.test.ts",
+  "tests/integration/read-api.test.ts",
+  "tests/integration/span-read.test.ts",
+  "tests/integration/text-retention.test.ts",
+  "tests/integration/mcp.test.ts",
 ]
