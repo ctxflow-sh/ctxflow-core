@@ -124,7 +124,11 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins}
+	oauthCfg, err := oauth.ParseEnv(os.LookupEnv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	authCfg := auth.Config{Secret: cfg.AuthSecret, BaseURL: cfg.BaseURL, TrustedIPHeader: cfg.TrustedIPHeader, InstanceAdmins: cfg.InstanceAdmins, OAuthOff: !oauthCfg.Enabled}
 	authenticator := auth.NewAuthenticator(auth.NewService(pool), authCfg)
 	contract := api.New(api.Config{Auth: authenticator, Logger: logger, Version: version})
 	licenses := license.NewService(pool, licenseCfg, logger)
@@ -146,7 +150,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	accounts := auth.NewAccounts(pool, acfg, mailer, purger, logger)
 	auth.RegisterRoutes(contract, accounts, authenticator, authCfg)
-	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, authenticator, logger)
+	oauthSvc, err := registerOAuth(ctx, contract, pool, runner, cfg, oauthCfg, authenticator, logger)
 	if err != nil {
 		return err
 	}
@@ -290,11 +294,7 @@ func startJobs(ctx context.Context, logger *slog.Logger, cfg config.Serve, runne
 }
 
 // registerOAuth builds the OAuth server, mounts its routes and registers its sweep job.
-func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg config.Serve, sessions oauth.Sessions, logger *slog.Logger) (*oauth.Service, error) {
-	oauthCfg, err := oauth.ParseEnv(os.LookupEnv)
-	if err != nil {
-		return nil, fmt.Errorf("invalid configuration:\n%w", err)
-	}
+func registerOAuth(ctx context.Context, contract *api.API, pool *db.Pool, runner *jobs.Runner, cfg config.Serve, oauthCfg oauth.Config, sessions oauth.Sessions, logger *slog.Logger) (*oauth.Service, error) {
 	svc := oauth.NewService(pool, oauthCfg, oauth.NewIdentity(cfg.BaseURL), cfg.AuthSecret, oauth.NewFetcher(), logger)
 	if oauthCfg.Enabled {
 		if err := svc.Prepare(ctx); err != nil {

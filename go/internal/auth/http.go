@@ -24,6 +24,9 @@ type Config struct {
 	TrustedIPHeader string
 	// InstanceAdmins are the emails of the instance administrators (CTXFLOW_INSTANCE_ADMINS).
 	InstanceAdmins string
+	// OAuthOff is true when the OAuth server is off (CTXFLOW_OAUTH=off): a JWT-shaped bearer is then no access token,
+	// and the 401 challenge on a contract route is a plain `Bearer`.
+	OAuthOff bool
 }
 
 // Authenticator implements guard.Authenticator on the better-auth data. Build it with
@@ -34,13 +37,15 @@ type Authenticator struct {
 	secret string
 	cookie CookieNames
 	admins map[string]bool
+	// oauthOff: a JWT-shaped bearer is not an access token (see Config.OAuthOff).
+	oauthOff bool
 }
 
 var _ guard.Authenticator = (*Authenticator)(nil)
 
 // NewAuthenticator returns the Authenticator for cfg that checks through svc.
 func NewAuthenticator(svc *Service, cfg Config) *Authenticator {
-	return &Authenticator{svc: svc, secret: cfg.Secret, cookie: CookieNamesFor(cfg.BaseURL), admins: InstanceAdmins(cfg.InstanceAdmins)}
+	return &Authenticator{svc: svc, secret: cfg.Secret, cookie: CookieNamesFor(cfg.BaseURL), admins: InstanceAdmins(cfg.InstanceAdmins), oauthOff: cfg.OAuthOff}
 }
 
 // Session returns the signed-in user, or UNAUTHORIZED.
@@ -114,7 +119,7 @@ func (a *Authenticator) Caller(r *http.Request, want guard.Permissions) (guard.C
 		cred = guard.CredentialKey
 		p, err = a.svc.KeyPrincipal(r.Context(), kind, secret)
 		a.keyFailure(r.Context(), err)
-	case presentedToken(r):
+	case !a.oauthOff && presentedToken(r):
 		// An OAuth access token is valid on the MCP server only; there is none on a contract route.
 		setHeader(r.Context(), "WWW-Authenticate", `Bearer error="invalid_token"`)
 		err = apierr.NewUnauthorized()
@@ -162,7 +167,7 @@ func presentedKey(r *http.Request) (KeyKind, string, bool) {
 }
 
 // presentedToken is true for a bearer secret shaped like a JWT, as the TypeScript server treats an
-// OAuth access token (OAuth is on there unless CTXFLOW_OAUTH=off, which is not read here).
+// OAuth access token (when OAuth is on).
 func presentedToken(r *http.Request) bool {
 	secret, ok := BearerSecret(r.Header.Get("Authorization"))
 	return ok && LooksLikeJWT(secret)
