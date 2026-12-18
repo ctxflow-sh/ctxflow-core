@@ -2,6 +2,7 @@ package organizations
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -533,16 +534,22 @@ func (c *call) invitationBody() (string, error) {
 	return *b.InvitationID, nil
 }
 
-func (rt *routes) accept(c *call) (any, error) {
+// onInvitation reads the invitation id of the body and runs act as the caller on it.
+func onInvitation[T any](c *call, act func(ctx context.Context, caller Caller, invitationID string) (T, error)) (T, error) {
+	var zero T
 	id, err := c.invitationBody()
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	caller, err := c.caller()
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
-	out, err := rt.svc.Accept(c.r.Context(), caller, id)
+	return act(c.r.Context(), caller, id)
+}
+
+func (rt *routes) accept(c *call) (any, error) {
+	out, err := onInvitation(c, rt.svc.Accept)
 	if err != nil {
 		return nil, err
 	}
@@ -550,15 +557,7 @@ func (rt *routes) accept(c *call) (any, error) {
 }
 
 func (rt *routes) reject(c *call) (any, error) {
-	id, err := c.invitationBody()
-	if err != nil {
-		return nil, err
-	}
-	caller, err := c.caller()
-	if err != nil {
-		return nil, err
-	}
-	inv, err := rt.svc.Reject(c.r.Context(), caller, id)
+	inv, err := onInvitation(c, rt.svc.Reject)
 	if err != nil {
 		return nil, err
 	}
@@ -566,15 +565,7 @@ func (rt *routes) reject(c *call) (any, error) {
 }
 
 func (rt *routes) cancel(c *call) (any, error) {
-	id, err := c.invitationBody()
-	if err != nil {
-		return nil, err
-	}
-	caller, err := c.caller()
-	if err != nil {
-		return nil, err
-	}
-	inv, err := rt.svc.Cancel(c.r.Context(), caller, id)
+	inv, err := onInvitation(c, rt.svc.Cancel)
 	if err != nil {
 		return nil, err
 	}

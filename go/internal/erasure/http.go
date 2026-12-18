@@ -135,6 +135,21 @@ func scopeOf(t guard.Tenant, projectID string) Scope {
 }
 
 // requireUser is the id of the signed-in user: an erasure records who asked, so a service key cannot.
+// userAction is the handler of an action on one end user, taken by the signed-in caller.
+func userAction(act func(ctx context.Context, scope Scope, userID, by string) (Result, error)) func(context.Context, guard.Tenant, *userInput) (*resultOutput, error) {
+	return func(ctx context.Context, t guard.Tenant, in *userInput) (*resultOutput, error) {
+		by, err := requireUser(t)
+		if err != nil {
+			return nil, err
+		}
+		r, err := act(ctx, scopeOf(t, in.ProjectID), in.Body.UserID, by)
+		if err != nil {
+			return nil, err
+		}
+		return &resultOutput{Body: toResultBody(r)}, nil
+	}
+}
+
 func requireUser(t guard.Tenant) (string, error) {
 	id := tenant.From(t).UserID
 	if id == "" {
@@ -170,30 +185,10 @@ func Register(a *api.API, s *Service) {
 	api.Register(a, endUsers("eraseEndUser", http.MethodPost, "/erase", "Requests the erasure of one end user's data",
 		"The traces where the user appears are hidden and erased for good after the grace period; an owner or an admin can cancel until then.",
 		apierr.NotFound, apierr.Conflict),
-		perm, func(ctx context.Context, t guard.Tenant, in *userInput) (*resultOutput, error) {
-			by, err := requireUser(t)
-			if err != nil {
-				return nil, err
-			}
-			r, err := s.Request(ctx, scopeOf(t, in.ProjectID), in.Body.UserID, by)
-			if err != nil {
-				return nil, err
-			}
-			return &resultOutput{Body: toResultBody(r)}, nil
-		})
+		perm, userAction(s.Request))
 	api.Register(a, endUsers("cancelEndUserErasure", http.MethodPost, "/erase/cancel", "Cancels the pending erasure of one end user",
 		"Inside its grace period: the data comes back.", apierr.NotFound, apierr.Conflict),
-		perm, func(ctx context.Context, t guard.Tenant, in *userInput) (*resultOutput, error) {
-			by, err := requireUser(t)
-			if err != nil {
-				return nil, err
-			}
-			r, err := s.Cancel(ctx, scopeOf(t, in.ProjectID), in.Body.UserID, by)
-			if err != nil {
-				return nil, err
-			}
-			return &resultOutput{Body: toResultBody(r)}, nil
-		})
+		perm, userAction(s.Cancel))
 	api.Register(a, endUsers("listEndUserErasures", http.MethodGet, "/erasures", "Pending erasures of a project",
 		"Oldest first. Owner and admin only: it lists `user.id` values.", apierr.NotFound),
 		perm, func(ctx context.Context, t guard.Tenant, in *projectPath) (*pendingOutput, error) {

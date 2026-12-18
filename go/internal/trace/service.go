@@ -10,6 +10,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 )
 
@@ -449,14 +450,8 @@ func detailSpans(ctx context.Context, tx db.TenantTx, env db.Environment, traceR
 
 // missingParents counts the spans whose parent span the trace has no version of.
 func (s *Service) missingParents(ctx context.Context, tx db.TenantTx, env db.Environment, traceRef string, spans []SpanSummary) (int, error) {
-	seen := map[string]bool{}
-	var parents []string
-	for _, sp := range spans {
-		if sp.ParentSpanID != nil && !seen[*sp.ParentSpanID] {
-			seen[*sp.ParentSpanID] = true
-			parents = append(parents, *sp.ParentSpanID)
-		}
-	}
+	withParent := slicesx.Filter(spans, func(sp SpanSummary) bool { return sp.ParentSpanID != nil })
+	parents := slicesx.Distinct(withParent, func(sp SpanSummary) string { return *sp.ParentSpanID })
 	if len(parents) == 0 {
 		return 0, nil
 	}

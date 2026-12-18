@@ -19,6 +19,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -105,7 +106,7 @@ func (s *Service) write(ctx context.Context, fn func(context.Context, db.Unscope
 
 // Prepare stores what the plugin stores when it starts: the protected resource.
 func (s *Service) Prepare(ctx context.Context) error {
-	id, err := Random(32, Alphanumeric)
+	id, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return err
 	}
@@ -251,7 +252,7 @@ func (s *Service) createKey(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("encode key: %w", err)
 	}
-	id, err := Random(32, Alphanumeric)
+	id, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return err
 	}

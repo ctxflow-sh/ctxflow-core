@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 )
 
 // clientInsert turns a client to store into the parameters of its row.
@@ -38,11 +39,11 @@ func (s *Service) hasRoom(ctx context.Context, now time.Time) (bool, error) {
 
 // twoIDs returns the row ids of a new client and of its link to the resource.
 func twoIDs() (string, string, error) {
-	a, err := Random(32, Alphanumeric)
+	a, err := randx.String(32, randx.Alphanumeric)
 	if err != nil {
 		return "", "", err
 	}
-	b, err := Random(32, Alphanumeric)
+	b, err := randx.String(32, randx.Alphanumeric)
 	return a, b, err
 }
 
@@ -61,7 +62,7 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 	if !room {
 		return nil, &Refusal{Status: 429, Code: "temporarily_unavailable", Description: "too many clients registered recently, try again later"}
 	}
-	clientID, err := Random(32, Letters)
+	clientID, err := randx.String(32, randx.Letters)
 	if err != nil {
 		return nil, err
 	}

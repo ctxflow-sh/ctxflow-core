@@ -2,15 +2,13 @@ package credentials
 
 import (
 	"context"
-	"crypto/rand"
-	"fmt"
 	"log/slog"
-	"math/big"
 	"sync/atomic"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/randx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/secretbox"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
@@ -169,11 +167,11 @@ func (s *Service) expiry(kind Kind, requested *int) (int, error) {
 // mint generates a secret, stores its hash as the api-key plugin does and returns the row with the secret.
 func (s *Service) mint(ctx context.Context, kind Kind, referenceID, name string, days int, metadata string) (Created, error) {
 	s.sweepExpired(ctx)
-	secret, err := randomString(secretLength, secretAlphabet)
+	secret, err := randx.String(secretLength, secretAlphabet)
 	if err != nil {
 		return Created{}, err
 	}
-	id, err := randomString(idLength, idAlphabet)
+	id, err := randx.String(idLength, idAlphabet)
 	if err != nil {
 		return Created{}, err
 	}
@@ -207,20 +205,6 @@ func (s *Service) sweepExpired(ctx context.Context) {
 	if err != nil {
 		s.log.Error("delete expired credentials failed", "error", err.Error())
 	}
-}
-
-// randomString returns n characters of alphabet, drawn uniformly from the system random source.
-func randomString(n int, alphabet string) (string, error) {
-	out := make([]byte, n)
-	limit := big.NewInt(int64(len(alphabet)))
-	for i := range out {
-		v, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			return "", fmt.Errorf("random source: %w", err)
-		}
-		out[i] = alphabet[v.Int64()]
-	}
-	return string(out), nil
 }
 
 // read runs fn in a read-only transaction outside any tenant (the apikey table has no policy).

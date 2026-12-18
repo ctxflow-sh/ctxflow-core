@@ -57,23 +57,16 @@ type DetailBody struct {
 	Versions VersionsBody                `json:"versions"`
 }
 
-func nullable[T any](v *T) api.Nullable[T] {
-	if v == nil {
-		return api.Nullable[T]{}
-	}
-	return api.Some(*v)
-}
-
 func toBody(d Detail) DetailBody {
 	items := make([]WriteBody, len(d.Versions.Items))
 	for i, w := range d.Versions.Items {
 		items[i] = WriteBody{
-			Version: w.Version, WrittenAt: w.WrittenAt, Writer: w.Writer, Status: w.Status, Span: nullable(w.Span),
-			Turn: nullable(w.Turn), StepsAbove: w.StepsAbove, StepsBelow: w.StepsBelow, Origin: nullable(w.Origin),
+			Version: w.Version, WrittenAt: w.WrittenAt, Writer: w.Writer, Status: w.Status, Span: api.NullableOf(w.Span),
+			Turn: api.NullableOf(w.Turn), StepsAbove: w.StepsAbove, StepsBelow: w.StepsBelow, Origin: api.NullableOf(w.Origin),
 		}
 	}
 	return DetailBody{
-		EnvironmentID: d.EnvironmentID, SourceID: d.SourceID, Source: d.Source, ID: d.ID, Summary: nullable(d.Summary),
+		EnvironmentID: d.EnvironmentID, SourceID: d.SourceID, Source: d.Source, ID: d.ID, Summary: api.NullableOf(d.Summary),
 		Versions: VersionsBody{Items: items, NextCursor: d.Versions.NextCursor},
 	}
 }

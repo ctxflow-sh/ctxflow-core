@@ -356,6 +356,12 @@ func parseObjectOrdered(text string) (keys []string, members map[string]any, ok 
 	if err != nil || p.pos != len(p.b) || !isObj {
 		return nil, nil, false
 	}
+	return propertyOrder(order), obj, true
+}
+
+// propertyOrder sorts keys given in insertion order the way a JavaScript object lists them: the array indexes
+// ascending first, then the other keys in insertion order.
+func propertyOrder(order []string) []string {
 	var indexed, named []string
 	for _, k := range order {
 		if _, isIndex := arrayIndex(k); isIndex {
@@ -369,7 +375,7 @@ func parseObjectOrdered(text string) (keys []string, members map[string]any, ok 
 		y, _ := arrayIndex(b)
 		return cmp.Compare(x, y)
 	})
-	return append(indexed, named...), obj, true
+	return append(indexed, named...)
 }
 
 // arrayIndex reports whether key is a canonical array index (0 to 2^32-2 without leading zeros).

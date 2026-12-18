@@ -12,7 +12,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/lookup"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
@@ -487,19 +486,4 @@ func (s *Service) pick(ctx context.Context, tx db.Handle, c Caller, ref OrgRef) 
 		err = errOrgNotFound
 	}
 	return o, err == nil, err
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-// visibleInvitations hides the invitations to the creator role from a member who is not one.
-func visibleInvitations(list []Invitation, memberRole string) []Invitation {
-	if hasRole(memberRole, creatorRole) {
-		return list
-	}
-	return slicesx.Filter(list, func(i Invitation) bool { return !hasRole(deref(i.Role), creatorRole) })
 }

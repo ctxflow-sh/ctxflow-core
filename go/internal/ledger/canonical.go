@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsonx"
 )
 
 // EnvelopeVersion is the version of the hashed envelope; bump it if the envelope fields change.
@@ -70,7 +72,7 @@ func writeValue(b *strings.Builder, value any) error {
 		if !utf8.ValidString(v) {
 			return fmt.Errorf("%w: string is not valid UTF-8", ErrUnsupported)
 		}
-		writeString(b, v)
+		jsonx.WriteQuoted(b, v)
 	case []any:
 		return writeArray(b, v)
 	case map[string]any:
@@ -109,7 +111,7 @@ func writeObject(b *strings.Builder, members map[string]any) error {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		writeString(b, key)
+		jsonx.WriteQuoted(b, key)
 		b.WriteByte(':')
 		if err := writeValue(b, members[key]); err != nil {
 			return err
@@ -147,39 +149,6 @@ func firstUnit(r rune) rune {
 
 // jsonNumber is the number grammar of RFC 8259.
 var jsonNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
-
-const hexDigits = "0123456789abcdef"
-
-// writeString writes a JSON string as JSON.stringify does: only the quote, the backslash and the
-// control characters below U+0020 are escaped.
-func writeString(b *strings.Builder, s string) {
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"':
-			b.WriteString(`\"`)
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == '\b':
-			b.WriteString(`\b`)
-		case r == '\f':
-			b.WriteString(`\f`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r < 0x20:
-			b.WriteString(`\u00`)
-			b.WriteByte(hexDigits[r>>4])
-			b.WriteByte(hexDigits[r&0xF])
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-}
 
 func writeNumber(b *strings.Builder, value any) error {
 	var f float64
@@ -277,19 +246,19 @@ func ContentHash(canonicalPayload string) string {
 func EnvelopeCanonical(meta EnvelopeMeta, canonicalPayload string) string {
 	var b strings.Builder
 	b.WriteString(`{"environment":`)
-	writeString(&b, meta.EnvironmentID)
+	jsonx.WriteQuoted(&b, meta.EnvironmentID)
 	b.WriteString(`,"kind":`)
-	writeString(&b, meta.Kind)
+	jsonx.WriteQuoted(&b, meta.Kind)
 	b.WriteString(`,"payload":`)
 	b.WriteString(canonicalPayload)
 	b.WriteString(`,"project":`)
-	writeString(&b, meta.ProjectID)
+	jsonx.WriteQuoted(&b, meta.ProjectID)
 	b.WriteString(`,"receivedAt":`)
-	writeString(&b, meta.ReceivedAt)
+	jsonx.WriteQuoted(&b, meta.ReceivedAt)
 	b.WriteString(`,"seq":`)
 	b.WriteString(strconv.FormatInt(meta.Seq, 10))
 	b.WriteString(`,"tenant":`)
-	writeString(&b, meta.TenantID)
+	jsonx.WriteQuoted(&b, meta.TenantID)
 	b.WriteString(`,"v":`)
 	b.WriteString(strconv.Itoa(EnvelopeVersion))
 	b.WriteByte('}')

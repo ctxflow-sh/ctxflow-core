@@ -6,6 +6,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/tenant"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -89,15 +90,8 @@ func (s *Service) Events(ctx context.Context, c tenant.Context, projectID, envir
 		if err != nil {
 			return err
 		}
-		var traces []string
-		seen := map[string]bool{}
-		for _, r := range rows {
-			if r.TraceID != nil && !seen[*r.TraceID] {
-				seen[*r.TraceID] = true
-				traces = append(traces, *r.TraceID)
-			}
-		}
-		hidden, err := loadHidden(ctx, tx, sc, environmentID, traces)
+		traced := slicesx.Filter(rows, func(r EventsAfterRow) bool { return r.TraceID != nil })
+		hidden, err := loadHidden(ctx, tx, sc, environmentID, slicesx.Distinct(traced, func(r EventsAfterRow) string { return *r.TraceID }))
 		if err != nil {
 			return err
 		}
@@ -119,15 +113,7 @@ func (s *Service) Texts(ctx context.Context, c tenant.Context, projectID, enviro
 		if err != nil {
 			return err
 		}
-		var traces []string
-		seen := map[string]bool{}
-		for _, r := range rows {
-			if !seen[r.TraceID] {
-				seen[r.TraceID] = true
-				traces = append(traces, r.TraceID)
-			}
-		}
-		hidden, err := loadHidden(ctx, tx, sc, environmentID, traces)
+		hidden, err := loadHidden(ctx, tx, sc, environmentID, slicesx.Distinct(rows, func(r TextAfterRow) string { return r.TraceID }))
 		if err != nil {
 			return err
 		}

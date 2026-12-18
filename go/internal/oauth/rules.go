@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -160,26 +159,6 @@ func Challenge(enabled bool, id Identity, tokenSent bool) string {
 		value = `Bearer error="invalid_token", resource_metadata="` + id.ResourceMetadataURL() + `"`
 	}
 	return value
-}
-
-// Alphabets of generated values.
-const (
-	Letters      = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-	Alphanumeric = Letters + "0123456789"
-)
-
-// Random returns n random characters of alphabet.
-func Random(n int, alphabet string) (string, error) {
-	out := make([]byte, n)
-	limit := big.NewInt(int64(len(alphabet)))
-	for i := range out {
-		v, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			return "", fmt.Errorf("random: %w", err)
-		}
-		out[i] = alphabet[v.Int64()]
-	}
-	return string(out), nil
 }
 
 func symmetricKey(secret string) []byte {
