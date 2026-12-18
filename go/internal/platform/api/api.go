@@ -14,6 +14,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -319,6 +320,11 @@ func (a *API) failure(where string, err error, declared map[apierr.Code]bool) *e
 			return fromDomain(de, declared)
 		}
 		a.log.Error("request failed: undeclared error", "operation", where, "code", string(de.Code), "error", err.Error())
+		return newEnvelope(apierr.Internal, false, "", nil)
+	}
+	if errors.Is(err, context.Canceled) {
+		// The request context ends only when the client goes away (shutdown keeps it alive): not a server fault.
+		a.log.Info("request cancelled by the client", "operation", where)
 		return newEnvelope(apierr.Internal, false, "", nil)
 	}
 	a.log.Error("request failed", "operation", where, "error", err.Error())
