@@ -13,7 +13,7 @@ internal/<module>/           one package per domain module, like server/<module>
     http.go                  transport: reads the request, calls service or repo, writes the response
 internal/platform/<x>/       cross-cutting code: config, db, httpserver, logging, api (the HTTP contract layer),
                              apierr (the error catalogue and the domain error)
-tools/quality/               the ratchet (see Gates)
+tools/quality/               the ratchet, its own module (see Gates)
 ```
 
 Dependencies go one way: `http -> service -> repo`. Rules are pure and any layer may call them. Reads may go `http -> repo`. A module never imports the internals of another module; it defines the small interface it needs (the consumer defines the interface). There is no `utils` package, no global state and no DI framework: `main` builds the objects and passes them down. The one exception is the process-wide settings of huma, set once in `api.installGlobals` (see the contract layer).
@@ -199,8 +199,8 @@ Run from `go/` with `make check` (CI runs the same):
 - `sqlc diff` and `sqlc vet`: the generated `*_sqlc.go` is current and no query touches the tenant scope. No database needed.
 - `golangci-lint` v2 (`.golangci.yml`): staticcheck, govet, errcheck, gosec, unused, gocognit (max 15), revive (exported symbols documented), dupl, misspell, depguard, nolintlint and `layers` (the analyzer below), with gofmt and goimports as formatters. `make fmt` formats. `make` runs a golangci-lint build with `layers` inside (`bin/custom-gcl`, built from `.custom-gcl.yml`; `make lint-bin`).
 - `govulncheck ./...`.
-- The ratchet: `go run ./tools/quality` counts the suppression directives (nolint, nosec, lint:ignore) and `dupl`, and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. Do not edit the baseline by hand.
-  - `dupl` is the number of clone groups of at least 50 tokens (the dupl algorithm, the library that golangci-lint uses, imported by `tools/quality`) in the hand-written Go code. A group is a set of two or more places with the same token sequence, however many places it has. The generated code (`*_sqlc.go`, `internal/platform/db/jet`), `testdata` and test files are not counted. The `dupl` linter of golangci-lint stays at its default threshold and stops large clones; the ratchet catches the small ones.
+- The ratchet: `make quality` (`tools/quality`, a module of its own so that `dupl` stays out of `go.mod`) counts the suppression directives (nolint, nosec, lint:ignore) and `dupl`, and compares them with `quality-baseline.json`. A metric that rises fails; a baseline above the actual value fails too, so the file only goes down. Do not edit the baseline by hand.
+  - `dupl` is the number of clone groups of at least 50 tokens (the dupl algorithm, the library that golangci-lint uses, a dependency of `tools/quality` only) in the hand-written Go code. A group is a set of two or more places with the same token sequence, however many places it has. The generated code (`*_sqlc.go`, `internal/platform/db/jet`), `testdata` and test files are not counted. The `dupl` linter of golangci-lint stays at its default threshold and stops large clones; the ratchet catches the small ones.
   - The TypeScript ratchet (`pnpm quality`) also runs jscpd over the Go and SQL sources (`.jscpd.go.json`: hand-written `go/**/*.go` and the `queries*.sql` files; not the generated code, the SPA bundle or the baseline migration). Its metrics are `jscpd-go/clones` and `jscpd-go/duplicatedLinesPct`.
 
 ## Enforced rules
