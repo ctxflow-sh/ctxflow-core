@@ -111,7 +111,9 @@ sql:
         package: projection
         out: internal/projection
   - <<: *module
-    queries: internal/analytics/queries.sql
+    queries:
+      - internal/analytics/queries.sql
+      - internal/analytics/queries_pipelines.sql
     gen:
       go:
         <<: *gogen
