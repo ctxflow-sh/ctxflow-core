@@ -1,1 +1,3 @@
-bin/
+/bin/
+.sqlccheck.yaml
+.sqlccheck-out/

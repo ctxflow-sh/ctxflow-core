@@ -9,3 +9,10 @@ import (
 
 var _ huma.API
 var _ = reflect.TypeOf
+
+func dynamic(v reflect.Value, t reflect.Type) {
+	_ = v.MethodByName("X")    // want `reflect MethodByName calls code chosen at run time`
+	_ = v.Call(nil)            // want `reflect Call calls code chosen at run time`
+	_, _ = t.MethodByName("X") // want `reflect MethodByName calls code chosen at run time`
+	_ = v.Kind()
+}

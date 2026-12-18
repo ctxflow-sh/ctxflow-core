@@ -42,9 +42,9 @@ sqlc:
 	go tool -modfile=tools.mod sqlc generate
 	go tool -modfile=tools.mod sqlc vet
 
-# Fails when the generated code is stale or a query breaks a vet rule.
+# Fails when the generated code is stale, a *_sqlc.go file is not one that sqlc generates, or a query breaks a vet rule.
 sqlc-check:
-	go tool -modfile=tools.mod sqlc diff
+	go run ./tools/sqlccheck
 	go tool -modfile=tools.mod sqlc vet
 
 # go-jet: typed table and column names for dynamic SQL, generated from a LIVE migrated database (unlike sqlc).

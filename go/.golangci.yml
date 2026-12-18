@@ -4,8 +4,10 @@ run:
   timeout: 5m
 
 issues:
-  # Two rules can fire on one line (db.Q(tx).Exec(...)); report each.
+  # Two rules can fire on one line (db.Q(tx).Exec(...)); report each, and never cut the list short.
   uniq-by-line: false
+  max-issues-per-linter: 0
+  max-same-issues: 0
 
 linters:
   default: none

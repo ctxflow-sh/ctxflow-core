@@ -33,7 +33,11 @@ func guardProblems(fsys fs.FS) []string {
 	problems = append(problems, checkGolangci(fsys)...)
 	problems = append(problems, checkCustomGcl(fsys)...)
 	problems = append(problems, checkMakefile(fsys)...)
-	problems = append(problems, checkSources(fsys)...)
+	allowed, err := sqlcFiles(fsys)
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	problems = append(problems, checkSources(fsys, allowed)...)
 	return problems
 }
 
@@ -85,9 +89,14 @@ func checkGolangci(fsys fs.FS) []string {
 	p := onlyKeys(golangciFile, cfg, "version", "run", "issues", "linters", "formatters")
 	p = append(p, onlyKeys(golangciFile+" run", asMap(cfg["run"]), "timeout", "build-tags")...)
 	issues := asMap(cfg["issues"])
-	p = append(p, onlyKeys(golangciFile+" issues", issues, "uniq-by-line")...)
+	p = append(p, onlyKeys(golangciFile+" issues", issues, "uniq-by-line", "max-issues-per-linter", "max-same-issues")...)
 	if v, ok := issues["uniq-by-line"]; ok && v != false {
 		p = append(p, golangciFile+": issues.uniq-by-line must be false")
+	}
+	for _, key := range []string{"max-issues-per-linter", "max-same-issues"} {
+		if v, ok := issues[key]; ok && v != 0 {
+			p = append(p, golangciFile+": issues."+key+" must be 0 (no limit)")
+		}
 	}
 	linters := asMap(cfg["linters"])
 	p = append(p, onlyKeys(golangciFile+" linters", linters, "default", "enable", "exclusions", "settings")...)
@@ -161,7 +170,7 @@ func checkMakefile(fsys fs.FS) []string {
 		return []string{"Makefile: " + err.Error()}
 	}
 	var p []string
-	for _, want := range []string{"LINT := ./bin/custom-gcl", "$(LINT) run ./...", "$(LINT) run --build-tags testbuild ./..."} {
+	for _, want := range []string{"LINT := ./bin/custom-gcl", "$(LINT) run ./...", "$(LINT) run --build-tags testbuild ./...", "go run ./tools/sqlccheck"} {
 		if !strings.Contains(string(mk), want) {
 			p = append(p, "Makefile: missing "+strconv.Quote(want))
 		}
@@ -177,7 +186,7 @@ var (
 
 // checkSources scans the Go files for what the linter cannot see: constraints other than testbuild, GOOS and GOARCH
 // file names, cgo, and *_sqlc.go files that sqlc does not generate. Test files, testdata and nested modules are skipped.
-func checkSources(fsys fs.FS) []string {
+func checkSources(fsys fs.FS, sqlcAllowed map[string]bool) []string {
 	var p []string
 	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -190,7 +199,7 @@ func checkSources(fsys fs.FS) []string {
 			return nil
 		}
 		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
-			p = append(p, checkFile(fsys, name)...)
+			p = append(p, checkFile(fsys, name, sqlcAllowed)...)
 		}
 		return nil
 	})
@@ -205,12 +214,14 @@ func hasGoMod(fsys fs.FS, dir string) bool {
 	return err == nil
 }
 
-func checkFile(fsys fs.FS, name string) []string {
+func checkFile(fsys fs.FS, name string, sqlcAllowed map[string]bool) []string {
 	var p []string
 	if platform.MatchString(name) {
 		p = append(p, name+": a GOOS or GOARCH file name hides the file from the linter")
 	}
-	p = append(p, checkSQLCName(fsys, name)...)
+	if strings.HasSuffix(name, "_sqlc.go") && !sqlcAllowed[name] {
+		p = append(p, name+": not a file sqlc.yaml generates (an output directory, and db, models or one file per query file listed there)")
+	}
 	src, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return append(p, name+": "+err.Error())
@@ -253,20 +264,38 @@ func checkConstraint(name, line string) []string {
 	return nil
 }
 
-// checkSQLCName: sqlc writes db, models and one file per query file. Any other *_sqlc.go is hand-written code with a
-// generated header; sqlc diff (make check) catches a changed generated file.
-func checkSQLCName(fsys fs.FS, name string) []string {
-	base := path.Base(name)
-	if !strings.HasSuffix(base, "_sqlc.go") {
-		return nil
+// sqlcFiles returns the *_sqlc.go files that sqlc.yaml generates: db and models, and one per query file, in each
+// output directory. The files that tools/sqlccheck compares byte by byte are these.
+func sqlcFiles(fsys fs.FS) (map[string]bool, error) {
+	cfg, err := readYAML(fsys, "sqlc.yaml")
+	if err != nil {
+		return nil, err
 	}
-	switch stem := strings.TrimSuffix(base, "_sqlc.go"); {
-	case stem == "db" || stem == "models":
-		return nil
-	case strings.HasSuffix(stem, ".sql"):
-		if _, err := fs.Stat(fsys, path.Join(path.Dir(name), stem)); err == nil {
-			return nil
+	out := map[string]bool{}
+	entries, _ := cfg["sql"].([]any)
+	for _, e := range entries {
+		entry := asMap(e)
+		gen := asMap(asMap(entry["gen"])["go"])
+		dir, _ := gen["out"].(string)
+		suffix, _ := gen["output_files_suffix"].(string)
+		if dir == "" {
+			return nil, fmt.Errorf("sqlc.yaml: an entry has no gen.go.out")
+		}
+		db, models := "db"+suffix+".go", "models"+suffix+".go"
+		if v, ok := gen["output_db_file_name"].(string); ok {
+			db = v
+		}
+		if v, ok := gen["output_models_file_name"].(string); ok {
+			models = v
+		}
+		out[path.Join(dir, db)], out[path.Join(dir, models)] = true, true
+		queries := asStrings(entry["queries"])
+		if q, ok := entry["queries"].(string); ok {
+			queries = []string{q}
+		}
+		for _, q := range queries {
+			out[path.Join(dir, path.Base(q)+suffix+".go")] = true
 		}
 	}
-	return []string{name + ": not a file sqlc generates (db_sqlc.go, models_sqlc.go, or <queries>.sql_sqlc.go next to its .sql file)"}
+	return out, nil
 }

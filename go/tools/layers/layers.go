@@ -197,6 +197,9 @@ func (c *checker) checkImports(f *ast.File) {
 		if err != nil {
 			continue
 		}
+		if spec.Name != nil && spec.Name.Name == "." {
+			c.reportf(spec.Pos(), "import %q: dot imports hide where a name comes from; they are not allowed", p)
+		}
 		if msg := c.importViolation(p); msg != "" {
 			c.reportf(spec.Pos(), "import %q: %s", p, msg)
 		}
@@ -396,8 +399,10 @@ func (c *checker) checkSelector(sel *ast.SelectorExpr) {
 	switch {
 	case isSQLTextMethod(fn):
 		c.checkSQLText(sel, fn)
-	case strings.HasPrefix(pkgPath(fn), jetPrefix) && (fn.Name() == "AS" || fn.Name() == "As"):
-		c.checkJetAlias(sel, fn)
+	case pkgPath(fn) == "reflect" && reflectDynamic[fn.Name()] && !within(c.rel, dbRel):
+		c.reportf(sel.Sel.Pos(), "reflect %s calls code chosen at run time: it is only for internal/platform/db", fn.Name())
+	case strings.HasPrefix(pkgPath(fn), jetPrefix):
+		c.checkJetStrings(sel, fn)
 	}
 }
 
@@ -458,29 +463,86 @@ func (c *checker) isSqlcShape(sel *ast.SelectorExpr) bool {
 	return ok && isPackageLevel(k)
 }
 
-// checkJetAlias: an alias is written between quote characters without escaping. CAST(x).AS(type) inlines text
-// after "::"; any other AS takes only a constant that is a plain identifier.
-func (c *checker) checkJetAlias(sel *ast.SelectorExpr, fn *types.Func) {
-	if c.inDB() || c.inJetOutput() {
+// jetBound are the jet functions whose string argument is bound as a $n parameter.
+var jetBound = setOf("String", "Text", "StringArray")
+
+// reflectDynamic are the reflect methods that call or look up code by a name chosen at run time.
+var reflectDynamic = setOf("Method", "MethodByName", "Call", "CallSlice")
+
+// checkJetStrings applies one rule to every jet function or method with a string parameter, found by its signature:
+// jet writes that string into the SQL unescaped (aliases, window names, constraint names, a cast type...), so the
+// argument must be a constant plain identifier. The value constructors that bind a $n parameter are the exception, and
+// the functions already banned by name are reported once, by that rule. The method must be called directly: a method
+// value would hide its argument.
+func (c *checker) checkJetStrings(sel *ast.SelectorExpr, fn *types.Func) {
+	sig, _ := fn.Type().(*types.Signature)
+	if c.inDB() || c.inJetOutput() || sig == nil || !hasStringParam(sig) {
 		return
 	}
-	if recv := fn.Type().(*types.Signature).Recv(); recv != nil {
-		t := recv.Type()
-		if p, ok := t.(*types.Pointer); ok {
-			t = p.Elem()
-		}
-		if n, ok := t.(*types.Named); ok && n.Obj().Name() == "cast" {
-			c.reportf(sel.Sel.Pos(), "CAST(...).AS inlines its type text: use the typed AS_* casts")
-			return
-		}
+	recv := sig.Recv()
+	if recv == nil && (jetBound[fn.Name()] || jetBanned[fn.Name()] || strings.HasSuffix(fn.Name(), "Column")) {
+		return
+	}
+	if recv != nil && fn.Name() == "AS" && receiverName(recv.Type()) == "cast" {
+		c.reportf(sel.Sel.Pos(), "CAST(...).AS inlines its type text: use the typed AS_* casts")
+		return
 	}
 	call := c.calls[ast.Unparen(sel)]
-	if call != nil && len(call.Args) == 1 {
-		if v := c.pass.TypesInfo.Types[call.Args[0]].Value; v != nil && v.Kind() == constant.String && aliasName.MatchString(constant.StringVal(v)) {
-			return
+	if call == nil {
+		c.reportf(sel.Sel.Pos(), "jet %s takes a string that jet writes unescaped: call it directly so the argument can be checked", fn.Name())
+		return
+	}
+	for i, arg := range call.Args {
+		if !stringParamAt(sig, i) {
+			continue
+		}
+		if !c.plainIdentifier(arg) || call.Ellipsis.IsValid() {
+			c.reportf(arg.Pos(), "jet %s takes a constant plain identifier: jet writes the string unescaped into the SQL", fn.Name())
 		}
 	}
-	c.reportf(sel.Sel.Pos(), "%s takes a constant plain identifier: jet quotes an alias without escaping it", fn.Name())
+}
+
+func (c *checker) plainIdentifier(arg ast.Expr) bool {
+	v := c.pass.TypesInfo.Types[arg].Value
+	return v != nil && v.Kind() == constant.String && aliasName.MatchString(constant.StringVal(v))
+}
+
+func receiverName(t types.Type) string {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if n, ok := t.(*types.Named); ok {
+		return n.Obj().Name()
+	}
+	return ""
+}
+
+func isStringType(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.String
+}
+
+// stringParamAt reports whether argument i goes to a string parameter (the elements of a variadic one included).
+func stringParamAt(sig *types.Signature, i int) bool {
+	n := sig.Params().Len()
+	if n == 0 {
+		return false
+	}
+	if i >= n-1 && sig.Variadic() {
+		if s, ok := sig.Params().At(n - 1).Type().(*types.Slice); ok {
+			return isStringType(s.Elem())
+		}
+	}
+	return i < n && isStringType(sig.Params().At(i).Type())
+}
+
+func hasStringParam(sig *types.Signature) bool {
+	for i := range sig.Params().Len() {
+		if stringParamAt(sig, i) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkCollectArg requires the statement of Collect to be jet's own SelectStatement: a wrapper type that

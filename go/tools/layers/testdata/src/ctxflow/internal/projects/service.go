@@ -25,7 +25,7 @@ func attacks(ctx context.Context, tx db.TenantTx, p *db.Pool) {
 	_, _ = f(ctx, "select 1")
 	g := db.Queryer.Exec // want `db.Queryer runs SQL` `Exec takes SQL text`
 	_ = g
-	run := helper(tx).Query // want `Query takes SQL text` 
+	run := helper(tx).Query // want `Query takes SQL text`
 	_ = run
 	_ = db.WithTenantSwitch(ctx, p, nil) // want `db.WithTenantSwitch is only for internal/purge`
 	_ = db.Open                          // want `db.Open is not available`

@@ -8,7 +8,20 @@ type Expression interface{ x() }
 type SelectStatement interface {
 	Sql() (string, []any)
 	sealed()
+	AsTable(alias string) Table
+	WINDOW(name string) SelectStatement
 }
+
+// Insert is a stub.
+type Insert interface {
+	ON_CONSTRAINT(name string) Insert
+}
+
+// INSERT is a stub.
+func INSERT() Insert { return nil }
+
+// String binds a parameter.
+func String(v string) Expression { return nil }
 
 // Func is a free-text door.
 func Func(name string, e ...Expression) Expression { return nil }
