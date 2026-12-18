@@ -122,6 +122,7 @@ sql:
       - internal/analytics/queries_omissions.sql
       - internal/analytics/queries_health.sql
       - internal/analytics/queries_catalog.sql
+      - internal/analytics/queries_actions.sql
     gen:
       go:
         <<: *gogen

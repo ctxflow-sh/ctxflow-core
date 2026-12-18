@@ -443,6 +443,14 @@ func roundMs(v *float64) *int64 {
 	return &n
 }
 
+// toolTargetOf is the destination a row of the statement holds.
+func toolTargetOf(t targetRow) ToolTarget {
+	return ToolTarget{
+		Protocol: t.Protocol, Method: t.Method, Host: t.Host, System: t.System, Target: t.Target,
+		TemplateDerived: t.TemplateDerived, Calls: t.Calls, Access: t.Access,
+	}
+}
+
 // toolStatsPageOf is the page of the tools and the first destinations of each, as the statement returned them.
 func toolStatsPageOf(window AppliedWindow, offset int, tools []toolRow, targets []targetRow) ToolStatsPage {
 	type found struct {
@@ -456,10 +464,7 @@ func toolStatsPageOf(window AppliedWindow, offset int, tools []toolRow, targets 
 			f = &found{list: []ToolTarget{}, total: t.TargetCount}
 			byTool[t.ToolName] = f
 		}
-		f.list = append(f.list, ToolTarget{
-			Protocol: t.Protocol, Method: t.Method, Host: t.Host, System: t.System, Target: t.Target,
-			TemplateDerived: t.TemplateDerived, Calls: t.Calls, Access: t.Access,
-		})
+		f.list = append(f.list, toolTargetOf(t))
 	}
 	out := ToolStatsPage{Window: window, Items: make([]ToolStat, len(tools))}
 	if len(tools) > 0 {

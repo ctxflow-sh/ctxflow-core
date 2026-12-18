@@ -36,4 +36,6 @@ files = [
   "tests/integration/knowledge-deletes-and-reads.test.ts",
   "tests/integration/pipelines.test.ts",
   "tests/integration/dialects.test.ts",
+  "tests/integration/actions.test.ts",
+  "tests/integration/end-user-sdk-keys.test.ts",
 ]

@@ -122,6 +122,7 @@ func Register(a *api.API, svc *Service) {
 	registerTurns(a, svc)
 	registerAppCalls(a, svc)
 	registerCatalog(a, svc)
+	registerActions(a, svc)
 }
 
 type capabilitiesOutput struct{ Body EnvironmentCapabilitiesBody }
