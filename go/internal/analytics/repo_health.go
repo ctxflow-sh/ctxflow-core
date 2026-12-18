@@ -58,7 +58,7 @@ func loadReceivedDays(ctx context.Context, tx db.TenantTx, env db.Environment, f
 
 // loadIngestEver is whether the environment received any span.
 func loadIngestEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return queried(ctx, "ingest ever", New(db.Q(tx)).IngestEver, IngestEverParams{
+	return db.Queried(ctx, "ingest ever", New(db.Q(tx)).IngestEver, IngestEverParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 	})
 }
@@ -167,7 +167,7 @@ func loadChunkWrites(ctx context.Context, tx db.TenantTx, env db.Environment, fr
 
 // loadChunkWritesEver is whether the environment ever had an index event.
 func loadChunkWritesEver(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return queried(ctx, "chunk writes ever", New(db.Q(tx)).ChunkWritesEver, ChunkWritesEverParams{
+	return db.Queried(ctx, "chunk writes ever", New(db.Q(tx)).ChunkWritesEver, ChunkWritesEverParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 	})
 }

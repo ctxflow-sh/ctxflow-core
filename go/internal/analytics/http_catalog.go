@@ -57,7 +57,6 @@ func (in CatalogChunksInput) document() (*string, error) {
 	return optionalText(in.Source), nil
 }
 
-// registerCatalog declares listCatalogDocuments and listCatalogChunks.
 func registerCatalog(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "listCatalogDocuments", Method: http.MethodGet, Path: "/projects/{projectId}/catalog/documents", Tags: []string{catalogTag},

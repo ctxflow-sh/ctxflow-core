@@ -19,7 +19,6 @@ type healthOutput struct{ Body HealthBody }
 
 type agentsOutput struct{ Body []AgentRef }
 
-// registerHealth declares getEnvironmentHealth and listEnvironmentAgents.
 func registerHealth(a *api.API, svc *Service) {
 	api.Register(a, api.Operation{
 		ID: "getEnvironmentHealth", Method: http.MethodGet, Path: "/environments/{environmentId}/health", Tags: []string{environmentsTag},

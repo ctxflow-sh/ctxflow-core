@@ -61,7 +61,6 @@ type turnDetailOutput struct{ Body TurnDetailBody }
 
 type turnTextOutput struct{ Body TurnText }
 
-// registerTurns declares the conversation and turn reads.
 func registerTurns(a *api.API, svc *Service) {
 	registerRead(a, conversationsTag, "listConversations", "conversations", "Conversations of an environment",
 		"Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). "+

@@ -53,7 +53,7 @@ func loadHopSpans(ctx context.Context, tx db.TenantTx, env db.Environment, wante
 }
 
 func loadIsNamed(ctx context.Context, tx db.TenantTx, env db.Environment, kind, ref string) (bool, error) {
-	return queried(ctx, "artifact named", New(db.Q(tx)).ProvenanceIsNamed, ProvenanceIsNamedParams{
+	return db.Queried(ctx, "artifact named", New(db.Q(tx)).ProvenanceIsNamed, ProvenanceIsNamedParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, Ref: ref, ReceivedFloor: env.ReceivedFrom(),
 	})
 }

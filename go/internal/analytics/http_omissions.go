@@ -50,7 +50,6 @@ func parseBound(field, text string) (time.Time, error) {
 	return t, nil
 }
 
-// registerOmissions declares getOmissionSummary, listOmissions and listToolStats.
 func registerOmissions(a *api.API, svc *Service) {
 	registerRead(a, omissionsTag, "getOmissionSummary", "omissions/summary", "Omissions per kind",
 		"Count per kind, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A kind whose signals are missing is `unavailable` with the reason, never 0.", true,

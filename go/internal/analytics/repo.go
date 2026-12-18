@@ -13,16 +13,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-// queried runs one generated query and says which one failed.
-func queried[P, R any](ctx context.Context, what string, query func(context.Context, P) (R, error), arg P) (R, error) {
-	r, err := query(ctx, arg)
-	if err != nil {
-		var zero R
-		return zero, fmt.Errorf("%s: %w", what, err)
-	}
-	return r, nil
-}
-
 // loadSignalArms is the ways each signal holds in the environment (any time, any agent): each is a
 // narrowed existence probe, never an aggregate over a window.
 func loadSignalArms(ctx context.Context, tx db.TenantTx, env db.Environment) (signalArms, error) {
@@ -124,12 +114,12 @@ func loadDerived(ctx context.Context, tx db.TenantTx, env db.Environment) (calls
 
 // loadIgnored is `environment.ignored_attributes` as the ingest stores it.
 func loadIgnored(ctx context.Context, tx db.TenantTx, env db.Environment) ([]byte, error) {
-	return queried(ctx, "ignored attributes", New(db.Q(tx)).IgnoredAttributes, IgnoredAttributesParams{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID})
+	return db.Queried(ctx, "ignored attributes", New(db.Q(tx)).IgnoredAttributes, IgnoredAttributesParams{TenantID: env.TenantID, EnvironmentID: env.EnvironmentID})
 }
 
 // loadPipelineWins is true when the environment has events of the pipeline: they win over the observer's.
 func loadPipelineWins(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return queried(ctx, "pipeline wins", New(db.Q(tx)).PipelineWins, PipelineWinsParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "pipeline wins", New(db.Q(tx)).PipelineWins, PipelineWinsParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 }

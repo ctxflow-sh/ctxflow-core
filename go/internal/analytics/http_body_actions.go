@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
 )
 
@@ -16,11 +17,8 @@ type ToolTargetsPageBody struct {
 }
 
 func toolTargetsPageBody(p ToolTargetsPage) ToolTargetsPageBody {
-	out := ToolTargetsPageBody{Window: p.Window, Items: make([]ToolTargetBody, len(p.Items)), TargetCount: p.TargetCount, NextOffset: p.NextOffset}
-	for i, t := range p.Items {
-		out.Items[i] = ToolTargetBody(t)
-	}
-	return out
+	return ToolTargetsPageBody{Window: p.Window, Items: slicesx.Map(p.Items, func(t ToolTarget) ToolTargetBody { return ToolTargetBody(t) }),
+		TargetCount: p.TargetCount, NextOffset: p.NextOffset}
 }
 
 // ActionTotalsBody is the calls of a user, or of the unattributed bucket, in the slice.
@@ -75,10 +73,7 @@ func actionUsersPageBody(p ActionUsersPage) ActionUsersPageBody {
 		}
 	}
 	if p.Summary != nil {
-		byTool := make([]ToolActionsBody, len(p.Summary.ByTool))
-		for i, t := range p.Summary.ByTool {
-			byTool[i] = ToolActionsBody(t)
-		}
+		byTool := slicesx.Map(p.Summary.ByTool, func(t toolCountRow) ToolActionsBody { return ToolActionsBody(t) })
 		out.Summary = api.Some(ActionsSummaryBody{Totals: actionTotalsBody(p.Summary.Totals), Users: p.Summary.Users, ByTool: byTool})
 	}
 	if p.Unattributed != nil {

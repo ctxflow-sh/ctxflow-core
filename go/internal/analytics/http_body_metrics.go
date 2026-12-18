@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
@@ -74,10 +75,7 @@ type EnvironmentMetricsBody struct {
 }
 
 func staleContextCoverageBody(c StaleContextCoverage) StaleContextCoverageBody {
-	unknown := make([]StaleContextUnknownBody, len(c.Unknown))
-	for i, u := range c.Unknown {
-		unknown[i] = StaleContextUnknownBody(u)
-	}
+	unknown := slicesx.Map(c.Unknown, func(u StaleContextUnknown) StaleContextUnknownBody { return StaleContextUnknownBody(u) })
 	return StaleContextCoverageBody{
 		Total: c.Total, Known: c.Known, Ambiguous: c.Ambiguous, Unknown: unknown,
 		KnownByLevel: StaleContextLevelsBody{VersionsOnly: c.KnownVersionsOnly, ContentHashes: c.KnownContentHashes},

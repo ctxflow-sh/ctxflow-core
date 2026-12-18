@@ -40,7 +40,7 @@ func loadToolTargets(ctx context.Context, tx db.TenantTx, env db.Environment, w 
 
 // loadArrivalHead is the latest arrival of the environment, in milliseconds.
 func loadArrivalHead(ctx context.Context, tx db.TenantTx, env db.Environment) (int64, error) {
-	return queried(ctx, "action arrival head", New(db.Q(tx)).ActionArrivalHead, ActionArrivalHeadParams{
+	return db.Queried(ctx, "action arrival head", New(db.Q(tx)).ActionArrivalHead, ActionArrivalHeadParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FloorAt: env.ReceivedFrom(),
 	})
 }

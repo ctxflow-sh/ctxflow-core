@@ -137,7 +137,7 @@ func loadStepArtifacts(ctx context.Context, tx db.TenantTx, env db.Environment, 
 }
 
 func loadTracesOfRuns(ctx context.Context, tx db.TenantTx, env db.Environment, runs []string) ([]string, error) {
-	return queried(ctx, "traces of runs", New(db.Q(tx)).PipelineTracesOfRuns, PipelineTracesOfRunsParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "traces of runs", New(db.Q(tx)).PipelineTracesOfRuns, PipelineTracesOfRunsParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Runs: runs,
 	})
 }
@@ -291,20 +291,20 @@ func loadRunNames(ctx context.Context, tx db.TenantTx, env db.Environment, runs 
 
 // loadRunChildren are the child runs of the parents that are not in exclude, oldest first.
 func loadRunChildren(ctx context.Context, tx db.TenantTx, env db.Environment, parents, exclude []string, limit int) ([]string, error) {
-	return queried(ctx, "run children", New(db.Q(tx)).PipelineRunChildren, PipelineRunChildrenParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "run children", New(db.Q(tx)).PipelineRunChildren, PipelineRunChildrenParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		Parents: parents, Exclude: exclude, RowLimit: int64(limit),
 	})
 }
 
 func loadRunKnown(ctx context.Context, tx db.TenantTx, env db.Environment, run string) (bool, error) {
-	return queried(ctx, "run known", New(db.Q(tx)).PipelineRunKnown, PipelineRunKnownParams{ReceivedFloor: env.ReceivedFrom(),
+	return db.Queried(ctx, "run known", New(db.Q(tx)).PipelineRunKnown, PipelineRunKnownParams{ReceivedFloor: env.ReceivedFrom(),
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, RunRef: run,
 	})
 }
 
 func loadInstrumented(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return queried(ctx, "instrumented", New(db.Q(tx)).PipelineInstrumented, PipelineInstrumentedParams{
+	return db.Queried(ctx, "instrumented", New(db.Q(tx)).PipelineInstrumented, PipelineInstrumentedParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, ReceivedFloor: env.ReceivedFrom(),
 	})
 }

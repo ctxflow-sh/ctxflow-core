@@ -44,13 +44,13 @@ func (c catalogScope) cursor() (has bool, count int64, key string) {
 
 // loadCatalogProjectVisible is whether the project belongs to the tenant.
 func loadCatalogProjectVisible(ctx context.Context, tx db.TenantTx, tenantID, projectID string) (bool, error) {
-	return queried(ctx, "catalog project", New(db.Q(tx)).CatalogProjectVisible, CatalogProjectVisibleParams{TenantID: tenantID, ProjectID: projectID})
+	return db.Queried(ctx, "catalog project", New(db.Q(tx)).CatalogProjectVisible, CatalogProjectVisibleParams{TenantID: tenantID, ProjectID: projectID})
 }
 
 // loadCatalogDocuments is up to limit rows of the documents page.
 func loadCatalogDocuments(ctx context.Context, tx db.TenantTx, c catalogScope, limit int) ([]CatalogDocumentsRow, error) {
 	has, count, key := c.cursor()
-	return queried(ctx, "catalog documents", New(db.Q(tx)).CatalogDocuments, CatalogDocumentsParams{
+	return db.Queried(ctx, "catalog documents", New(db.Q(tx)).CatalogDocuments, CatalogDocumentsParams{
 		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
 		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
 	})
@@ -59,7 +59,7 @@ func loadCatalogDocuments(ctx context.Context, tx db.TenantTx, c catalogScope, l
 // loadCatalogChunks is up to limit rows of the chunks page of the document source ("" is the unknown source).
 func loadCatalogChunks(ctx context.Context, tx db.TenantTx, c catalogScope, source string, limit int) ([]CatalogChunksRow, error) {
 	has, count, key := c.cursor()
-	return queried(ctx, "catalog chunks", New(db.Q(tx)).CatalogChunks, CatalogChunksParams{
+	return db.Queried(ctx, "catalog chunks", New(db.Q(tx)).CatalogChunks, CatalogChunksParams{
 		EnvFloor: c.floor(), TenantID: c.TenantID, ProjectID: c.ProjectID, EnvironmentID: c.environmentID(),
 		FromAt: c.From, ToAt: c.To, AsOf: c.AsOf, Source: source, HasCursor: has, AfterCount: count, AfterKey: key, RowLimit: int64(limit),
 	})

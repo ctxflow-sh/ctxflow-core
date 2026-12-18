@@ -15,7 +15,6 @@ type metricsInput struct {
 
 type metricsOutput struct{ Body EnvironmentMetricsBody }
 
-// registerMetrics declares getEnvironmentMetrics.
 func registerMetrics(a *api.API, svc *Service) {
 	registerRead(a, environmentsTag, "getEnvironmentMetrics", "metrics", "Metrics of an environment",
 		"Each as numerator and denominator, filtered by `from` (inclusive), `to` (exclusive) and `agent`. "+

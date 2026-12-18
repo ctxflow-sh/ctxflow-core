@@ -114,7 +114,7 @@ func loadOmissionCandidates(ctx context.Context, tx db.TenantTx, env db.Environm
 // loadOmissionTraces is the traces that have an activity span in the slice, inside the window.
 func loadOmissionTraces(ctx context.Context, tx db.TenantTx, env db.Environment, w omissionWindow, slice omissionSlice) ([]string, error) {
 	lo, hi := slice.bounds()
-	return queried(ctx, "omission traces", New(db.Q(tx)).OmissionSliceTraces, OmissionSliceTracesParams{
+	return db.Queried(ctx, "omission traces", New(db.Q(tx)).OmissionSliceTraces, OmissionSliceTracesParams{
 		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: w.From, ToAt: w.To,
 		Dated: slice.Dated, SliceLo: lo, SliceHi: hi,
 	})
@@ -133,17 +133,17 @@ func loadStartBounds(ctx context.Context, tx db.TenantTx, env db.Environment, w 
 
 // loadSliceEnd is the end of the first slice: a microsecond after the time.
 func loadSliceEnd(ctx context.Context, tx db.TenantTx, at string) (string, error) {
-	return queried(ctx, "slice end", New(db.Q(tx)).OmissionSliceEnd, at)
+	return db.Queried(ctx, "slice end", New(db.Q(tx)).OmissionSliceEnd, at)
 }
 
 // loadSliceDone is whether the end of a slice is at or before the lower bound of the window.
 func loadSliceDone(ctx context.Context, tx db.TenantTx, hi, lo string) (bool, error) {
-	return queried(ctx, "slice done", New(db.Q(tx)).OmissionSliceBelowFloor, OmissionSliceBelowFloorParams{Hi: hi, Lo: lo})
+	return db.Queried(ctx, "slice done", New(db.Q(tx)).OmissionSliceBelowFloor, OmissionSliceBelowFloorParams{Hi: hi, Lo: lo})
 }
 
 // loadSliceStart is the start of a slice `width` seconds wide that ends at hi.
 func loadSliceStart(ctx context.Context, tx db.TenantTx, hi string, width float64) (string, error) {
-	return queried(ctx, "slice start", New(db.Q(tx)).OmissionSliceStart, OmissionSliceStartParams{Hi: hi, Width: width})
+	return db.Queried(ctx, "slice start", New(db.Q(tx)).OmissionSliceStart, OmissionSliceStartParams{Hi: hi, Width: width})
 }
 
 // loadSubjectHashes is the md5 of each subject: the order of the omissions inside a turn, and the cursor.
