@@ -3,12 +3,14 @@
 // .custom-gcl.yml in go/).
 //
 // The role of a file is its name: repo*.go, service*.go, rules*.go, http*.go and the sqlc output *_sqlc.go.
-// Test files are not analyzed.
+// Test files are not analyzed. Files behind build constraints are only seen when the linter runs with the tag
+// (CI also runs with -tags testbuild); tools/quality rejects any other constraint.
 package layers
 
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"path"
@@ -24,6 +26,13 @@ var Analyzer = &analysis.Analyzer{
 	Name: "layers",
 	Doc:  "enforces the file roles, the SQL doors and the import boundaries of the Go core",
 	Run:  run,
+}
+
+// module is the module path of the Go core; every package under it is covered.
+var module = "github.com/ctxflow-sh/ctxflow-core/go"
+
+func init() {
+	Analyzer.Flags.StringVar(&module, "module", module, "module path of the Go core")
 }
 
 type role int
@@ -62,6 +71,7 @@ const (
 	dbRel      = "internal/platform/db"
 	dbJetRel   = "internal/platform/db/jet"
 	apiRel     = "internal/platform/api"
+	apierrRel  = "internal/platform/apierr"
 	migrateRel = "internal/platform/migrate"
 	purgeRel   = "internal/purge"
 	baselineEx = "cmd/baseline"
@@ -70,13 +80,17 @@ const (
 	jetPG     = "github.com/go-jet/jet/v2/postgres"
 )
 
-// jetBanned are the identifiers of jet's postgres package that open free text or inline an argument.
+// jetBanned are the identifiers of jet's postgres package that open free text or inline a value. Every function
+// that ends in Column takes a free identifier, which jet quotes without escaping: it is banned too.
 var jetBanned = setOf(
 	"RawStatement", "Raw", "RawBool", "RawInt", "RawFloat", "RawString", "RawBytea", "RawDate", "RawTime",
 	"RawTimez", "RawTimestamp", "RawTimestampz",
 	"Func", "CustomExpression", "BinaryOperator", "Token", "Window",
 	"NewTable", "CTE", "NewEnumValue", "Timestampz", "Timez", "Decimal",
 )
+
+// jetOutputAllowed is what the generated jet tables use of the banned list.
+var jetOutputAllowed = setOf("NewTable", "NewEnumValue")
 
 // dbCallerOnly are the identifiers of platform/db that only repo files may use.
 var dbCallerOnly = setOf("Q", "Collect", "CollectOne", "Queryer")
@@ -87,6 +101,13 @@ var dbForDomain = setOf(
 	"TenantTx", "Unscoped", "Handle", "Pool", "ErrNoRows", "ErrClosed", "ErrScopeChanged", "UniqueViolation",
 	"Setting", "StatementTimeout", "NestedLoops", "JIT", "WorkMem",
 )
+
+// sqlcImports is what sqlc emits (pgx/v5 output, no overrides that import other packages).
+var sqlcImports = setOf(
+	"context", "time", "github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/pgconn", "github.com/jackc/pgx/v5/pgtype",
+)
+
+var aliasName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func setOf(names ...string) map[string]bool {
 	m := make(map[string]bool, len(names))
@@ -108,35 +129,33 @@ func anyWithin(rel string, dirs ...string) bool {
 	return false
 }
 
-// split returns the module prefix of a package path of the core and the path relative to the module (the part
-// from internal/ or cmd/). Other paths give an empty relative path.
-func split(pkgPath string) (prefix, rel string) {
-	for _, marker := range []string{"/internal/", "/cmd/"} {
-		if i := strings.Index(pkgPath, marker); i >= 0 {
-			return pkgPath[:i], pkgPath[i+1:]
-		}
+// relOf returns the path of a package inside the module ("." for the root), or "" for a package outside it.
+func relOf(pkgPath string) string {
+	switch {
+	case pkgPath == module:
+		return "."
+	case strings.HasPrefix(pkgPath, module+"/"):
+		return strings.TrimPrefix(pkgPath, module+"/")
 	}
-	return "", ""
+	return ""
 }
 
 type checker struct {
-	pass   *analysis.Pass
-	prefix string // module prefix, "" when the package is not under internal/ or cmd/
-	rel    string // path of the package inside the module
-	role   role
+	pass  *analysis.Pass
+	rel   string // path of the package inside the module
+	role  role
+	calls map[ast.Expr]*ast.CallExpr // callee expression -> call, to tell a call from a method value
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	prefix, rel := split(pass.Pkg.Path())
+	rel := relOf(pass.Pkg.Path())
 	for _, f := range pass.Files {
 		name := pass.Fset.PositionFor(f.Pos(), false).Filename // the real file, not a //line directive
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		c := &checker{pass: pass, prefix: prefix, rel: rel, role: roleOf(name)}
-		if c.checkGenerated(f) {
-			continue
-		}
+		c := &checker{pass: pass, rel: rel, role: roleOf(name), calls: map[ast.Expr]*ast.CallExpr{}}
+		c.checkGenerated(f)
 		c.checkImports(f)
 		c.checkBody(f)
 	}
@@ -147,28 +166,30 @@ func (c *checker) reportf(pos token.Pos, format string, args ...any) {
 	c.pass.Report(analysis.Diagnostic{Pos: pos, Message: fmt.Sprintf(format, args...)})
 }
 
-// checkGenerated returns true for generated files. golangci-lint does not exclude generated files from this
-// linter, so a hand-written file with a "Code generated" header gets no exemption: only sqlc output (*_sqlc.go)
-// and the jet output may carry it, and *_sqlc.go must carry it.
-func (c *checker) checkGenerated(f *ast.File) bool {
+// checkGenerated reports a generated-code header where sqlc or jet do not write one. golangci-lint does not
+// exclude generated files from this linter, so the header exempts nothing; it is only valid in *_sqlc.go and in the
+// jet output, and a *_sqlc.go file must have it. Both kinds of file go through the same checks as any other.
+func (c *checker) checkGenerated(f *ast.File) {
 	generated := ast.IsGenerated(f)
 	switch {
 	case generated && (c.role == roleSQLC || within(c.rel, dbJetRel)):
-		return true
 	case generated:
-		c.reportf(f.Package, "a generated-code header is only allowed in sqlc output (*_sqlc.go) and the jet output; it exempts the file from the linters")
-		return true
+		c.reportf(f.Package, "a generated-code header is only allowed in sqlc output (*_sqlc.go) and the jet output")
 	case c.role == roleSQLC:
 		c.reportf(f.Package, "a *_sqlc.go file must be sqlc output (it has no generated-code header); name hand-written files repo*.go")
 	}
-	return false
 }
 
 func (c *checker) isDomain() bool {
 	return within(c.rel, "internal") && !within(c.rel, "internal/platform")
 }
 
-func (c *checker) inModule(rel string) string { return c.prefix + "/" + rel }
+// inDB is platform/db itself, the data layer; the jet output below it is not.
+func (c *checker) inDB() bool { return within(c.rel, dbRel) && !within(c.rel, dbJetRel) }
+
+func (c *checker) inJetOutput() bool { return within(c.rel, dbJetRel) }
+
+func modPath(rel string) string { return module + "/" + rel }
 
 func (c *checker) checkImports(f *ast.File) {
 	for _, spec := range f.Imports {
@@ -186,27 +207,58 @@ func hasPathPrefix(p, prefix string) bool { return p == prefix || strings.HasPre
 
 func (c *checker) importViolation(p string) string {
 	switch {
+	case p == "C":
+		return "cgo is not allowed"
+	case c.role == roleSQLC:
+		if !sqlcImports[p] {
+			return "sqlc output imports only context, time and pgx; hand-written code does not belong in *_sqlc.go"
+		}
+		return ""
+	case c.inJetOutput():
+		if p != jetPG && p != "time" {
+			return "the jet output imports only the postgres package of go-jet"
+		}
+		return ""
 	case hasPathPrefix(p, "github.com/jackc/pgx") || p == "database/sql" || hasPathPrefix(p, "github.com/lib/pq"):
 		if !anyWithin(c.rel, dbRel, migrateRel, baselineEx) {
 			return "the Postgres drivers are only for internal/platform/db, internal/platform/migrate, cmd/baseline and sqlc output"
 		}
-	case p == "unsafe" || p == "reflect":
+	case p == "unsafe":
 		if !within(c.rel, dbRel) {
-			return p + " is only for internal/platform/db"
+			return "unsafe is only for internal/platform/db"
+		}
+	case p == "reflect":
+		if !anyWithin(c.rel, dbRel, apiRel, apierrRel) {
+			return "reflect is only for internal/platform/db and the contract layer (internal/platform/api, apierr)"
 		}
 	case hasPathPrefix(p, "github.com/danielgtaylor/huma") || hasPathPrefix(p, "github.com/go-chi/chi"):
 		if !within(c.rel, apiRel) {
 			return "huma and chi are only for internal/platform/api"
 		}
-	case strings.HasPrefix(p, jetPrefix) || (c.prefix != "" && hasPathPrefix(p, c.inModule(dbJetRel))):
+	case strings.HasPrefix(p, jetPrefix) && p != jetPG:
+		return "only the postgres package of go-jet may be imported: the other dialects have their own free-text doors"
+	case p == jetPG || hasPathPrefix(p, modPath(dbJetRel)):
 		if c.role != roleRepo && !within(c.rel, dbRel) {
 			return "go-jet is only for repo*.go files and internal/platform/db"
 		}
-	case c.prefix != "" && p == c.inModule(dbRel) && c.role == roleRules:
-		return "rules*.go is pure: it may not use the database"
-	case p == "net/http" || (c.prefix != "" && hasPathPrefix(p, c.inModule(apiRel))):
-		switch c.role {
-		case roleRepo, roleService, roleRules:
+	}
+	return c.roleImportViolation(p)
+}
+
+// roleImportViolation is the part of the import rules that depends on the role of the file.
+func (c *checker) roleImportViolation(p string) string {
+	switch c.role {
+	case roleRules:
+		switch {
+		case p == modPath(dbRel):
+			return "rules*.go is pure: it may not use the database"
+		case hasPathPrefix(p, "os") || hasPathPrefix(p, "net") || hasPathPrefix(p, "io/fs") || p == "syscall" || p == "database/sql":
+			return "rules*.go is pure: it may not do I/O"
+		}
+	}
+	switch c.role {
+	case roleRepo, roleService, roleRules:
+		if p == "net/http" || hasPathPrefix(p, modPath(apiRel)) {
 			return "repo*.go, service*.go and rules*.go may not use the transport"
 		}
 	}
@@ -222,7 +274,10 @@ func (c *checker) checkBody(f *ast.File) {
 				c.checkUse(n, obj)
 			}
 		case *ast.CallExpr:
+			c.calls[ast.Unparen(n.Fun)] = n
 			c.checkCall(n)
+		case *ast.SelectorExpr:
+			c.checkSelector(n)
 		case *ast.StructType:
 			c.checkEmbed(n)
 		}
@@ -231,7 +286,7 @@ func (c *checker) checkBody(f *ast.File) {
 }
 
 func pkgPath(obj types.Object) string {
-	if obj.Pkg() == nil {
+	if obj == nil || obj.Pkg() == nil {
 		return ""
 	}
 	return obj.Pkg().Path()
@@ -243,31 +298,47 @@ func isPackageLevel(obj types.Object) bool {
 
 func (c *checker) checkUse(id *ast.Ident, obj types.Object) {
 	switch {
-	case c.prefix != "" && pkgPath(obj) == c.inModule(dbRel) && isPackageLevel(obj) && !within(c.rel, dbRel):
+	case pkgPath(obj) == modPath(dbRel) && isPackageLevel(obj) && !within(c.rel, dbRel):
 		c.checkDBUse(id, obj.Name())
-	case pkgPath(obj) == jetPG && jetBanned[obj.Name()] && !within(c.rel, dbRel):
-		c.reportf(id.Pos(), "jet %s opens free-text SQL or inlines a value: use the generated tables and bound value constructors, or add a wrapper to internal/platform/db", obj.Name())
+	case pkgPath(obj) == jetPG:
+		c.checkJetUse(id, obj)
 	case c.role == roleRules:
 		c.checkRulesCall(id, obj)
+	}
+}
+
+func (c *checker) checkJetUse(id *ast.Ident, obj types.Object) {
+	name := obj.Name()
+	_, isType := obj.(*types.TypeName)
+	column := !isType && strings.HasSuffix(name, "Column")
+	banned := jetBanned[name] || column
+	switch {
+	case !banned, c.inDB():
+	case c.inJetOutput() && (column || jetOutputAllowed[name]):
+	case column:
+		c.reportf(id.Pos(), "jet %s takes a free identifier that jet quotes without escaping: only the generated tables may build columns", name)
+	default:
+		c.reportf(id.Pos(), "jet %s opens free-text SQL or inlines a value: use the generated tables and bound value constructors, or add a wrapper to internal/platform/db", name)
 	}
 }
 
 func (c *checker) checkDBUse(id *ast.Ident, name string) {
 	switch {
 	case dbCallerOnly[name]:
-		if c.role != roleRepo {
+		if c.role != roleRepo && c.role != roleSQLC {
 			c.reportf(id.Pos(), "db.%s runs SQL: only repo*.go and *_sqlc.go files may use it", name)
 		}
 	case name == "WithTenantSwitch":
 		if !within(c.rel, purgeRel) {
 			c.reportf(id.Pos(), "db.WithTenantSwitch is only for internal/purge")
 		}
-	case c.isDomain() && c.role != roleRepo && c.role != roleRules && !dbForDomain[name]:
+	case c.isDomain() && c.role != roleRepo && c.role != roleRules && c.role != roleSQLC && !dbForDomain[name]:
 		c.reportf(id.Pos(), "db.%s is not available to service, transport or other non-repo files", name)
 	}
 }
 
-// checkRulesCall reports a rules*.go file that calls code declared in a repo, service or sqlc file.
+// checkRulesCall reports a rules*.go file that uses a function declared in a repo, service or sqlc file, of this
+// package or of another one.
 func (c *checker) checkRulesCall(id *ast.Ident, obj types.Object) {
 	fn, ok := obj.(*types.Func)
 	if !ok || !fn.Pos().IsValid() {
@@ -276,7 +347,7 @@ func (c *checker) checkRulesCall(id *ast.Ident, obj types.Object) {
 	file := c.pass.Fset.PositionFor(fn.Pos(), false).Filename
 	switch roleOf(file) {
 	case roleRepo, roleService, roleSQLC:
-		c.reportf(id.Pos(), "rules*.go is pure: it may not call %s (declared in %s)", fn.Name(), path.Base(file))
+		c.reportf(id.Pos(), "rules*.go is pure: it may not use %s (declared in %s)", fn.Name(), path.Base(file))
 	}
 }
 
@@ -290,15 +361,11 @@ func (c *checker) checkCall(call *ast.CallExpr) {
 		return
 	}
 	switch {
-	case c.isSQLTextMethod(obj):
-		if !anyWithin(c.rel, dbRel, migrateRel, baselineEx) {
-			c.reportf(id.Pos(), "%s takes SQL text: only sqlc output (*_sqlc.go) may call it; write the query in queries.sql", obj.Name())
-		}
 	case pkgPath(obj) == jetPG && obj.Name() == "DATE_TRUNC" && (len(call.Args) > 2 || call.Ellipsis.IsValid()):
-		if !within(c.rel, dbRel) {
+		if !c.inDB() {
 			c.reportf(id.Pos(), "jet DATE_TRUNC inlines its timezone argument: call it with two arguments")
 		}
-	case c.prefix != "" && pkgPath(obj) == c.inModule(dbRel) && (obj.Name() == "Collect" || obj.Name() == "CollectOne"):
+	case pkgPath(obj) == modPath(dbRel) && (obj.Name() == "Collect" || obj.Name() == "CollectOne"):
 		c.checkCollectArg(call)
 	}
 }
@@ -319,16 +386,40 @@ func calleeIdent(fun ast.Expr) *ast.Ident {
 	return nil
 }
 
-// isSQLTextMethod matches a method (Exec, Query, QueryRow) shaped like (context.Context, string, ...): the
-// Queryer of platform/db, the DBTX of sqlc output and the pgx types.
-func (c *checker) isSQLTextMethod(fn *types.Func) bool {
+// checkSelector looks at every selector, not only at call targets, so a method value (f := q.Exec), a method
+// expression (db.Queryer.Exec) and a method of a type parameter are seen like a call.
+func (c *checker) checkSelector(sel *ast.SelectorExpr) {
+	fn := c.selected(sel)
+	if fn == nil {
+		return
+	}
+	switch {
+	case isSQLTextMethod(fn):
+		c.checkSQLText(sel, fn)
+	case strings.HasPrefix(pkgPath(fn), jetPrefix) && (fn.Name() == "AS" || fn.Name() == "As"):
+		c.checkJetAlias(sel, fn)
+	}
+}
+
+func (c *checker) selected(sel *ast.SelectorExpr) *types.Func {
+	if s := c.pass.TypesInfo.Selections[sel]; s != nil {
+		fn, _ := s.Obj().(*types.Func)
+		return fn
+	}
+	fn, _ := c.pass.TypesInfo.Uses[sel.Sel].(*types.Func)
+	return fn
+}
+
+// isSQLTextMethod matches a function or method (Exec, Query, QueryRow) shaped like (context.Context, string, ...):
+// the Queryer of platform/db, the DBTX of sqlc output and the pgx types.
+func isSQLTextMethod(fn *types.Func) bool {
 	switch fn.Name() {
 	case "Exec", "Query", "QueryRow":
 	default:
 		return false
 	}
 	sig, ok := fn.Type().(*types.Signature)
-	if !ok || sig.Recv() == nil || sig.Params().Len() < 2 {
+	if !ok || sig.Params().Len() < 2 {
 		return false
 	}
 	ctx, ok := sig.Params().At(0).Type().(*types.Named)
@@ -337,6 +428,59 @@ func (c *checker) isSQLTextMethod(fn *types.Func) bool {
 	}
 	text, ok := sig.Params().At(1).Type().Underlying().(*types.Basic)
 	return ok && text.Kind() == types.String
+}
+
+// checkSQLText allows SQL text only in platform/db, platform/migrate and cmd/baseline, and in sqlc output in
+// the shape sqlc emits: a call whose query is a package-level constant.
+func (c *checker) checkSQLText(sel *ast.SelectorExpr, fn *types.Func) {
+	if anyWithin(c.rel, dbRel, migrateRel, baselineEx) {
+		return
+	}
+	if c.role == roleSQLC {
+		if !c.isSqlcShape(sel) {
+			c.reportf(sel.Sel.Pos(), "%s in sqlc output must be a call whose query is a package-level constant", fn.Name())
+		}
+		return
+	}
+	c.reportf(sel.Sel.Pos(), "%s takes SQL text: only sqlc output (*_sqlc.go) may use it, as a call; write the query in queries.sql", fn.Name())
+}
+
+func (c *checker) isSqlcShape(sel *ast.SelectorExpr) bool {
+	call := c.calls[ast.Unparen(sel)]
+	if call == nil || len(call.Args) < 2 {
+		return false
+	}
+	id, ok := ast.Unparen(call.Args[1]).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	k, ok := c.pass.TypesInfo.Uses[id].(*types.Const)
+	return ok && isPackageLevel(k)
+}
+
+// checkJetAlias: an alias is written between quote characters without escaping. CAST(x).AS(type) inlines text
+// after "::"; any other AS takes only a constant that is a plain identifier.
+func (c *checker) checkJetAlias(sel *ast.SelectorExpr, fn *types.Func) {
+	if c.inDB() || c.inJetOutput() {
+		return
+	}
+	if recv := fn.Type().(*types.Signature).Recv(); recv != nil {
+		t := recv.Type()
+		if p, ok := t.(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		if n, ok := t.(*types.Named); ok && n.Obj().Name() == "cast" {
+			c.reportf(sel.Sel.Pos(), "CAST(...).AS inlines its type text: use the typed AS_* casts")
+			return
+		}
+	}
+	call := c.calls[ast.Unparen(sel)]
+	if call != nil && len(call.Args) == 1 {
+		if v := c.pass.TypesInfo.Types[call.Args[0]].Value; v != nil && v.Kind() == constant.String && aliasName.MatchString(constant.StringVal(v)) {
+			return
+		}
+	}
+	c.reportf(sel.Sel.Pos(), "%s takes a constant plain identifier: jet quotes an alias without escaping it", fn.Name())
 }
 
 // checkCollectArg requires the statement of Collect to be jet's own SelectStatement: a wrapper type that

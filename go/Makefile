@@ -5,21 +5,28 @@
 build:
 	go build ./...
 
-# golangci-lint with the `layers` analyzer (tools/layers) built in as a module plugin (.custom-gcl.yml). It is rebuilt
-# only when the analyzer, the plugin file or the pinned version changes (CI caches bin/).
+# golangci-lint with the `layers` analyzer (tools/layers) built in as a module plugin (.custom-gcl.yml). The build takes
+# about 30 s, so bin/ keeps a stamp with the hash of its inputs and rebuilds only when it changes (CI caches bin/).
 LINT := ./bin/custom-gcl
-lint-bin: $(LINT)
-$(LINT): .custom-gcl.yml tools.mod $(wildcard tools/layers/*.go) tools/layers/go.mod tools/layers/go.sum
-	go tool -modfile=tools.mod golangci-lint custom
+LINT_INPUTS := .custom-gcl.yml tools.mod tools/layers/go.mod tools/layers/go.sum $(sort $(wildcard tools/layers/*.go))
+LINT_STAMP := $(shell cat $(LINT_INPUTS) | sha256sum | cut -d' ' -f1)
 
-fmt: $(LINT)
+lint-bin:
+	@if [ "$$(cat bin/.stamp 2>/dev/null)" != "$(LINT_STAMP)" ] || [ ! -x $(LINT) ]; then \
+		go tool -modfile=tools.mod golangci-lint custom && echo "$(LINT_STAMP)" > bin/.stamp; \
+	fi
+
+fmt: lint-bin
 	$(LINT) fmt ./...
 
-lint: $(LINT)
+# The second run lints the files behind the testbuild tag; tools/quality rejects every other build constraint.
+lint: lint-bin
 	go vet ./...
-	(cd tools/layers && go vet ./...)
+	go vet -tags testbuild ./...
+	(cd tools/layers && go vet ./... && go test ./...)
 	$(LINT) fmt --diff ./...
 	$(LINT) run ./...
+	$(LINT) run --build-tags testbuild ./...
 
 vuln:
 	go tool -modfile=tools.mod govulncheck ./...
