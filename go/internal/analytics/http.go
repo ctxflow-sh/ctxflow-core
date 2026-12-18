@@ -114,6 +114,7 @@ func registerRead[I, O any](a *api.API, id, path, summary, description string, m
 func Register(a *api.API, svc *Service) {
 	registerDataViews(a, svc)
 	registerCapabilities(a, svc)
+	registerTurns(a, svc)
 }
 
 type capabilitiesOutput struct{ Body EnvironmentCapabilitiesBody }

@@ -172,6 +172,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	}
 	credentialService := credentials.NewService(pool, logger, serviceKeyMaxDays)
 	credentials.Register(contract, credentialService)
+	analytics.Register(contract, analytics.NewService(pool))
 	export.Register(contract, export.NewService(pool), meter, logger)
 	demoagent.Register(contract, demoagent.NewService(pool, demoagent.ReadSetting(os.Getenv).Config, demoagent.Deps{
 		Projects: tenancy.projects, IngestKeys: tenancy.keys, ServiceKeys: credentialService, Ingester: ingester, HardCaps: meter,
@@ -234,7 +235,7 @@ func registerRetention(logger *slog.Logger, contract *api.API, pool *db.Pool, ru
 	if _, err := retention.NewService(pool, runner, logger); err != nil {
 		return err
 	}
-	erasures := erasure.NewService(pool, projections, nil, logger)
+	erasures := erasure.NewService(pool, projections, analytics.TurnLabeler{}, logger)
 	purger.BeforeSweep(erasures.SweepReport)
 	erasure.Register(contract, erasures)
 	return nil
@@ -305,7 +306,7 @@ func sweep(ctx context.Context, logger *slog.Logger, names []string) error {
 		return err
 	}
 	projections := projection.NewService(pool, logger)
-	purger.BeforeSweep(erasure.NewService(pool, projections, nil, logger).SweepReport)
+	purger.BeforeSweep(erasure.NewService(pool, projections, analytics.TurnLabeler{}, logger).SweepReport)
 	if err := projections.RegisterJob(runner); err != nil {
 		return err
 	}
