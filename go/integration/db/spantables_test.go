@@ -4,7 +4,6 @@ package db
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -63,9 +62,7 @@ func seedSpanRows(t *testing.T, s *harness.Server, tenant harness.Tenant) {
 		Derived: [][]int{{0}},
 	})
 	for _, body := range []map[string]any{harness.RequestBody("it", plain), harness.RequestBody("svc", step)} {
-		if r := harness.PostTraces(t, s, tenant.Secret, body); r.Status != http.StatusOK {
-			t.Fatalf("ingest -> %d: %s", r.Status, r.Body)
-		}
+		harness.IngestOK(t, s, tenant.Secret, body)
 	}
 }
 

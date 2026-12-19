@@ -55,37 +55,37 @@ type searchBody struct{ Rows []erasureCounts }
 
 type pageOf[T any] struct{ Items []T }
 
+// sdkKeys is the tenant and the session the end-user checks read as, on one server.
 type sdkKeys struct {
-	t      *testing.T
 	s      *harness.Server
 	cookie harness.Credential
 	tenant harness.Tenant
 }
 
-func (k *sdkKeys) post(action, userID string) harness.Resp {
-	k.t.Helper()
-	return harness.API(k.t, k.s, k.cookie, http.MethodPost, "/api/v1/projects/"+k.tenant.ProjectID+"/end-users/"+action, map[string]any{"userId": userID})
+func (k *sdkKeys) post(t *testing.T, action, userID string) harness.Resp {
+	t.Helper()
+	return harness.API(t, k.s, k.cookie, http.MethodPost, "/api/v1/projects/"+k.tenant.ProjectID+"/end-users/"+action, map[string]any{"userId": userID})
 }
 
-func (k *sdkKeys) get(path string) harness.Resp {
-	k.t.Helper()
-	return harness.Get(k.t, k.s, k.cookie, "/api/v1/environments/"+k.tenant.EnvironmentID+path)
+func (k *sdkKeys) get(t *testing.T, path string) harness.Resp {
+	t.Helper()
+	return harness.Get(t, k.s, k.cookie, "/api/v1/environments/"+k.tenant.EnvironmentID+path)
 }
 
 // actionUsers is the end users of the tools page.
-func (k *sdkKeys) actionUsers() []string {
-	k.t.Helper()
+func (k *sdkKeys) actionUsers(t *testing.T) []string {
+	t.Helper()
 	var refs []string
-	for _, item := range harness.OK[pageOf[struct{ UserRef string }]](k.t, k.get("/actions/users?"+harness.Window+"&limit=100")).Items {
+	for _, item := range harness.OK[pageOf[struct{ UserRef string }]](t, k.get(t, "/actions/users?"+harness.Window+"&limit=100")).Items {
 		refs = append(refs, item.UserRef)
 	}
 	return refs
 }
 
-func (k *sdkKeys) waitActionUsers(want ...string) {
-	k.t.Helper()
-	harness.Eventually(k.t, 60*time.Second, func() (struct{}, bool) {
-		got := k.actionUsers()
+func (k *sdkKeys) waitActionUsers(t *testing.T, want ...string) {
+	t.Helper()
+	harness.Eventually(t, 60*time.Second, func() (struct{}, bool) {
+		got := k.actionUsers(t)
 		return struct{}{}, !slices.ContainsFunc(want, func(id string) bool { return !slices.Contains(got, id) })
 	})
 }
@@ -102,60 +102,56 @@ func TestEndUserSDKKeys(t *testing.T) {
 		}
 		other := sdkUser{id: "sdk-other-" + suffix, turn: 34, root: true, onChild: true}
 		tenant := harness.SeedTenant(t, "sdk-keys")
-		k := &sdkKeys{t: t, s: s, tenant: tenant, cookie: harness.Credential{Cookie: harness.SeedSession(t, tenant)}}
+		k := &sdkKeys{s: s, tenant: tenant, cookie: harness.Credential{Cookie: harness.SeedSession(t, tenant)}}
 		var ids []string
 		for _, u := range append(slices.Clone(users), other) {
-			if r := harness.PostTraces(t, s, tenant.Secret, turnBody(u)); r.Status != http.StatusOK {
-				t.Fatalf("ingest %s -> %d: %s", u.id, r.Status, r.Body)
-			}
+			harness.IngestOK(t, s, tenant.Secret, turnBody(u))
 			if u != other {
 				ids = append(ids, u.id)
 			}
 		}
-		k.searchEach(ids)
+		k.searchEach(t, ids)
 		// Tools per user agrees with the erasure lookup.
-		k.waitActionUsers(ids...)
-		k.cancelBringsBack(ids[0])
-		k.eraseAll(ids, other)
+		k.waitActionUsers(t, ids...)
+		k.cancelBringsBack(t, ids[0])
+		k.eraseAll(t, ids, other)
 	})
 }
 
 // searchEach checks that the erasure lookup finds each user, as one trace and one conversation.
-func (k *sdkKeys) searchEach(ids []string) {
+func (k *sdkKeys) searchEach(t *testing.T, ids []string) {
 	for _, id := range ids {
-		found := harness.OK[searchBody](k.t, k.post("search", id))
-		harness.Equal(k.t, "rows of "+id, found.Rows, []erasureCounts{{Traces: 1, Conversations: 1}})
+		found := harness.OK[searchBody](t, k.post(t, "search", id))
+		harness.Equal(t, "rows of "+id, found.Rows, []erasureCounts{{Traces: 1, Conversations: 1}})
 	}
 }
 
 // cancelBringsBack checks that an erase hides a user from the tools page and that a cancel brings them back.
-func (k *sdkKeys) cancelBringsBack(id string) {
-	harness.OK[struct{}](k.t, k.post("erase", id))
-	if slices.Contains(k.actionUsers(), id) {
-		k.t.Errorf("%s is still on the tools page after the erase", id)
+func (k *sdkKeys) cancelBringsBack(t *testing.T, id string) {
+	harness.OK[struct{}](t, k.post(t, "erase", id))
+	if slices.Contains(k.actionUsers(t), id) {
+		t.Errorf("%s is still on the tools page after the erase", id)
 	}
-	harness.OK[struct{}](k.t, k.post("erase/cancel", id))
-	k.waitActionUsers(id)
+	harness.OK[struct{}](t, k.post(t, "erase/cancel", id))
+	k.waitActionUsers(t, id)
 }
 
 // eraseAll erases every user and checks that every view hides them and keeps the other one.
-func (k *sdkKeys) eraseAll(ids []string, other sdkUser) {
-	t := k.t
+func (k *sdkKeys) eraseAll(t *testing.T, ids []string, other sdkUser) {
 	for _, id := range ids {
-		harness.OK[struct{}](t, k.post("erase", id))
+		harness.OK[struct{}](t, k.post(t, "erase", id))
 	}
 	var traces []string
-	for _, i := range harness.OK[pageOf[struct{ TraceID string }]](t, k.get("/traces?limit=100")).Items {
+	for _, i := range harness.OK[pageOf[struct{ TraceID string }]](t, k.get(t, "/traces?limit=100")).Items {
 		traces = append(traces, i.TraceID)
 	}
 	harness.Equal(t, "traces", traces, []string{harness.TraceOf(other.turn)})
 	var principals []*string
-	for _, i := range harness.OK[pageOf[struct{ PrincipalRef *string }]](t, k.get("/conversations?"+harness.Window+"&limit=100")).Items {
+	for _, i := range harness.OK[pageOf[struct{ PrincipalRef *string }]](t, k.get(t, "/conversations?"+harness.Window+"&limit=100")).Items {
 		principals = append(principals, i.PrincipalRef)
 	}
-	want := other.id
-	harness.Equal(t, "conversations", principals, []*string{&want})
-	harness.Equal(t, "tools page", k.actionUsers(), []string{other.id})
+	harness.Equal(t, "conversations", principals, []*string{harness.Ptr(other.id)})
+	harness.Equal(t, "tools page", k.actionUsers(t), []string{other.id})
 	exported := string(harness.Get(t, k.s, k.cookie, "/api/v1/projects/"+k.tenant.ProjectID+"/export").Body)
 	for _, id := range ids {
 		if strings.Contains(exported, id) {

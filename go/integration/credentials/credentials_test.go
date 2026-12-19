@@ -45,9 +45,6 @@ type createdPersonalToken struct {
 	Secret string
 }
 
-// pair holds the snapshots of organizations A and B.
-type pair [2]harness.TenantSnapshot
-
 type credSuite struct {
 	s *harness.Server
 	w *harness.World
@@ -55,50 +52,50 @@ type credSuite struct {
 
 func TestCredentials(t *testing.T) {
 	s := harness.StartServer(t)
-	f := &credSuite{s: s, w: harness.SeedWorld(t, s)}
-	t.Run("scope of a key", f.scope)
-	t.Run("authentication by key", f.authentication)
+	cs := &credSuite{s: s, w: harness.SeedWorld(t, s)}
+	t.Run("scope of a key", cs.scope)
+	t.Run("authentication by key", cs.authentication)
 	t.Run("CSRF and cookies", func(t *testing.T) {
-		t.Run("exempts a write with a key and no cookie, and keeps it for a cookie", f.csrf)
+		t.Run("exempts a write with a key and no cookie, and keeps it for a cookie", cs.csrf)
 	})
-	t.Run("ingest keys stay apart", f.ingestKeysApart)
+	t.Run("ingest keys stay apart", cs.ingestKeysApart)
 	t.Run("service key lifecycle", func(t *testing.T) {
-		t.Run("walks create, use, rate limit, revoke and the use of a revoked key", f.serviceKeyLifecycle)
-		t.Run("removes an expired key on its next use and answers 401", f.expiredServiceKey)
+		t.Run("walks create, use, rate limit, revoke and the use of a revoked key", cs.serviceKeyLifecycle)
+		t.Run("removes an expired key on its next use and answers 401", cs.expiredServiceKey)
 	})
 	t.Run("personal token lifecycle", func(t *testing.T) {
-		t.Run("walks create, use, revoke by the owner only, and the use of a revoked token", f.personalTokenLifecycle)
-		t.Run("removes an expired token on its next use and answers 401", f.expiredPersonalToken)
-		t.Run("lists only the tokens of the caller, never those of another user or organization", f.personalTokenListing)
+		t.Run("walks create, use, revoke by the owner only, and the use of a revoked token", cs.personalTokenLifecycle)
+		t.Run("removes an expired token on its next use and answers 401", cs.expiredPersonalToken)
+		t.Run("lists only the tokens of the caller, never those of another user or organization", cs.personalTokenListing)
 	})
-	t.Run("rate limit on every route a key can reach", f.rateLimitRoutes)
-	t.Run("roles on the credential endpoints", f.roleTables)
-	t.Run("role ceiling of a service key", f.roleCeiling)
-	t.Run("expiry of a service key and of a personal token", f.expiry)
-	t.Run("invalid input of the credential endpoints", f.invalidInput)
+	t.Run("rate limit on every route a key can reach", cs.rateLimitRoutes)
+	t.Run("roles on the credential endpoints", cs.roleTables)
+	t.Run("role ceiling of a service key", cs.roleCeiling)
+	t.Run("expiry of a service key and of a personal token", cs.expiry)
+	t.Run("invalid input of the credential endpoints", cs.invalidInput)
 	t.Run("another organization's credentials", func(t *testing.T) {
-		t.Run("lists only the service keys of the organization and revokes none of another one", f.otherOrganization)
+		t.Run("lists only the service keys of the organization and revokes none of another one", cs.otherOrganization)
 	})
 }
 
-func (f *credSuite) owner() harness.Credential {
-	return harness.Credential{Cookie: f.w.A.Cookies[harness.RoleOwner]}
+func (cs *credSuite) owner() harness.Credential {
+	return harness.Credential{Cookie: cs.w.A.Cookies[harness.RoleOwner]}
 }
 
-func (f *credSuite) call(t *testing.T, cred harness.Credential, method, path string, body any) harness.Resp {
+func (cs *credSuite) call(t *testing.T, cred harness.Credential, method, path string, body any) harness.Resp {
 	t.Helper()
-	return harness.API(t, f.s, cred, method, path, body)
+	return harness.API(t, cs.s, cred, method, path, body)
 }
 
 // withKey sends a request with Authorization: Bearer <secret> and nothing else (no cookie, no Origin).
-func (f *credSuite) withKey(t *testing.T, secret, method, path string, body any) harness.Resp {
+func (cs *credSuite) withKey(t *testing.T, secret, method, path string, body any) harness.Resp {
 	t.Helper()
-	return f.call(t, harness.Credential{Bearer: secret}, method, path, body)
+	return cs.call(t, harness.Credential{Bearer: secret}, method, path, body)
 }
 
-func (f *credSuite) get(t *testing.T, secret, path string) harness.Resp {
+func (cs *credSuite) get(t *testing.T, secret, path string) harness.Resp {
 	t.Helper()
-	return f.withKey(t, secret, http.MethodGet, path, nil)
+	return cs.withKey(t, secret, http.MethodGet, path, nil)
 }
 
 // tenantWithOwner is a tenant and the session of its owner, as every test that needs a tenant of its own starts.
@@ -108,15 +105,15 @@ func tenantWithOwner(t *testing.T, label string) (harness.Tenant, string) {
 	return tenant, harness.SeedSession(t, tenant)
 }
 
-func (f *credSuite) createServiceKey(t *testing.T, cookie string, body map[string]any) createdServiceKey {
+func (cs *credSuite) createServiceKey(t *testing.T, cookie string, body map[string]any) createdServiceKey {
 	t.Helper()
-	return harness.OK[createdServiceKey](t, f.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, serviceKeysPath, body))
+	return harness.OK[createdServiceKey](t, cs.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, serviceKeysPath, body))
 }
 
-func (f *credSuite) createPersonalToken(t *testing.T, cookie string) createdPersonalToken {
+func (cs *credSuite) createPersonalToken(t *testing.T, cookie string) createdPersonalToken {
 	t.Helper()
 	body := map[string]any{"name": "it", "expiresInDays": 30}
-	return harness.OK[createdPersonalToken](t, f.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, personalPath, body))
+	return harness.OK[createdPersonalToken](t, cs.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, personalPath, body))
 }
 
 // keepAnOwner seeds another owner, so that the organization may lose its first owner (the database keeps one owner).
@@ -173,25 +170,13 @@ func assertDaysFromNow(t *testing.T, row harness.Doc, column string, days int) {
 	}
 }
 
-func (f *credSuite) snaps(t *testing.T) pair {
-	t.Helper()
-	return pair{harness.SnapshotTenant(t, f.w.A.Tenant.TenantID), harness.SnapshotTenant(t, f.w.B.Tenant.TenantID)}
-}
-
-// assertSnaps checks that neither organization changed.
-func (f *credSuite) assertSnaps(t *testing.T, before pair) {
-	t.Helper()
-	harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before[0])
-	harness.AssertUnchanged(t, f.w.B.Tenant.TenantID, before[1])
-}
-
 // serviceKeys lists the service keys of A as owner.
-func (f *credSuite) serviceKeys(t *testing.T) []serviceKey {
+func (cs *credSuite) serviceKeys(t *testing.T) []serviceKey {
 	t.Helper()
-	return harness.OK[[]serviceKey](t, f.call(t, f.owner(), http.MethodGet, serviceKeysPath, nil))
+	return harness.OK[[]serviceKey](t, cs.call(t, cs.owner(), http.MethodGet, serviceKeysPath, nil))
 }
 
-func (f *credSuite) personalTokens(t *testing.T, cookie string) []personalToken {
+func (cs *credSuite) personalTokens(t *testing.T, cookie string) []personalToken {
 	t.Helper()
-	return harness.OK[[]personalToken](t, f.call(t, harness.Credential{Cookie: cookie}, http.MethodGet, personalPath, nil))
+	return harness.OK[[]personalToken](t, cs.call(t, harness.Credential{Cookie: cookie}, http.MethodGet, personalPath, nil))
 }

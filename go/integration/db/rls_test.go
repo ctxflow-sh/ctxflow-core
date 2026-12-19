@@ -117,7 +117,7 @@ func readsOwnLedger(t *testing.T, c rlsContext, a harness.Tenant) {
 
 func cannotChangeOrgB(t *testing.T, c rlsContext, b harness.Tenant) {
 	for _, s := range []struct {
-		what, sql string
+		name, sql string
 		arg       string
 	}{
 		{"update project", `update project set name = 'hacked' where id = $1`, b.ProjectID},
@@ -125,10 +125,12 @@ func cannotChangeOrgB(t *testing.T, c rlsContext, b harness.Tenant) {
 		{"delete key", `delete from api_key where id = $1`, b.KeyID},
 		{"delete project", `delete from project where id = $1`, b.ProjectID},
 	} {
-		changed, err := c.exec(t, s.sql, s.arg)
-		if err != nil || changed != 0 {
-			t.Errorf("%s: changed %d rows, error %v; want 0 and none", s.what, changed, err)
-		}
+		t.Run(s.name, func(t *testing.T) {
+			changed, err := c.exec(t, s.sql, s.arg)
+			if err != nil || changed != 0 {
+				t.Errorf("changed %d rows, error %v; want 0 and none", changed, err)
+			}
+		})
 	}
 	harness.Equal(t, "project name", harness.One[string](t, `select name from project where id = $1`, b.ProjectID), "b")
 	if revoked := harness.One[bool](t, `select revoked_at is not null from api_key where id = $1`, b.KeyID); revoked {
@@ -138,7 +140,7 @@ func cannotChangeOrgB(t *testing.T, c rlsContext, b harness.Tenant) {
 
 func cannotInsertForOrgB(t *testing.T, c rlsContext, b harness.Tenant) {
 	for _, s := range []struct {
-		what, sql string
+		name, sql string
 		args      []any
 	}{
 		{"project", `insert into project (id, tenant_id, name, slug) values ('x-prj', $1, 'x', 'x')`, []any{b.TenantID}},
@@ -146,7 +148,9 @@ func cannotInsertForOrgB(t *testing.T, c rlsContext, b harness.Tenant) {
 			values ('x-key', $1, $2, $3, 'x', 'ctx_x', 'x')`, []any{b.TenantID, b.ProjectID, b.EnvironmentID}},
 		{"ledger event", ledgerInsert, []any{b.TenantID, b.ProjectID, b.EnvironmentID, 2, "c2", "h2"}},
 	} {
-		_, err := c.exec(t, s.sql, s.args...)
-		harness.Equal(t, "insert "+s.what, harness.PgCode(err), sqlStateInsufficientPrivilege)
+		t.Run("insert "+s.name, func(t *testing.T) {
+			_, err := c.exec(t, s.sql, s.args...)
+			harness.Equal(t, "SQLSTATE", harness.PgCode(err), sqlStateInsufficientPrivilege)
+		})
 	}
 }

@@ -78,45 +78,45 @@ type entSuite struct {
 }
 
 func TestEntitlements(t *testing.T) {
-	f := &entSuite{key: harness.NewCertKey(t)}
-	f.setUp(t)
-	t.Run("entitlements over HTTP", f.overHTTP)
-	t.Run("entitlements with a license cert over HTTP", f.withCert)
-	t.Run("license limits replace the configured ones, name by name", f.licenseLimits)
+	es := &entSuite{key: harness.NewCertKey(t)}
+	es.setUp(t)
+	t.Run("entitlements over HTTP", es.overHTTP)
+	t.Run("entitlements with a license cert over HTTP", es.withCert)
+	t.Run("license limits replace the configured ones, name by name", es.licenseLimits)
 	t.Run("named limits at boot", func(t *testing.T) {
-		t.Run("Node does not boot with an invalid named-limit value", f.invalidLimitAtBoot)
+		t.Run("Node does not boot with an invalid named-limit value", es.invalidLimitAtBoot)
 	})
-	t.Run("entitlements read by role (contract getEntitlements)", f.byRole)
+	t.Run("entitlements read by role (contract getEntitlements)", es.byRole)
 }
 
-func (f *entSuite) setUp(t *testing.T) {
-	f.plain = harness.StartServer(t)
-	f.limited = harness.StartServer(t, harness.WithEnvMap(map[string]string{
+func (es *entSuite) setUp(t *testing.T) {
+	es.plain = harness.StartServer(t)
+	es.limited = harness.StartServer(t, harness.WithEnvMap(map[string]string{
 		"CTXFLOW_LIMITS_SPANS_PER_MONTH":       "1000",
 		"CTXFLOW_LIMITS_SPANS_HARD_CAP_FACTOR": "1.5",
 		"CTXFLOW_LIMITS_EXPORT_PER_DAY":        "3",
 		// The org certs of the license limits cases: read at every request, signed with the key.
 		"CTXFLOW_LICENSE_CACHE_SECONDS":      "0",
 		"CTXFLOW_ENTITLEMENTS_CACHE_SECONDS": "0",
-	}), harness.WithTrustedKeys(f.key.Trusted()))
+	}), harness.WithTrustedKeys(es.key.Trusted()))
 	tenant := harness.SeedTenant(t, "ent")
-	f.plainCookie = harness.Credential{Cookie: harness.SeedSession(t, tenant)}
-	f.limitedCookie = harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	es.plainCookie = harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	es.limitedCookie = harness.Credential{Cookie: harness.SeedSession(t, tenant)}
 
-	f.stub = harness.StartLicenseStub(t)
-	f.licensed = harness.StartServer(t, harness.WithEnvMap(map[string]string{
+	es.stub = harness.StartLicenseStub(t)
+	es.licensed = harness.StartServer(t, harness.WithEnvMap(map[string]string{
 		"CTXFLOW_LICENSE_CACHE_SECONDS":      "0",
-		"CTXFLOW_LICENSE_SERVER_URL":         f.stub.BaseURL,
+		"CTXFLOW_LICENSE_SERVER_URL":         es.stub.BaseURL,
 		"CTXFLOW_ENTITLEMENTS_CACHE_SECONDS": "0",
 		"CTXFLOW_INSTANCE_ADMINS":            instanceAdminEmail,
 		// The free plan takes its limits from the named-limit env vars; the cert replaces them.
 		"CTXFLOW_LIMITS_EXPORT_PER_DAY": "7",
-	}), harness.WithTrustedKeys(f.key.Trusted(), f.stub.Trusted()))
-	f.tenantA, f.tenantB = harness.SeedTenant(t, "ent-a"), harness.SeedTenant(t, "ent-b")
-	f.cookieA = harness.Credential{Cookie: harness.SeedMember(t, f.tenantA, harness.MemberOpts{Role: harness.RoleOwner, Email: instanceAdminEmail}).Cookie}
-	f.cookieB = harness.Credential{Cookie: harness.SeedSession(t, f.tenantB)}
-	status := harness.GetJSON[struct{ InstanceID string }](t, f.licensed, f.cookieA, "/api/v1/license")
-	f.instanceID = status.InstanceID
+	}), harness.WithTrustedKeys(es.key.Trusted(), es.stub.Trusted()))
+	es.tenantA, es.tenantB = harness.SeedTenant(t, "ent-a"), harness.SeedTenant(t, "ent-b")
+	es.cookieA = harness.Credential{Cookie: harness.SeedMember(t, es.tenantA, harness.MemberOpts{Role: harness.RoleOwner, Email: instanceAdminEmail}).Cookie}
+	es.cookieB = harness.Credential{Cookie: harness.SeedSession(t, es.tenantB)}
+	status := harness.GetJSON[struct{ InstanceID string }](t, es.licensed, es.cookieA, "/api/v1/license")
+	es.instanceID = status.InstanceID
 }
 
 // entitlements reads GET /api/v1/entitlements as cred on s, checks the body against the spec and returns it.
@@ -145,24 +145,24 @@ func assertNotAMember(t *testing.T, r harness.Resp) {
 	harness.Equal(t, "message", e.Message, notAMember)
 }
 
-func (f *entSuite) overHTTP(t *testing.T) {
+func (es *entSuite) overHTTP(t *testing.T) {
 	t.Run("free plan: limits come from the named-limit env vars, none when unset", func(t *testing.T) {
-		harness.Equal(t, "plain", entitlements(t, f.plain, f.plainCookie), freeNoLimits)
+		harness.Equal(t, "plain", entitlements(t, es.plain, es.plainCookie), freeNoLimits)
 		limited := freeNoLimits
 		limited.Limits = map[string]float64{"spans.per_month": 1000, "spans.hard_cap_factor": 1.5, "export.per_day": 3}
-		harness.Equal(t, "limited", entitlements(t, f.limited, f.limitedCookie), limited)
+		harness.Equal(t, "limited", entitlements(t, es.limited, es.limitedCookie), limited)
 	})
 	t.Run("requireFeature fails closed: 403 feature_not_licensed on the free plan", func(t *testing.T) {
-		assertRefusal(t, harness.Get(t, f.plain, f.plainCookie, paidRoute), http.StatusForbidden, notLicensed)
+		assertRefusal(t, harness.Get(t, es.plain, es.plainCookie, paidRoute), http.StatusForbidden, notLicensed)
 	})
 	t.Run("checkLimit: 409 limit_reached from the limit on, through the test-build route", func(t *testing.T) {
 		at := func(s *harness.Server, cred harness.Credential, current int) harness.Resp {
 			return harness.Get(t, s, cred, limitRoute+"?limit=export.per_day&current="+strconv.Itoa(current))
 		}
-		harness.Equal(t, "below the limit", at(f.limited, f.limitedCookie, 2).Status, http.StatusOK)
-		assertRefusal(t, at(f.limited, f.limitedCookie, 3), http.StatusConflict, limitReached("export.per_day", 3))
+		harness.Equal(t, "below the limit", at(es.limited, es.limitedCookie, 2).Status, http.StatusOK)
+		assertRefusal(t, at(es.limited, es.limitedCookie, 3), http.StatusConflict, limitReached("export.per_day", 3))
 		// An unset limit never refuses.
-		harness.Equal(t, "unset limit", at(f.plain, f.plainCookie, 99).Status, http.StatusOK)
+		harness.Equal(t, "unset limit", at(es.plain, es.plainCookie, 99).Status, http.StatusOK)
 	})
 	t.Run("a user who is not a member of the active org gets 403 on /api/v1/entitlements and on a gated route", func(t *testing.T) {
 		tenant := harness.SeedTenant(t, "ent-removed")
@@ -174,12 +174,12 @@ func (f *entSuite) overHTTP(t *testing.T) {
 		}
 		harness.Exec(t, `delete from member where organization_id = $1 and role = 'member'`, tenant.TenantID)
 		for i, path := range []string{"/api/v1/entitlements", paidRoute} {
-			assertNotAMember(t, harness.Get(t, f.plain, harness.Credential{Cookie: sessions[i]}, path))
+			assertNotAMember(t, harness.Get(t, es.plain, harness.Credential{Cookie: sessions[i]}, path))
 		}
 	})
 }
 
-func (f *entSuite) invalidLimitAtBoot(t *testing.T) {
+func (es *entSuite) invalidLimitAtBoot(t *testing.T) {
 	got := harness.StartRefused(t, harness.WithEnv("CTXFLOW_LIMITS_EXPORT_PER_DAY", "not-a-number"))
 	if got.Code == 0 {
 		t.Error("the server booted with an invalid named limit")
@@ -189,21 +189,21 @@ func (f *entSuite) invalidLimitAtBoot(t *testing.T) {
 	}
 }
 
-func (f *entSuite) byRole(t *testing.T) {
-	w := harness.SeedWorld(t, f.plain)
+func (es *entSuite) byRole(t *testing.T) {
+	w := harness.SeedWorld(t, es.plain)
 	for _, role := range harness.OrgRoles {
 		t.Run(string(role)+" of the org reads the free plan with no features, and nothing changes", func(t *testing.T) {
 			before := harness.SnapshotTenant(t, w.A.Tenant.TenantID)
-			got := entitlements(t, f.plain, harness.Credential{Cookie: w.A.Cookies[role]})
+			got := entitlements(t, es.plain, harness.Credential{Cookie: w.A.Cookies[role]})
 			harness.Equal(t, "plan", [3]any{got.Plan, len(got.Features), got.License == nil}, [3]any{"free", 0, true})
 			harness.AssertUnchanged(t, w.A.Tenant.TenantID, before)
 		})
 	}
 	t.Run("answers the free plan with no features to a user with no organization", func(t *testing.T) {
-		got := entitlements(t, f.plain, harness.Credential{Cookie: harness.SeedUser(t).Cookie})
+		got := entitlements(t, es.plain, harness.Credential{Cookie: harness.SeedUser(t).Cookie})
 		harness.Equal(t, "plan", [2]any{got.Plan, len(got.Features)}, [2]any{"free", 0})
 	})
 	t.Run("answers 401 UNAUTHORIZED with no session", func(t *testing.T) {
-		harness.AssertCode(t, harness.Raw(t, f.plain, http.MethodGet, "/api/v1/entitlements", nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
+		harness.AssertCode(t, harness.Raw(t, es.plain, http.MethodGet, "/api/v1/entitlements", nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
 	})
 }

@@ -13,12 +13,12 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-func (f *credSuite) rateLimitRoutes(t *testing.T) {
-	a := f.w.A
+func (cs *credSuite) rateLimitRoutes(t *testing.T) {
+	a := cs.w.A
 	envKeys := "/api/v1/projects/" + a.Tenant.ProjectID + "/environments/" + a.Tenant.EnvironmentID + "/api-keys"
 	for _, c := range []struct {
-		label, method, path string
-		body                any
+		name, method, path string
+		body               any
 	}{
 		{"projects list", http.MethodGet, "/api/v1/projects", nil},
 		{"usage", http.MethodGet, "/api/v1/usage", nil},
@@ -26,18 +26,16 @@ func (f *credSuite) rateLimitRoutes(t *testing.T) {
 		{"ingest keys list", http.MethodGet, envKeys, nil},
 		{"ingest key create", http.MethodPost, envKeys, map[string]any{"name": "limited"}},
 	} {
-		t.Run(c.label+" answers 429 RATE_LIMITED with Retry-After to a key at its limit and changes nothing", func(t *testing.T) {
-			key := f.createServiceKey(t, a.Cookies[harness.RoleOwner], map[string]any{"name": "rl", "role": "admin"})
-			before := f.snaps(t)
+		t.Run(c.name+" answers 429 RATE_LIMITED with Retry-After to a key at its limit and changes nothing", func(t *testing.T) {
+			key := cs.createServiceKey(t, a.Cookies[harness.RoleOwner], map[string]any{"name": "rl", "role": "admin"})
+			before := harness.SnapshotWorld(t, cs.w)
 			awaitWindowRoom(t)
 			setRate(t, key.ID, rateLimit, 0, 0)
-			res := f.withKey(t, key.Secret, c.method, c.path, c.body)
+			res := cs.withKey(t, key.Secret, c.method, c.path, c.body)
 			harness.AssertCode(t, res, 429, "RATE_LIMITED")
-			if n, err := strconv.Atoi(res.Header.Get("Retry-After")); err != nil || n < 1 {
-				t.Errorf("Retry-After %q", res.Header.Get("Retry-After"))
-			}
+			harness.AssertRetryAfter(t, res, 1, 60)
 			harness.Equal(t, "request_count", apikeyRow(t, key.ID).Num(t, "request_count"), float64(rateLimit))
-			f.assertSnaps(t, before)
+			before.AssertUnchanged(t, cs.w)
 		})
 	}
 }
@@ -78,25 +76,25 @@ var personalTokenRoles = []roleCase{
 // roleOf is the role named by a credential name or a role.
 func roleOf(name string) harness.Role { return harness.Role(strings.TrimPrefix(name, "cookie:")) }
 
-func (f *credSuite) roleTables(t *testing.T) {
+func (cs *credSuite) roleTables(t *testing.T) {
 	for _, c := range serviceKeyRoles {
-		t.Run(c.name+" creating a service key gets "+strconv.Itoa(c.status), func(t *testing.T) { f.createServiceKeyAs(t, c) })
+		t.Run(c.name+" creating a service key gets "+strconv.Itoa(c.status), func(t *testing.T) { cs.createServiceKeyAs(t, c) })
 	}
 	for _, c := range serviceKeyRoles {
-		t.Run(c.name+" revoking a service key gets "+strconv.Itoa(c.status), func(t *testing.T) { f.revokeServiceKeyAs(t, c) })
+		t.Run(c.name+" revoking a service key gets "+strconv.Itoa(c.status), func(t *testing.T) { cs.revokeServiceKeyAs(t, c) })
 	}
 	for _, c := range personalTokenRoles {
-		t.Run(c.name+" creating a personal token gets "+strconv.Itoa(c.status), func(t *testing.T) { f.createPersonalTokenAs(t, c) })
+		t.Run(c.name+" creating a personal token gets "+strconv.Itoa(c.status), func(t *testing.T) { cs.createPersonalTokenAs(t, c) })
 	}
 }
 
-func (f *credSuite) createServiceKeyAs(t *testing.T, c roleCase) {
-	a := f.w.A
-	before := f.snaps(t)
-	res := f.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath, map[string]any{"name": "by-" + c.name, "role": "viewer"})
+func (cs *credSuite) createServiceKeyAs(t *testing.T, c roleCase) {
+	a := cs.w.A
+	before := harness.SnapshotWorld(t, cs.w)
+	res := cs.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath, map[string]any{"name": "by-" + c.name, "role": "viewer"})
 	if c.status != 200 {
 		harness.AssertCode(t, res, c.status, errorCodes[c.status])
-		f.assertSnaps(t, before)
+		before.AssertUnchanged(t, cs.w)
 		return
 	}
 	key := harness.OK[createdServiceKey](t, res)
@@ -104,28 +102,28 @@ func (f *credSuite) createServiceKeyAs(t *testing.T, c roleCase) {
 	harness.Equal(t, "metadata", [2]any{meta["role"], meta["createdBy"]}, [2]any{"viewer", a.UserIDs[roleOf(c.name)]})
 }
 
-func (f *credSuite) revokeServiceKeyAs(t *testing.T, c roleCase) {
-	a := f.w.A
-	key := f.createServiceKey(t, a.Cookies[harness.RoleOwner], map[string]any{"name": "to-revoke", "role": "viewer"})
-	before := f.snaps(t)
-	res := f.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{})
+func (cs *credSuite) revokeServiceKeyAs(t *testing.T, c roleCase) {
+	a := cs.w.A
+	key := cs.createServiceKey(t, a.Cookies[harness.RoleOwner], map[string]any{"name": "to-revoke", "role": "viewer"})
+	before := harness.SnapshotWorld(t, cs.w)
+	res := cs.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{})
 	if c.status != 200 {
 		harness.AssertCode(t, res, c.status, errorCodes[c.status])
 		harness.Equal(t, "enabled", apikeyRow(t, key.ID)["enabled"], true)
-		f.assertSnaps(t, before)
+		before.AssertUnchanged(t, cs.w)
 		return
 	}
 	harness.OK[serviceKey](t, res)
 	harness.Equal(t, "enabled", apikeyRow(t, key.ID)["enabled"], false)
 }
 
-func (f *credSuite) createPersonalTokenAs(t *testing.T, c roleCase) {
-	a := f.w.A
-	before := f.snaps(t)
-	res := f.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, personalPath, map[string]any{"name": "by-" + c.name, "expiresInDays": 5})
+func (cs *credSuite) createPersonalTokenAs(t *testing.T, c roleCase) {
+	a := cs.w.A
+	before := harness.SnapshotWorld(t, cs.w)
+	res := cs.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, personalPath, map[string]any{"name": "by-" + c.name, "expiresInDays": 5})
 	if c.status != 200 {
 		harness.AssertCode(t, res, c.status, errorCodes[c.status])
-		f.assertSnaps(t, before)
+		before.AssertUnchanged(t, cs.w)
 		return
 	}
 	token := harness.OK[createdPersonalToken](t, res)
@@ -133,22 +131,22 @@ func (f *credSuite) createPersonalTokenAs(t *testing.T, c roleCase) {
 	harness.Equal(t, "organizationId", token.OrganizationID, a.Tenant.TenantID)
 }
 
-func (f *credSuite) roleCeiling(t *testing.T) {
+func (cs *credSuite) roleCeiling(t *testing.T) {
 	for _, c := range []struct {
-		creator, asked string
-		status         int
+		name, creator, asked string
+		status               int
 	}{
-		{"owner", "admin", 200}, {"owner", "member", 200}, {"owner", "viewer", 200},
-		{"admin", "admin", 200}, {"admin", "viewer", 200},
-		{"member", "member", 200}, {"member", "viewer", 200}, {"member", "admin", 403},
+		{"owner asks admin", "owner", "admin", 200}, {"owner asks member", "owner", "member", 200}, {"owner asks viewer", "owner", "viewer", 200},
+		{"admin asks admin", "admin", "admin", 200}, {"admin asks viewer", "admin", "viewer", 200},
+		{"member asks member", "member", "member", 200}, {"member asks viewer", "member", "viewer", 200}, {"member asks admin", "member", "admin", 403},
 	} {
-		t.Run("a "+c.creator+" asking for a key of role "+c.asked+" gets "+strconv.Itoa(c.status), func(t *testing.T) {
-			before := f.snaps(t)
-			res := f.call(t, harness.Credential{Cookie: f.w.A.Cookies[roleOf(c.creator)]}, http.MethodPost, serviceKeysPath,
+		t.Run(c.name+" gets "+strconv.Itoa(c.status), func(t *testing.T) {
+			before := harness.SnapshotWorld(t, cs.w)
+			res := cs.call(t, harness.Credential{Cookie: cs.w.A.Cookies[roleOf(c.creator)]}, http.MethodPost, serviceKeysPath,
 				map[string]any{"name": c.creator + "-" + c.asked, "role": c.asked})
 			if c.status != 200 {
 				harness.AssertCode(t, res, 403, "FORBIDDEN")
-				f.assertSnaps(t, before)
+				before.AssertUnchanged(t, cs.w)
 				return
 			}
 			key := harness.OK[createdServiceKey](t, res)
@@ -156,40 +154,40 @@ func (f *credSuite) roleCeiling(t *testing.T) {
 		})
 	}
 	t.Run("never mints a key with the role owner", func(t *testing.T) {
-		before := f.snaps(t)
-		harness.AssertInvalid(t, f.call(t, f.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "o", "role": "owner"}), "role")
-		f.assertSnaps(t, before)
+		before := harness.SnapshotWorld(t, cs.w)
+		harness.AssertInvalid(t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "o", "role": "owner"}), "role")
+		before.AssertUnchanged(t, cs.w)
 	})
 }
 
-func (f *credSuite) expiry(t *testing.T) {
+func (cs *credSuite) expiry(t *testing.T) {
 	t.Run("defaults and caps the service key expiry at the instance maximum (90 days)", func(t *testing.T) {
 		for _, body := range []map[string]any{
 			{"name": "max", "role": "viewer", "expiresInDays": 90},
 			{"name": "default", "role": "viewer"},
 		} {
-			key := harness.OK[createdServiceKey](t, f.call(t, f.owner(), http.MethodPost, serviceKeysPath, body))
+			key := harness.OK[createdServiceKey](t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, body))
 			assertDaysFromNow(t, apikeyRow(t, key.ID), "expires_at", 90)
 		}
-		before := f.snaps(t)
-		over := f.call(t, f.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "over", "role": "viewer", "expiresInDays": 91})
+		before := harness.SnapshotWorld(t, cs.w)
+		over := cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "over", "role": "viewer", "expiresInDays": 91})
 		harness.AssertInvalid(t, over, "expiresInDays")
-		f.assertSnaps(t, before)
+		before.AssertUnchanged(t, cs.w)
 	})
 	t.Run("accepts a personal token of exactly 365 days", func(t *testing.T) {
-		token := harness.OK[createdPersonalToken](t, f.call(t, f.owner(), http.MethodPost, personalPath, map[string]any{"name": "year", "expiresInDays": 365}))
+		token := harness.OK[createdPersonalToken](t, cs.call(t, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": "year", "expiresInDays": 365}))
 		assertDaysFromNow(t, apikeyRow(t, token.ID), "expires_at", 365)
 	})
 }
 
 // invalidInput is a table of bad bodies and the field the 400 VALIDATION names.
 type invalidInput struct {
-	label string
+	name  string
 	body  map[string]any
 	field string
 }
 
-func (f *credSuite) invalidInput(t *testing.T) {
+func (cs *credSuite) invalidInput(t *testing.T) {
 	viewer := func(extra map[string]any) map[string]any {
 		body := map[string]any{"name": "x", "role": "viewer"}
 		for k, v := range extra {
@@ -197,7 +195,7 @@ func (f *credSuite) invalidInput(t *testing.T) {
 		}
 		return body
 	}
-	f.badBodies(t, "service key create", serviceKeysPath, []invalidInput{
+	cs.badBodies(t, "service key create", serviceKeysPath, []invalidInput{
 		{"name missing", map[string]any{"role": "viewer"}, "name"},
 		{"name empty", map[string]any{"name": "", "role": "viewer"}, "name"},
 		{"name blank", map[string]any{"name": "   ", "role": "viewer"}, "name"},
@@ -212,7 +210,7 @@ func (f *credSuite) invalidInput(t *testing.T) {
 		{`expiresInDays a string ("7")`, viewer(map[string]any{"expiresInDays": "7"}), "expiresInDays"},
 		{"expiresInDays above the bound", viewer(map[string]any{"expiresInDays": 36_501}), "expiresInDays"},
 	})
-	f.badBodies(t, "personal token create", personalPath, []invalidInput{
+	cs.badBodies(t, "personal token create", personalPath, []invalidInput{
 		{"name missing", map[string]any{"expiresInDays": 5}, "name"},
 		{"name above 80", map[string]any{"name": strings.Repeat("n", 81), "expiresInDays": 5}, "name"},
 		{"expiresInDays missing", map[string]any{"name": "x"}, "expiresInDays"},
@@ -220,34 +218,34 @@ func (f *credSuite) invalidInput(t *testing.T) {
 		{"expiresInDays above 365", map[string]any{"name": "x", "expiresInDays": 366}, "expiresInDays"},
 		{"expiresInDays fractional", map[string]any{"name": "x", "expiresInDays": 1.5}, "expiresInDays"},
 	})
-	for _, c := range []struct{ label, projectID string }{
+	for _, c := range []struct{ name, projectID string }{
 		{"answers 404 NOT_FOUND to a service key limited to an unknown project and mints nothing", uuid.NewString()},
-		{"answers 404 NOT_FOUND to a service key limited to the project of another organization", f.w.B.Tenant.ProjectID},
+		{"answers 404 NOT_FOUND to a service key limited to the project of another organization", cs.w.B.Tenant.ProjectID},
 	} {
-		t.Run(c.label, func(t *testing.T) {
-			before := f.snaps(t)
-			res := f.call(t, f.owner(), http.MethodPost, serviceKeysPath, viewer(map[string]any{"projectId": c.projectID}))
+		t.Run(c.name, func(t *testing.T) {
+			before := harness.SnapshotWorld(t, cs.w)
+			res := cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, viewer(map[string]any{"projectId": c.projectID}))
 			harness.AssertCode(t, res, 404, "NOT_FOUND")
-			f.assertSnaps(t, before)
+			before.AssertUnchanged(t, cs.w)
 		})
 	}
 }
 
 // badBodies posts each body to path as the owner and expects 400 VALIDATION on its field, with nothing changed.
-func (f *credSuite) badBodies(t *testing.T, what, path string, cases []invalidInput) {
+func (cs *credSuite) badBodies(t *testing.T, what, path string, cases []invalidInput) {
 	for _, c := range cases {
-		t.Run(what+": "+c.label+" gets 400 VALIDATION and nothing changes", func(t *testing.T) {
-			before := f.snaps(t)
-			harness.AssertInvalid(t, f.call(t, f.owner(), http.MethodPost, path, c.body), c.field)
-			f.assertSnaps(t, before)
+		t.Run(what+": "+c.name+" gets 400 VALIDATION and nothing changes", func(t *testing.T) {
+			before := harness.SnapshotWorld(t, cs.w)
+			harness.AssertInvalid(t, cs.call(t, cs.owner(), http.MethodPost, path, c.body), c.field)
+			before.AssertUnchanged(t, cs.w)
 		})
 	}
 }
 
-func (f *credSuite) otherOrganization(t *testing.T) {
-	a, b := f.w.A, f.w.B
+func (cs *credSuite) otherOrganization(t *testing.T) {
+	a, b := cs.w.A, cs.w.B
 	listed := map[string]bool{}
-	for _, k := range f.serviceKeys(t) {
+	for _, k := range cs.serviceKeys(t) {
 		listed[k.ID] = true
 	}
 	if !listed[a.ServiceKeys[harness.RoleAdmin].ID] {
@@ -258,11 +256,11 @@ func (f *credSuite) otherOrganization(t *testing.T) {
 			t.Errorf("the list shows the key %s of another organization", key.ID)
 		}
 	}
-	before := f.snaps(t)
+	before := harness.SnapshotWorld(t, cs.w)
 	// a key of B, a personal token (of B and of A), and an unknown id are all "not found" on the service-key revoke
 	for _, id := range []string{b.ServiceKeys[harness.RoleAdmin].ID, b.PersonalToken.ID, a.PersonalToken.ID, "no-such-key"} {
-		harness.AssertCode(t, f.call(t, f.owner(), http.MethodPost, serviceKeysPath+"/"+id+"/revoke", map[string]any{}), 404, "NOT_FOUND")
+		harness.AssertCode(t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath+"/"+id+"/revoke", map[string]any{}), 404, "NOT_FOUND")
 	}
-	f.assertSnaps(t, before)
+	before.AssertUnchanged(t, cs.w)
 	harness.Equal(t, "enabled", apikeyRow(t, b.ServiceKeys[harness.RoleAdmin].ID)["enabled"], true)
 }

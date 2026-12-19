@@ -4,7 +4,6 @@ package db
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -33,19 +32,12 @@ func runStep(name string, trace int, out string) harness.OTLPSpan {
 	})
 }
 
-func ingest(t *testing.T, s *harness.Server, tenant harness.Tenant, body map[string]any) {
-	t.Helper()
-	if r := harness.PostTraces(t, s, tenant.Secret, body); r.Status != http.StatusOK {
-		t.Fatalf("ingest -> %d: %s", r.Status, r.Body)
-	}
-}
-
 func twoEnvironments(t *testing.T, s *harness.Server) {
 	tenant := harness.SeedTenant(t, "rls-two-env")
 	other := harness.SeedEnvironment(t, tenant, "rls-two-env-b")
-	ingest(t, s, tenant, upsertBody(strings.Repeat("aa", 32)))
-	ingest(t, s, other, upsertBody(strings.Repeat("bb", 32)))
-	ingest(t, s, other, upsertBody(strings.Repeat("cc", 32)))
+	harness.IngestOK(t, s, tenant.Secret, upsertBody(strings.Repeat("aa", 32)))
+	harness.IngestOK(t, s, other.Secret, upsertBody(strings.Repeat("bb", 32)))
+	harness.IngestOK(t, s, other.Secret, upsertBody(strings.Repeat("cc", 32)))
 
 	// RLS is tenant and project: the app role of the tenant sees both environments, so the environment filter is the
 	// only thing that keeps them apart.
@@ -74,8 +66,8 @@ func twoEnvironments(t *testing.T, s *harness.Server) {
 	}
 
 	// The same run id in both environments, with different steps and outputs.
-	ingest(t, s, tenant, harness.RequestBody("svc", runStep("make", 41, "only-in-a")))
-	ingest(t, s, other, harness.RequestBody("svc", runStep("make", 41, "only-in-b"), runStep("pack", 42, "also-in-b")))
+	harness.IngestOK(t, s, tenant.Secret, harness.RequestBody("svc", runStep("make", 41, "only-in-a")))
+	harness.IngestOK(t, s, other.Secret, harness.RequestBody("svc", runStep("make", 41, "only-in-b"), runStep("pack", 42, "also-in-b")))
 	for _, c := range []struct {
 		env          harness.Tenant
 		steps        int
