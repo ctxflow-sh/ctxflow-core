@@ -324,6 +324,12 @@ func (a *activationSuite) twoCores(t *testing.T) {
 	// A plan change renewed through one node reaches the other inside the cache window.
 	a.stub.Control(t, "/control/license", map[string]any{"key": key, "features": []string{"feature_a", "feature_b"}})
 	time.Sleep(1100 * time.Millisecond)
+	// The background activation and sync of the nodes hold the license lease for a moment; a renew while it is held
+	// answers busy by design. Wait until no node holds it.
+	harness.Eventually(t, 10*time.Second, func() (bool, bool) {
+		free := harness.One[bool](t, `select lock_owner is null or lock_until < now() from licensing.instance`)
+		return free, free
+	})
 	a.post(t, first, "/api/v1/license/renew", nil).RequireStatus(t, http.StatusOK)
 	seenByB := a.waitStatus(t, second, func(s status) bool { return slices.Contains(s.Features, "feature_b") }, 6*time.Second)
 	harness.Equal(t, "state on the second node", seenByB.State, "active")

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net"
 	"net/http"
@@ -364,6 +365,10 @@ var socketLink = regexp.MustCompile(`^socket:\[(\d+)\]$`)
 func holdsSocket(pid int, inodes map[string]bool) (holds, ok bool) {
 	dir := fmt.Sprintf("/proc/%d/fd", pid)
 	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		// The process is gone (reaped between the exit check and this read): it holds no socket.
+		return false, true
+	}
 	if err != nil {
 		return false, false
 	}
