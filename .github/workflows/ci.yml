@@ -32,17 +32,30 @@ jobs:
           --health-interval 2s
           --health-retries 15
     steps:
-      - name: Database URLs
+      - uses: actions/checkout@v7
+      # A service container cannot take server flags: set the same limits as the local cluster (go/integration/harness/cluster.go)
+      # and restart it. The suite runs many servers at once; the default of 100 connections is not enough.
+      # The restart can publish the server on another host port: the URLs are written after it.
+      - name: Database server limits and URLs
         env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
           PGPORT: ${{ job.services.postgres.ports['5432'] }}
+          CONTAINER: ${{ job.services.postgres.id }}
         run: |
+          psql -d ctxflow -c "ALTER SYSTEM SET max_connections = 1000" -c "ALTER SYSTEM SET shared_buffers = '256MB'"
+          docker restart "$CONTAINER"
+          PGPORT=$(docker port "$CONTAINER" 5432/tcp | head -n1 | sed 's/.*://')
+          export PGPORT
+          for _ in $(seq 30); do pg_isready -q && break; sleep 1; done
+          test "$(psql -d ctxflow -tAc 'SHOW max_connections')" = 1000
           {
             echo "PGPORT=$PGPORT"
             echo "CTXFLOW_IT_ADMIN_URL=postgres://postgres:postgres@localhost:$PGPORT/ctxflow"
             echo "CTXFLOW_IT_OWNER_URL=postgres://ctxflow:ctxflow@localhost:$PGPORT/ctxflow"
             echo "CTXFLOW_IT_APP_URL=postgres://ctxflow_app:ctxflow_app@localhost:$PGPORT/ctxflow"
           } >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7
       - name: Create database roles
         run: sh docker/initdb/01-roles.sh
         env:

@@ -64,6 +64,7 @@ func assertLastTurn(t *testing.T, s *harness.Server, owner harness.Credential, t
 }
 
 func TestEnvironmentHealthLastTurn(t *testing.T) {
+	t.Parallel()
 	s := harness.StartServer(t)
 	t.Run("lastTurnAt is the start of the newest turn, whatever order the turns arrived in", func(t *testing.T) {
 		tenant := harness.SeedTenant(t, "last-turn")

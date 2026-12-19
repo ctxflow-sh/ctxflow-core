@@ -47,6 +47,7 @@ func (l *lineageSuite) lineage(t *testing.T) harness.Lineage {
 }
 
 func TestLineageTenantIsolation(t *testing.T) {
+	t.Parallel()
 	l := &lineageSuite{s: harness.StartServer(t)}
 	l.a = harness.IngestFixture(t, l.s, "ctxobs", harness.IngestOptions{})
 	l.cookie = harness.OwnerCredential(t, l.a)

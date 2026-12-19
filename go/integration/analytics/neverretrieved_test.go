@@ -146,6 +146,7 @@ func chunkIDs(t *testing.T, p neverPage) []string {
 }
 
 func TestNeverRetrieved(t *testing.T) {
+	t.Parallel()
 	n := &neverSuite{s: harness.StartServer(t)}
 	n.a = account(t, "never-a")
 	n.ingest(t, n.a, n.indexBody(neverIndexEvents()),
@@ -341,6 +342,7 @@ type neverRange struct {
 }
 
 func TestNeverRetrievedRange(t *testing.T) {
+	t.Parallel()
 	r := &neverRange{neverSuite: &neverSuite{s: harness.StartServer(t)}}
 	r.a = account(t, "never-range")
 	base := time.Now()

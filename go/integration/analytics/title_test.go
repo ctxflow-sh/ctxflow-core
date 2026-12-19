@@ -25,6 +25,7 @@ func titledTurn(n, hour int, session, title string) map[string]any {
 }
 
 func TestConversationTitleNewest(t *testing.T) {
+	t.Parallel()
 	s := harness.StartServer(t)
 	t.Run("both screens show the title declared by the span received last (arrival order, not event time)", func(t *testing.T) {
 		tenant := harness.SeedTenant(t, "title-newest")

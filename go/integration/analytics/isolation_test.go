@@ -34,6 +34,7 @@ func firstRef(t *testing.T, tenant harness.Tenant, kind string) string {
 }
 
 func TestReadAPITenantIsolation(t *testing.T) {
+	t.Parallel()
 	s := harness.StartServer(t)
 	i := &isolationSuite{s: s}
 	i.a = harness.IngestFixture(t, s, "ctxobs", harness.IngestOptions{})

@@ -72,6 +72,7 @@ type runErrorSuite struct {
 }
 
 func TestRunErrorEvent(t *testing.T) {
+	t.Parallel()
 	e := &runErrorSuite{s: harness.StartServer(t)}
 	t.Run("the crm-sync-003 shape is failed in the list, the filter, the groups, the detail and Health", e.failedEverywhere)
 	t.Run("a run whose only span is a failed job span with no step is failed, has zero steps and counts in Health", e.noStep)
@@ -175,6 +176,6 @@ func (e *runErrorSuite) markedRoot(t *testing.T) {
 
 	conversations := harness.GetJSON[struct{ Items []conversationRow }](t, e.s, owner, api+"/conversations?"+harness.Window+"&limit=100")
 	found := harness.Find(t, conversations.Items, "conversation s-marked", func(c conversationRow) bool { return c.Key == "s-marked" })
-	turns := harness.GetJSON[struct{ Items []turnSummary }](t, e.s, owner, api+"/conversations/"+found.Ref+"/turns")
-	harness.Equal(t, "turns of the conversation", turnRefs(turns.Items), []string{harness.TraceOf(1) + "-" + harness.SpanOf(2)})
+	turns := harness.GetJSON[struct{ Items []harness.TurnSummary }](t, e.s, owner, api+"/conversations/"+found.Ref+"/turns")
+	harness.Equal(t, "turns of the conversation", harness.TurnRefs(turns.Items), []string{harness.TraceOf(1) + "-" + harness.SpanOf(2)})
 }

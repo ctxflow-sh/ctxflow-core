@@ -72,6 +72,7 @@ type viewsOverScenarios struct {
 }
 
 func TestDataViewsOverReadScenarios(t *testing.T) {
+	t.Parallel()
 	v := &viewsOverScenarios{s: harness.StartServer(t)}
 	v.w = harness.SeedWorld(t, v.s)
 	viewer := v.w.A.As(harness.RoleViewer)

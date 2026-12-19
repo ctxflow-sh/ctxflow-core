@@ -1,6 +1,6 @@
 //go:build integration
 
-package analytics
+package analyticsaccess
 
 import (
 	"net/http"
@@ -68,7 +68,7 @@ func (e *erasureSuite) details(t *testing.T) []string {
 	trace := harness.Find(t, readItems[traceRow](t, e, "traces", ""), "trace of carol",
 		func(tr traceRow) bool { return tr.TraceID == harness.ScenarioTraceID(harness.ErasureCarol) })
 	base := e.env.API()
-	turn := base + "/turns/" + turnRef(harness.ErasureCarol)
+	turn := base + "/turns/" + harness.TurnRef(harness.ErasureCarol)
 	return []string{turn, turn + "/text", turn + "/neighbours", base + "/traces/" + trace.TraceRef, base + "/conversations/" + conversation.Ref + "/turns"}
 }
 
@@ -119,12 +119,12 @@ func (e *erasureSuite) hidesAndRestores(t *testing.T) {
 	e.assertDetails(t, details, http.StatusNotFound)
 	// the other user's turn is untouched
 	turn := harness.OK[harness.TurnDetail](t, harness.Get(t, e.s, e.owner,
-		e.env.API()+"/turns/"+turnRef(harness.ErasureDave)))
+		e.env.API()+"/turns/"+harness.TurnRef(harness.ErasureDave)))
 	harness.Equal(t, "tool calls of dave", harness.Pluck(turn.ToolCalls, func(c harness.ToolCall) string { return c.ToolName }), []string{"t_dave"})
 
 	harness.API(t, e.s, e.owner, http.MethodPost, erase+"/cancel", map[string]any{"userId": "carol"}).RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "lists after the cancel", e.lists(t), before)
 	e.assertDetails(t, details, http.StatusOK)
-	neighbours := readNeighbours(t, e.s, e.owner, e.env.EnvironmentID, harness.ErasureCarol, 0)
-	harness.Equal(t, "neighbours of carol's turn", turnRefs(neighbours), []string{turnRef(harness.ErasureCarol)})
+	neighbours := harness.ReadNeighbours(t, e.s, e.owner, e.env.EnvironmentID, harness.ErasureCarol, 0)
+	harness.Equal(t, "neighbours of carol's turn", harness.TurnRefs(neighbours), []string{harness.TurnRef(harness.ErasureCarol)})
 }

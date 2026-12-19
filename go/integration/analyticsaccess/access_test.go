@@ -1,6 +1,6 @@
 //go:build integration
 
-package analytics
+package analyticsaccess
 
 import (
 	"maps"
@@ -109,21 +109,29 @@ func newAccessSuite(t *testing.T) *accessSuite {
 }
 
 func TestReadAccess(t *testing.T) {
+	t.Parallel()
 	a := newAccessSuite(t)
 	t.Run("read procedures: who may call them (every role reads; owner and admin for the user-id lists)", func(t *testing.T) {
+		// Every case of the group only reads; the group ends before the cases that write.
 		t.Run("has a case for every read procedure of the contract, and only for them", a.coversContract)
 		t.Run("answers 200 to the credentials that may read it and 403 FORBIDDEN to the rest", func(t *testing.T) {
+			t.Parallel()
 			eachOperation(t, operations(allOperations), a.answersToRoles)
 		})
 		t.Run("answers 401 to no credential and to an ingest key", func(t *testing.T) {
+			t.Parallel()
 			eachOperation(t, operations(allOperations), a.answers401)
 		})
 		t.Run("changes no row of either organization when every read is called by every credential", a.readsChangeNothing)
 	})
 	t.Run("read procedures: another organization's ids", func(t *testing.T) {
 		scoped := operations(func(c harness.ReadCase) bool { return c.Scoped })
-		t.Run("answers 404 NOT_FOUND and leaks nothing of B", func(t *testing.T) { eachOperation(t, scoped, a.foreignIDs) })
+		t.Run("answers 404 NOT_FOUND and leaks nothing of B", func(t *testing.T) {
+			t.Parallel()
+			eachOperation(t, scoped, a.foreignIDs)
+		})
 		t.Run("answers 404 for an environment or project id that does not exist (owner)", func(t *testing.T) {
+			t.Parallel()
 			eachOperation(t, scoped, a.unknownIDs)
 		})
 	})
@@ -134,6 +142,7 @@ func TestReadAccess(t *testing.T) {
 }
 
 func (a *accessSuite) coversContract(t *testing.T) {
+	t.Parallel()
 	procedures := harness.SpecOperations(t)
 	var missing, reads []string
 	for _, op := range notRead {
@@ -159,6 +168,7 @@ func (a *accessSuite) coversContract(t *testing.T) {
 }
 
 func (a *accessSuite) answersToRoles(t *testing.T, op string) {
+	t.Parallel()
 	c := caseOf(t, op, a.ids)
 	for _, nc := range harness.APICredentials(a.w.A) {
 		r := a.call(t, nc.Credential, c)
@@ -173,6 +183,7 @@ func (a *accessSuite) answersToRoles(t *testing.T, op string) {
 }
 
 func (a *accessSuite) answers401(t *testing.T, op string) {
+	t.Parallel()
 	c := caseOf(t, op, a.ids)
 	// a POST carries the Origin the CSRF middleware expects, so the refusal is the authentication's
 	if r := a.call(t, harness.Anonymous, c); r.Status != http.StatusUnauthorized {
@@ -184,6 +195,7 @@ func (a *accessSuite) answers401(t *testing.T, op string) {
 }
 
 func (a *accessSuite) readsChangeNothing(t *testing.T) {
+	t.Parallel()
 	before := harness.SnapshotWorld(t, a.w)
 	for _, op := range operations(allOperations) {
 		c := caseOf(t, op, a.ids)
@@ -195,6 +207,7 @@ func (a *accessSuite) readsChangeNothing(t *testing.T) {
 }
 
 func (a *accessSuite) foreignIDs(t *testing.T, op string) {
+	t.Parallel()
 	c := caseOf(t, op, a.other)
 	before := harness.SnapshotWorld(t, a.w)
 	for _, nc := range harness.APICredentials(a.w.A) {
@@ -214,6 +227,7 @@ func (a *accessSuite) foreignIDs(t *testing.T, op string) {
 }
 
 func (a *accessSuite) unknownIDs(t *testing.T, op string) {
+	t.Parallel()
 	const missing = "env-does-not-exist"
 	unknown := a.ids
 	unknown.ProjectID, unknown.Env, unknown.RecordEnv, unknown.ActionEnv = "00000000-0000-4000-8000-000000000000", missing, missing, missing
