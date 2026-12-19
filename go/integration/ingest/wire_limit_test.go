@@ -42,20 +42,21 @@ func (w *wireSuite) overCap(format harness.WireFormat, encoding harness.WireEnco
 		if first := send(wireFourSpans(t, format)); first.Status != http.StatusOK {
 			t.Fatalf("first request -> %d: %s", first.Status, first.Body)
 		}
-		harness.Equal(t, "usage_counter", wireSpanCount(t, tenant), []int{4})
-		wireUsed(t, tenant)
+		harness.Equal(t, "usage_counter", harness.UsageSpans(t, tenant), 4)
+		harness.IngestKeyUsed(t, tenant)
 
 		before := harness.SnapshotTenant(t, tenant.TenantID)
-		beforeKey := wireKeyOf(t, tenant)
+		beforeKey := harness.IngestKeyOf(t, tenant)
 		res := send(wireValid(t, format))
 		if res.Status != http.StatusTooManyRequests {
 			t.Fatalf("request over the cap -> %d, want 429: %s", res.Status, res.Body)
 		}
 		harness.Equal(t, "error body", harness.DecodeRPCStatus(t, res, format), harness.RPCStatus{
-			Code: wireRPCExhausted, Message: "monthly span limit reached: ingest resumes at the start of next month (UTC)"})
+			Code: wireRPCExhausted, Message: "monthly span limit reached: ingest resumes at the start of next month (UTC)",
+		})
 		assertRetryAfterNextMonth(t, res)
 		harness.AssertUnchanged(t, tenant.TenantID, before)
-		harness.Equal(t, "key state", wireKeyOf(t, tenant), beforeKey)
+		harness.Equal(t, "key state", harness.IngestKeyOf(t, tenant), beforeKey)
 
 		// an export with no span is not checked against the cap
 		empty := send(harness.EncodeExport(t, format, map[string]any{"resourceSpans": []any{}}))
@@ -77,7 +78,8 @@ func (w *wireSuite) capAfterBody(t *testing.T) {
 	}
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 	invalid := harness.EncodeExport(t, harness.WireJSON, wireExport(harness.ExportOptions{
-		Spans: []harness.OTLPSpan{wireSpan(harness.WireSpanOptions{TraceID: strings.Repeat("0", 32)})}}))
+		Spans: []harness.OTLPSpan{wireSpan(harness.WireSpanOptions{TraceID: strings.Repeat("0", 32)})},
+	}))
 	if status := post(invalid); status != http.StatusBadRequest {
 		t.Errorf("invalid request at the cap -> %d, want 400", status)
 	}

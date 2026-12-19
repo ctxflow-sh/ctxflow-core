@@ -3,6 +3,7 @@ package harness
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"maps"
 	"math"
 	"net/http"
 	"strings"
@@ -138,9 +139,7 @@ func PostWire(t testing.TB, s *Server, secret string, w WireRequest) Resp {
 			h["Authorization"] = w.Authorization
 		}
 	}
-	for k, v := range w.Headers {
-		h[k] = v
-	}
+	maps.Copy(h, w.Headers)
 	if body == nil {
 		body = []byte{}
 	}
@@ -188,4 +187,21 @@ func DecodeRPCStatus(t testing.TB, r Resp, format WireFormat) RPCStatus {
 		body = body[used:]
 	}
 	return st
+}
+
+// AssertPartialSuccess checks the answer to an accepted export: 200, the Content-Type of the format and the empty
+// partial success (`{"partialSuccess":{}}` in JSON, the bytes 0a00 in protobuf).
+func AssertPartialSuccess(t testing.TB, r Resp, format WireFormat) {
+	t.Helper()
+	r.RequireStatus(t, http.StatusOK)
+	if got := r.Header.Get("Content-Type"); !strings.Contains(got, format.ContentType()) {
+		t.Errorf("Content-Type %q, want %s", got, format.ContentType())
+	}
+	want, got := `{"partialSuccess":{}}`, string(r.Body)
+	if format == WireProtobuf {
+		want, got = "0a00", hex.EncodeToString(r.Body)
+	}
+	if got != want {
+		t.Errorf("body %q, want %q", got, want)
+	}
 }

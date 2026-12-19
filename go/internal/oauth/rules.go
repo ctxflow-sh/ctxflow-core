@@ -87,7 +87,7 @@ func parseHosts(name, raw string) ([]string, error) {
 		return nil, nil
 	}
 	var out []string
-	for _, item := range strings.Split(raw, ",") {
+	for item := range strings.SplitSeq(raw, ",") {
 		h := strings.ToLower(strings.TrimSpace(item))
 		if !hostName.MatchString(h) {
 			return nil, fmt.Errorf("%s must be a comma separated list of host names, without scheme, port or path (got %q)", name, strings.TrimSpace(item))
@@ -202,9 +202,9 @@ func Encrypt(secret, data string) (string, error) {
 	return hex.EncodeToString(aead.Seal(nonce, nonce, []byte(data), nil)), nil
 }
 
-// Refusal is an error of the OAuth wire (RFC 6749 5.2): a status, an error code and a description. Challenge asks for
+// RefusalError is an error of the OAuth wire (RFC 6749 5.2): a status, an error code and a description. Challenge asks for
 // a WWW-Authenticate header with that value.
-type Refusal struct {
+type RefusalError struct {
 	Status      int
 	Code        string
 	Description string
@@ -212,11 +212,11 @@ type Refusal struct {
 }
 
 // Error implements error.
-func (r *Refusal) Error() string { return r.Code + ": " + r.Description }
+func (r *RefusalError) Error() string { return r.Code + ": " + r.Description }
 
 // refuse is a 400 refusal.
-func refuse(code, description string) *Refusal {
-	return &Refusal{Status: 400, Code: code, Description: description}
+func refuse(code, description string) *RefusalError {
+	return &RefusalError{Status: 400, Code: code, Description: description}
 }
 
 // AuthServerMetadata is the RFC 8414 authorization server metadata document, with only what this server serves.
@@ -273,7 +273,7 @@ type Claims struct {
 
 // MaxAge is the cache lifetime a response allows (Cache-Control max-age), or def when it names none.
 func MaxAge(cacheControl string, def time.Duration) time.Duration {
-	for _, part := range strings.Split(cacheControl, ",") {
+	for part := range strings.SplitSeq(cacheControl, ",") {
 		k, v, _ := strings.Cut(strings.TrimSpace(part), "=")
 		if strings.EqualFold(k, "max-age") {
 			if n, err := strconv.Atoi(strings.Trim(v, `"`)); err == nil && n >= 0 {
@@ -308,7 +308,7 @@ func CIMDTTL(metadata []byte) time.Duration {
 // login, create and select_account, at least one, and none alone. The error text is part of the wire clients see.
 func ParsePrompt(raw string) (map[string]bool, error) {
 	set := map[string]bool{}
-	for _, token := range strings.Split(raw, " ") {
+	for token := range strings.SplitSeq(raw, " ") {
 		token = strings.TrimSpace(token)
 		switch token {
 		case "":

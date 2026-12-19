@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -161,12 +162,10 @@ func spanCandidates(ctx context.Context, tx db.TenantTx, env db.Environment, pla
 	out := make([]SpanCandidate, len(rows))
 	for i, r := range rows {
 		out[i] = SpanCandidate{
-			SpanSummary: SpanSummary{
-				TraceRef: r.TraceRef, SpanRef: r.SpanRef, TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID,
-				Name: r.Name, Kind: r.Kind, ServiceName: r.ServiceName, ScopeName: r.ScopeName, ScopeVersion: r.ScopeVersion,
-				StartedAt: isoOf(r.StartedAt), EndedAt: isoOf(r.EndedAt), ReceivedAt: ISOMicros(r.ReceivedAt),
-				DurationMs: r.DurationMs, Status: r.Status,
-			},
+			TraceRef: r.TraceRef, SpanRef: r.SpanRef, TraceID: r.TraceID, SpanID: r.SpanID, ParentSpanID: r.ParentSpanID,
+			Name: r.Name, Kind: r.Kind, ServiceName: r.ServiceName, ScopeName: r.ScopeName, ScopeVersion: r.ScopeVersion,
+			StartedAt: isoOf(r.StartedAt), EndedAt: isoOf(r.EndedAt), ReceivedAt: ISOMicros(r.ReceivedAt),
+			DurationMs: r.DurationMs, Status: r.Status,
 			Sort:       SortValue{Time: r.ReceivedAt, Num: floatOf(r.SortNum), Text: textOf(r.SortTxt)},
 			Superseded: r.Superseded,
 		}
@@ -257,6 +256,8 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		kind = "ts"
 	case KeyNumber:
 		kind = "num"
+	case KeyStatus, KeyText:
+		// Stays "txt".
 	}
 	source := "index"
 	if scan.Walk {
@@ -398,9 +399,7 @@ func LoadLabelSpans(ctx context.Context, tx db.TenantTx, env db.Environment, tra
 		if err != nil {
 			return nil, err
 		}
-		for id, spans := range loaded {
-			out[id] = spans
-		}
+		maps.Copy(out, loaded)
 	}
 	return out, nil
 }

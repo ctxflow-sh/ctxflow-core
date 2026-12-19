@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
+  lefthook: true
   vue-demi: false
 
 # typescript-eslint does not support TypeScript 7 yet.

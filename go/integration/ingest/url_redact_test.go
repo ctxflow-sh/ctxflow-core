@@ -102,6 +102,6 @@ func TestURLRedact(t *testing.T) {
 		}
 		harness.Equal(t, "derived parts", harness.Rows[parts](t,
 			`select app_host as host, app_target as target from span where project_id = $1`, tenant.ProjectID),
-			[]parts{{Host: harness.Ptr("h"), Target: harness.Ptr("/p")}})
+			[]parts{{Host: new("h"), Target: new("/p")}})
 	})
 }

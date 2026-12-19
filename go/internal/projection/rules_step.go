@@ -2,7 +2,6 @@ package projection
 
 import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/operationaccess"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -165,12 +164,12 @@ func pipelineOf(a *Attributes) (ref, name, parent *string) {
 	if !ok {
 		return nil, nil, nil
 	}
-	ref = ptrx.To(boundKey(id))
+	ref = new(boundKey(id))
 	if n, ok := a.text(semconv.PipelineName); ok {
-		name = ptrx.To(boundName(n))
+		name = new(boundName(n))
 	}
 	if p, ok := a.text(semconv.PipelineParentID); ok && p != id {
-		parent = ptrx.To(boundKey(p))
+		parent = new(boundKey(p))
 	}
 	return ref, name, parent
 }
@@ -253,9 +252,9 @@ func unpackStep(a *Attributes, statusCode int) stepUnpacked {
 		c.StepDerivation = &shape.derivation
 		out.artifactRefs = refRowsOfShape(*shape)
 		out.artifactPairs = pairRowsOf(shape.pairs)
-		c.StepStatus = ptrx.To("ok")
+		c.StepStatus = new("ok")
 		if failed {
-			c.StepStatus = ptrx.To("failed")
+			c.StepStatus = new("failed")
 		}
 		// The source identity keys are the step's own only when the span is a step or a lineage span.
 		c.StepVersionLabel = a.textPtr(semconv.SourceVersion)
@@ -265,14 +264,14 @@ func unpackStep(a *Attributes, statusCode int) stepUnpacked {
 		c.StepIDMode = a.textPtr(semconv.IDMode)
 		c.StepChunkerVer = a.textPtr(semconv.ChunkerVersion)
 		c.StepEmbedModel = a.textPtr(semconv.EmbedModel)
-		truncated, _ := a.boolean(semconv.StepTruncated)
+		truncated := a.boolean(semconv.StepTruncated)
 		c.StepTruncated = &truncated
 	}
 	if hasStepName {
-		c.StepName = ptrx.To(boundName(stepName))
+		c.StepName = new(boundName(stepName))
 	}
 	if hasAttempt {
-		c.StepAttempt = ptrx.To(attempt)
+		c.StepAttempt = new(attempt)
 	}
 	c.PipelineRef, c.PipelineName, c.PipelineParentRef = pipelineOf(a)
 	if len(ignored) > 0 {

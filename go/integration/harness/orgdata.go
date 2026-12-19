@@ -8,6 +8,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// ActiveMemberID asks the server, as the session cookie, for the member row id of its user in the active
+// organization (GET get-active-member), requiring 200 and a non-empty id.
+func ActiveMemberID(t testing.TB, s *Server, cookie string) string {
+	t.Helper()
+	m := GetJSON[struct{ ID string }](t, s, Credential{Cookie: cookie}, "/api/v1/auth/organization/get-active-member")
+	if m.ID == "" {
+		t.Fatal("get-active-member returned an empty id")
+	}
+	return m.ID
+}
+
 // MemberID returns the id of the member row of a user in an organization.
 func MemberID(t testing.TB, tenantID, userID string) string {
 	t.Helper()

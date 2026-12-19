@@ -26,7 +26,6 @@ const { status } = useEnvironmentStatus(
 const silent = computed(() => {
   const s = status.value;
   return s !== null &&
-    s !== undefined &&
     s.state === "silent" &&
     s.lastEventAt !== null &&
     ingestTone(s.state, s.kind) === "attention"

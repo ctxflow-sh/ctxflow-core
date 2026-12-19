@@ -71,17 +71,6 @@ func (f *textSuite) patchSettings(t *testing.T, cred harness.Credential, project
 	return harness.API(t, f.s, cred, http.MethodPatch, settingsPath(projectID), body)
 }
 
-// assertDefinedCode asserts an error the operation declares in the spec: an envelope with defined true, the status and
-// the code.
-func assertDefinedCode(t *testing.T, r harness.Resp, status int, code string) harness.Envelope {
-	t.Helper()
-	e := harness.AssertCode(t, r, status, code)
-	if !e.Defined {
-		t.Errorf("the %s error of the operation is not declared in the spec: %s", code, r.Body)
-	}
-	return e
-}
-
 // ledgerSummary is the size and the head of the ledger of a tenant.
 type ledgerSummary struct {
 	N    int     `db:"n"`
@@ -96,7 +85,10 @@ func textLedger(t *testing.T, tenantID string) ledgerSummary {
 
 // textSweepResult is the answer of the text:sweep job.
 type textSweepResult struct {
-	Tenants, Projects, Expired, Failed int
+	Tenants  int `json:"tenants"`
+	Projects int `json:"projects"`
+	Expired  int `json:"expired"`
+	Failed   int `json:"failed"`
 }
 
 // dbTextRow is a row of span_text.

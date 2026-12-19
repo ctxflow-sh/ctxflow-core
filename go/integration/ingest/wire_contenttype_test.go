@@ -3,6 +3,7 @@
 package ingest
 
 import (
+	"maps"
 	"net/http"
 	"testing"
 
@@ -15,9 +16,7 @@ const wireContentTypeMessage = "Content-Type must be application/x-protobuf or a
 func (w *wireSuite) rawPost(t testing.TB, tenant harness.Tenant, headers map[string]string, body []byte) harness.Resp {
 	t.Helper()
 	h := map[string]string{"Authorization": "Bearer " + tenant.Secret}
-	for k, v := range headers {
-		h[k] = v
-	}
+	maps.Copy(h, headers)
 	return harness.Raw(t, w.s, http.MethodPost, "/v1/traces", h, body)
 }
 
@@ -26,7 +25,7 @@ func (w *wireSuite) contentType(contentType string) func(*testing.T) {
 	return func(t *testing.T) {
 		tenant, _ := harness.SeedOwnedTenant(t, "wire-ct")
 		before := harness.SnapshotTenant(t, tenant.TenantID)
-		beforeKey := wireKeyOf(t, tenant)
+		beforeKey := harness.IngestKeyOf(t, tenant)
 		headers := map[string]string{}
 		if contentType != "" {
 			headers["Content-Type"] = contentType
@@ -38,7 +37,7 @@ func (w *wireSuite) contentType(contentType string) func(*testing.T) {
 		harness.Equal(t, "error body", harness.DecodeRPCStatus(t, r, harness.WireJSON),
 			harness.RPCStatus{Code: wireRPCInvalidArgument, Message: wireContentTypeMessage})
 		harness.AssertUnchanged(t, tenant.TenantID, before)
-		harness.Equal(t, "key state", wireKeyOf(t, tenant), beforeKey)
+		harness.Equal(t, "key state", harness.IngestKeyOf(t, tenant), beforeKey)
 	}
 }
 
@@ -67,16 +66,31 @@ func wireOrderCases() []wireOrderCase {
 	valid := func(t testing.TB) []byte { return wireValid(t, harness.WireJSON) }
 	oversized := func(testing.TB) []byte { return wireZeros(5*wireMiB + 1) }
 	return []wireOrderCase{
-		{"a bad key wins over a bad Content-Type (check 1 before 2)", map[string]string{"Content-Type": "text/plain"},
-			wireUnknownKey, valid, 401, "unauthenticated"},
-		{"a bad key wins over a bad Content-Encoding (check 1 before 3)",
-			map[string]string{"Content-Type": "application/json", "Content-Encoding": "br"}, "Bearer nope", valid, 401, "unauthenticated"},
-		{"a bad Content-Type wins over a bad Content-Encoding (check 2 before 3)",
-			map[string]string{"Content-Type": "text/plain", "Content-Encoding": "br"}, "", valid, 415, wireContentTypeMessage},
-		{"a bad Content-Encoding wins over an oversized body (check 3 before 4)",
-			map[string]string{"Content-Type": "application/json", "Content-Encoding": "br"}, "", oversized, 415, "Content-Encoding must be gzip or identity"},
-		{"an oversized body wins over a malformed one (check 4 before 5)",
-			map[string]string{"Content-Type": "application/json"}, "", oversized, 413, "request body too large"},
+		{
+			"a bad key wins over a bad Content-Type (check 1 before 2)",
+			map[string]string{"Content-Type": "text/plain"},
+			wireUnknownKey, valid, 401, "unauthenticated",
+		},
+		{
+			"a bad key wins over a bad Content-Encoding (check 1 before 3)",
+			map[string]string{"Content-Type": "application/json", "Content-Encoding": "br"},
+			"Bearer nope", valid, 401, "unauthenticated",
+		},
+		{
+			"a bad Content-Type wins over a bad Content-Encoding (check 2 before 3)",
+			map[string]string{"Content-Type": "text/plain", "Content-Encoding": "br"},
+			"", valid, 415, wireContentTypeMessage,
+		},
+		{
+			"a bad Content-Encoding wins over an oversized body (check 3 before 4)",
+			map[string]string{"Content-Type": "application/json", "Content-Encoding": "br"},
+			"", oversized, 415, "Content-Encoding must be gzip or identity",
+		},
+		{
+			"an oversized body wins over a malformed one (check 4 before 5)",
+			map[string]string{"Content-Type": "application/json"},
+			"", oversized, 413, "request body too large",
+		},
 	}
 }
 

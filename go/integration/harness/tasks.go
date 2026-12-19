@@ -17,7 +17,7 @@ const (
 	TaskLedgerSweep SweepTask = "ledger:sweep"
 	// TaskTextSweep expires the stored text at its retention.
 	TaskTextSweep SweepTask = "text:sweep"
-	// TaskAuthSweep removes the expired credentials.
+	// TaskAuthSweep deletes expired authorization codes, long-expired refresh tokens and idle clients.
 	TaskAuthSweep SweepTask = "auth:sweep"
 )
 

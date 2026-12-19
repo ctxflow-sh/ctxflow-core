@@ -158,15 +158,15 @@ func metadataOf(t *testing.T, row harness.Doc) map[string]any {
 	return m
 }
 
-// assertDaysFromNow checks that date is about days days from now (within two minutes).
-func assertDaysFromNow(t *testing.T, row harness.Doc, column string, days int) {
+// assertDaysFromNow checks that expires_at is about days days from now (within two minutes).
+func assertDaysFromNow(t *testing.T, row harness.Doc, days int) {
 	t.Helper()
-	if row.IsNull(column) {
-		t.Fatalf("%s is NULL", column)
+	if row.IsNull("expires_at") {
+		t.Fatal("expires_at is NULL")
 	}
 	want := time.Now().Add(time.Duration(days) * 24 * time.Hour)
-	if diff := row.Time(t, column).Sub(want); math.Abs(diff.Seconds()) > 120 {
-		t.Errorf("%s is %s from %d days from now", column, diff, days)
+	if diff := row.Time(t, "expires_at").Sub(want); math.Abs(diff.Seconds()) > 120 {
+		t.Errorf("expires_at is %s from %d days from now", diff, days)
 	}
 }
 

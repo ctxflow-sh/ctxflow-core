@@ -5,6 +5,7 @@ package license
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -40,9 +41,7 @@ func (a *activationSuite) startCore(t *testing.T, cacheSeconds int, env map[stri
 		"CTXFLOW_LICENSE_CACHE_SECONDS": fmt.Sprint(cacheSeconds),
 		"CTXFLOW_INSTANCE_ADMINS":       a.email,
 	}
-	for k, v := range env {
-		vars[k] = v
-	}
+	maps.Copy(vars, env)
 	return harness.StartServer(t, harness.WithEnvMap(vars))
 }
 
@@ -51,9 +50,7 @@ func (a *activationSuite) newLicense(t *testing.T, over map[string]any) string {
 	t.Helper()
 	key := fmt.Sprintf("key-%d-%d", os.Getpid(), a.keySeq.Add(1))
 	body := map[string]any{"key": key, "plan": "plan_a", "features": []string{"feature_a"}}
-	for k, v := range over {
-		body[k] = v
-	}
+	maps.Copy(body, over)
 	a.stub.Control(t, "/control/license", body)
 	return key
 }

@@ -3,6 +3,7 @@ package analytics
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -149,7 +150,7 @@ func omissionSummaryOf(env, from, to string, agent *string, reasons map[string]*
 			n := counts[kind]
 			k.Status, k.Count = "available", &n
 			if kind == "stale_context" && stale != nil && stale.Coverage.Truncated {
-				k.PartialReason = strp(staleContextCappedReason)
+				k.PartialReason = new(staleContextCappedReason)
 			}
 		}
 		out.Kinds[i] = k
@@ -312,9 +313,9 @@ func lineageItemOf(d declaringCall, turnStart *time.Time) LineageItem {
 	var origin *string
 	switch {
 	case callT != nil:
-		origin = strp("tool_call")
+		origin = new("tool_call")
 	case t != nil:
-		origin = strp("turn")
+		origin = new("turn")
 	}
 	return LineageItem{Kind: d.row.Kind, ItemRef: d.row.ItemRef, Verifiable: d.row.Verifiable, Declared: d.row.Declared, T: t, TOrigin: origin}
 }
@@ -353,7 +354,7 @@ func sortedUnique(xs []int64) []int64 {
 			out = append(out, x)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	slices.Sort(out)
 	return out
 }
 

@@ -55,8 +55,8 @@ func (f *ingestSuite) textOff(t *testing.T) {
 	on, onCookie := f.tenantWithText(t, "text-on", true)
 	beforeOn := harness.SnapshotTenant(t, on.TenantID)
 
-	assertAccepted(t, harness.PostTraces(t, f.s, off.Secret, withContent("cccccccccccccc01", "secret prompt")))
-	assertAccepted(t, harness.PostTraces(t, f.s, on.Secret, withContent("cccccccccccccc01", "secret prompt")))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, off.Secret, withContent("cccccccccccccc01", "secret prompt")), harness.WireJSON)
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, on.Secret, withContent("cccccccccccccc01", "secret prompt")), harness.WireJSON)
 	assertTextLedger(t, off, false)
 	assertTextLedger(t, on, true)
 
@@ -71,7 +71,7 @@ func (f *ingestSuite) textOff(t *testing.T) {
 	// text on, then off: text of the earlier span stays as it was, the later span has none
 	stored := textRows(t, on)
 	f.setStoreText(t, onCookie, on, false)
-	assertAccepted(t, harness.PostTraces(t, f.s, on.Secret, withContent("cccccccccccccc02", "secret prompt")))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, on.Secret, withContent("cccccccccccccc02", "secret prompt")), harness.WireJSON)
 	harness.Equal(t, "span_text after text off", textRows(t, on), stored)
 	harness.Equal(t, "spans of text on", len(f.spans(t, onCookie, on)), 2)
 	if len(harness.ChangedTables(beforeOn, harness.SnapshotTenant(t, on.TenantID))) == 0 {
@@ -121,11 +121,11 @@ func assertTextLedger(t *testing.T, tenant harness.Tenant, on bool) {
 	}
 	wantTitle := (*string)(nil)
 	if on {
-		wantTitle = harness.Ptr("My title")
+		wantTitle = new("My title")
 	}
 	harness.Equal(t, "span conversation", harness.Rows[conversation](t,
 		`select conversation_key, conversation_title from span where environment_id = $1`, tenant.EnvironmentID),
-		[]conversation{{Key: harness.Ptr("c1"), Title: wantTitle}})
+		[]conversation{{Key: new("c1"), Title: wantTitle}})
 	harness.Equal(t, "span_event.exception_message", harness.Rows[*string](t,
 		`select exception_message from span_event where environment_id = $1`, tenant.EnvironmentID), []*string{nil})
 }
@@ -134,7 +134,7 @@ func assertTextLedger(t *testing.T, tenant harness.Tenant, on bool) {
 // environment is the one of that key: the gated keys are not counted as left out.
 func (f *ingestSuite) assertGatedKeysNotCounted(t *testing.T, cookie string, tenant harness.Tenant) {
 	t.Helper()
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("cccccccccccccc09", str("ctxflow.marker", "x"))))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("cccccccccccccc09", str("ctxflow.marker", "x"))), harness.WireJSON)
 	f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total > 0 })
 	counted := f.ignored(t, cookie, tenant)
 	harness.Equal(t, "left-out total", counted.Total, 1)
@@ -174,10 +174,10 @@ func (f *ingestSuite) nulInContent(t *testing.T) {
 	beforeOn := harness.SnapshotTenant(t, on.TenantID)
 	refused := harness.PostTraces(t, f.s, on.Secret, body)
 	refused.RequireStatus(t, http.StatusBadRequest)
-	harness.Equal(t, "OTLP status", ingStatus(t, refused), rpcStatus{Code: 3, Message: "strings must be well-formed UTF-8 text without U+0000"})
+	harness.Equal(t, "OTLP status", harness.DecodeRPCStatus(t, refused, harness.WireJSON), harness.RPCStatus{Code: 3, Message: "strings must be well-formed UTF-8 text without U+0000"})
 	harness.AssertUnchanged(t, on.TenantID, beforeOn)
 
-	assertAccepted(t, harness.PostTraces(t, f.s, off.Secret, body))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, off.Secret, body), harness.WireJSON)
 	requireKinds(t, harness.Events(t, off), "resource", "scope", "span")
 	harness.Equal(t, "span_text rows with text off", countRows(t, "span_text", off), 0)
 }

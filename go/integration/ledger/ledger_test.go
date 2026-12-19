@@ -8,23 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
-
-// verifyBody is the answer of GET /api/v1/environments/{id}/chain/verify (LedgerVerifyBody).
-type verifyBody struct {
-	OK      bool         `json:"ok"`
-	Checked int          `json:"checked"`
-	Error   *verifyError `json:"error"`
-}
-
-type verifyError struct {
-	Seq    int    `json:"seq"`
-	Reason string `json:"reason"`
-}
 
 type ledgerSuite struct {
 	s *harness.Server
@@ -62,21 +49,10 @@ func (l *ledgerSuite) ingest(t *testing.T, tenant harness.Tenant, ids ...string)
 	harness.IngestOK(t, l.s, tenant.Secret, harness.SpansRequest("svc", ids...))
 }
 
-// head is a row of evidence_chain_head.
-type head struct {
-	Seq  int    `db:"seq"`
-	Hash string `db:"hash"`
-}
-
-func headOf(t *testing.T, tenant harness.Tenant) head {
-	t.Helper()
-	return harness.One[head](t, `select seq::int as seq, hash from evidence_chain_head where environment_id = $1`, tenant.EnvironmentID)
-}
-
 func (l *ledgerSuite) gapless(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "rows")
-	empty := harness.OK[verifyBody](t, l.verify(t, cookie, tenant))
-	harness.Equal(t, "verify of an empty chain", empty, verifyBody{OK: true})
+	empty := harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant))
+	harness.Equal(t, "verify of an empty chain", empty, harness.VerifyBody{OK: true})
 
 	// 600 spans in one request: more than one slice of 500 rows
 	ids := make([]string, 600)
@@ -112,12 +88,12 @@ func (l *ledgerSuite) gapless(t *testing.T) {
 	if after[602].PrevHash == nil || *after[602].PrevHash != rows[601].Hash {
 		t.Errorf("prev_hash of seq 603 is %v, want %s", after[602].PrevHash, rows[601].Hash)
 	}
-	harness.Equal(t, "chain head", headOf(t, tenant), head{Seq: 603, Hash: after[602].Hash})
+	harness.Equal(t, "chain head", harness.HeadOf(t, tenant), harness.ChainHead{Seq: 603, Hash: after[602].Hash})
 	harness.Equal(t, "usage counter", harness.Rows[int](t,
 		`select spans::int from usage_counter where environment_id = $1`, tenant.EnvironmentID), []int{601})
 
-	verified := harness.OK[verifyBody](t, l.verify(t, cookie, tenant))
-	harness.Equal(t, "verify", verified, verifyBody{OK: true, Checked: 603})
+	verified := harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant))
+	harness.Equal(t, "verify", verified, harness.VerifyBody{OK: true, Checked: 603})
 	// verify is read-only: no row changed
 	harness.Equal(t, "rows after verify", harness.Events(t, tenant), after)
 }
@@ -134,16 +110,14 @@ func distinctReceivedAt(rows []harness.EventRow) int {
 func (l *ledgerSuite) concurrent(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "concurrent")
 	const requests = 6
-	statuses := make([]int, requests)
-	var wg sync.WaitGroup
-	for i := range statuses {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			statuses[i] = harness.PostTraces(t, l.s, tenant.Secret, harness.SpansRequest("svc", strings.Repeat(fmt.Sprintf("c%d", i), 8))).Status
-		}()
+	bodies := make([]any, requests)
+	for i := range bodies {
+		bodies[i] = harness.SpansRequest("svc", strings.Repeat(fmt.Sprintf("c%d", i), 8))
 	}
-	wg.Wait()
+	statuses := make([]int, requests)
+	for i, r := range harness.PostTracesConcurrently(t, l.s, tenant.Secret, bodies) {
+		statuses[i] = r.Status
+	}
 	harness.Equal(t, "statuses", statuses, []int{200, 200, 200, 200, 200, 200})
 	rows := harness.Events(t, tenant)
 	spans := 0
@@ -156,8 +130,8 @@ func (l *ledgerSuite) concurrent(t *testing.T) {
 		t.Errorf("%d span rows, want %d", spans, requests)
 	}
 	harness.AssertChain(t, rows, tenant)
-	harness.Equal(t, "head seq", headOf(t, tenant).Seq, len(rows))
-	harness.Equal(t, "verify", harness.OK[verifyBody](t, l.verify(t, cookie, tenant)), verifyBody{OK: true, Checked: len(rows)})
+	harness.Equal(t, "head seq", harness.HeadOf(t, tenant).Seq, len(rows))
+	harness.Equal(t, "verify", harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant)), harness.VerifyBody{OK: true, Checked: len(rows)})
 }
 
 func (l *ledgerSuite) isolation(t *testing.T) {
@@ -179,7 +153,7 @@ func (l *ledgerSuite) chainOfFive(t *testing.T, label string) (harness.Tenant, s
 		t.Fatalf("%d ledger rows, want 5", len(rows))
 	}
 	harness.AssertChain(t, rows, tenant)
-	harness.Equal(t, "verify before the tamper", harness.OK[verifyBody](t, l.verify(t, cookie, tenant)), verifyBody{OK: true, Checked: 5})
+	harness.Equal(t, "verify before the tamper", harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant)), harness.VerifyBody{OK: true, Checked: 5})
 	return tenant, cookie, rows
 }
 
@@ -243,8 +217,8 @@ func (l *ledgerSuite) tampering(t *testing.T) {
 			c.tamper(t, tenant)
 			before := harness.SnapshotTenant(t, tenant.TenantID)
 
-			got := harness.OK[verifyBody](t, l.verify(t, cookie, tenant))
-			harness.Equal(t, "verify", got, verifyBody{Error: &verifyError{Seq: c.seq, Reason: c.reason}})
+			got := harness.OKExact[harness.VerifyBody](t, l.verify(t, cookie, tenant))
+			harness.Equal(t, "verify", got, harness.VerifyBody{Error: &harness.VerifyError{Seq: c.seq, Reason: c.reason}})
 			// read-only: nothing changed, and another organization is not affected
 			harness.AssertUnchanged(t, tenant.TenantID, before)
 			harness.AssertUnchanged(t, l.w.B.Tenant.TenantID, beforeB)
@@ -280,7 +254,7 @@ func (l *ledgerSuite) whoMayCall(t *testing.T) {
 		r := harness.Get(t, l.s, c.Credential, path)
 		switch {
 		case allowed[c.Name]:
-			harness.Equal(t, c.Name, harness.OK[verifyBody](t, r), verifyBody{OK: true, Checked: len(rows)})
+			harness.Equal(t, c.Name, harness.OKExact[harness.VerifyBody](t, r), harness.VerifyBody{OK: true, Checked: len(rows)})
 		case c.Name == "ingest-key":
 			harness.AssertCode(t, r, http.StatusUnauthorized, "UNAUTHORIZED")
 		default:

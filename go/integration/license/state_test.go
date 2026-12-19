@@ -61,3 +61,12 @@ func resetLicense(t *testing.T) {
 	harness.Exec(t, `delete from licensing.instance_license`)
 	harness.Exec(t, `delete from licensing.license_iat_seen`)
 }
+
+// clearInstance removes the instance row and the certs that hang from it, so the next admin read of the license
+// creates the instance lazily.
+func clearInstance(t *testing.T) {
+	t.Helper()
+	harness.Exec(t, `delete from licensing.instance_license`)
+	harness.Exec(t, `delete from licensing.org_license`)
+	harness.Exec(t, `delete from licensing.instance`)
+}

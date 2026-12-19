@@ -32,7 +32,7 @@ func leftOutRequest() map[string]any {
 		"kvlistValue": map[string]any{"values": []harness.KeyValue{str("ctxflow.llm.model", "m")}},
 	}}
 	first := harness.WireSpan(harness.WireSpanOptions{
-		SpanID: "ffffffffffffff01", DroppedAttributes: harness.Ptr(2),
+		SpanID: "ffffffffffffff01", DroppedAttributes: new(2),
 		Attributes: []harness.KeyValue{
 			str("ctxflow.foo", "x"), str("ctxflow.foo", "y"), str("ctxflow_core.bar", "z"), unknownTop,
 			str(strings.Repeat("k", 257), "long"), str("app.plain", "kept"),
@@ -47,7 +47,7 @@ func leftOutRequest() map[string]any {
 
 func (f *ingestSuite) leftOut(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "ignored")
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, leftOutRequest()))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, leftOutRequest()), harness.WireJSON)
 
 	rows := harness.Events(t, tenant)
 	requireKinds(t, rows, "resource", "scope", "span", "span")
@@ -101,7 +101,7 @@ func (f *ingestSuite) leftOutRefused(t *testing.T) {
 	harness.Equal(t, "status", refused.Status, http.StatusBadRequest)
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("ffffffffffffff03", str("ctxflow.counted", "x"))))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, ingRequest("ffffffffffffff03", str("ctxflow.counted", "x"))), harness.WireJSON)
 	summary := f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 1 })
 	// the counted key is there, the refused request's key is not
 	harness.Equal(t, "byReason", summary.ByReason, map[string]int{"unknown_key": 1, "over_limit": 0})

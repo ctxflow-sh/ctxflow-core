@@ -32,10 +32,12 @@ type ArtifactNodeBody struct {
 }
 
 func artifactBody(a *ArtifactNode) *ArtifactNodeBody {
-	return &ArtifactNodeBody{ID: a.ID, Type: a.Type, Kind: a.Kind, Ref: a.Ref, Depth: a.Depth, Start: a.Start, VersionKey: a.VersionKey,
+	return &ArtifactNodeBody{
+		ID: a.ID, Type: a.Type, Kind: a.Kind, Ref: a.Ref, Depth: a.Depth, Start: a.Start, VersionKey: a.VersionKey,
 		VersionLabel: a.VersionLabel, VersionOrdinal: a.VersionOrdinal, FirstSeenAt: a.FirstSeenAt, VersionState: a.VersionState,
 		NowVersionLabel: a.NowVersionLabel, Namespaces: a.Namespaces, Plain: a.Plain, Ambiguous: api.Nullable[AmbiguousCandidates]{Value: a.Ambiguous},
-		Facts: a.Facts, AtRead: api.Nullable[AtRead]{Value: a.AtRead}}
+		Facts: a.Facts, AtRead: api.Nullable[AtRead]{Value: a.AtRead},
+	}
 }
 
 // ProvenanceNode is an artifact, a step, a turn or a group.
@@ -61,10 +63,12 @@ func nodeView(n provNode) ProvenanceNode {
 		return ProvenanceNode{B: &api.Either[StepNode, api.Either[TurnNode, GroupNode]]{A: n.step}}
 	case n.turn != nil:
 		return ProvenanceNode{B: &api.Either[StepNode, api.Either[TurnNode, GroupNode]]{
-			B: &api.Either[TurnNode, GroupNode]{A: n.turn}}}
+			B: &api.Either[TurnNode, GroupNode]{A: n.turn},
+		}}
 	}
 	return ProvenanceNode{B: &api.Either[StepNode, api.Either[TurnNode, GroupNode]]{
-		B: &api.Either[TurnNode, GroupNode]{B: n.group}}}
+		B: &api.Either[TurnNode, GroupNode]{B: n.group},
+	}}
 }
 
 func graphBody(r ProvenanceResult) ProvenanceGraph {
@@ -131,7 +135,7 @@ func firstError(errs ...error) error {
 func (in *provenanceInput) expandKeys() ([]string, error) {
 	var keys []string
 	var issues []apierr.ValidationIssue
-	for _, k := range strings.Split(in.Expand, ",") {
+	for k := range strings.SplitSeq(in.Expand, ",") {
 		if k == "" {
 			continue
 		}
@@ -154,8 +158,10 @@ func (in *provenanceInput) query() (ProvenanceQuery, error) {
 	if err != nil {
 		return ProvenanceQuery{}, err
 	}
-	q := ProvenanceQuery{Start: in.Start, Turn: in.Turn, Call: in.Call, Run: in.Run, Kind: in.Kind.Value, Ref: in.Ref,
-		Direction: in.Direction, Depth: in.Depth, Expand: keys}
+	q := ProvenanceQuery{
+		Start: in.Start, Turn: in.Turn, Call: in.Call, Run: in.Run, Kind: in.Kind.Value, Ref: in.Ref,
+		Direction: in.Direction, Depth: in.Depth, Expand: keys,
+	}
 	if in.Rank.IsSet {
 		q.Rank = in.Rank.Value
 	}

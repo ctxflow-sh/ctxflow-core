@@ -218,13 +218,17 @@ func (h *Handler) etagOf(name string, info fs.FileInfo, rs io.ReadSeeker) (strin
 
 // writeNotFound answers the 404 of a page request, with the standard error envelope as JSON.
 func writeNotFound(w http.ResponseWriter, message string) {
+	body, err := json.Marshal(map[string]any{
+		"defined": false, "code": apierr.NotFound, "status": http.StatusNotFound, "message": message,
+	})
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
 	hd := w.Header()
 	hd.Set("Content-Type", "application/json")
 	hd.Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusNotFound)
-	body, _ := json.Marshal(map[string]any{
-		"defined": false, "code": apierr.NotFound, "status": http.StatusNotFound, "message": message,
-	}) // plain fields always marshal
 	_, _ = w.Write(body)
 }
 
@@ -244,7 +248,7 @@ func cleanAssetPath(path string) string {
 	if p == "" {
 		return ""
 	}
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return ""
 		}

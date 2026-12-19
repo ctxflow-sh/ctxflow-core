@@ -69,8 +69,11 @@ func (c *certSuite) reducedStatus(t *testing.T, w *harness.World, each func(*tes
 
 func (c *certSuite) noUsableCredential(t *testing.T, each func(*testing.T, string, func(*testing.T))) {
 	routes := []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/license"}, {http.MethodPost, "/api/v1/license/activate"}, {http.MethodPost, "/api/v1/license/cert"},
-		{http.MethodPost, "/api/v1/license/renew"}, {http.MethodPost, "/api/v1/license/org-cert/refresh"},
+		{http.MethodGet, "/api/v1/license"},
+		{http.MethodPost, "/api/v1/license/activate"},
+		{http.MethodPost, "/api/v1/license/cert"},
+		{http.MethodPost, "/api/v1/license/renew"},
+		{http.MethodPost, "/api/v1/license/org-cert/refresh"},
 	}
 	for _, r := range routes {
 		each(t, r.method+" "+r.path+" with no credential and the exact Origin is 401 UNAUTHORIZED", func(t *testing.T) {

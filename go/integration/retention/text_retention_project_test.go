@@ -38,10 +38,10 @@ func (f *textSuite) settingsRoles(t *testing.T, w *harness.World) {
 			before := harness.SnapshotTenant(t, w.A.Tenant.TenantID)
 			r := f.patchSettings(t, harness.CredentialNamed(t, w.A, c.name), w.A.Tenant.ProjectID, map[string]any{"textRetentionDays": 30})
 			if c.status == http.StatusOK {
-				harness.Equal(t, "answer", harness.OK[textSettings](t, r), textSettings{StoreText: true, TextRetentionDays: 30})
+				harness.Equal(t, "answer", harness.OKExact[textSettings](t, r), textSettings{StoreText: true, TextRetentionDays: 30})
 				return
 			}
-			assertDefinedCode(t, r, c.status, c.code)
+			harness.AssertDefined(t, r, c.status, c.code)
 			harness.AssertUnchanged(t, w.A.Tenant.TenantID, before)
 		})
 	}
@@ -50,7 +50,7 @@ func (f *textSuite) settingsRoles(t *testing.T, w *harness.World) {
 func (f *textSuite) settingsOtherOrganization(t *testing.T, w *harness.World) {
 	before := harness.SnapshotWorld(t, w)
 	r := f.patchSettings(t, w.A.As(harness.RoleOwner), w.B.Tenant.ProjectID, map[string]any{"storeText": false})
-	assertDefinedCode(t, r, http.StatusNotFound, "NOT_FOUND")
+	harness.AssertDefined(t, r, http.StatusNotFound, "NOT_FOUND")
 	before.AssertUnchanged(t, w)
 }
 
@@ -69,7 +69,7 @@ func (f *textSuite) settingsInvalid(t *testing.T, w *harness.World) {
 		t.Run(c.name, func(t *testing.T) {
 			before := harness.SnapshotTenant(t, w.A.Tenant.TenantID)
 			r := f.patchSettings(t, w.A.As(harness.RoleOwner), w.A.Tenant.ProjectID, c.body)
-			assertDefinedCode(t, r, http.StatusBadRequest, "VALIDATION")
+			harness.AssertDefined(t, r, http.StatusBadRequest, "VALIDATION")
 			harness.AssertUnchanged(t, w.A.Tenant.TenantID, before)
 		})
 	}
@@ -84,10 +84,10 @@ func (f *textSuite) settingsOverMax(t *testing.T) {
 		return harness.API(t, capped, owner, http.MethodPatch, settingsPath(projectID), map[string]any{"textRetentionDays": days})
 	}
 	before := harness.SnapshotTenant(t, w.A.Tenant.TenantID)
-	over := assertDefinedCode(t, patch(101), http.StatusConflict, "LIMIT_EXCEEDED")
+	over := harness.AssertDefined(t, patch(101), http.StatusConflict, "LIMIT_EXCEEDED")
 	harness.Equal(t, "limit data", over.Data, map[string]any{"code": "limit_reached", "limit": "retention.max_days", "max": float64(100)})
 	harness.AssertUnchanged(t, w.A.Tenant.TenantID, before)
-	harness.Equal(t, "answer at the maximum", harness.OK[textSettings](t, patch(100)), textSettings{StoreText: true, TextRetentionDays: 100})
+	harness.Equal(t, "answer at the maximum", harness.OKExact[textSettings](t, patch(100)), textSettings{StoreText: true, TextRetentionDays: 100})
 	project := harness.OK[textSettings](t, harness.Get(t, capped, owner, "/api/v1/projects/"+projectID))
 	harness.Equal(t, "retention of the project", project.TextRetentionDays, 100)
 }

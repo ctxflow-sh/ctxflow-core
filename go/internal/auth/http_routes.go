@@ -63,10 +63,9 @@ func notFound(w http.ResponseWriter, _ *http.Request) {
 	writeFailure(w, failure(http.StatusNotFound, "", "Not found"))
 }
 
-// fail answers a use-case error: a Failure, anything else as a logged 500.
+// fail answers a use-case error: a FailureError, anything else as a logged 500.
 func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
-	var f *Failure
-	if errors.As(err, &f) {
+	if f, ok := errors.AsType[*FailureError](err); ok {
 		writeFailure(w, f)
 		return
 	}
@@ -85,7 +84,7 @@ func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // decodeBody reads a JSON body into v; an empty body leaves v as it is.
-func decodeBody(r *http.Request, v any) *Failure {
+func decodeBody(r *http.Request, v any) *FailureError {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if err != nil || len(body) > maxBody {
 		return failure(http.StatusRequestEntityTooLarge, "", "Payload too large")
@@ -103,12 +102,12 @@ func decodeBody(r *http.Request, v any) *Failure {
 }
 
 // missing is the refusal of a required body field that is absent.
-func missing(field string) *Failure {
+func missing(field string) *FailureError {
 	return failure(http.StatusBadRequest, "VALIDATION_ERROR", "[body."+field+"] Invalid input: expected string, received undefined")
 }
 
 // untrusted refuses callback URLs that do not belong to the app.
-func (rt *routes) untrusted(urls map[string]string) *Failure {
+func (rt *routes) untrusted(urls map[string]string) *FailureError {
 	for _, name := range []string{"callbackURL", "newUserCallbackURL", "errorCallbackURL"} {
 		if u := urls[name]; u != "" && !TrustedURL(u, rt.cfg.BaseURL) {
 			return failure(http.StatusForbidden, "INVALID_"+map[string]string{

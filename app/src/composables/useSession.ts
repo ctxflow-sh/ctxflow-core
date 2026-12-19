@@ -37,7 +37,7 @@ export async function loadSession(): Promise<AuthSession | null> {
     if (attempt > 0) await wait(RETRY_DELAYS_MS[attempt - 1] ?? 0);
     try {
       const { data, error } = await getSession();
-      if (error === null || error === undefined) {
+      if (error === undefined) {
         session.value = data ?? null;
         return data ?? null;
       }

@@ -35,9 +35,12 @@ func TestLedgerRetentionSettings(t *testing.T) {
 	t.Run("refuses a value above retention.max_days, and forever, with 409 LIMIT_EXCEEDED", l.maxDays)
 }
 
-// ledgerSweepResult is the result of a run of the ledger sweep (only the count a test reads).
+// ledgerSweepResult is the result of a run of the ledger sweep.
 type ledgerSweepResult struct {
-	Failed int `json:"failed"`
+	Tenants      int `json:"tenants"`
+	Environments int `json:"environments"`
+	Trimmed      int `json:"trimmed"`
+	Failed       int `json:"failed"`
 }
 
 func (l *ledgerSettingsSuite) owner() harness.Credential {
@@ -66,16 +69,6 @@ func ledgerSeqs(t *testing.T, environmentID string) []int {
 	return harness.Rows[int](t, `select seq::int from evidence_event where environment_id = $1 order by seq`, environmentID)
 }
 
-// assertDefined asserts an error envelope that the spec declares, with the status and the code.
-func assertDefined(t *testing.T, r harness.Resp, status int, code string) harness.Envelope {
-	t.Helper()
-	e := harness.AssertCode(t, r, status, code)
-	if !e.Defined {
-		t.Errorf("the error %s of %d is not declared in the spec", code, status)
-	}
-	return e
-}
-
 func (l *ledgerSettingsSuite) lifecycle(t *testing.T) {
 	tenant, owner := l.w.A.Tenant, l.owner()
 	path := ledgerSettingsPath(tenant.ProjectID, tenant.EnvironmentID)
@@ -86,20 +79,20 @@ func (l *ledgerSettingsSuite) lifecycle(t *testing.T) {
 	}
 	read := func(want *int) {
 		t.Helper()
-		got := harness.OK[ledgerRetentionSettings](t, l.settings(t, owner, http.MethodGet, path, nil))
+		got := harness.OKExact[ledgerRetentionSettings](t, l.settings(t, owner, http.MethodGet, path, nil))
 		harness.Equal(t, "settings", got, ledgerRetentionSettings{LedgerRetentionDays: want})
 	}
 	read(nil)
 
-	set := harness.OK[ledgerRetentionSettings](t, l.settings(t, owner, http.MethodPatch, path, 7))
-	harness.Equal(t, "settings after PATCH", set, ledgerRetentionSettings{LedgerRetentionDays: harness.Ptr(7)})
-	harness.Equal(t, "retention in the database", ledgerRetentionDays(t, tenant.EnvironmentID), harness.Ptr(7))
-	read(harness.Ptr(7))
+	set := harness.OKExact[ledgerRetentionSettings](t, l.settings(t, owner, http.MethodPatch, path, 7))
+	harness.Equal(t, "settings after PATCH", set, ledgerRetentionSettings{LedgerRetentionDays: new(7)})
+	harness.Equal(t, "retention in the database", ledgerRetentionDays(t, tenant.EnvironmentID), new(7))
+	read(new(7))
 	harness.Equal(t, "ledger rows", ledgerSeqs(t, tenant.EnvironmentID), ledger)
 	// Only that environment changes.
 	harness.Equal(t, "retention of the other environment", ledgerRetentionDays(t, l.second.EnvironmentID), (*int)(nil))
 
-	cleared := harness.OK[ledgerRetentionSettings](t, l.settings(t, owner, http.MethodPatch, path, nil))
+	cleared := harness.OKExact[ledgerRetentionSettings](t, l.settings(t, owner, http.MethodPatch, path, nil))
 	harness.Equal(t, "settings after clearing", cleared, ledgerRetentionSettings{})
 	harness.Equal(t, "retention in the database after clearing", ledgerRetentionDays(t, tenant.EnvironmentID), (*int)(nil))
 	read(nil)
@@ -130,14 +123,14 @@ func (l *ledgerSettingsSuite) scope(t *testing.T) {
 	l.seedOldAndNew(t, []harness.Tenant{with, without, other})
 	beforeWithout, beforeOther, beforeWith := ledgerSeqs(t, without.EnvironmentID), ledgerSeqs(t, other.EnvironmentID), ledgerSeqs(t, with.EnvironmentID)
 	hashBefore := map[int]string{}
-	for _, row := range harness.Rows[ledgerRetentionChainRow](t, `select seq::int as seq, hash from evidence_event where environment_id = $1`, with.EnvironmentID) {
+	for _, row := range harness.Rows[harness.ChainHead](t, `select seq::int as seq, hash from evidence_event where environment_id = $1`, with.EnvironmentID) {
 		hashBefore[row.Seq] = row.Hash
 	}
 	lookupBefore := ledgerUserRefs(t, with.EnvironmentID)
 	harness.Equal(t, "end users of the environment before the cut", len(lookupBefore), 2)
 	lookupWithout, lookupOther := ledgerUserRefs(t, without.EnvironmentID), ledgerUserRefs(t, other.EnvironmentID)
 	textOther := harness.Rows[string](t, `select id::text from span_text where environment_id = $1`, other.EnvironmentID)
-	harness.OK[ledgerRetentionSettings](t, l.settings(t, l.owner(), http.MethodPatch, ledgerSettingsPath(with.ProjectID, with.EnvironmentID), 3))
+	harness.OKExact[ledgerRetentionSettings](t, l.settings(t, l.owner(), http.MethodPatch, ledgerSettingsPath(with.ProjectID, with.EnvironmentID), 3))
 
 	// The test route runs the task twice and answers with the last run, so the trimmed count of the run that did the
 	// work is not observable: it is asserted from the database (rows gone, floor).
@@ -162,7 +155,7 @@ func (l *ledgerSettingsSuite) scope(t *testing.T) {
 	}
 	harness.Equal(t, "rows received before the cut", len(harness.Rows[int](t, `select 1 from evidence_event where environment_id = $1
 		and received_at < date_trunc('day', now() - interval '3 days')`, with.EnvironmentID)), 0)
-	floor := harness.One[ledgerRetentionChainRow](t, `select seq::int as seq, hash from evidence_chain_floor where environment_id = $1`, with.EnvironmentID)
+	floor := harness.One[harness.ChainHead](t, `select seq::int as seq, hash from evidence_chain_floor where environment_id = $1`, with.EnvironmentID)
 	// The floor is the last deleted event: its hash is the one that event had.
 	harness.Equal(t, "hash of the floor", floor.Hash, hashBefore[floor.Seq])
 	harness.Equal(t, "seq of the floor", floor.Seq, slices.Max(deleted))
@@ -184,8 +177,8 @@ func (l *ledgerSettingsSuite) scope(t *testing.T) {
 	harness.Equal(t, "text of the other organization", harness.Rows[string](t, `select id::text from span_text where environment_id = $1`, other.EnvironmentID), textOther)
 	// The chain of the cut environment still verifies from its floor.
 	verify := harness.Get(t, l.s, l.owner(), "/api/v1/environments/"+with.EnvironmentID+"/chain/verify")
-	got := harness.OK[ledgerVerifyFloor](t, verify)
-	if !got.OK || got.Floor != floor.Seq {
+	got := harness.OKExact[harness.VerifyBody](t, verify)
+	if !got.OK || got.Floor == nil || *got.Floor != floor.Seq || got.Error != nil {
 		t.Errorf("verify: %+v, want ok from floor %d", got, floor.Seq)
 	}
 }
@@ -206,12 +199,12 @@ func (l *ledgerSettingsSuite) roles(t *testing.T) {
 			before := harness.SnapshotTenant(t, tenant.TenantID)
 			r := l.settings(t, c.Credential, http.MethodPatch, path, 14)
 			if status != http.StatusOK {
-				assertDefined(t, r, status, codes[status])
+				harness.AssertDefined(t, r, status, codes[status])
 				harness.AssertUnchanged(t, tenant.TenantID, before)
 				return
 			}
-			harness.Equal(t, "settings", harness.OK[ledgerRetentionSettings](t, r), ledgerRetentionSettings{LedgerRetentionDays: harness.Ptr(14)})
-			harness.Equal(t, "retention in the database", ledgerRetentionDays(t, tenant.EnvironmentID), harness.Ptr(14))
+			harness.Equal(t, "settings", harness.OKExact[ledgerRetentionSettings](t, r), ledgerRetentionSettings{LedgerRetentionDays: new(14)})
+			harness.Equal(t, "retention in the database", ledgerRetentionDays(t, tenant.EnvironmentID), new(14))
 		})
 	}
 }
@@ -227,7 +220,7 @@ func (l *ledgerSettingsSuite) otherOrganization(t *testing.T) {
 		t.Run(method+" on an environment of another organization is 404 and neither organization changes", func(t *testing.T) {
 			before, otherBefore := harness.SnapshotTenant(t, a.TenantID), harness.SnapshotTenant(t, b.TenantID)
 			for _, p := range paths {
-				assertDefined(t, l.settings(t, l.owner(), method, p.path, 9), http.StatusNotFound, "NOT_FOUND")
+				harness.AssertDefined(t, l.settings(t, l.owner(), method, p.path, 9), http.StatusNotFound, "NOT_FOUND")
 			}
 			harness.AssertUnchanged(t, a.TenantID, before)
 			harness.AssertUnchanged(t, b.TenantID, otherBefore)
@@ -251,7 +244,7 @@ func (l *ledgerSettingsSuite) invalidInput(t *testing.T) {
 		t.Run(c.name+" gets 400 VALIDATION and writes nothing", func(t *testing.T) {
 			before := harness.SnapshotTenant(t, tenant.TenantID)
 			r := harness.API(t, l.s, l.owner(), http.MethodPatch, ledgerSettingsPath(tenant.ProjectID, tenant.EnvironmentID), c.body)
-			assertDefined(t, r, http.StatusBadRequest, "VALIDATION")
+			harness.AssertDefined(t, r, http.StatusBadRequest, "VALIDATION")
 			harness.AssertUnchanged(t, tenant.TenantID, before)
 		})
 	}
@@ -264,12 +257,12 @@ func (l *ledgerSettingsSuite) maxDays(t *testing.T) {
 	path := ledgerSettingsPath(tenant.ProjectID, tenant.EnvironmentID)
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 	for _, value := range []any{101, nil} {
-		e := assertDefined(t, cl.settings(t, owner, http.MethodPatch, path, value), http.StatusConflict, "LIMIT_EXCEEDED")
+		e := harness.AssertDefined(t, cl.settings(t, owner, http.MethodPatch, path, value), http.StatusConflict, "LIMIT_EXCEEDED")
 		harness.Equal(t, fmt.Sprintf("data for %v", value), e.Data, map[string]any{"code": "limit_reached", "limit": "retention.max_days", "max": float64(100)})
 	}
 	harness.AssertUnchanged(t, tenant.TenantID, before)
-	at := harness.OK[ledgerRetentionSettings](t, cl.settings(t, owner, http.MethodPatch, path, 100))
-	harness.Equal(t, "settings at the maximum", at, ledgerRetentionSettings{LedgerRetentionDays: harness.Ptr(100)})
-	read := harness.OK[ledgerRetentionSettings](t, cl.settings(t, owner, http.MethodGet, path, nil))
+	at := harness.OKExact[ledgerRetentionSettings](t, cl.settings(t, owner, http.MethodPatch, path, 100))
+	harness.Equal(t, "settings at the maximum", at, ledgerRetentionSettings{LedgerRetentionDays: new(100)})
+	read := harness.OKExact[ledgerRetentionSettings](t, cl.settings(t, owner, http.MethodGet, path, nil))
 	harness.Equal(t, "settings read back", read, at)
 }

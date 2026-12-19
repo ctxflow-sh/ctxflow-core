@@ -45,14 +45,11 @@ func SpansBody(traceID string, spans []SpanSpec, service string) map[string]any 
 			Attributes: attrs, Status: map[string]any{"code": s.Status},
 		}))
 	}
-	scopeSpans := make([]any, 0, len(scopes))
+	scopeSpans := make([]map[string]any, 0, len(scopes))
 	for _, scope := range scopes {
-		scopeSpans = append(scopeSpans, map[string]any{"scope": map[string]any{"name": scope}, "spans": bySpec[scope]})
+		scopeSpans = append(scopeSpans, ScopeSpans(map[string]any{"name": scope}, bySpec[scope]))
 	}
-	return map[string]any{"resourceSpans": []any{map[string]any{
-		"resource":   map[string]any{"attributes": []KeyValue{Attribute("service.name", service)}},
-		"scopeSpans": scopeSpans,
-	}}}
+	return ExportOf(ResourceSpans(ServiceResource(service), scopeSpans...))
 }
 
 // IngestedTrace is an environment that holds one ingested trace, and a signed-in session on it.

@@ -158,9 +158,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       count(*)::int as projected, count(distinct trace_id)::int as traces
     from span where tenant_id = ${tenant.tenantId}
       and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}`;
-  expect(counts!.evidence).toBeGreaterThan(0);
-  expect(counts!.projected).toBeGreaterThan(0);
-  expect(counts!.traces).toBeGreaterThan(10);
+  expect(counts.evidence).toBeGreaterThan(0);
+  expect(counts.projected).toBeGreaterThan(0);
+  expect(counts.traces).toBeGreaterThan(10);
   const [chosen] = await admin<
     {
       trace_id: string;
@@ -424,8 +424,8 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   ]) {
     await page.getByTestId("range-picker").click();
     await page.getByTestId("range-custom").click();
-    await page.getByTestId("range-from").fill(from!);
-    await page.getByTestId("range-to").fill(to!);
+    await page.getByTestId("range-from").fill(from);
+    await page.getByTestId("range-to").fill(to);
     const before = queryRequests.length;
     await expect.soft(page.getByTestId("range-apply")).toBeDisabled();
     if (to) {
@@ -479,7 +479,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       return (
         received.length === 10 &&
         received.every((date): date is string => date !== null) &&
-        received.every((date, i) => i === 0 || date! >= received[i - 1]!)
+        received.every((date, i) => i === 0 || date >= received[i - 1])
       );
     })
     .toBe(true);
@@ -501,7 +501,7 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   ]) {
     const input = page.getByTestId(`trace-filter-${field}`);
     await expect(input).toBeVisible();
-    await input.fill(value!);
+    await input.fill(value);
     expect(
       await input.evaluate((element) => {
         const input = element as HTMLInputElement;
@@ -597,36 +597,36 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   await page.getByTestId("trace-tab-traces").click();
   await expect(page).not.toHaveURL(/[?&]tab=spans/);
   await expect(page.getByTestId("trace-row").first()).toBeVisible();
-  await page.getByTestId("trace-filter-q").fill(chosen!.trace_id);
+  await page.getByTestId("trace-filter-q").fill(chosen.trace_id);
   await page.getByTestId("trace-filters-apply").click();
   await expect(page.getByTestId("trace-row")).toHaveCount(1);
   await expect(page.getByTestId("trace-row").first()).toHaveAttribute(
     "data-trace-ref",
-    chosen!.trace_ref,
+    chosen.trace_ref,
   );
   await page.getByTestId("trace-filters-reset").click();
   await page.getByTestId("trace-tab-spans").click();
   await expect(page).toHaveURL(/[?&]tab=spans/);
-  await page.getByTestId("trace-filter-service").fill(chosen!.service_name);
-  await page.getByTestId("trace-filter-q").fill(chosen!.span_id);
+  await page.getByTestId("trace-filter-service").fill(chosen.service_name);
+  await page.getByTestId("trace-filter-q").fill(chosen.span_id);
   await page.getByTestId("trace-filters-apply").click();
   const row = page
     .getByTestId("span-row")
     .filter({ has: page.getByTestId("span-link") });
   await expect(row).toHaveCount(1);
-  await expect(row).toHaveAttribute("data-span-ref", chosen!.span_ref);
+  await expect(row).toHaveAttribute("data-span-ref", chosen.span_ref);
   await row.getByTestId("span-link").click();
   await expect(page).toHaveURL(
     (url) =>
       url.pathname.endsWith("/traces") &&
-      url.searchParams.get("trace") === chosen!.trace_ref &&
-      url.searchParams.get("span") === chosen!.span_ref,
+      url.searchParams.get("trace") === chosen.trace_ref &&
+      url.searchParams.get("span") === chosen.span_ref,
   );
   // The link carries opaque refs; the raw ids stay only in the search filter the user typed.
   const opened = new URL(page.url()).searchParams;
   for (const key of ["trace", "span"]) {
-    expect(opened.get(key)).not.toContain(chosen!.trace_id);
-    expect(opened.get(key)).not.toContain(chosen!.span_id);
+    expect(opened.get(key)).not.toContain(chosen.trace_id);
+    expect(opened.get(key)).not.toContain(chosen.span_id);
   }
   await expect(page.getByTestId("trace-detail")).toBeVisible();
   await expect(page.getByText("Observed trace", { exact: true })).toBeVisible();
@@ -635,14 +635,14 @@ test("a user explores received traces and spans on desktop and mobile", async ({
       "This view shows received spans; it does not infer completeness.",
     ),
   ).toBeVisible();
-  await expect(page.getByTestId("span-detail")).toContainText(chosen!.name);
+  await expect(page.getByTestId("span-detail")).toContainText(chosen.name);
   const nodes = page.getByTestId("trace-tree-node");
   expect(await nodes.count()).toBeGreaterThanOrEqual(2);
   const selected = page.locator(
     '[data-testid="trace-tree-node"][aria-current="true"]',
   );
   await expect(selected).toHaveCount(1);
-  const selectedRef = chosen!.span_ref;
+  const selectedRef = chosen.span_ref;
   const another = page
     .locator('[data-testid="trace-tree-node"]:not([aria-current="true"])')
     .first();
@@ -654,9 +654,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
   const [second] = await admin<{ name: string }[]>`
     select name from span where tenant_id = ${tenant.tenantId}
       and project_id = ${tenant.projectId} and environment_id = ${tenant.environmentId}
-      and trace_id = ${chosen!.trace_id} and span_ref = ${secondRef}`;
+      and trace_id = ${chosen.trace_id} and span_ref = ${secondRef}`;
   expect(second).toBeTruthy();
-  await expect(page.getByTestId("span-detail")).toContainText(second!.name);
+  await expect(page.getByTestId("span-detail")).toContainText(second.name);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId("trace-tree")).toBeVisible();

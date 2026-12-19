@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -246,7 +247,9 @@ func (s *Stub) orgCertFor(orgID string, l *orgLicense) string {
 func reply(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		log.Printf("license stub: write the reply: %v", err)
+	}
 }
 
 // readObject reads a JSON body; an empty body is an empty object.
@@ -695,7 +698,10 @@ func (s *Stub) pushOrgCert(b map[string]any) answer {
 	if err != nil {
 		return badRequest
 	}
-	body, _ := json.Marshal(map[string]any{"cert": s.orgCertFor(orgID, l)})
+	body, err := json.Marshal(map[string]any{"cert": s.orgCertFor(orgID, l)})
+	if err != nil {
+		return badRequest
+	}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return badRequest

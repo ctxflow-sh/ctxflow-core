@@ -103,5 +103,5 @@ func catalogNextCursor(fetched, limit int, retrieved int32, key string, rowAsOf 
 	if after != nil {
 		asOf = after.AsOf
 	}
-	return strp(encodeCursor(int64(retrieved), key, asOf))
+	return new(encodeCursor(int64(retrieved), key, asOf))
 }

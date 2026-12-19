@@ -93,8 +93,10 @@ func wireRejectionsAuth() []wireRejection {
 // wireRejectionsSize are the 413 rows (sizes, check 4, and counts, check 5) and the malformed-body 400 rows.
 func wireRejectionsSize() []wireRejection {
 	tooLarge := func(name string, encoding harness.WireEncoding, body func(testing.TB, harness.WireFormat) []byte, pre bool) wireRejection {
-		return wireRejection{name: name, status: 413, code: wireRPCInvalidArgument, message: "request body too large",
-			encodings: []harness.WireEncoding{encoding}, body: body, precompressed: pre}
+		return wireRejection{
+			name: name, status: 413, code: wireRPCInvalidArgument, message: "request body too large",
+			encodings: []harness.WireEncoding{encoding}, body: body, precompressed: pre,
+		}
 	}
 	gzipped := func(n int) func(testing.TB, harness.WireFormat) []byte {
 		return func(t testing.TB, _ harness.WireFormat) []byte { return harness.Gzip(t, wireZeros(n)) }
@@ -112,35 +114,50 @@ func wireRejectionsSize() []wireRejection {
 		tooLarge("413 inflated body over the limit", harness.WireGzip, gzipped(6*wireMiB), true),
 		tooLarge("413 inflated body over 100 times the compressed size and 256 KiB", harness.WireGzip, gzipped(300*1024), true),
 		{name: "413 more than 20000 spans", status: 413, code: wireRPCInvalidArgument, message: "request has too many elements", body: manySpans},
-		{name: "400 malformed gzip", status: 400, code: wireRPCInvalidArgument, message: "malformed gzip body",
-			encodings: []harness.WireEncoding{harness.WireGzip}, precompressed: true, body: wireRawBody("this is not gzip data at all")},
-		{name: "400 malformed json", status: 400, code: wireRPCInvalidArgument, message: "malformed json request",
-			formats: []harness.WireFormat{harness.WireJSON}, body: wireRawBody(`{"resourceSpans": [`)},
-		{name: "400 malformed protobuf", status: 400, code: wireRPCInvalidArgument, message: "malformed protobuf request",
-			formats: []harness.WireFormat{harness.WireProtobuf}, body: wireRawBody("\x0a\xff\xff")},
-		{name: "400 schema failure", status: 400, code: wireRPCInvalidArgument, pattern: wireInvalidRequest(`( at .+)?`),
-			formats: []harness.WireFormat{harness.WireJSON}, body: wireRawBody(`{"resourceSpans":"no"}`)},
-		{name: "400 negative timestamp", status: 400, code: wireRPCInvalidArgument, pattern: wireInvalidRequest(`( at .+)?`),
-			formats: []harness.WireFormat{harness.WireJSON}, body: wireWithSpan(harness.WireSpanOptions{Start: "-1"})},
+		{
+			name: "400 malformed gzip", status: 400, code: wireRPCInvalidArgument, message: "malformed gzip body",
+			encodings: []harness.WireEncoding{harness.WireGzip}, precompressed: true, body: wireRawBody("this is not gzip data at all"),
+		},
+		{
+			name: "400 malformed json", status: 400, code: wireRPCInvalidArgument, message: "malformed json request",
+			formats: []harness.WireFormat{harness.WireJSON}, body: wireRawBody(`{"resourceSpans": [`),
+		},
+		{
+			name: "400 malformed protobuf", status: 400, code: wireRPCInvalidArgument, message: "malformed protobuf request",
+			formats: []harness.WireFormat{harness.WireProtobuf}, body: wireRawBody("\x0a\xff\xff"),
+		},
+		{
+			name: "400 schema failure", status: 400, code: wireRPCInvalidArgument, pattern: wireInvalidRequest(`( at .+)?`),
+			formats: []harness.WireFormat{harness.WireJSON}, body: wireRawBody(`{"resourceSpans":"no"}`),
+		},
+		{
+			name: "400 negative timestamp", status: 400, code: wireRPCInvalidArgument, pattern: wireInvalidRequest(`( at .+)?`),
+			formats: []harness.WireFormat{harness.WireJSON}, body: wireWithSpan(harness.WireSpanOptions{Start: "-1"}),
+		},
 	}
 }
 
 // wireRejectionsIDs are the 400 rows about ids (check 6).
 func wireRejectionsIDs() []wireRejection {
 	invalid := func(name, pattern string, o harness.WireSpanOptions) wireRejection {
-		return wireRejection{name: name, status: 400, code: wireRPCInvalidArgument,
-			pattern: regexp.MustCompile(pattern), body: wireWithSpan(o)}
+		return wireRejection{
+			name: name, status: 400, code: wireRPCInvalidArgument,
+			pattern: regexp.MustCompile(pattern), body: wireWithSpan(o),
+		}
 	}
 	zero32, zero16 := strings.Repeat("0", 32), strings.Repeat("0", 16)
 	return []wireRejection{
 		invalid("400 all-zero trace id", `^span \d+: invalid trace id$`, harness.WireSpanOptions{TraceID: zero32}),
-		{name: "400 trace id of the wrong length", status: 400, code: wireRPCInvalidArgument,
+		{
+			name: "400 trace id of the wrong length", status: 400, code: wireRPCInvalidArgument,
 			message: "invalid ExportTraceServiceRequest at resourceSpans.0.scopeSpans.0.spans.0.traceId",
-			body:    wireWithSpan(harness.WireSpanOptions{TraceID: strings.Repeat("ab", 15)})},
+			body:    wireWithSpan(harness.WireSpanOptions{TraceID: strings.Repeat("ab", 15)}),
+		},
 		invalid("400 all-zero span id", `^span \d+: invalid span id$`, harness.WireSpanOptions{SpanID: zero16}),
 		invalid("400 all-zero parent span id", `^span \d+: invalid parent span id$`, harness.WireSpanOptions{ParentSpanID: zero16}),
 		invalid("400 invalid id in a link", `^span \d+: invalid id in link 0$`, harness.WireSpanOptions{
-			Links: []any{map[string]any{"traceId": zero32, "spanId": "2222222222222222"}}}),
+			Links: []any{map[string]any{"traceId": zero32, "spanId": "2222222222222222"}},
+		}),
 	}
 }
 
@@ -202,7 +219,7 @@ func wireRejectionRows() []wireRejection {
 func (w *wireSuite) rejected(tenant harness.Tenant, row wireRejection, format harness.WireFormat, encoding harness.WireEncoding) func(*testing.T) {
 	return func(t *testing.T) {
 		beforeSnapshot := harness.SnapshotTenant(t, tenant.TenantID)
-		beforeKey := wireKeyOf(t, tenant)
+		beforeKey := harness.IngestKeyOf(t, tenant)
 
 		r := w.post(t, tenant, harness.WireRequest{
 			Format: format, Encoding: encoding, Body: row.body(t, format), Precompressed: row.precompressed,
@@ -215,7 +232,7 @@ func (w *wireSuite) rejected(tenant harness.Tenant, row wireRejection, format ha
 		wireAssertRejectionBody(t, r, format, row)
 		// nothing written: rows of the tenant, the key (not touched, nothing recorded)
 		harness.AssertUnchanged(t, tenant.TenantID, beforeSnapshot)
-		afterKey := wireKeyOf(t, tenant)
+		afterKey := harness.IngestKeyOf(t, tenant)
 		if row.status == 401 {
 			// a rejection is recorded after the response: only the touch (before it) is checked here
 			beforeKey.LastRejectedAt, beforeKey.LastRejectionReason = afterKey.LastRejectedAt, afterKey.LastRejectionReason

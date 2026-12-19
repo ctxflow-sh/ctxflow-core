@@ -33,12 +33,12 @@ func (f *ingestSuite) duplicateSpan(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "dup")
 	beforeB := harness.SnapshotTenant(t, f.w.B.Tenant.TenantID)
 
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, dupRequest("first", "one")))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, dupRequest("first", "one")), harness.WireJSON)
 	afterFirst := harness.Events(t, tenant)
 	requireKinds(t, afterFirst, "resource", "scope", "span")
 
 	// identical resend
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, dupRequest("first", "one")))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, dupRequest("first", "one")), harness.WireJSON)
 	afterSecond := harness.Events(t, tenant)
 	requireKinds(t, afterSecond, "resource", "scope", "span", "span")
 	harness.AssertChain(t, afterSecond, tenant)
@@ -49,19 +49,21 @@ func (f *ingestSuite) duplicateSpan(t *testing.T) {
 	harness.Equal(t, "span_text", harness.Rows[dupText](t,
 		`select seq::int as seq, value from span_text where environment_id = $1 order by seq`, tenant.EnvironmentID),
 		[]dupText{{3, "one"}, {4, "one"}})
-	harness.Equal(t, "spans counted", usageSpans(t, tenant), 2)
+	harness.Equal(t, "spans counted", harness.UsageSpans(t, tenant), 2)
 	harness.Equal(t, "end_user_trace", endUserFirst(t, tenant), []int{3})
 
 	// changed content under the same ids: the read shows the newest copy
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, dupRequest("renamed", "two")))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, dupRequest("renamed", "two")), harness.WireJSON)
 	rows := harness.Events(t, tenant)
-	harness.Equal(t, "ledger rows", len(rows), 5)
+	if len(rows) != 5 {
+		t.Fatalf("%d ledger rows, want 5", len(rows))
+	}
 	harness.AssertChain(t, rows, tenant)
 	if rows[4].ContentHash == rows[2].ContentHash {
 		t.Error("the changed copy has the content_hash of the first one")
 	}
 	f.assertNewestCopy(t, cookie, tenant)
-	harness.Equal(t, "spans counted", usageSpans(t, tenant), 3)
+	harness.Equal(t, "spans counted", harness.UsageSpans(t, tenant), 3)
 	harness.Equal(t, "end_user_trace", endUserFirst(t, tenant), []int{3})
 	harness.Equal(t, "chain verify", f.verify(t, cookie, tenant), map[string]any{"ok": true, "checked": float64(5)})
 	harness.AssertUnchanged(t, f.w.B.Tenant.TenantID, beforeB)
@@ -72,7 +74,8 @@ func (f *ingestSuite) assertNewestCopy(t *testing.T, cookie string, tenant harne
 	t.Helper()
 	spans := f.spans(t, cookie, tenant)
 	harness.Equal(t, "spans listed", len(spans), 1)
-	harness.Equal(t, "span", []string{spans[0].SpanID, spans[0].Name}, []string{dupSpan, "renamed"})
+	span := harness.First(t, spans, "listed span")
+	harness.Equal(t, "span", []string{span.SpanID, span.Name}, []string{dupSpan, "renamed"})
 	trace := f.trace(t, cookie, tenant, ingTrace)
 	harness.Equal(t, "trace spanCount", trace.Summary.SpanCount, 1)
 	names := make([]string, len(trace.Spans))

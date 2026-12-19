@@ -31,11 +31,11 @@ func (f *ingestSuite) emptyExport(t *testing.T, body map[string]any) {
 	tenant := harness.SeedTenant(t, "empty")
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 	beforeB := harness.SnapshotTenant(t, f.w.B.Tenant.TenantID)
-	if used := keyLastUsed(t, tenant); used != nil {
-		t.Fatalf("api_key.last_used_at is %s before any request", used)
+	if used := harness.IngestKeyOf(t, tenant).LastUsedAt; used != nil {
+		t.Fatalf("api_key.last_used_at is %s before any request", *used)
 	}
 
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, body))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
 
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 	harness.Equal(t, "ledger rows", len(harness.Events(t, tenant)), 0)
@@ -43,7 +43,7 @@ func (f *ingestSuite) emptyExport(t *testing.T, body map[string]any) {
 		harness.Equal(t, "rows of "+table, countRows(t, table, tenant), 0)
 	}
 	// the key is touched before the response
-	if keyLastUsed(t, tenant) == nil {
+	if harness.IngestKeyOf(t, tenant).LastUsedAt == nil {
 		t.Error("the key was not touched")
 	}
 	harness.AssertUnchanged(t, f.w.B.Tenant.TenantID, beforeB)
@@ -55,26 +55,25 @@ func (f *ingestSuite) emptyCountsLeftOut(t *testing.T) {
 		"resource":   map[string]any{"attributes": []harness.KeyValue{str("user.id", "someone")}},
 		"scopeSpans": []any{},
 	}}}
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, body))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, body), harness.WireJSON)
 	harness.Equal(t, "ledger rows", len(harness.Events(t, tenant)), 0)
 	f.awaitIgnoredTotal(t, cookie, tenant, func(total int) bool { return total == 1 })
 }
 
-// postBytes posts raw bytes to /v1/traces with the content type, the ingest key and an optional gzip encoding.
-func (f *ingestSuite) postBytes(t *testing.T, secret, contentType string, gzipped bool, body []byte) harness.Resp {
+// postBody posts a plain or gzipped body of the format to /v1/traces with the ingest key.
+func (f *ingestSuite) postBody(t *testing.T, secret string, format harness.WireFormat, gzipped bool, body []byte) harness.Resp {
 	t.Helper()
-	headers := map[string]string{"Content-Type": contentType, "Authorization": "Bearer " + secret}
+	encoding := harness.WireIdentity
 	if gzipped {
-		headers["Content-Encoding"] = "gzip"
-		body = harness.Gzip(t, body)
+		encoding = harness.WireGzip
 	}
-	return harness.Raw(t, f.s, http.MethodPost, "/v1/traces", headers, body)
+	return harness.PostWire(t, f.s, secret, harness.WireRequest{Format: format, Encoding: encoding, Body: body})
 }
 
 func (f *ingestSuite) gzipBody(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "gzip-basic")
 	body := []byte(harness.JSON(t, ingRequest("99999999999999a1")))
-	assertAccepted(t, f.postBytes(t, tenant.Secret, "application/json", true, body))
+	harness.AssertPartialSuccess(t, f.postBody(t, tenant.Secret, harness.WireJSON, true, body), harness.WireJSON)
 	requireKinds(t, harness.Events(t, tenant), "resource", "scope", "span")
 	harness.Equal(t, "spans listed", spanIDs(f.spans(t, cookie, tenant)), []string{"99999999999999a1"})
 }
@@ -96,7 +95,7 @@ func (f *ingestSuite) longNestedKey(t *testing.T) {
 	body := strings.Replace(harness.JSON(t, ingRequest("00f067aa0ba902b7", wrapper)), `{"key":"`+marker+`"}`, strings.Join(leaves, ","), 1)
 
 	started := time.Now()
-	r := f.postBytes(t, tenant.Secret, "application/json", false, []byte(body))
+	r := f.postBody(t, tenant.Secret, harness.WireJSON, false, []byte(body))
 	if took := time.Since(started); took >= time.Second {
 		t.Errorf("the request took %s, want under 1 s", took)
 	}
@@ -115,14 +114,14 @@ func (f *ingestSuite) amplification(t *testing.T) {
 		empties[i] = 0x0a
 	}
 
-	plainJSON := f.postBytes(t, tenant.Secret, "application/json", false, flood)
+	plainJSON := f.postBody(t, tenant.Secret, harness.WireJSON, false, flood)
 	plainJSON.RequireStatus(t, http.StatusRequestEntityTooLarge)
-	harness.Equal(t, "OTLP status", ingStatus(t, plainJSON), rpcStatus{Code: 3, Message: "request has too many elements"})
-	f.postBytes(t, tenant.Secret, "application/x-protobuf", false, empties).RequireStatus(t, http.StatusRequestEntityTooLarge)
+	harness.Equal(t, "OTLP status", harness.DecodeRPCStatus(t, plainJSON, harness.WireJSON), harness.RPCStatus{Code: 3, Message: "request has too many elements"})
+	f.postBody(t, tenant.Secret, harness.WireProtobuf, false, empties).RequireStatus(t, http.StatusRequestEntityTooLarge)
 
-	gzJSON := f.postBytes(t, tenant.Secret, "application/json", true, flood)
+	gzJSON := f.postBody(t, tenant.Secret, harness.WireJSON, true, flood)
 	gzJSON.RequireStatus(t, http.StatusRequestEntityTooLarge)
-	harness.Equal(t, "OTLP status code", ingStatus(t, gzJSON).Code, 3)
-	f.postBytes(t, tenant.Secret, "application/x-protobuf", true, empties).RequireStatus(t, http.StatusRequestEntityTooLarge)
+	harness.Equal(t, "OTLP status code", harness.DecodeRPCStatus(t, gzJSON, harness.WireJSON).Code, 3)
+	f.postBody(t, tenant.Secret, harness.WireProtobuf, true, empties).RequireStatus(t, http.StatusRequestEntityTooLarge)
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 }

@@ -19,13 +19,6 @@ type ledgerRetentionSettings struct {
 	LedgerRetentionDays *int `json:"ledgerRetentionDays"`
 }
 
-// ledgerVerifyFloor is the answer of chain verify on a chain cut at a floor.
-type ledgerVerifyFloor struct {
-	OK      bool `json:"ok"`
-	Checked int  `json:"checked"`
-	Floor   int  `json:"floor"`
-}
-
 // ledgerSettingsPath is the settings route of an environment of a project.
 func ledgerSettingsPath(projectID, environmentID string) string {
 	return "/api/v1/projects/" + projectID + "/environments/" + environmentID + "/settings"
@@ -48,12 +41,6 @@ func ledgerRetentionMoveBack(t *testing.T, environmentID string) {
 	harness.ExecWithoutTriggers(t, `update evidence_event set received_at = `+ledgerRetentionDaysAgo+` where environment_id = $1`, environmentID)
 }
 
-// ledgerRetentionChainRow is the last event of a part of the chain: its seq and hash.
-type ledgerRetentionChainRow struct {
-	Seq  int    `db:"seq"`
-	Hash string `db:"hash"`
-}
-
 type ledgerSweepSuite struct {
 	s *harness.Server
 }
@@ -65,7 +52,7 @@ func TestLedgerRetentionSweep(t *testing.T) {
 
 // oldBatch ingests the ctxobs fixture, moves it back ten days and returns the tenant, the cookie of its
 // owner and the last event of that batch.
-func (l *ledgerSweepSuite) oldBatch(t *testing.T) (harness.Tenant, string, ledgerRetentionChainRow) {
+func (l *ledgerSweepSuite) oldBatch(t *testing.T) (harness.Tenant, string, harness.ChainHead) {
 	t.Helper()
 	tenant := harness.IngestFixture(t, l.s, "ctxobs", harness.IngestOptions{})
 	cookie := harness.SeedSession(t, tenant)
@@ -74,7 +61,7 @@ func (l *ledgerSweepSuite) oldBatch(t *testing.T) (harness.Tenant, string, ledge
 	for _, table := range []string{"span_text", "span"} {
 		harness.Exec(t, `update `+table+` set received_at = `+ledgerRetentionDaysAgo+` where environment_id = $1`, env)
 	}
-	boundary := harness.One[ledgerRetentionChainRow](t, `select max(seq)::int as seq, (array_agg(hash order by seq desc))[1] as hash
+	boundary := harness.One[harness.ChainHead](t, `select max(seq)::int as seq, (array_agg(hash order by seq desc))[1] as hash
 		from evidence_event where environment_id = $1`, env)
 	return tenant, cookie, boundary
 }
@@ -82,7 +69,7 @@ func (l *ledgerSweepSuite) oldBatch(t *testing.T) (harness.Tenant, string, ledge
 func (l *ledgerSweepSuite) verifyFrom(t *testing.T, cookie string, tenant harness.Tenant, floor, headSeq int) {
 	t.Helper()
 	r := harness.Get(t, l.s, harness.Credential{Cookie: cookie}, "/api/v1/environments/"+tenant.EnvironmentID+"/chain/verify")
-	harness.Equal(t, "verify", harness.OK[ledgerVerifyFloor](t, r), ledgerVerifyFloor{OK: true, Checked: headSeq - floor, Floor: floor})
+	harness.Equal(t, "verify", harness.OKExact[harness.VerifyBody](t, r), harness.VerifyBody{OK: true, Checked: headSeq - floor, Floor: &floor})
 }
 
 func (l *ledgerSweepSuite) sweep(t *testing.T) {
@@ -101,7 +88,7 @@ func (l *ledgerSweepSuite) sweep(t *testing.T) {
 	// Batch 2 arrives today with the same content (the same resources and scopes) under new ids, except the spans of
 	// the crossing trace, which keep their ids.
 	harness.IngestFixtureInto(t, l.s, tenant, "ctxobs", harness.IngestOptions{Transform: harness.RenewIDs("dead", crossing)})
-	head := harness.One[ledgerRetentionChainRow](t, `select seq::int as seq, hash from evidence_chain_head where environment_id = $1`, env)
+	head := harness.HeadOf(t, tenant)
 	newer := fmt.Sprintf(`and seq > %d`, oldSeq)
 	newRows := ledgerRetentionCount(t, env, "evidence_event", newer)
 	tracesOfNew := harness.One[int](t, `select count(distinct trace_id)::int from span where environment_id = $1 and seq > $2`, env, oldSeq)
@@ -121,7 +108,7 @@ func (l *ledgerSweepSuite) sweep(t *testing.T) {
 	// Retention of 3 days through the API: batch 1 is past it, batch 2 is not.
 	owner := harness.Credential{Cookie: cookie}
 	patch := harness.API(t, l.s, owner, http.MethodPatch, ledgerSettingsPath(tenant.ProjectID, env), map[string]any{"ledgerRetentionDays": 3})
-	harness.Equal(t, "settings", harness.OK[ledgerRetentionSettings](t, patch), ledgerRetentionSettings{LedgerRetentionDays: harness.Ptr(3)})
+	harness.Equal(t, "settings", harness.OKExact[ledgerRetentionSettings](t, patch), ledgerRetentionSettings{LedgerRetentionDays: new(3)})
 
 	harness.RunTaskUntil(t, l.s, harness.TaskLedgerSweep, func() bool {
 		return ledgerRetentionCount(t, env, "evidence_event", fmt.Sprintf(`and seq <= %d`, oldSeq)) == 0
@@ -151,7 +138,7 @@ func (l *ledgerSweepSuite) sweep(t *testing.T) {
 	}
 
 	// The floor is the last deleted event; the head did not move.
-	floor := harness.One[ledgerRetentionChainRow](t, `select seq::int as seq, hash from evidence_chain_floor where environment_id = $1`, env)
+	floor := harness.One[harness.ChainHead](t, `select seq::int as seq, hash from evidence_chain_floor where environment_id = $1`, env)
 	harness.Equal(t, "floor", floor, boundary)
 	cut := harness.One[struct {
 		CutAt time.Time `db:"cut_at"`
@@ -159,15 +146,14 @@ func (l *ledgerSweepSuite) sweep(t *testing.T) {
 	if cut.CutAt.IsZero() {
 		t.Error("the floor has no cut_at")
 	}
-	harness.Equal(t, "head", harness.One[ledgerRetentionChainRow](t,
-		`select seq::int as seq, hash from evidence_chain_head where environment_id = $1`, env), head)
+	harness.Equal(t, "head", harness.HeadOf(t, tenant), head)
 
 	// The chain verifies from the floor to the head (the real verifyChain).
 	l.verifyFrom(t, cookie, tenant, oldSeq, head.Seq)
 
 	// The chain still takes appends after a cut (the head guard), and verifies again.
 	harness.IngestFixtureInto(t, l.s, tenant, "ctxobs", harness.IngestOptions{Transform: harness.RenewIDs("beef", "")})
-	later := harness.One[int](t, `select seq::int from evidence_chain_head where environment_id = $1`, env)
+	later := harness.HeadOf(t, tenant).Seq
 	if later <= head.Seq {
 		t.Errorf("head seq %d after the new batch, want more than %d", later, head.Seq)
 	}

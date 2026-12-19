@@ -23,8 +23,7 @@ func JSONValue(t testing.TB, raw []byte) any {
 func AssertJSONMatches(t testing.TB, what string, got any, want string) {
 	t.Helper()
 	if !jsonContains(got, JSONValue(t, []byte(want))) {
-		gotText, _ := json.Marshal(got)
-		t.Errorf("%s:\n got  %s\n want (as a subset) %s", what, gotText, want)
+		t.Errorf("%s:\n got  %+v\n want (as a subset) %s", what, got, want)
 	}
 }
 

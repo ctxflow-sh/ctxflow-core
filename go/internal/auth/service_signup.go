@@ -143,6 +143,8 @@ func (s *Accounts) setupRefusal(ctx context.Context, tx db.Unscoped, email strin
 		return errAlreadySetUp()
 	case SetupNotListed:
 		return errNotInstanceAdmin()
+	case SetupAllowed:
+		// Nothing refuses the setup.
 	}
 	return nil
 }

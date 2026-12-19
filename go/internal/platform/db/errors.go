@@ -29,8 +29,7 @@ func UniqueViolation(err error) (constraint string, ok bool) {
 // ErrorCode is the SQLSTATE of a database error, or "" when err is not one. A database function that raises with a
 // chosen ERRCODE (the erasure functions do) is told apart by it.
 func ErrorCode(err error) string {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 		return pgErr.Code
 	}
 	return ""

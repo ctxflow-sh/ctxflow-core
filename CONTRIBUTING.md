@@ -42,6 +42,8 @@ pnpm test:integration   # needs the Postgres of docker compose
 pnpm test:e2e           # Playwright
 ```
 
+`pnpm install` installs a Git pre-commit hook ([lefthook](https://lefthook.dev), `lefthook.yml`). On the staged files only, it formats them with Prettier (and with the golangci-lint formatters for Go) and re-stages them, then runs ESLint on the TypeScript and Vue files and golangci-lint on the Go packages you changed. It runs no tests; CI runs the full checks. In an emergency, skip it with `LEFTHOOK=0 git commit`.
+
 A pull request is ready for review when `pnpm check` and `pnpm quality:ci` pass and the tests you touched pass. CI runs all of them.
 
 - **Tests.** A fix comes with a test that fails without it. A feature comes with tests at the level where a user meets it: an end-to-end test, then an integration test, then a unit test only where the outer levels cannot reach the case.

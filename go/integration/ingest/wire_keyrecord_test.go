@@ -18,10 +18,10 @@ type wireStatus struct {
 }
 
 // awaitRejection waits for the rejection a key records after its response and returns the key state.
-func awaitRejection(t testing.TB, tenant harness.Tenant, reason string) wireKey {
+func awaitRejection(t testing.TB, tenant harness.Tenant, reason string) harness.IngestKeyState {
 	t.Helper()
-	return harness.Eventually(t, 10*time.Second, func() (wireKey, bool) {
-		k := wireKeyOf(t, tenant)
+	return harness.Eventually(t, 10*time.Second, func() (harness.IngestKeyState, bool) {
+		k := harness.IngestKeyOf(t, tenant)
 		return k, k.LastRejectionReason != nil && *k.LastRejectionReason == reason
 	})
 }
@@ -73,7 +73,7 @@ func (w *wireSuite) wrongSecret(t *testing.T) {
 	if status := post(harness.WireRequest{}); status != http.StatusOK {
 		t.Fatalf("accepted request -> %d", status)
 	}
-	used := wireUsed(t, tenant)
+	used := harness.IngestKeyUsed(t, tenant)
 
 	notAttributable := []harness.WireRequest{
 		{NoAuthorization: true}, {Authorization: "Bearer nope"}, {Authorization: wireUnknownKey}, {Authorization: "Basic Zm9vOmJhcg=="},
@@ -97,7 +97,7 @@ func (w *wireSuite) wrongSecret(t *testing.T) {
 	if status := post(harness.WireRequest{}); status != http.StatusOK {
 		t.Fatalf("accepted request after the rejection -> %d", status)
 	}
-	if again := wireUsed(t, tenant); again <= used {
+	if again := harness.IngestKeyUsed(t, tenant); again <= used {
 		t.Errorf("last_used_at %s, want later than %s", again, used)
 	}
 }

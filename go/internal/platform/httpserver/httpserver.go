@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -106,5 +107,8 @@ func counted(n *atomic.Int64, next http.Handler) http.Handler {
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // the client is gone when this fails; nothing to do
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		// The status is sent already, and the client is probably gone: nothing to answer, so only a trace.
+		slog.Debug("httpserver: could not write the JSON body", "error", err)
+	}
 }

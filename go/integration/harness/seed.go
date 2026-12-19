@@ -27,8 +27,8 @@ const (
 // OrgRoles lists the roles from the most to the least privileged.
 var OrgRoles = []Role{RoleOwner, RoleAdmin, RoleMember, RoleViewer}
 
-// randomToken returns n random bytes, base64url without padding.
-func randomToken(n int) string {
+// RandomToken returns n random bytes as base64url text without padding.
+func RandomToken(n int) string {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
 		panic("integration: " + err.Error())
@@ -50,7 +50,7 @@ func newAPIKey() apiKey {
 		panic("integration: " + err.Error())
 	}
 	prefix := "ctx_" + hex.EncodeToString(b)
-	secret := prefix + "_" + randomToken(32)
+	secret := prefix + "_" + RandomToken(32)
 	sum := sha256.Sum256([]byte(secret))
 	return apiKey{Secret: secret, Prefix: prefix, Hash: hex.EncodeToString(sum[:])}
 }
@@ -148,7 +148,7 @@ func SeedMemberOn(t testing.TB, db *pgxpool.Pool, tenant Tenant, opts MemberOpts
 	if email == "" {
 		email = "it-" + id + "@example.test"
 	}
-	token := randomToken(24)
+	token := RandomToken(24)
 	userID := OneOn[string](t, db, `insert into "user" (id, name, email, email_verified) values ($1, 'it', $2, true)
 		on conflict (email) do update set email_verified = true returning id`, "usr-"+id, email)
 	ExecOn(t, db, `insert into member (id, organization_id, user_id, role, created_at) values ($1, $2, $3, $4, now())`,
@@ -168,7 +168,7 @@ func SeedSession(t testing.TB, tenant Tenant) string {
 func SeedUser(t testing.TB) Member {
 	t.Helper()
 	id := uuid.NewString()
-	token := randomToken(24)
+	token := RandomToken(24)
 	m := Member{UserID: "usr-" + id, Email: "it-" + id + "@example.test", Cookie: SignSession(token)}
 	Exec(t, `insert into "user" (id, name, email, email_verified) values ($1, 'it', $2, true)`, m.UserID, m.Email)
 	Exec(t, `insert into session (id, expires_at, token, updated_at, user_id) values ($1, now() + interval '1 day', $2, now(), $3)`,

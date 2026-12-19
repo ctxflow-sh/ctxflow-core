@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -29,6 +31,33 @@ func PostTraces(t testing.TB, s *Server, secret string, body any) Resp {
 		h["Authorization"] = "Bearer " + secret
 	}
 	return Raw(t, s, http.MethodPost, "/v1/traces", h, data)
+}
+
+// PostTracesConcurrently POSTs the bodies to /v1/traces at the same time with the ingest key secret and returns the
+// answers in the order of the bodies. A transport error fails the test after every request has ended.
+func PostTracesConcurrently(t testing.TB, s *Server, secret string, bodies []any) []Resp {
+	t.Helper()
+	answers := make([]Resp, len(bodies))
+	errs := make([]error, len(bodies))
+	var wg sync.WaitGroup
+	for i, body := range bodies {
+		wg.Go(func() {
+			data, err := json.Marshal(body)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			h := http.Header{"Content-Type": {"application/json"}, "Authorization": {"Bearer " + secret}}
+			answers[i], errs[i] = send(http.DefaultClient, http.MethodPost, s.BaseURL+"/v1/traces", h, data)
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("POST /v1/traces (request %d): %v", i, err)
+		}
+	}
+	return answers
 }
 
 // Gzip compresses data.
@@ -94,4 +123,34 @@ func PostOneSpan(t testing.TB, s *Server, secret string) int {
 	t.Helper()
 	body := RequestBody("it", NewSpan(SpanOptions{Name: "one-span", Trace: 1, Span: 1}))
 	return PostTraces(t, s, secret, body).Status
+}
+
+// IngestKeyState is what the row of an ingest key records about its use and its rejections. The times are text with
+// microseconds, so that two reads of an unchanged row are equal and a later time can be told from an earlier one.
+type IngestKeyState struct {
+	LastUsedAt          *string `db:"last_used_at"`
+	LastRejectedAt      *string `db:"last_rejected_at"`
+	LastRejectionReason *string `db:"last_rejection_reason"`
+}
+
+// keyTimeText is the SQL text of a timestamp column with microseconds.
+const keyTimeText = `to_char(%s at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+
+// IngestKeyOf reads the state of the ingest key of tenant.
+func IngestKeyOf(t testing.TB, tenant Tenant) IngestKeyState {
+	t.Helper()
+	return One[IngestKeyState](t, fmt.Sprintf(`select `+keyTimeText+` as last_used_at, `+keyTimeText+` as last_rejected_at,
+		last_rejection_reason from api_key where id = $1`, "last_used_at", "last_rejected_at"), tenant.KeyID)
+}
+
+// IngestKeyUsed is the time the ingest key was last used, and fails the test when it never was.
+func IngestKeyUsed(t testing.TB, tenant Tenant) string {
+	t.Helper()
+	return Deref(t, IngestKeyOf(t, tenant).LastUsedAt, "api_key.last_used_at")
+}
+
+// UsageSpans is the span counter of the month of the environment of tenant (the one row it must have).
+func UsageSpans(t testing.TB, tenant Tenant) int {
+	t.Helper()
+	return One[int](t, `select spans::int from usage_counter where environment_id = $1`, tenant.EnvironmentID)
 }

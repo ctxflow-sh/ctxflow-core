@@ -50,7 +50,7 @@ type counters struct {
 
 func tooMany() error { return tooLarge("request has too many elements") }
 
-// countTotal counts one element in the total; TooLarge over the element limit.
+// countTotal counts one element in the total; TooLargeError over the element limit.
 func (c *counters) countTotal() error {
 	c.counts[kindTotal]++
 	if c.counts[kindTotal] > c.max {
@@ -59,7 +59,7 @@ func (c *counters) countTotal() error {
 	return nil
 }
 
-// count counts one element of kind and of the total; TooLarge over a cap.
+// count counts one element of kind and of the total; TooLargeError over a cap.
 func (c *counters) count(kind int) error {
 	c.counts[kind]++
 	if c.counts[kind] > c.limits[kind] {
@@ -76,8 +76,13 @@ var jsonLists = []struct {
 	name string
 	kind int
 }{
-	{"resourceSpans", kindContainers}, {"scopeSpans", kindContainers}, {"spans", kindSpans}, {"events", kindEvents},
-	{"links", kindLinks}, {"attributes", kindEntries}, {"values", kindEntries},
+	{"resourceSpans", kindContainers},
+	{"scopeSpans", kindContainers},
+	{"spans", kindSpans},
+	{"events", kindEvents},
+	{"links", kindLinks},
+	{"attributes", kindEntries},
+	{"values", kindEntries},
 }
 
 func listKind(name []byte) int {
@@ -228,7 +233,7 @@ func malformedProto() error { return reject("malformed protobuf request") }
 // readVarint reads a varint; a value past 2^53 only needs to be "large".
 func (c *cursor) readVarint() (uint64, error) {
 	var result uint64
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		if c.pos >= len(c.body) {
 			return 0, malformedProto()
 		}
@@ -304,7 +309,7 @@ func scanProtobuf(body []byte, l Limits) error {
 	return c.scanMessage(tRequest, len(body), 1)
 }
 
-// assertElementBudget returns TooLarge over MaxElements elements or a per-kind cap, and a Rejection for malformed
+// assertElementBudget returns TooLargeError over MaxElements elements or a per-kind cap, and a RejectionError for malformed
 // protobuf. It is linear in the body size, with no allocation per element.
 func assertElementBudget(body []byte, format WireFormat, l Limits) error {
 	if format == FormatJSON {

@@ -68,7 +68,7 @@ async function loadMore(): Promise<void> {
   loading.value = true;
   moreError.value = false;
   try {
-    const page = await queryClient.fetchQuery({
+    const page = await queryClient.query({
       ...listPipelineRunsOptions({
         path: { environmentId: props.environmentId },
         query: { limit: PAGE_SIZE, cursor: cursor.value, ...props.query },

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, type Component } from "vue";
-import type { SidebarMenuButtonProps } from "./SidebarMenuButtonChild.vue";
+import type { SidebarMenuButtonProps } from ".";
 import { reactiveOmit } from "@vueuse/core";
 import {
   Tooltip,

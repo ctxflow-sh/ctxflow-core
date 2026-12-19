@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -118,9 +119,7 @@ func (a *Attributes) raw(key string) *anyValue { return a.values[key] }
 // keys in.
 func (a *Attributes) with(keys []string, extra map[string]*anyValue) *Attributes {
 	c := &Attributes{keys: append([]string(nil), a.keys...), values: make(map[string]*anyValue, len(a.values)+len(extra))}
-	for k, v := range a.values {
-		c.values[k] = v
-	}
+	maps.Copy(c.values, a.values)
 	for _, k := range keys {
 		if _, ok := c.values[k]; !ok {
 			c.keys = append(c.keys, k)
@@ -138,12 +137,12 @@ func (a *Attributes) str(key string) (string, bool) {
 	return "", false
 }
 
-// boolean is the bool value of a key.
-func (a *Attributes) boolean(key string) (value, ok bool) {
+// boolean is the bool value of a key; false when it is absent.
+func (a *Attributes) boolean(key string) bool {
 	if v := a.values[key]; v != nil && v.Bool != nil {
-		return *v.Bool, true
+		return *v.Bool
 	}
-	return false, false
+	return false
 }
 
 // number is an int or a double as a number; an int outside the safe range is absent.

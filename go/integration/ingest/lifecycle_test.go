@@ -54,7 +54,7 @@ func (f *ingestSuite) lifecycle(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "lifecycle")
 	beforeB := harness.SnapshotTenant(t, f.w.B.Tenant.TenantID)
 
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, firstExport()))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, firstExport()), harness.WireJSON)
 	rows1 := harness.Events(t, tenant)
 	requireKinds(t, rows1, "resource", "scope", "span", "span")
 	assertLifeLedger(t, tenant, rows1)
@@ -65,7 +65,7 @@ func (f *ingestSuite) lifecycle(t *testing.T) {
 
 	// Request 2: same resource and scope, one span of a new trace. Only the span is new.
 	other := harness.WireSpan(harness.WireSpanOptions{TraceID: ingOtherTrace, SpanID: lifeOther, Name: "other"})
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, lifeExport("svc-a", other)))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, lifeExport("svc-a", other)), harness.WireJSON)
 	rows2 := harness.Events(t, tenant)
 	requireKinds(t, rows2, "resource", "scope", "span", "span", "span")
 	harness.AssertChain(t, rows2, tenant)
@@ -73,20 +73,20 @@ func (f *ingestSuite) lifecycle(t *testing.T) {
 	assertSameString(t, "prev_hash of seq 5", rows2[4].PrevHash, rows1[3].Hash)
 	harness.AssertJSONMatches(t, "payload of seq 5", payloadOf(t, rows2[4]),
 		`{"resource_hash":"`+rows1[0].ContentHash+`","scope_hash":"`+rows1[1].ContentHash+`"}`)
-	harness.Equal(t, "spans counted", usageSpans(t, tenant), 3)
+	harness.Equal(t, "spans counted", harness.UsageSpans(t, tenant), 3)
 	// no end-user key on this span: the lookup keeps its single pair
 	harness.Equal(t, "end_user_trace rows", countRows(t, "end_user_trace", tenant), 1)
 
 	// Request 3: another resource content. A new resource row, the scope is reused.
 	third := harness.WireSpan(harness.WireSpanOptions{TraceID: ingOtherTrace, SpanID: "bbbbbbbbbbbbbbb2", Name: "third"})
-	assertAccepted(t, harness.PostTraces(t, f.s, tenant.Secret, lifeExport("svc-b", third)))
+	harness.AssertPartialSuccess(t, harness.PostTraces(t, f.s, tenant.Secret, lifeExport("svc-b", third)), harness.WireJSON)
 	rows3 := harness.Events(t, tenant)
 	requireKinds(t, rows3[5:], "resource", "span")
 	harness.AssertChain(t, rows3, tenant)
 	harness.Equal(t, "the rows of request 2", rows3[:5], rows2)
 	harness.Equal(t, "chain verify", f.verify(t, cookie, tenant), map[string]any{"ok": true, "checked": float64(7)})
-	harness.Equal(t, "chain head", headOf(t, tenant), chainHead{Seq: 7, Hash: rows3[6].Hash})
-	harness.Equal(t, "spans counted", usageSpans(t, tenant), 4)
+	harness.Equal(t, "chain head", harness.HeadOf(t, tenant), harness.ChainHead{Seq: 7, Hash: rows3[6].Hash})
+	harness.Equal(t, "spans counted", harness.UsageSpans(t, tenant), 4)
 	harness.Equal(t, "spans listed", len(f.spans(t, cookie, tenant)), 4)
 
 	harness.AssertUnchanged(t, f.w.B.Tenant.TenantID, beforeB)
@@ -162,7 +162,7 @@ func assertLifeSpanPayload(t *testing.T, rows []harness.EventRow) {
 // and the left-out attributes after the first request.
 func assertLifeCounters(t *testing.T, tenant harness.Tenant, rows []harness.EventRow) {
 	t.Helper()
-	harness.Equal(t, "chain head", headOf(t, tenant), chainHead{Seq: 4, Hash: rows[3].Hash})
+	harness.Equal(t, "chain head", harness.HeadOf(t, tenant), harness.ChainHead{Seq: 4, Hash: rows[3].Hash})
 	type usage struct {
 		Month string `db:"month"`
 		Spans int    `db:"spans"`
@@ -186,7 +186,7 @@ func assertLifeCounters(t *testing.T, tenant harness.Tenant, rows []harness.Even
 	if c.LastSeq != 4 || c.Tag == nil || !projectionTag.MatchString(*c.Tag) {
 		t.Errorf("span_rebuild_cursor %+v, want last_seq 4 and a projection tag", c)
 	}
-	if keyLastUsed(t, tenant) == nil {
+	if harness.IngestKeyOf(t, tenant).LastUsedAt == nil {
 		t.Error("api_key.last_used_at is null after an accepted request")
 	}
 	harness.Equal(t, "environment.ignored_attributes", harness.One[string](t,
@@ -233,11 +233,11 @@ func assertLifeProjection(t *testing.T, tenant harness.Tenant, root harness.Even
 	harness.Equal(t, "root span row", got, projRow{
 		Seq: 3, SpanID: lifeRoot, TraceID: ingTrace, TraceRef: harness.StableRef(tenant.EnvironmentID, ingTrace),
 		SpanRef: harness.StableRef(tenant.EnvironmentID, ingTrace, lifeRoot), Name: "root", Kind: "server",
-		ServiceName: harness.Ptr("svc-a"), ScopeName: harness.Ptr("scope-a"), ScopeVersion: harness.Ptr("1.2.3"),
-		Status: "error", DurationMs: harness.Ptr(1000.0), EndUserRef: harness.Ptr("user-1"),
+		ServiceName: new("svc-a"), ScopeName: new("scope-a"), ScopeVersion: new("1.2.3"),
+		Status: "error", DurationMs: new(1000.0), EndUserRef: new("user-1"),
 	})
 	harness.Equal(t, "child span row", []any{child.Seq, child.ParentSpanID, child.Kind, child.Status, child.DurationMs, child.EndUserRef},
-		[]any{4, harness.Ptr(lifeRoot), "internal", "ok", harness.Ptr(500.0), (*string)(nil)})
+		[]any{4, new(lifeRoot), "internal", "ok", new(500.0), (*string)(nil)})
 	assertLifeChildTables(t, tenant)
 }
 
@@ -252,7 +252,7 @@ func assertLifeChildTables(t *testing.T, tenant harness.Tenant) {
 	}
 	harness.Equal(t, "span_event", harness.Rows[event](t,
 		`select position, name, exception_type, exception_message from span_event where environment_id = $1`, tenant.EnvironmentID),
-		[]event{{Position: 0, Name: "exception", Type: harness.Ptr("ValueError")}})
+		[]event{{Position: 0, Name: "exception", Type: new("ValueError")}})
 	type link struct {
 		Position int    `db:"position"`
 		TraceID  string `db:"linked_trace_id"`
@@ -281,9 +281,9 @@ func assertLifeText(t *testing.T, tenant harness.Tenant) {
 	got := harness.Rows[textRow](t, `select seq::int as seq, location, position, key, value, bytes, truncated, expired_at
 		from span_text where environment_id = $1 order by location, key`, tenant.EnvironmentID)
 	harness.Equal(t, "span_text", got, []textRow{
-		{Seq: 3, Location: "event", Key: "exception.message", Value: harness.Ptr("bad value"), Bytes: 9},
-		{Seq: 3, Location: "span", Key: "input.value", Value: harness.Ptr("secret prompt"), Bytes: 13},
-		{Seq: 3, Location: "status", Key: "status.message", Value: harness.Ptr("boom"), Bytes: 4},
+		{Seq: 3, Location: "event", Key: "exception.message", Value: new("bad value"), Bytes: 9},
+		{Seq: 3, Location: "span", Key: "input.value", Value: new("secret prompt"), Bytes: 13},
+		{Seq: 3, Location: "status", Key: "status.message", Value: new("boom"), Bytes: 4},
 	})
 }
 
@@ -301,12 +301,12 @@ func (f *ingestSuite) assertLifeReadBack(t *testing.T, cookie string, tenant har
 	harness.Equal(t, "root span", root, spanSummary{
 		TraceRef: harness.StableRef(tenant.EnvironmentID, ingTrace), SpanRef: harness.StableRef(tenant.EnvironmentID, ingTrace, lifeRoot),
 		TraceID: ingTrace, SpanID: lifeRoot, Name: "root", Kind: "server", Status: "error",
-		ServiceName: harness.Ptr("svc-a"), ScopeName: harness.Ptr("scope-a"), ScopeVersion: harness.Ptr("1.2.3"),
-		DurationMs: harness.Ptr(1000.0),
+		ServiceName: new("svc-a"), ScopeName: new("scope-a"), ScopeVersion: new("1.2.3"),
+		DurationMs: new(1000.0),
 	})
 	child := harness.Find(t, spans, "the child span", func(s spanSummary) bool { return s.SpanID == lifeChild })
 	harness.Equal(t, "child span", []any{child.ParentSpanID, child.Name, child.DurationMs, child.Status},
-		[]any{harness.Ptr(lifeRoot), "child", harness.Ptr(500.0), "ok"})
+		[]any{new(lifeRoot), "child", new(500.0), "ok"})
 
 	trace := f.trace(t, cookie, tenant, ingTrace)
 	harness.Equal(t, "trace summary", trace.Summary, traceSummary{

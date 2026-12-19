@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,28 +73,6 @@ func ingRequest(spanID string, attrs ...harness.KeyValue) map[string]any {
 // str is a string attribute.
 func str(key, value string) harness.KeyValue { return harness.Attribute(key, value) }
 
-// assertAccepted checks the answer to an accepted JSON export: 200, JSON, {"partialSuccess":{}}.
-func assertAccepted(t *testing.T, r harness.Resp) {
-	t.Helper()
-	r.RequireStatus(t, http.StatusOK)
-	if !r.IsJSON() {
-		t.Errorf("Content-Type %q, want JSON", r.Header.Get("Content-Type"))
-	}
-	harness.Equal(t, "body", harness.Decode[any](t, r), harness.JSONValue(t, []byte(`{"partialSuccess":{}}`)))
-}
-
-// rpcStatus is the error body of OTLP: google.rpc.Status as JSON.
-type rpcStatus struct {
-	Code    int
-	Message string
-}
-
-// ingStatus decodes the OTLP error body of r.
-func ingStatus(t *testing.T, r harness.Resp) rpcStatus {
-	t.Helper()
-	return harness.Decode[rpcStatus](t, r)
-}
-
 // kindsOf lists the kinds of ledger rows.
 func kindsOf(rows []harness.EventRow) []string {
 	kinds := make([]string, len(rows))
@@ -106,12 +85,10 @@ func kindsOf(rows []harness.EventRow) []string {
 // requireKinds fails the test, so that the rows can be indexed, unless the ledger rows have exactly these kinds.
 func requireKinds(t *testing.T, rows []harness.EventRow, want ...string) {
 	t.Helper()
-	if got := kindsOf(rows); !equalStrings(got, want) {
+	if got := kindsOf(rows); !slices.Equal(got, want) {
 		t.Fatalf("ledger kinds %v, want %v", got, want)
 	}
 }
-
-func equalStrings(a, b []string) bool { return strings.Join(a, "\x00") == strings.Join(b, "\x00") }
 
 // payloadOf decodes the payload of a ledger row.
 func payloadOf(t *testing.T, row harness.EventRow) map[string]any {
@@ -245,33 +222,10 @@ func (f *ingestSuite) verify(t *testing.T, cookie string, tenant harness.Tenant)
 	return harness.OK[map[string]any](t, r)
 }
 
-// chainHead is the head of the chain of an environment.
-type chainHead struct {
-	Seq  int    `db:"seq"`
-	Hash string `db:"hash"`
-}
-
-func headOf(t *testing.T, tenant harness.Tenant) chainHead {
-	t.Helper()
-	return harness.One[chainHead](t, `select seq::int as seq, hash from evidence_chain_head where environment_id = $1`, tenant.EnvironmentID)
-}
-
-// usageSpans is the span counter of the current month of the environment.
-func usageSpans(t *testing.T, tenant harness.Tenant) int {
-	t.Helper()
-	return harness.One[int](t, `select spans::int from usage_counter where environment_id = $1`, tenant.EnvironmentID)
-}
-
 // countRows counts the rows of a table of the test (never user input) of the environment.
 func countRows(t *testing.T, table string, tenant harness.Tenant) int {
 	t.Helper()
 	return harness.One[int](t, `select count(*)::int from `+table+` where environment_id = $1`, tenant.EnvironmentID)
-}
-
-// keyLastUsed is the last_used_at of the ingest key of the tenant.
-func keyLastUsed(t *testing.T, tenant harness.Tenant) *time.Time {
-	t.Helper()
-	return harness.One[*time.Time](t, `select last_used_at from api_key where id = $1`, tenant.KeyID)
 }
 
 var projectionTag = regexp.MustCompile(`^span-projection@\d+\+semconv@`)

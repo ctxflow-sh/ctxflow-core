@@ -67,7 +67,7 @@ func (sw settingsWorld) project(t *testing.T) textSettings {
 // patch changes the settings of the project of organization A as its owner and returns the settings in the answer.
 func (sw settingsWorld) patch(t *testing.T, body map[string]any) textSettings {
 	t.Helper()
-	return harness.OK[textSettings](t, sw.f.patchSettings(t, sw.w.A.As(harness.RoleOwner), sw.w.A.Tenant.ProjectID, body))
+	return harness.OKExact[textSettings](t, sw.f.patchSettings(t, sw.w.A.As(harness.RoleOwner), sw.w.A.Tenant.ProjectID, body))
 }
 
 // projectRow is the settings columns of the project of organization A.
@@ -132,15 +132,15 @@ func (sw settingsWorld) lifecycle(t *testing.T) {
 	sw.ingest(t, stored, "question 1", "answer 1")
 	rows := dbText(t, stored)
 	harness.Equal(t, "text rows", briefOf(rows), []textBrief{
-		{Key: "input.value", Value: harness.Ptr("question 1"), Bytes: 10},
-		{Key: "output.value", Value: harness.Ptr("answer 1"), Bytes: 8},
+		{Key: "input.value", Value: new("question 1"), Bytes: 10},
+		{Key: "output.value", Value: new("answer 1"), Bytes: 8},
 	})
 	body1 := sw.textOf(t, stored)
 	harness.Equal(t, "store text and retention", [2]any{body1.StoreText, body1.RetentionDays}, [2]any{true, 30})
-	assertText(t, "prompt", body1.Prompt, "stored", "question 1")
-	harness.Equal(t, "prompt key", body1.Prompt.Key, harness.Ptr("input.value"))
-	harness.Equal(t, "prompt bytes", body1.Prompt.Bytes, harness.Ptr(10))
-	assertText(t, "answer", body1.Answer, "stored", "answer 1")
+	assertStoredText(t, "prompt", body1.Prompt, "question 1")
+	harness.Equal(t, "prompt key", body1.Prompt.Key, new("input.value"))
+	harness.Equal(t, "prompt bytes", body1.Prompt.Bytes, new(10))
+	assertStoredText(t, "answer", body1.Answer, "answer 1")
 
 	sw.storeTextOff(t, stored, rows)
 	sw.ingestWhileOff(t, notStored)
@@ -223,8 +223,8 @@ func (sw settingsWorld) sweepExpires(t *testing.T, stored, later string) {
 	body := sw.textOf(t, stored)
 	harness.Equal(t, "prompt state", body.Prompt.State, "expired")
 	harness.Equal(t, "prompt text", body.Prompt.Text, (*string)(nil))
-	harness.Equal(t, "prompt key", body.Prompt.Key, harness.Ptr("input.value"))
-	harness.Equal(t, "prompt bytes", body.Prompt.Bytes, harness.Ptr(10))
+	harness.Equal(t, "prompt key", body.Prompt.Key, new("input.value"))
+	harness.Equal(t, "prompt bytes", body.Prompt.Bytes, new(10))
 	harness.Equal(t, "answer state", body.Answer.State, "expired")
 	harness.Equal(t, "state of the later prompt", sw.textOf(t, later).Prompt.State, "stored")
 
@@ -283,17 +283,19 @@ func (sw settingsWorld) turnTextAccess(t *testing.T) {
 	cases = append(cases,
 		accessCase{"ingest-key", harness.Bearer(a.IngestKey), textTurnRef(trace), base, http.StatusUnauthorized},
 		accessCase{"unknown turn", a.As(harness.RoleViewer), textTurnRef(textTraceID(7, sw.tag)), base, http.StatusNotFound},
-		accessCase{"turn of another organization", a.As(harness.RoleOwner), textTurnRef(trace),
-			"/api/v1/environments/" + b.Tenant.EnvironmentID + "/turns", http.StatusNotFound},
+		accessCase{
+			"turn of another organization", a.As(harness.RoleOwner), textTurnRef(trace),
+			"/api/v1/environments/" + b.Tenant.EnvironmentID + "/turns", http.StatusNotFound,
+		},
 	)
 	for _, c := range cases {
 		before := harness.SnapshotWorld(t, sw.w)
 		r := harness.Get(t, sw.f.s, c.credential, c.base+"/"+c.ref+"/text")
 		switch c.status {
 		case http.StatusNotFound:
-			assertDefinedCode(t, r, c.status, "NOT_FOUND")
+			harness.AssertDefined(t, r, c.status, "NOT_FOUND")
 		case http.StatusUnauthorized:
-			assertDefinedCode(t, r, c.status, "UNAUTHORIZED")
+			harness.AssertDefined(t, r, c.status, "UNAUTHORIZED")
 		default:
 			if r.Status != c.status {
 				t.Errorf("%s: status %d, want %d: %s", c.name, r.Status, c.status, r.Body)

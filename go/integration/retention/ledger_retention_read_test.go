@@ -93,7 +93,7 @@ func (l *ledgerReadSuite) seedDated(t *testing.T, label string, floor time.Time)
 		l.ingestTrace(t, tenant, n)
 	}
 	// The rows are dated out of order, which the ledger sweep refuses: the retention is cleared at the end so that a
-	// later sweep of the package does not meet this environment.
+	// later sweep of the package does not meet this environment (the TS file only passed by the order of its files).
 	t.Cleanup(func() {
 		harness.Exec(t, `update environment set ledger_retention_days = null where id = $1`, tenant.EnvironmentID)
 	})
@@ -170,7 +170,7 @@ func (l *ledgerReadSuite) setRetention(t *testing.T, r readTenant) {
 	t.Helper()
 	patch := harness.API(t, l.s, r.cred, http.MethodPatch, ledgerSettingsPath(r.tenant.ProjectID, r.tenant.EnvironmentID),
 		map[string]any{"ledgerRetentionDays": readRetentionDays})
-	harness.Equal(t, "settings", harness.OK[ledgerRetentionSettings](t, patch), ledgerRetentionSettings{LedgerRetentionDays: harness.Ptr(readRetentionDays)})
+	harness.Equal(t, "settings", harness.OKExact[ledgerRetentionSettings](t, patch), ledgerRetentionSettings{LedgerRetentionDays: new(readRetentionDays)})
 }
 
 // assertReads checks the four reads of an environment: the window reads of spans and traces, the export events and

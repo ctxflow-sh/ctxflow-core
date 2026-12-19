@@ -1,6 +1,5 @@
 .git
 .github
-.nitro
 .quality
 node_modules
 dist

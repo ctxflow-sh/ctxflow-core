@@ -73,7 +73,7 @@ func (s *Server) LoggedLink(t testing.TB, email, subject string) string {
 	t.Helper()
 	want := "mail: to " + email + ": " + subject
 	for range 40 {
-		for _, line := range strings.Split(s.Output(), "\n") {
+		for line := range strings.SplitSeq(s.Output(), "\n") {
 			if strings.Contains(line, want) {
 				if link := linkPattern.FindString(line); link != "" {
 					return link

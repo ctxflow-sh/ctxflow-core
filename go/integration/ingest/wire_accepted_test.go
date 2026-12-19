@@ -4,6 +4,7 @@ package ingest
 
 import (
 	"encoding/hex"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -27,7 +28,8 @@ func wireRichAttributes() []harness.KeyValue {
 		harness.Attribute("app.int", int64(9007199254740993)),
 		harness.Attribute("app.double", 1.5),
 		kv("app.array", "arrayValue", map[string]any{"values": []any{
-			map[string]any{"stringValue": "a"}, map[string]any{"intValue": "2"}}}),
+			map[string]any{"stringValue": "a"}, map[string]any{"intValue": "2"},
+		}}),
 		kv("app.kvlist", "kvlistValue", map[string]any{"values": []any{harness.Attribute("inner", "v")}}),
 		kv("app.bytes", "bytesValue", "AQID"),
 		{"key": "app.empty", "value": map[string]any{}},
@@ -59,7 +61,7 @@ func (w *wireSuite) acceptedFormat(format harness.WireFormat, encoding string) f
 			req.Headers = map[string]string{"Content-Encoding": "identity"}
 		}
 		// 1. response
-		wireAssertPartialSuccess(t, w.post(t, tenant, req), format)
+		harness.AssertPartialSuccess(t, w.post(t, tenant, req), format)
 
 		// 2. side effects
 		rows := harness.Events(t, tenant)
@@ -105,8 +107,8 @@ func (w *wireSuite) assertAcceptedLedger(t *testing.T, rows []harness.EventRow) 
 	harness.Equal(t, "prev_hash of seq 1", rows[0].PrevHash, (*string)(nil))
 	harness.Equal(t, "prev_hash of seq 2", rows[1].PrevHash, &rows[0].Hash)
 	harness.Equal(t, "prev_hash of seq 3", rows[2].PrevHash, &rows[1].Hash)
-	harness.Equal(t, "trace_id", rows[2].TraceID, harness.Ptr(wireTrace))
-	harness.Equal(t, "span_id", rows[2].SpanID, harness.Ptr("1111111111111111"))
+	harness.Equal(t, "trace_id", rows[2].TraceID, new(wireTrace))
+	harness.Equal(t, "span_id", rows[2].SpanID, new("1111111111111111"))
 	// attribute values are stored as sent, whatever the format; content is split off
 	var payload struct {
 		Span struct{ Attributes any }
@@ -135,15 +137,15 @@ func assertAcceptedProjection(t *testing.T, tenant harness.Tenant) {
 		Value    *string `db:"value"`
 	}
 	harness.Equal(t, "span_text rows", harness.Rows[textRow](t, `select seq::int as seq, location, key, value from span_text where environment_id = $1`,
-		tenant.EnvironmentID), []textRow{{3, "span", "input.value", harness.Ptr("wire prompt")}})
-	harness.Equal(t, "usage_counter", wireSpanCount(t, tenant), []int{1})
+		tenant.EnvironmentID), []textRow{{3, "span", "input.value", new("wire prompt")}})
+	harness.Equal(t, "usage_counter", harness.UsageSpans(t, tenant), 1)
 	type userRow struct {
 		UserRef  string `db:"user_ref"`
 		FirstSeq int    `db:"first_seq"`
 	}
 	harness.Equal(t, "end_user_trace rows", harness.Rows[userRow](t, `select user_ref, first_seq::int as first_seq from end_user_trace where environment_id = $1`,
 		tenant.EnvironmentID), []userRow{{"wire-user", 3}})
-	wireUsed(t, tenant)
+	harness.IngestKeyUsed(t, tenant)
 }
 
 // sameContent checks that every format and encoding stored the same content hashes (it uses what the cases stored).
@@ -189,9 +191,7 @@ func (w *wireSuite) headerVariants(t *testing.T) {
 			body = harness.Gzip(t, body)
 		}
 		h := map[string]string{"Content-Type": format.ContentType(), "Authorization": "Bearer " + tenant.Secret}
-		for k, v := range headers {
-			h[k] = v
-		}
+		maps.Copy(h, headers)
 		if r := harness.Raw(t, w.s, http.MethodPost, "/v1/traces", h, body); r.Status != http.StatusOK {
 			t.Fatalf("headers %v -> %d: %s", headers, r.Status, r.Body)
 		}
@@ -214,7 +214,7 @@ func (w *wireSuite) emptyProtobuf(t *testing.T) {
 	}
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 	// the key is touched before the response
-	wireUsed(t, tenant)
+	harness.IngestKeyUsed(t, tenant)
 }
 
 func TestWireAcceptedFormats(t *testing.T) {

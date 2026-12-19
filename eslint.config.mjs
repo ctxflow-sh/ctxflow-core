@@ -7,14 +7,29 @@ import { importX } from "eslint-plugin-import-x";
 import sonarjs from "eslint-plugin-sonarjs";
 import vue from "eslint-plugin-vue";
 import globals from "globals";
+import { fileURLToPath } from "node:url";
 import tseslint from "typescript-eslint";
+
+const rootDir = fileURLToPath(new URL(".", import.meta.url));
+
+// Files that no tsconfig covers (root tooling configs, .mjs): no type information, so no typed rules.
+const untypedFiles = [
+  "**/*.mjs",
+  "vite.config.ts",
+  "vitest.upgrade.config.ts",
+  "openapi-ts.config.ts",
+  // The ratchet scripts are frozen (see AGENTS.md) and hold findings that type information would add to the quality baseline.
+  "scripts/check-api.ts",
+  "scripts/quality.ts",
+];
 
 export default defineConfig(
   {
     ignores: [
-      // Leftover of a checkout from before the Go core.
-      ".nitro/**",
       "dist/**",
+      // Git worktrees of this repo and build output: not part of the project.
+      ".claude/**",
+      ".output/**",
       // The API client generated from the Go OpenAPI document (openapi-ts.config.ts).
       "app/src/generated/**",
       // The built web app that `make -C go spa` copies into the Go binary (git-ignored).
@@ -22,15 +37,54 @@ export default defineConfig(
     ],
   },
   js.configs.recommended,
-  tseslint.configs.recommended,
+  tseslint.configs.recommendedTypeChecked,
   // The Vue rules apply to .vue files only.
   ...vue.configs["flat/recommended"].map((config) => ({
     ...config,
     files: config.files ?? ["**/*.vue"],
   })),
   {
+    // Type information: each file is typed by the tsconfig that checks it (see `pnpm typecheck`).
+    files: ["**/*.{ts,mts,cts,vue}"],
+    languageOptions: {
+      parserOptions: {
+        tsconfigRootDir: rootDir,
+        extraFileExtensions: [".vue"],
+      },
+    },
+  },
+  {
+    files: ["app/**/*.{ts,vue}"],
+    languageOptions: { parserOptions: { project: ["app/tsconfig.json"] } },
+  },
+  {
+    files: ["shared/**/*.ts"],
+    languageOptions: { parserOptions: { project: ["shared/tsconfig.json"] } },
+  },
+  {
+    files: ["scripts/**/*.ts"],
+    languageOptions: { parserOptions: { project: ["tsconfig.scripts.json"] } },
+  },
+  {
+    files: [
+      "tests/**/*.ts",
+      "vitest.integration.config.ts",
+      "playwright.config.ts",
+    ],
+    languageOptions: { parserOptions: { project: ["tsconfig.tests.json"] } },
+  },
+  {
     files: ["**/*.vue"],
     languageOptions: { parserOptions: { parser: tseslint.parser } },
+  },
+  {
+    // Vitest's asymmetric matchers (`expect.any(Number)`) are typed `any` on purpose, so that they fit any field.
+    files: ["tests/**/*.ts"],
+    rules: { "@typescript-eslint/no-unsafe-assignment": "off" },
+  },
+  {
+    files: untypedFiles,
+    extends: [tseslint.configs.disableTypeChecked],
   },
   {
     files: ["**/*.vue"],

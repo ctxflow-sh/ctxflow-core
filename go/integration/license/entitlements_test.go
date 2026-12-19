@@ -134,8 +134,8 @@ func assertRefusal(t *testing.T, r harness.Resp, status int, data map[string]any
 // notLicensed is the data of the 403 a paid route answers without the feature.
 var notLicensed = map[string]any{"code": "feature_not_licensed", "feature": feature}
 
-func limitReached(limit string, max float64) map[string]any {
-	return map[string]any{"code": "limit_reached", "limit": limit, "max": max}
+func limitReached(limit string, limitMax float64) map[string]any {
+	return map[string]any{"code": "limit_reached", "limit": limit, "max": limitMax}
 }
 
 // assertNotAMember checks that a user who left the active organization is refused.

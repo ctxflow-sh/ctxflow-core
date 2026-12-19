@@ -69,7 +69,7 @@ func readAccountOrganizations(ctx context.Context, tx db.Handle, userID string) 
 			if err != nil {
 				return AccountOrganizations{}, fmt.Errorf("member roles: %w", err)
 			}
-			out.Blocking = append(out.Blocking, BlockingOrganization{OrganizationRef: OrganizationRef{ID: r.ID, Name: r.Name}, Members: r.Members, Others: CountByRole(roles)})
+			out.Blocking = append(out.Blocking, BlockingOrganization{ID: r.ID, Name: r.Name, Members: r.Members, Others: CountByRole(roles)})
 		}
 	}
 	return out, nil

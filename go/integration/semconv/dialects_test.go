@@ -7,6 +7,7 @@ package semconv
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -106,9 +107,7 @@ func llmSpans(t *testing.T, environmentID string) []llmColumns {
 // agentSpec is an invoke_agent span of the GenAI conventions.
 func agentSpec(id, parent, name string, from, to int, extra map[string]any) harness.SpanSpec {
 	attrs := map[string]any{"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": name}
-	for k, v := range extra {
-		attrs[k] = v
-	}
+	maps.Copy(attrs, extra)
 	return harness.SpanSpec{ID: id, Parent: parent, Name: "invoke_agent " + name, Scope: "genai", From: from, To: to, Attrs: attrs}
 }
 
@@ -129,7 +128,7 @@ func (f *dialectSuite) cacheWriteNames(t *testing.T) {
 		llm(span(1), "gen_ai.usage.cache_creation.input_tokens"),
 		llm(span(2), "gen_ai.usage.cache_write.input_tokens"),
 	}, "svc")
-	seven := harness.Ptr("7")
+	seven := new("7")
 	harness.Equal(t, "cache write of the LLM spans", llmSpans(t, read.Tenant.EnvironmentID), []llmColumns{
 		{SpanID: span(1), CacheWrite: seven}, {SpanID: span(2), CacheWrite: seven},
 	})
@@ -141,9 +140,7 @@ func (f *dialectSuite) vercelGenerateText(t *testing.T) {
 			"ai.operationId": "ai.generateText.doGenerate", "ai.model.provider": "openai.chat", "ai.model.id": "gpt-4o",
 			"ai.response.model": "gpt-4o-2024-08-06", "ai.response.finishReason": "stop",
 		}
-		for k, v := range usage {
-			attrs[k] = v
-		}
+		maps.Copy(attrs, usage)
 		return harness.SpanSpec{ID: id, Parent: root, Name: "ai.generateText.doGenerate", Scope: "ai", From: from, To: to, Attrs: attrs}
 	}
 	read := harness.IngestTrace(t, f.s, "dialect-vercel-ai", "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2", []harness.SpanSpec{
@@ -163,15 +160,15 @@ func (f *dialectSuite) vercelGenerateText(t *testing.T) {
 		step(span(3), 1600, 2800, map[string]any{"ai.usage.promptTokens": 40, "ai.usage.completionTokens": 20}),
 	}, "ai-app")
 	got := f.readTurn(t, read)
-	harness.Equal(t, "tokens in", got.TokensIn, harness.Ptr(100))
-	harness.Equal(t, "tokens out", got.TokensOut, harness.Ptr(30))
-	harness.Equal(t, "model", got.Model, harness.Ptr("gpt-4o-2024-08-06"))
+	harness.Equal(t, "tokens in", got.TokensIn, new(100))
+	harness.Equal(t, "tokens out", got.TokensOut, new(30))
+	harness.Equal(t, "model", got.Model, new("gpt-4o-2024-08-06"))
 	harness.Equal(t, "tool calls", got.ToolCalls, []turnTool{
-		{ToolName: "weather", Kind: harness.Ptr("tool"), PairID: harness.Ptr("call_1"), Tool: true},
+		{ToolName: "weather", Kind: new("tool"), PairID: new("call_1"), Tool: true},
 	})
 	// Only the two model calls are LLM spans: the outer span is not counted again.
 	harness.Equal(t, "LLM spans", llmSpans(t, read.Tenant.EnvironmentID), []llmColumns{
-		{SpanID: span(1), CacheRead: harness.Ptr("20"), CacheWrite: harness.Ptr("5")},
+		{SpanID: span(1), CacheRead: new("20"), CacheWrite: new("5")},
 		{SpanID: span(3)},
 	})
 }
@@ -202,15 +199,19 @@ func (f *dialectSuite) vercelContent(t *testing.T) {
 func (f *dialectSuite) langfuseNames(t *testing.T) {
 	read := harness.IngestTrace(t, f.s, "dialect-langfuse-names", "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4", []harness.SpanSpec{
 		{ID: root, Name: "support-bot", Scope: "langfuse-sdk", From: 0, To: 3000, Attrs: map[string]any{"langfuse.observation.type": "agent"}},
-		{ID: span(1), Parent: root, Name: "lookup_policy", Scope: "langfuse-sdk", From: 100, To: 900,
-			Attrs: map[string]any{"langfuse.observation.type": "tool"}},
+		{
+			ID: span(1), Parent: root, Name: "lookup_policy", Scope: "langfuse-sdk", From: 100, To: 900,
+			Attrs: map[string]any{"langfuse.observation.type": "tool"},
+		},
 		{ID: span(2), Parent: root, Name: "openai-chat", Scope: "langfuse-sdk", From: 1000, To: 2000, Attrs: map[string]any{
 			"langfuse.observation.type":          "generation",
 			"langfuse.observation.model.name":    "gpt-4o-mini",
 			"langfuse.observation.usage_details": `{"prompt_tokens":128,"completion_tokens":20}`,
 		}},
-		{ID: span(3), Parent: root, Name: "not-a-tool-name", Scope: "langfuse-sdk", From: 2100, To: 2200,
-			Attrs: map[string]any{"langfuse.observation.type": "span"}},
+		{
+			ID: span(3), Parent: root, Name: "not-a-tool-name", Scope: "langfuse-sdk", From: 2100, To: 2200,
+			Attrs: map[string]any{"langfuse.observation.type": "span"},
+		},
 	}, "langfuse-app")
 	got := f.readTurn(t, read)
 	harness.Equal(t, "agent", agentName(t, got), "support-bot")
@@ -261,8 +262,10 @@ func (f *dialectSuite) agentNodes(t *testing.T) {
 	// node is an agent node of the chain span and its model call.
 	node := func(id string, from, to, tokensIn, tokensOut int) []harness.SpanSpec {
 		return []harness.SpanSpec{
-			{ID: id, Parent: span(1), Name: "agent", Scope: instrumentation, From: from, To: to,
-				Attrs: map[string]any{"openinference.span.kind": "AGENT"}},
+			{
+				ID: id, Parent: span(1), Name: "agent", Scope: instrumentation, From: from, To: to,
+				Attrs: map[string]any{"openinference.span.kind": "AGENT"},
+			},
 			{ID: id[:15] + "9", Parent: id, Name: "ChatOpenAI", Scope: instrumentation, From: from + 10, To: to - 10, Attrs: map[string]any{
 				"openinference.span.kind": "LLM", "llm.model_name": "gpt-4o-mini",
 				"llm.token_count.prompt": tokensIn, "llm.token_count.completion": tokensOut,
@@ -273,12 +276,16 @@ func (f *dialectSuite) agentNodes(t *testing.T) {
 		{ID: root, Name: "invoke_agent support-bot", Scope: "ctxflow", From: 0, To: 4000, Attrs: map[string]any{
 			"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "support-bot",
 		}},
-		{ID: span(1), Parent: root, Name: "support-bot", Scope: instrumentation, From: 50, To: 3900,
-			Attrs: map[string]any{"openinference.span.kind": "CHAIN"}},
+		{
+			ID: span(1), Parent: root, Name: "support-bot", Scope: instrumentation, From: 50, To: 3900,
+			Attrs: map[string]any{"openinference.span.kind": "CHAIN"},
+		},
 	}
 	spans = append(spans, node("b000000000000010", 100, 1000, 40, 9)...)
-	spans = append(spans, harness.SpanSpec{ID: "b000000000000020", Parent: span(1), Name: "lookup_policy", Scope: instrumentation,
-		From: 1100, To: 1900, Attrs: map[string]any{"openinference.span.kind": "TOOL", "tool.name": "lookup_policy"}})
+	spans = append(spans, harness.SpanSpec{
+		ID: "b000000000000020", Parent: span(1), Name: "lookup_policy", Scope: instrumentation,
+		From: 1100, To: 1900, Attrs: map[string]any{"openinference.span.kind": "TOOL", "tool.name": "lookup_policy"},
+	})
 	spans = append(spans, node("b000000000000030", 2000, 3000, 88, 11)...)
 	read := harness.IngestTrace(t, f.s, "dialect-agent-nodes", "c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6", spans, "langgraph-app")
 	got := f.readTurn(t, read)

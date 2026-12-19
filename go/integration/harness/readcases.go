@@ -1,0 +1,194 @@
+package harness
+
+import (
+	"net/http"
+	"net/url"
+	"regexp"
+	"testing"
+)
+
+// ReadIDs are the ids a read case is built from. The cases of another organization reuse the shape with its own ids.
+type ReadIDs struct {
+	ProjectID string
+	// Env is the environment of the chunk scenario (conversations, turns, traces, pipelines, omissions).
+	Env string
+	// RecordEnv is the environment of the record scenario, ActionEnv the one of the action scenario.
+	RecordEnv, ActionEnv                       string
+	ConversationRef, TurnRef, TraceRef, RunRef string
+}
+
+// ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
+type ReadCase struct {
+	// OperationID is the operationId of the API, and the MCP tool name when MCP is true.
+	OperationID string
+	Method      string
+	// Template is the path under /api/v1 with {name} markers.
+	Template string
+	// Args are the path parameters, query parameters and body fields in one flat object (the MCP arguments).
+	Args map[string]string
+	// MCP is the x-mcp-expose of the operation.
+	MCP bool
+	// AdminOnly is true when only an owner or an admin may call it (the others get 403).
+	AdminOnly bool
+	// Scoped is true when the case names an environment or a project of the organization (a foreign id answers 404).
+	Scoped bool
+}
+
+var placeholder = regexp.MustCompile(`\{(\w+)\}`)
+
+// Request is the path with the parameters filled in and, for a POST, the rest of the arguments as the body; for a
+// GET the rest is the query.
+func (c ReadCase) Request() (path string, body any) {
+	used := map[string]bool{}
+	path = placeholder.ReplaceAllStringFunc(c.Template, func(m string) string {
+		name := m[1 : len(m)-1]
+		used[name] = true
+		return url.PathEscape(c.Args[name])
+	})
+	rest := url.Values{}
+	fields := map[string]string{}
+	for k, v := range c.Args {
+		if !used[k] {
+			rest.Set(k, v)
+			fields[k] = v
+		}
+	}
+	if c.Method == http.MethodPost {
+		return "/api/v1" + path, fields
+	}
+	if query := rest.Encode(); query != "" {
+		path += "?" + query
+	}
+	return "/api/v1" + path, nil
+}
+
+// adminOnly marks a case as one that only an owner or an admin may call.
+func adminOnly(c ReadCase) ReadCase {
+	c.AdminOnly = true
+	return c
+}
+
+// readArgs makes the arguments of a case: the pairs name, value, with environmentId first.
+func readArgs(env string, pairs ...string) map[string]string {
+	args := map[string]string{}
+	if env != "" {
+		args["environmentId"] = env
+	}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		args[pairs[i]] = pairs[i+1]
+	}
+	return args
+}
+
+// ranged adds the window of both days to the arguments.
+func ranged(args map[string]string) map[string]string {
+	args["from"], args["to"] = rangeFrom, rangeTo
+	return args
+}
+
+// ReadCases is every read procedure of the API under the active organization, with the ids of ids. The reads that
+// other blocks own are not here: invitation preview, deleted lists and delete impacts, credentials, license, OAuth,
+// demo agent, instance reads. searchEndUser is a POST read.
+func ReadCases(ids ReadIDs) []ReadCase {
+	const env = "/environments/{environmentId}"
+	get := func(op, template string, mcp bool, args map[string]string) ReadCase {
+		return ReadCase{OperationID: op, Method: http.MethodGet, Template: template, Args: args, MCP: mcp, Scoped: true}
+	}
+	return []ReadCase{
+		get("getEnvironmentHealth", env+"/health", true, ranged(readArgs(ids.Env))),
+		get("getEnvironmentMetrics", env+"/metrics", true, ranged(readArgs(ids.Env))),
+		get("getEnvironmentStatus", env+"/status", false, readArgs(ids.Env)),
+		get("getEnvironmentCapabilities", env+"/capabilities", false, readArgs(ids.Env)),
+		get("listEnvironmentAgents", env+"/agents", true, ranged(readArgs(ids.Env))),
+		get("getProvenance", env+"/provenance", true, readArgs(ids.Env, "start", "run", "run", ids.RunRef)),
+		get("listSpans", env+"/spans", true, ranged(readArgs(ids.Env))),
+		adminOnly(get("verifyEvidenceChain", env+"/chain/verify", false, readArgs(ids.Env))),
+		get("listAppCallGroups", env+"/data/app-calls", true, ranged(readArgs(ids.Env))),
+		get("listAppCalls", env+"/data/app-calls/calls", false, ranged(readArgs(ids.Env, "protocol", "http"))),
+		get("getDeliveredContext", env+"/data/delivered", false, ranged(readArgs(ids.Env))),
+		get("getIndexHealth", env+"/data/index-health", true, ranged(readArgs(ids.Env))),
+		get("getNeverRetrieved", env+"/data/never-retrieved", true, ranged(readArgs(ids.Env))),
+		get("getRecordDetail", env+"/data/record", true, readArgs(ids.RecordEnv, "source", "crm", "id", "c1")),
+		get("getRecordsRead", env+"/data/records", true, ranged(readArgs(ids.RecordEnv))),
+		get("listRecordVersions", env+"/data/record-versions", false, ranged(readArgs(ids.RecordEnv))),
+		get("getSourceFreshness", env+"/data/sources", true, ranged(readArgs(ids.Env))),
+		get("listActionCalls", env+"/actions/calls", true, ranged(readArgs(ids.ActionEnv))),
+		get("listToolStats", env+"/actions/tools", true, ranged(readArgs(ids.ActionEnv))),
+		get("listToolTargets", env+"/actions/tools/targets", false, ranged(readArgs(ids.ActionEnv, "toolName", "update_order"))),
+		get("listActionUsers", env+"/actions/users", false, ranged(readArgs(ids.ActionEnv))),
+		get("listConversations", env+"/conversations", true, ranged(readArgs(ids.Env))),
+		get("getConversationIssueCounts", env+"/conversations/issue-counts", false, ranged(readArgs(ids.Env))),
+		get("listConversationTurns", env+"/conversations/{conversationRef}/turns", true,
+			readArgs(ids.Env, "conversationRef", ids.ConversationRef)),
+		get("listPipelineRuns", env+"/pipelines", true, ranged(readArgs(ids.Env))),
+		get("getPipelineFacets", env+"/pipelines/facets", false, readArgs(ids.Env)),
+		get("getPipelineRun", env+"/pipelines/{runRef}", true, readArgs(ids.Env, "runRef", ids.RunRef)),
+		get("getPipelineRunGraph", env+"/pipelines/{runRef}/graph", false, readArgs(ids.Env, "runRef", ids.RunRef)),
+		get("listPipelineRunItems", env+"/pipelines/{runRef}/items", false, readArgs(ids.Env, "runRef", ids.RunRef)),
+		get("listTraces", env+"/traces", true, ranged(readArgs(ids.Env))),
+		get("getTrace", env+"/traces/{traceRef}", true, readArgs(ids.Env, "traceRef", ids.TraceRef)),
+		get("getTurn", env+"/turns/{turnRef}", true, readArgs(ids.Env, "turnRef", ids.TurnRef)),
+		get("getTurnNeighbours", env+"/turns/{turnRef}/neighbours", false, readArgs(ids.Env, "turnRef", ids.TurnRef)),
+		get("getTurnText", env+"/turns/{turnRef}/text", true, readArgs(ids.Env, "turnRef", ids.TurnRef)),
+		get("listOmissions", env+"/omissions", true, ranged(readArgs(ids.Env))),
+		get("getOmissionSummary", env+"/omissions/summary", true, ranged(readArgs(ids.Env))),
+		{OperationID: "listProjects", Method: http.MethodGet, Template: "/projects", Args: map[string]string{}, MCP: true},
+		get("getProject", "/projects/{projectId}", false, map[string]string{"projectId": ids.ProjectID}),
+		get("listEnvironments", "/projects/{projectId}/environments", true, map[string]string{"projectId": ids.ProjectID}),
+		get("getEnvironmentSettings", "/projects/{projectId}/environments/{environmentId}/settings", false,
+			map[string]string{"projectId": ids.ProjectID, "environmentId": ids.Env}),
+		get("listCatalogDocuments", "/projects/{projectId}/catalog/documents", true, map[string]string{"projectId": ids.ProjectID}),
+		get("listCatalogChunks", "/projects/{projectId}/catalog/chunks", true,
+			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
+		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
+		{
+			OperationID: "searchEndUser", Method: http.MethodPost, Template: "/projects/{projectId}/end-users/search",
+			Args: map[string]string{"projectId": ids.ProjectID, "userId": "alice"}, MCP: true, Scoped: true, AdminOnly: true,
+		},
+		{OperationID: "getUsage", Method: http.MethodGet, Template: "/usage", Args: map[string]string{}, MCP: true},
+	}
+}
+
+// alignReceived makes the receipt time of every span of the environment its event time. It writes span rows outside
+// the ledger: a re-projection (the cancel of an end-user erasure, a span rebuild) rebuilds the rows from the ledger and
+// undoes it, so never use it on data that goes through one. The scenarios are dated in the past and some reads window
+// on the time a span was received (traces, spans, catalog); with both equal, every window means the same under either
+// reading.
+func alignReceived(t testing.TB, environmentID string) {
+	t.Helper()
+	Exec(t, `update span set received_at = coalesce(started_at, received_at) where environment_id = $1`, environmentID)
+}
+
+// refItem is the part of a conversation, trace or pipeline run of a page that names its ref.
+type refItem struct {
+	Key, Name, Ref, TraceID, TraceRef string
+}
+
+// SeedReadWorld fills organization A of the world with the scenarios (chunks in its own environment, actions and
+// records in two more, one pipeline run, the index events) and finds the refs the read cases need.
+func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
+	t.Helper()
+	chunkEnv := w.A.Tenant
+	actionEnv, recordEnv := SeedEnvironment(t, chunkEnv, "actions"), SeedEnvironment(t, chunkEnv, "records")
+	ingestVersions(t, s, chunkEnv.Secret, chunkDrafts(t), append(append(chunkScenario(), pipelineScenario()...), indexScenario()...))
+	ingestVersions(t, s, actionEnv.Secret, actionDrafts(t), actionScenario())
+	ingestVersions(t, s, recordEnv.Secret, recordDrafts(t), recordScenario())
+	for _, env := range []Tenant{chunkEnv, actionEnv, recordEnv} {
+		alignReceived(t, env.EnvironmentID)
+	}
+	owner := w.A.As(RoleOwner)
+	read := func(route string) Resp {
+		return Get(t, s, owner, "/api/v1/environments/"+chunkEnv.EnvironmentID+route+"?"+rangeAll)
+	}
+	conversations := OK[struct{ Items []refItem }](t, read("/conversations"))
+	traces := OK[struct{ Items []refItem }](t, read("/traces"))
+	runs := OK[struct{ Items []refItem }](t, read("/pipelines"))
+	alice := Find(t, conversations.Items, "conversation c-alice", func(c refItem) bool { return c.Key == "c-alice" })
+	trace := Find(t, traces.Items, "the trace of turn T2", func(tr refItem) bool { return tr.TraceID == scenarioTraceID(chunkT2.n) })
+	nightly := Find(t, runs.Items, "pipeline run nightly", func(r refItem) bool { return r.Name == "nightly" })
+	return ReadIDs{
+		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
+		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: scenarioTraceID(chunkT2.n) + "-" + scenarioSpanID(chunkT2.n, 1),
+		TraceRef: trace.TraceRef, RunRef: nightly.Ref,
+	}
+}

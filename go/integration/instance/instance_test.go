@@ -161,14 +161,14 @@ func (f *suite) ingestHealthLifecycle(t *testing.T) {
 
 	none := get(t, emptyServer, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	none.ValidateContract(t)
-	harness.Equal(t, "ingest health of an empty ledger", harness.Decode[ingestBody](t, none), ingestBody{Status: "empty", StaleAfterHours: harness.Ptr(24.0)})
+	harness.Equal(t, "ingest health of an empty ledger", harness.Decode[ingestBody](t, none), ingestBody{Status: "empty", StaleAfterHours: new(24.0)})
 	assertRebuildIdle()
 
 	harness.PostTraces(t, emptyServer, tenant.Secret, oneSpan(0x1001)).RequireStatus(t, http.StatusOK)
 	fresh := get(t, emptyServer, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	fresh.ValidateContract(t)
 	body := harness.Decode[ingestBody](t, fresh)
-	harness.Equal(t, "ingest health after an ingest", [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, harness.Ptr(24.0)})
+	harness.Equal(t, "ingest health after an ingest", [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, new(24.0)})
 	if body.AgeSeconds == nil || *body.AgeSeconds >= 600 {
 		t.Errorf("ageSeconds = %v, want under 600", body.AgeSeconds)
 	}

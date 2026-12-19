@@ -52,7 +52,7 @@ watch(
   async (now, before) => {
     if (!before || now) return;
     await nextTick();
-    const el = renameInput.value?.$el;
+    const el: unknown = renameInput.value?.$el;
     if (
       el instanceof HTMLElement &&
       (document.activeElement === null ||

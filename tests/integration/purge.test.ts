@@ -274,7 +274,7 @@ describe("purge: delete an environment with data", () => {
       app.begin(async (tx) => {
         await tx`select set_config('app.tenant_id', ${t.tenantId}, true), set_config('app.project_id', ${t.projectId}, true)`;
         return fn(tx);
-      }) as Promise<T>;
+      });
     try {
       // A bare UPDATE (no WHERE) that sets deleted_at fails the WITH CHECK, on both tables.
       await expect(

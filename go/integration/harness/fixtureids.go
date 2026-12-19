@@ -10,7 +10,7 @@ func RenewIDs(prefix, keep string) func(body any) {
 		}
 	}
 	return func(body any) {
-		for _, span := range requestSpans(body) {
+		for _, span := range FixtureSpans(body) {
 			if keep != "" && span["traceId"] == keep {
 				continue
 			}
@@ -21,8 +21,8 @@ func RenewIDs(prefix, keep string) func(body any) {
 	}
 }
 
-// requestSpans lists the spans of a decoded OTLP/JSON request (the objects, so that a caller can change them in place).
-func requestSpans(body any) []map[string]any {
+// FixtureSpans lists the spans of a decoded OTLP/JSON request (the objects, so that a Transform can change them in place).
+func FixtureSpans(body any) []map[string]any {
 	var spans []map[string]any
 	for _, rs := range objects(body, "resourceSpans") {
 		for _, ss := range objects(rs, "scopeSpans") {
@@ -44,6 +44,3 @@ func objects(v any, key string) []map[string]any {
 	}
 	return out
 }
-
-// FixtureSpans lists the spans of a decoded OTLP/JSON request as objects that a Transform may change in place.
-func FixtureSpans(body any) []map[string]any { return requestSpans(body) }

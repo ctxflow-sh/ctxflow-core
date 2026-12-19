@@ -9,8 +9,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// DecodeTraceRequest decodes a request body into the typed OTLP model. It returns a Rejection when the body is
-// malformed or invalid and TooLarge when it holds too many elements. The shape of the decoded tree is not trusted: it
+// DecodeTraceRequest decodes a request body into the typed OTLP model. It returns a RejectionError when the body is
+// malformed or invalid and TooLargeError when it holds too many elements. The shape of the decoded tree is not trusted: it
 // is validated by parseTraceRequest, the only place an untrusted body becomes typed data.
 func DecodeTraceRequest(body []byte, format WireFormat, limits Limits) (*TraceRequest, error) {
 	// Before any object is built: the body size cap alone does not bound what a body decodes to.
@@ -98,7 +98,7 @@ func EncodeRPCStatus(code uint32, message string) []byte {
 }
 
 // assertRawCounts counts spans, events and links of an untrusted decoded request before any schema validation, so an
-// amplified body fails fast with TooLarge.
+// amplified body fails fast with TooLargeError.
 func assertRawCounts(raw any, limits Limits) error {
 	root, _ := raw.(map[string]any)
 	spans, events, links := 0, 0, 0

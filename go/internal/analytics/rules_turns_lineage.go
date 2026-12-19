@@ -1,7 +1,7 @@
 package analytics
 
 import (
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -137,7 +137,7 @@ func uniqSortedSeqs(lists ...[]int64) []int64 {
 			}
 		}
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
+	slices.Sort(out)
 	return out
 }
 
@@ -161,7 +161,7 @@ func itemLineageOf(item LineageItem, ev EvaluatedItem, versionFacts func(key *st
 	v := ev.Verdict
 	var t *string
 	if item.T != nil {
-		t = strp(isoOfMicros(*item.T))
+		t = new(isoOfMicros(*item.T))
 	}
 	var latest *LatestSource
 	if ev.Latest != nil {

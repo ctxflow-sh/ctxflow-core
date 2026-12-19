@@ -27,7 +27,7 @@ type lockFile map[string]string
 // (`-- +goose ...`) are comments too, but they change how the file runs, so they stay in the hash. CRLF is read as LF.
 func hashMigration(sql string) string {
 	var kept []string
-	for _, l := range strings.Split(strings.ReplaceAll(sql, "\r\n", "\n"), "\n") {
+	for l := range strings.SplitSeq(strings.ReplaceAll(sql, "\r\n", "\n"), "\n") {
 		t := strings.TrimSpace(l)
 		if !strings.HasPrefix(t, "--") || strings.HasPrefix(t, "-- +goose") {
 			kept = append(kept, l)

@@ -429,6 +429,8 @@ func (k Key) json() string {
 			return `{"kind":"text","fingerprint":null}`
 		}
 		return `{"kind":"text","fingerprint":` + jsString(*k.Fingerprint) + `}`
+	case KeyNumber:
+		// Written below.
 	}
 	if k.NumberNull {
 		return `{"kind":"number","value":null}`
@@ -441,7 +443,10 @@ var exponentPadding = regexp.MustCompile(`e([+-])0(\d)$`)
 
 // jsNumber is a number as JavaScript's Number#toString writes it.
 func jsNumber(f float64) string {
-	out, _ := json.Marshal(f)
+	out, err := json.Marshal(f)
+	if err != nil { // NaN and the infinities are no JSON numbers
+		return ""
+	}
 	return exponentPadding.ReplaceAllString(string(out), "e$1$2")
 }
 
@@ -465,6 +470,8 @@ func MakeKey(sort string, v SortValue) Key {
 		return Key{Kind: KeyNumber, Number: *v.Num}
 	case KeyStatus:
 		return Key{Kind: KeyStatus, Status: v.Status}
+	case KeyText:
+		// Built below.
 	}
 	k := Key{Kind: KeyText}
 	if v.Text != nil {

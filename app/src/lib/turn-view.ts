@@ -287,12 +287,12 @@ export function callRows(turn: TurnDetail): CallRow[] {
     return [
       {
         id: first.id,
-        // Same pick as the Tools view (`analytics/actions.repo.ts`): a tool row names the call (the
+        // Same pick as `bestNamed` in `go/internal/analytics/rules_turn_omissions.go`: a tool row names the call (the
         // server one first), else the server row, else the first.
         name: nameRow(spans).toolName,
         status,
         durationMs: durationOf(spans),
-        // Same rule as the Tools view (`analytics/actions.repo.ts`): a span that says remote, or a server span.
+        // Same rule as the Tools view (`remoteCalls` in `go/internal/analytics/http_body_actions.go`): a span that says remote, or a server span.
         remote: spans.some((s) => s.remote || s.side === "server"),
         spans,
         tool: spans.some((s) => s.tool),

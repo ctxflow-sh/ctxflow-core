@@ -284,6 +284,8 @@ func (s *Service) installCert(ctx context.Context, raw string, g *grantInput) (i
 		return installResult{reason: OlderCert}, nil
 	case storedLeaseLost:
 		return installResult{reason: LeaseLost}, nil
+	case stored:
+		// Installed: the status is read below.
 	}
 	status, err := s.readLicenseStatus(ctx)
 	return installResult{status: status}, err
@@ -496,9 +498,10 @@ func (s *Service) store(ctx context.Context, call serverCall, owner string) (lif
 		return lifecycle{status: result.status, ran: true}, nil
 	case OlderCert, LeaseLost:
 		return failed(result.reason), nil
+	default:
+		s.log.Warn("license.grant_rejected", "reason", string(result.reason))
+		return failed(BadGrant), nil
 	}
-	s.log.Warn("license.grant_rejected", "reason", string(result.reason))
-	return failed(BadGrant), nil
 }
 
 // credential is what an activation presents: a license key or the token of an activation link.

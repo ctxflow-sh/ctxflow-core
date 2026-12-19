@@ -22,30 +22,23 @@ linters:
     - unused
     - gocognit
     - revive
+    - ineffassign
+    - modernize
+    - exhaustive
+    - errchkjson
+    - unparam
+    - errname
     - dupl
     - misspell
     - depguard
     - nolintlint
-  exclusions:
-    generated: disable
-    rules:
-      - path: (_sqlc\.go|internal/platform/db/jet/.*)$
-        linters:
-          - staticcheck
-          - govet
-          - errcheck
-          - gosec
-          - unused
-          - gocognit
-          - revive
-          - dupl
-          - misspell
-          - depguard
-          - nolintlint
   settings:
     gocognit:
       min-complexity: 15
+    exhaustive:
+      default-signifies-exhaustive: true
     revive:
+      enable-default-rules: true
       rules:
         - name: exported
         - name: package-comments
@@ -72,7 +65,7 @@ formatters:
   exclusions:
     generated: strict
   enable:
-    - gofmt
+    - gofumpt
     - goimports
   settings:
     goimports:

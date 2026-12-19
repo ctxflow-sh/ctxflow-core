@@ -85,10 +85,7 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 		if !ok {
 			continue
 		}
-		declared, err := declaredOf(r.Declared)
-		if err != nil {
-			return nil, err
-		}
+		declared := declaredOf(r.Declared)
 		out[spanID] = append(out[spanID], ItemRow{
 			CallSpanID: spanID, Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
 			TextHash: r.TextHash, Declared: declared, Verifiable: r.Verifiable, Identified: r.Identified,
@@ -98,22 +95,22 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 }
 
 // declaredOf is the declared source attributes of an item; nil when it declared none.
-func declaredOf(raw []byte) (map[string]string, error) {
+func declaredOf(raw []byte) map[string]string {
 	if len(raw) == 0 {
-		return nil, nil
+		return nil
 	}
-	var any map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &any); err != nil {
-		return nil, nil // a declared value that is no object is no declaration
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &attrs); err != nil {
+		return nil // a declared value that is no object is no declaration
 	}
-	out := make(map[string]string, len(any))
-	for k, v := range any {
+	out := make(map[string]string, len(attrs))
+	for k, v := range attrs {
 		var s string
 		if json.Unmarshal(v, &s) == nil {
 			out[k] = s
 		}
 	}
-	return out, nil
+	return out
 }
 
 // candidate is a conversation of the filters: its key and when it was first and last seen.
@@ -219,8 +216,9 @@ func loadAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment,
 func probeAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment, agent string) (bool, error) {
 	after, afterAt := int64(0), time.Unix(0, 0).UTC()
 	for {
-		rows, err := New(db.Q(tx)).AgentRetrievesRound(ctx, AgentRetrievesRoundParams{ReceivedFloor: env.ReceivedFrom(),
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Agent: agent, AfterID: after, AfterAt: afterAt, BatchSize: retrievesBatch,
+		rows, err := New(db.Q(tx)).AgentRetrievesRound(ctx, AgentRetrievesRoundParams{
+			ReceivedFloor: env.ReceivedFrom(),
+			TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Agent: agent, AfterID: after, AfterAt: afterAt, BatchSize: retrievesBatch,
 		})
 		if err != nil {
 			return false, fmt.Errorf("agent retrieves: %w", err)
@@ -239,15 +237,17 @@ func probeAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment
 
 // loadAnyRetrieval is whether the environment has at least one retrieval call.
 func loadAnyRetrieval(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return db.Queried(ctx, "any retrieval", New(db.Q(tx)).AnyRetrievalCall, AnyRetrievalCallParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	return db.Queried(ctx, "any retrieval", New(db.Q(tx)).AnyRetrievalCall, AnyRetrievalCallParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 }
 
 // loadAgentInWindow is whether the environment has a turn span of the agent received in the window.
 func loadAgentInWindow(ctx context.Context, tx db.TenantTx, env db.Environment, agent string, from, to time.Time) (bool, error) {
-	return db.Queried(ctx, "agent in window", New(db.Q(tx)).AgentInWindow, AgentInWindowParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, Agent: agent,
+	return db.Queried(ctx, "agent in window", New(db.Q(tx)).AgentInWindow, AgentInWindowParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, Agent: agent,
 	})
 }
 

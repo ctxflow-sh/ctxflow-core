@@ -127,7 +127,7 @@ func assertDomainRefused(t *testing.T, res harness.Resp, status int, message str
 func (f *membersSuite) lastOwner(t *testing.T) {
 	tenant, owner := freshOrg(t, "l4-last")
 	harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleMember})
-	ownerMember := harness.MemberID(t, tenant.TenantID, owner.UserID)
+	ownerMember := harness.ActiveMemberID(t, f.s, owner.Cookie)
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 
 	for _, c := range []struct {
@@ -150,9 +150,9 @@ func (f *membersSuite) adminLimits(t *testing.T) {
 	tenant, owner := freshOrg(t, "l4-admin")
 	adminM := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleAdmin})
 	plain := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleMember})
-	ownerMember := harness.MemberID(t, tenant.TenantID, owner.UserID)
-	adminMember := harness.MemberID(t, tenant.TenantID, adminM.UserID)
-	plainMember := harness.MemberID(t, tenant.TenantID, plain.UserID)
+	ownerMember := harness.ActiveMemberID(t, f.s, owner.Cookie)
+	adminMember := harness.ActiveMemberID(t, f.s, adminM.Cookie)
+	plainMember := harness.ActiveMemberID(t, f.s, plain.Cookie)
 	change := func(m harness.Member, id string, role harness.Role) harness.Resp {
 		return f.post(t, cookie(m.Cookie), authOrg+"/update-member-role", map[string]any{"memberId": id, "role": role})
 	}
@@ -180,8 +180,8 @@ func (f *membersSuite) adminLimits(t *testing.T) {
 func (f *membersSuite) transfer(t *testing.T) {
 	tenant, owner := freshOrg(t, "l4-transfer")
 	target := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleMember})
-	ownerMember := harness.MemberID(t, tenant.TenantID, owner.UserID)
-	targetMember := harness.MemberID(t, tenant.TenantID, target.UserID)
+	ownerMember := harness.ActiveMemberID(t, f.s, owner.Cookie)
+	targetMember := harness.ActiveMemberID(t, f.s, target.Cookie)
 	transfer := func() harness.Resp {
 		return f.post(t, cookie(owner.Cookie), orgAPI+"/transfer-ownership", map[string]any{"memberId": targetMember})
 	}
@@ -199,7 +199,7 @@ func (f *membersSuite) lowRolesRefused(t *testing.T, role harness.Role) {
 	tenant, _ := freshOrg(t, "d4-"+string(role))
 	actor := harness.SeedMember(t, tenant, harness.MemberOpts{Role: role})
 	other := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleViewer})
-	otherMember := harness.MemberID(t, tenant.TenantID, other.UserID)
+	otherMember := harness.ActiveMemberID(t, f.s, other.Cookie)
 
 	for _, c := range []namedResp{
 		{"role change", f.post(t, cookie(actor.Cookie), authOrg+"/update-member-role", map[string]any{"memberId": otherMember, "role": "admin"})},
@@ -413,15 +413,24 @@ func (f *membersSuite) otherOrganizationIsRefused(t *testing.T) {
 		// stays is whether the member of B must keep the role member.
 		stays bool
 	}{
-		{"update-member-role on a member of another organization gets 403 YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER and both organizations are unchanged",
-			"update-member-role", cookieOf(a, harness.RoleOwner), map[string]any{"memberId": foreignMember, "role": "admin"},
-			http.StatusForbidden, "YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER", true},
-		{"remove-member on a member of another organization gets 400 MEMBER_NOT_FOUND and both organizations are unchanged",
-			"remove-member", cookieOf(a, harness.RoleOwner), map[string]any{"memberIdOrEmail": foreignMember},
-			http.StatusBadRequest, "MEMBER_NOT_FOUND", true},
-		{"leave of an organization the caller is not in gets 400 MEMBER_NOT_FOUND",
-			"leave", cookieOf(a, harness.RoleMember), map[string]any{"organizationId": b.Tenant.TenantID},
-			http.StatusBadRequest, "MEMBER_NOT_FOUND", false},
+		{
+			"update-member-role on a member of another organization gets 403 YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER and both organizations are unchanged",
+			"update-member-role", cookieOf(a, harness.RoleOwner),
+			map[string]any{"memberId": foreignMember, "role": "admin"},
+			http.StatusForbidden, "YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER", true,
+		},
+		{
+			"remove-member on a member of another organization gets 400 MEMBER_NOT_FOUND and both organizations are unchanged",
+			"remove-member", cookieOf(a, harness.RoleOwner),
+			map[string]any{"memberIdOrEmail": foreignMember},
+			http.StatusBadRequest, "MEMBER_NOT_FOUND", true,
+		},
+		{
+			"leave of an organization the caller is not in gets 400 MEMBER_NOT_FOUND",
+			"leave", cookieOf(a, harness.RoleMember),
+			map[string]any{"organizationId": b.Tenant.TenantID},
+			http.StatusBadRequest, "MEMBER_NOT_FOUND", false,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -29,18 +30,14 @@ func (es *entSuite) makeCert(over map[string]any) string {
 		"features": []string{feature}, "limits": map[string]any{},
 		"iat": now.Add(-100 * time.Second).Unix(), "exp": now.Add(10 * day).Unix(), "sub_end": now.Add(300 * day).Unix(),
 	}
-	for k, v := range over {
-		payload[k] = v
-	}
+	maps.Copy(payload, over)
 	return es.key.Sign(payload)
 }
 
 // orgCert is a cert for org (this instance unless over says otherwise).
 func (es *entSuite) orgCert(org string, over map[string]any) string {
 	cert := map[string]any{"scope": "org", "org_id": org}
-	for k, v := range over {
-		cert[k] = v
-	}
+	maps.Copy(cert, over)
 	return es.makeCert(cert)
 }
 
@@ -145,9 +142,7 @@ func (es *entSuite) certRequiresSession(t *testing.T) {
 func (es *entSuite) setOrgLicense(t *testing.T, extra map[string]any) {
 	t.Helper()
 	body := map[string]any{"org_id": es.tenantA.TenantID, "instance_id": es.instanceID, "plan": "paid", "features": []string{feature}}
-	for k, v := range extra {
-		body[k] = v
-	}
+	maps.Copy(body, extra)
 	es.stub.Control(t, "/control/org-license", body)
 }
 

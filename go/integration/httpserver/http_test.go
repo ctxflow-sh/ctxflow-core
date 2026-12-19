@@ -61,9 +61,11 @@ func (f *httpSuite) tenantA() string { return f.w.A.Tenant.TenantID }
 func (f *httpSuite) owner() harness.Credential {
 	return harness.Credential{Cookie: f.w.A.Cookies[harness.RoleOwner]}
 }
+
 func (f *httpSuite) adminKey() harness.Credential {
 	return harness.Credential{Bearer: f.w.A.ServiceKeys[harness.RoleAdmin].Secret}
 }
+
 func (f *httpSuite) adminKeyHeader() string {
 	return "Bearer " + f.w.A.ServiceKeys[harness.RoleAdmin].Secret
 }

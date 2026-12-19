@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -52,14 +54,15 @@ func ParseTime(text string) (time.Time, bool) {
 
 // EncodeCursor is the opaque cursor after a write: base64url of [time, "id.pos"].
 func EncodeCursor(p Position) string {
-	raw, _ := json.Marshal([]any{p.Time, formatKey(p)})
+	raw, err := json.Marshal([]string{p.Time, formatKey(p)})
+	if err != nil { // strings always marshal
+		return ""
+	}
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
 func formatKey(p Position) string {
-	id, _ := json.Marshal(p.ID)
-	pos, _ := json.Marshal(p.Pos)
-	return string(id) + "." + string(pos)
+	return strconv.FormatInt(p.ID, 10) + "." + strconv.FormatInt(int64(p.Pos), 10)
 }
 
 var keyPattern = regexp.MustCompile(`^(\d+)\.(\d+)$`)
@@ -162,9 +165,9 @@ func startText(a Around) string {
 // StepsAbove are the steps among the ancestors, outermost first.
 func StepsAbove(ancestors []Around) []Around {
 	var out []Around
-	for i := len(ancestors) - 1; i >= 0; i-- {
-		if ancestors[i].IsStep() {
-			out = append(out, ancestors[i])
+	for _, ancestor := range slices.Backward(ancestors) {
+		if ancestor.IsStep() {
+			out = append(out, ancestor)
 		}
 	}
 	return out

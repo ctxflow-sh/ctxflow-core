@@ -27,12 +27,12 @@ func (f *suite) planLimit(t *testing.T) {
 	ok := call(http.MethodPatch, route, map[string]any{"ledgerRetentionDays": 30}).RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "settings", ok.Map(t), map[string]any{"ledgerRetentionDays": float64(30)})
 	after = harness.EnvRowOf(t, tenant.EnvironmentID)
-	harness.Equal(t, "row ledger_retention_days", after.LedgerRetentionDays, harness.Ptr(30))
+	harness.Equal(t, "row ledger_retention_days", after.LedgerRetentionDays, new(30))
 	// a new environment takes the limit as its retention
 	created := environment(t, call(http.MethodPost, base(tenant.ProjectID), map[string]any{"name": "Capped"}))
-	harness.Equal(t, "ledgerRetentionDays of a new environment", created.LedgerRetentionDays, harness.Ptr(30))
+	harness.Equal(t, "ledgerRetentionDays of a new environment", created.LedgerRetentionDays, new(30))
 	row := harness.EnvRowOf(t, created.ID)
-	harness.Equal(t, "row ledger_retention_days of a new environment", row.LedgerRetentionDays, harness.Ptr(30))
+	harness.Equal(t, "row ledger_retention_days of a new environment", row.LedgerRetentionDays, new(30))
 	// the limit is checked after the existence of the environment
 	harness.AssertCode(t, call(http.MethodPatch, base(tenant.ProjectID)+"/env-missing/settings", map[string]any{"ledgerRetentionDays": 31}), http.StatusNotFound, "NOT_FOUND")
 }

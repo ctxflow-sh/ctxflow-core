@@ -81,8 +81,8 @@ func (f *textSuite) sweepKeepsMetrics(t *testing.T) {
 
 	before := read()
 	ledgerBefore := textLedger(t, tenant.TenantID)
-	assertText(t, "prompt", before.text.Prompt, "stored", "the question")
-	assertText(t, "answer", before.text.Answer, "stored", "the answer")
+	assertStoredText(t, "prompt", before.text.Prompt, "the question")
+	assertStoredText(t, "answer", before.text.Answer, "the answer")
 	items := before.text.itemContents()
 	if len(items) == 0 {
 		t.Fatal("no retrieved item has text")
@@ -148,10 +148,10 @@ func (f *textSuite) readTurnText(t *testing.T, cookie string, tenant harness.Ten
 	}
 }
 
-// assertText checks the state and the text of a text value.
-func assertText(t *testing.T, what string, got textValue, state, text string) {
+// assertStoredText checks that a text value is stored, with the text.
+func assertStoredText(t *testing.T, what string, got textValue, text string) {
 	t.Helper()
-	harness.Equal(t, what+" state", got.State, state)
+	harness.Equal(t, what+" state", got.State, "stored")
 	harness.Equal(t, what+" text", got.Text, &text)
 }
 

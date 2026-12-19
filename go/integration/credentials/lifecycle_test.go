@@ -56,8 +56,10 @@ func (cs *credSuite) walkCreate(t *testing.T, w *serviceWalk) {
 		t.Errorf("secret %q does not start with ctxs_", key.Secret)
 	}
 	owner := a.UserIDs[harness.RoleOwner]
-	harness.Equal(t, "key", [6]any{key.Name, key.Start, key.Role, harness.Deref(t, key.ProjectID, "projectId"),
-		harness.Deref(t, key.CreatedBy, "createdBy"), key.LastUsedAt == nil && key.RevokedAt == nil},
+	harness.Equal(t, "key", [6]any{
+		key.Name, key.Start, key.Role, harness.Deref(t, key.ProjectID, "projectId"),
+		harness.Deref(t, key.CreatedBy, "createdBy"), key.LastUsedAt == nil && key.RevokedAt == nil,
+	},
 		[6]any{"ci", key.Secret[:9], "member", a.Tenant.ProjectID, owner, true})
 	row := apikeyRow(t, key.ID)
 	harness.Equal(t, "row", map[string]any{
@@ -74,7 +76,7 @@ func (cs *credSuite) walkCreate(t *testing.T, w *serviceWalk) {
 	harness.Equal(t, "metadata", metadataOf(t, row), map[string]any{"role": "member", "projectId": a.Tenant.ProjectID, "createdBy": owner})
 	harness.AssertISO(t, "createdAt", key.CreatedAt, row.Time(t, "created_at"))
 	harness.AssertISO(t, "expiresAt", harness.Deref(t, key.ExpiresAt, "expiresAt"), row.Time(t, "expires_at"))
-	assertDaysFromNow(t, row, "expires_at", 30)
+	assertDaysFromNow(t, row, 30)
 	w.after = harness.SnapshotWorld(t, cs.w)
 	harness.Equal(t, "changed tables", harness.ChangedTables(w.before[0], w.after[0]), []string{"apikey"})
 	harness.Equal(t, "organization B", w.after[1], w.before[1])
@@ -193,7 +195,7 @@ func (cs *credSuite) tokenCreate(t *testing.T, w *tokenWalk) {
 		t.Errorf("secret %q does not start with ctxp_", token.Secret)
 	}
 	harness.Equal(t, "token", [5]any{token.Name, token.Start, token.OrganizationID, token.LastUsedAt == nil, token.RevokedAt == nil},
-		[5]any{"scripts", harness.Ptr(token.Secret[:9]), a.Tenant.TenantID, true, true})
+		[5]any{"scripts", new(token.Secret[:9]), a.Tenant.TenantID, true, true})
 	if _, hasRole := resp.Map(t)["role"]; hasRole {
 		t.Error("a personal token has a role")
 	}
@@ -210,7 +212,7 @@ func (cs *credSuite) tokenCreate(t *testing.T, w *tokenWalk) {
 	}
 	harness.Equal(t, "metadata", metadataOf(t, row), map[string]any{"organizationId": a.Tenant.TenantID})
 	harness.AssertISO(t, "expiresAt", harness.Deref(t, token.ExpiresAt, "expiresAt"), row.Time(t, "expires_at"))
-	assertDaysFromNow(t, row, "expires_at", 7)
+	assertDaysFromNow(t, row, 7)
 	w.after = harness.SnapshotWorld(t, cs.w)
 	harness.Equal(t, "changed tables", harness.ChangedTables(w.before[0], w.after[0]), []string{harness.PersonalTokens})
 	harness.Equal(t, "organization B", w.after[1], w.before[1])
