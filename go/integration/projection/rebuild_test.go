@@ -60,10 +60,10 @@ type itemSummary struct {
 }
 
 func TestSpanReadAfterRebuild(t *testing.T) {
-	s := harness.StartServer(t)
+	r := rebuildSuite{harness.StartServer(t)}
 	t.Run("the read after a rebuild from the ledger (POST /v1/traces)", func(t *testing.T) {
 		t.Run("a rebuild from the ledger (span rows dropped, then ctxflow span rebuild) reads the same as the incremental ingest",
-			func(t *testing.T) { rebuildReadsTheSame(t, s) })
+			r.readsTheSame)
 	})
 }
 
@@ -81,7 +81,11 @@ func callsAndItems(turns []harness.TurnDetail) (calls []callSummary, items []ite
 	return calls, items
 }
 
-func rebuildReadsTheSame(t *testing.T, s *harness.Server) {
+// rebuildSuite is the server of the rebuild tests.
+type rebuildSuite struct{ s *harness.Server }
+
+func (r rebuildSuite) readsTheSame(t *testing.T) {
+	s := r.s
 	got := harness.IngestTrace(t, s, "dedup", dedupTrace, dedupSpans(), "dedup-agent")
 	cred := harness.Credential{Cookie: got.Cookie}
 	base := "/api/v1/environments/" + got.Tenant.EnvironmentID

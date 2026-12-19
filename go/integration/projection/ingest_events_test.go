@@ -22,10 +22,9 @@ func ingestSpans() []harness.PipelineSpan {
 }
 
 func TestIngestionEvents(t *testing.T) {
-	s := harness.StartServer(t)
+	e := ingestEventsSuite{harness.StartServer(t)}
 	t.Run("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST /v1/traces)", func(t *testing.T) {
-		t.Run("shows index writes and source reads with first and last seen, once per span, and isolates tenants",
-			func(t *testing.T) { showsIngestionEvents(t, s) })
+		t.Run("shows index writes and source reads with first and last seen, once per span, and isolates tenants", e.shows)
 	})
 }
 
@@ -59,7 +58,11 @@ func seenOf(t *testing.T, s *harness.Server, cred harness.Credential, environmen
 	return signalSeen{signal.Present, signal.FirstSeen, signal.LastSeen}
 }
 
-func showsIngestionEvents(t *testing.T, s *harness.Server) {
+// ingestEventsSuite is the server of the ingestion events tests.
+type ingestEventsSuite struct{ s *harness.Server }
+
+func (e ingestEventsSuite) shows(t *testing.T) {
+	s := e.s
 	a := harness.SeedTenant(t, "ingest-events")
 	b := harness.SeedEnvironment(t, a, "ingest-events-other")
 	cred := harness.OwnerCredential(t, a)
