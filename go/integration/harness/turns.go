@@ -24,25 +24,33 @@ func (o Optional[T]) IsNull() bool { return o.Present && o.Value == nil }
 
 // TurnDetail is the part of a turn of GET /environments/{id}/turns/{ref} that the tests read.
 type TurnDetail struct {
+	Ref  string `json:"ref"`
 	Span struct {
 		SpanRef string `json:"spanRef"`
 	} `json:"span"`
 	Status    *string `json:"status"`
 	TokensIn  *int    `json:"tokensIn"`
 	TokensOut *int    `json:"tokensOut"`
-	Step      Optional[struct {
-		StepName string `json:"stepName"`
-	}] `json:"step"`
+	// Step is null for a turn that runs in no step.
+	Step Optional[StepContext] `json:"step"`
 	// Conversation is null for a turn that belongs to none.
 	Conversation Optional[struct{}] `json:"conversation"`
 	// Agent is null for a turn that no span names.
 	Agent *struct {
 		Name *string `json:"name"`
 	} `json:"agent"`
-	ToolCalls   []ToolCall `json:"toolCalls"`
-	OutsideTool struct {
-		Operations []Operation `json:"operations"`
-	} `json:"outsideTool"`
+	ToolCalls            []ToolCall            `json:"toolCalls"`
+	OutsideTool          Activity              `json:"outsideTool"`
+	UnavailableOmissions []UnavailableOmission `json:"unavailableOmissions"`
+}
+
+// StepContext is the step and run a turn ran in.
+type StepContext struct {
+	RunRef     string  `json:"runRef"`
+	RunName    *string `json:"runName"`
+	StepName   string  `json:"stepName"`
+	StepStatus string  `json:"stepStatus"`
+	Attempt    *int    `json:"attempt"`
 }
 
 // ToolCall is a row of the tool calls of a turn: a client or a server row of one call.
@@ -55,25 +63,47 @@ type ToolCall struct {
 	Side         string        `json:"side"`
 	Status       string        `json:"status"`
 	Tool         bool          `json:"tool"`
+	SpanRef      string        `json:"spanRef"`
+	Access       string        `json:"access"`
 	ContextItems []ContextItem `json:"contextItems"`
-	Activity     struct {
-		Operations []Operation `json:"operations"`
-	} `json:"activity"`
+	Activity     Activity      `json:"activity"`
 }
 
-// ContextItem is an item a tool call delivered: its ref and rank, and the lineage of its source (an object whose keys
-// are not read by name here).
+// ContextItem is an item a tool call delivered: its ref and rank, and the lineage of its source.
 type ContextItem struct {
-	Ref     string         `json:"ref"`
-	Rank    int            `json:"rank"`
-	Lineage map[string]any `json:"lineage"`
+	Ref     string  `json:"ref"`
+	Rank    int     `json:"rank"`
+	Lineage Lineage `json:"lineage"`
 }
 
-// Operation is an operation of a call: its span.
+// Activity is what a call did: its operations.
+type Activity struct {
+	Operations []Operation `json:"operations"`
+}
+
+// Operation is an operation of a call (the fields the tests read).
 type Operation struct {
-	Span struct {
-		SpanRef string `json:"spanRef"`
-	} `json:"span"`
+	Protocol        string   `json:"protocol"`
+	Method          string   `json:"method"`
+	System          *string  `json:"system"`
+	Target          *string  `json:"target"`
+	TargetTemplate  *string  `json:"targetTemplate"`
+	TemplateDerived bool     `json:"templateDerived"`
+	Host            *string  `json:"host"`
+	ServerName      *string  `json:"serverName"`
+	StatusCode      *int     `json:"statusCode"`
+	Status          *string  `json:"status"`
+	Access          string   `json:"access"`
+	AccessBasis     string   `json:"accessBasis"`
+	DurationMs      *float64 `json:"durationMs"`
+	Sides           []string `json:"sides"`
+	Span            SpanLink `json:"span"`
+}
+
+// SpanLink is the ref of a span and of its trace.
+type SpanLink struct {
+	SpanRef  string `json:"spanRef"`
+	TraceRef string `json:"traceRef"`
 }
 
 // TraceTurns reads the turns of a trace as the API shows them: the links of the trace detail, then each turn, decoded

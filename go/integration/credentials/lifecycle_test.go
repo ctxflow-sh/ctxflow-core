@@ -48,7 +48,7 @@ func (cs *credSuite) serviceKeyListed(t *testing.T, id string) serviceKey {
 
 func (cs *credSuite) walkCreate(t *testing.T, w *serviceWalk) {
 	a := cs.w.A
-	w.key = harness.OK[createdServiceKey](t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{
+	w.key = harness.OK[createdServiceKey](t, harness.API(t, cs.s, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{
 		"name": "  ci  ", "role": "member", "projectId": a.Tenant.ProjectID, "expiresInDays": 30,
 	}))
 	key := w.key
@@ -124,14 +124,14 @@ func (cs *credSuite) walkRevoke(t *testing.T, w *serviceWalk) {
 	a, key := cs.w.A, w.key
 	beforeRevoke := harness.SnapshotTenant(t, a.Tenant.TenantID)
 	rowBefore := apikeyRow(t, key.ID)
-	revoked := harness.OK[serviceKey](t, cs.call(t, harness.Credential{Cookie: a.Cookies[harness.RoleAdmin]}, http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{}))
+	revoked := harness.OK[serviceKey](t, harness.API(t, cs.s, harness.Credential{Cookie: a.Cookies[harness.RoleAdmin]}, http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{}))
 	revokedRow := assertRevoked(t, key.ID, rowBefore, revoked.RevokedAt)
 	harness.Equal(t, "revoked key", [4]any{revoked.ID, revoked.Name, revoked.Role, harness.Deref(t, revoked.ProjectID, "projectId")},
 		[4]any{key.ID, "ci", "member", a.Tenant.ProjectID})
 	harness.Equal(t, "changed tables", harness.ChangedTables(beforeRevoke, harness.SnapshotTenant(t, a.Tenant.TenantID)), []string{"apikey"})
 	harness.Equal(t, "listed revokedAt", cs.serviceKeyListed(t, key.ID).RevokedAt, revoked.RevokedAt)
 	// the first revocation time is kept on a repeat (200 with the same revokedAt)
-	repeat := harness.OK[serviceKey](t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{}))
+	repeat := harness.OK[serviceKey](t, harness.API(t, cs.s, cs.owner(), http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{}))
 	harness.Equal(t, "repeat revokedAt", repeat.RevokedAt, revoked.RevokedAt)
 	harness.Equal(t, "updated_at", apikeyRow(t, key.ID)["updated_at"], revokedRow["updated_at"])
 }
@@ -188,7 +188,7 @@ func (cs *credSuite) tokenListed(t *testing.T, id string) personalToken {
 
 func (cs *credSuite) tokenCreate(t *testing.T, w *tokenWalk) {
 	a := cs.w.A
-	resp := cs.call(t, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": " scripts ", "expiresInDays": 7})
+	resp := harness.API(t, cs.s, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": " scripts ", "expiresInDays": 7})
 	w.token = harness.OK[createdPersonalToken](t, resp)
 	token := w.token
 	if !strings.HasPrefix(token.Secret, "ctxp_") {
@@ -249,7 +249,7 @@ func (cs *credSuite) tokenRefused(t *testing.T, w *tokenWalk) {
 		{"an unknown id", cs.owner(), "no-such-token", 404, "NOT_FOUND"},
 	} {
 		t.Run("revoke by "+c.name, func(t *testing.T) {
-			harness.AssertCode(t, cs.call(t, c.cred, http.MethodPost, personalPath+"/"+c.id+"/revoke", map[string]any{}), c.status, c.code)
+			harness.AssertCode(t, harness.API(t, cs.s, c.cred, http.MethodPost, personalPath+"/"+c.id+"/revoke", map[string]any{}), c.status, c.code)
 		})
 	}
 	before.AssertUnchanged(t, cs.w)
@@ -259,7 +259,7 @@ func (cs *credSuite) tokenRefused(t *testing.T, w *tokenWalk) {
 func (cs *credSuite) tokenRevoke(t *testing.T, w *tokenWalk) {
 	a := cs.w.A
 	rowBefore := apikeyRow(t, w.token.ID)
-	revoked := harness.OK[personalToken](t, cs.call(t, cs.owner(), http.MethodPost, personalPath+"/"+w.token.ID+"/revoke", map[string]any{}))
+	revoked := harness.OK[personalToken](t, harness.API(t, cs.s, cs.owner(), http.MethodPost, personalPath+"/"+w.token.ID+"/revoke", map[string]any{}))
 	assertRevoked(t, w.token.ID, rowBefore, revoked.RevokedAt)
 	harness.Equal(t, "changed tables", harness.ChangedTables(w.after[0], harness.SnapshotTenant(t, a.Tenant.TenantID)), []string{harness.PersonalTokens})
 	harness.Equal(t, "listed revokedAt", cs.tokenListed(t, w.token.ID).RevokedAt, revoked.RevokedAt)
@@ -274,7 +274,7 @@ func (cs *credSuite) tokenUseRevoked(t *testing.T, w *tokenWalk) {
 }
 
 func (cs *credSuite) expiredPersonalToken(t *testing.T) {
-	token := harness.OK[createdPersonalToken](t, cs.call(t, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": "short", "expiresInDays": 1}))
+	token := harness.OK[createdPersonalToken](t, harness.API(t, cs.s, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": "short", "expiresInDays": 1}))
 	harness.Exec(t, `update apikey set expires_at = now() - interval '1 minute' where id = $1`, token.ID)
 	harness.AssertCode(t, cs.get(t, token.Secret, "/api/v1/projects"), 401, "UNAUTHORIZED")
 	if _, found := harness.FindRow(t, "apikey", token.ID); found {

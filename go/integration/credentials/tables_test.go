@@ -92,7 +92,7 @@ func (cs *credSuite) roleTables(t *testing.T) {
 func (cs *credSuite) createServiceKeyAs(t *testing.T, c roleCase) {
 	a := cs.w.A
 	before := harness.SnapshotWorld(t, cs.w)
-	res := cs.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath, map[string]any{"name": "by-" + c.name, "role": "viewer"})
+	res := harness.API(t, cs.s, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath, map[string]any{"name": "by-" + c.name, "role": "viewer"})
 	if c.status != 200 {
 		harness.AssertCode(t, res, c.status, errorCodes[c.status])
 		before.AssertUnchanged(t, cs.w)
@@ -107,7 +107,7 @@ func (cs *credSuite) revokeServiceKeyAs(t *testing.T, c roleCase) {
 	a := cs.w.A
 	key := cs.createServiceKey(t, a.Cookies[harness.RoleOwner], map[string]any{"name": "to-revoke", "role": "viewer"})
 	before := harness.SnapshotWorld(t, cs.w)
-	res := cs.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{})
+	res := harness.API(t, cs.s, harness.CredentialNamed(t, a, c.name), http.MethodPost, serviceKeysPath+"/"+key.ID+"/revoke", map[string]any{})
 	if c.status != 200 {
 		harness.AssertCode(t, res, c.status, errorCodes[c.status])
 		harness.Equal(t, "enabled", apikeyRow(t, key.ID)["enabled"], true)
@@ -121,7 +121,7 @@ func (cs *credSuite) revokeServiceKeyAs(t *testing.T, c roleCase) {
 func (cs *credSuite) createPersonalTokenAs(t *testing.T, c roleCase) {
 	a := cs.w.A
 	before := harness.SnapshotWorld(t, cs.w)
-	res := cs.call(t, harness.CredentialNamed(t, a, c.name), http.MethodPost, personalPath, map[string]any{"name": "by-" + c.name, "expiresInDays": 5})
+	res := harness.API(t, cs.s, harness.CredentialNamed(t, a, c.name), http.MethodPost, personalPath, map[string]any{"name": "by-" + c.name, "expiresInDays": 5})
 	if c.status != 200 {
 		harness.AssertCode(t, res, c.status, errorCodes[c.status])
 		before.AssertUnchanged(t, cs.w)
@@ -148,7 +148,7 @@ func (cs *credSuite) roleCeiling(t *testing.T) {
 	} {
 		t.Run(c.name+" gets "+strconv.Itoa(c.status), func(t *testing.T) {
 			before := harness.SnapshotWorld(t, cs.w)
-			res := cs.call(t, harness.Credential{Cookie: cs.w.A.Cookies[roleOf(c.creator)]}, http.MethodPost, serviceKeysPath,
+			res := harness.API(t, cs.s, harness.Credential{Cookie: cs.w.A.Cookies[roleOf(c.creator)]}, http.MethodPost, serviceKeysPath,
 				map[string]any{"name": c.creator + "-" + c.asked, "role": c.asked})
 			if c.status != 200 {
 				harness.AssertCode(t, res, 403, "FORBIDDEN")
@@ -161,7 +161,7 @@ func (cs *credSuite) roleCeiling(t *testing.T) {
 	}
 	t.Run("never mints a key with the role owner", func(t *testing.T) {
 		before := harness.SnapshotWorld(t, cs.w)
-		harness.AssertInvalid(t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "o", "role": "owner"}), "role")
+		harness.AssertInvalid(t, harness.API(t, cs.s, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "o", "role": "owner"}), "role")
 		before.AssertUnchanged(t, cs.w)
 	})
 }
@@ -172,16 +172,16 @@ func (cs *credSuite) expiry(t *testing.T) {
 			{"name": "max", "role": "viewer", "expiresInDays": 90},
 			{"name": "default", "role": "viewer"},
 		} {
-			key := harness.OK[createdServiceKey](t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, body))
+			key := harness.OK[createdServiceKey](t, harness.API(t, cs.s, cs.owner(), http.MethodPost, serviceKeysPath, body))
 			assertDaysFromNow(t, apikeyRow(t, key.ID), 90)
 		}
 		before := harness.SnapshotWorld(t, cs.w)
-		over := cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "over", "role": "viewer", "expiresInDays": 91})
+		over := harness.API(t, cs.s, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "over", "role": "viewer", "expiresInDays": 91})
 		harness.AssertInvalid(t, over, "expiresInDays")
 		before.AssertUnchanged(t, cs.w)
 	})
 	t.Run("accepts a personal token of exactly 365 days", func(t *testing.T) {
-		token := harness.OK[createdPersonalToken](t, cs.call(t, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": "year", "expiresInDays": 365}))
+		token := harness.OK[createdPersonalToken](t, harness.API(t, cs.s, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": "year", "expiresInDays": 365}))
 		assertDaysFromNow(t, apikeyRow(t, token.ID), 365)
 	})
 }
@@ -228,7 +228,7 @@ func (cs *credSuite) invalidInput(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			before := harness.SnapshotWorld(t, cs.w)
-			res := cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, viewer(map[string]any{"projectId": c.projectID}))
+			res := harness.API(t, cs.s, cs.owner(), http.MethodPost, serviceKeysPath, viewer(map[string]any{"projectId": c.projectID}))
 			harness.AssertCode(t, res, 404, "NOT_FOUND")
 			before.AssertUnchanged(t, cs.w)
 		})
@@ -240,7 +240,7 @@ func (cs *credSuite) badBodies(t *testing.T, what, path string, cases []invalidI
 	for _, c := range cases {
 		t.Run(what+": "+c.name+" gets 400 VALIDATION and nothing changes", func(t *testing.T) {
 			before := harness.SnapshotWorld(t, cs.w)
-			harness.AssertInvalid(t, cs.call(t, cs.owner(), http.MethodPost, path, c.body), c.field)
+			harness.AssertInvalid(t, harness.API(t, cs.s, cs.owner(), http.MethodPost, path, c.body), c.field)
 			before.AssertUnchanged(t, cs.w)
 		})
 	}
@@ -263,7 +263,7 @@ func (cs *credSuite) otherOrganization(t *testing.T) {
 	before := harness.SnapshotWorld(t, cs.w)
 	// a key of B, a personal token (of B and of A), and an unknown id are all "not found" on the service-key revoke
 	for _, id := range []string{b.ServiceKeys[harness.RoleAdmin].ID, b.PersonalToken.ID, a.PersonalToken.ID, "no-such-key"} {
-		harness.AssertCode(t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath+"/"+id+"/revoke", map[string]any{}), 404, "NOT_FOUND")
+		harness.AssertCode(t, harness.API(t, cs.s, cs.owner(), http.MethodPost, serviceKeysPath+"/"+id+"/revoke", map[string]any{}), 404, "NOT_FOUND")
 	}
 	before.AssertUnchanged(t, cs.w)
 	harness.Equal(t, "enabled", apikeyRow(t, b.ServiceKeys[harness.RoleAdmin].ID)["enabled"], true)

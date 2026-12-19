@@ -55,7 +55,7 @@ func (l *lifecycle) p(suffix string) string { return path(l.project.ID, suffix) 
 
 func (l *lifecycle) do(t *testing.T, cred harness.Credential, method, route string, body any) harness.Resp {
 	t.Helper()
-	return l.call(t, cred, method, route, body)
+	return harness.API(t, l.s, cred, method, route, body)
 }
 
 // assertIngest posts one span with the key and checks the HTTP status.

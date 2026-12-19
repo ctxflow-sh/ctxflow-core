@@ -51,7 +51,7 @@ func (f *suite) everyCredentialReads(t *testing.T) {
 	tenant := f.w.A.Tenant
 	for _, c := range harness.APICredentials(f.w.A) {
 		for _, route := range []string{base(tenant.ProjectID), base(tenant.ProjectID) + "/" + tenant.EnvironmentID + "/settings"} {
-			if r := f.call(t, c.Credential, http.MethodGet, route, nil); r.Status != http.StatusOK {
+			if r := harness.API(t, f.s, c.Credential, http.MethodGet, route, nil); r.Status != http.StatusOK {
 				t.Errorf("%s GET %s -> %d, want 200: %s", c.Name, route, r.Status, r.Body)
 			}
 		}
@@ -78,8 +78,8 @@ func (f *suite) renameAs(t *testing.T, name string, status int) {
 	target := envs[0]
 	route := base(target.ProjectID) + "/" + target.ID
 	before := harness.SnapshotTenant(t, f.w.A.Tenant.TenantID)
-	rename := f.call(t, cred, http.MethodPatch, route, map[string]any{"name": "Renamed"})
-	settings := f.call(t, cred, http.MethodPatch, route+"/settings", map[string]any{"ledgerRetentionDays": 7})
+	rename := harness.API(t, f.s, cred, http.MethodPatch, route, map[string]any{"name": "Renamed"})
+	settings := harness.API(t, f.s, cred, http.MethodPatch, route+"/settings", map[string]any{"ledgerRetentionDays": 7})
 	if status != http.StatusOK {
 		harness.AssertCode(t, rename, http.StatusForbidden, "FORBIDDEN")
 		harness.AssertCode(t, settings, http.StatusForbidden, "FORBIDDEN")
@@ -96,7 +96,7 @@ func (f *suite) renameAs(t *testing.T, name string, status int) {
 func (f *suite) internalDenied(t *testing.T, name, method, suffix string) {
 	p, envs := f.newProject(t, "Internal "+name)
 	live, pending := envs[0], envs[1]
-	f.call(t, f.owner(), http.MethodDelete, base(p.ID)+"/"+pending.ID, nil).RequireStatus(t, http.StatusOK)
+	harness.API(t, f.s, f.owner(), http.MethodDelete, base(p.ID)+"/"+pending.ID, nil).RequireStatus(t, http.StatusOK)
 	target := pending
 	if name == "delete" || name == "delete-impact" {
 		target = live
@@ -109,7 +109,7 @@ func (f *suite) internalDenied(t *testing.T, name, method, suffix string) {
 		body = map[string]any{}
 	}
 	for _, c := range harness.CredentialsWithout(f.w.A, "cookie:owner", "cookie:admin") {
-		harness.AssertCode(t, f.call(t, c.Credential, method, base(p.ID)+"/"+target.ID+suffix, body), http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, harness.API(t, f.s, c.Credential, method, base(p.ID)+"/"+target.ID+suffix, body), http.StatusForbidden, "FORBIDDEN")
 	}
 	harness.AssertUnchanged(t, tenant, before)
 }
@@ -117,7 +117,7 @@ func (f *suite) internalDenied(t *testing.T, name, method, suffix string) {
 func (f *suite) deletedEnvironmentsDenied(t *testing.T) {
 	route := harness.ProjectsPath + "/" + f.w.A.Tenant.ProjectID + "/deleted-environments"
 	for _, c := range harness.CredentialsWithout(f.w.A, "cookie:owner", "cookie:admin") {
-		harness.AssertCode(t, f.call(t, c.Credential, http.MethodGet, route, nil), http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, harness.API(t, f.s, c.Credential, http.MethodGet, route, nil), http.StatusForbidden, "FORBIDDEN")
 	}
 }
 
@@ -141,7 +141,7 @@ func (f *suite) otherOrganization(t *testing.T) {
 			a, b := f.w.A.Tenant.TenantID, f.w.B.Tenant.TenantID
 			aBefore, bBefore := harness.SnapshotTenant(t, a), harness.SnapshotTenant(t, b)
 			route := base(f.w.B.Tenant.ProjectID) + strings.ReplaceAll(c.suffix, "{e}", f.w.B.Tenant.EnvironmentID)
-			harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
+			harness.AssertCode(t, harness.API(t, f.s, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
 			harness.AssertUnchanged(t, a, aBefore)
 			harness.AssertUnchanged(t, b, bBefore)
 		})
@@ -162,7 +162,7 @@ func (f *suite) foreignEnvironmentID(t *testing.T) {
 		{http.MethodPatch, "/settings", map[string]any{"ledgerRetentionDays": 5}},
 	} {
 		route := base(a.ProjectID) + "/" + b.EnvironmentID + c.suffix
-		harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
+		harness.AssertCode(t, harness.API(t, f.s, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
 	}
 	harness.AssertUnchanged(t, b.TenantID, bBefore)
 	harness.AssertUnchanged(t, a.TenantID, aBefore)
@@ -191,7 +191,7 @@ func (f *suite) invalidInput(t *testing.T) {
 			tenant := f.w.A.Tenant
 			before := harness.SnapshotTenant(t, tenant.TenantID)
 			route := base(tenant.ProjectID) + strings.ReplaceAll(c.suffix, "{e}", tenant.EnvironmentID)
-			harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusBadRequest, "VALIDATION")
+			harness.AssertCode(t, harness.API(t, f.s, f.owner(), c.method, route, c.body), http.StatusBadRequest, "VALIDATION")
 			harness.AssertUnchanged(t, tenant.TenantID, before)
 		})
 	}

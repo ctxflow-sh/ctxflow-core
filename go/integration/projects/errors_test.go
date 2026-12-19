@@ -53,11 +53,11 @@ func (f *suite) everyCredentialReads(t *testing.T) {
 	} {
 		route := c.path(org.Tenant.ProjectID)
 		for _, cred := range harness.APICredentials(org) {
-			if r := f.call(t, cred.Credential, c.method, route, nil); r.Status != http.StatusOK {
+			if r := harness.API(t, f.s, cred.Credential, c.method, route, nil); r.Status != http.StatusOK {
 				t.Errorf("%s %s: status %d, want 200: %s", c.name, cred.Name, r.Status, r.Body)
 			}
 		}
-		harness.AssertCode(t, f.call(t, harness.Bearer(org.IngestKey), c.method, route, nil), http.StatusUnauthorized, "UNAUTHORIZED")
+		harness.AssertCode(t, harness.API(t, f.s, harness.Bearer(org.IngestKey), c.method, route, nil), http.StatusUnauthorized, "UNAUTHORIZED")
 	}
 }
 
@@ -68,7 +68,7 @@ func (f *suite) writeDenied(t *testing.T, c route) {
 	org := f.w.A
 	before := harness.SnapshotTenant(t, org.Tenant.TenantID)
 	for _, name := range denied {
-		harness.AssertCode(t, f.call(t, harness.CredentialNamed(t, org, name), c.method, c.path(org.Tenant.ProjectID), c.body), http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, harness.API(t, f.s, harness.CredentialNamed(t, org, name), c.method, c.path(org.Tenant.ProjectID), c.body), http.StatusForbidden, "FORBIDDEN")
 	}
 	harness.AssertUnchanged(t, org.Tenant.TenantID, before)
 }
@@ -77,8 +77,8 @@ func (f *suite) adminCredentialsWrite(t *testing.T) {
 	for _, name := range []string{"service-key:admin", "personal-token:owner"} {
 		cred := harness.CredentialNamed(t, f.w.A, name)
 		p := harness.CreateProject(t, f.s, cred, "By "+name)
-		f.call(t, cred, http.MethodPatch, path(p.ID, ""), map[string]any{"name": "Renamed " + name}).RequireStatus(t, http.StatusOK)
-		f.call(t, cred, http.MethodPatch, path(p.ID, "/settings"), map[string]any{"textRetentionDays": 5}).RequireStatus(t, http.StatusOK)
+		harness.API(t, f.s, cred, http.MethodPatch, path(p.ID, ""), map[string]any{"name": "Renamed " + name}).RequireStatus(t, http.StatusOK)
+		harness.API(t, f.s, cred, http.MethodPatch, path(p.ID, "/settings"), map[string]any{"textRetentionDays": 5}).RequireStatus(t, http.StatusOK)
 		row := harness.ProjectRowOf(t, p.ID)
 		harness.Equal(t, "project row of "+name, [2]any{row.Name, row.TextRetentionDays}, [2]any{"Renamed " + name, 5})
 	}
@@ -89,7 +89,7 @@ func (f *suite) internalDenied(t *testing.T, c route) {
 	org := f.w.A
 	// a project pending deletion, so the lifecycle routes have a target
 	p := harness.CreateProject(t, f.s, f.owner(), "Pending "+c.name)
-	f.call(t, f.owner(), http.MethodDelete, path(p.ID, ""), nil).RequireStatus(t, http.StatusOK)
+	harness.API(t, f.s, f.owner(), http.MethodDelete, path(p.ID, ""), nil).RequireStatus(t, http.StatusOK)
 	before := harness.SnapshotTenant(t, org.Tenant.TenantID)
 	envsBefore := harness.EnvRowsOf(t, p.ID)
 	target := p.ID
@@ -97,7 +97,7 @@ func (f *suite) internalDenied(t *testing.T, c route) {
 		target = org.Tenant.ProjectID
 	}
 	for _, cred := range harness.CredentialsWithout(org, "cookie:owner", "cookie:admin") {
-		harness.AssertCode(t, f.call(t, cred.Credential, c.method, c.path(target), c.body), http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, harness.API(t, f.s, cred.Credential, c.method, c.path(target), c.body), http.StatusForbidden, "FORBIDDEN")
 	}
 	harness.AssertUnchanged(t, org.Tenant.TenantID, before)
 	harness.Equal(t, "environments of the pending project", harness.EnvRowsOf(t, p.ID), envsBefore)
@@ -119,13 +119,13 @@ func (f *suite) otherOrganization(t *testing.T) {
 		t.Run(c.name+" on a project of B answers 404 for the owner of A and changes nothing in A or B", func(t *testing.T) {
 			a, b := f.w.A.Tenant.TenantID, f.w.B.Tenant.TenantID
 			aBefore, bBefore := harness.SnapshotTenant(t, a), harness.SnapshotTenant(t, b)
-			harness.AssertCode(t, f.call(t, f.owner(), c.method, c.path(f.w.B.Tenant.ProjectID), c.body), http.StatusNotFound, "NOT_FOUND")
+			harness.AssertCode(t, harness.API(t, f.s, f.owner(), c.method, c.path(f.w.B.Tenant.ProjectID), c.body), http.StatusNotFound, "NOT_FOUND")
 			harness.AssertUnchanged(t, a, aBefore)
 			harness.AssertUnchanged(t, b, bBefore)
 		})
 	}
 	t.Run("deleted-environments of B's project answers 200 [] (the id is not checked) and the list of A omits B's project", func(t *testing.T) {
-		r := f.call(t, f.owner(), http.MethodGet, path(f.w.B.Tenant.ProjectID, "/deleted-environments"), nil).RequireStatus(t, http.StatusOK)
+		r := harness.API(t, f.s, f.owner(), http.MethodGet, path(f.w.B.Tenant.ProjectID, "/deleted-environments"), nil).RequireStatus(t, http.StatusOK)
 		harness.Equal(t, "body", string(r.Body), "[]")
 		for _, p := range f.listProjects(t, f.owner()) {
 			harness.Equal(t, "tenant of the project "+p.ID, p.TenantID, f.w.A.Tenant.TenantID)
@@ -159,15 +159,15 @@ func (f *suite) invalidInput(t *testing.T) {
 			tenant := f.w.A.Tenant
 			before := harness.SnapshotTenant(t, tenant.TenantID)
 			route := harness.ProjectsPath + strings.ReplaceAll(c.suffix, "{p}", tenant.ProjectID)
-			harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusBadRequest, "VALIDATION")
+			harness.AssertCode(t, harness.API(t, f.s, f.owner(), c.method, route, c.body), http.StatusBadRequest, "VALIDATION")
 			harness.AssertUnchanged(t, tenant.TenantID, before)
 		})
 	}
 	t.Run("a project id that is not a uuid is an opaque string (an id is a non-empty string): the environment list answers 404 NOT_FOUND", func(t *testing.T) {
-		harness.AssertCode(t, f.call(t, f.owner(), http.MethodGet, path("not-a-uuid", "/environments"), nil), http.StatusNotFound, "NOT_FOUND")
+		harness.AssertCode(t, harness.API(t, f.s, f.owner(), http.MethodGet, path("not-a-uuid", "/environments"), nil), http.StatusNotFound, "NOT_FOUND")
 	})
 	t.Run("unauthenticated and no-organization callers", func(t *testing.T) {
 		harness.AssertCode(t, harness.Raw(t, f.s, http.MethodGet, harness.ProjectsPath, nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
-		harness.AssertCode(t, f.call(t, harness.Bearer("ctx_not-a-key"), http.MethodGet, harness.ProjectsPath, nil), http.StatusUnauthorized, "UNAUTHORIZED")
+		harness.AssertCode(t, harness.API(t, f.s, harness.Bearer("ctx_not-a-key"), http.MethodGet, harness.ProjectsPath, nil), http.StatusUnauthorized, "UNAUTHORIZED")
 	})
 }
