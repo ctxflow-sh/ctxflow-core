@@ -153,7 +153,15 @@ services:
       - caddy_config:/config
     # The admin API of Caddy listens on the loopback of the container; it answers once the configuration is loaded.
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:2019/config/",
+        ]
       interval: 10s
       timeout: 5s
       retries: 6

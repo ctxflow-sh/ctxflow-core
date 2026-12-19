@@ -168,9 +168,11 @@ Use one of the three `select` lines. The function answers `restored`, `not_pendi
 
 ## Backups
 
-The `backup` service (profile `backup`, on by default in `.env.example`) runs `pg_dump` once a day at `CTXFLOW_BACKUP_HOUR_UTC` and uploads it to `s3://<bucket>/<prefix>/ctxflow-<db>-<UTC timestamp>.dump[.age]`. A dump that does not read back (`pg_restore --list`) is not uploaded. Dumps older than `CTXFLOW_BACKUP_RETENTION_DAYS` (default 14) are deleted after each backup; the newest one is never deleted. Only the dumps of the configured database (`CTXFLOW_DB_NAME`) are listed, restored with `latest` or deleted by retention; another database under the same prefix is never touched. A failed upload, listing or deletion counts as a failed backup: the log says `ERROR`, the success ping is not sent, and it retries every hour (a retry after a failed cleanup uploads a new dump again). Set `CTXFLOW_BACKUP_PING_URL` to a dead-man's-switch monitor (it is called after each success) to learn when backups stop.
+The `backup` service (profile `backup`, on by default in `.env.example`) runs `pg_dump` of the one database `CTXFLOW_DB_NAME` once a day at `CTXFLOW_BACKUP_HOUR_UTC` (UTC; the first one at the next such hour after the start, so take one by hand after the first deploy) and uploads it to `s3://<bucket>/<prefix>/ctxflow-<db>-<UTC timestamp>.dump[.age]`. A dump that does not read back (`pg_restore --list`) is not uploaded. Dumps older than `CTXFLOW_BACKUP_RETENTION_DAYS` (default 14) are deleted after each backup; the newest one is never deleted. Only the dumps of the configured database (`CTXFLOW_DB_NAME`) are listed, restored with `latest` or deleted by retention; another database under the same prefix is never touched. A failed upload, listing or deletion counts as a failed backup: the log says `ERROR`, the success ping is not sent, and it retries every hour (a retry after a failed cleanup uploads a new dump again). Set `CTXFLOW_BACKUP_PING_URL` to a dead-man's-switch monitor (it is called after each success) to learn when backups stop.
 
 **Which role dumps.** The tables use `FORCE ROW LEVEL SECURITY` and the owner role is not `BYPASSRLS`. Measured: `pg_dump` as the owner fails (`query would be affected by row-level security policy`), and with `--enable-row-security` it succeeds but writes tables such as `api_key` **empty**, with no error. So the backup connects as the admin (`CTXFLOW_DB_ADMIN_USER`, a superuser or `BYPASSRLS`), which reads every row. The connection is given with the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, ...), so no password is in a command line (`ps` on the host shows none). The backup service holds only the admin connection, not the owner and app passwords. The script refuses to run with a role that is neither. Format: custom (`-Fc`, compressed), restored with `pg_restore`.
+
+**What is not in a backup.** Only that database. The roles (a restore creates them again from the passwords of `.env`), `.env` itself (keep `CTXFLOW_AUTH_SECRET` and the three passwords in a password manager: a restore needs the same ones), the Caddy volumes (certificates are issued again) and the Docker volume `pgdata` as files.
 
 **Encryption.** If `CTXFLOW_BACKUP_AGE_RECIPIENT` is set the dump is encrypted with [age](https://age-encryption.org) before it leaves the server (a public key: the server cannot decrypt old backups). Without it, the dump is stored unencrypted and the log warns. **Backups may contain text:** by default the SDK sends the text of prompts, answers, chunks, tool results and errors, and the core keeps it in `span_text` while the project's «Store text» is on, for its retention (30 days by default). A dump holds the text that was stored when it ran, and the text stays in the dump after the core's retention deletes it, until the dump itself expires (`CTXFLOW_BACKUP_RETENTION_DAYS`). The database also holds API key hashes, emails and metadata: encrypt.
 
@@ -182,7 +184,7 @@ docker compose logs -f backup
 
 ### Restore
 
-`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), and loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
+`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing) and runs `ANALYZE` (a restored database has no planner statistics until it does). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
 
 The `restore` service (profile `tools`, never started by `up`) holds the role passwords. The age private key goes in on stdin from **your machine**; it is never stored on the server:
 
@@ -200,8 +202,13 @@ for db in ctxflow ctxflow_restore; do
     "select 'org',count(*) from organization union all select 'api_key',count(*) from api_key
      union all select 'evidence_event',count(*) from evidence_event union all select 'span',count(*) from span"
 done
+# the smoke test: the role the server uses (ctxflow_app) must read the restored database
+docker compose run --rm --no-deps --entrypoint sh restore -c \
+  'PGUSER=ctxflow_app PGPASSWORD="$CTXFLOW_APP_PASSWORD" psql -d ctxflow_restore -Atc "select max(version_id) from goose_db_version" -c "select count(*) from organization"'
 docker compose run --rm --no-deps --entrypoint psql restore -d template1 -c 'drop database ctxflow_restore'   # clean up
 ```
+
+The counts of the two databases must be the same. The smoke test prints the newest migration the dump holds and the number of organizations: it fails when the roles, their grants or the passwords of `.env` do not fit the restored database, which the admin counts do not show.
 
 ### Roll back
 
@@ -222,7 +229,7 @@ The backup of Upgrade step 1 is the newest one before the upgrade (`backup list`
 
 ### Disaster recovery on a new server
 
-Do First deploy up to the `.env` (same passwords and secrets, same kit version as the backup). Start only the database (`docker compose up -d --wait postgres`; for an external Postgres create the empty `ctxflow` database), restore with `CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore latest < backup.key` (stdin from your machine, as above), then `docker compose up -d --wait`. The empty `ctxflow` database that the Postgres container creates is accepted. Restored data keeps working only with the same `CTXFLOW_AUTH_SECRET` (else users sign in again).
+Do First deploy up to the `.env` (same passwords and secrets, same kit version as the backup). Start only the database (`docker compose up -d --wait postgres`; for an external Postgres create the empty `ctxflow` database), restore with `CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore latest < backup.key` (stdin from your machine, as above), then run the smoke test of the drill above against `ctxflow` (`-d ctxflow`) and `docker compose up -d --wait`. The empty `ctxflow` database that the Postgres container creates is accepted. Restored data keeps working only with the same `CTXFLOW_AUTH_SECRET` (else users sign in again).
 
 ## Rotate secrets
 
@@ -261,4 +268,4 @@ Do First deploy up to the `.env` (same passwords and secrets, same kit version a
 | `.env.example`                              | Every variable, with comments                                                                                                                          |
 | `backup/`                                   | Image (`postgres:17-alpine` + aws-cli + age) and `backup.sh` (`daemon`, `now`, `list`, `restore`)                                                      |
 
-Another Postgres major than 17 in an external server: build the backup image with the same or a newer version (`PG_VERSION` build argument in `backup/Dockerfile`). Third-party images are pinned to a minor (`postgres:17.11`, `caddy:2.11`); update the pins on purpose, with a backup first.
+Another Postgres major than 17 in an external server: build the backup image with the same or a newer version (`PG_VERSION` build argument in `backup/Dockerfile`). Third-party images are pinned by tag and digest (`postgres:17.11@sha256:...`, `caddy:2.11@sha256:...`); update both together, on purpose, with a backup first (`docker buildx imagetools inspect <tag>` prints the digest). The backup image is built on the `postgres` alpine image of the same version and is not pinned by digest.
