@@ -124,7 +124,7 @@ func PasswordSignupAllowed(passwordEnabled, noUsersYet, listedAdmin, invitationM
 	return invitationMatches && (!listedAdmin || inviterIsAdmin)
 }
 
-// Password limits, as in shared/instance.ts.
+// Password limits.
 const (
 	PasswordMinLength = 12
 	PasswordMaxLength = 128

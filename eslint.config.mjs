@@ -12,8 +12,6 @@ import tseslint from "typescript-eslint";
 export default defineConfig(
   {
     ignores: [
-      // Leftover of a checkout from before the Go core.
-      ".nitro/**",
       "dist/**",
       // The API client generated from the Go OpenAPI document (openapi-ts.config.ts).
       "app/src/generated/**",

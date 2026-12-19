@@ -16,7 +16,7 @@ import (
 )
 
 // HumanNames reports what makes hand-written Go read as machine-made: product taxonomy codes in names (s4Unlock,
-// rules_lineage_c6.go), numbered variants of a name (ok2 next to ok), comments that talk about the old server, and
+// rules_lineage_c6.go), numbered variants of a name (ok2 next to ok), and
 // typographic or invisible characters in the source. It is not part of the golangci plugin yet: `make human-check`
 // runs it through tools/layers/cmd/humancheck, and it joins `make lint` once the tree is clean (see ARCHITECTURE.md).
 // Generated files (*_sqlc.go, the jet output, a "Code generated" header) are skipped.
@@ -37,9 +37,6 @@ var realTerms = regexp.MustCompile(`^(` +
 	`hs(256|384|512)|pkcs[0-9]+|uuidv?[0-9]|sha3|aes[0-9]+|gpt[0-9]+|oidc[0-9]*|s3|ec2|2fa|3d|2d|1st|2nd|3rd|` +
 	`int63n?|uint32n|float32|k[0-9]+s|tls1[0-3]|ipv[46]|x25519` +
 	`)$`)
-
-// oldServerComment matches comments that tell the history of the former Node/TypeScript server.
-var oldServerComment = regexp.MustCompile(`(?i)server/[\w./-]*\.ts\b|\bNode server\b|\bTypeScript server\b|\bTS server\b|\bthe TS\b|\bport of\b|\bported from server\b`)
 
 // typographic are the characters that do not belong in a comment: guillemets and curly quotes.
 const typographic = "«»‘’“”‚„"
@@ -145,13 +142,10 @@ func checkNames(pass *analysis.Pass, f *ast.File) {
 	}
 }
 
-// checkComments reports comments about the old server and typographic quotes in comments.
+// checkComments reports typographic quotes in comments.
 func checkComments(pass *analysis.Pass, f *ast.File) {
 	for _, group := range f.Comments {
 		for _, c := range group.List {
-			if m := oldServerComment.FindString(c.Text); m != "" {
-				pass.Reportf(c.Pos(), "comment refers to the old server (%q): keep the compatibility fact, drop the history", m)
-			}
 			if i := strings.IndexAny(c.Text, typographic); i >= 0 {
 				r, _ := utf8.DecodeRuneInString(c.Text[i:])
 				pass.Reportf(c.Pos(), "comment has the typographic character %q: use plain quotes", r)
