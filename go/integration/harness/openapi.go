@@ -1,6 +1,4 @@
-//go:build integration
-
-package integration
+package harness
 
 import (
 	"bytes"
@@ -43,8 +41,9 @@ func loadSpec() (*openapi3.T, routers.Router, error) {
 }
 
 // ValidateContract checks the body of r against the response schema that go/openapi.json declares for the request
-// that produced it (found by method and path). A status the operation does not declare is not an error here; one
-// that it declares must match its schema. The test fails when no operation matches the request.
+// that produced it (found by method and path). Only declared statuses are checked: a status the operation does not
+// declare passes, so assert the status first (callers do) and then validate. The test fails when no operation
+// matches the request.
 func (r Resp) ValidateContract(t testing.TB) {
 	t.Helper()
 	_, router, err := loadSpec()

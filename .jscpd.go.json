@@ -7,6 +7,7 @@
     "**/testdata/**",
     "**/*_sqlc.go",
     "**/*_test.go",
+    "go/integration/**",
     "go/internal/platform/db/jet/**",
     "go/internal/spa/web/**",
     "go/migrations/00001_baseline.sql"

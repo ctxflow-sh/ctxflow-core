@@ -1,5 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 const readyLine = z.object({
@@ -18,7 +22,7 @@ export interface StubRequest {
   key?: string;
 }
 
-/** The license-server stub (`scripts/license-stub.ts`) running as its own process, and its control API. */
+/** The license-server stub (Go, `go/integration/cmd/licensestub`) running as its own process, and its control API. */
 export interface LicenseStub {
   /** Base URL of `/v1/activate` and `/v1/renew`. */
   baseUrl: string;
@@ -33,9 +37,32 @@ export interface LicenseStub {
   process: ChildProcess;
 }
 
+const GO_DIR = resolve(fileURLToPath(import.meta.url), "../../../../go");
+let stubBinary: string | undefined;
+
+/** Builds the stub once per process (GOTMPDIR and GOCACHE default under ~/.cache, as the stack setup does). */
+function buildStub(): string {
+  if (stubBinary !== undefined) return stubBinary;
+  const cache = join(homedir(), ".cache");
+  const goTmp = process.env.GOTMPDIR ?? join(cache, "go-tmp");
+  mkdirSync(goTmp, { recursive: true });
+  const out = join(GO_DIR, "bin", "licensestub");
+  execFileSync("go", ["build", "-o", out, "./cmd/licensestub"], {
+    cwd: join(GO_DIR, "integration"),
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      GOTMPDIR: goTmp,
+      GOCACHE: process.env.GOCACHE ?? join(cache, "go-build"),
+    },
+  });
+  stubBinary = out;
+  return out;
+}
+
 /** Starts the stub with a fresh signing key and waits for its ready line. */
 export async function startLicenseStub(): Promise<LicenseStub> {
-  const child = spawn("node", ["scripts/license-stub.ts"], {
+  const child = spawn(buildStub(), [], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   const first = await new Promise<string>((resolve, reject) => {

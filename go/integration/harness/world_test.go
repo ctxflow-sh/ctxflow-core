@@ -1,6 +1,6 @@
 //go:build integration
 
-package integration
+package harness
 
 import (
 	"net/http"
@@ -84,7 +84,7 @@ func assertKeysSeeded(t *testing.T, name string, org WorldOrg) {
 	t.Helper()
 	for _, role := range ServiceKeyRoles {
 		meta := One[string](t, `select metadata from apikey where id = $1`, org.ServiceKeys[role].ID)
-		if !jsonHas(t, meta, "role", string(role)) {
+		if !JSONHas(t, meta, "role", string(role)) {
 			t.Errorf("org %s: service key %s metadata %s lacks role %s", name, role, meta, role)
 		}
 	}

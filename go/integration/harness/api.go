@@ -1,6 +1,4 @@
-//go:build integration
-
-package integration
+package harness
 
 import (
 	"bytes"
@@ -291,8 +289,8 @@ func IngestFixtureInto(t testing.TB, s *Server, tenant Tenant, name string, opts
 	}
 }
 
-// jsonHas reports whether the JSON object text has the string value at key.
-func jsonHas(t testing.TB, text, key, want string) bool {
+// JSONHas reports whether the JSON object text has the string value at key.
+func JSONHas(t testing.TB, text, key, want string) bool {
 	t.Helper()
 	var m map[string]any
 	if err := json.Unmarshal([]byte(text), &m); err != nil {

@@ -3,8 +3,9 @@
 // configuration and the sources the linter cannot see). A metric that rose fails the run;
 // a baseline above the actual value fails it too, so the file only goes down.
 //
-// The metrics are the suppression directives (nolint, nosec, lint-ignore) and `dupl`, the number of clone groups of
-// at least 50 tokens in the hand-written Go code (dupl.go).
+// The metrics are the suppression directives (nolint, nosec, lint-ignore), `dupl`, the number of clone groups of
+// at least 50 tokens in the hand-written Go code of the core (dupl.go), and `dupl-integration`, the same count over
+// the integration test module (go/integration, tests and license stub included).
 //
 // Usage: go run ./tools/quality [-root .] [-update] [-human]
 //
@@ -94,7 +95,10 @@ func run(root string, update bool) error {
 	if err != nil {
 		return err
 	}
-	if actual["dupl"], err = countClones(fsys, root); err != nil {
+	if actual["dupl"], err = countClones(fsys, root, duplScope{}); err != nil {
+		return err
+	}
+	if actual["dupl-integration"], err = countClones(fsys, root, duplScope{inModule: true}); err != nil {
 		return err
 	}
 

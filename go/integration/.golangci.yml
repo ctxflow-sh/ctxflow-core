@@ -1,0 +1,76 @@
+# Lint configuration of the integration test module: the core's configuration without the `layers` analyzer, whose rules
+# (file roles, SQL doors, import boundaries) describe the core's architecture, not a test harness that talks to Postgres with
+# SQL on purpose. Everything else is the same linters and the same limits.
+version: "2"
+
+run:
+  timeout: 5m
+
+issues:
+  # Two rules can fire on one line (db.Q(tx).Exec(...)); report each, and never cut the list short.
+  uniq-by-line: false
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+    - govet
+    - errcheck
+    - gosec
+    - unused
+    - gocognit
+    - revive
+    - dupl
+    - misspell
+    - depguard
+    - nolintlint
+  exclusions:
+    generated: disable
+    rules:
+      - path: (_sqlc\.go|internal/platform/db/jet/.*)$
+        linters:
+          - staticcheck
+          - govet
+          - errcheck
+          - gosec
+          - unused
+          - gocognit
+          - revive
+          - dupl
+          - misspell
+          - depguard
+          - nolintlint
+  settings:
+    gocognit:
+      min-complexity: 15
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    depguard:
+      rules:
+        main:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: github.com/pkg/errors
+              desc: use the standard errors package
+            - pkg: io/ioutil
+              desc: deprecated, use os and io
+
+formatters:
+  exclusions:
+    generated: strict
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ctxflow-sh/ctxflow-core/go

@@ -1,6 +1,4 @@
-//go:build integration
-
-package integration
+package harness
 
 // EndUserKeys are the span attributes that name the end user: ctxflow.end_user.id and every dialect source that maps
 // to it as a plain copy. The test owns this list: the SQL function ctxflow_trace_names_user must read exactly these keys.

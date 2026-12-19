@@ -1,9 +1,9 @@
-//go:build integration
-
-package integration
+package harness
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -382,7 +382,7 @@ type SpanSpec struct {
 	Kind   int
 	// From and To are ms after the instant 1_800_000_000_000 ms.
 	From, To int
-	// Attrs are string or int attributes.
+	// Attrs are string or int attributes; they are written sorted by key.
 	Attrs map[string]any
 	// Status is the OTLP status code: 0 unset (default), 1 ok, 2 error.
 	Status int
@@ -404,8 +404,8 @@ func SpansBody(traceID string, spans []SpanSpec, service string) map[string]any 
 			kind = 1
 		}
 		var attrs []KeyValue
-		for k, v := range s.Attrs {
-			attrs = append(attrs, Attribute(k, v))
+		for _, k := range slices.Sorted(maps.Keys(s.Attrs)) {
+			attrs = append(attrs, Attribute(k, s.Attrs[k]))
 		}
 		bySpec[s.Scope] = append(bySpec[s.Scope], map[string]any{
 			"traceId": traceID, "spanId": s.ID, "parentSpanId": s.Parent, "name": s.Name, "kind": kind,

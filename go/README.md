@@ -61,17 +61,17 @@ All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `c
 
 ## Integration and e2e tests
 
-The test suites (`tests/integration`, `tests/e2e`, written in TypeScript) run black-box over HTTP against the Go binary.
+Where each level lives: unit tests next to the code in `internal/`, integration tests in `integration/<domain>/` (Go, a package per domain, named as `internal/<domain>`), browser tests in `../tests/e2e` (Playwright, TypeScript). The Go suite runs black-box over HTTP against the built binary and a real Postgres. It is its own Go module (`integration/go.mod`: its dependencies stay out of the core's), documented in [integration/doc.go](integration/doc.go), with the shared helpers in `integration/harness`.
 
 ```sh
-pnpm test:integration                                    # every integration file
-pnpm test:integration tests/integration/instance.test.ts # one file
+make -C go integration                                   # every package, one stack set up once, each package on its own database
+cd go/integration && go test -tags integration ./httpserver/ -run 'TestHTTP' -count=1 -timeout 60m   # one package alone
 pnpm test:e2e                                            # the browser specs
 ```
 
-The global setup starts a Postgres stack (or uses `CTXFLOW_<IT|E2E>_{ADMIN,OWNER,APP}_URL` in CI), builds the binary once, and migrates the empty database with `ctxflow migrate` as the owner role. The build is: `vite build`, `make -C go spa` (the web app goes into the binary) and `go build -tags testbuild -o go/bin/ctxflow ./cmd/ctxflow` (`GOTMPDIR` and `GOCACHE` default to `~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs). Set `CTXFLOW_IT_GO_BIN` to a prebuilt binary (it needs the `testbuild` tag and the embedded web app) and the setup skips the build.
+`make integration` runs `cmd/itrun`: it starts Postgres, builds the binary (`go build -tags testbuild -o go/bin/ctxflow ./cmd/ctxflow`; `GOTMPDIR` and `GOCACHE` default to `~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs), migrates the empty database with `ctxflow migrate` as the owner role and makes a template database; then it runs `go test -tags integration ./...`, where every package copies the template into a database of its own. Without itrun a package sets the stack up itself. Set `CTXFLOW_IT_{ADMIN,OWNER,APP}_URL` (all three) to use an existing database (CI), and `CTXFLOW_IT_GO_BIN` to a prebuilt binary (it needs the `testbuild` tag; the setup then skips the build). No test needs node: the servers serve a placeholder web app from `CTXFLOW_SPA_DIR`, and the license server stub is Go (`integration/licensestub`; the e2e run it as a process, `integration/cmd/licensestub`). `make lint` vets and lints the module and `make quality` ratchets its duplicated code.
 
-Every test that starts a server runs `ctxflow serve` with the environment of `tests/support/server.ts`: `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET`, `CTXFLOW_BASE_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other `CTXFLOW_*` variable the test sets.
+The e2e specs (`../tests/e2e`, TypeScript) build the web app and the binary (`vite build`, `make -C go spa`, `go build -tags testbuild`) and start `ctxflow serve` with `tests/e2e/support/server.ts`.
 
 ### Test build
 

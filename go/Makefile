@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test integration sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -35,18 +35,19 @@ lint-bin:
 fmt: lint-bin
 	$(LINT) fmt ./...
 
-# The second run lints the files behind the testbuild tag, the third the integration suite (every file of go/integration is a
-# _test.go file behind the integration tag, so the quality guards never see it); tools/quality rejects every other build constraint.
+# The second run lints the files behind the testbuild tag; tools/quality rejects every other build constraint. go/integration is
+# its own module (the integration suite and the license stub, see its doc.go and .golangci.yml, which is the core one without the layers analyzer), so the runs above skip it: it is vetted, checked
+# for formatting and linted here, from its own directory, with the same configuration.
 lint: lint-bin
 	go vet ./...
 	go vet -tags testbuild ./...
-	go vet -tags integration ./integration/
+	(cd integration && go vet -tags integration ./...)
 	(cd tools/layers && go vet ./... && go test ./...)
 	(cd tools/quality && go vet ./...)
 	$(LINT) fmt --diff ./...
 	$(LINT) run ./...
 	$(LINT) run --build-tags testbuild ./...
-	$(LINT) run --build-tags integration ./integration/...
+	(cd integration && ../$(LINT) fmt --diff ./... && ../$(LINT) run --build-tags integration ./...)
 
 vuln:
 	go tool -modfile=tools.mod govulncheck ./...
@@ -71,6 +72,11 @@ human-check:
 test:
 	go test ./...
 	go test -tags testbuild ./...
+
+# The integration suite (go/integration, its own module): Postgres, the binary and the migrations are set up once, then every package runs
+# in parallel on its own database. Not part of `check`: it needs Docker and takes minutes. One package alone: see integration/doc.go.
+integration:
+	cd integration && go run ./cmd/itrun
 
 # sqlc: static SQL (internal/<module>/queries.sql -> *_sqlc.go). Needs no database.
 sqlc:

@@ -1,6 +1,6 @@
 //go:build integration
 
-package integration
+package httpserver
 
 import (
 	"encoding/json"
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
+
 	"github.com/google/uuid"
 )
 
@@ -22,8 +24,8 @@ const ingestLimit = 2000
 // httpSuite is what the cases of TestHTTP share: the default server, a second one with a small ingest body limit and
 // a notices file, and the world.
 type httpSuite struct {
-	s, limited *Server
-	w          *World
+	s, limited *harness.Server
+	w          *harness.World
 	notices    string
 }
 
@@ -35,9 +37,9 @@ func TestHTTP(t *testing.T) {
 	if err := os.WriteFile(noticesFile, []byte(f.notices), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.s = StartServer(t)
-	f.limited = StartServer(t, WithEnv("CTXFLOW_INGEST_MAX_BODY_BYTES", fmt.Sprint(ingestLimit)), WithEnv("CTXFLOW_NOTICES_FILE", noticesFile))
-	f.w = SeedWorld(t, f.s)
+	f.s = harness.StartServer(t)
+	f.limited = harness.StartServer(t, harness.WithEnv("CTXFLOW_INGEST_MAX_BODY_BYTES", fmt.Sprint(ingestLimit)), harness.WithEnv("CTXFLOW_NOTICES_FILE", noticesFile))
+	f.w = harness.SeedWorld(t, f.s)
 
 	t.Run("unknown routes and wrong methods under /api/v1 answer the error envelope", f.unknownRoutes)
 	t.Run("body size", func(t *testing.T) {
@@ -48,24 +50,28 @@ func TestHTTP(t *testing.T) {
 	t.Run("bodies of the wrong shape answer 400 VALIDATION (contract: errors.VALIDATION)", f.wrongShapeBodies)
 	t.Run("CSRF on cookie mutations (go/internal/auth, `csrf`)", f.csrf)
 	t.Run("GET /api/v1/openapi.json (README: public spec)", func(t *testing.T) {
-		t.Run("serves JSON, without credentials, that lists every public operation of the API spec and no other", f.openAPIDocument)
+		t.Run("serves JSON, without credentials, that lists every public operation of the harness.API spec and no other", f.openAPIDocument)
 	})
 	t.Run("GET /third-party-notices.txt (README: CTXFLOW_NOTICES_FILE)", func(t *testing.T) {
 		t.Run("serves the file named by CTXFLOW_NOTICES_FILE as text, without credentials", f.thirdPartyNotices)
 	})
 }
 
-func (f *httpSuite) tenantA() string   { return f.w.A.Tenant.TenantID }
-func (f *httpSuite) owner() Credential { return Credential{Cookie: f.w.A.Cookies[RoleOwner]} }
-func (f *httpSuite) adminKey() Credential {
-	return Credential{Bearer: f.w.A.ServiceKeys[RoleAdmin].Secret}
+func (f *httpSuite) tenantA() string { return f.w.A.Tenant.TenantID }
+func (f *httpSuite) owner() harness.Credential {
+	return harness.Credential{Cookie: f.w.A.Cookies[harness.RoleOwner]}
 }
-func (f *httpSuite) adminKeyHeader() string { return "Bearer " + f.w.A.ServiceKeys[RoleAdmin].Secret }
+func (f *httpSuite) adminKey() harness.Credential {
+	return harness.Credential{Bearer: f.w.A.ServiceKeys[harness.RoleAdmin].Secret}
+}
+func (f *httpSuite) adminKeyHeader() string {
+	return "Bearer " + f.w.A.ServiceKeys[harness.RoleAdmin].Secret
+}
 
 // assertUndefined404 checks a 404 in the error envelope that no operation defines.
-func assertUndefined404(t *testing.T, res Resp) {
+func assertUndefined404(t *testing.T, res harness.Resp) {
 	t.Helper()
-	if AssertEnvelope(t, res, http.StatusNotFound).Defined {
+	if harness.AssertEnvelope(t, res, http.StatusNotFound).Defined {
 		t.Error("the 404 is defined by an operation, want defined: false")
 	}
 }
@@ -73,22 +79,22 @@ func assertUndefined404(t *testing.T, res Resp) {
 func (f *httpSuite) unknownRoutes(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		cred Credential
+		cred harness.Credential
 	}{{"Bearer service key", f.adminKey()}, {"session cookie", f.owner()}} {
 		t.Run("GET /api/v1/<unknown> with a "+c.name+" -> 404, defined: false", func(t *testing.T) {
-			before := SnapshotTenant(t, f.tenantA())
-			res := Get(t, f.s, c.cred, "/api/v1/no-such-route-"+uuid.NewString())
+			before := harness.SnapshotTenant(t, f.tenantA())
+			res := harness.Get(t, f.s, c.cred, "/api/v1/no-such-route-"+uuid.NewString())
 			if !res.IsJSON() {
 				t.Errorf("content-type %q is not JSON", res.Header.Get("Content-Type"))
 			}
 			assertUndefined404(t, res)
-			AssertUnchanged(t, f.tenantA(), before)
+			harness.AssertUnchanged(t, f.tenantA(), before)
 		})
 	}
 
 	for _, c := range []struct {
 		method, path string
-		cred         Credential
+		cred         harness.Credential
 		kind         string
 	}{
 		{http.MethodPost, "/api/v1/projects/x/no-such-action", f.owner(), "cookie"},
@@ -98,15 +104,15 @@ func (f *httpSuite) unknownRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v1/health", f.adminKey(), "bearer"},
 	} {
 		t.Run(fmt.Sprintf("%s %s (%s) matches no procedure -> 404, defined: false", c.method, c.path, c.kind), func(t *testing.T) {
-			before := SnapshotTenant(t, f.tenantA())
-			assertUndefined404(t, API(t, f.s, c.cred, c.method, c.path, map[string]any{}))
-			AssertUnchanged(t, f.tenantA(), before)
+			before := harness.SnapshotTenant(t, f.tenantA())
+			assertUndefined404(t, harness.API(t, f.s, c.cred, c.method, c.path, map[string]any{}))
+			harness.AssertUnchanged(t, f.tenantA(), before)
 		})
 	}
 }
 
 // assertOTLPRefusal checks a 413 with the OTLP status body, code 3 (invalid argument).
-func assertOTLPRefusal(t *testing.T, res Resp) {
+func assertOTLPRefusal(t *testing.T, res harness.Resp) {
 	t.Helper()
 	if res.Status != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status %d, want 413", res.Status)
@@ -117,34 +123,34 @@ func assertOTLPRefusal(t *testing.T, res Resp) {
 }
 
 func (f *httpSuite) ingestTooLarge(t *testing.T) {
-	before := SnapshotTenant(t, f.tenantA())
-	res := PostTraces(t, f.limited, f.w.A.IngestKey, map[string]any{"resourceSpans": []any{}, "pad": strings.Repeat("x", ingestLimit*2)})
+	before := harness.SnapshotTenant(t, f.tenantA())
+	res := harness.PostTraces(t, f.limited, f.w.A.IngestKey, map[string]any{"resourceSpans": []any{}, "pad": strings.Repeat("x", ingestLimit*2)})
 	assertOTLPRefusal(t, res)
 	if !strings.Contains(res.Header.Get("Content-Type"), "application/json") {
 		t.Errorf("content-type %q", res.Header.Get("Content-Type"))
 	}
-	AssertUnchanged(t, f.tenantA(), before)
+	harness.AssertUnchanged(t, f.tenantA(), before)
 }
 
 func (f *httpSuite) ingestGzipTooLarge(t *testing.T) {
-	before := SnapshotTenant(t, f.tenantA())
+	before := harness.SnapshotTenant(t, f.tenantA())
 	plain, err := json.Marshal(map[string]any{"resourceSpans": []any{}, "pad": strings.Repeat("x", ingestLimit*20)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := Gzip(t, plain)
+	body := harness.Gzip(t, plain)
 	if len(body) >= ingestLimit {
 		t.Fatalf("the gzip body is %d bytes, want under the limit %d", len(body), ingestLimit)
 	}
-	res := Raw(t, f.limited, http.MethodPost, "/v1/traces", map[string]string{
+	res := harness.Raw(t, f.limited, http.MethodPost, "/v1/traces", map[string]string{
 		"Content-Type": "application/json", "Content-Encoding": "gzip", "Authorization": "Bearer " + f.w.A.IngestKey,
 	}, body)
 	assertOTLPRefusal(t, res)
-	AssertUnchanged(t, f.tenantA(), before)
+	harness.AssertUnchanged(t, f.tenantA(), before)
 }
 
 func (f *httpSuite) ingestWithinLimit(t *testing.T) {
-	res := PostTraces(t, f.limited, f.w.A.IngestKey, map[string]any{"resourceSpans": []any{}})
+	res := harness.PostTraces(t, f.limited, f.w.A.IngestKey, map[string]any{"resourceSpans": []any{}})
 	if res.Status != http.StatusOK {
 		t.Fatalf("status %d, want 200", res.Status)
 	}
@@ -177,15 +183,15 @@ func (f *httpSuite) wrongShapeBodies(t *testing.T) {
 		name    string
 		headers map[string]string
 	}{
-		{"cookie", map[string]string{"Cookie": f.w.A.Cookies[RoleOwner], "Origin": f.s.BaseURL}},
+		{"cookie", map[string]string{"Cookie": f.w.A.Cookies[harness.RoleOwner], "Origin": f.s.BaseURL}},
 		{"Bearer", map[string]string{"Authorization": f.adminKeyHeader()}},
 	} {
 		t.Run("well-formed JSON of the wrong shape with "+c.name+" -> 400 VALIDATION naming the field", func(t *testing.T) {
-			before := SnapshotTenant(t, f.tenantA())
+			before := harness.SnapshotTenant(t, f.tenantA())
 			headers := maps.Clone(c.headers)
 			headers["Content-Type"] = "application/json"
-			res := Raw(t, f.s, http.MethodPost, "/api/v1/projects", headers, []byte(`{"name":5}`))
-			envelope := AssertEnvelope(t, res, http.StatusBadRequest)
+			res := harness.Raw(t, f.s, http.MethodPost, "/api/v1/projects", headers, []byte(`{"name":5}`))
+			envelope := harness.AssertEnvelope(t, res, http.StatusBadRequest)
 			if envelope.Code != "VALIDATION" {
 				t.Errorf("code %s, want VALIDATION", envelope.Code)
 			}
@@ -197,7 +203,7 @@ func (f *httpSuite) wrongShapeBodies(t *testing.T) {
 			if err := json.Unmarshal(raw, &data); err != nil || !data.names("name") {
 				t.Errorf("no issue names the field `name` (%v): %s", err, raw)
 			}
-			AssertUnchanged(t, f.tenantA(), before)
+			harness.AssertUnchanged(t, f.tenantA(), before)
 		})
 	}
 }
@@ -215,7 +221,7 @@ func (f *httpSuite) csrf(t *testing.T) {
 		{"PATCH rename", http.MethodPatch, "/api/v1/projects/" + projectID, func() string { return `{"name":"csrf-renamed"}` }},
 		{"DELETE", http.MethodDelete, "/api/v1/projects/" + projectID, func() string { return `{}` }},
 	}
-	cookie := f.w.A.Cookies[RoleOwner]
+	cookie := f.w.A.Cookies[harness.RoleOwner]
 	refusals := []struct {
 		name    string
 		headers map[string]string
@@ -233,23 +239,23 @@ func (f *httpSuite) csrf(t *testing.T) {
 		t.Run(m.name, func(t *testing.T) {
 			for _, r := range refusals {
 				t.Run(r.name+" -> 403, nothing changed", func(t *testing.T) {
-					before := SnapshotTenant(t, f.tenantA())
+					before := harness.SnapshotTenant(t, f.tenantA())
 					headers := maps.Clone(r.headers)
 					headers["Content-Type"] = "application/json"
-					AssertEnvelope(t, Raw(t, f.s, m.method, m.path, headers, []byte(m.body())), http.StatusForbidden)
-					AssertUnchanged(t, f.tenantA(), before)
+					harness.AssertEnvelope(t, harness.Raw(t, f.s, m.method, m.path, headers, []byte(m.body())), http.StatusForbidden)
+					harness.AssertUnchanged(t, f.tenantA(), before)
 				})
 			}
 		})
 	}
 
 	t.Run("a cookie mutation with a body that is not application/json -> 415, nothing changed", func(t *testing.T) {
-		before := SnapshotTenant(t, f.tenantA())
-		res := Raw(t, f.s, http.MethodPost, "/api/v1/projects", map[string]string{
+		before := harness.SnapshotTenant(t, f.tenantA())
+		res := harness.Raw(t, f.s, http.MethodPost, "/api/v1/projects", map[string]string{
 			"Cookie": cookie, "Origin": f.s.BaseURL, "Content-Type": "text/plain",
 		}, []byte(fmt.Sprintf(`{"name":"csrf-%s"}`, uuid.NewString())))
-		AssertEnvelope(t, res, http.StatusUnsupportedMediaType)
-		AssertUnchanged(t, f.tenantA(), before)
+		harness.AssertEnvelope(t, res, http.StatusUnsupportedMediaType)
+		harness.AssertUnchanged(t, f.tenantA(), before)
 	})
 	t.Run("a cookie mutation with the Origin of CTXFLOW_BASE_URL succeeds: response, row and read back", func(t *testing.T) {
 		f.createsProject(t, f.owner(), "csrf-ok-"+uuid.NewString())
@@ -261,14 +267,14 @@ func (f *httpSuite) csrf(t *testing.T) {
 }
 
 // createsProject creates a project as cred and checks the response, the row and the read back.
-func (f *httpSuite) createsProject(t *testing.T, cred Credential, name string) {
+func (f *httpSuite) createsProject(t *testing.T, cred harness.Credential, name string) {
 	t.Helper()
-	res := API(t, f.s, cred, http.MethodPost, "/api/v1/projects", map[string]any{"name": name})
+	res := harness.API(t, f.s, cred, http.MethodPost, "/api/v1/projects", map[string]any{"name": name})
 	if res.Status != http.StatusOK {
 		t.Fatalf("create -> %d: %s", res.Status, res.Body)
 	}
 	res.ValidateContract(t)
-	created := Decode[struct{ ID, TenantID, Name string }](t, res)
+	created := harness.Decode[struct{ ID, TenantID, Name string }](t, res)
 	if created.TenantID != f.tenantA() || created.Name != name || created.ID == "" {
 		t.Fatalf("created %+v, want tenant %s and name %s", created, f.tenantA(), name)
 	}
@@ -276,10 +282,10 @@ func (f *httpSuite) createsProject(t *testing.T, cred Credential, name string) {
 		Name     string `db:"name"`
 		TenantID string `db:"tenant_id"`
 	}
-	if rows := Rows[row](t, `select name, tenant_id from project where id = $1`, created.ID); len(rows) != 1 || rows[0] != (row{name, f.tenantA()}) {
+	if rows := harness.Rows[row](t, `select name, tenant_id from project where id = $1`, created.ID); len(rows) != 1 || rows[0] != (row{name, f.tenantA()}) {
 		t.Errorf("rows %v", rows)
 	}
-	back := Get(t, f.s, cred, "/api/v1/projects/"+created.ID)
+	back := harness.Get(t, f.s, cred, "/api/v1/projects/"+created.ID)
 	if back.Status != http.StatusOK {
 		t.Fatalf("read back -> %d", back.Status)
 	}
@@ -290,20 +296,20 @@ func (f *httpSuite) createsProject(t *testing.T, cred Credential, name string) {
 
 func (f *httpSuite) bearerForeignOrigin(t *testing.T) {
 	name := "bearer-foreign-" + uuid.NewString()
-	res := Raw(t, f.s, http.MethodPost, "/api/v1/projects", map[string]string{
+	res := harness.Raw(t, f.s, http.MethodPost, "/api/v1/projects", map[string]string{
 		"Authorization": f.adminKeyHeader(), "Origin": "https://evil.example", "Content-Type": "application/json",
 	}, []byte(fmt.Sprintf(`{"name":%q}`, name)))
 	if res.Status != http.StatusOK {
 		t.Fatalf("status %d, want 200: %s", res.Status, res.Body)
 	}
-	if n := len(Rows[int32](t, `select 1 from project where name = $1 and tenant_id = $2`, name, f.tenantA())); n != 1 {
+	if n := len(harness.Rows[int32](t, `select 1 from project where name = $1 and tenant_id = $2`, name, f.tenantA())); n != 1 {
 		t.Errorf("%d rows, want 1", n)
 	}
 }
 
 // documentedOperations reads the operations of an OpenAPI document as "METHOD path" -> operationId, the path under
 // /api/v1. Path-item entries that are not operations are skipped.
-func documentedOperations(t *testing.T, res Resp) map[string]string {
+func documentedOperations(t *testing.T, res harness.Resp) map[string]string {
 	t.Helper()
 	var doc struct {
 		OpenAPI string                                `json:"openapi"`
@@ -328,12 +334,12 @@ func documentedOperations(t *testing.T, res Resp) map[string]string {
 }
 
 func (f *httpSuite) openAPIDocument(t *testing.T) {
-	res := Raw(t, f.s, http.MethodGet, "/api/v1/openapi.json", nil, nil)
+	res := harness.Raw(t, f.s, http.MethodGet, "/api/v1/openapi.json", nil, nil)
 	if res.Status != http.StatusOK || !res.IsJSON() {
 		t.Fatalf("status %d, content-type %q", res.Status, res.Header.Get("Content-Type"))
 	}
 	expected := map[string]string{}
-	for _, op := range SpecOperations(t) {
+	for _, op := range harness.SpecOperations(t) {
 		if op.Status == "done" && op.Audience == "public" {
 			expected[op.Key] = op.OperationID
 		}
@@ -348,7 +354,7 @@ func (f *httpSuite) openAPIDocument(t *testing.T) {
 }
 
 func (f *httpSuite) thirdPartyNotices(t *testing.T) {
-	res := Raw(t, f.limited, http.MethodGet, "/third-party-notices.txt", nil, nil)
+	res := harness.Raw(t, f.limited, http.MethodGet, "/third-party-notices.txt", nil, nil)
 	if res.Status != http.StatusOK {
 		t.Fatalf("status %d", res.Status)
 	}

@@ -1,6 +1,4 @@
-//go:build integration
-
-package integration
+package harness
 
 import (
 	"context"
@@ -166,6 +164,7 @@ func serverEnv(c *serverConfig, port int) []string {
 		"CTXFLOW_BASE_URL":       fmt.Sprintf("http://127.0.0.1:%d", port),
 		"CTXFLOW_MAIL_TRANSPORT": "log",
 		"CTXFLOW_AUTH_METHODS":   "magic-link",
+		"CTXFLOW_SPA_DIR":        SPADir,
 	}
 	for k, v := range c.env {
 		env[k] = v
@@ -203,6 +202,7 @@ func spawn(c *serverConfig) (*Server, error) {
 	cmd.Env = serverEnv(c, port)
 	out := &tailBuffer{}
 	cmd.Stdout, cmd.Stderr = out, out
+	killWithParent(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -221,9 +221,12 @@ func portClash(s *Server) bool {
 	return strings.Contains(s.Output(), "address already in use")
 }
 
+// healthClient polls the health route; a hung server must not hang the poll.
+var healthClient = &http.Client{Timeout: 2 * time.Second}
+
 // healthy reports whether /api/v1/health answers {"status":"ok"}.
 func healthy(baseURL string) bool {
-	resp, err := http.Get(baseURL + "/api/v1/health")
+	resp, err := healthClient.Get(baseURL + "/api/v1/health")
 	if err != nil {
 		return false
 	}
@@ -255,9 +258,9 @@ func StartServer(t testing.TB, opts ...ServerOption) *Server {
 	}
 }
 
-// waitHealthy polls the health route until it is ok, the process exits or 60 s pass.
+// waitHealthy polls the health route until it is ok, the process exits or 120 s pass.
 func waitHealthy(s *Server) bool {
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(120 * time.Second)
 	for time.Now().Before(deadline) && !s.HasExited() {
 		if healthy(s.BaseURL) {
 			return true

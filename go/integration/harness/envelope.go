@@ -1,6 +1,4 @@
-//go:build integration
-
-package integration
+package harness
 
 import (
 	"testing"
@@ -54,6 +52,13 @@ func AssertEnvelope(t testing.TB, r Resp, status int) Envelope {
 	t.Helper()
 	if r.Status != status {
 		t.Fatalf("%s %s: status %d, want %d: %s", r.method, r.target, r.Status, status, r.Body)
+	}
+	// Every field but data is required: a missing one is a contract break, not a zero value.
+	fields := r.Map(t)
+	for _, name := range []string{"defined", "code", "status", "message"} {
+		if _, present := fields[name]; !present {
+			t.Fatalf("envelope without %q: %s", name, r.Body)
+		}
 	}
 	e := Decode[Envelope](t, r)
 	want, known := errorStatus[e.Code]
