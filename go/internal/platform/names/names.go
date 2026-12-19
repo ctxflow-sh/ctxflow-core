@@ -42,8 +42,8 @@ func Slug(name string) (string, error) {
 	return s, nil
 }
 
-// Make returns the lowercase, hyphen-separated, URL-safe slug of value, or "" when nothing is left. It matches
-// shared/slug.ts: NFKD, no combining marks, lowercase, runs of other characters become one hyphen, at most 48
+// Make returns the lowercase, hyphen-separated, URL-safe slug of value, or "" when nothing is left. It does
+// NFKD, no combining marks, lowercase, runs of other characters become one hyphen, at most 48
 // characters.
 func Make(value string) string {
 	var b strings.Builder

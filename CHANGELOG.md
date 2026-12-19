@@ -11,19 +11,18 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - **Public API under `/api/v1`.** Every procedure declares `meta.audience` (`public` | `internal`) and `meta.scope` (`organization` | `project` | `instance`); public ones also declare `meta.mcp`. `check:contract` enforces all three. The public OpenAPI document is served at `/api/v1/openapi.json`.
 - **Programmatic credentials.** Service keys (`ctxs_`, organization-owned, role at most the creator's, optional project, expiry within `CTXFLOW_SERVICE_KEY_MAX_DAYS`, default 90) and personal access tokens (`ctxp_`, user-owned, live role, 1 to 365 days). Bearer auth on public procedures only, checked on every request; a project-limited key reaches only `project` procedures. CSRF is skipped only for Bearer requests without a session cookie. Rate limit of 600 requests per 60 s per key (`429 RATE_LIMITED` with `Retry-After`). Credentials page (`/credentials`). Migrations `0099` and `0100`.
 - **MCP server** at `/api/v1/mcp` (Streamable HTTP, stateless): tools generated from the contract, run in process through the same procedures and permissions. `check:contract` refuses MCP exposure of non-read procedures unless allow-listed. Recorded data is marked as untrusted in the server instructions and tool descriptions.
-- **OAuth 2.1 for MCP clients** : Client ID Metadata Documents, limited dynamic registration, `pnpm oauth:client`, each method switchable with `CTXFLOW_OAUTH*`. Short-lived JWT access tokens valid on `/api/v1/mcp` only. Consent page, connected apps with revoke, discovery documents under `/.well-known/`, `auth:sweep`. Grants are revoked when a user leaves or is removed from an organization. Migration `0101`.
+- **OAuth 2.1 for MCP clients** : Client ID Metadata Documents, limited dynamic registration, each method switchable with `CTXFLOW_OAUTH*`. Short-lived JWT access tokens valid on `/api/v1/mcp` only. Consent page, connected apps with revoke, discovery documents under `/.well-known/`, `auth:sweep`. Grants are revoked when a user leaves or is removed from an organization. Migration `0101`.
 - **Dialects.** `vercel-ai` (`ai.*`, Vercel AI SDK 6 and older; only `doGenerate` / `doStream` spans are model calls). Langfuse tool and agent names from the span name. `cache_creation` maps to `cache_write`. Paired MCP client and server transport rows fold into one tool call. A Google ADK `invoke_workflow` span names its turn after `gen_ai.workflow.name`.
 - **Window picker** (7 d, 30 d, 60 d, 90 d, custom; 30 d default) and shared loading states (skeleton, progress, cancel, try again, 30 s read cache) on every windowed view.
-- **OTLP ingest limits.** Allocation-free pre-scan of JSON and protobuf bodies with per-kind caps and an element budget (413 when over), first-failure validation, key-length check during the attribute walk, gzip decompression ratio cap. Configurable with `CTXFLOW_INGEST_MAX_BODY_BYTES`, `CTXFLOW_INGEST_MAX_EVENTS`, `CTXFLOW_INGEST_MAX_LINKS` and `CTXFLOW_INGEST_MAX_ELEMENTS`; defaults unchanged (5 MiB, 200,000 events, 200,000 links). The Workers deploy sets 1 MiB, 50,000 and 50,000.
+- **OTLP ingest limits.** Allocation-free pre-scan of JSON and protobuf bodies with per-kind caps and an element budget (413 when over), first-failure validation, key-length check during the attribute walk, gzip decompression ratio cap. Configurable with `CTXFLOW_INGEST_MAX_BODY_BYTES`, `CTXFLOW_INGEST_MAX_EVENTS`, `CTXFLOW_INGEST_MAX_LINKS` and `CTXFLOW_INGEST_MAX_ELEMENTS`; defaults unchanged (5 MiB, 200,000 events, 200,000 links).
 - **Licensing.** Signed instance and organization certificates, activation and renewal, entitlements (`requireFeature`, `checkLimit`) and the `licensing` schema (migrations `0095` to `0097`). Without a license source nothing changes. `LICENSE` (ELv2), `ee/LICENSE` and third-party notices. `check:keyring`.
 
 ### Changed
 
-- **No Nuxt.** A standalone Nitro server, an oRPC + zod contract in `shared/contract`, a Vite Vue SPA. One error envelope for `/api`. Hashed assets are immutable, `index.html` is `no-cache`, every `/api` response is `private, no-store`.
-- **Server layers.** Service, repo and rules per module, `DomainError` mapped once in transport, opaque `Tx`, Nitro auto-imports off. `check:layers` runs in `pnpm check` and CI.
+- **Web app.** A Vite Vue SPA. One error envelope for `/api`. Hashed assets are immutable, `index.html` is `no-cache`, every `/api` response is `private, no-store`.
 - **Reads narrow first.** Every reader narrows by index (tenant, environment, window, filters, cursor, limit) before it computes. `/metrics`, `/health` and the list reads require `from` and `to`. Keyset cursors carry microsecond timestamps; older cursors answer 400. Migration `0098`.
 - **Turn rule.** An agent span is a sub-agent when an agent or tool span comes before any step span on its parent chain (at most 32 hops), the same in `labelTrace` and SQL. A finished turn or tool span with no error reads `ok`. A tool call that retrieves counts in the conversation tools; its chunks still count as documents. `PROJECTION_VERSION` 3.
-- **Security.** HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every response. The app refuses a superuser or `BYPASSRLS` database role (`CTXFLOW_ALLOW_PRIVILEGED_DB_ROLE=1` warns instead). Sign-up is closed by default (`CTXFLOW_SIGNUP`); `wrangler.jsonc` sets `open`. The CSV formula guard catches leading whitespace and numbers are exported as they are. Dev compose binds Postgres to `127.0.0.1`.
+- **Security.** HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY` and `frame-ancestors 'none'` on every response. The app refuses a superuser or `BYPASSRLS` database role (`CTXFLOW_ALLOW_PRIVILEGED_DB_ROLE=1` warns instead). Sign-up is closed by default (`CTXFLOW_SIGNUP`). The CSV formula guard catches leading whitespace and numbers are exported as they are. Dev compose binds Postgres to `127.0.0.1`.
 
 ### Fixed
 
@@ -33,7 +32,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 ### Upgrade
 
 - Migrations `0095` to `0101`. `0097` creates the `licensing` schema. `0098` builds two partial indexes on `span` inside the migration transaction: ingest writes wait while they build (about 7 s for 9.7 M rows), reads continue.
-- After the deploy, `pnpm span:rebuild --all` (projection version 3).
+- After the deploy, `ctxflow span rebuild --all` (projection version 3).
 - **Breaking:** `/api/*` moves to `/api/v1/*`; health is `/api/v1/health`. `/v1/traces` is unchanged.
 - New environment variables: see `.env.example`.
 
@@ -53,13 +52,13 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   provenance, Health, sources, records and the catalog are computed from `span` when a page asks;
   no entity table or view holds them. A turn and a pipeline step are traces; conversation and
   pipeline are marks that a span carries and a step inherits.
-- **`pnpm span:rebuild`.** A command that projects the ledger into `span` and its child tables
+- **`ctxflow span rebuild`.** A command that projects the ledger into `span` and its child tables
   again, in short batches that run next to ingest. Options: `--environment <id>`, `--project <id>`,
   `--all`, `--dry-run`, `--batch-size <n>`. A new cursor per chain (`span_rebuild_cursor`) records
   the projection version; reads report `indexing` (`ready` or `building`) and never project.
 - **Core-owned dialects.** The core reads the OpenTelemetry core and GenAI conventions, OpenInference,
   OpenLLMetry and Langfuse attributes through one compatibility table per dialect
-  (`server/semconv/dialects`) and one unpacker, into the `ctxflow.*` attributes. A span that
+  and one unpacker, into the `ctxflow.*` attributes. A span that
   carries a `ctxflow.*` attribute never reads a compat row. Semantic conventions synced to `0.5.0a0`.
 - **Cache and reasoning tokens.** Usage carries the cache and reasoning token sub-counts and the
   provider.
@@ -93,7 +92,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Removed
 
-- **The normalizer and the derived model.** `server/normalize`, its adapters, the entity tables, the
+- **The normalizer and the derived model.** The normalizer, its adapters, the entity tables, the
   SQL views and the functions that read them are gone (migration `0092`). The `normalize:*` tasks
   and the observer event model are retired.
 - **The adapter tables.** `adapter` and `adapter_version` are dropped (migration `0094`).
@@ -123,13 +122,11 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   deployment kit runs both on every `up`). The new columns of `span` are null for spans projected
   before this release.
 - **Rebuild after every instance runs 0.5.0.** An instance of the old code writes rows the old way.
-  Then run `pnpm span:rebuild` from a checkout of this release, with `CTXFLOW_DATABASE_URL` set
-  (it reads `.env`). Without `--all` it rebuilds the chains that are behind their ledger head, were
+  Then run `ctxflow span rebuild` with `CTXFLOW_DATABASE_URL` set. Without `--all` it rebuilds the chains that are behind their ledger head, were
   written by another projection version, or have an unfinished run; every chain written before this
   release has no projection version, so it is re-projected. Use `--dry-run` to list what it would do.
   Nothing runs it by itself. Reads work while it runs, and may show `indexing: building`.
-  The container image does not include the command.
-- Run `pnpm span:rebuild --all` again after any release that changes the projection code.
+- Run `ctxflow span rebuild --all` again after any release that changes the projection code.
 
 ## [0.4.0] - 2026-12-07
 
@@ -242,20 +239,15 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 
 ### Fixed
 
-- `pnpm semconv:sync <ref>` passes the ref to the sync script instead of `schemas:compile`.
-
 ### Upgrade notes
 
 - Ingest no longer reads `user.id` or `enduser.id` from resource attributes. Send them as span
   attributes, or end-user search and erasure will not find those traces.
-- `NUXT_DATABASE_URL` is now `CTXFLOW_DATABASE_URL`; rename it in your environment before you upgrade.
-  The server on Node refuses to start without it. On Workers the connection still comes from the
-  Hyperdrive binding.
-- `DATABASE_MIGRATION_URL` is now `CTXFLOW_DATABASE_MIGRATION_URL` (the `migrate` command, `pnpm db:migrate`
-  and the deploy workflow secret). `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and
+- The server refuses to start without `CTXFLOW_DATABASE_URL`.
+- `DATABASE_MIGRATION_URL` is now `CTXFLOW_DATABASE_MIGRATION_URL` (the `migrate` command). `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and
   `GITHUB_CLIENT_SECRET` are now `CTXFLOW_GOOGLE_CLIENT_ID`, `CTXFLOW_GOOGLE_CLIENT_SECRET`,
   `CTXFLOW_GITHUB_CLIENT_ID` and `CTXFLOW_GITHUB_CLIENT_SECRET`; rename them in your environment
-  (`deploy/.env` in the deployment kit) and, on Workers, with `wrangler secret put`. Without the
+  (`deploy/.env` in the deployment kit). Without the
   renamed OAuth variables the sign-in buttons are hidden without an error.
 - Run the role bootstrap before the migrations: `bootstrap-roles` (or `sh docker/initdb/01-roles.sh`)
   creates `ctxflow_purger`; migration `0075` fails with a clear message when it is missing. The
@@ -307,7 +299,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
   latest version, last written and last read, the version history (every write newest first, with
   version, time, writer, outcome, the turn and tool, the steps around the write, the call above it
   and links to its span and to the lineage of that version) and the latest reads. **API change:**
-  new `GET /api/environments/:environmentId/data/record` (contract in `shared/record-detail.ts`; the
+  new `GET /api/environments/:environmentId/data/record` (the
   writes are paged with `cursor` and `limit`; 404 when nothing wrote or read the record). The
   provenance sheet also opens from an artifact version, not only from an item of a turn.
   "Called from" also shows the request the write served, the nearest SERVER span above it: an HTTP
@@ -362,7 +354,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - **API change:** `NeverDocumentRow.indexName` is replaced by `indexCount` (one row per document, not per index). `SourceRow.versionFacts`, `CatalogDocument.versionsLookedUp` and `ItemLineage.versionsLookedUp` say which versions the ingestion read and whether they were looked up, so the UI shows one readable version label per source.
 - UI: the turns of a conversation are a vertical thread; the turn page draws the lineage of its context (source, version, chunk, retrieval, answer); tables become cards below `md` and the Conversations filters move to a sheet; the API key dialog and the waiting Health page offer a prompt for a coding agent (it names the `OTEL_EXPORTER_OTLP_TRACES_*` variables, never the key).
 - **Removed:** the `/design` showcase pages and their fixtures. `/ui-kit` exists only in development builds.
-- Dependencies: `cross-spawn` forced to `>=7.1.0` (GHSA-ghv9-86vm-4v8m, through `@nuxt/devtools`); `h3` declared; `cn` removed.
+- Dependencies: `cross-spawn` forced to `>=7.1.0` (GHSA-ghv9-86vm-4v8m); `cn` removed.
 
 - **Stable links after a replay.** Conversations and turns have a `ref` (`conversation.ref` = `base64url(sha256(environment_id || 0x00 || conversation_key))` cut to 16 bytes; `turn.ref` = `<trace_id>-<root_span_id>`) that is the same after the normalizer derives the data again, where the row ids are new. **API change:** `GET .../conversations/:conversationRef/turns`, `GET .../turns/:turnRef`, `.../neighbours` and `.../text` take the `ref`; a numeric id answers `404`. `ConversationSummary.ref`, `TurnSummary.ref`, `Omission.turnRef` / `conversationRef`, `ActionCall.turnRef` / `conversationRef` and the `turnRef` of the Health "failed tool" row are new; `ConversationContext.prevTurnId` / `nextTurnId` are replaced by `prevTurnRef` / `nextTurnRef`. The web routes use the ref, and `/conversations/<id>` and `/turns/<id>` answer 301 to the ref URL while the id exists. **Upgrade note:** migration `0051_conversation_turn_ref` adds the columns and fills the existing rows with the same formula, no replay. The backfill takes an ACCESS EXCLUSIVE lock on `conversation` and `turn` and updates every row of both in one transaction, so run it when the normalizer is idle; the time grows with the number of turns. A guard in the migration fails it if row level security is not forced on both tables afterwards. Links shared before this release break at the first replay after it (their ids are gone) and cannot be recovered.
 
@@ -372,19 +364,17 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - **Fixed: a native tool that retrieves is a tool call in every count; failed retrievals get their own omission.** A LlamaIndex `FunctionTool` (or an MCP search tool flagged `ctxflow.retrieval.tool`) that returns items is merged into a call of kind `retrieval` that keeps its own name. Tools, `GET /api/environments/:environmentId/actions/calls`, "Calls per tool" and Usage skipped it (they counted kind `tool` only), while Health counted every row, the generic `retrieval` spans and `rerank` included ("8 of 118 calls failed" against 87 calls in Tools). One definition now: a tool call is a logical call (a client and server pair counts once) that has a row of kind `tool`, or of kind `retrieval` with a name of its own. It is judged on the whole call, so a pair whose client row is a tool and whose failing row is a generic `retrieval` span is one failed tool call. Health, Tools, Usage, the S3 (tools) signal, the metric M4 ("Tool calls linked"), the failed-tool counts of Conversations and the turn detail use it, so the totals match. The chunks such a call returns stay delivered context. A failed generic `retrieval` span or `rerank` is no tool call: it is the new omission kind `retrieval_failed` ("Retrieval failed", visible even when the environment has only rerank calls), with its own figure "Failed retrievals" on Health, the issue "Failed retrieval" in Conversations, the red dot of the turn tab and its own part of the turn summary (`N retrievals failed`, apart from `N tools failed`). The turn summary counts a native retrieval tool as a tool. **Upgrade note:** migration `0050_native_retrieval_tool_calls` replaces the view `omission` (new branch `retrieval_failed`, `tool_failed` judged per call), with the same columns; the view `metric_m4` is replaced too: M4 now counts the logical calls that have a server row and a tool-call row (one per call), where it counted server rows of kind `tool`, so a retrieval tool with a name of its own is in it and Usage "Tool calls linked" covers the same server-side calls as Tools. **The M4 figure changes:** the spike parity golden `tests/fixtures/spike/expected.json` moves `ctxobs` M4 from 5/5 to 24/26 (the only golden figure that changed: the MCP search calls of the spike are retrieval tools with a name, they were outside M4); the normalizer stage `ctxflow-core-tool-calls@1` changes the version tag, so every chain is replayed once after the deploy and S3 is recomputed for existing environments. The tool call of the turn detail has a new boolean `tool` (the same definition, for the UI). A turn whose only tool has no kind is low-confidence `no_retrieval`, as for any tool. Omission counts keyed by kind (`omissionsByKind`, `byKind`) have a new key `retrieval_failed`.
 - **Removed: context usage judgement.** ctxflow no longer says whether the model used a retrieved chunk (the lexical overlap check `lexical-overlap-v1` gave false "unused" for paraphrases, summaries and other languages). It only states which chunks were **delivered to the model**: the items a retrieval or tool call of the turn returned (`context_item`), counted once per turn. Gone are the scorer, the usage computed from the stored text, the ingest of `ctxflow.usage` spans, the tables `usage_assessment` and `usage_unevaluated`, the index `evidence_event_usage_link_idx`, the view `metric_m8` and the metrics `M8`, `M8_SCORED` and `M8_COMPLETE` (with `unlinkedAssessments`), the omission kind `context_ignored` (and `usageAssessmentIds` of omission evidence), the "Unused context" issue, the `usage` of the turn detail, the `used` and `assessed` counters of the catalog, the usage badges and columns, the S7 "usage not evaluated" state of the capabilities (`unevaluated`), and the conformance vectors `usage-*.json`. S7 stays in the signal list as not collected. `ctxflow.usage` spans from an SDK or collector before 0.2.2 are still accepted (`2xx`) and ignored: they are no tool call, retrieval or signal. **Upgrade note:** migration `0049_drop_usage_judgement` drops those tables, index and view and recreates `consulted_item`, `metric_turn` and `omission` without the usage columns and branch (forward only; the data was derived and is not kept); the normalizer stage `ctxflow-core-usage@1` is gone, which changes the adapter tag, so every chain is replayed once after the deploy.
 - Delivered context: `GET /api/environments/:environmentId/data/delivered` returns the chunks given to the model in a range: total, per turn, turns by chunks delivered (`0`, `1`, `2-3`, `4-6`, `7+`) and the documents delivered most. The Usage page shows it as the "Chunks delivered" card with that detail, Health shows "Chunks per turn", "chunks" being the identified items of every kind (chunk and record), counted once per turn, and the turn page lists the chunks delivered in the turn, with no verdict of use.
-- `pnpm semconv:sync` no longer copies the usage vectors; the unit test suite is empty and `pnpm test:unit` passes with no files.
 - Semconv synced to 0.2.1 (edge `fb4f3ce`): the `ctxflow.usage` attributes are marked deprecated and the `rag-turn` golden has no `ctxflow.usage` span.
 - Semconv synced to edge `45680f8`: only the brief of `ctxflow.retrieval.tool` changes (a retrieval tool-call flag; it delivers no chunks).
 
 - Sibling retrievals are one call: a manual `retrieval` span next to the retriever span of an OpenInference instrumentation that parents it to its own dispatcher (LlamaIndex `FunctionTool.acall`, not the current span) no longer gives two retrieval calls with every item twice. Retrievals named `retrieval` (never a named tool call, nor one with a pair or tool call id) under the same described parent (a tool call, or the turn root), same side, overlapping in time by at least 0.8 of their union and with exactly the same item content hashes (all items hashed) join, and then the tool call and the retrieval are one retrieval call as before. Different hashes, partial overlap, no hash or sequential repeats stay apart. Only the items of sibling-joined spans are matched by content hash (any rank); nested and cross-dialect merges still match by item ref. When the refs differ (source ids vs chunk ids) the best source's refs win, unless they repeat within the list (two chunks of one document) and the other source's are unique: then those are kept, so chunk-level joins still work. **Upgrade note:** adapter `openinference` is now version 6, so every chain is replayed once after the deploy.
-- `GET /v1/whoami`: with only an API key (`Authorization: Bearer`), an integrator reads the project name, the environment name and the time of the newest event ingested for that environment (`null` before the first), to check that the key targets the environment they expect and that data arrives (contract: `shared/whoami.ts`). `401` for a missing, malformed, unknown or revoked key, `503` when the database cannot be read. Read-only: it ingests nothing and does not touch `last_used_at`. `ctxflow-otel check` shows it.
+- `GET /v1/whoami`: with only an API key (`Authorization: Bearer`), an integrator reads the project name, the environment name and the time of the newest event ingested for that environment (`null` before the first), to check that the key targets the environment they expect and that data arrives. `401` for a missing, malformed, unknown or revoked key, `503` when the database cannot be read. Read-only: it ingests nothing and does not touch `last_used_at`. `ctxflow-otel check` shows it.
 - MCP tool calls no longer collapse into one per turn: a JSON-RPC id pairs the client and server sides only together with `mcp.session.id` (clients that open a session per call send id 2 every time); without a session id the sides are paired by the span tree. An MCP `tools/call` span without `gen_ai.operation.name` (client side of the Python SDK, name `MCP send tools/call <tool>`) is now a tool call, and `mcp.method.name` selects the OTel GenAI adapter. The turn page names a call from its server row, as the Tools view does. **Upgrade note:** adapter `otel-genai` is now version 6, so every chain is replayed once after the deploy.
 - MCP 2.x client spans are now tool call rows, so remote calls of MCP SDK 2.x users have a client side: M5 is now measured for them, and a turn synthesized on the trace root that has client rows can now get a `no_retrieval` omission (low confidence when the turn has tool calls, see below). A plain tool call nested in a tool call of the same name and side (an agent framework's `execute_tool X` around `MCP send tools/call X`) is one call; a client call named only `MCP send tools/call` pairs with the server call it encloses; the failed-by-tool list names a call from its server row.
 - Omission `no_retrieval` has a `confidence` (`high` | `low`; migration `0048_omission_action_turns`, view only, nothing to recompute): a turn that used tools (kind `tool`) but no retrieval may be an action that needs no documents, so it is listed with low confidence (reason «The turn used tools but no retrieval») and not counted (summary, conversation and turn counters, Health). A turn with no tool call at all is still `high`. The omission list and the turn detail's `omissions` list them; the turn page shows the turn as «No retrieval call» with a «Low confidence» mark and the reason, neutral instead of the amber warning, and the turn's `omissionsByKind` does not count it.
-- CI/CD: `.github/workflows/deploy.yml` deploys production (build, migrations, `wrangler deploy`, smoke checks) on every push to `main` after CI passes, or by manual dispatch (`main` only, CI must have passed on the commit). The GitHub environment `production` must restrict deployment branches to `main`.
 - **Upgrade note:** «Store text» is on by default, also for every existing project. After this deploy, projects whose producers send text start storing it, kept 30 days. Switch it off per project on the project page to drop the content on arrival (the span is accepted, see below).
 
-- Text leaves the customer by default: with the project's «Store text» on (default, also for existing projects) content attributes are stored apart from the ledger in `span_text` (migration `0041_span_text`, RLS), capped at 64 KiB per attribute, 512 KiB and 256 rows per span and 10,000 rows per request; off, ingestion rejects content as before, before any write. Retention per project (30 days by default) with the scheduled `text:sweep` (Node and Workers); metrics, hashes, ids and lineage stay. Settings on the project page (`PATCH /api/projects/:id/settings`).
+- Text leaves the customer by default: with the project's «Store text» on (default, also for existing projects) content attributes are stored apart from the ledger in `span_text` (RLS), capped at 64 KiB per attribute, 512 KiB and 256 rows per span and 10,000 rows per request; off, ingestion rejects content as before, before any write. Retention per project (30 days by default) with the scheduled `text:sweep`; metrics, hashes, ids and lineage stay. Settings on the project page (`PATCH /api/projects/:id/settings`).
 - Turn text: `GET .../turns/:id/text` and the turn page show the prompt, the answer, each tool call's input, result and error, and each retrieved chunk's text, with a state when there is none (expired, over the cap, not received, Store text off).
 - Semantic conventions synced with ctxflow-edge `d378030`: `ctxflow.custody.mode` (shown on Data received, `custodyMode` in capabilities) and `ctxflow.custody.applied` accepted; keyed values `k:<key id>:<hex>`; `db.query.text` and `db.statement` are content (stored with Store text on, rejected with it off).
 - Hashes of different formats (plain sha256, keyed with another key id) are not comparable: lineage C6 gives `unknown` / `hash_not_comparable` (or compares versions for the pipeline), never a false stale (migration `0042_hash_format`).
@@ -406,7 +396,7 @@ Release notes for the product are in the docs repository: `docs/changelog.md` in
 - Adapters page (observers) with signed adapters in the control plane, signing-key and validate endpoints.
 - Observer events `index.change` and `source.version` normalized into `index_event` and `source_event`.
 - Not-available items grouped by the missing signal.
-- Semantic conventions synced with ctxflow-edge 0.2.0 (`server/semconv`).
+- Semantic conventions synced with ctxflow-edge 0.2.0.
 - Turns the edge worker could not evaluate for lack of text (`ctxflow.usage.not_evaluated=no_text`): table `usage_unevaluated` (migration `0038`), `unevaluated` on the S7 capability, one line on the usage page with the link to `CTXFLOW_CUSTODY=collector`. They never count as assessed or used. Adapter `ctxflow` version 12.
 - Index and source from the pipeline: `ingest.*` spans become `index_event` and `source_event` rows (`origin = pipeline`, migration `0040`), joined to the retrieved items by id with the HMAC text hash as backup; C6 compares versions when there is no hash; items with no id are stored and `not_verifiable`; GenAI retrieval spans carrying `ctxflow.retrieval.item_*` give context items. Adapter `ctxflow` version 13.
 - `package.json` version 0.2.0. No container image: the core runs from this repository until M09/M19.
