@@ -168,7 +168,7 @@ func symmetricKey(secret string) []byte {
 
 var envelope = regexp.MustCompile(`^\$ba\$\d+\$`)
 
-// Decrypt reads the stored form of a secret: hex(nonce24 || ciphertext), optionally `$ba$<v>$` prefixed.
+// Decrypt reads the stored form of a secret: hex(nonce24 || ciphertext). Secrets stored by older releases carry a version prefix, which is dropped.
 func Decrypt(secret, data string) (string, error) {
 	data = envelope.ReplaceAllString(data, "")
 	raw, err := hex.DecodeString(data)
