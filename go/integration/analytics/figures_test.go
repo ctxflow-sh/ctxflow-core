@@ -32,8 +32,8 @@ type anyFigure interface {
 func (f figureOf[T]) head() figureHead { return f.figureHead }
 func (f figureOf[T]) hasValue() bool   { return f.Value != nil }
 
-// ratio is a figure that counts a part of a whole.
-type ratio struct {
+// ratioFigure is a figure that counts a part of a whole.
+type ratioFigure struct {
 	Numerator   int     `json:"numerator"`
 	Denominator int     `json:"denominator"`
 	Ratio       float64 `json:"ratio"`

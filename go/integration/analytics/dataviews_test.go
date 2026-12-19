@@ -38,11 +38,13 @@ type observed struct {
 	sourceID, version, idMode, textHash string
 }
 
-// idx is an index event of the main scenario (index kb-main).
-func idx(key, op, at string) observed { return observed{name: "kb-main", key: key, op: op, at: at} }
+// observedIndex is an index event of the main scenario (index kb-main).
+func observedIndex(key, op, at string) observed {
+	return observed{name: "kb-main", key: key, op: op, at: at}
+}
 
-// src is a source event of the main scenario (source kb-git).
-func src(key, op, at string) observed {
+// observedSource is a source event of the main scenario (source kb-git).
+func observedSource(key, op, at string) observed {
 	return observed{source: true, name: "kb-git", key: key, op: op, at: at}
 }
 
@@ -153,53 +155,53 @@ var (
 //	g insert 07:59:00, delete 12:00:00 (chunk c9 stays); h insert 08:00:00.
 func indexEvents() []observed {
 	return []observed{
-		idx("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"),
-		idx("c2", "insert", "08:00:00").declaring("doc/a", hA1, "t2"),
-		idx("c14", "insert", "08:00:00").declaring("doc/a", hA1, "t14"),
-		idx("c3", "insert", "08:00:00").declaring("doc/b", hB1, "t3"),
-		idx("c4", "insert", "08:00:00").text("t4"),
-		idx("c5", "insert", "08:00:00").declaring("doc/c", hC1, "t5").deterministic(),
-		idx("c11", "insert", "08:00:00").declaring("doc/c", hC1, "t11").deterministic(),
-		idx("c7", "insert", "08:00:00").declaring("doc/e", hE1, "t7"),
-		idx("c9", "insert", "08:00:00").declaring("doc/g", hG1, "t9"),
-		idx("c10", "insert", "08:00:00").declaring("doc/h", hH1, "t10"),
-		idx("c6", "insert", "08:00:00").of("faq").declaring("doc/d", hD1, "t6"),
-		idx("c1", "delete", "09:00:00"),
-		idx("c5", "delete", "09:00:00"),
-		idx("c1x", "insert", "09:00:10").declaring("doc/a", hA1, "t1"),
-		idx("c5b", "insert", "09:00:10").declaring("doc/c", hC1, "t5").deterministic(),
-		idx("c4", "update", "10:00:00").text("t4b"),
-		idx("c7", "delete", "11:00:40"),
-		idx("c3", "update", "08:00:00").onDay(dvNextDay).declaring("doc/b", hB2, "t3b").versioned("v2"),
+		observedIndex("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"),
+		observedIndex("c2", "insert", "08:00:00").declaring("doc/a", hA1, "t2"),
+		observedIndex("c14", "insert", "08:00:00").declaring("doc/a", hA1, "t14"),
+		observedIndex("c3", "insert", "08:00:00").declaring("doc/b", hB1, "t3"),
+		observedIndex("c4", "insert", "08:00:00").text("t4"),
+		observedIndex("c5", "insert", "08:00:00").declaring("doc/c", hC1, "t5").deterministic(),
+		observedIndex("c11", "insert", "08:00:00").declaring("doc/c", hC1, "t11").deterministic(),
+		observedIndex("c7", "insert", "08:00:00").declaring("doc/e", hE1, "t7"),
+		observedIndex("c9", "insert", "08:00:00").declaring("doc/g", hG1, "t9"),
+		observedIndex("c10", "insert", "08:00:00").declaring("doc/h", hH1, "t10"),
+		observedIndex("c6", "insert", "08:00:00").of("faq").declaring("doc/d", hD1, "t6"),
+		observedIndex("c1", "delete", "09:00:00"),
+		observedIndex("c5", "delete", "09:00:00"),
+		observedIndex("c1x", "insert", "09:00:10").declaring("doc/a", hA1, "t1"),
+		observedIndex("c5b", "insert", "09:00:10").declaring("doc/c", hC1, "t5").deterministic(),
+		observedIndex("c4", "update", "10:00:00").text("t4b"),
+		observedIndex("c7", "delete", "11:00:40"),
+		observedIndex("c3", "update", "08:00:00").onDay(dvNextDay).declaring("doc/b", hB2, "t3b").versioned("v2"),
 	}
 }
 
 // sourceEvents are the source reads of the main scenario.
 func sourceEvents() []observed {
 	return []observed{
-		src("doc/a", "insert", "07:59:00").hashed(hA1),
-		src("doc/b", "insert", "07:59:30").hashed(hB1),
-		src("doc/b", "update", "07:58:00").onDay(dvNextDay).hashed(hB2),
-		src("doc/c", "insert", "07:59:50").hashed(hC1),
-		src("doc/c", "update", "09:30:00").hashed(hC2),
-		src("doc/d", "insert", "08:00:30").hashed(hD1),
-		src("doc/e", "insert", "07:59:00").hashed(hE1),
-		src("doc/e", "delete", "11:00:00"),
-		src("doc/f", "insert", "08:00:00").of("wiki").versioned("1731923400123456789:48211"),
-		src("doc/g", "insert", "07:59:00").hashed(hG1),
-		src("doc/g", "delete", "12:00:00"),
-		src("doc/h", "insert", "08:00:00").hashed(hH1),
+		observedSource("doc/a", "insert", "07:59:00").hashed(hA1),
+		observedSource("doc/b", "insert", "07:59:30").hashed(hB1),
+		observedSource("doc/b", "update", "07:58:00").onDay(dvNextDay).hashed(hB2),
+		observedSource("doc/c", "insert", "07:59:50").hashed(hC1),
+		observedSource("doc/c", "update", "09:30:00").hashed(hC2),
+		observedSource("doc/d", "insert", "08:00:30").hashed(hD1),
+		observedSource("doc/e", "insert", "07:59:00").hashed(hE1),
+		observedSource("doc/e", "delete", "11:00:00"),
+		observedSource("doc/f", "insert", "08:00:00").of("wiki").versioned("1731923400123456789:48211"),
+		observedSource("doc/g", "insert", "07:59:00").hashed(hG1),
+		observedSource("doc/g", "delete", "12:00:00"),
+		observedSource("doc/h", "insert", "08:00:00").hashed(hH1),
 	}
 }
 
 // noiseEvents are events of other scopes, on the ids of the main scenario: they must not change one figure of it.
 func noiseEvents() []observed {
 	return []observed{
-		idx("c1", "insert", "08:30:00").declaring("doc/a", hashLabel("ff"), "tz"),
-		idx("zz", "insert", "08:30:00").declaring("doc/z", hashLabel("fe"), "tz2"),
-		idx("c2", "delete", "08:31:00"),
-		src("doc/a", "delete", "08:40:00"),
-		src("doc/z", "insert", "08:20:00").hashed(hashLabel("fe")),
+		observedIndex("c1", "insert", "08:30:00").declaring("doc/a", hashLabel("ff"), "tz"),
+		observedIndex("zz", "insert", "08:30:00").declaring("doc/z", hashLabel("fe"), "tz2"),
+		observedIndex("c2", "delete", "08:31:00"),
+		observedSource("doc/a", "delete", "08:40:00"),
+		observedSource("doc/z", "insert", "08:20:00").hashed(hashLabel("fe")),
 	}
 }
 
@@ -230,8 +232,8 @@ type indexHealthBody struct {
 	AsOf          string    `json:"asOf"`
 	Range         viewRange `json:"range"`
 	Coverage      struct {
-		Total   figureOf[ratio]    `json:"total"`
-		Indexes []indexCoverageRow `json:"indexes"`
+		Total   figureOf[ratioFigure] `json:"total"`
+		Indexes []indexCoverageRow    `json:"indexes"`
 	} `json:"coverage"`
 	IDStability figureOf[any] `json:"idStability"`
 	Daily       figureOf[struct {
@@ -243,10 +245,10 @@ type indexHealthBody struct {
 
 // indexCoverageRow is the declared-source coverage of one index.
 type indexCoverageRow struct {
-	IndexName  string          `json:"indexName"`
-	Level      string          `json:"level"`
-	LiveChunks int             `json:"liveChunks"`
-	Coverage   figureOf[ratio] `json:"coverage"`
+	IndexName  string                `json:"indexName"`
+	Level      string                `json:"level"`
+	LiveChunks int                   `json:"liveChunks"`
+	Coverage   figureOf[ratioFigure] `json:"coverage"`
 }
 
 // viewRange is the range a view applied.
@@ -300,15 +302,15 @@ func (d *dataViews) healthFigures(t *testing.T) {
 	type indexCoverage struct {
 		Name, Level string
 		Live        int
-		Coverage    ratio
+		Coverage    ratioFigure
 	}
 	var coverage []indexCoverage
 	for _, i := range view.Coverage.Indexes {
 		coverage = append(coverage, indexCoverage{i.IndexName, i.Level, i.LiveChunks, harness.Deref(t, i.Coverage.Value, "coverage of "+i.IndexName)})
 	}
 	harness.Equal(t, "coverage per index", coverage, []indexCoverage{
-		{"faq", "content-hashes", 1, ratio{1, 1, 1}},
-		{"kb-main", "content-hashes", 9, ratio{8, 9, 8.0 / 9}},
+		{"faq", "content-hashes", 1, ratioFigure{1, 1, 1}},
+		{"kb-main", "content-hashes", 9, ratioFigure{8, 9, 8.0 / 9}},
 	})
 
 	// ID stability needs the history of an observer, which is not read from the spans: unavailable, never 0 %.
@@ -338,7 +340,7 @@ func (d *dataViews) healthIsolation(t *testing.T) {
 	harness.Equal(t, "index health of the main environment", doc, d.healthBeforeNoise)
 	env2, _ := readData[indexHealthBody](t, d.s, d.otherEnv, "index-health", dvRange)
 	tenant2, _ := readData[indexHealthBody](t, d.s, d.otherTenant, "index-health", dvRange)
-	harness.Equal(t, "coverage of the other environment", harness.Deref(t, env2.Coverage.Total.Value, "coverage"), ratio{2, 2, 1})
+	harness.Equal(t, "coverage of the other environment", harness.Deref(t, env2.Coverage.Total.Value, "coverage"), ratioFigure{2, 2, 1})
 	liveChunks := func(v indexHealthBody) []int {
 		return harness.Pluck(v.Coverage.Indexes, func(i indexCoverageRow) int { return i.LiveChunks })
 	}
@@ -351,7 +353,7 @@ func (d *dataViews) healthIsolation(t *testing.T) {
 
 func (d *dataViews) healthWithoutIndex(t *testing.T) {
 	a := account(t, "dv-source-reads-only")
-	d.ingest(t, a, src("doc/a", "insert", "08:00:00").hashed(hA1))
+	d.ingest(t, a, observedSource("doc/a", "insert", "08:00:00").hashed(hA1))
 	view, _ := readData[indexHealthBody](t, d.s, a, "index-health", dvRange)
 	harness.Equal(t, "indexes", view.Coverage.Indexes, []indexCoverageRow{})
 	for name, f := range map[string]anyFigure{"coverage": view.Coverage.Total, "idStability": view.IDStability, "daily": view.Daily, "lag": view.Lag} {
@@ -361,10 +363,10 @@ func (d *dataViews) healthWithoutIndex(t *testing.T) {
 
 func (d *dataViews) healthWithoutSources(t *testing.T) {
 	a := account(t, "dv-index-writes-only")
-	d.ingest(t, a, idx("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"))
+	d.ingest(t, a, observedIndex("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"))
 	view, _ := readData[indexHealthBody](t, d.s, a, "index-health", dvRange)
 	harness.Equal(t, "coverage status", view.Coverage.Total.Status, "available")
-	harness.Equal(t, "coverage", harness.Deref(t, view.Coverage.Total.Value, "coverage"), ratio{1, 1, 1})
+	harness.Equal(t, "coverage", harness.Deref(t, view.Coverage.Total.Value, "coverage"), ratioFigure{1, 1, 1})
 	assertUnavailable(t, "lag", view.Lag, "Source reads")
 	// The stability is not read from the spans: unavailable, never 0 % or 100 %.
 	assertUnavailable(t, "idStability", view.IDStability, "")
@@ -482,7 +484,7 @@ func (d *dataViews) sourcesIsolation(t *testing.T) {
 
 func (d *dataViews) sourcesWithoutIndex(t *testing.T) {
 	a := account(t, "dv-src-source-reads")
-	d.ingest(t, a, src("doc/a", "insert", "08:00:00").hashed(hA1))
+	d.ingest(t, a, observedSource("doc/a", "insert", "08:00:00").hashed(hA1))
 	view, _ := readData[sourcesBody](t, d.s, a, "sources", dvRange)
 	harness.Equal(t, "observed", total(t, view, "observed"), 1)
 	for _, name := range []string{"deletedStillIndexed", "indexBehind"} {
@@ -496,7 +498,7 @@ func (d *dataViews) sourcesWithoutIndex(t *testing.T) {
 
 func (d *dataViews) sourcesWithoutSources(t *testing.T) {
 	a := account(t, "dv-src-index-writes")
-	d.ingest(t, a, idx("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"))
+	d.ingest(t, a, observedIndex("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"))
 	view, _ := readData[sourcesBody](t, d.s, a, "sources", dvRange)
 	harness.Equal(t, "items", view.Items, []sourceRow{})
 	if view.NextCursor != nil {
@@ -514,7 +516,7 @@ func (d *dataViews) sourcesWithoutIndexHash(t *testing.T) {
 	a := account(t, "dv-no-index-hash")
 	d.ingest(t, a,
 		observed{name: "kb-main", key: "c1", op: "insert", at: "08:00:00", sourceID: "doc/a", version: "v1", textHash: "t1"},
-		src("doc/a", "insert", "07:59:00").hashed(hA1))
+		observedSource("doc/a", "insert", "07:59:00").hashed(hA1))
 	sources, _ := readData[sourcesBody](t, d.s, a, "sources", dvRange)
 	behind := sources.Totals["indexBehind"]
 	harness.Equal(t, "indexBehind", [2]any{behind.Status, harness.Deref(t, behind.Value, "indexBehind")}, [2]any{"available", 0})

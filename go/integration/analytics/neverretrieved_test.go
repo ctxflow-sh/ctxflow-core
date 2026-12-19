@@ -30,8 +30,8 @@ type indexChange struct {
 	sourceID, sourceVersion string
 }
 
-// at is a time of the day of the scenarios as an RFC 3339 text with microseconds.
-func at(clock string) string { return retrievalDay + "T" + clock + ".000000Z" }
+// retrievalAt is a time of the day of the scenarios as an RFC 3339 text with microseconds.
+func retrievalAt(clock string) string { return retrievalDay + "T" + clock + ".000000Z" }
 
 // neverFixtures builds the OTLP requests of the retrieval scenarios; the labels of the traces come from one counter.
 type neverFixtures struct{ counter int }
@@ -91,10 +91,10 @@ func (n *neverFixtures) agentOnlyBody(day string) map[string]any {
 // the index "faq" (f1 of doc-c), all inserted at 08:00.
 func neverIndexEvents() []indexChange {
 	insert := func(index, chunk, doc, version string) indexChange {
-		return indexChange{index: index, chunk: chunk, op: "insert", observedAt: at("08:00:00"), sourceID: doc, sourceVersion: version}
+		return indexChange{index: index, chunk: chunk, op: "insert", observedAt: retrievalAt("08:00:00"), sourceID: doc, sourceVersion: version}
 	}
 	deleteC5 := insert("kb", "c5", "doc-b", "b1")
-	deleteC5.op, deleteC5.observedAt = "delete", at("08:30:00")
+	deleteC5.op, deleteC5.observedAt = "delete", retrievalAt("08:30:00")
 	return []indexChange{
 		insert("kb", "c1", "doc-a", "a1"), insert("kb", "c2", "doc-a", "a1"), insert("kb", "c3", "doc-b", "b1"),
 		insert("kb", "c4", "", ""), insert("kb", "c5", "doc-b", "b1"), deleteC5, insert("faq", "f1", "doc-c", "c1"),
@@ -227,7 +227,7 @@ func (n *neverSuite) paging(t *testing.T) {
 	}
 
 	harness.Get(t, n.s, n.a.cred, n.a.dataPath("never-retrieved", harness.Window+"&cursor=nope")).RequireStatus(t, http.StatusBadRequest)
-	badRange := "from=" + at("10:00:00") + "&to=" + at("09:00:00")
+	badRange := "from=" + retrievalAt("10:00:00") + "&to=" + retrievalAt("09:00:00")
 	harness.Get(t, n.s, n.a.cred, n.a.dataPath("never-retrieved", badRange)).RequireStatus(t, http.StatusBadRequest)
 }
 
@@ -235,7 +235,7 @@ func (n *neverSuite) isolation(t *testing.T) {
 	// Same tenant, other environment: its c2 is retrieved there, not in a.
 	other := dataAccount{harness.SeedEnvironment(t, n.a.tenant, "other"), n.a.cred}
 	n.ingest(t, other,
-		n.indexBody([]indexChange{{index: "kb", chunk: "c2", op: "insert", observedAt: at("08:00:00"), sourceID: "doc-a"}}),
+		n.indexBody([]indexChange{{index: "kb", chunk: "c2", op: "insert", observedAt: retrievalAt("08:00:00"), sourceID: "doc-a"}}),
 		n.retrievalBody(t, "c2", "10:00:00", retrievalDay, ""))
 	// Other tenant, same ids, everything retrieved.
 	b := account(t, "never-b")
@@ -261,7 +261,7 @@ func (n *neverSuite) isolation(t *testing.T) {
 func (n *neverSuite) documentsBySource(t *testing.T) {
 	a := account(t, "never-doc")
 	row := func(chunk, op, clock, doc string) indexChange {
-		return indexChange{index: "kb", chunk: chunk, op: op, observedAt: at(clock), sourceID: doc}
+		return indexChange{index: "kb", chunk: chunk, op: op, observedAt: retrievalAt(clock), sourceID: doc}
 	}
 	n.ingest(t, a, n.indexBody([]indexChange{
 		row("x1", "insert", "08:00:00", "doc-x"), row("x2", "insert", "08:00:00", "doc-x"), row("y1", "insert", "07:30:00", "doc-y"),
@@ -298,7 +298,7 @@ func (n *neverSuite) documentsBySource(t *testing.T) {
 func (n *neverSuite) idsNotInIndex(t *testing.T) {
 	a := account(t, "never-zero")
 	n.ingest(t, a,
-		n.indexBody([]indexChange{{index: "kb", chunk: "chunk-1", op: "insert", observedAt: at("08:00:00")}}),
+		n.indexBody([]indexChange{{index: "kb", chunk: "chunk-1", op: "insert", observedAt: retrievalAt("08:00:00")}}),
 		n.retrievalBody(t, "some-other-id", "10:00:00", retrievalDay, ""))
 	res := n.read(t, a, "").Result
 	assertUnavailable(t, "result", res, "document.id")
@@ -345,7 +345,7 @@ func TestNeverRetrievedRange(t *testing.T) {
 	r.a = account(t, "never-range")
 	base := time.Now()
 	// The events of the index scenario moved to the hours before now: 08:00 -> base - 3 h, 08:30 -> base - 2.5 h.
-	eightAM := harness.ParseTime(t, at("08:00:00"))
+	eightAM := harness.ParseTime(t, retrievalAt("08:00:00"))
 	events := neverIndexEvents()
 	for i := range events {
 		events[i].observedAt = harness.ISOText(base.Add(-3*time.Hour + harness.ParseTime(t, events[i].observedAt).Sub(eightAM)))

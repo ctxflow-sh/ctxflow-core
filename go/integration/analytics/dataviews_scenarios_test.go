@@ -30,8 +30,8 @@ type neverContent struct {
 	Guard struct {
 		Complete bool `json:"complete"`
 	} `json:"guard"`
-	Total ratio     `json:"total"`
-	Page  neverPage `json:"page"`
+	Total ratioFigure `json:"total"`
+	Page  neverPage   `json:"page"`
 }
 
 // neverBody is GET .../data/never-retrieved.

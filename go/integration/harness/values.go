@@ -70,14 +70,5 @@ func Pluck[T, R any](items []T, pick func(T) R) []R {
 	return out
 }
 
-// Only returns the one item of items and fails the test when there are none or more than one.
-func Only[T any](t testing.TB, items []T, what string) T {
-	t.Helper()
-	if len(items) != 1 {
-		t.Fatalf("%s: %d items, want 1", what, len(items))
-	}
-	return items[0]
-}
-
 // HashText is a text that looks like a sha256 in hex: 64 times the text c.
 func HashText(c string) string { return strings.Repeat(c, 64) }
