@@ -49,3 +49,19 @@ func One[T any](t testing.TB, sql string, args ...any) T {
 	}
 	return rows[0]
 }
+
+// UseDatabase makes Exec, Rows, One and every seeding helper work on the database of adminURL (for example the AdminURL
+// of a NewEmptyInstance) until the test ends. The redirect is global: do not use it in parallel tests.
+func UseDatabase(t testing.TB, adminURL string) {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), adminURL)
+	if err != nil {
+		t.Fatalf("connect %s: %v", adminURL, err)
+	}
+	previous := adminPool
+	adminPool = pool
+	t.Cleanup(func() {
+		adminPool = previous
+		pool.Close()
+	})
+}
