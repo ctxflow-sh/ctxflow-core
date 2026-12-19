@@ -1,4 +1,4 @@
-import { shiftFixtureToNow } from "../integration/harness.ts";
+import { shiftFixtureToNow } from "./support/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 test("a deleted project can be purged at once with Delete now", async ({

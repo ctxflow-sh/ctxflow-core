@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { test as base, expect, type BrowserContext } from "@playwright/test";
 import postgres from "postgres";
-import { ingestFixture, type IngestOptions } from "../integration/harness.ts";
+import { ingestFixture, type IngestOptions } from "./support/harness.ts";
 import {
   seedEnvironment,
   seedSession,
   seedTenant,
   type Tenant,
-} from "../integration/seed.ts";
+} from "./support/seed.ts";
 import { E2E_ENV } from "./global-setup.ts";
 
 function requiredEnv(name: string): string {

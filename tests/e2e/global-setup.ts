@@ -3,10 +3,10 @@ import type { FullConfig } from "@playwright/test";
 import {
   createEmptyInstance,
   type EmptyInstance,
-} from "../support/empty-instance.ts";
-import { startBuiltServer } from "../support/server.ts";
-import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
-import { setupStack } from "../support/stack.ts";
+} from "./support/empty-instance.ts";
+import { startBuiltServer } from "./support/server.ts";
+import { startLicenseStub, type LicenseStub } from "./support/license-stub.ts";
+import { setupStack } from "./support/stack.ts";
 
 /** Environment variables through which the workers learn about the stack started here. */
 export const E2E_ENV = {

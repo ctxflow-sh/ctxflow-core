@@ -1,4 +1,4 @@
-import { shiftFixtureToNow } from "../integration/harness.ts";
+import { shiftFixtureToNow } from "./support/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 /** The traces explorer of an environment: a nested route, `projects/:id/environments/:environmentId/traces`. */

@@ -1,9 +1,5 @@
 import { NO_VERSION } from "../../shared/version-key.ts";
-import {
-  postTraces,
-  shiftFixtureToNow,
-  WINDOW,
-} from "../integration/harness.ts";
+import { postTraces, shiftFixtureToNow, WINDOW } from "./support/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 /** What a version label must never show: a date, microseconds or the start of a hash (5.1 O3). */
