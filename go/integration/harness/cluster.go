@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -51,32 +52,131 @@ func lockFile() (func(), error) {
 	return func() { _ = f.Close() }, nil
 }
 
-// ensureSharedPostgres makes sure the container of sharedProject runs (it starts it only when it is not running, so a
-// started one is never touched) and returns the three URLs of its `ctxflow` database.
+// composeYAML defines the shared container. It does not depend on the checkout (no bind mount, no variable), so every
+// worktree describes the same container and nothing can make compose recreate it. 1000 connections: many packages and
+// runs share it. The roles are created by createRoles, not by an initdb script.
+const composeYAML = `services:
+  postgres:
+    image: postgres:17
+    command: ["postgres", "-c", "max_connections=1000", "-c", "shared_buffers=256MB"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ctxflow
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 1s
+      retries: 30
+volumes:
+  pgdata:
+`
+
+// writeComposeFile writes composeYAML to a fixed path outside the checkouts and returns it. The caller holds the lock.
+func writeComposeFile() (string, error) {
+	dir := filepath.Join(os.TempDir(), "ctxflow-it")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "docker-compose.yml")
+	tmp := path + "." + newRunID()
+	if err := os.WriteFile(tmp, []byte(composeYAML), 0o600); err != nil {
+		return "", err
+	}
+	return path, os.Rename(tmp, path)
+}
+
+// ensureSharedPostgres makes sure the container of sharedProject runs and returns the three URLs of its `ctxflow`
+// database. A running container is never touched (compose would recreate it on any config difference and cut every
+// connection); a stopped one is started as it is; a missing one is created. The roles are created when they are missing.
 func ensureSharedPostgres(ctx context.Context) (admin, owner, app string, err error) {
 	unlock, err := lockFile()
 	if err != nil {
 		return "", "", "", fmt.Errorf("lock: %w", err)
 	}
 	defer unlock()
-	running, err := compose(ctx, sharedProject, "ps", "-q", "--status", "running", "postgres")
+	file, err := writeComposeFile()
 	if err != nil {
-		return "", "", "", fmt.Errorf("compose ps: %w", err)
+		return "", "", "", err
 	}
-	if strings.TrimSpace(running) == "" {
-		if _, err = compose(ctx, sharedProject, "up", "-d", "--wait", "postgres"); err != nil {
-			return "", "", "", fmt.Errorf("compose up: %w", err)
-		}
+	if err = startContainer(ctx, file); err != nil {
+		return "", "", "", err
 	}
-	mapped, err := compose(ctx, sharedProject, "port", "postgres", "5432")
+	mapped, err := compose(ctx, file, "port", "postgres", "5432")
 	if err != nil {
 		return "", "", "", fmt.Errorf("compose port: %w", err)
 	}
 	mapped = strings.TrimSpace(mapped)
 	at := "localhost:" + mapped[strings.LastIndex(mapped, ":")+1:] + "/ctxflow"
 	admin = "postgres://postgres:" + dbLogin.admin + "@" + at
-	return admin, "postgres://ctxflow:" + dbLogin.owner + "@" + at, "postgres://ctxflow_app:" + dbLogin.app + "@" + at,
-		waitReady(ctx, admin)
+	owner = "postgres://ctxflow:" + dbLogin.owner + "@" + at
+	app = "postgres://ctxflow_app:" + dbLogin.app + "@" + at
+	if err = waitReady(ctx, admin); err != nil {
+		return "", "", "", err
+	}
+	return admin, owner, app, createRoles(ctx, file, admin)
+}
+
+// startContainer starts the container only if it is not running.
+func startContainer(ctx context.Context, file string) error {
+	running, err := compose(ctx, file, "ps", "-q", "--status", "running", "postgres")
+	if err != nil {
+		return fmt.Errorf("compose ps: %w", err)
+	}
+	if strings.TrimSpace(running) != "" {
+		return nil
+	}
+	existing, err := compose(ctx, file, "ps", "-aq", "postgres")
+	if err != nil {
+		return fmt.Errorf("compose ps: %w", err)
+	}
+	verb := []string{"up", "-d", "--wait", "postgres"}
+	if strings.TrimSpace(existing) != "" {
+		verb = []string{"start", "postgres"}
+	}
+	if _, err = compose(ctx, file, verb...); err != nil {
+		return fmt.Errorf("compose %s: %w", verb[0], err)
+	}
+	return nil
+}
+
+// createRoles runs docker/initdb/01-roles.sh (idempotent) inside the container when the five roles are not there yet.
+func createRoles(ctx context.Context, file, adminURL string) error {
+	conn, err := pgx.Connect(ctx, onDatabase(adminURL, "postgres"))
+	if err != nil {
+		return err
+	}
+	var have int
+	err = conn.QueryRow(ctx, "select count(*) from pg_roles where rolname like 'ctxflow%'").Scan(&have)
+	_ = conn.Close(ctx)
+	if err != nil || have >= 5 {
+		return err
+	}
+	root, err := os.OpenRoot(repoRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	script, err := root.Open("docker/initdb/01-roles.sh")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = script.Close() }()
+	id, err := compose(ctx, file, "ps", "-q", "postgres")
+	if err != nil {
+		return fmt.Errorf("compose ps: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, "docker", "exec", "-i")
+	cmd.Args = append(cmd.Args, "-e", "POSTGRES_USER=postgres", "-e", "POSTGRES_DB=ctxflow",
+		"-e", "CTXFLOW_OWNER_PASSWORD="+dbLogin.owner, "-e", "CTXFLOW_APP_PASSWORD="+dbLogin.app, strings.TrimSpace(id), "sh", "-s")
+	cmd.Stdin, cmd.Stderr = script, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("create roles: %w", err)
+	}
+	return nil
 }
 
 // waitReady waits until the server accepts a connection.
@@ -169,4 +269,5 @@ func dropRunDatabases(adminURL, runID string) {
 		}
 	}
 	dropDatabase(adminURL, runDBName(runID))
+	_ = os.Remove(builtBinary(runID))
 }

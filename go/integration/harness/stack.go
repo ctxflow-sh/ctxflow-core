@@ -59,31 +59,26 @@ func (s *Stack) Env() []string {
 	}
 }
 
-// binaryPath is the binary under test: CTXFLOW_IT_GO_BIN (relative to go/) or go/bin/ctxflow.
+// builtBinary is the binary a run builds for itself: no two runs share a file.
+func builtBinary(runID string) string { return filepath.Join(goDir, "bin", "ctxflow-it-"+runID) }
+
+// binaryPath is the prebuilt binary under test: CTXFLOW_IT_GO_BIN (relative to go/).
 func binaryPath() string {
 	name := os.Getenv("CTXFLOW_IT_GO_BIN")
-	if name == "" {
-		name = "bin/ctxflow"
-	}
 	if filepath.IsAbs(name) {
 		return name
 	}
 	return filepath.Join(goDir, name)
 }
 
-// compose runs docker compose for one project; CTXFLOW_PG_PORT=0 lets Docker pick a free host port (it is read when the
-// container is created, then `compose port` tells it).
-func compose(ctx context.Context, project string, args ...string) (string, error) {
+// compose runs docker compose of the shared project on composeFile.
+func compose(ctx context.Context, composeFile string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", "compose")
+	cmd.Args = append(cmd.Args, "-f", composeFile)
 	cmd.Args = append(cmd.Args, args...)
-	cmd.Dir = repoRoot
+	cmd.Dir = filepath.Dir(composeFile)
 	cmd.Stderr = os.Stderr
-	cmd.Env = append(os.Environ(),
-		"COMPOSE_PROJECT_NAME="+project,
-		"CTXFLOW_PG_PORT=0",
-		"CTXFLOW_OWNER_PASSWORD="+dbLogin.owner,
-		"CTXFLOW_APP_PASSWORD="+dbLogin.app,
-	)
+	cmd.Env = append(os.Environ(), "COMPOSE_PROJECT_NAME="+sharedProject)
 	out, err := cmd.Output()
 	return string(out), err
 }
@@ -189,8 +184,7 @@ func SetupStack(ctx context.Context) (_ *Stack, err error) {
 	if err = sweepDeadRuns(ctx, admin); err != nil {
 		return nil, fmt.Errorf("sweep: %w", err)
 	}
-	st.Bin = binaryPath()
-	if err = prepareBinary(ctx, st.Bin); err != nil {
+	if err = prepareBinary(ctx, st); err != nil {
 		return nil, err
 	}
 	if err = createRunDatabase(ctx, admin, st.RunID); err != nil {
@@ -202,15 +196,17 @@ func SetupStack(ctx context.Context) (_ *Stack, err error) {
 	return st, nil
 }
 
-// prepareBinary builds the binary, or checks the prebuilt one named by CTXFLOW_IT_GO_BIN.
-func prepareBinary(ctx context.Context, bin string) error {
+// prepareBinary sets st.Bin: the prebuilt binary named by CTXFLOW_IT_GO_BIN, or one built for this run (removed by Down).
+func prepareBinary(ctx context.Context, st *Stack) error {
 	if os.Getenv("CTXFLOW_IT_GO_BIN") == "" {
-		if err := buildBinary(ctx, bin); err != nil {
+		st.Bin = builtBinary(st.RunID)
+		if err := buildBinary(ctx, st.Bin); err != nil {
 			return fmt.Errorf("build: %w", err)
 		}
 		return nil
 	}
-	if _, err := os.Stat(bin); err != nil {
+	st.Bin = binaryPath()
+	if _, err := os.Stat(st.Bin); err != nil {
 		return errors.New("CTXFLOW_IT_GO_BIN: " + err.Error())
 	}
 	return nil
