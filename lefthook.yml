@@ -22,13 +22,19 @@ pre-commit:
           # Builds the golangci-lint binary with the repo's plugins; cached by a stamp, so it only rebuilds when its inputs change.
           - name: build-lint
             glob: "*.go"
+            # Nested Go modules (tools/*, each with its own go.mod) are outside `./...`, which is what CI lints.
+            exclude: "go/tools/**"
             run: make lint-bin
           # Follows go/.golangci.yml, so a change of its formatters applies by itself.
           - name: fmt
             glob: "*.go"
+            # Nested Go modules (tools/*, each with its own go.mod) are outside `./...`, which is what CI lints.
+            exclude: "go/tools/**"
             run: ./bin/custom-gcl fmt {staged_files}
             stage_fixed: true
           # Lints the packages of the staged files, not the whole module.
           - name: lint
             glob: "*.go"
+            # Nested Go modules (tools/*, each with its own go.mod) are outside `./...`, which is what CI lints.
+            exclude: "go/tools/**"
             run: ./bin/custom-gcl run $(printf '%s\n' {staged_files} | xargs -n1 dirname | sort -u | sed 's|^|./|')

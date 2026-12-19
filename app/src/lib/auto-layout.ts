@@ -205,15 +205,17 @@ interface Ranked {
 /** Ranked levels kept by their input: a fold that changes only the container above leaves the level below as it was, so trying many folds ranks each level once. */
 const rankCache = new Map<string, Ranked>();
 // dagre types the labels it fills in as `any`: check them where they leave the library.
+// Any number passes, NaN and Infinity included, as before.
+const anyNumber = z.custom<number>((v) => typeof v === "number");
 const laidOutNode = z.object({
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
+  x: anyNumber,
+  y: anyNumber,
+  width: anyNumber,
+  height: anyNumber,
 });
 const laidOutGraph = z.object({
-  width: z.number().default(0),
-  height: z.number().default(0),
+  width: anyNumber.default(0),
+  height: anyNumber.default(0),
 });
 const RANK_CACHE_MAX = 64;
 

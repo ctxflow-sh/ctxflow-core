@@ -164,7 +164,7 @@ useEventListener(window, "message", (event: MessageEvent<unknown>) => {
   const current = session.value;
   if (current === null || event.origin !== current.origin) return;
   const sender = frame.value?.contentWindow ?? null;
-  if (event.source !== sender) return;
+  if (sender === null || event.source !== sender) return;
   const parsed = frameMessageSchema.safeParse(event.data);
   if (!parsed.success) return;
   const message = parsed.data;

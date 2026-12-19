@@ -23,7 +23,7 @@ export function roleAllows(role: OrgRole, want: Permissions): boolean {
     const held = have[resource];
     return (
       held !== undefined &&
-      actions.length > 0 &&
+      actions?.length > 0 &&
       actions.every((a) => held.includes(a))
     );
   });
