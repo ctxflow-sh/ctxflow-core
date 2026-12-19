@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The read scenarios are small OTLP traces with known counts, dated in November 2026: conversations with retrieval and
@@ -47,11 +48,24 @@ const (
 	rangeAll  = "from=" + rangeFrom + "&to=" + rangeTo
 )
 
-// scenarioTraceID is the trace id of the label n.
-func scenarioTraceID(n int) string { return padLeft(strconv.FormatInt(int64(n), 16), 32, 'c') }
+// DayRange is a time window of the scenarios.
+type DayRange struct{ From, To string }
 
-// scenarioSpanID is the span id of the label k of the trace n.
-func scenarioSpanID(n, k int) string { return padLeft(strconv.FormatInt(int64(n*100+k), 16), 16, 'e') }
+// The windows of the scenarios: both days, the first day and the second day.
+var (
+	RangeAll = DayRange{rangeFrom, rangeTo}
+	RangeD1  = DayRange{rangeFrom, "2026-11-21T00:00:00.000Z"}
+	RangeD2  = DayRange{"2026-11-21T00:00:00.000Z", rangeTo}
+)
+
+// Query is the from and to query parameters of the window.
+func (r DayRange) Query() string { return "from=" + r.From + "&to=" + r.To }
+
+// ScenarioTraceID is the trace id of the label n.
+func ScenarioTraceID(n int) string { return padLeft(strconv.FormatInt(int64(n), 16), 32, 'c') }
+
+// ScenarioSpanID is the span id of the label k of the trace n.
+func ScenarioSpanID(n, k int) string { return padLeft(strconv.FormatInt(int64(n*100+k), 16), 16, 'e') }
 
 func scenarioAttribute(key string, value any) KeyValue {
 	if list, ok := value.([]string); ok {
@@ -73,14 +87,14 @@ func (s scenarioSpan) otlpSpan() OTLPSpan {
 	}
 	parent := ""
 	if s.parent != 0 {
-		parent = scenarioSpanID(s.trace, s.parent)
+		parent = ScenarioSpanID(s.trace, s.parent)
 	}
 	kind := s.kind
 	if kind == 0 {
 		kind = 1
 	}
 	return OTLPSpan{
-		"traceId": scenarioTraceID(s.trace), "spanId": scenarioSpanID(s.trace, s.label), "parentSpanId": parent,
+		"traceId": ScenarioTraceID(s.trace), "spanId": ScenarioSpanID(s.trace, s.label), "parentSpanId": parent,
 		"name": s.name, "kind": kind, "startTimeUnixNano": Nano(s.at, s.from), "endTimeUnixNano": Nano(s.at, s.to),
 		"attributes": attrs, "status": map[string]any{"code": s.status},
 	}
@@ -97,14 +111,7 @@ func scenarioRequest(spans []scenarioSpan) map[string]any {
 		}
 		bySpan[service] = append(bySpan[service], s.otlpSpan())
 	}
-	var resources []any
-	for _, service := range services {
-		resources = append(resources, map[string]any{
-			"resource":   map[string]any{"attributes": []KeyValue{Attribute("service.name", service)}},
-			"scopeSpans": []any{map[string]any{"scope": map[string]any{"name": "ctxflow-otel"}, "spans": bySpan[service]}},
-		})
-	}
-	return map[string]any{"resourceSpans": resources}
+	return map[string]any{"resourceSpans": serviceResources(services, bySpan)}
 }
 
 // ingestScenario posts the spans with the ingest key secret; each trace goes in its own request.
@@ -174,12 +181,20 @@ func chunkTurnSpans(c chunkTurn) []scenarioSpan {
 	return spans
 }
 
+// The trace labels of the turns of the chunk scenario.
+const (
+	ChunkTurn1 = 1
+	ChunkTurn2 = 2
+	ChunkTurn3 = 3
+	ChunkTurn4 = 4
+)
+
 // The turns of the chunk scenario: label and start.
 var (
-	chunkT1 = chunkTurn{n: 1, at: day1 + "T09:00:00.000Z"}
-	chunkT2 = chunkTurn{n: 2, at: day1 + "T09:10:00.000Z"}
-	chunkT3 = chunkTurn{n: 3, at: day1 + "T09:20:00.000Z"}
-	chunkT4 = chunkTurn{n: 4, at: day2 + "T10:00:00.000Z"}
+	chunkT1 = chunkTurn{n: ChunkTurn1, at: day1 + "T09:00:00.000Z"}
+	chunkT2 = chunkTurn{n: ChunkTurn2, at: day1 + "T09:10:00.000Z"}
+	chunkT3 = chunkTurn{n: ChunkTurn3, at: day1 + "T09:20:00.000Z"}
+	chunkT4 = chunkTurn{n: ChunkTurn4, at: day2 + "T10:00:00.000Z"}
 )
 
 // chunkScenario is four turns: three in conversation c-alice (user alice) on day 1 and one in c-bob (user bob) on day 2.
@@ -261,11 +276,11 @@ func toolOperation(n int, at string, c toolCall, i int, op string) scenarioSpan 
 	return span
 }
 
-// The turns of the action scenario.
+// The trace labels of the turns of the action scenario.
 const (
-	actionA1 = 11
-	actionA2 = 12
-	actionA3 = 13
+	ActionTurn1 = 11
+	ActionTurn2 = 12
+	ActionTurn3 = 13
 )
 
 // actionScenario is three turns and five tool calls. A1 (conversation ca, user alice): update_order (HTTP POST and a
@@ -273,13 +288,13 @@ const (
 // A2 (cb, bob): get_order (HTTP GET, 300 ms) at +1000. A3 (cc, no user, day 2): update_order (HTTP POST) at +1000.
 func actionScenario() []scenarioSpan {
 	var spans []scenarioSpan
-	spans = append(spans, toolSpans(actionA1, day1+"T09:00:00.000Z", "alice", "ca",
+	spans = append(spans, toolSpans(ActionTurn1, day1+"T09:00:00.000Z", "alice", "ca",
 		toolCall{label: 3, tool: "update_order", from: 100, to: 400, ops: []string{"http-post", "db-update"}},
 		toolCall{label: 4, tool: "get_order", from: 1000, to: 1100, ops: []string{"http-get"}},
 		toolCall{label: 5, tool: "get_order", from: 2000, to: 2500, failed: true})...)
-	spans = append(spans, toolSpans(actionA2, day1+"T10:00:00.000Z", "bob", "cb",
+	spans = append(spans, toolSpans(ActionTurn2, day1+"T10:00:00.000Z", "bob", "cb",
 		toolCall{label: 3, tool: "get_order", from: 1000, to: 1300, ops: []string{"http-get"}})...)
-	return append(spans, toolSpans(actionA3, day2+"T09:00:00.000Z", "", "cc",
+	return append(spans, toolSpans(ActionTurn3, day2+"T09:00:00.000Z", "", "cc",
 		toolCall{label: 3, tool: "update_order", from: 1000, to: 1100, ops: []string{"http-post"}})...)
 }
 
@@ -397,8 +412,8 @@ func chunkDrafts(t testing.TB) []scenarioSpan {
 func actionDrafts(t testing.TB) []scenarioSpan {
 	t.Helper()
 	return revision(t, actionScenario(),
-		spanPatch{actionA1, 3, map[string]any{"ctxflow.tool.name": "draft_tool"}},
-		spanPatch{actionA2, 3, map[string]any{"ctxflow.tool.name": "draft_tool"}})
+		spanPatch{ActionTurn1, 3, map[string]any{"ctxflow.tool.name": "draft_tool"}},
+		spanPatch{ActionTurn2, 3, map[string]any{"ctxflow.tool.name": "draft_tool"}})
 }
 
 // recordDrafts are wrong first versions of a record read of R1 and of two record writes.
@@ -454,4 +469,60 @@ func indexScenario() []scenarioSpan {
 		})
 	}
 	return spans
+}
+
+// ---- what the tests of the read API send on their own ----
+
+// IngestChunkScenario sends the chunk scenario to the environment of tenant, after a wrong first version of the LLM
+// call and of a retrieval of turn 1 (those spans exist twice in the ledger), then makes the receipt time of its spans
+// their event time.
+func IngestChunkScenario(t testing.TB, s *Server, tenant Tenant) {
+	t.Helper()
+	ingestVersions(t, s, tenant.Secret, chunkDrafts(t), chunkScenario())
+	alignReceived(t, tenant.EnvironmentID)
+}
+
+// IngestChunkTurn sends only the turn n (ChunkTurn1 to ChunkTurn4) of the chunk scenario to the environment of tenant.
+// The spans are received now, whatever their event time.
+func IngestChunkTurn(t testing.TB, s *Server, tenant Tenant, n int) {
+	t.Helper()
+	var turn []scenarioSpan
+	for _, sp := range chunkScenario() {
+		if sp.trace == n {
+			turn = append(turn, sp)
+		}
+	}
+	ingestScenario(t, s, tenant.Secret, turn)
+}
+
+// The trace labels of the two users of the erasure scenario.
+const (
+	ErasureDave  = 61
+	ErasureCarol = 62
+)
+
+// IngestErasureScenario sends two users to the environment of tenant, dated three and two hours before now, so that
+// the spans are received inside a window around now: dave (trace ErasureDave, conversation c-dave, tool t_dave) and
+// carol (trace ErasureCarol, conversation c-carol, tool t_carol with an HTTP GET). The HTTP span of carol's tool call
+// names no user, so it is sent before the rest of her trace.
+func IngestErasureScenario(t testing.TB, s *Server, tenant Tenant, now time.Time) {
+	t.Helper()
+	ago := func(hours time.Duration) string {
+		return now.Add(-hours * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
+	}
+	tool := func(name string) toolCall {
+		return toolCall{label: 3, tool: name, from: 100, to: 400, ops: []string{"http-get"}}
+	}
+	dave := toolSpans(ErasureDave, ago(3), "dave", "c-dave", tool("t_dave"))
+	var httpSpans, carol []scenarioSpan
+	for _, sp := range toolSpans(ErasureCarol, ago(2), "carol", "c-carol", tool("t_carol")) {
+		if sp.label == 30 {
+			httpSpans = append(httpSpans, sp)
+		} else {
+			carol = append(carol, sp)
+		}
+	}
+	for _, spans := range [][]scenarioSpan{dave, httpSpans, carol} {
+		ingestScenario(t, s, tenant.Secret, spans)
+	}
 }

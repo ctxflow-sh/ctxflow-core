@@ -95,3 +95,9 @@ func PostOneSpan(t testing.TB, s *Server, secret string) int {
 	body := RequestBody("it", NewSpan(SpanOptions{Name: "one-span", Trace: 1, Span: 1}))
 	return PostTraces(t, s, secret, body).Status
 }
+
+// ReadRepoFile reads a file of the checkout relative to the repository root (a fixture, for example).
+func ReadRepoFile(t testing.TB, rel string) []byte {
+	t.Helper()
+	return readFile(t, rel)
+}
