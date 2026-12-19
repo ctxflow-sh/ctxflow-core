@@ -72,7 +72,7 @@ func newOrganizationDeletionTableImpl(schemaName, tableName, alias string) organ
 	return organizationDeletionTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		TenantID:    TenantIDColumn,
 		RequestedAt: RequestedAtColumn,
 		RequestedBy: RequestedByColumn,

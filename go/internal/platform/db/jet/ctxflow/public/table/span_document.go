@@ -94,7 +94,7 @@ func newSpanDocumentTableImpl(schemaName, tableName, alias string) spanDocumentT
 	return spanDocumentTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:            IDColumn,
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,

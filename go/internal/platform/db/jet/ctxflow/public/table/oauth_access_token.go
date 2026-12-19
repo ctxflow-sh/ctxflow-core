@@ -96,7 +96,7 @@ func newOAuthAccessTokenTableImpl(schemaName, tableName, alias string) oAuthAcce
 	return oAuthAccessTokenTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:                      IDColumn,
 		Token:                   TokenColumn,
 		ClientID:                ClientIDColumn,

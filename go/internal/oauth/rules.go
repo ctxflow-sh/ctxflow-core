@@ -87,7 +87,7 @@ func parseHosts(name, raw string) ([]string, error) {
 		return nil, nil
 	}
 	var out []string
-	for _, item := range strings.Split(raw, ",") {
+	for item := range strings.SplitSeq(raw, ",") {
 		h := strings.ToLower(strings.TrimSpace(item))
 		if !hostName.MatchString(h) {
 			return nil, fmt.Errorf("%s must be a comma separated list of host names, without scheme, port or path (got %q)", name, strings.TrimSpace(item))
@@ -273,7 +273,7 @@ type Claims struct {
 
 // MaxAge is the cache lifetime a response allows (Cache-Control max-age), or def when it names none.
 func MaxAge(cacheControl string, def time.Duration) time.Duration {
-	for _, part := range strings.Split(cacheControl, ",") {
+	for part := range strings.SplitSeq(cacheControl, ",") {
 		k, v, _ := strings.Cut(strings.TrimSpace(part), "=")
 		if strings.EqualFold(k, "max-age") {
 			if n, err := strconv.Atoi(strings.Trim(v, `"`)); err == nil && n >= 0 {
@@ -308,7 +308,7 @@ func CIMDTTL(metadata []byte) time.Duration {
 // login, create and select_account, at least one, and none alone. The error text is part of the wire clients see.
 func ParsePrompt(raw string) (map[string]bool, error) {
 	set := map[string]bool{}
-	for _, token := range strings.Split(raw, " ") {
+	for token := range strings.SplitSeq(raw, " ") {
 		token = strings.TrimSpace(token)
 		switch token {
 		case "":

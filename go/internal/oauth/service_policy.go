@@ -410,7 +410,7 @@ func checkDCRContacts(body map[string]any) ([]string, *Refusal) {
 
 func checkDCRScope(body map[string]any) *Refusal {
 	s, _ := body["scope"].(string)
-	for _, sc := range strings.Fields(s) {
+	for sc := range strings.FieldsSeq(s) {
 		if !slices.Contains(supportedScopes, sc) {
 			return refuse("invalid_client_metadata", "scope "+sc+" is not allowed")
 		}
@@ -506,7 +506,7 @@ var cimdForbidden = []string{
 func cimdScopes(body map[string]any) []string {
 	s, _ := body["scope"].(string)
 	var keep []string
-	for _, sc := range strings.Fields(s) {
+	for sc := range strings.FieldsSeq(s) {
 		if slices.Contains(supportedScopes, sc) {
 			keep = append(keep, sc)
 		}
@@ -643,8 +643,8 @@ func ParseCIMDDocument(clientID, trustedOrigin string, body map[string]any) (CIM
 		grants = g
 	}
 	contacts, _ := stringList(body["contacts"])
-	return CIMDDocument{NewClient: NewClient{
+	return CIMDDocument{
 		Name: &name, URI: links["client_uri"], Icon: links["logo_uri"], TOS: links["tos_uri"], Policy: links["policy_uri"],
 		Contacts: contacts, RedirectURIs: redirects, GrantTypes: grants, ResponseTypes: []string{"code"}, Scopes: cimdScopes(body), AuthMethod: method, Jwks: jwks, JwksURI: jwksURI,
-	}}, nil
+	}, nil
 }

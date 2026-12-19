@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -118,9 +119,7 @@ func (a *Attributes) raw(key string) *anyValue { return a.values[key] }
 // keys in.
 func (a *Attributes) with(keys []string, extra map[string]*anyValue) *Attributes {
 	c := &Attributes{keys: append([]string(nil), a.keys...), values: make(map[string]*anyValue, len(a.values)+len(extra))}
-	for k, v := range a.values {
-		c.values[k] = v
-	}
+	maps.Copy(c.values, a.values)
 	for _, k := range keys {
 		if _, ok := c.values[k]; !ok {
 			c.keys = append(c.keys, k)

@@ -80,7 +80,7 @@ func newEvidenceChainFloorTableImpl(schemaName, tableName, alias string) evidenc
 	return evidenceChainFloorTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,
 		EnvironmentID: EnvironmentIDColumn,

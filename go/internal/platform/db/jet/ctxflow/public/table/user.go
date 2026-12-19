@@ -80,7 +80,7 @@ func newUserTableImpl(schemaName, tableName, alias string) userTable {
 	return userTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:            IDColumn,
 		Name:          NameColumn,
 		Email:         EmailColumn,

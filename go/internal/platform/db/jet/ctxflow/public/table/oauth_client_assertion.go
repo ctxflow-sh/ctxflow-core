@@ -70,7 +70,7 @@ func newOAuthClientAssertionTableImpl(schemaName, tableName, alias string) oAuth
 	return oAuthClientAssertionTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:        IDColumn,
 		ExpiresAt: ExpiresAtColumn,
 

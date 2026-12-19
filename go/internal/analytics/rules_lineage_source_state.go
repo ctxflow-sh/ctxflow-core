@@ -403,11 +403,11 @@ func confidenceOf(state string, perIndex []indexVerdict) string {
 // hashOriginOf is where the hash of the item came from: its span, an index or nowhere.
 func hashOriginOf(s evalSubject, perIndex []indexVerdict) *string {
 	if s.spanHash != nil {
-		return strp("span")
+		return new("span")
 	}
 	for _, p := range perIndex {
 		if (p.curCand && p.cur != nil && p.cur.sourceHash != nil) || (p.nxtCand && p.nxt != nil && p.nxt.sourceHash != nil) {
-			return strp("index")
+			return new("index")
 		}
 	}
 	return nil

@@ -480,10 +480,10 @@ func loadSourceVersions(ctx context.Context, tx db.TenantTx, env db.Environment,
 func versionFactOf(r SourceVersionsRow) VersionFacts {
 	fact := VersionFacts{VersionOrdinal: int(r.Ordinal)}
 	if r.ByVersion {
-		fact.Value = strp(r.Val)
+		fact.Value = new(r.Val)
 	}
 	if r.HasFirstAt {
-		fact.FirstSeenAt = strp(wire.ISO(r.FirstAt))
+		fact.FirstSeenAt = new(wire.ISO(r.FirstAt))
 	}
 	return fact
 }

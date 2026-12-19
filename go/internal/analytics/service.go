@@ -164,7 +164,7 @@ func readSources(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 	out.Items = sourceRows(page, series, titles, noIndex)
 	out.Totals = sourcesTotalsOf(totals, noIndex)
 	if len(rows) > p.Limit {
-		out.NextCursor = strp(encodeCursor(page[len(page)-1].RN, asOf.UnixMilli()))
+		out.NextCursor = new(encodeCursor(page[len(page)-1].RN, asOf.UnixMilli()))
 	}
 	return out, nil
 }
@@ -250,7 +250,7 @@ func deliveredIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Rang
 		return out, err
 	}
 	if m := missing([]Signal{SignalRetrievalIDs}, present); len(m) > 0 {
-		out.Result = unavailable[DeliveredContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+		out.Result = unavailable[DeliveredContent](missingSignalsReason(m), new(missingSignalsUnlockedBy(m)), firstGuidePath(m))
 		return out, nil
 	}
 	totals, docs, err := loadDelivered(ctx, tx, env, r.From, r.To)

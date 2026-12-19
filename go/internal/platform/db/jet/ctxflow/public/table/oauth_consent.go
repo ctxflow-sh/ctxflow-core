@@ -84,7 +84,7 @@ func newOAuthConsentTableImpl(schemaName, tableName, alias string) oAuthConsentT
 	return oAuthConsentTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:                      IDColumn,
 		ClientID:                ClientIDColumn,
 		UserID:                  UserIDColumn,

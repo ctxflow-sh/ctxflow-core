@@ -82,7 +82,7 @@ func newSpanChunkTableImpl(schemaName, tableName, alias string) spanChunkTable {
 	return spanChunkTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:            IDColumn,
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,

@@ -2,7 +2,7 @@ package analytics
 
 import (
 	"context"
-	"sort"
+	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
@@ -156,7 +156,7 @@ func sortedIDs(set map[int64]bool) []int64 {
 	for id := range set {
 		ids = append(ids, id)
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	slices.Sort(ids)
 	return ids
 }
 

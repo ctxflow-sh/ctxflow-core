@@ -80,7 +80,7 @@ func newJwksTableImpl(schemaName, tableName, alias string) jwksTable {
 	return jwksTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:         IDColumn,
 		PublicKey:  PublicKeyColumn,
 		PrivateKey: PrivateKeyColumn,

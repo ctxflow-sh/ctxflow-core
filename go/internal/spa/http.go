@@ -244,7 +244,7 @@ func cleanAssetPath(path string) string {
 	if p == "" {
 		return ""
 	}
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return ""
 		}

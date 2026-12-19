@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -136,10 +137,8 @@ func pickText(texts keyedRows, keys []string) *textRow {
 		return nil
 	}
 	for _, mk := range marker.OmittedKeys {
-		for _, k := range keys {
-			if mk == k {
-				return marker
-			}
+		if slices.Contains(keys, mk) {
+			return marker
 		}
 	}
 	return nil

@@ -76,7 +76,7 @@ func newEndUserErasureTraceTableImpl(schemaName, tableName, alias string) endUse
 	return endUserErasureTraceTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ErasureID:     ErasureIDColumn,
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,

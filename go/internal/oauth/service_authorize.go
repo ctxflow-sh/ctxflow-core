@@ -247,7 +247,7 @@ func (s *Service) loginStep(in AuthorizeRequest, req *authRequest) string {
 // removePrompt takes one value out of the prompt parameter (removePromptFromQuery of the plugin).
 func removePrompt(q url.Values, prompt string) {
 	var keep []string
-	for _, p := range strings.Split(q.Get("prompt"), " ") {
+	for p := range strings.SplitSeq(q.Get("prompt"), " ") {
 		if p != prompt && p != "" {
 			keep = append(keep, p)
 		}

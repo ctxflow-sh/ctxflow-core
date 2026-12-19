@@ -123,9 +123,10 @@ func loadStepArtifacts(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	}
 	for _, r := range refs {
 		a := of(r.SpanID)
-		item := stepArtifact{Position: int(r.Position), versionRef: versionRef{
-			Kind: r.ArtifactKind, Ref: r.ArtifactRef, VersionKey: versionKeyOf(r.VersionLabel, r.VersionHash), VersionLabel: r.VersionLabel,
-		}}
+		item := stepArtifact{
+			Position: int(r.Position),
+			Kind:     r.ArtifactKind, Ref: r.ArtifactRef, VersionKey: versionKeyOf(r.VersionLabel, r.VersionHash), VersionLabel: r.VersionLabel,
+		}
 		switch r.Direction {
 		case "input":
 			a.Inputs = append(a.Inputs, item)

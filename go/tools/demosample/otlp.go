@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -53,12 +54,8 @@ func decimalList(list []float64) attrValue {
 // plus returns a copy of a with the keys of extra added; extra wins on a clash.
 func (a attrs) plus(extra attrs) attrs {
 	merged := make(attrs, len(a)+len(extra))
-	for k, v := range a {
-		merged[k] = v
-	}
-	for k, v := range extra {
-		merged[k] = v
-	}
+	maps.Copy(merged, a)
+	maps.Copy(merged, extra)
 	return merged
 }
 

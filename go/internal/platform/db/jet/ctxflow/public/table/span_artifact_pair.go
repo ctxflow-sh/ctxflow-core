@@ -80,7 +80,7 @@ func newSpanArtifactPairTableImpl(schemaName, tableName, alias string) spanArtif
 	return spanArtifactPairTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:             IDColumn,
 		TenantID:       TenantIDColumn,
 		ProjectID:      ProjectIDColumn,

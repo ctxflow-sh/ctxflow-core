@@ -113,7 +113,7 @@ const (
 func ParseRoleList(values ...string) []string {
 	var out []string
 	for _, v := range values {
-		for _, r := range strings.Split(v, ",") {
+		for r := range strings.SplitSeq(v, ",") {
 			if r = strings.TrimSpace(r); r != "" {
 				out = append(out, r)
 			}

@@ -277,7 +277,7 @@ func truncatedTables(text string) []string {
 	}
 	list := truncateEndRE.Split(text[loc[1]:], 2)[0]
 	var tables []string
-	for _, t := range strings.Split(list, ",") {
+	for t := range strings.SplitSeq(list, ",") {
 		t = strings.TrimSpace(t)
 		if len(t) > 5 && strings.EqualFold(t[:5], "only ") {
 			t = strings.TrimSpace(t[5:])

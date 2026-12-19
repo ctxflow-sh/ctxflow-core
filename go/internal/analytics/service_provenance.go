@@ -307,7 +307,7 @@ func addConsumptions(d *draft, consumed []consumption, direction string) {
 		d.nodes.set(turn.ID, &provNode{turn: &turn})
 		d.edges = append(d.edges, ProvenanceEdge{
 			ID: "c:" + turn.TurnRef + ":" + c.nodeID, From: c.nodeID, To: turn.ID,
-			Kind: "consumption", Match: strp(c.match),
+			Kind: "consumption", Match: new(c.match),
 		})
 	}
 }

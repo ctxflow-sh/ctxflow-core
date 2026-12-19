@@ -76,7 +76,7 @@ func newMemberTableImpl(schemaName, tableName, alias string) memberTable {
 	return memberTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:             IDColumn,
 		OrganizationID: OrganizationIDColumn,
 		UserID:         UserIDColumn,

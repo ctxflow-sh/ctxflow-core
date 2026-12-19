@@ -96,7 +96,7 @@ func newEvidenceEventTableImpl(schemaName, tableName, alias string) evidenceEven
 	return evidenceEventTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:            IDColumn,
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,

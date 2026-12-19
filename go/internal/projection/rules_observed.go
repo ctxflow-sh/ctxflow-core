@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
 
@@ -140,7 +139,7 @@ func observedCommon(a *Attributes, c *observedColumns) error {
 	if err != nil {
 		return err
 	}
-	c.ObsEventID = ptrx.To(boundKey(eventID))
+	c.ObsEventID = new(boundKey(eventID))
 	resync, _ := a.boolean(semconv.ObserveResync)
 	c.ObsResync = &resync
 	c.ObsVersion = a.textPtr(semconv.ObserveVersion)
@@ -158,7 +157,7 @@ func observedIndexEvent(a *Attributes, c *observedColumns) error {
 	if err := observedCommon(a, c); err != nil {
 		return err
 	}
-	c.ObsKind = ptrx.To("index_event")
+	c.ObsKind = new("index_event")
 	index, err := required(a, semconv.ObserveIndex)
 	if err != nil {
 		return err
@@ -167,7 +166,7 @@ func observedIndexEvent(a *Attributes, c *observedColumns) error {
 	if err != nil {
 		return err
 	}
-	c.ObsIndexName, c.ObsChunkID = ptrx.To(boundKey(index)), ptrx.To(boundKey(chunk))
+	c.ObsIndexName, c.ObsChunkID = new(boundKey(index)), new(boundKey(chunk))
 	c.ObsTextHash = a.textPtr(semconv.ObserveTextHash)
 	c.ObsSourceID = a.keyPtr(semconv.SourceID)
 	c.ObsSourceVersion = a.textPtr(semconv.SourceVersion)
@@ -182,7 +181,7 @@ func observedSourceEvent(a *Attributes, c *observedColumns) error {
 	if err := observedCommon(a, c); err != nil {
 		return err
 	}
-	c.ObsKind = ptrx.To("source_event")
+	c.ObsKind = new("source_event")
 	source, err := required(a, semconv.ObserveSource)
 	if err != nil {
 		return err
@@ -191,7 +190,7 @@ func observedSourceEvent(a *Attributes, c *observedColumns) error {
 	if err != nil {
 		return err
 	}
-	c.ObsSourceName, c.ObsSourceID, c.ObsSourceKind = ptrx.To(boundKey(source)), ptrx.To(boundKey(sourceID)), ptrx.To("document")
+	c.ObsSourceName, c.ObsSourceID, c.ObsSourceKind = new(boundKey(source)), new(boundKey(sourceID)), new("document")
 	c.ObsSourceHash = a.textPtr(semconv.SourceHash)
 	c.ObsEtag = a.textPtr(semconv.ObserveEtag)
 	if c.ObsLastModified, err = observedTime(a, semconv.ObserveLastModified); err != nil {
@@ -202,7 +201,7 @@ func observedSourceEvent(a *Attributes, c *observedColumns) error {
 		return err
 	}
 	if size != nil {
-		c.ObsSize = ptrx.To(int64(*size))
+		c.ObsSize = new(int64(*size))
 	}
 	return nil
 }
@@ -226,9 +225,9 @@ func observedOf(a *Attributes, record *string, isRecordWrite bool) observedColum
 	if !isRecordWrite {
 		return observedColumns{}
 	}
-	c := observedColumns{ObsKind: ptrx.To("record_write")}
+	c := observedColumns{ObsKind: new("record_write")}
 	if record != nil {
-		c.ObsSourceKind = ptrx.To("record")
+		c.ObsSourceKind = new("record")
 		c.ObsDataSource = record
 	}
 	return c

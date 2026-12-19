@@ -255,8 +255,7 @@ func (h *Handler) readBody(w http.ResponseWriter, r *http.Request, gzipped bool)
 	}
 	wire, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return nil, nil
 		}
 		return nil, err

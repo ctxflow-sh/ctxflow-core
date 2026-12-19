@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -320,16 +321,12 @@ func (a *API) inlineRefs(v any, active []string) any {
 func flattenObject(s map[string]any) (map[string]any, []string) {
 	props := map[string]any{}
 	if p, ok := s["properties"].(map[string]any); ok {
-		for name, v := range p {
-			props[name] = v
-		}
+		maps.Copy(props, p)
 	}
 	required := stringList(s["required"])
 	for _, member := range objectList(s["allOf"]) {
 		p, r := flattenObject(member)
-		for name, v := range p {
-			props[name] = v
-		}
+		maps.Copy(props, p)
 		required = append(required, r...)
 	}
 	branches := objectList(s["anyOf"])

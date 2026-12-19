@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"maps"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
@@ -128,9 +129,7 @@ func twinClients(rows []pairRow) map[string]string {
 	}
 	transports := transportHosts(rows)
 	out := make(map[string]string, len(transports))
-	for k, v := range transports {
-		out[k] = v
-	}
+	maps.Copy(out, transports)
 	addPairedHosts(out, rows, hostsByPair(rows, transports))
 	addUnpairedServers(out, rows, clients, transports)
 	return out

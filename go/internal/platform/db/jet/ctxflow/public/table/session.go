@@ -84,7 +84,7 @@ func newSessionTableImpl(schemaName, tableName, alias string) sessionTable {
 	return sessionTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:                   IDColumn,
 		ExpiresAt:            ExpiresAtColumn,
 		Token:                TokenColumn,

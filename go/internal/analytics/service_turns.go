@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -422,12 +423,7 @@ func matchesTurnFilters(f conversationFacts, counts map[string]int, q Conversati
 }
 
 func anyTurn(turns []TurnView, f func(TurnView) bool) bool {
-	for _, t := range turns {
-		if f(t) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(turns, f)
 }
 
 func conversationSummaryOf(env db.Environment, cand candidate, f conversationFacts, counts map[string]int, kinds kindSet) ConversationSummary {

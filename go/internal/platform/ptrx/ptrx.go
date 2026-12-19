@@ -2,7 +2,9 @@
 package ptrx
 
 // To is a pointer to a copy of v.
-func To[T any](v T) *T { return &v }
+//
+//go:fix inline
+func To[T any](v T) *T { return new(v) }
 
 // Or is what p points to, or the zero value for nil.
 func Or[T any](p *T) T {

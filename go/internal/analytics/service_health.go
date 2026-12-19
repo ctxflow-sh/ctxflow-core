@@ -240,7 +240,7 @@ func readHealthStaleContext(ctx context.Context, tx db.TenantTx, env db.Environm
 	if !known {
 		return nil, nil
 	}
-	agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &r.From, To: &r.To}, StaleContextOptions{StaleSources: intp(maxAttention), TurnCounts: true})
+	agg, err := staleContextAggregate(ctx, tx, env, StaleContextScope{From: &r.From, To: &r.To}, StaleContextOptions{StaleSources: new(maxAttention), TurnCounts: true})
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +350,8 @@ type healthInputs struct {
 	days                                          []string
 }
 
-func intp(n int) *int { return &n }
+//go:fix inline
+func intp(n int) *int { return new(n) }
 
 // assembleHealth builds the response from the readings.
 func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in healthInputs) (HealthSummary, error) {

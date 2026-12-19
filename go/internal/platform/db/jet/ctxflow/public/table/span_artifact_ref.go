@@ -88,7 +88,7 @@ func newSpanArtifactRefTableImpl(schemaName, tableName, alias string) spanArtifa
 	return spanArtifactRefTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:            IDColumn,
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,

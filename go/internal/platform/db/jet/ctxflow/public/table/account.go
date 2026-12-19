@@ -92,7 +92,7 @@ func newAccountTableImpl(schemaName, tableName, alias string) accountTable {
 	return accountTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:                    IDColumn,
 		AccountID:             AccountIDColumn,
 		ProviderID:            ProviderIDColumn,

@@ -275,7 +275,7 @@ func parseRegistry(ts []byte) (registry, error) {
 		return r, errors.New("SEMCONV_VERSION not found in semconv.ts")
 	}
 	current := ""
-	for _, line := range strings.Split(string(ts), "\n") {
+	for line := range strings.SplitSeq(string(ts), "\n") {
 		switch {
 		case current != "":
 			if line == "} as const;" {

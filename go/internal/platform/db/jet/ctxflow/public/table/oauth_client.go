@@ -138,7 +138,7 @@ func newOAuthClientTableImpl(schemaName, tableName, alias string) oAuthClientTab
 	return oAuthClientTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:                               IDColumn,
 		ClientID:                         ClientIDColumn,
 		ClientSecret:                     ClientSecretColumn,

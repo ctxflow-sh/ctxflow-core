@@ -52,11 +52,11 @@ func endedOf(w *walkStep, input versionRef) *string {
 	case s.produced(keyOf(input)):
 		return nil
 	case w.step.Failed:
-		return strp("failed")
+		return new("failed")
 	case len(s.pairs) > 0:
-		return strp("discarded")
+		return new("discarded")
 	}
-	return strp("no_output")
+	return new("no_output")
 }
 
 func (s splitEdgeSet) routes(from, to string) bool {
@@ -210,7 +210,7 @@ func (b *graphBuilder) addEdge(e walkEdge) {
 		stepID = b.touchStep(e.step, e.depth)
 	}
 	from, to := b.ends(e, stepID)
-	pe := ProvenanceEdge{ID: e.kind[:1] + ":" + from + ">" + to, From: from, To: to, Kind: "derivation", Confidence: strp(e.link)}
+	pe := ProvenanceEdge{ID: e.kind[:1] + ":" + from + ">" + to, From: from, To: to, Kind: "derivation", Confidence: new(e.link)}
 	if e.kind == "input" {
 		pe.Ended = e.ended
 	}

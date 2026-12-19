@@ -65,8 +65,7 @@ func notFound(w http.ResponseWriter, _ *http.Request) {
 
 // fail answers a use-case error: a Failure, anything else as a logged 500.
 func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
-	var f *Failure
-	if errors.As(err, &f) {
+	if f, ok := errors.AsType[*Failure](err); ok {
 		writeFailure(w, f)
 		return
 	}

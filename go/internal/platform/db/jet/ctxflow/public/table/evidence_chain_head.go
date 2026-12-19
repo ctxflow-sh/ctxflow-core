@@ -76,7 +76,7 @@ func newEvidenceChainHeadTableImpl(schemaName, tableName, alias string) evidence
 	return evidenceChainHeadTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,
 		EnvironmentID: EnvironmentIDColumn,

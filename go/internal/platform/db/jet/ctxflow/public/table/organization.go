@@ -78,7 +78,7 @@ func newOrganizationTableImpl(schemaName, tableName, alias string) organizationT
 	return organizationTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:        IDColumn,
 		Name:      NameColumn,
 		Slug:      SlugColumn,

@@ -110,7 +110,7 @@ func first(a *Attributes, keys ...string) *string {
 // portOf is a TCP port from the first key that holds an integer from 0 to 65535.
 func portOf(a *Attributes, key string) *int {
 	if n, ok := a.number(key); ok && isSafeInteger(n) && n >= 0 && n <= 65535 {
-		return ptrx.To(int(n))
+		return new(int(n))
 	}
 	return nil
 }
@@ -149,7 +149,7 @@ func mcpToolServer(a *Attributes, s structure) *string {
 	if server := serverOf(a, s); server != nil {
 		return server
 	}
-	return ptrx.To(unknownMCPServer)
+	return new(unknownMCPServer)
 }
 
 // declaredOf is the declared operation and the own GraphQL type of the span, valid values only.
@@ -176,7 +176,7 @@ func statusOfCall(failed bool) string {
 // integerCode is a status code that is an integer from lo, as a column.
 func integerCode(a *Attributes, lo int) *int {
 	if n, ok := a.number(semconv.CallStatusCode); ok && isSafeInteger(n) && n >= float64(lo) {
-		return ptrx.To(int(n))
+		return new(int(n))
 	}
 	return nil
 }
@@ -184,7 +184,7 @@ func integerCode(a *Attributes, lo int) *int {
 func httpCall(a *Attributes, failed bool) call {
 	var method *string
 	if raw := first(a, semconv.CallOperation); raw != nil {
-		method = ptrx.To(operationaccess.NormalizeHTTPMethod(*raw))
+		method = new(operationaccess.NormalizeHTTPMethod(*raw))
 	}
 	template := first(a, semconv.CallTargetTemplate)
 	path := first(a, semconv.CallTarget)
@@ -197,7 +197,7 @@ func httpCall(a *Attributes, failed bool) call {
 	}
 	var derived *string
 	if template == nil && target != nil {
-		derived = ptrx.To(operationaccess.DeriveTemplate(*target))
+		derived = new(operationaccess.DeriveTemplate(*target))
 	}
 	// A path with no id in it is its own template: nothing was derived.
 	derivedTemplate := derived != nil && (target == nil || *derived != *target)
@@ -328,7 +328,7 @@ func requestOf(kind string, a *Attributes) requestFacts {
 	}
 	protocol, method := a.textPtr(semconv.CallProtocol), a.textPtr(semconv.CallOperation)
 	if protocol != nil && *protocol == "mcp" && method != nil {
-		facts := requestFacts{protocol: ptrx.To("mcp"), operation: method}
+		facts := requestFacts{protocol: new("mcp"), operation: method}
 		if *method == mcpToolsCall {
 			facts.target = a.textPtr(semconv.CtxflowToolName)
 		}
@@ -341,14 +341,14 @@ func requestOf(kind string, a *Attributes) requestFacts {
 	if raw == nil {
 		raw = a.textPtr(semconv.CallTarget)
 	}
-	facts := requestFacts{protocol: ptrx.To("http"), operation: ptrx.To(sliceUTF16(operationaccess.ToUpperJS(*method), 16))}
+	facts := requestFacts{protocol: new("http"), operation: new(sliceUTF16(operationaccess.ToUpperJS(*method), 16))}
 	if raw != nil {
 		if target := nilIfEmpty(operationaccess.SafeTarget(*raw)); target != nil {
-			facts.target = ptrx.To(sliceUTF16(*target, maxTarget))
+			facts.target = new(sliceUTF16(*target, maxTarget))
 		}
 	}
 	if n, ok := a.number(semconv.CallStatusCode); ok && isSafeInteger(n) && n >= 100 && n <= 599 {
-		facts.statusCode = ptrx.To(int(n))
+		facts.statusCode = new(int(n))
 	}
 	return facts
 }
@@ -361,15 +361,15 @@ func appColumnsOf(a *Attributes, s structure) (columns appColumns, pairID *strin
 	if c == nil {
 		c = &call{}
 	} else {
-		columns.AppAccess = ptrx.To(string(c.access))
-		columns.AppSide = ptrx.To(c.side)
+		columns.AppAccess = new(string(c.access))
+		columns.AppSide = new(c.side)
 		columns.AppTemplateDerive = &c.templateDerived
-		columns.AppAccessBasis = ptrx.To(string(c.accessBasis))
+		columns.AppAccessBasis = new(string(c.accessBasis))
 		columns.AppProtocolCall = &c.protocolCall
-		columns.AppStatus = ptrx.To(c.status)
+		columns.AppStatus = new(c.status)
 		columns.AppDeclaredOp, columns.AppGraphqlType = c.declaredOp, c.graphqlType
 		columns.AppScheme, columns.AppSystem = c.scheme, c.system
-		columns.AppProtocol = ptrx.To(c.protocol)
+		columns.AppProtocol = new(c.protocol)
 	}
 	pairID = c.pairID
 	columns.AppOperation = firstOf(c.operation, request.operation)
@@ -386,7 +386,7 @@ func appColumnsOf(a *Attributes, s structure) (columns appColumns, pairID *strin
 		columns.AppProtocol = request.protocol
 		// A request the span serves (`requestOf`) is a SERVER span.
 		if request.protocol != nil {
-			columns.AppSide = ptrx.To("server")
+			columns.AppSide = new("server")
 		}
 	}
 	if columns.AppGraphqlType == nil {

@@ -233,7 +233,7 @@ func malformedProto() error { return reject("malformed protobuf request") }
 // readVarint reads a varint; a value past 2^53 only needs to be "large".
 func (c *cursor) readVarint() (uint64, error) {
 	var result uint64
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		if c.pos >= len(c.body) {
 			return 0, malformedProto()
 		}

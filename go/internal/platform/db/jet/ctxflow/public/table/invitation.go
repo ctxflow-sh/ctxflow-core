@@ -82,7 +82,7 @@ func newInvitationTableImpl(schemaName, tableName, alias string) invitationTable
 	return invitationTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:             IDColumn,
 		OrganizationID: OrganizationIDColumn,
 		Email:          EmailColumn,

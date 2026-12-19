@@ -78,7 +78,7 @@ func newEndUserTraceTableImpl(schemaName, tableName, alias string) endUserTraceT
 	return endUserTraceTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,
 		EnvironmentID: EnvironmentIDColumn,

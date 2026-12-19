@@ -135,7 +135,7 @@ func firstError(errs ...error) error {
 func (in *provenanceInput) expandKeys() ([]string, error) {
 	var keys []string
 	var issues []apierr.ValidationIssue
-	for _, k := range strings.Split(in.Expand, ",") {
+	for k := range strings.SplitSeq(in.Expand, ",") {
 		if k == "" {
 			continue
 		}

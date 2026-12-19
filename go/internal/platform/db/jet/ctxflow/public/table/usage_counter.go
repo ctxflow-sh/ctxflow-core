@@ -76,7 +76,7 @@ func newUsageCounterTableImpl(schemaName, tableName, alias string) usageCounterT
 	return usageCounterTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,
 		EnvironmentID: EnvironmentIDColumn,

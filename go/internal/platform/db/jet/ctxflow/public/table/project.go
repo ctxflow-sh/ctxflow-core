@@ -84,7 +84,7 @@ func newProjectTableImpl(schemaName, tableName, alias string) projectTable {
 	return projectTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		ID:                IDColumn,
 		TenantID:          TenantIDColumn,
 		Name:              NameColumn,

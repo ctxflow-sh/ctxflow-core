@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 )
@@ -162,9 +163,9 @@ func startText(a Around) string {
 // StepsAbove are the steps among the ancestors, outermost first.
 func StepsAbove(ancestors []Around) []Around {
 	var out []Around
-	for i := len(ancestors) - 1; i >= 0; i-- {
-		if ancestors[i].IsStep() {
-			out = append(out, ancestors[i])
+	for _, ancestor := range slices.Backward(ancestors) {
+		if ancestor.IsStep() {
+			out = append(out, ancestor)
 		}
 	}
 	return out

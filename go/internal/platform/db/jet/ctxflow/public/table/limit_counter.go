@@ -74,7 +74,7 @@ func newLimitCounterTableImpl(schemaName, tableName, alias string) limitCounterT
 	return limitCounterTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		//Columns
+		// Columns
 		TenantID: TenantIDColumn,
 		Name:     NameColumn,
 		Period:   PeriodColumn,
