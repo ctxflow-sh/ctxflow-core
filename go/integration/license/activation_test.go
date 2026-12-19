@@ -281,7 +281,7 @@ func (a *activationSuite) instanceAdmins(t *testing.T) {
 
 	// Listed but not verified: 403.
 	harness.Exec(t, `update "user" set email_verified = false where email = $1`, a.email)
-	defer harness.Exec(t, `update "user" set email_verified = true where email = $1`, a.email)
+	t.Cleanup(func() { harness.Exec(t, `update "user" set email_verified = true where email = $1`, a.email) })
 	harness.AssertErrorCode(t, a.post(t, listed, "/api/v1/license/renew", nil), http.StatusForbidden, "FORBIDDEN")
 }
 
