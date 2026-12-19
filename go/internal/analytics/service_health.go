@@ -350,8 +350,6 @@ type healthInputs struct {
 	days                                          []string
 }
 
-//go:fix inline
-func intp(n int) *int { return new(n) }
 
 // assembleHealth builds the response from the readings.
 func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in healthInputs) (HealthSummary, error) {

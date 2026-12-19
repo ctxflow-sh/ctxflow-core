@@ -20,15 +20,15 @@ func Issue(message string) *apierr.Error {
 	return apierr.NewValidation([]apierr.ValidationIssue{{Path: []any{"name"}, Message: message}})
 }
 
-// Trim trims a name and checks its length: 1 to max characters after trimming, as the contract schemas do. It counts UTF-16 code units (the length of a JavaScript string, which clients check), so a character outside the basic plane
+// Trim trims a name and checks its length: 1 to maxLen characters after trimming, as the contract schemas do. It counts UTF-16 code units (the length of a JavaScript string, which clients check), so a character outside the basic plane
 // counts twice. The error is VALIDATION on the field "name".
-func Trim(name string, max int) (string, error) {
+func Trim(name string, maxLen int) (string, error) {
 	name = strings.TrimSpace(name)
 	switch n := len(utf16.Encode([]rune(name))); {
 	case n < 1:
 		return "", Issue("expected length >= 1")
-	case n > max:
-		return "", Issue("expected length <= " + strconv.Itoa(max))
+	case n > maxLen:
+		return "", Issue("expected length <= " + strconv.Itoa(maxLen))
 	}
 	return name, nil
 }

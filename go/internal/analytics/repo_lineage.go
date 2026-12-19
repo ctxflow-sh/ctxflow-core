@@ -76,10 +76,7 @@ type itemBody struct {
 
 // sliceItemOf is the slice item of a row of the slice or probe query.
 func sliceItemOf(b itemBody) (sliceItem, error) {
-	declared, err := declaredOf(b.Declared)
-	if err != nil {
-		return sliceItem{}, err
-	}
+	declared := declaredOf(b.Declared)
 	item := LineageItem{Kind: b.Kind, ItemRef: b.ItemRef, Verifiable: b.Verifiable, Declared: declared}
 	if b.T != nil {
 		t := int64(math.Round(*b.T))

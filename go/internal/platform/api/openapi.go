@@ -372,7 +372,8 @@ func filterPublic(root map[string]any) {
 func pruneComponents(root map[string]any) {
 	comps, _ := root["components"].(map[string]any)
 	schemas, _ := comps["schemas"].(map[string]any)
-	for schemas != nil && removeUnreferenced(root, schemas) {
+	for removed := schemas != nil; removed; {
+		removed = removeUnreferenced(root, schemas)
 	}
 }
 

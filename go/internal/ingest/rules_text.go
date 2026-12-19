@@ -118,12 +118,12 @@ func kvListText(entries []KeyValue) string {
 	return "{" + strings.Join(parts, ",") + "}"
 }
 
-// cutUTF8 is the first max UTF-8 bytes of text, cut at a code point boundary.
-func cutUTF8(text string, max int) string {
-	if len(text) <= max {
+// cutUTF8 is the first limit UTF-8 bytes of text, cut at a code point boundary.
+func cutUTF8(text string, limit int) string {
+	if len(text) <= limit {
 		return text
 	}
-	end := max
+	end := limit
 	// Back off continuation bytes (10xxxxxx) so the cut never splits a code point.
 	for end > 0 && text[end]&0xc0 == 0x80 {
 		end--

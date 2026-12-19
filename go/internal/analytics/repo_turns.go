@@ -85,10 +85,7 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 		if !ok {
 			continue
 		}
-		declared, err := declaredOf(r.Declared)
-		if err != nil {
-			return nil, err
-		}
+		declared := declaredOf(r.Declared)
 		out[spanID] = append(out[spanID], ItemRow{
 			CallSpanID: spanID, Rank: int(r.Rank), ItemRef: r.ItemRef, Score: r.Score, Kind: r.Kind, ContentHash: r.ContentHash,
 			TextHash: r.TextHash, Declared: declared, Verifiable: r.Verifiable, Identified: r.Identified,
@@ -98,22 +95,22 @@ func loadItems(ctx context.Context, tx db.TenantTx, env db.Environment, calls []
 }
 
 // declaredOf is the declared source attributes of an item; nil when it declared none.
-func declaredOf(raw []byte) (map[string]string, error) {
+func declaredOf(raw []byte) map[string]string {
 	if len(raw) == 0 {
-		return nil, nil
+		return nil
 	}
-	var any map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &any); err != nil {
-		return nil, nil // a declared value that is no object is no declaration
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &attrs); err != nil {
+		return nil // a declared value that is no object is no declaration
 	}
-	out := make(map[string]string, len(any))
-	for k, v := range any {
+	out := make(map[string]string, len(attrs))
+	for k, v := range attrs {
 		var s string
 		if json.Unmarshal(v, &s) == nil {
 			out[k] = s
 		}
 	}
-	return out, nil
+	return out
 }
 
 // candidate is a conversation of the filters: its key and when it was first and last seen.

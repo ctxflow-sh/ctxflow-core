@@ -350,7 +350,7 @@ func (s *Service) readRunModel(ctx context.Context, c tenant.Context, environmen
 
 // PipelineRunGraph is the step graph of a run.
 func (s *Service) PipelineRunGraph(ctx context.Context, c tenant.Context, environmentID, runRef string) (out PipelineRunGraph, err error) {
-	err = s.readRunModel(ctx, c, environmentID, runRef, func(env db.Environment, model *runModel, truncated bool) error {
+	err = s.readRunModel(ctx, c, environmentID, runRef, func(_ db.Environment, model *runModel, truncated bool) error {
 		out = PipelineRunGraph{Nodes: model.Nodes, Edges: model.Edges, Truncated: truncated}
 		return nil
 	})
@@ -382,7 +382,7 @@ func decodeItemCursor(cursor string) (*[3]string, bool) {
 
 // PipelineRunItems is a page of the items of a run and its kinds.
 func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, environmentID, runRef string, q RunItemsQuery) (out RunItemsPage, err error) {
-	err = s.readRunModel(ctx, c, environmentID, runRef, func(env db.Environment, model *runModel, truncated bool) error {
+	err = s.readRunModel(ctx, c, environmentID, runRef, func(_ db.Environment, model *runModel, truncated bool) error {
 		f := itemsFilter{Kind: optText(q.Kind), Edge: optText(q.Edge), Step: optText(q.Step), Limit: q.Limit}
 		if q.Cursor != "" {
 			after, ok := decodeItemCursor(q.Cursor)

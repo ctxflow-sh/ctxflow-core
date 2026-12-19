@@ -139,16 +139,16 @@ type Effective map[string]float64
 // Check is LIMIT_EXCEEDED when one more would pass a count limit; current is the count that exists. A limit below the
 // current use only stops new items.
 func (e Effective) Check(name Name, current int64) error {
-	if max, ok := e[string(name)]; ok && float64(current) >= max {
-		return apierr.NewLimitExceeded(string(name), max)
+	if ceiling, ok := e[string(name)]; ok && float64(current) >= ceiling {
+		return apierr.NewLimitExceeded(string(name), ceiling)
 	}
 	return nil
 }
 
 // CheckCeiling is LIMIT_EXCEEDED when value is above the limit (equal passes).
 func (e Effective) CheckCeiling(name Name, value float64) error {
-	if max, ok := e[string(name)]; ok && value > max {
-		return apierr.NewLimitExceeded(string(name), max)
+	if ceiling, ok := e[string(name)]; ok && value > ceiling {
+		return apierr.NewLimitExceeded(string(name), ceiling)
 	}
 	return nil
 }
@@ -156,8 +156,8 @@ func (e Effective) CheckCeiling(name Name, value float64) error {
 // CheckCeilingOrForever is CheckCeiling for a setting where nil means "no end": nil is above any limit.
 func (e Effective) CheckCeilingOrForever(name Name, value *int) error {
 	if value == nil {
-		if max, ok := e[string(name)]; ok {
-			return apierr.NewLimitExceeded(string(name), max)
+		if ceiling, ok := e[string(name)]; ok {
+			return apierr.NewLimitExceeded(string(name), ceiling)
 		}
 		return nil
 	}
@@ -167,20 +167,20 @@ func (e Effective) CheckCeilingOrForever(name Name, value *int) error {
 // CapToLimit is a default for a setting with a ceiling: value capped at the limit, and the limit itself when value is
 // nil ("no end"). Without a limit, value as it is.
 func (e Effective) CapToLimit(name Name, value *float64) *float64 {
-	max, ok := e[string(name)]
+	ceiling, ok := e[string(name)]
 	if !ok {
 		return value
 	}
-	if value == nil || *value > max {
-		return &max
+	if value == nil || *value > ceiling {
+		return &ceiling
 	}
 	return value
 }
 
 // Cap is value capped at the limit; without a limit, value as it is.
 func (e Effective) Cap(name Name, value int) int {
-	if max, ok := e[string(name)]; ok {
-		return int(math.Min(float64(value), max))
+	if ceiling, ok := e[string(name)]; ok {
+		return int(math.Min(float64(value), ceiling))
 	}
 	return value
 }
@@ -188,8 +188,8 @@ func (e Effective) Cap(name Name, value int) int {
 // CapNullable is Cap for a setting where nil means "no end": the limit itself when there is one.
 func (e Effective) CapNullable(name Name, value *int) *int {
 	if value == nil {
-		if max, ok := e[string(name)]; ok {
-			n := int(max)
+		if ceiling, ok := e[string(name)]; ok {
+			n := int(ceiling)
 			return &n
 		}
 		return nil

@@ -259,8 +259,8 @@ type window struct {
 	count int
 }
 
-// allow counts one use of key and reports whether it is within max uses per span.
-func (w *windows) allow(key string, max int, span time.Duration, now time.Time) bool {
+// allow counts one use of key and reports whether it is within the given number of uses per span.
+func (w *windows) allow(key string, uses int, span time.Duration, now time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	cur, ok := w.entries[key]
@@ -276,7 +276,7 @@ func (w *windows) allow(key string, max int, span time.Duration, now time.Time) 
 	}
 	cur.count++
 	w.entries[key] = cur
-	return cur.count <= max
+	return cur.count <= uses
 }
 
 // plainError answers with the envelope of a plain HTTP error: the generic code of the status, never defined.

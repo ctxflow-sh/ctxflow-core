@@ -310,11 +310,11 @@ func (rt *routes) setActive(c *call) (any, error) {
 		return nil, err
 	}
 	ref := OrgRef{Slug: b.OrganizationSlug}
-	clear := b.OrganizationID.Set && b.OrganizationID.Value == nil
+	drop := b.OrganizationID.Set && b.OrganizationID.Value == nil
 	if b.OrganizationID.Value != nil {
 		ref.ID = *b.OrganizationID.Value
 	}
-	o, err := rt.svc.SetActive(c.r.Context(), caller, ref, clear)
+	o, err := rt.svc.SetActive(c.r.Context(), caller, ref, drop)
 	if err != nil || o == nil {
 		return nil, err
 	}

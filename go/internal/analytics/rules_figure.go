@@ -53,8 +53,6 @@ func unavailable[T any](reason string, unlockedBy, docsPath *string) Figure[T] {
 	return Figure[T]{Status: "unavailable", Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
 }
 
-//go:fix inline
-func strp(s string) *string { return new(s) }
 
 // ratioOf is a numerator over a denominator above 0.
 func ratioOf(numerator, denominator int) Ratio {
