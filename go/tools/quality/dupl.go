@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -58,6 +60,13 @@ func countClones(fsys fs.FS, dir string, scope duplScope) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if scope.inModule {
+		var cleanup func()
+		if files, cleanup, err = unqualified(files, dir); err != nil {
+			return 0, err
+		}
+		defer cleanup()
+	}
 	feed := make(chan string)
 	go func() {
 		defer close(feed)
@@ -86,6 +95,44 @@ func countClones(fsys fs.FS, dir string, scope duplScope) (int, error) {
 		}
 	}
 	return count, nil
+}
+
+// harnessQualifier is how a test package names the shared helpers: harness.StartServer.
+var harnessQualifier = regexp.MustCompile(`\bharness\.`)
+
+// unqualified copies the files of the integration module into a temporary directory with the `harness.` qualifier taken
+// out, and returns the copies. A helper pasted from the harness into a test package then has the same tokens as the
+// original: with the qualifier the selector expressions differ, and the clone falls under the threshold. The names of the
+// copies keep the path of the original, so the groups still point at it. cleanup removes the directory.
+func unqualified(files []string, root string) (copies []string, cleanup func(), err error) {
+	tmp, err := os.MkdirTemp("", "quality-dupl-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup = func() { _ = os.RemoveAll(tmp) }
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		out := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		if err := os.WriteFile(out, harnessQualifier.ReplaceAll(src, nil), 0o600); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		copies = append(copies, out)
+	}
+	return copies, cleanup, nil
 }
 
 // duplFiles lists the files that count for the metric, as paths on disk.

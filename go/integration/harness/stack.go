@@ -69,8 +69,8 @@ func binaryPath() string {
 }
 
 // compose runs docker compose for one project; CTXFLOW_PG_PORT=0 lets Docker pick a free host port.
-func compose(project string, args ...string) (string, error) {
-	cmd := exec.CommandContext(context.Background(), "docker", "compose")
+func compose(ctx context.Context, project string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "docker", "compose")
 	cmd.Args = append(cmd.Args, args...)
 	cmd.Dir = RepoRoot
 	cmd.Stderr = os.Stderr
@@ -129,12 +129,12 @@ func goEnv() ([]string, error) {
 
 // buildBinary builds the server once with the testbuild tag (the test-only routes). The web app is not bundled (that
 // needs node): the servers serve a placeholder index.html from CTXFLOW_SPA_DIR instead, see writeSPAPlaceholder.
-func buildBinary(out string) error {
+func buildBinary(ctx context.Context, out string) error {
 	env, err := goEnv()
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(context.Background(), "go", "build", "-tags", "testbuild", "-o")
+	cmd := exec.CommandContext(ctx, "go", "build", "-tags", "testbuild", "-o")
 	cmd.Args = append(cmd.Args, out, "./cmd/ctxflow")
 	cmd.Dir = GoDir
 	cmd.Env = env
@@ -143,8 +143,8 @@ func buildBinary(out string) error {
 }
 
 // migrate applies the goose migrations to the empty database as the owner role.
-func migrate(bin, ownerURL string) error {
-	cmd := exec.CommandContext(context.Background(), bin, "migrate")
+func migrate(ctx context.Context, bin, ownerURL string) error {
+	cmd := exec.CommandContext(ctx, bin, "migrate")
 	cmd.Env = append(os.Environ(), "CTXFLOW_DATABASE_MIGRATION_URL="+ownerURL)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
@@ -153,17 +153,17 @@ func migrate(bin, ownerURL string) error {
 // SetupStack starts Postgres, builds the binary, migrates the database and makes the template. With all three
 // CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set (CI) it uses that database; with only some of them it fails;
 // with none it starts the compose postgres under the project ctxflow-it-<pid> on a free port and removes it
-// (with its volume) on Down. CTXFLOW_IT_GO_BIN names a prebuilt binary and skips the build.
-func SetupStack() (st *Stack, err error) {
+// (with its volume) on Down. A failure, or the cancel of ctx (an interrupt), removes what was started before it returns. CTXFLOW_IT_GO_BIN names a prebuilt binary and skips the build.
+func SetupStack(ctx context.Context) (_ *Stack, err error) {
 	admin, owner, app, external, err := externalURLs()
 	if err != nil {
 		return nil, err
 	}
 	project := fmt.Sprintf("ctxflow-it-%d", os.Getpid())
-	st = &Stack{}
+	st := &Stack{}
 	st.Down = func() {
 		if !external {
-			_, _ = compose(project, "down", "-v")
+			_, _ = compose(context.Background(), project, "down", "-v")
 		} else {
 			dropDatabase(st.AdminURL, templateDB)
 		}
@@ -171,20 +171,19 @@ func SetupStack() (st *Stack, err error) {
 	defer func() {
 		if err != nil {
 			st.Down()
-			st = nil
 		}
 	}()
 	if !external {
-		if admin, owner, app, err = startPostgres(project); err != nil {
+		if admin, owner, app, err = startPostgres(ctx, project); err != nil {
 			return nil, err
 		}
 	}
 	st.AdminURL, st.OwnerURL, st.AppURL = admin, owner, app
 	st.Bin = binaryPath()
-	if err = prepareBinary(st.Bin); err != nil {
+	if err = prepareBinary(ctx, st.Bin); err != nil {
 		return nil, err
 	}
-	if err = migrate(st.Bin, st.OwnerURL); err != nil {
+	if err = migrate(ctx, st.Bin, st.OwnerURL); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	if err = createTemplate(st.AdminURL); err != nil {
@@ -194,9 +193,9 @@ func SetupStack() (st *Stack, err error) {
 }
 
 // prepareBinary builds the binary, or checks the prebuilt one named by CTXFLOW_IT_GO_BIN.
-func prepareBinary(bin string) error {
+func prepareBinary(ctx context.Context, bin string) error {
 	if os.Getenv("CTXFLOW_IT_GO_BIN") == "" {
-		if err := buildBinary(bin); err != nil {
+		if err := buildBinary(ctx, bin); err != nil {
 			return fmt.Errorf("build: %w", err)
 		}
 		return nil
@@ -208,11 +207,11 @@ func prepareBinary(bin string) error {
 }
 
 // startPostgres starts the compose postgres of the project on a free port and returns the three URLs.
-func startPostgres(project string) (admin, owner, app string, err error) {
-	if _, err = compose(project, "up", "-d", "--wait", "postgres"); err != nil {
+func startPostgres(ctx context.Context, project string) (admin, owner, app string, err error) {
+	if _, err = compose(ctx, project, "up", "-d", "--wait", "postgres"); err != nil {
 		return "", "", "", fmt.Errorf("compose up: %w", err)
 	}
-	mapped, err := compose(project, "port", "postgres", "5432")
+	mapped, err := compose(ctx, project, "port", "postgres", "5432")
 	if err != nil {
 		return "", "", "", fmt.Errorf("compose port: %w", err)
 	}
@@ -230,22 +229,15 @@ const templateDB = "ctxflow_it_template"
 // postgresErrorObjectInUse is SQLSTATE 55006: the template database has connections.
 const postgresErrorObjectInUse = "55006"
 
-// postgresErrorDuplicateDatabase is SQLSTATE 42P04: the database already exists.
-const postgresErrorDuplicateDatabase = "42P04"
-
-// createTemplate copies the freshly migrated database into templateDB, before any client connects to it. A template
-// that already exists (a second run on an external database) is kept.
+// createTemplate copies the freshly migrated database into templateDB, before any client connects to it. A template left
+// by an interrupted run of an external database is dropped first: it may hold older migrations.
 func createTemplate(adminURL string) error {
 	u, err := url.Parse(adminURL)
 	if err != nil {
 		return err
 	}
-	err = copyDatabase(adminURL, templateDB, strings.TrimPrefix(u.Path, "/"))
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == postgresErrorDuplicateDatabase {
-		return nil
-	}
-	return err
+	dropDatabase(adminURL, templateDB)
+	return copyDatabase(adminURL, templateDB, strings.TrimPrefix(u.Path, "/"))
 }
 
 // copyDatabase makes the database name from the template database source. Two copies at once both read the template,

@@ -63,6 +63,10 @@ linters:
               desc: use the standard errors package
             - pkg: io/ioutil
               desc: deprecated, use os and io
+            - pkg: github.com/ctxflow-sh/ctxflow-core/go/internal
+              desc: the integration suite is black-box and a module of its own; it never imports the core
+            - pkg: github.com/ctxflow-sh/ctxflow-core/go/cmd
+              desc: the integration suite is black-box and a module of its own; it never imports the core
 
 formatters:
   exclusions:

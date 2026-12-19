@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -33,26 +34,34 @@ var (
 // run goes: `make -C go integration`) the stack is the one in the CTXFLOW_IT_* variables and nothing is built or
 // migrated here. Without it (one package run alone) the stack is set up here, and removed at the end.
 func Run(m *testing.M) int {
-	st, err := stack()
+	// An interrupt cancels the setup (its subprocesses stop and it removes what it started) and, later, runs the cleanup.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := stack(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "integration setup:", err)
 		return 1
 	}
 	pkgDB := "it_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
+	var once sync.Once
 	cleanup := func() {
-		dropDatabase(st.AdminURL, pkgDB)
-		if st.Down != nil {
-			st.Down()
-		}
+		once.Do(func() {
+			dropDatabase(st.AdminURL, pkgDB)
+			if st.Down != nil {
+				st.Down()
+			}
+		})
 	}
 	defer cleanup()
-	// An interrupted run still removes its database and its compose project.
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	finished := make(chan struct{})
+	defer close(finished)
 	go func() {
-		<-stop
-		cleanup()
-		os.Exit(130)
+		select {
+		case <-ctx.Done():
+			cleanup()
+			os.Exit(130)
+		case <-finished:
+		}
 	}()
 	if err := copyDatabase(st.AdminURL, pkgDB, templateDB); err != nil {
 		fmt.Fprintln(os.Stderr, "integration setup: package database:", err)
@@ -73,9 +82,9 @@ func Run(m *testing.M) int {
 }
 
 // stack returns the prepared stack of the environment, or sets one up (and then Down removes it).
-func stack() (*Stack, error) {
+func stack(ctx context.Context) (*Stack, error) {
 	if os.Getenv("CTXFLOW_IT_PREPARED") == "" {
-		return SetupStack()
+		return SetupStack(ctx)
 	}
 	admin, owner, app, external, err := externalURLs()
 	if err != nil || !external {

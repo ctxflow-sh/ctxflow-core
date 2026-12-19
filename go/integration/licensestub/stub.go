@@ -271,7 +271,10 @@ func readObject(r *http.Request) (map[string]any, error) {
 	if err := json.Unmarshal(data, &v); err != nil {
 		return nil, err
 	}
-	obj, _ := v.(map[string]any)
+	obj, isObj := v.(map[string]any)
+	if !isObj {
+		obj = map[string]any{}
+	}
 	return obj, nil
 }
 
@@ -288,6 +291,22 @@ func field(m map[string]any, key string) string {
 		return ""
 	}
 	return fmt.Sprint(v)
+}
+
+// requiredString reads a field that must be present and a string (it may be empty), as z.string() does.
+func requiredString(b map[string]any, key string) (string, bool) {
+	v, isStr := b[key].(string)
+	return v, isStr
+}
+
+// optionalString reads an optional field that, when present, must be a non-empty string (z.string().min(1).optional()).
+func optionalString(b map[string]any, key string) (v string, valid bool) {
+	raw, present := b[key]
+	if !present {
+		return "", true
+	}
+	v, isStr := raw.(string)
+	return v, isStr && v != ""
 }
 
 func keys(m map[string]any) []string {
@@ -457,7 +476,7 @@ func (s *Stub) handleControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := readObject(r)
-	if err != nil || body == nil {
+	if err != nil {
 		reply(w, http.StatusBadRequest, map[string]any{"error": "bad_request"})
 		return
 	}
@@ -510,24 +529,11 @@ func (s *Stub) route(path string, b map[string]any) answer {
 	case "/control/push-org-cert":
 		return s.pushOrgCert(b)
 	case "/control/cancel":
-		if text(b, "key") == "" {
-			return badRequest
-		}
-		l := s.licenses[text(b, "key")]
-		if l == nil {
-			return notFound
-		}
-		l.cancelled = true
-		return ok(nil)
+		return s.cancel(b)
 	case "/control/bind":
-		if l := s.licenses[text(b, "key")]; l != nil {
-			l.instances[text(b, "instance_id")] = 0
-		}
-		return ok(nil)
+		return s.bind(b)
 	case "/control/activation-token":
-		token := base64.RawURLEncoding.EncodeToString(randomBytes(24))
-		s.activationTokens[token] = text(b, "key")
-		return ok(map[string]any{"activation_token": token})
+		return s.activationToken(b)
 	case "/control/clock":
 		f, isNum := b["offset_seconds"].(float64)
 		if !isNum || f != float64(int64(f)) {
@@ -556,6 +562,41 @@ func (s *Stub) route(path string, b map[string]any) answer {
 	return notFound
 }
 
+func (s *Stub) cancel(b map[string]any) answer {
+	key, valid := requiredString(b, "key")
+	if !valid {
+		return badRequest
+	}
+	l := s.licenses[key]
+	if l == nil {
+		return notFound
+	}
+	l.cancelled = true
+	return ok(nil)
+}
+
+func (s *Stub) bind(b map[string]any) answer {
+	key, validKey := requiredString(b, "key")
+	instance, validInstance := requiredString(b, "instance_id")
+	if !validKey || !validInstance {
+		return badRequest
+	}
+	if l := s.licenses[key]; l != nil {
+		l.instances[instance] = 0
+	}
+	return ok(nil)
+}
+
+func (s *Stub) activationToken(b map[string]any) answer {
+	key, valid := requiredString(b, "key")
+	if !valid {
+		return badRequest
+	}
+	token := base64.RawURLEncoding.EncodeToString(randomBytes(24))
+	s.activationTokens[token] = key
+	return ok(map[string]any{"activation_token": token})
+}
+
 func newLicenseID() string { return "lic_" + hex.EncodeToString(randomBytes(6)) }
 
 func (s *Stub) setLicense(b map[string]any) answer {
@@ -568,10 +609,12 @@ func (s *Stub) setLicense(b map[string]any) answer {
 	if known != nil {
 		*l = *known
 	}
-	if plan := text(b, "plan"); plan != "" {
-		l.plan = plan
-	} else if _, has := b["plan"]; has {
+	plan, validPlan := optionalString(b, "plan")
+	if !validPlan {
 		return badRequest
+	}
+	if plan != "" {
+		l.plan = plan
 	}
 	features, hasFeatures, valid := stringList(b, "features")
 	maxInstances, hasMax, validMax := positiveInt(b, "max_instances")
@@ -623,14 +666,16 @@ func (s *Stub) setOrgLicense(b map[string]any) answer {
 	features, _, validFeatures := stringList(b, "features")
 	limits, validLimits := limitValues(b)
 	periodEnd, hasEnd, validEnd := positiveInt(b, "period_end")
-	if orgID == "" || instanceID == "" || !validFeatures || !validLimits || !validEnd {
+	plan, validPlan := optionalString(b, "plan")
+	certOrgID, validCert := optionalString(b, "cert_org_id")
+	if orgID == "" || instanceID == "" || !validFeatures || !validLimits || !validEnd || !validPlan || !validCert {
 		return badRequest
 	}
-	l := &orgLicense{id: newLicenseID(), instanceID: instanceID, plan: "plan_a", features: features, limits: limits, certOrgID: text(b, "cert_org_id")}
+	l := &orgLicense{id: newLicenseID(), instanceID: instanceID, plan: "plan_a", features: features, limits: limits, certOrgID: certOrgID}
 	if known := s.orgLicenses[orgID]; known != nil {
 		l.id = known.id
 	}
-	if plan := text(b, "plan"); plan != "" {
+	if plan != "" {
 		l.plan = plan
 	}
 	if l.limits == nil {
@@ -646,8 +691,9 @@ func (s *Stub) setOrgLicense(b map[string]any) answer {
 
 // pushOrgCert pushes the cert of an org to a core (POST <core_url>/api/license/org-cert) and returns its status.
 func (s *Stub) pushOrgCert(b map[string]any) answer {
-	orgID, coreURL := text(b, "org_id"), text(b, "core_url")
-	if orgID == "" || coreURL == "" {
+	orgID, validOrg := requiredString(b, "org_id")
+	coreURL, validURL := requiredString(b, "core_url")
+	if !validOrg || !validURL {
 		return badRequest
 	}
 	l := s.orgLicenses[orgID]
@@ -670,7 +716,7 @@ func (s *Stub) pushOrgCert(b map[string]any) answer {
 	resp, err := client.Do(req)
 	s.mu.Lock()
 	if err != nil {
-		return answer{http.StatusBadGateway, map[string]any{"error": err.Error()}}
+		return badRequest // the stub answers a failed push as a bad request, as its first version did
 	}
 	_ = resp.Body.Close()
 	return ok(map[string]any{"status": resp.StatusCode})

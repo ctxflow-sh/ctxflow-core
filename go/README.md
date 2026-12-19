@@ -61,15 +61,13 @@ All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `c
 
 ## Integration and e2e tests
 
-Where each level lives: unit tests next to the code in `internal/`, integration tests in `integration/<domain>/` (Go, a package per domain, named as `internal/<domain>`), browser tests in `../tests/e2e` (Playwright, TypeScript). The Go suite runs black-box over HTTP against the built binary and a real Postgres. It is its own Go module (`integration/go.mod`: its dependencies stay out of the core's), documented in [integration/doc.go](integration/doc.go), with the shared helpers in `integration/harness`.
+The Go integration suite is its own module (`integration/`); its layout, the stack, the environment variables and how to write a test are in [integration/doc.go](integration/doc.go). The browser specs are in `../tests/e2e` (Playwright, TypeScript).
 
 ```sh
 make -C go integration                                   # every package, one stack set up once, each package on its own database
 cd go/integration && go test -tags integration ./httpserver/ -run 'TestHTTP' -count=1 -timeout 60m   # one package alone
 pnpm test:e2e                                            # the browser specs
 ```
-
-`make integration` runs `cmd/itrun`: it starts Postgres, builds the binary (`go build -tags testbuild -o go/bin/ctxflow ./cmd/ctxflow`; `GOTMPDIR` and `GOCACHE` default to `~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs), migrates the empty database with `ctxflow migrate` as the owner role and makes a template database; then it runs `go test -tags integration ./...`, where every package copies the template into a database of its own. Without itrun a package sets the stack up itself. Set `CTXFLOW_IT_{ADMIN,OWNER,APP}_URL` (all three) to use an existing database (CI), and `CTXFLOW_IT_GO_BIN` to a prebuilt binary (it needs the `testbuild` tag; the setup then skips the build). No test needs node: the servers serve a placeholder web app from `CTXFLOW_SPA_DIR`, and the license server stub is Go (`integration/licensestub`; the e2e run it as a process, `integration/cmd/licensestub`). `make lint` vets and lints the module and `make quality` ratchets its duplicated code.
 
 The e2e specs (`../tests/e2e`, TypeScript) build the web app and the binary (`vite build`, `make -C go spa`, `go build -tags testbuild`) and start `ctxflow serve` with `tests/e2e/support/server.ts`.
 

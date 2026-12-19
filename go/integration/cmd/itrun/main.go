@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,7 +23,10 @@ func main() {
 }
 
 func run() int {
-	st, err := harness.SetupStack()
+	// An interrupt during the setup stops its subprocesses and removes what it started; after it, the interrupt goes to `go test`.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := harness.SetupStack(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "itrun: setup:", err)
 		return 1
@@ -40,16 +44,18 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "itrun:", err)
 		return 1
 	}
-	// Forward an interrupt to `go test`, which stops its packages; then teardown runs.
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	finished := make(chan struct{})
+	defer close(finished)
 	go func() {
-		for s := range sig {
-			_ = cmd.Process.Signal(s)
+		select {
+		case <-ctx.Done():
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+		case <-finished:
 		}
 	}()
 	if err := cmd.Wait(); err != nil {
-		if exit, ok := err.(*exec.ExitError); ok {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
 			return exit.ExitCode()
 		}
 		fmt.Fprintln(os.Stderr, "itrun:", err)

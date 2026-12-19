@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/licensestub"
@@ -57,7 +58,9 @@ func parseKey(s string) (ed25519.PrivateKey, error) {
 	if s == "" {
 		return nil, nil
 	}
-	der, err := base64.RawURLEncoding.DecodeString(s)
+	// Padded or not, URL or standard alphabet.
+	norm := strings.NewReplacer("+", "-", "/", "_").Replace(strings.TrimRight(s, "="))
+	der, err := base64.RawURLEncoding.DecodeString(norm)
 	if err != nil {
 		return nil, err
 	}
