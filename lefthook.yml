@@ -22,19 +22,41 @@ pre-commit:
           # Builds the golangci-lint binary with the repo's plugins; cached by a stamp, so it only rebuilds when its inputs change.
           - name: build-lint
             glob: "*.go"
-            # Nested Go modules (tools/*, each with its own go.mod) are outside `./...`, which is what CI lints.
-            exclude: "go/tools/**"
+            # Nested Go modules (tools/*, integration/, each with its own go.mod) are outside `./...`, which is what CI lints.
+            exclude:
+              - "go/tools/**"
+              - "go/integration/**"
             run: make lint-bin
           # Follows go/.golangci.yml, so a change of its formatters applies by itself.
           - name: fmt
             glob: "*.go"
-            # Nested Go modules (tools/*, each with its own go.mod) are outside `./...`, which is what CI lints.
-            exclude: "go/tools/**"
+            # Nested Go modules (tools/*, integration/, each with its own go.mod) are outside `./...`, which is what CI lints.
+            exclude:
+              - "go/tools/**"
+              - "go/integration/**"
             run: ./bin/custom-gcl fmt {staged_files}
             stage_fixed: true
           # Lints the packages of the staged files, not the whole module.
           - name: lint
             glob: "*.go"
-            # Nested Go modules (tools/*, each with its own go.mod) are outside `./...`, which is what CI lints.
-            exclude: "go/tools/**"
+            # Nested Go modules (tools/*, integration/, each with its own go.mod) are outside `./...`, which is what CI lints.
+            exclude:
+              - "go/tools/**"
+              - "go/integration/**"
             run: ./bin/custom-gcl run $(printf '%s\n' {staged_files} | xargs -n1 dirname | sort -u | sed 's|^|./|')
+    # The integration suite is its own module with its own lint configuration; it uses the linter binary the go job builds.
+    - name: go-integration
+      root: go/integration/
+      group:
+        piped: true
+        jobs:
+          - name: build-lint
+            glob: "*.go"
+            run: make -C .. lint-bin
+          - name: fmt
+            glob: "*.go"
+            run: ../bin/custom-gcl fmt {staged_files}
+            stage_fixed: true
+          - name: lint
+            glob: "*.go"
+            run: ../bin/custom-gcl run --build-tags integration $(printf '%s\n' {staged_files} | xargs -n1 dirname | sort -u | sed 's|^|./|')
