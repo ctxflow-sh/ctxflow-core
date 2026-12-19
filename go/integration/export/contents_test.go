@@ -27,7 +27,7 @@ func (f *suite) stored(t *testing.T) {
 	f.ingest(t, a1, "d1", 2, text)
 	f.ingest(t, a2, "d2", 1, "")
 	before := harness.SnapshotTenant(t, a1.TenantID)
-	ledgerBefore := harness.Count(t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID)
+	ledgerBefore := harness.One[int](t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID)
 
 	lines := f.lines(t, w.A.As(harness.RoleOwner), a1.ProjectID)
 	manifest := harness.First(t, lines, "export lines")
@@ -56,8 +56,8 @@ func (f *suite) stored(t *testing.T) {
 	}
 	// Nothing changed: the export is a read (no limit configured, so no counter either).
 	harness.AssertUnchanged(t, a1.TenantID, before)
-	harness.Equal(t, "ledger rows", harness.Count(t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID), ledgerBefore)
-	harness.Equal(t, "limit counters", harness.Count(t, `select count(*)::int from limit_counter where tenant_id = $1`, a1.TenantID), 0)
+	harness.Equal(t, "ledger rows", harness.One[int](t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID), ledgerBefore)
+	harness.Equal(t, "limit counters", harness.One[int](t, `select count(*)::int from limit_counter where tenant_id = $1`, a1.TenantID), 0)
 }
 
 func (f *suite) expired(t *testing.T) {
@@ -69,7 +69,7 @@ func (f *suite) expired(t *testing.T) {
 	// SQL on purpose: received_at is the server clock, and the API cannot make text older.
 	harness.Exec(t, `update span_text set received_at = now() - interval '3 days' where project_id = $1`, tenant.ProjectID)
 	harness.RunTaskUntil(t, f.s, harness.TaskTextSweep, func() bool {
-		return harness.Count(t, `select count(*)::int from span_text where project_id = $1 and value is not null`, tenant.ProjectID) == 0
+		return harness.One[int](t, `select count(*)::int from span_text where project_id = $1 and value is not null`, tenant.ProjectID) == 0
 	}, 0)
 
 	row := harness.Only(t, harness.Select(f.lines(t, cred, tenant.ProjectID), func(l harness.ExportLine) bool { return l.Type == "text" }), "text rows")
@@ -121,5 +121,6 @@ func assertChained(t *testing.T, lines []harness.ExportLine, env harness.Tenant)
 		harness.Equal(t, "prev_hash", row.PrevHash, want)
 	}
 	harness.Equal(t, "kinds", kinds, map[string]bool{"span": true, "resource": true, "scope": true})
+	harness.First(t, rows, "ledger rows of "+env.EnvironmentID)
 	harness.Equal(t, "last hash", rows[len(rows)-1].Hash, harness.HeadOf(t, env).Hash)
 }

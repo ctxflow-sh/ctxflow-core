@@ -16,17 +16,6 @@ const (
 	accountImpact = "/api/v1/account/delete-impact"
 )
 
-// oneSpan is the request every delete case posts to know whether a key works: one span, no attribute.
-var oneSpan = harness.ExportRequest(harness.ExportOptions{
-	Spans: []harness.OTLPSpan{harness.WireSpan(harness.WireSpanOptions{SpanID: "00f067aa0ba902b7", Name: "delete-it"})},
-})
-
-// ingest posts the span of the delete cases with the ingest key secret and returns the status.
-func (f *suite) ingest(t *testing.T, secret string) int {
-	t.Helper()
-	return harness.PostTraces(t, f.s, secret, oneSpan).Status
-}
-
 // seedMember seeds a member of the tenant with the role.
 func seedMember(t *testing.T, tenant harness.Tenant, role harness.Role) harness.Member {
 	t.Helper()
@@ -45,13 +34,13 @@ func (f *suite) deleteAccount(t *testing.T, m harness.Member) harness.Resp {
 // organizationExists counts the organization row (1 or 0).
 func organizationExists(t *testing.T, tenantID string) int {
 	t.Helper()
-	return harness.Count(t, `select count(*)::int from organization where id = $1`, tenantID)
+	return harness.One[int](t, `select count(*)::int from organization where id = $1`, tenantID)
 }
 
 // deletionMarkers counts the rows that mark the organization for deletion.
 func deletionMarkers(t *testing.T, tenantID string) int {
 	t.Helper()
-	return harness.Count(t, `select count(*)::int from organization_deletion where tenant_id = $1`, tenantID)
+	return harness.One[int](t, `select count(*)::int from organization_deletion where tenant_id = $1`, tenantID)
 }
 
 // accountImpactBody is the answer of the impact of an account delete.
@@ -98,7 +87,7 @@ func (f *suite) coOwnerLeaves(t *testing.T) {
 	// The organization, its environment and its key are untouched, and ingestion works.
 	harness.Equal(t, "the organization", organizationExists(t, tenant.TenantID), 1)
 	harness.Equal(t, "deletion markers", deletionMarkers(t, tenant.TenantID), 0)
-	harness.Equal(t, "ingest", f.ingest(t, tenant.Secret), http.StatusOK)
+	harness.Equal(t, "ingest", harness.PostOneSpan(t, f.s, tenant.Secret), http.StatusOK)
 	harness.Equal(t, "projects as the co-owner", f.call(t, second.Cookie, http.MethodGet, harness.ProjectsPath, nil).Status, http.StatusOK)
 	// The session of the deleted user is gone.
 	harness.Equal(t, "projects as the deleted user", f.call(t, first.Cookie, http.MethodGet, harness.ProjectsPath, nil).Status, http.StatusUnauthorized)
@@ -116,7 +105,7 @@ func (f *suite) soleMemberAccount(t *testing.T) {
 	harness.Equal(t, "the user", harness.UserExists(t, only.UserID), false)
 	// The organization is marked (purged after the grace period) and its key stops at once.
 	harness.Equal(t, "deletion markers", deletionMarkers(t, tenant.TenantID), 1)
-	harness.Equal(t, "ingest", f.ingest(t, tenant.Secret), http.StatusUnauthorized)
+	harness.Equal(t, "ingest", harness.PostOneSpan(t, f.s, tenant.Secret), http.StatusUnauthorized)
 }
 
 func (f *suite) soleOwnerBlocked(t *testing.T) {
@@ -149,7 +138,7 @@ func (f *suite) soleOwnerBlocked(t *testing.T) {
 	f.deleteAccount(t, owner).RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "the user", harness.UserExists(t, owner.UserID), false)
 	harness.Equal(t, "the organization", organizationExists(t, tenant.TenantID), 1)
-	harness.Equal(t, "ingest", f.ingest(t, tenant.Secret), http.StatusOK)
+	harness.Equal(t, "ingest", harness.PostOneSpan(t, f.s, tenant.Secret), http.StatusOK)
 }
 
 // stableRows is the rows of a tenant that no background job changes (background jobs add derived ones): the rows of
@@ -168,8 +157,8 @@ func stableRows(t *testing.T, tenantID string) map[string]int {
 func tenantRows(t *testing.T, tenantID string) map[string]int {
 	t.Helper()
 	counts := harness.RowsWhere(t, "tenant_id", tenantID, "purge_audit")
-	counts["member"] = harness.Count(t, `select count(*)::int from member where organization_id = $1`, tenantID)
-	counts["invitation"] = harness.Count(t, `select count(*)::int from invitation where organization_id = $1`, tenantID)
+	counts["member"] = harness.One[int](t, `select count(*)::int from member where organization_id = $1`, tenantID)
+	counts["invitation"] = harness.One[int](t, `select count(*)::int from invitation where organization_id = $1`, tenantID)
 	counts["organization"] = organizationExists(t, tenantID)
 	return counts
 }
@@ -197,8 +186,8 @@ func (f *suite) deleteOrganization(t *testing.T) {
 		owner: seedMember(t, a, harness.RoleOwner), admin: seedMember(t, a, harness.RoleAdmin), member: seedMember(t, a, harness.RoleMember),
 		viewer: seedMember(t, a, harness.RoleViewer), ownerB: seedMember(t, b, harness.RoleOwner), ownerBTenant: b.TenantID,
 	}
-	harness.Equal(t, "ingest of A", f.ingest(t, a.Secret), http.StatusOK)
-	harness.Equal(t, "ingest of B", f.ingest(t, b.Secret), http.StatusOK)
+	harness.Equal(t, "ingest of A", harness.PostOneSpan(t, f.s, a.Secret), http.StatusOK)
+	harness.Equal(t, "ingest of B", harness.PostOneSpan(t, f.s, b.Secret), http.StatusOK)
 	bBefore := stableRows(t, b.TenantID)
 	bAfter := maps.Clone(bBefore)
 	// Its own ingest after the delete adds one span event (the resource and scope are deduplicated).
@@ -209,7 +198,7 @@ func (f *suite) deleteOrganization(t *testing.T) {
 	f.assertImpact(t, u.owner.Cookie)
 	// An admin cannot delete the organization; nothing changes.
 	harness.Equal(t, "delete as an admin", f.call(t, u.admin.Cookie, http.MethodDelete, orgPath, nil).Status, http.StatusForbidden)
-	harness.Equal(t, "ingest after the refused delete", f.ingest(t, a.Secret), http.StatusOK)
+	harness.Equal(t, "ingest after the refused delete", harness.PostOneSpan(t, f.s, a.Secret), http.StatusOK)
 
 	deleted := harness.OK[struct {
 		ActiveOrganizationID harness.Optional[string] `json:"activeOrganizationId"`
@@ -220,7 +209,7 @@ func (f *suite) deleteOrganization(t *testing.T) {
 	f.assertClosed(t, a, u, invitation.ID)
 
 	// The other organization is untouched.
-	harness.Equal(t, "ingest of B", f.ingest(t, b.Secret), http.StatusOK)
+	harness.Equal(t, "ingest of B", harness.PostOneSpan(t, f.s, b.Secret), http.StatusOK)
 	harness.Equal(t, "projects of B", f.call(t, u.ownerB.Cookie, http.MethodGet, harness.ProjectsPath, nil).Status, http.StatusOK)
 	harness.Equal(t, "rows of B", stableRows(t, b.TenantID), bAfter)
 
@@ -262,7 +251,7 @@ func (f *suite) assertClosed(t *testing.T, a harness.Tenant, u orgUsers, invitat
 	harness.Exec(t, `update session set active_organization_id = $1 where user_id = $2`, a.TenantID, u.admin.UserID)
 	harness.Equal(t, "project in the deleted organization",
 		f.call(t, u.admin.Cookie, http.MethodPost, harness.ProjectsPath, map[string]any{"name": "late"}).Status, http.StatusForbidden)
-	harness.Equal(t, "ingest", f.ingest(t, a.Secret), http.StatusUnauthorized)
+	harness.Equal(t, "ingest", harness.PostOneSpan(t, f.s, a.Secret), http.StatusUnauthorized)
 	harness.Equal(t, "invitation", harness.One[string](t, `select status from invitation where id = $1`, invitationID), "canceled")
 	// The organization endpoints are closed for it, and its list hides it.
 	harness.Equal(t, "list-members", f.call(t, u.member.Cookie, http.MethodGet, authPath+"/organization/list-members?organizationId="+a.TenantID, nil).Status, http.StatusForbidden)
@@ -298,7 +287,7 @@ func (f *suite) refusedToRename(t *testing.T, role harness.Role) {
 	} {
 		harness.Equal(t, c.method+" "+c.path, f.call(t, actor.Cookie, c.method, c.path, c.body).Status, http.StatusForbidden)
 	}
-	harness.Equal(t, "ingest", f.ingest(t, tenant.Secret), http.StatusOK)
+	harness.Equal(t, "ingest", harness.PostOneSpan(t, f.s, tenant.Secret), http.StatusOK)
 	row := harness.ProjectRowOf(t, tenant.ProjectID)
 	if row.Name != label || row.DeletedAt != nil {
 		t.Errorf("project %+v: want the name %q and not deleted", row, label)
@@ -323,7 +312,7 @@ func (f *suite) renameAndDelete(t *testing.T) {
 	harness.Equal(t, "environments", impact.Environments, new(1))
 	f.call(t, admin.Cookie, http.MethodDelete, project, nil).RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "the project", f.call(t, owner.Cookie, http.MethodGet, project, nil).Status, http.StatusNotFound)
-	harness.Equal(t, "ingest", f.ingest(t, tenant.Secret), http.StatusUnauthorized)
+	harness.Equal(t, "ingest", harness.PostOneSpan(t, f.s, tenant.Secret), http.StatusUnauthorized)
 	harness.Equal(t, "second delete", f.call(t, owner.Cookie, http.MethodDelete, project, nil).Status, http.StatusNotFound)
 	harness.Equal(t, "impact of the environment", f.call(t, owner.Cookie, http.MethodGet, env+"/delete-impact", nil).Status, http.StatusNotFound)
 }

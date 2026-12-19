@@ -3,9 +3,9 @@
 package erasure
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -36,25 +36,6 @@ type lifecycleRow struct {
 
 const lifecycleColumns = `status, user_ref, requested_by, requested_at, cancelled_by, cancelled_at, done_at, counts`
 
-// ledgerRow is a row of the ledger of a trace.
-type ledgerRow struct {
-	Seq         string  `db:"seq"`
-	Hash        string  `db:"hash"`
-	PrevHash    *string `db:"prev_hash"`
-	ContentHash string  `db:"content_hash"`
-}
-
-// erasureAudit is a row of the end-user audit.
-type erasureAudit struct {
-	RequestedBy *string        `db:"requested_by"`
-	RequestedAt time.Time      `db:"requested_at"`
-	RowCounts   map[string]any `db:"row_counts"`
-	Complete    bool           `db:"complete"`
-	PurgedAt    *time.Time     `db:"purged_at"`
-}
-
-const erasureAuditColumns = `requested_by, requested_at, row_counts, complete, purged_at`
-
 // lifecycle is the walk of one erasure on organization A of the world, with what the early stages leave for the late ones.
 type lifecycle struct {
 	*eraseSuite
@@ -64,7 +45,7 @@ type lifecycle struct {
 	user, other string
 	// before the erase: the ledger of the user's trace, its text rows, the spans of the other trace, the lookup rows and
 	// the end-user audit rows
-	ledger                               []ledgerRow
+	ledger                               []harness.EventRow
 	text, otherSpans, lookup, auditCount int
 	// after the erase: the answer, the request row and the sequence numbers of the ledger rows of the traces of the user
 	result    erasureResult
@@ -72,7 +53,7 @@ type lifecycle struct {
 	requested time.Time
 	seqs      []int
 	// after the sweep: the tombstones of those rows
-	tombs []tombstone
+	tombs []harness.EventRow
 }
 
 func (l *lifecycle) body(trace int, specs ...traceSpan) map[string]any {
@@ -102,10 +83,10 @@ func (l *lifecycle) requestRows(t *testing.T, where string, args ...any) []lifec
 		append([]any{l.tenant.TenantID}, args...)...)
 }
 
-func ledgerOf(t *testing.T, environmentID, trace string) []ledgerRow {
+// ledgerOf is the ledger rows of a trace of the environment of tenant, in chain order.
+func ledgerOf(t *testing.T, tenant harness.Tenant, trace string) []harness.EventRow {
 	t.Helper()
-	return harness.Rows[ledgerRow](t, `select seq::text as seq, hash, prev_hash, content_hash from evidence_event
-		where environment_id = $1 and trace_id = $2 order by seq`, environmentID, trace)
+	return harness.Select(harness.Events(t, tenant), func(e harness.EventRow) bool { return e.TraceID != nil && *e.TraceID == trace })
 }
 
 // rows counts the rows of a table of the environment of the organization that belong to a trace.
@@ -114,11 +95,10 @@ func (l *lifecycle) rows(t *testing.T, table string, trace int) int {
 	return traceRows(t, table, l.tenant.EnvironmentID, harness.TraceOf(trace))
 }
 
-// auditRows reads the end-user audit rows of an event.
-func (l *lifecycle) auditRows(t *testing.T, event string) []erasureAudit {
+// auditRows reads the end-user audit rows of an event (every event when it is empty).
+func (l *lifecycle) auditRows(t *testing.T, event string) []harness.AuditRow {
 	t.Helper()
-	return harness.Rows[erasureAudit](t, `select `+erasureAuditColumns+` from purge_audit
-		where tenant_id = $1 and scope = 'end_user' and event = $2 order by requested_at desc`, l.tenant.TenantID, event)
+	return harness.PurgeAuditRows(t, harness.AuditFilter{TenantID: l.tenant.TenantID, Scope: "end_user", Event: event})
 }
 
 func (f *eraseSuite) lifecycleWalk(t *testing.T) {
@@ -142,7 +122,7 @@ func (f *eraseSuite) lifecycleWalk(t *testing.T) {
 // takes the reference of what the erase must leave alone.
 func (l *lifecycle) ingestAndSearch(t *testing.T) {
 	key := l.w.A.IngestKey
-	l.ingest(t, key,
+	harness.IngestAll(t, l.s, key,
 		l.body(userTrace, traceSpan{n: 2, parent: 1, attrs: []harness.KeyValue{harness.Attribute("peer.service", "vendor")}}),
 		l.body(userTrace, traceSpan{n: 1, attrs: agentAttributes(l.user, "lc-conv")}),
 		l.body(otherTrace, traceSpan{n: 1, attrs: agentAttributes(l.other, "lc-conv-other")}))
@@ -157,7 +137,7 @@ func (l *lifecycle) ingestAndSearch(t *testing.T) {
 	}
 
 	// Reference: the ledger and text of the trace, and the other user's rows.
-	l.ledger = ledgerOf(t, l.tenant.EnvironmentID, harness.TraceOf(userTrace))
+	l.ledger = ledgerOf(t, l.tenant, harness.TraceOf(userTrace))
 	if len(l.ledger) != 2 {
 		t.Fatalf("%d ledger rows of the trace, want 2", len(l.ledger))
 	}
@@ -166,8 +146,8 @@ func (l *lifecycle) ingestAndSearch(t *testing.T) {
 		t.Fatal("the trace has no text rows")
 	}
 	l.otherSpans = l.rows(t, "span", otherTrace)
-	l.lookup = harness.Count(t, `select count(*)::int from end_user_trace where tenant_id = $1`, l.tenant.TenantID)
-	l.auditCount = harness.Count(t, `select count(*)::int from purge_audit where tenant_id = $1 and scope = 'end_user'`, l.tenant.TenantID)
+	l.lookup = harness.One[int](t, `select count(*)::int from end_user_trace where tenant_id = $1`, l.tenant.TenantID)
+	l.auditCount = len(l.auditRows(t, ""))
 }
 
 // erase checks E2: the response, the side effects (the request row, the audit, what stays) and the lists that show it.
@@ -177,45 +157,42 @@ func (l *lifecycle) erase(t *testing.T) {
 	// The request row, with eraseAt = requested_at + 7 days.
 	l.request = harness.First(t, l.requestRows(t, `user_ref = $2`, l.user), "request rows")
 	l.requested = l.request.RequestedAt
-	harness.Equal(t, "request", [4]any{l.request.Status, deref(l.request.UserRef), deref(l.request.RequestedBy), l.request.CancelledBy},
+	harness.Equal(t, "request", [4]any{l.request.Status, harness.Deref(t, l.request.UserRef, "user_ref"), harness.Deref(t, l.request.RequestedBy, "requested_by"), l.request.CancelledBy},
 		[4]any{"pending", l.user, l.ownerID, (*string)(nil)})
 	if l.request.CancelledAt != nil || l.request.DoneAt != nil {
 		t.Errorf("request %+v is cancelled or done", l.request)
 	}
 	harness.AssertJSONMatches(t, "counts of the request", l.request.Counts, `{"traces": 1, "spans": 2}`)
 	harness.AssertTimeText(t, "eraseAt", harness.Deref(t, l.result.EraseAt, "eraseAt"), l.requested.Add(graceDays*24*time.Hour))
-	harness.Equal(t, "trace rows of the request", harness.Count(t, `select count(*)::int from end_user_erasure_trace
+	harness.Equal(t, "trace rows of the request", harness.One[int](t, `select count(*)::int from end_user_erasure_trace
 		where tenant_id = $1 and environment_id = $2 and trace_id = $3`, l.tenant.TenantID, l.tenant.EnvironmentID, harness.TraceOf(userTrace)), 1)
 	l.assertRequestedAudit(t)
 	// Only span rows go; the ledger, text and lookup stay; the other user's trace stays.
 	harness.Equal(t, "span rows of the trace", l.rows(t, "span", userTrace), 0)
-	harness.Equal(t, "ledger of the trace", ledgerOf(t, l.tenant.EnvironmentID, harness.TraceOf(userTrace)), l.ledger)
+	harness.Equal(t, "ledger of the trace", ledgerOf(t, l.tenant, harness.TraceOf(userTrace)), l.ledger)
 	harness.Equal(t, "text rows of the trace", l.rows(t, "span_text", userTrace), l.text)
-	harness.Equal(t, "lookup rows", harness.Count(t, `select count(*)::int from end_user_trace where tenant_id = $1`, l.tenant.TenantID), l.lookup)
+	harness.Equal(t, "lookup rows", harness.One[int](t, `select count(*)::int from end_user_trace where tenant_id = $1`, l.tenant.TenantID), l.lookup)
 	harness.Equal(t, "span rows of the other trace", l.rows(t, "span", otherTrace), l.otherSpans)
 }
 
-// deref is *p, or "" when p is nil, for a comparison where a nil is a mismatch anyway.
-func deref(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
+// rowCounts is the row_counts of an audit row as a decoded JSON value.
+func rowCounts(t *testing.T, row harness.AuditRow) any {
+	t.Helper()
+	return harness.JSONValue(t, []byte(harness.JSON(t, row.RowCounts)))
 }
 
 // assertRequestedAudit checks the audit row of the request: counts and who asked, and no user.
 func (l *lifecycle) assertRequestedAudit(t *testing.T) {
 	audit := harness.First(t, l.auditRows(t, "requested"), "requested audit rows")
-	harness.Equal(t, "requested_by", deref(audit.RequestedBy), l.ownerID)
-	harness.AssertJSONMatches(t, "row_counts", audit.RowCounts, `{"traces": 1, "spans": 2}`)
+	harness.Equal(t, "requested_by", harness.Deref(t, audit.RequestedBy, "requested_by"), l.ownerID)
+	harness.AssertJSONMatches(t, "row_counts", rowCounts(t, audit), `{"traces": 1, "spans": 2}`)
 	if audit.Complete || audit.PurgedAt != nil {
 		t.Errorf("audit %+v is complete or purged", audit)
 	}
 	if strings.Contains(harness.JSON(t, audit), l.user) {
 		t.Error("the audit row names the user")
 	}
-	harness.Equal(t, "end-user audit rows", harness.Count(t,
-		`select count(*)::int from purge_audit where tenant_id = $1 and scope = 'end_user'`, l.tenant.TenantID), l.auditCount+1)
+	harness.Equal(t, "end-user audit rows", len(l.auditRows(t, "")), l.auditCount+1)
 }
 
 // readBackWhilePending checks that the lists and the reads hide the whole trace at once, and that a second request is
@@ -248,8 +225,8 @@ func (l *lifecycle) readBackWhilePending(t *testing.T) {
 func (l *lifecycle) lateSpans(t *testing.T) {
 	ledgerCount := l.rows(t, "evidence_event", userTrace)
 	key := l.w.A.IngestKey
-	l.ingest(t, key, l.body(userTrace, traceSpan{n: 3, parent: 1, attrs: []harness.KeyValue{harness.Attribute("input.value", "late text")}}))
-	l.ingest(t, key, l.body(lateTrace, traceSpan{n: 1, attrs: agentAttributes(l.user, "lc-conv")}))
+	harness.IngestAll(t, l.s, key, l.body(userTrace, traceSpan{n: 3, parent: 1, attrs: []harness.KeyValue{harness.Attribute("input.value", "late text")}}))
+	harness.IngestAll(t, l.s, key, l.body(lateTrace, traceSpan{n: 1, attrs: agentAttributes(l.user, "lc-conv")}))
 	harness.Equal(t, "ledger rows of the trace", l.rows(t, "evidence_event", userTrace), ledgerCount+1)
 	harness.Equal(t, "ledger rows of the late trace", l.rows(t, "evidence_event", lateTrace), 1)
 	harness.Equal(t, "span rows of the trace", l.rows(t, "span", userTrace), 0)
@@ -257,7 +234,7 @@ func (l *lifecycle) lateSpans(t *testing.T) {
 	if l.rows(t, "span_text", userTrace) <= l.text {
 		t.Error("the text of the late span was not stored")
 	}
-	harness.Equal(t, "request trace rows", harness.Count(t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1 and trace_id = any($2)`,
+	harness.Equal(t, "request trace rows", harness.One[int](t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1 and trace_id = any($2)`,
 		l.tenant.TenantID, []string{harness.TraceOf(userTrace), harness.TraceOf(lateTrace)}), 2)
 	late := l.search(t)
 	harness.Equal(t, "rows", late.Rows, []erasureRow{{Environment: "prod", Traces: 2}})
@@ -314,13 +291,13 @@ func (l *lifecycle) cancel(t *testing.T) {
 	harness.Equal(t, "result", cancelled, erasureResult{UserID: l.user, Status: "cancelled", Environments: 1})
 	row := harness.First(t, harness.Rows[lifecycleRow](t, `select `+lifecycleColumns+` from end_user_erasure where id = (
 		select id from end_user_erasure where tenant_id = $1 and status = 'cancelled' order by cancelled_at desc limit 1)`, l.tenant.TenantID), "cancelled request")
-	harness.Equal(t, "request", [3]any{row.Status, row.UserRef, deref(row.CancelledBy)}, [3]any{"cancelled", (*string)(nil), l.ownerID})
+	harness.Equal(t, "request", [3]any{row.Status, row.UserRef, harness.Deref(t, row.CancelledBy, "cancelled_by")}, [3]any{"cancelled", (*string)(nil), l.ownerID})
 	harness.Deref(t, row.CancelledAt, "cancelled_at")
-	harness.Equal(t, "request trace rows", harness.Count(t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1 and trace_id = any($2)`,
+	harness.Equal(t, "request trace rows", harness.One[int](t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1 and trace_id = any($2)`,
 		l.tenant.TenantID, []string{harness.TraceOf(userTrace), harness.TraceOf(lateTrace)}), 0)
 	audit := harness.First(t, l.auditRows(t, "cancelled"), "cancelled audit rows")
-	harness.Equal(t, "requested_by", deref(audit.RequestedBy), l.ownerID)
-	harness.AssertJSONMatches(t, "row_counts", audit.RowCounts, `{}`)
+	harness.Equal(t, "requested_by", harness.Deref(t, audit.RequestedBy, "requested_by"), l.ownerID)
+	harness.AssertJSONMatches(t, "row_counts", rowCounts(t, audit), `{}`)
 	if strings.Contains(harness.JSON(t, audit), l.user) {
 		t.Error("the cancel audit row names the user")
 	}
@@ -363,39 +340,18 @@ type sweepResult struct {
 	Erasures map[string]int `json:"erasures"`
 }
 
-// ledgerState is a row of the ledger as the chain sees it.
-type ledgerState struct {
-	Seq         int       `db:"seq"`
-	Hash        string    `db:"hash"`
-	PrevHash    *string   `db:"prev_hash"`
-	ContentHash string    `db:"content_hash"`
-	ReceivedAt  time.Time `db:"received_at"`
-}
-
-// tombstone is a ledger row of an erased trace.
-type tombstone struct {
-	ledgerState
-	TraceID    *string         `db:"trace_id"`
-	SpanID     *string         `db:"span_id"`
-	EventTime  *time.Time      `db:"event_time"`
-	Payload    json.RawMessage `db:"payload"`
-	RedactedAt *time.Time      `db:"redacted_at"`
-	Kind       string          `db:"kind"`
-}
-
 // sweep checks E6: the tombstones, the text and spans gone, the audit and the closed request.
 func (l *lifecycle) sweep(t *testing.T) {
 	env := l.tenant.EnvironmentID
 	traces := []string{harness.TraceOf(userTrace), harness.TraceOf(lateTrace)}
-	spanEvents := harness.Count(t, `select count(*)::int from evidence_event where environment_id = $1 and kind = 'span' and trace_id = any($2)`, env, traces)
-	textCount := harness.Count(t, `select count(*)::int from span_text where environment_id = $1 and trace_id = any($2)`, env, traces)
+	spanEvents := harness.One[int](t, `select count(*)::int from evidence_event where environment_id = $1 and kind = 'span' and trace_id = any($2)`, env, traces)
+	textCount := harness.One[int](t, `select count(*)::int from span_text where environment_id = $1 and trace_id = any($2)`, env, traces)
 	head := harness.HeadOf(t, l.tenant)
-	pre := harness.Rows[ledgerState](t, `select seq::int as seq, hash, prev_hash, content_hash, received_at from evidence_event
-		where environment_id = $1 and seq::int = any($2) order by seq`, env, l.seqs)
+	pre := harness.Select(harness.Events(t, l.tenant), func(e harness.EventRow) bool { return slices.Contains(l.seqs, e.Seq) })
 	if len(pre) != 4 {
 		t.Fatalf("%d ledger rows before the sweep, want 4", len(pre))
 	}
-	lookupOther := harness.Count(t, `select count(*)::int from end_user_trace where tenant_id = $1 and user_ref = $2`, l.tenant.TenantID, l.other)
+	lookupOther := harness.One[int](t, `select count(*)::int from end_user_trace where tenant_id = $1 and user_ref = $2`, l.tenant.TenantID, l.other)
 	if lookupOther == 0 {
 		t.Fatal("the lookup has no rows of the other user")
 	}
@@ -417,18 +373,18 @@ func (l *lifecycle) sweep(t *testing.T) {
 	harness.AssertJSONMatches(t, "counts", done.Counts, counts)
 	doneAt := harness.Deref(t, done.DoneAt, "done_at")
 	purged := harness.First(t, l.auditRows(t, "purged"), "purged audit rows")
-	harness.Equal(t, "requested_by", deref(purged.RequestedBy), l.ownerID)
-	harness.AssertJSONMatches(t, "row_counts", purged.RowCounts, counts)
+	harness.Equal(t, "requested_by", harness.Deref(t, purged.RequestedBy, "requested_by"), l.ownerID)
+	harness.AssertJSONMatches(t, "row_counts", rowCounts(t, purged), counts)
 	harness.Deref(t, purged.PurgedAt, "purged_at")
 	if !purged.Complete {
 		t.Error("the purged audit row is not complete")
 	}
 	// The audit copies the time of the request, not the time of the sweep.
-	if !purged.RequestedAt.Equal(l.request.RequestedAt) {
+	if !harness.Deref(t, purged.RequestedAt, "requested_at").Equal(l.request.RequestedAt) {
 		t.Errorf("audit requested_at %v, want the time of the request %v", purged.RequestedAt, l.request.RequestedAt)
 	}
-	harness.Equal(t, "request trace rows", harness.Count(t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1`, l.tenant.TenantID), 0)
-	harness.Equal(t, "lookup rows of the other user", harness.Count(t,
+	harness.Equal(t, "request trace rows", harness.One[int](t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1`, l.tenant.TenantID), 0)
+	harness.Equal(t, "lookup rows of the other user", harness.One[int](t,
 		`select count(*)::int from end_user_trace where tenant_id = $1 and user_ref = $2`, l.tenant.TenantID, l.other), lookupOther)
 	for _, trace := range []int{userTrace, lateTrace} {
 		harness.Equal(t, "span rows", l.rows(t, "span", trace), 0)
@@ -438,15 +394,13 @@ func (l *lifecycle) sweep(t *testing.T) {
 	harness.Equal(t, "chain head", harness.HeadOf(t, l.tenant), head)
 	harness.Equal(t, "span rows of the other trace", l.rows(t, "span", otherTrace), l.otherSpans)
 	harness.Equal(t, "ledger rows of the other trace", l.rows(t, "evidence_event", otherTrace), 1)
-	harness.Equal(t, "lookup rows of the user", harness.Count(t, `select count(*)::int from end_user_trace where tenant_id = $1 and user_ref = $2`, l.tenant.TenantID, l.user), 0)
+	harness.Equal(t, "lookup rows of the user", harness.One[int](t, `select count(*)::int from end_user_trace where tenant_id = $1 and user_ref = $2`, l.tenant.TenantID, l.user), 0)
 }
 
 // assertTombstones checks every tombstone, the late span included: identity fields gone, chain fields unchanged,
 // redacted_at the time of the erase (between the start of the sweep and the closing of the request).
-func (l *lifecycle) assertTombstones(t *testing.T, pre []ledgerState, sweepStart, doneAt time.Time) {
-	tombs := harness.Rows[tombstone](t, `select seq::int as seq, hash, prev_hash, content_hash, received_at, trace_id, span_id, event_time,
-		payload, redacted_at, kind from evidence_event where environment_id = $1 and redacted_at is not null and seq::int = any($2) order by seq`,
-		l.tenant.EnvironmentID, l.seqs)
+func (l *lifecycle) assertTombstones(t *testing.T, pre []harness.EventRow, sweepStart, doneAt time.Time) {
+	tombs := harness.Select(harness.Events(t, l.tenant), func(e harness.EventRow) bool { return e.RedactedAt != nil && slices.Contains(l.seqs, e.Seq) })
 	if len(tombs) != 4 {
 		t.Fatalf("%d tombstones, want 4", len(tombs))
 	}
@@ -455,11 +409,10 @@ func (l *lifecycle) assertTombstones(t *testing.T, pre []ledgerState, sweepStart
 			t.Errorf("tombstone %d: %+v", i, tomb)
 		}
 		harness.Equal(t, "payload", harness.JSONValue(t, tomb.Payload), any(map[string]any{"redacted": true}))
-		got := tomb.ledgerState
 		want := pre[i]
-		if got.Seq != want.Seq || got.Hash != want.Hash || got.ContentHash != want.ContentHash || !got.ReceivedAt.Equal(want.ReceivedAt) ||
-			deref(got.PrevHash) != deref(want.PrevHash) || (got.PrevHash == nil) != (want.PrevHash == nil) {
-			t.Errorf("tombstone %d changed a chain field: %+v, was %+v", i, got, want)
+		if tomb.Seq != want.Seq || tomb.Hash != want.Hash || tomb.ContentHash != want.ContentHash || !tomb.ReceivedAt.Equal(want.ReceivedAt) ||
+			!reflect.DeepEqual(tomb.PrevHash, want.PrevHash) {
+			t.Errorf("tombstone %d changed a chain field: %+v, was %+v", i, tomb, want)
 		}
 		redactedAt := harness.Deref(t, tomb.RedactedAt, "redacted_at")
 		if redactedAt.UnixMilli() < sweepStart.UnixMilli() || redactedAt.UnixMilli() > doneAt.UnixMilli() {

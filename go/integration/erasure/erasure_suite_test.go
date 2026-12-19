@@ -106,7 +106,7 @@ type traceSpan struct {
 	attrs     []harness.KeyValue
 }
 
-// noAttributes is an attribute list that is sent empty, as the TypeScript requests with `attrs: []`.
+// noAttributes is an attribute list that is sent empty (a span that carries the attributes member with no item).
 var noAttributes = []harness.KeyValue{}
 
 // span builds a span of trace `trace`, dated `trace` seconds before the clock of the suite and 500 ms long.
@@ -127,7 +127,10 @@ func (f *eraseSuite) traceBody(service, scope string, trace int, specs ...traceS
 	spans := make([]harness.OTLPSpan, len(specs))
 	for i, s := range specs {
 		if s.name == "" {
-			s.name = map[bool]string{true: "agent", false: "child"}[s.parent == 0]
+			s.name = "child"
+			if s.parent == 0 {
+				s.name = "agent"
+			}
 		}
 		spans[i] = f.span(trace, s)
 	}
@@ -141,14 +144,6 @@ func agentAttributes(user, conv string) []harness.KeyValue {
 	return []harness.KeyValue{
 		harness.Attribute("openinference.span.kind", "AGENT"), harness.Attribute("user.id", user),
 		harness.Attribute("session.id", conv), harness.Attribute("input.value", "private text of "+user),
-	}
-}
-
-// ingest posts the requests with the ingest key and requires 200 for each.
-func (f *eraseSuite) ingest(t *testing.T, secret string, bodies ...map[string]any) {
-	t.Helper()
-	for _, body := range bodies {
-		harness.IngestOK(t, f.s, secret, body)
 	}
 }
 
@@ -198,13 +193,13 @@ func (f *eraseSuite) spanTraces(t *testing.T, cred harness.Credential, tenant ha
 // traceRows counts the rows of a table of the environment that belong to the traces.
 func traceRows(t testing.TB, table, environmentID string, traces ...string) int {
 	t.Helper()
-	return harness.Count(t, "select count(*)::int from "+table+" where environment_id = $1 and trace_id = any($2)", environmentID, traces)
+	return harness.One[int](t, "select count(*)::int from "+table+" where environment_id = $1 and trace_id = any($2)", environmentID, traces)
 }
 
 // spanTraceCount counts the distinct traces of the traces that still have span rows in the environment.
 func spanTraceCount(t testing.TB, environmentID string, traces ...string) int {
 	t.Helper()
-	return harness.Count(t, `select count(distinct trace_id)::int from span where environment_id = $1 and trace_id = any($2)`, environmentID, traces)
+	return harness.One[int](t, `select count(distinct trace_id)::int from span where environment_id = $1 and trace_id = any($2)`, environmentID, traces)
 }
 
 // ageErasures moves the request of every pending erasure of the tenant (of a user, when not empty) back by 8 days.
@@ -219,5 +214,5 @@ func ageErasures(t testing.TB, tenantID, userID string) {
 // erasuresDone counts the closed erasure requests of the tenant.
 func erasuresDone(t testing.TB, tenantID string) int {
 	t.Helper()
-	return harness.Count(t, `select count(*)::int from end_user_erasure where tenant_id = $1 and status = 'done'`, tenantID)
+	return harness.One[int](t, `select count(*)::int from end_user_erasure where tenant_id = $1 and status = 'done'`, tenantID)
 }

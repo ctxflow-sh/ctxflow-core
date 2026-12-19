@@ -26,13 +26,14 @@ type EventRow struct {
 	Payload     json.RawMessage `db:"payload"`
 	Hash        string          `db:"hash"`
 	PrevHash    *string         `db:"prev_hash"`
+	RedactedAt  *time.Time      `db:"redacted_at"`
 }
 
 // Events reads the ledger rows of an environment in chain order.
 func Events(t testing.TB, tenant Tenant) []EventRow {
 	t.Helper()
 	return Rows[EventRow](t, `select seq::int as seq, kind, received_at, event_time, trace_id, span_id,
-		content_hash, payload, hash, prev_hash from evidence_event where environment_id = $1 order by seq`, tenant.EnvironmentID)
+		content_hash, payload, hash, prev_hash, redacted_at from evidence_event where environment_id = $1 order by seq`, tenant.EnvironmentID)
 }
 
 // SHA256Hex is the lower-case hex sha256 of text.

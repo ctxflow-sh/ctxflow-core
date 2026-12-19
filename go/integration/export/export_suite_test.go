@@ -74,8 +74,9 @@ func (f *suite) ingest(t *testing.T, tenant harness.Tenant, prefix string, count
 	harness.IngestOK(t, f.s, tenant.Secret, harness.InputTextRequest("export-it", texts...))
 }
 
-// parseCSV reads an RFC 4180 body: quoted fields, doubled quotes, CRLF or LF records.
-func parseCSV(t *testing.T, body []byte) [][]string {
+// parseCSV reads an RFC 4180 body: quoted fields, doubled quotes, CRLF or LF records. It returns the header and the
+// records, and fails the test when the body has no header.
+func parseCSV(t *testing.T, body []byte) (header []string, records [][]string) {
 	t.Helper()
 	r := csv.NewReader(strings.NewReader(string(body)))
 	r.FieldsPerRecord = -1
@@ -83,7 +84,7 @@ func parseCSV(t *testing.T, body []byte) [][]string {
 	if err != nil {
 		t.Fatalf("the body is not CSV: %v\n%s", err, body)
 	}
-	return rows
+	return harness.First(t, rows, "CSV records"), rows[1:]
 }
 
 // column is the index of a column name in a header.
@@ -145,8 +146,8 @@ func (f *suite) counts(t *testing.T) {
 
 	events := harness.Select(lines, func(l harness.ExportLine) bool { return l.Type == "event" })
 	texts := harness.Select(lines, func(l harness.ExportLine) bool { return l.Type == "text" })
-	harness.Equal(t, "event lines", len(events), harness.Count(t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID))
-	harness.Equal(t, "text lines", len(texts), harness.Count(t, `select count(*)::int from span_text where project_id = $1`, a1.ProjectID))
+	harness.Equal(t, "event lines", len(events), harness.One[int](t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID))
+	harness.Equal(t, "text lines", len(texts), harness.One[int](t, `select count(*)::int from span_text where project_id = $1`, a1.ProjectID))
 	// One ledger event per span, plus the resource and scope events.
 	harness.Equal(t, "span events", len(harness.Select(events, func(e harness.ExportLine) bool { return e.Kind == "span" })), 1103)
 	harness.Equal(t, "text lines", len(texts), 1103)
@@ -202,13 +203,14 @@ func (f *suite) csv(t *testing.T) {
 	if got := events.Header.Get("Content-Disposition"); !csvDisposition.MatchString(got) {
 		t.Errorf("content-disposition %q", got)
 	}
-	rows := parseCSV(t, events.Body)
-	harness.Equal(t, "events header", rows[0], eventColumns)
-	eventRows := rows[1:]
-	harness.Equal(t, "event rows", len(eventRows), harness.Count(t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID))
+	header, eventRows := parseCSV(t, events.Body)
+	harness.Equal(t, "events header", header, eventColumns)
+	harness.Equal(t, "event rows", len(eventRows), harness.One[int](t, `select count(*)::int from evidence_event where project_id = $1`, a1.ProjectID))
 	payload := column(t, eventColumns, "payload")
 	for _, r := range eventRows {
-		harness.Equal(t, "columns of a row", len(r), len(eventColumns))
+		if len(r) != len(eventColumns) {
+			t.Fatalf("a row has %d columns, want %d: %q", len(r), len(eventColumns), r)
+		}
 		if !json.Valid([]byte(r[payload])) {
 			t.Fatalf("the payload is not JSON: %q", r[payload])
 		}
@@ -218,12 +220,12 @@ func (f *suite) csv(t *testing.T) {
 	if got := text.Header.Get("Content-Disposition"); !strings.Contains(got, "-text-") {
 		t.Errorf("content-disposition %q has no -text-", got)
 	}
-	textRows := parseCSV(t, text.Body)
-	harness.Equal(t, "text header", textRows[0], textColumns)
-	harness.Equal(t, "text rows", len(textRows)-1, 8)
+	textHeader, textRows := parseCSV(t, text.Body)
+	harness.Equal(t, "text header", textHeader, textColumns)
+	harness.Equal(t, "text rows", len(textRows), 8)
 	value := column(t, textColumns, "value")
 	valueCount := func(want string) int {
-		return len(harness.Select(textRows[1:], func(r []string) bool { return r[value] == want }))
+		return len(harness.Select(textRows, func(r []string) bool { return len(r) > value && r[value] == want }))
 	}
 	harness.Equal(t, "awkward values", valueCount(awkward), 2)
 	harness.Equal(t, "formula values", valueCount("'"+formula), 1)

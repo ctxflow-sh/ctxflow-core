@@ -27,7 +27,7 @@ func (f *eraseSuite) wherever(t *testing.T) {
 	generic := func(trace int, specs ...traceSpan) map[string]any {
 		return f.traceBody("generic-service", "it.erasure", trace, specs...)
 	}
-	f.ingest(t, tenant.Secret,
+	harness.IngestAll(t, f.s, tenant.Secret,
 		// E: enduser.id only (no OpenInference user.id).
 		generic(11, traceSpan{n: 1, attrs: []harness.KeyValue{agentRoot}},
 			traceSpan{n: 2, parent: 1, attrs: []harness.KeyValue{harness.Attribute("enduser.id", userE), harness.Attribute("input.value", "text "+userE)}}),
@@ -54,9 +54,9 @@ func (f *eraseSuite) wherever(t *testing.T) {
 	harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, func() bool { return erasuresDone(t, tenant.TenantID) == 2 }, 0)
 	harness.Equal(t, "tables that mention E", harness.TablesMentioning(t, userE), []string(nil))
 	harness.Equal(t, "tables that mention N", harness.TablesMentioning(t, userN), []string(nil))
-	harness.Equal(t, "tombstones", harness.Count(t,
+	harness.Equal(t, "tombstones", harness.One[int](t,
 		`select count(*)::int from evidence_event where environment_id = $1 and redacted_at is not null`, tenant.EnvironmentID), 4)
-	harness.Equal(t, "lookup rows", harness.Count(t, `select count(*)::int from end_user_trace where tenant_id = $1`, tenant.TenantID), 1)
+	harness.Equal(t, "lookup rows", harness.One[int](t, `select count(*)::int from end_user_trace where tenant_id = $1`, tenant.TenantID), 1)
 	harness.Equal(t, "traces", f.traces(t, cred, tenant), []string{harness.TraceOf(13)})
 }
 
@@ -69,7 +69,7 @@ func (f *eraseSuite) nestedTurns(t *testing.T) {
 	}
 	conversation := harness.Attribute("session.id", "conv-nest")
 	// agent -> tool -> sub-agent in one trace, and a plain agent in a second trace.
-	f.ingest(t, tenant.Secret,
+	harness.IngestAll(t, f.s, tenant.Secret,
 		generic(31,
 			traceSpan{n: 1, attrs: []harness.KeyValue{agentRoot, harness.Attribute("user.id", user), conversation}},
 			traceSpan{n: 2, parent: 1, attrs: []harness.KeyValue{harness.Attribute("openinference.span.kind", "TOOL"), harness.Attribute("tool.name", "delegate")}},
@@ -91,12 +91,12 @@ func (f *eraseSuite) sharedLabel(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "erase-shared")
 	cred := harness.Credential{Cookie: cookie}
 	// Same session, two users; alice is ingested last, so her principal is the label.
-	f.ingest(t, tenant.Secret, f.turnBody(31, carol, "sess-shared", false), f.turnBody(32, alice, "sess-shared", false))
+	harness.IngestAll(t, f.s, tenant.Secret, f.turnBody(31, carol, "sess-shared", false), f.turnBody(32, alice, "sess-shared", false))
 	harness.Equal(t, "label", f.principals(t, cred, tenant), []string{alice})
 
 	f.act(t, cred, tenant.ProjectID, "erase", alice).RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "label after the erase", f.principals(t, cred, tenant), []string{carol})
-	harness.Equal(t, "span rows of alice", harness.Count(t,
+	harness.Equal(t, "span rows of alice", harness.One[int](t,
 		`select count(*)::int from span where environment_id = $1 and end_user_ref = $2`, tenant.EnvironmentID, alice), 0)
 	// The user filter does not list the erased id either.
 	filtered := harness.Get(t, f.s, cred, envPath(tenant)+"/conversations?"+harness.Window+"&user="+alice)
@@ -112,9 +112,14 @@ type appDenied struct {
 	args            func(harness.Tenant) []any
 }
 
-// tenantAndProject and projectOnly are the arguments of the statements the app role must not run.
+// tenantAndProject is the tenant and the project, the arguments of a statement the app role must not run.
 func tenantAndProject(tn harness.Tenant) []any { return []any{tn.TenantID, tn.ProjectID} }
-func projectOnly(tn harness.Tenant) []any      { return []any{tn.ProjectID} }
+
+// projectOnly is the project, the argument of a statement the app role must not run.
+func projectOnly(tn harness.Tenant) []any { return []any{tn.ProjectID} }
+
+// tenantProjectEnvironment is the tenant, the project and the environment, the arguments of a statement the app role must
+// not run.
 func tenantProjectEnvironment(tn harness.Tenant) []any {
 	return []any{tn.TenantID, tn.ProjectID, tn.EnvironmentID}
 }

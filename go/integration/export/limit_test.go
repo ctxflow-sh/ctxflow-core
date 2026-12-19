@@ -75,10 +75,7 @@ func (f *suite) limit(t *testing.T, w *harness.World) {
 	before := harness.SnapshotTenant(t, a.Tenant.TenantID)
 	third := f.get(t, harness.Bearer(a.ServiceKeys[harness.RoleAdmin].Secret), a.Tenant.ProjectID, "")
 	assertEnvelope(t, third, http.StatusTooManyRequests, "RATE_LIMITED")
-	retryAfter, err := strconv.Atoi(third.Header.Get("Retry-After"))
-	if err != nil || retryAfter < 1 || retryAfter > 86_400 {
-		t.Errorf("retry-after %q, want a number of seconds from 1 to 86400", third.Header.Get("Retry-After"))
-	}
+	harness.AssertRetryAfter(t, third, 1, 86_400)
 	harness.AssertUnchanged(t, a.Tenant.TenantID, before)
 	assertUsed(t, f, a, 2)
 

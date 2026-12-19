@@ -83,12 +83,6 @@ func OneOn[T any](t testing.TB, db *pgxpool.Pool, sql string, args ...any) T {
 	return rows[0]
 }
 
-// Count runs a query that selects one number (select count(*)::int ...) as the superuser and returns it.
-func Count(t testing.TB, sql string, args ...any) int {
-	t.Helper()
-	return One[int](t, sql, args...)
-}
-
 // RowsWhere counts, for every table of the public schema that has the column, the rows whose column is value. The tables in
 // skip are left out (the audit outlives what it describes, so a purge test leaves it out).
 func RowsWhere(t testing.TB, column, value string, skip ...string) map[string]int {
@@ -100,7 +94,7 @@ func RowsWhere(t testing.TB, column, value string, skip ...string) map[string]in
 	for _, table := range Rows[string](t, `select c.table_name from information_schema.columns c
 		join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
 		where c.table_schema = 'public' and c.column_name = $1 and not c.table_name = any($2) order by c.table_name`, column, skip) {
-		counts[table] = Count(t, `select count(*)::int from `+pgx.Identifier{table}.Sanitize()+` where `+pgx.Identifier{column}.Sanitize()+` = $1`, value)
+		counts[table] = One[int](t, `select count(*)::int from `+pgx.Identifier{table}.Sanitize()+` where `+pgx.Identifier{column}.Sanitize()+` = $1`, value)
 	}
 	return counts
 }
@@ -112,7 +106,7 @@ func TablesMentioning(t testing.TB, needle string) []string {
 	var hits []string
 	for _, table := range Rows[string](t, `select table_name from information_schema.tables
 		where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`) {
-		if Count(t, `select count(*)::int from `+pgx.Identifier{table}.Sanitize()+` x where strpos(x::text, $1) > 0`, needle) > 0 {
+		if One[int](t, `select count(*)::int from `+pgx.Identifier{table}.Sanitize()+` x where strpos(x::text, $1) > 0`, needle) > 0 {
 			hits = append(hits, table)
 		}
 	}

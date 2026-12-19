@@ -87,7 +87,7 @@ func (f *suite) restoreEnvironment(t *testing.T) {
 	harness.Equal(t, "pending environments", len(harness.ListPending(t, f.s, harness.Credential{Cookie: owner}, tenant.ProjectID)), 0)
 	f.assertCancelled(t, tenant, "environment", &tenant.EnvironmentID)
 	// The requested row of the delete stays next to the cancelled one.
-	harness.Equal(t, "requested rows", harness.Count(t, `select count(*)::int from purge_audit
+	harness.Equal(t, "requested rows", harness.One[int](t, `select count(*)::int from purge_audit
 		where tenant_id = $1 and event = 'requested' and environment_id = $2`, tenant.TenantID, tenant.EnvironmentID), 1)
 	// Restoring twice: it is no longer pending.
 	harness.Equal(t, "second restore", f.restore(t, owner, envPath+"/restore"), http.StatusNotFound)
@@ -154,9 +154,8 @@ func (f *suite) restoreProject(t *testing.T) {
 	harness.Equal(t, "ingest into the environment deleted earlier", harness.PostEmptyExport(t, f.s, early.Secret), http.StatusUnauthorized)
 	harness.Equal(t, "environments", f.ids(t, owner, base+"/environments"), []string{tenant.EnvironmentID})
 	harness.Equal(t, "deleted environments", f.ids(t, owner, base+"/deleted-environments"), []string{early.EnvironmentID})
-	cancelled := harness.TenantPurgeAudit(t, tenant.TenantID, "cancelled")
-	harness.Equal(t, "cancelled scopes", harness.Pluck(cancelled, func(a harness.AuditRow) string { return a.Scope }), []string{"project"})
-	harness.Equal(t, "cancelled project", cancelled[0].ProjectID, &tenant.ProjectID)
+	cancelled := harness.Only(t, harness.TenantPurgeAudit(t, tenant.TenantID, "cancelled"), "cancelled audit rows")
+	harness.Equal(t, "cancelled scope and project", [2]any{cancelled.Scope, cancelled.ProjectID}, [2]any{"project", &tenant.ProjectID})
 	harness.Equal(t, "second restore", f.restore(t, owner, base+"/restore"), http.StatusNotFound)
 }
 
@@ -189,7 +188,7 @@ func (f *suite) restoreOrganization(t *testing.T) {
 	harness.Exec(t, `delete from purge_audit where tenant_id = $1 and event = 'purged'`, tenant.TenantID)
 
 	assertRestored(t, restoreAs(owner))
-	harness.Equal(t, "deletion markers", harness.Count(t, `select count(*)::int from organization_deletion where tenant_id = $1`, tenant.TenantID), 0)
+	harness.Equal(t, "deletion markers", harness.One[int](t, `select count(*)::int from organization_deletion where tenant_id = $1`, tenant.TenantID), 0)
 	harness.Equal(t, "ingest after the restore", harness.PostEmptyExport(t, f.s, tenant.Secret), http.StatusOK)
 	harness.Equal(t, "ingest with the key revoked by hand", harness.PostEmptyExport(t, f.s, handKey), http.StatusUnauthorized)
 	// The organization answers again: the owner switches back to it and reads its project.

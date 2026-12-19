@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -159,8 +161,11 @@ func (f *suite) walkKeys(t *testing.T) {
 	harness.Equal(t, "ingest keys", len(afterIngest), len(beforeIngest)+1)
 	memberID := a.UserIDs[harness.RoleMember]
 	hash := sha256.Sum256([]byte(ingestKey))
-	harness.Equal(t, "the new ingest key", afterIngest[len(afterIngest)-1],
-		ingestKeyRow{ID: afterIngest[len(afterIngest)-1].ID, Name: "demo-agent", Hash: hex.EncodeToString(hash[:]), CreatedBy: &memberID})
+	newKey := harness.Find(t, afterIngest, "the new ingest key", func(k ingestKeyRow) bool {
+		return !slices.ContainsFunc(beforeIngest, func(b ingestKeyRow) bool { return b.ID == k.ID })
+	})
+	harness.Equal(t, "the new ingest key", newKey,
+		ingestKeyRow{ID: newKey.ID, Name: "demo-agent", Hash: hex.EncodeToString(hash[:]), CreatedBy: &memberID})
 	reads1 := readKeys(t, a.Tenant.TenantID)
 	read1 := harness.Only(t, reads1, "read keys")
 	if !read1.Enabled {
@@ -191,7 +196,7 @@ func (f *suite) walkKeys(t *testing.T) {
 	harness.Equal(t, "ingest keys", ingestKeys(t, d.devID), afterIngest)
 	reads2 := readKeys(t, a.Tenant.TenantID)
 	harness.Equal(t, "read keys enabled", harness.Pluck(reads2, func(k readKeyRow) bool { return k.Enabled }), []bool{false, true})
-	harness.Equal(t, "the old read key", reads2[0].ID, read1.ID)
+	harness.Equal(t, "the old read key", harness.First(t, reads2, "read keys").ID, read1.ID)
 	harness.AssertCode(t, harness.API(t, f.on, readCredential, http.MethodGet, harness.ProjectsPath, nil), http.StatusUnauthorized, "UNAUTHORIZED")
 	harness.Equal(t, "projects of the new read key", len(f.projectIDs(t, harness.Bearer(secondRead.Key))), 1)
 	keys := harness.OK[[]serviceKey](t, harness.Get(t, f.on, a.As(harness.RoleOwner), "/api/v1/organization/service-keys"))
@@ -233,7 +238,7 @@ func (f *suite) noDemoProject(t *testing.T) {
 func (f *suite) serviceOff(t *testing.T) {
 	noChat := startStub(t, false)
 	withoutKeys := serverFor(t, noChat.URL, sharedKey)
-	down := serverFor(t, "http://127.0.0.1:"+portText(closedPort(t)), sharedKey)
+	down := serverFor(t, "http://127.0.0.1:"+strconv.Itoa(harness.ClosedPort(t)), sharedKey)
 	before := harness.SnapshotWorld(t, f.w)
 	for _, server := range []*harness.Server{f.off, withoutKeys, down} {
 		harness.AssertCode(t, harness.API(t, server, f.w.A.As(harness.RoleOwner), http.MethodPost, sessionPath, map[string]any{}), http.StatusNotFound, "NOT_FOUND")

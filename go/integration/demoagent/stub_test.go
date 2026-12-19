@@ -3,7 +3,6 @@
 package demoagent
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,7 +27,6 @@ type stubMode string
 type demoStub struct {
 	URL string
 
-	t      *testing.T
 	server *httptest.Server
 
 	mu                           sync.Mutex
@@ -37,12 +35,15 @@ type demoStub struct {
 	mode                         stubMode
 }
 
-var projectPath = regexp.MustCompile(`^/v1/projects/[0-9a-f-]{36}$`)
+var (
+	projectPath = regexp.MustCompile(`^/v1/projects/[0-9a-f-]{36}$`)
+	projectID   = regexp.MustCompile(`[0-9a-f-]{36}$`)
+)
 
 // startStub runs a stub that answers with the shared key; chat is what its health check says.
 func startStub(t *testing.T, chat bool) *demoStub {
 	t.Helper()
-	s := &demoStub{t: t, chat: chat, needsKey: true, needsReadKey: true, mode: "ok"}
+	s := &demoStub{chat: chat, needsKey: true, needsReadKey: true, mode: "ok"}
 	s.server = httptest.NewServer(http.HandlerFunc(s.handle))
 	s.URL = s.server.URL
 	t.Cleanup(s.server.Close)
@@ -120,8 +121,7 @@ func (s *demoStub) project(w http.ResponseWriter, r *http.Request, raw []byte, n
 		writeJSON(w, http.StatusInternalServerError, `{"error":"boom"}`)
 		return
 	case r.Method == http.MethodPut:
-		var reg registration
-		if err := json.Unmarshal(raw, &reg); err != nil || reg.validate() != nil {
+		if _, err := decodeRegistration(raw); err != nil {
 			writeJSON(w, http.StatusBadRequest, `{"error":"bad registration"}`)
 			return
 		}
@@ -145,7 +145,7 @@ func (s *demoStub) projectCalls() []string {
 	out := []string{}
 	for _, c := range s.received() {
 		if c.Path != "/v1/health" {
-			out = append(out, c.Method+" /v1/projects/{projectId}")
+			out = append(out, c.Method+" "+projectID.ReplaceAllString(c.Path, "{projectId}"))
 		}
 	}
 	return out

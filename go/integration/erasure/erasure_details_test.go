@@ -21,7 +21,7 @@ func (f *eraseSuite) hiddenDetails(t *testing.T) {
 	body := func(specs ...traceSpan) map[string]any {
 		return f.traceBody("erase-lifecycle", "it.erasure.lifecycle", hiddenTrace, specs...)
 	}
-	f.ingest(t, a.IngestKey,
+	harness.IngestAll(t, f.s, a.IngestKey,
 		// The spans without user arrive first, in two requests; the naming span comes last.
 		body(traceSpan{n: 3, parent: 2, attrs: []harness.KeyValue{harness.Attribute("peer.service", "db")}}),
 		body(traceSpan{n: 2, parent: 1, attrs: []harness.KeyValue{harness.Attribute("peer.service", "vendor")}}),

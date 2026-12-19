@@ -149,6 +149,16 @@ func freePort() (int, error) {
 	}
 }
 
+// ClosedPort is a port nobody listens on and no server of this process will use: a service on it is down.
+func ClosedPort(t testing.TB) int {
+	t.Helper()
+	port, err := freePort()
+	if err != nil {
+		t.Fatalf("free port: %v", err)
+	}
+	return port
+}
+
 // inheritedEnv are the variables of the test runner the server may see: it runs as in production, whatever else
 // the runner has set.
 var inheritedEnv = regexp.MustCompile(`^(PATH|HOME|LANG|TZ)$`)

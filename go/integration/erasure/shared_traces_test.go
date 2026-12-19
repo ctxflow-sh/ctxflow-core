@@ -3,6 +3,7 @@
 package erasure
 
 import (
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,15 +61,7 @@ func (f *sharedSuite) trace(id string, spans ...sharedSpan) map[string]any {
 // search looks a user up as the owner and returns the lookup.
 func (f *sharedSuite) search(t *testing.T, tenant harness.Tenant, cred harness.Credential, user string) erasureSearch {
 	t.Helper()
-	return harness.OKExact[erasureSearch](t, harness.API(t, f.s, cred, "POST", endUsersPath(tenant.ProjectID)+"/search", map[string]any{"userId": user}))
-}
-
-// ingest posts the traces to the key of the environment.
-func (f *sharedSuite) ingest(t *testing.T, secret string, bodies ...map[string]any) {
-	t.Helper()
-	for _, body := range bodies {
-		harness.IngestOK(t, f.s, secret, body)
-	}
+	return harness.OKExact[erasureSearch](t, harness.API(t, f.s, cred, http.MethodPost, endUsersPath(tenant.ProjectID)+"/search", map[string]any{"userId": user}))
 }
 
 // userTurns lists "user/turns" of the other users of a lookup, in the order the lookup gives them.
@@ -89,7 +82,7 @@ func TestEndUserSharedTraces(t *testing.T) {
 func (f *sharedSuite) ownTurn(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "shared")
 	cred := harness.Credential{Cookie: cookie}
-	f.ingest(t, tenant.Secret,
+	harness.IngestAll(t, f.s, tenant.Secret,
 		f.trace("5a",
 			sharedSpan{n: 1, from: -5000, to: -4000, attrs: noAttributes},
 			sharedSpan{n: 2, parent: 1, from: -5000, to: -4800, attrs: agent(frank, "conv-frank")},
@@ -117,7 +110,7 @@ func (f *sharedSuite) ownTurn(t *testing.T) {
 func (f *sharedSuite) downstream(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "downstream")
 	cred := harness.Credential{Cookie: cookie}
-	f.ingest(t, tenant.Secret, f.trace("7c",
+	harness.IngestAll(t, f.s, tenant.Secret, f.trace("7c",
 		sharedSpan{n: 1, from: -5000, to: -4000, attrs: noAttributes},
 		sharedSpan{n: 2, parent: 1, from: -5000, to: -4800, attrs: bare},
 		sharedSpan{n: 3, parent: 2, from: -4950, to: -4850, attrs: []harness.KeyValue{harness.Attribute("user.id", frank)}},
@@ -133,7 +126,7 @@ func (f *sharedSuite) downstream(t *testing.T) {
 func (f *sharedSuite) outsideTurn(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "outside")
 	cred := harness.Credential{Cookie: cookie}
-	f.ingest(t, tenant.Secret, f.trace("8d",
+	harness.IngestAll(t, f.s, tenant.Secret, f.trace("8d",
 		sharedSpan{n: 1, from: -5000, to: -4000, attrs: noAttributes},
 		sharedSpan{n: 2, parent: 1, from: -5000, to: -4800, attrs: agent(frank, "conv-frank")},
 		sharedSpan{n: 3, parent: 1, from: -4500, to: -4300, attrs: agent(solo, "conv-solo")},
@@ -147,7 +140,7 @@ func (f *sharedSuite) outsideTurn(t *testing.T) {
 func (f *sharedSuite) noTurns(t *testing.T) {
 	tenant, cookie := harness.SeedOwnedTenant(t, "noturns")
 	cred := harness.Credential{Cookie: cookie}
-	f.ingest(t, tenant.Secret, f.trace("9e",
+	harness.IngestAll(t, f.s, tenant.Secret, f.trace("9e",
 		sharedSpan{n: 1, from: -5000, to: -4000, attrs: []harness.KeyValue{harness.Attribute("user.id", frank)}},
 		sharedSpan{n: 2, parent: 1, from: -4900, to: -4800, attrs: []harness.KeyValue{harness.Attribute("user.id", gina)}}))
 	got := f.search(t, tenant, cred, frank)
@@ -166,8 +159,8 @@ func (f *sharedSuite) eachEnvironment(t *testing.T) {
 			sharedSpan{n: 2, parent: 1, from: -5000, to: -4800, attrs: agent(frank, "conv-f")},
 			sharedSpan{n: 3, parent: 1, from: -4500, to: -4300, attrs: agent(other, "conv-o")})
 	}
-	f.ingest(t, tenant.Secret, two("a1", gina))
-	f.ingest(t, stage.Secret, two("a2", solo))
+	harness.IngestAll(t, f.s, tenant.Secret, two("a1", gina))
+	harness.IngestAll(t, f.s, stage.Secret, two("a2", solo))
 	got := f.search(t, tenant, cred, frank)
 	harness.Equal(t, "turns per environment", harness.Pluck(got.Rows, func(r erasureRow) string { return r.Environment + "/" + strconv.Itoa(r.Turns) }),
 		[]string{"prod/1", "stage/1"})

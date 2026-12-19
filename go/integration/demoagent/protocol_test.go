@@ -12,17 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
-
-	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
 const (
@@ -35,7 +29,10 @@ const (
 var (
 	ingestKeyRe = regexp.MustCompile(`^ctx_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$`)
 	readKeyRe   = regexp.MustCompile(`^ctxs_[A-Za-z0-9_-]{16,256}$`)
-	tokenRe     = regexp.MustCompile(`^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$`)
+	// uuidRe is z.uuid(): the canonical 36-character form with a version from 1 to 8 and the RFC 4122 variant, or the nil
+	// or max UUID.
+	uuidRe  = regexp.MustCompile(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|0{8}-0{4}-0{4}-0{4}-0{12}|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$`)
+	tokenRe = regexp.MustCompile(`^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$`)
 )
 
 // readAccess is what lets the service read a project: a read key and its expiry.
@@ -62,8 +59,7 @@ func (r registration) validate() error {
 		}
 	}
 	check(r.TenantID != "" && len(r.TenantID) <= 128, "tenantId")
-	_, err := uuid.Parse(r.EnvironmentID)
-	check(err == nil && len(r.EnvironmentID) == 36, "environmentId")
+	check(uuidRe.MatchString(r.EnvironmentID), "environmentId")
 	check(r.IngestKey == nil || ingestKeyRe.MatchString(*r.IngestKey), "ingestKey")
 	check(isURL(r.OTLPEndpoint), "otlpEndpoint")
 	if r.ReadAccess != nil {
@@ -79,12 +75,30 @@ func isURL(text string) bool {
 	return err == nil && u.Scheme != "" && u.Host != ""
 }
 
+// decodeRegistration decodes and validates a registration body. As an optional member of the protocol schema, ingestKey
+// and readAccess may be left out but not be null.
+func decodeRegistration(body []byte) (registration, error) {
+	var r registration
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(body, &members); err != nil {
+		return r, err
+	}
+	for _, name := range []string{"ingestKey", "readAccess"} {
+		if string(members[name]) == "null" {
+			return r, fmt.Errorf("%s is null", name)
+		}
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return r, err
+	}
+	return r, r.validate()
+}
+
 // parseRegistration decodes a registration body and fails the test unless it is valid.
 func parseRegistration(t *testing.T, body []byte) registration {
 	t.Helper()
-	var r registration
-	harness.DecodeJSON(t, string(body), &r)
-	if err := r.validate(); err != nil {
+	r, err := decodeRegistration(body)
+	if err != nil {
 		t.Fatalf("registration not valid: %v\n%s", err, body)
 	}
 	return r
@@ -105,7 +119,8 @@ type embedClaims struct {
 }
 
 // verifyEmbedToken checks a compact HS256 token with the secret, as the service does: the signature, the claims, the
-// audience and the lifetime. now is in seconds.
+// audience and the lifetime. now is in seconds. It follows verifyEmbedToken of shared/demo-agent/token.ts (the protocol
+// the core and the service share), which is the reference when the two differ.
 func verifyEmbedToken(token, secret, audience string, now int64) (embedClaims, error) {
 	var claims embedClaims
 	parts := tokenRe.FindStringSubmatch(token)
@@ -130,10 +145,8 @@ func verifyEmbedToken(token, secret, audience string, now int64) (embedClaims, e
 	if err != nil || json.Unmarshal(body, &claims) != nil {
 		return claims, errors.New("bad claims")
 	}
-	_, pidErr := uuid.Parse(claims.Pid)
-	_, eidErr := uuid.Parse(claims.Eid)
 	if claims.V != 1 || claims.Iss != "ctxflow-core" || !isURL(claims.Aud) || claims.Sub == "" || claims.Jti == "" ||
-		claims.Tid == "" || len(claims.Tid) > 128 || pidErr != nil || eidErr != nil {
+		claims.Tid == "" || len(claims.Tid) > 128 || !uuidRe.MatchString(claims.Pid) || !uuidRe.MatchString(claims.Eid) {
 		return claims, errors.New("bad claims")
 	}
 	switch {
@@ -150,20 +163,3 @@ func verifyEmbedToken(token, secret, audience string, now int64) (embedClaims, e
 	}
 	return claims, nil
 }
-
-// closedPort is a port nobody listens on: the demo service is down.
-func closedPort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	if err := l.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	return port
-}
-
-// portText is a port as the text of a URL.
-func portText(port int) string { return strconv.Itoa(port) }

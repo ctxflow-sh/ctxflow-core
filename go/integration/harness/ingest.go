@@ -19,6 +19,14 @@ func IngestOK(t testing.TB, s *Server, secret string, body any) {
 	}
 }
 
+// IngestAll is IngestOK for each of the requests, in order.
+func IngestAll(t testing.TB, s *Server, secret string, bodies ...map[string]any) {
+	t.Helper()
+	for _, body := range bodies {
+		IngestOK(t, s, secret, body)
+	}
+}
+
 // PostTraces POSTs an OTLP/JSON body to /v1/traces with the ingest key secret (none when empty).
 func PostTraces(t testing.TB, s *Server, secret string, body any) Resp {
 	t.Helper()

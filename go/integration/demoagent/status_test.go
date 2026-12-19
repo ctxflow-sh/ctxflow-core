@@ -3,6 +3,7 @@
 package demoagent
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
@@ -51,7 +52,7 @@ func (f *suite) cached(t *testing.T) {
 
 func (f *suite) noChat(t *testing.T) {
 	withoutKeys := serverFor(t, startStub(t, false).URL, sharedKey)
-	down := serverFor(t, "http://127.0.0.1:"+portText(closedPort(t)), sharedKey)
+	down := serverFor(t, "http://127.0.0.1:"+strconv.Itoa(harness.ClosedPort(t)), sharedKey)
 	for _, server := range []*harness.Server{withoutKeys, down} {
 		harness.Equal(t, "status", status(t, server), statusBody{Enabled: true})
 	}

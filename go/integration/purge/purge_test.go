@@ -91,7 +91,7 @@ func rowsOf(t *testing.T, environmentID string) map[string]int {
 	t.Helper()
 	counts := harness.RowsWhere(t, "environment_id", environmentID, "purge_audit")
 	// The environment itself has no environment_id: its own row counts as one.
-	counts["environment"] = harness.Count(t, `select count(*)::int from environment where id = $1`, environmentID)
+	counts["environment"] = harness.One[int](t, `select count(*)::int from environment where id = $1`, environmentID)
 	return counts
 }
 
@@ -109,14 +109,6 @@ func TestEnvironmentPurge(t *testing.T) {
 	f := &suite{s: harness.StartServer(t)}
 	t.Run("hides it at once, purges it after the grace period and leaves the others alone", f.purgeAfterGrace)
 	t.Run("keeps the app role from writing deleted_at (no grace bypass)", f.noGraceBypass)
-}
-
-// purgedRow is a row of the audit of the purge of an environment.
-type purgedRow struct {
-	Event       string         `db:"event"`
-	RequestedBy *string        `db:"requested_by"`
-	Complete    bool           `db:"complete"`
-	RowCounts   map[string]int `db:"row_counts"`
 }
 
 func (f *suite) purgeAfterGrace(t *testing.T) {
@@ -159,7 +151,7 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 	// Past the grace period (the test sets the time; the 7 days are in the database).
 	harness.Exec(t, `update environment set deleted_at = now() - interval '8 days' where id = $1`, e1.EnvironmentID)
 	harness.RunTaskUntil(t, f.s, harness.TaskPurgeSweep, func() bool {
-		return harness.Count(t, `select count(*)::int from environment where id = $1`, e1.EnvironmentID) == 0
+		return harness.One[int](t, `select count(*)::int from environment where id = $1`, e1.EnvironmentID) == 0
 	}, 0)
 
 	// Every table is empty for E1, E2 is as it was, and the audit says what happened.
@@ -179,10 +171,9 @@ func (f *suite) purgeAfterGrace(t *testing.T) {
 // that the steps counted.
 func (f *suite) assertPurgeAudit(t *testing.T, e harness.Tenant, ledgerRows int) {
 	t.Helper()
-	audit := harness.Rows[purgedRow](t, `select event, requested_by, complete, row_counts from purge_audit
-		where tenant_id = $1 and environment_id = $2 order by event desc, purged_at`, e.TenantID, e.EnvironmentID)
-	harness.Find(t, audit, "the requested audit row", func(a purgedRow) bool { return a.Event == "requested" })
-	purged := harness.Select(audit, func(a purgedRow) bool { return a.Event == "purged" })
+	audit := harness.PurgeAuditRows(t, harness.AuditFilter{TenantID: e.TenantID, EnvironmentID: e.EnvironmentID})
+	harness.Find(t, audit, "the requested audit row", func(a harness.AuditRow) bool { return a.Event == "requested" })
+	purged := harness.Select(audit, func(a harness.AuditRow) bool { return a.Event == "purged" })
 	harness.First(t, purged, "purged audit rows")
 	if last := purged[len(purged)-1]; !last.Complete {
 		t.Errorf("the last purged audit row is not complete: %+v", last)
@@ -213,7 +204,7 @@ func (f *suite) noGraceBypass(t *testing.T) {
 	} {
 		harness.AssertErrorHas(t, c.name, harness.AppExec(t, tenant.TenantID, tenant.ProjectID, c.sql, c.args...), "row-level security")
 	}
-	harness.Equal(t, "deleted rows", harness.Count(t, `select count(*)::int from (
+	harness.Equal(t, "deleted rows", harness.One[int](t, `select count(*)::int from (
 		select 1 from environment where tenant_id = $1 and deleted_at is not null
 		union all
 		select 1 from project where tenant_id = $1 and deleted_at is not null) x`, tenant.TenantID), 0)

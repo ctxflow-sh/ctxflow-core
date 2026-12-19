@@ -4,6 +4,7 @@ package demoagent
 
 import (
 	"net/http"
+	neturl "net/url"
 	"slices"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func (f *suite) devSpanEnds(t *testing.T, cred harness.Credential, environmentID
 	for cursor := (*string)(nil); ; {
 		url := path
 		if cursor != nil {
-			url += "&cursor=" + *cursor
+			url += "&cursor=" + neturl.QueryEscape(*cursor)
 		}
 		page := harness.OK[spanPage](t, harness.Get(t, f.on, cred, url))
 		for _, span := range page.Items {
@@ -115,11 +116,11 @@ func (f *suite) createOnce(t *testing.T) {
 		same := harness.Find(t, stdEnvs, "the environment "+env.Slug+" of the standard project", func(e envRow) bool { return e.Slug == env.Slug })
 		harness.Equal(t, "ledger retention of "+env.Slug, env.LedgerRetentionDays, same.LedgerRetentionDays)
 	}
-	harness.Equal(t, "development", envs[0].ID, created.EnvironmentID)
+	harness.Equal(t, "development", harness.First(t, envs, "environments").ID, created.EnvironmentID)
 	harness.Equal(t, "span events of development",
-		harness.Count(t, `select count(*)::int from evidence_event where environment_id = $1 and kind = 'span'`, created.EnvironmentID), created.SampleSpans)
+		harness.One[int](t, `select count(*)::int from evidence_event where environment_id = $1 and kind = 'span'`, created.EnvironmentID), created.SampleSpans)
 	harness.Equal(t, "events of the other environments",
-		harness.Count(t, `select count(*)::int from evidence_event where project_id = $1 and environment_id <> $2`, p.ID, created.EnvironmentID), 0)
+		harness.One[int](t, `select count(*)::int from evidence_event where project_id = $1 and environment_id <> $2`, p.ID, created.EnvironmentID), 0)
 
 	// Must not change: no key of any kind, nothing of the organization row, nothing of B.
 	harness.Equal(t, "ingest keys", harness.Rows[string](t, `select id from api_key where tenant_id = $1 order by id`, tenant.TenantID), keysBefore)

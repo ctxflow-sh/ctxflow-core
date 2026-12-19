@@ -59,7 +59,7 @@ func (f *eraseSuite) hideCancelErase(t *testing.T) {
 
 // searchBefore ingests the turns and checks the lookup: counts per environment, by trace (the third-party span counts).
 func (fl *eraseFlow) searchBefore(t *testing.T) {
-	fl.ingest(t, fl.tenant.Secret, fl.turnBody(1, fl.userA, "conv-a", true), fl.turnBody(2, fl.userA, "conv-a", false),
+	harness.IngestAll(t, fl.s, fl.tenant.Secret, fl.turnBody(1, fl.userA, "conv-a", true), fl.turnBody(2, fl.userA, "conv-a", false),
 		fl.turnBody(3, fl.userB, "conv-b", false))
 	harness.AssertHas(t, "conversations", fl.principals(t, fl.cred, fl.tenant), fl.userA, fl.userB)
 	harness.AssertHas(t, "traces", fl.traces(t, fl.cred, fl.tenant), append(fl.traceA, harness.TraceOf(3))...)
@@ -84,7 +84,7 @@ func (fl *eraseFlow) erase(t *testing.T) {
 		RequestedAt time.Time `db:"requested_at"`
 	}](t, `select id, requested_at from end_user_erasure where tenant_id = $1 and user_ref = $2`, fl.tenant.TenantID, fl.userA)
 	harness.AssertTimeText(t, "eraseAt", eraseAt, request.RequestedAt.Add(graceDays*24*time.Hour))
-	harness.Equal(t, "trace rows of the request", harness.Count(t,
+	harness.Equal(t, "trace rows of the request", harness.One[int](t,
 		`select count(*)::int from end_user_erasure_trace where erasure_id = $1 and trace_id = any($2)`, request.ID, fl.traceA), 2)
 	// The request is listed with the same eraseAt (read back).
 	list := harness.OK[erasureList](t, harness.Get(t, fl.s, fl.cred, endUsersPath(fl.tenant.ProjectID)+"/erasures"))
@@ -100,11 +100,11 @@ func (fl *eraseFlow) erase(t *testing.T) {
 func (fl *eraseFlow) otherUserVisible(t *testing.T) {
 	env := fl.tenant.EnvironmentID
 	harness.Equal(t, "traces of B", spanTraceCount(t, env, harness.TraceOf(3)), 1)
-	harness.Equal(t, "traces of B by user", harness.Count(t,
+	harness.Equal(t, "traces of B by user", harness.One[int](t,
 		`select count(distinct trace_id)::int from span where environment_id = $1 and end_user_ref = $2`, env, fl.userB), 1)
 	harness.AssertHas(t, "conversations", fl.principals(t, fl.cred, fl.tenant), fl.userB)
 	harness.Equal(t, "traces of A", spanTraceCount(t, env, fl.traceA...), 0)
-	harness.Equal(t, "spans of the conversation of A", harness.Count(t,
+	harness.Equal(t, "spans of the conversation of A", harness.One[int](t,
 		`select count(*)::int from span where environment_id = $1 and conversation_key = 'conv-a'`, env), 0)
 }
 
@@ -127,13 +127,13 @@ func (f *eraseSuite) signalsOf(t *testing.T, cred harness.Credential, tenant har
 // only ever saw the trace of B (the same spans, so the same coverage, counts and times).
 func (fl *eraseFlow) signalsFollowTheData(t *testing.T) {
 	control, controlCookie := harness.SeedOwnedTenant(t, "erase-control")
-	fl.ingest(t, control.Secret, fl.turnBody(3, fl.userB, "conv-b", false))
+	harness.IngestAll(t, fl.s, control.Secret, fl.turnBody(3, fl.userB, "conv-b", false))
 	want := fl.signalsOf(t, harness.Credential{Cookie: controlCookie}, control)
 	if len(want) == 0 {
 		t.Fatal("the control environment has no signals")
 	}
 	harness.Equal(t, "signals", fl.signalsOf(t, fl.cred, fl.tenant), want)
-	harness.Equal(t, "spans of A", harness.Count(t,
+	harness.Equal(t, "spans of A", harness.One[int](t,
 		`select count(*)::int from span where environment_id = $1 and end_user_ref = $2`, fl.tenant.EnvironmentID, fl.userA), 0)
 	conversations, traces := fl.principals(t, fl.cred, fl.tenant), fl.traces(t, fl.cred, fl.tenant)
 	harness.AssertHas(t, "conversations", conversations, fl.userB)
@@ -145,9 +145,9 @@ func (fl *eraseFlow) signalsFollowTheData(t *testing.T) {
 // pendingBlocks checks that nothing is erased yet, that the lookup shows the request and that a second one is a 409.
 func (fl *eraseFlow) pendingBlocks(t *testing.T) {
 	env := fl.tenant.EnvironmentID
-	harness.Equal(t, "ledger payloads of A", harness.Count(t,
+	harness.Equal(t, "ledger payloads of A", harness.One[int](t,
 		`select count(*)::int from evidence_event where environment_id = $1 and trace_id = any($2) and redacted_at is null`, env, fl.traceA), 3)
-	if harness.Count(t, `select count(*)::int from span_text where environment_id = $1 and value = $2`, env, "private text of "+fl.userA) == 0 {
+	if harness.One[int](t, `select count(*)::int from span_text where environment_id = $1 and value = $2`, env, "private text of "+fl.userA) == 0 {
 		t.Error("the text of A is gone before the grace period")
 	}
 	pending := harness.OK[erasureSearch](t, fl.act(t, fl.cred, fl.tenant.ProjectID, "search", fl.userA))
@@ -161,11 +161,11 @@ func (fl *eraseFlow) pendingBlocks(t *testing.T) {
 // pending: the trace joins the request in the append transaction (no wait for the sweep).
 func (fl *eraseFlow) lateSpansStayHidden(t *testing.T) {
 	env := fl.tenant.EnvironmentID
-	fl.ingest(t, fl.tenant.Secret, fl.turnBody(1, fl.userA, "conv-a", false))
+	harness.IngestAll(t, fl.s, fl.tenant.Secret, fl.turnBody(1, fl.userA, "conv-a", false))
 	harness.Equal(t, "span rows of the erased trace", spanTraceCount(t, env, harness.TraceOf(1)), 0)
 	harness.AssertLacks(t, "traces", fl.traces(t, fl.cred, fl.tenant), harness.TraceOf(1))
-	fl.ingest(t, fl.tenant.Secret, fl.turnBody(4, fl.userA, "conv-a", false))
-	harness.Equal(t, "request rows of the new trace", harness.Count(t,
+	harness.IngestAll(t, fl.s, fl.tenant.Secret, fl.turnBody(4, fl.userA, "conv-a", false))
+	harness.Equal(t, "request rows of the new trace", harness.One[int](t,
 		`select count(*)::int from end_user_erasure_trace where tenant_id = $1 and trace_id = $2`, fl.tenant.TenantID, harness.TraceOf(4)), 1)
 	harness.Equal(t, "span rows of the new trace", spanTraceCount(t, env, harness.TraceOf(4)), 0)
 	harness.AssertLacks(t, "traces", fl.traces(t, fl.cred, fl.tenant), harness.TraceOf(4))
@@ -231,7 +231,7 @@ func (fl *eraseFlow) tombstones(t *testing.T) {
 	}
 	harness.Equal(t, "text rows of A", traceRows(t, "span_text", env, fl.traceA...), 0)
 	harness.Equal(t, "span rows of A", traceRows(t, "span", env, fl.traceA...), 0)
-	harness.Equal(t, "request trace rows", harness.Count(t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1`, fl.tenant.TenantID), 0)
+	harness.Equal(t, "request trace rows", harness.One[int](t, `select count(*)::int from end_user_erasure_trace where tenant_id = $1`, fl.tenant.TenantID), 0)
 }
 
 // leftBehind checks that B is intact and that the audit row holds counts and no user.
@@ -241,13 +241,12 @@ func (fl *eraseFlow) leftBehind(t *testing.T) {
 	harness.AssertHas(t, "conversations", conversations, fl.userB)
 	harness.AssertLacks(t, "conversations", conversations, fl.userA)
 	harness.Equal(t, "traces", fl.traces(t, fl.cred, fl.tenant), []string{harness.TraceOf(3)})
-	if harness.Count(t, `select count(*)::int from span_text where environment_id = $1 and value = $2`, env, "private text of "+fl.userB) == 0 {
+	if harness.One[int](t, `select count(*)::int from span_text where environment_id = $1 and value = $2`, env, "private text of "+fl.userB) == 0 {
 		t.Error("the text of B is gone")
 	}
-	harness.Equal(t, "ledger rows of B", harness.Count(t,
+	harness.Equal(t, "ledger rows of B", harness.One[int](t,
 		`select count(*)::int from evidence_event where environment_id = $1 and trace_id = $2 and redacted_at is null`, env, harness.TraceOf(3)), 1)
-	audit := harness.First(t, harness.Rows[harness.AuditRow](t, `select event, scope, project_id, environment_id, requested_by, requested_at, complete, row_counts
-		from purge_audit where tenant_id = $1 and scope = 'end_user' and event = 'purged'`, fl.tenant.TenantID), "purged audit rows")
+	audit := harness.First(t, harness.PurgeAuditRows(t, harness.AuditFilter{TenantID: fl.tenant.TenantID, Scope: "end_user", Event: "purged"}), "purged audit rows")
 	if !audit.Complete || audit.RowCounts["traces"] != 3 || audit.RowCounts["spans"] != 5 {
 		t.Errorf("purged audit %+v: want complete with 3 traces and 5 spans", audit)
 	}
