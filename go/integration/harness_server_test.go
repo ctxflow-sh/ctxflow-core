@@ -1,0 +1,386 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// Server is a `ctxflow serve` child process against the test database.
+type Server struct {
+	// BaseURL is http://127.0.0.1:<port>.
+	BaseURL string
+	// Port is the port the server was told to listen on.
+	Port int
+
+	cmd    *exec.Cmd
+	out    *tailBuffer
+	exited chan struct{}
+	code   int
+}
+
+// Output is the last 64 KB the server wrote to stdout and stderr (its JSON log lines).
+func (s *Server) Output() string { return s.out.String() }
+
+// HasExited reports whether the process is gone.
+func (s *Server) HasExited() bool {
+	select {
+	case <-s.exited:
+		return true
+	default:
+		return false
+	}
+}
+
+// Stop sends SIGTERM and waits up to 10 s, then kills the process.
+func (s *Server) Stop() {
+	if s.HasExited() {
+		return
+	}
+	_ = s.cmd.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-s.exited:
+	case <-time.After(10 * time.Second):
+		_ = s.cmd.Process.Kill()
+		<-s.exited
+	}
+}
+
+// tailBuffer keeps the last 64 KB written to it.
+type tailBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p...)
+	if len(b.buf) > 65536 {
+		b.buf = b.buf[len(b.buf)-65536:]
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
+}
+
+// serverConfig is what the options of StartServer change.
+type serverConfig struct {
+	env    map[string]string
+	unset  map[string]bool
+	appURL string
+}
+
+// ServerOption changes the configuration of a server started by StartServer or StartRefused.
+type ServerOption func(*serverConfig)
+
+// WithEnv sets a variable of the server on top of the working test configuration.
+func WithEnv(name, value string) ServerOption {
+	return func(c *serverConfig) { c.env[name] = value }
+}
+
+// WithEnvMap sets every variable of vars (see WithEnv).
+func WithEnvMap(vars map[string]string) ServerOption {
+	return func(c *serverConfig) {
+		for k, v := range vars {
+			c.env[k] = v
+		}
+	}
+}
+
+// WithoutEnv removes variables of the working test configuration.
+func WithoutEnv(names ...string) ServerOption {
+	return func(c *serverConfig) {
+		for _, n := range names {
+			c.unset[n] = true
+		}
+	}
+}
+
+// WithDatabaseURL runs the server as another database role (default: the app role, AppURL).
+func WithDatabaseURL(url string) ServerOption {
+	return func(c *serverConfig) { c.appURL = url }
+}
+
+// AuthSecret signs the session cookies of the test servers; SeedMember signs with the same.
+const AuthSecret = "integration-test-secret-0123456789abcdef"
+
+// reservedPorts are the ports handed out by this process: no two servers ever share one.
+var (
+	reservedMu    sync.Mutex
+	reservedPorts = map[int]bool{}
+)
+
+func freePort() (int, error) {
+	for {
+		l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			return 0, err
+		}
+		addr, ok := l.Addr().(*net.TCPAddr)
+		_ = l.Close()
+		if !ok {
+			return 0, errors.New("listener without a TCP address")
+		}
+		port := addr.Port
+		reservedMu.Lock()
+		taken := reservedPorts[port]
+		reservedPorts[port] = true
+		reservedMu.Unlock()
+		if !taken {
+			return port, nil
+		}
+	}
+}
+
+// inheritedEnv are the variables of the test runner the server may see: it runs as in production, whatever else
+// the runner has set.
+var inheritedEnv = regexp.MustCompile(`^(PATH|HOME|LANG|TZ)$`)
+
+// serverEnv is the environment of the server: the working test configuration changed by the options.
+func serverEnv(c *serverConfig, port int) []string {
+	env := map[string]string{
+		"PORT":                   strconv.Itoa(port),
+		"HOST":                   "127.0.0.1",
+		"CTXFLOW_DATABASE_URL":   c.appURL,
+		"CTXFLOW_AUTH_SECRET":    AuthSecret,
+		"CTXFLOW_BASE_URL":       fmt.Sprintf("http://127.0.0.1:%d", port),
+		"CTXFLOW_MAIL_TRANSPORT": "log",
+		"CTXFLOW_AUTH_METHODS":   "magic-link",
+	}
+	for k, v := range c.env {
+		env[k] = v
+	}
+	for k := range c.unset {
+		delete(env, k)
+	}
+	var out []string
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); inheritedEnv.MatchString(name) {
+			out = append(out, kv)
+		}
+	}
+	for k, v := range env {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func newConfig(opts []ServerOption) *serverConfig {
+	c := &serverConfig{env: map[string]string{}, unset: map[string]bool{}, appURL: AppURL}
+	for _, o := range opts {
+		o(c)
+	}
+	return c
+}
+
+// spawn starts the binary on a free port; it does not wait for it.
+func spawn(c *serverConfig) (*Server, error) {
+	port, err := freePort()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(context.Background(), BinaryPath, "serve")
+	cmd.Env = serverEnv(c, port)
+	out := &tailBuffer{}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	s := &Server{BaseURL: fmt.Sprintf("http://127.0.0.1:%d", port), Port: port, cmd: cmd, out: out, exited: make(chan struct{})}
+	go func() {
+		err := cmd.Wait()
+		s.code = cmd.ProcessState.ExitCode()
+		_ = err
+		close(s.exited)
+	}()
+	return s, nil
+}
+
+// portClash is true when the process died because its port was taken between freePort and listen.
+func portClash(s *Server) bool {
+	return strings.Contains(s.Output(), "address already in use")
+}
+
+// healthy reports whether /api/v1/health answers {"status":"ok"}.
+func healthy(baseURL string) bool {
+	resp, err := http.Get(baseURL + "/api/v1/health")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var body struct {
+		Status string `json:"status"`
+	}
+	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&body) == nil && body.Status == "ok"
+}
+
+// StartServer starts `ctxflow serve` as the app role with the working test configuration (see the options),
+// waits until /api/v1/health is ok and stops the process when the test ends. A port taken in between is retried.
+func StartServer(t testing.TB, opts ...ServerOption) *Server {
+	t.Helper()
+	c := newConfig(opts)
+	for attempt := 1; ; attempt++ {
+		s, err := spawn(c)
+		if err != nil {
+			t.Fatalf("start server: %v", err)
+		}
+		if waitHealthy(s) {
+			t.Cleanup(s.Stop)
+			return s
+		}
+		s.Stop()
+		if !portClash(s) || attempt >= 3 {
+			t.Fatalf("the server did not become healthy (exited: %v): %s", s.HasExited(), tail(s.Output(), 2000))
+		}
+	}
+}
+
+// waitHealthy polls the health route until it is ok, the process exits or 60 s pass.
+func waitHealthy(s *Server) bool {
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) && !s.HasExited() {
+		if healthy(s.BaseURL) {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
+}
+
+func tail(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
+}
+
+// Refusal is the outcome of a server that was started with a configuration it must refuse.
+type Refusal struct {
+	// Code is the exit code of the process.
+	Code int
+	// Output is what the process wrote.
+	Output string
+	// EverListened is true when the port accepted a connection before the process was gone.
+	EverListened bool
+}
+
+// StartRefused starts the server with a configuration it must refuse and returns how it exited. It fails the test
+// when the process is still running after 30 s.
+func StartRefused(t testing.TB, opts ...ServerOption) Refusal {
+	t.Helper()
+	c := newConfig(opts)
+	for attempt := 1; ; attempt++ {
+		s, err := spawn(c)
+		if err != nil {
+			t.Fatalf("start server: %v", err)
+		}
+		everListened := false
+		deadline := time.Now().Add(30 * time.Second)
+		for !s.HasExited() && time.Now().Before(deadline) {
+			if listening(s.Port, s.cmd.Process.Pid) {
+				everListened = true
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if !s.HasExited() {
+			s.Stop()
+			t.Fatal("the server did not exit in 30 s")
+		}
+		if portClash(s) && attempt < 3 {
+			continue
+		}
+		return Refusal{Code: s.code, Output: s.Output(), EverListened: everListened}
+	}
+}
+
+// accepts is true when something accepts a TCP connection on port.
+func accepts(port int) bool {
+	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// listenInodes returns the inodes of the sockets in LISTEN state on port (Linux /proc/net/tcp*), or nil without procfs.
+func listenInodes(port int) map[string]bool {
+	root, err := os.OpenRoot("/proc/net")
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }()
+	inodes := map[string]bool{}
+	hexPort := fmt.Sprintf(":%04X", port)
+	for _, table := range []string{"tcp", "tcp6"} {
+		data, err := root.ReadFile(table)
+		if err != nil {
+			return nil
+		}
+		for _, line := range strings.Split(string(data), "\n")[1:] {
+			// f[1] local address, f[3] state (0A = LISTEN), f[9] inode
+			f := strings.Fields(line)
+			if len(f) > 9 && f[3] == "0A" && strings.HasSuffix(f[1], hexPort) {
+				inodes[f[9]] = true
+			}
+		}
+	}
+	return inodes
+}
+
+var socketLink = regexp.MustCompile(`^socket:\[(\d+)\]$`)
+
+// holdsSocket is true when process pid holds one of the socket inodes; ok is false when its fds cannot be read.
+func holdsSocket(pid int, inodes map[string]bool) (holds, ok bool) {
+	dir := fmt.Sprintf("/proc/%d/fd", pid)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, false
+	}
+	for _, e := range entries {
+		link, err := os.Readlink(dir + "/" + e.Name())
+		if err != nil {
+			continue
+		}
+		if m := socketLink.FindStringSubmatch(link); m != nil && inodes[m[1]] {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// listening is true when the process pid itself listens on port (a server of another case on that port does not count).
+func listening(port, pid int) bool {
+	if !accepts(port) {
+		return false
+	}
+	inodes := listenInodes(port)
+	if inodes == nil {
+		return true
+	}
+	holds, ok := holdsSocket(pid, inodes)
+	return holds || !ok
+}
+
+// drain reads and closes a response body.
+func drain(r io.ReadCloser) { _, _ = io.Copy(io.Discard, r); _ = r.Close() }
