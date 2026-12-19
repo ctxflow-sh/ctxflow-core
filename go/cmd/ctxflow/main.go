@@ -44,6 +44,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/logging"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/mail"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/migrate"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projection"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/projects"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/purge"
@@ -138,6 +139,9 @@ func run(args []string) int {
 	defer finished.Store(true)
 	onSignalShutdown(ctx, logger, stop, &finished)
 
+	if args[0] != "serve" {
+		ctx = txmode.Background(ctx) // a command is not bound by the request limits of the database
+	}
 	var err error
 	switch args[0] {
 	case "migrate":
@@ -185,8 +189,8 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	a.licenses.InstallEnvCert(ctx)
-	a.licenses.StartEnvActivation(ctx)
+	a.licenses.InstallEnvCert(txmode.Background(ctx))
+	a.licenses.StartEnvActivation(txmode.Background(ctx))
 
 	return listenAndServe(ctx, logger, cfg, a, clock)
 }
@@ -259,7 +263,7 @@ func assemble(ctx context.Context, logger *slog.Logger, cfg config.Serve, st set
 	meter := limits.NewService(pool, licenses, logger)
 	instances := instance.NewService(instance.NewRepo(pool), st.instance, licenses, meter, logger)
 	if !offline {
-		if err := instances.AssertAppRole(ctx); err != nil {
+		if err := instances.AssertAppRole(txmode.Background(ctx)); err != nil {
 			return nil, err
 		}
 	}
@@ -333,7 +337,7 @@ func listenAndServe(ctx context.Context, logger *slog.Logger, cfg config.Serve, 
 		}
 		// An upgrade leaves chains to rebuild: that work does not wait for the first request.
 		a.trigger.RunAtStart(projection.JobName)
-		a.bg.Go(func() { a.trigger.WarnMissingRows(runCtx) })
+		a.bg.Go(func() { a.trigger.WarnMissingRows(txmode.Background(runCtx)) })
 	}
 	if err := httpserver.Run(runCtx, cfg.Addr(), a.handler, httpGrace, ready); err != nil {
 		var cut *httpserver.CutError

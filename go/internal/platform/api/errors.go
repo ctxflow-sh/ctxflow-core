@@ -13,7 +13,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
 
 // envelope is the body of every error of the API: {defined, code, status, message, data?}. It
@@ -51,18 +50,6 @@ func newEnvelope(code apierr.Code, declared declaration, message string, data an
 // fromDomain is the envelope of a domain error; it is defined when declared holds its code.
 func fromDomain(e *apierr.Error, declared map[apierr.Code]bool) *envelope {
 	return newEnvelope(e.Code, declaration(declared[e.Code]), e.Message, e.Data)
-}
-
-// databaseLimit is the 503 envelope of a request that hit a limit of the database layer (a statement that ran past
-// statement_timeout, or no free connection of the pool in time); nil for any other error.
-func databaseLimit(err error) *envelope {
-	switch {
-	case db.IsStatementTimeout(err):
-		return newEnvelope(apierr.Unavailable, undeclaredError, "The database took too long to answer; narrow the request or try again", nil)
-	case db.IsAcquireTimeout(err):
-		return newEnvelope(apierr.Unavailable, undeclaredError, "The server is busy; try again in a moment", nil)
-	}
-	return nil
 }
 
 // jsonFormat writes compact JSON with no trailing newline and no HTML escaping, as clients of the API expect. It reads with encoding/json: a repeated key takes the last value, as JSON.parse does.

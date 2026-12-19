@@ -83,7 +83,7 @@ func (p *Pool) begin(ctx context.Context, snapshot bool) (pgx.Tx, error) {
 	tx, err := p.p.BeginTx(bctx, o)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("db: begin: %w", ErrAcquireTimeout)
+			return nil, limitError(fmt.Errorf("db: begin: %w", ErrAcquireTimeout))
 		}
 		return nil, fmt.Errorf("db: begin: %w", err)
 	}
@@ -115,6 +115,7 @@ func run[H Handle](ctx context.Context, tx pgx.Tx, h H, setup func(context.Conte
 		}
 		if err != nil {
 			rollback(ctx, tx)
+			err = limitError(err)
 		}
 	}()
 	if setup != nil {

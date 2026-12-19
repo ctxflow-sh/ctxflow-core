@@ -318,12 +318,13 @@ func (a *API) failure(where string, err error, declared map[apierr.Code]bool) *e
 		if declared[de.Code] {
 			return fromDomain(de, declared)
 		}
+		if de.Code == apierr.Unavailable {
+			// A limit of the database layer (statement or acquire timeout): a 503 for any operation, declared or not.
+			a.log.Warn("request hit a database limit", "operation", where, "error", err.Error())
+			return fromDomain(de, nil)
+		}
 		a.log.Error("request failed: undeclared error", "operation", where, "code", string(de.Code), "error", err.Error())
 		return newEnvelope(apierr.Internal, undeclaredError, "", nil)
-	}
-	if env := databaseLimit(err); env != nil {
-		a.log.Warn("request hit a database limit", "operation", where, "error", err.Error())
-		return env
 	}
 	if errors.Is(err, context.Canceled) {
 		// The request context ends only when the client goes away (shutdown keeps it alive): not a server fault.

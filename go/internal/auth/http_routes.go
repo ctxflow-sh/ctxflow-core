@@ -76,6 +76,10 @@ func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeFailure(w, failure(apierr.Status(de.Code), "", de.Message))
 		return
 	}
+	if errors.As(err, &de) && de.Code == apierr.Unavailable {
+		writeFailure(w, failure(http.StatusServiceUnavailable, "UNAVAILABLE", de.Message))
+		return
+	}
 	rt.svc.log.Error("auth: request failed", "path", r.URL.Path, "error", err.Error())
 	writeFailure(w, failure(http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", "Internal server error"))
 }

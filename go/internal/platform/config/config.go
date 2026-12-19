@@ -137,6 +137,9 @@ func parseStatementTimeout(v string) (time.Duration, error) {
 	if d < 0 {
 		return 0, fmt.Errorf("CTXFLOW_DB_STATEMENT_TIMEOUT must not be negative, got %q", v)
 	}
+	if d > 0 && d < time.Millisecond {
+		return 0, fmt.Errorf("CTXFLOW_DB_STATEMENT_TIMEOUT must be at least 1ms (0 turns it off), got %q", v)
+	}
 	return d, nil
 }
 

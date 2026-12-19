@@ -113,6 +113,8 @@ func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 		})
 	case errors.As(err, &de) && (de.Code == apierr.Conflict || de.Code == apierr.Forbidden):
 		writeJSON(w, apierr.Status(de.Code), map[string]string{"message": de.Message})
+	case errors.As(err, &de) && de.Code == apierr.Unavailable:
+		writeJSON(w, apierr.Status(de.Code), map[string]string{"code": string(de.Code), "message": de.Message})
 	default:
 		rt.log.Error("organizations: request failed", "path", r.URL.Path, "error", err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"code": "INTERNAL_SERVER_ERROR", "message": "Internal server error"})

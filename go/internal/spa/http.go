@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -100,7 +101,12 @@ func (h *Handler) redirectTrace(w http.ResponseWriter, r *http.Request, p string
 	}
 	switch {
 	case err != nil:
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		status, text := http.StatusInternalServerError, "internal server error"
+		var de *apierr.Error
+		if errors.As(err, &de) && de.Code == apierr.Unavailable {
+			status, text = http.StatusServiceUnavailable, de.Message
+		}
+		http.Error(w, text, status)
 	case perr != nil || eerr != nil:
 		// A malformed percent escape names no environment.
 		writeNotFound(w, "Not found")

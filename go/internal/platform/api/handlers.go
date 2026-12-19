@@ -139,11 +139,6 @@ func (a *API) WriteError(w http.ResponseWriter, err error) {
 		writeEnvelope(w, fromDomain(de, nil))
 		return
 	}
-	if env := databaseLimit(err); env != nil {
-		a.log.Warn("raw route hit a database limit", "error", err.Error())
-		writeEnvelope(w, env)
-		return
-	}
 	a.log.Error("raw route failed", "error", err.Error())
 	writeEnvelope(w, newEnvelope(apierr.Internal, undeclaredError, "", nil))
 }
