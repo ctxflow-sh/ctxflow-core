@@ -25,7 +25,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-const AUTH = "/api/auth";
+const AUTH = "/api/v1/auth";
 const OTLP = {
   resourceSpans: [
     {
@@ -51,7 +51,7 @@ const OTLP = {
 
 /** User id and email behind a session cookie. */
 async function whoami(cookie: string): Promise<{ id: string; email: string }> {
-  const res = await getRaw(server, cookie, `${AUTH}/get-session`);
+  const res = await getRaw(server, cookie, `${AUTH}/session`);
   const body = (await res.json()) as { user: { id: string; email: string } };
   return body.user;
 }
@@ -88,7 +88,11 @@ async function deleteAccount(
   const requested = await requestAccountDelete(cookie);
   expect(requested.status, await requested.clone().text()).toBe(200);
   const token = await deleteToken(userId);
-  return getRaw(server, cookie, `${AUTH}/delete-user/callback?token=${token}`);
+  return getRaw(
+    server,
+    cookie,
+    `/api/auth/delete-user/callback?token=${token}`,
+  );
 }
 
 const userExists = async (userId: string): Promise<boolean> =>
@@ -202,7 +206,7 @@ describe("L3 sole owner with other members", () => {
     const link = await getRaw(
       server,
       owner.cookie,
-      `${AUTH}/delete-user/callback?token=l3token`,
+      `/api/auth/delete-user/callback?token=l3token`,
     );
     expect(link.status).toBe(409);
     expect(await userExists(owner.userId)).toBe(true);
@@ -233,7 +237,7 @@ describe("L3 sole owner with other members", () => {
   });
 });
 
-/** Rows of every table that carries `tenant_id` (the audit outlives what it describes), plus the Better Auth ones. */
+/** Rows of every table that carries `tenant_id` (the audit outlives what it describes), plus the account ones. */
 async function rowsOfTenant(tenantId: string): Promise<Record<string, number>> {
   const tables = await admin<{ table_name: string }[]>`
     select c.table_name from information_schema.columns c
@@ -377,14 +381,14 @@ describe("L5 delete the organization", () => {
     const [inv] =
       await admin`select status from invitation where id = ${invitationId}`;
     expect(inv?.status).toBe("canceled");
-    // The organization endpoints of Better Auth are closed for it, and its list hides it.
+    // The organization endpoints are closed for it, and its list hides it.
     const members = await getRaw(
       server,
       memberA.cookie,
       `${AUTH}/organization/list-members?organizationId=${a.tenantId}`,
     );
     expect(members.status).toBe(403);
-    // By slug too: Better Auth resolves `organizationSlug` as well as the id.
+    // By slug too: the server resolves `organizationSlug` as well as the id.
     const bySlug = await getRaw(
       server,
       memberA.cookie,
@@ -403,7 +407,7 @@ describe("L5 delete the organization", () => {
       await getRaw(server, memberA.cookie, `${AUTH}/organization/list`)
     ).json()) as { id: string }[];
     expect(listed.map((o) => o.id)).not.toContain(a.tenantId);
-    // Better Auth's own organization delete is off.
+    // The organization delete of the account routes is off.
     const own = await sendJson(
       server,
       ownerB.cookie,

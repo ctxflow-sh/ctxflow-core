@@ -19,7 +19,7 @@ import (
 // maxBody caps the body of an /api/auth request.
 const maxBody = 1 << 20
 
-// routes serves the /api/auth surface of better-auth that the app uses, on the same wire: the
+// routes serves the account flows of the browser session: the
 // sign-in routes, the magic link, the password change, the account delete and the social callbacks.
 type routes struct {
 	svc   *Accounts
@@ -39,15 +39,15 @@ func RegisterRoutes(a *api.API, svc *Accounts, authn *Authenticator, cfg Config)
 	post := func(path string, h func(http.ResponseWriter, *http.Request)) {
 		api.Raw(a, http.MethodPost, base+path, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h(w, r) })
 	}
-	get("/get-session", rt.getSession)
-	post("/sign-in/email", rt.signInEmail)
-	post("/sign-out", rt.signOut)
-	post("/change-password", rt.changePassword)
-	post("/sign-in/magic-link", rt.requestMagicLink)
+	wireAuth[noBody, sessionOut](a, "getSession", http.MethodGet, "/session", "The session of the cookie, or null", sessionStatuses, rt.getSession)
+	wireAuth[signInEmailIn, signInOut](a, "signInWithPassword", http.MethodPost, "/sign-in/email", "Sign in with an email and a password", bodyStatuses, rt.signInEmail)
+	wireAuth[noBody, successOut](a, "signOut", http.MethodPost, "/sign-out", "End the session of the cookie", signOutStatuses, rt.signOut)
+	wireAuth[changePasswordIn, tokenOut](a, "changePassword", http.MethodPost, "/change-password", "Set a new password and end the other sessions", bodyStatuses, rt.changePassword)
+	wireAuth[magicLinkIn, statusOut](a, "requestMagicLink", http.MethodPost, "/sign-in/magic-link", "Mail a sign-in link", bodyStatuses, rt.requestMagicLink)
 	get("/magic-link/verify", rt.verifyMagicLink)
-	post("/delete-user", rt.deleteUser)
+	wireAuth[deleteUserIn, messageOut](a, "requestAccountDelete", http.MethodPost, "/delete-user", "Mail the link that confirms the delete of the account", bodyStatuses, rt.deleteUser)
 	get("/delete-user/callback", rt.deleteUserCallback)
-	post("/sign-in/social", rt.signInSocial)
+	wireAuth[signInSocialIn, socialStartOut](a, "signInWithProvider", http.MethodPost, "/sign-in/social", "Start a sign-in with Google or GitHub", bodyStatuses, rt.signInSocial)
 	get("/callback/{provider}", rt.socialCallback)
 	get("/error", rt.errorPage)
 	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup
@@ -63,7 +63,7 @@ func notFound(w http.ResponseWriter, _ *http.Request) {
 	writeFailure(w, failure(http.StatusNotFound, "", "Not found"))
 }
 
-// fail answers a use-case error: a Failure in the shape of better-auth, anything else as a logged 500.
+// fail answers a use-case error: a Failure, anything else as a logged 500.
 func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var f *Failure
 	if errors.As(err, &f) {
@@ -74,6 +74,10 @@ func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var de *apierr.Error
 	if errors.As(err, &de) && (de.Code == apierr.Conflict || de.Code == apierr.Forbidden) {
 		writeFailure(w, failure(apierr.Status(de.Code), "", de.Message))
+		return
+	}
+	if errors.As(err, &de) && de.Code == apierr.Unavailable {
+		writeFailure(w, failure(http.StatusServiceUnavailable, "UNAVAILABLE", de.Message))
 		return
 	}
 	rt.svc.log.Error("auth: request failed", "path", r.URL.Path, "error", err.Error())
@@ -116,17 +120,17 @@ func (rt *routes) untrusted(urls map[string]string) *Failure {
 }
 
 type userJSON struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Email         string    `json:"email"`
-	EmailVerified bool      `json:"emailVerified"`
-	Image         *string   `json:"image"`
-	CreatedAt     wire.Time `json:"createdAt"`
-	UpdatedAt     wire.Time `json:"updatedAt"`
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Email         string  `json:"email"`
+	EmailVerified bool    `json:"emailVerified"`
+	Image         *string `json:"image" nullable:"true"`
+	CreatedAt     string  `json:"createdAt" format:"date-time"`
+	UpdatedAt     string  `json:"updatedAt" format:"date-time"`
 }
 
 func userOf(u User) userJSON {
-	return userJSON{ID: u.ID, Name: u.Name, Email: u.Email, EmailVerified: u.EmailVerified, Image: u.Image, CreatedAt: wire.Time(u.CreatedAt), UpdatedAt: wire.Time(u.UpdatedAt)}
+	return userJSON{ID: u.ID, Name: u.Name, Email: u.Email, EmailVerified: u.EmailVerified, Image: u.Image, CreatedAt: wire.ISO(u.CreatedAt), UpdatedAt: wire.ISO(u.UpdatedAt)}
 }
 
 func orNil(s string) *string {
@@ -137,15 +141,15 @@ func orNil(s string) *string {
 }
 
 type sessionJSON struct {
-	ID                   string    `json:"id"`
-	ExpiresAt            wire.Time `json:"expiresAt"`
-	Token                string    `json:"token"`
-	CreatedAt            wire.Time `json:"createdAt"`
-	UpdatedAt            wire.Time `json:"updatedAt"`
-	IPAddress            *string   `json:"ipAddress"`
-	UserAgent            *string   `json:"userAgent"`
-	UserID               string    `json:"userId"`
-	ActiveOrganizationID *string   `json:"activeOrganizationId"`
+	ID                   string  `json:"id"`
+	ExpiresAt            string  `json:"expiresAt" format:"date-time"`
+	Token                string  `json:"token"`
+	CreatedAt            string  `json:"createdAt" format:"date-time"`
+	UpdatedAt            string  `json:"updatedAt" format:"date-time"`
+	IPAddress            *string `json:"ipAddress" nullable:"true"`
+	UserAgent            *string `json:"userAgent" nullable:"true"`
+	UserID               string  `json:"userId"`
+	ActiveOrganizationID *string `json:"activeOrganizationId" nullable:"true"`
 }
 
 // getSession answers the session of the cookie, or null.
@@ -164,12 +168,9 @@ func (rt *routes) getSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := User{ID: sess.UserID, Name: sess.UserName, Email: sess.Email, EmailVerified: sess.EmailVerified, Image: orNil(sess.UserImage), CreatedAt: sess.UserCreatedAt, UpdatedAt: sess.UserUpdatedAt}
-	httpserver.WriteJSON(w, http.StatusOK, struct {
-		Session sessionJSON `json:"session"`
-		User    userJSON    `json:"user"`
-	}{
+	httpserver.WriteJSON(w, http.StatusOK, sessionBody{
 		Session: sessionJSON{
-			ID: sess.ID, ExpiresAt: wire.Time(sess.ExpiresAt), Token: sess.Token, CreatedAt: wire.Time(sess.CreatedAt), UpdatedAt: wire.Time(sess.UpdatedAt),
+			ID: sess.ID, ExpiresAt: wire.ISO(sess.ExpiresAt), Token: sess.Token, CreatedAt: wire.ISO(sess.CreatedAt), UpdatedAt: wire.ISO(sess.UpdatedAt),
 			IPAddress: orNil(sess.IPAddress), UserAgent: orNil(sess.UserAgent), UserID: sess.UserID, ActiveOrganizationID: orNil(sess.ActiveOrganizationID),
 		},
 		User: userOf(user),
@@ -194,12 +195,7 @@ func (rt *routes) signInEmail(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	var body struct {
-		Email       *string `json:"email"`
-		Password    *string `json:"password"`
-		CallbackURL string  `json:"callbackURL"`
-		RememberMe  *bool   `json:"rememberMe"`
-	}
+	var body signInEmailBody
 	if f := decodeBody(r, &body); f != nil {
 		writeFailure(w, f)
 		return
@@ -219,12 +215,7 @@ func (rt *routes) signInEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, ns.Token, ns.DontRemember))
-	out := struct {
-		Redirect bool     `json:"redirect"`
-		Token    string   `json:"token"`
-		URL      string   `json:"url,omitempty"`
-		User     userJSON `json:"user"`
-	}{Redirect: body.CallbackURL != "", Token: ns.Token, URL: body.CallbackURL, User: userOf(ns.User)}
+	out := signInBody{Redirect: body.CallbackURL != "", Token: ns.Token, URL: body.CallbackURL, User: userOf(ns.User)}
 	if body.CallbackURL != "" {
 		w.Header().Set("Location", body.CallbackURL)
 	}
@@ -236,12 +227,15 @@ func (rt *routes) signOut(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(rt.names.Session); err == nil {
 		if token, ok := verifyCookie(rt.cfg.Secret, c.Value); ok {
 			if err := rt.svc.SignOut(r.Context(), token); err != nil {
-				rt.svc.log.Error("auth: could not delete the session", "error", err.Error())
+				// The session is still on the server: say so, so the client does not take itself for signed out.
+				rt.setCookies(w, rt.names.ClearCookies())
+				rt.fail(w, r, err)
+				return
 			}
 		}
 	}
 	rt.setCookies(w, rt.names.ClearCookies())
-	httpserver.WriteJSON(w, http.StatusOK, map[string]bool{"success": true})
+	httpserver.WriteJSON(w, http.StatusOK, successBody{Success: true})
 }
 
 // changePassword sets a new password, ends every other session and signs this browser in again.
@@ -250,10 +244,7 @@ func (rt *routes) changePassword(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	var body struct {
-		Current *string `json:"currentPassword"`
-		New     *string `json:"newPassword"`
-	}
+	var body changePasswordBody
 	if f := decodeBody(r, &body); f != nil {
 		writeFailure(w, f)
 		return
@@ -277,13 +268,10 @@ func (rt *routes) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, ns.Token, false))
-	httpserver.WriteJSON(w, http.StatusOK, struct {
-		Token string   `json:"token"`
-		User  userJSON `json:"user"`
-	}{ns.Token, userOf(ns.User)})
+	httpserver.WriteJSON(w, http.StatusOK, tokenBody{ns.Token, userOf(ns.User)})
 }
 
-// sessionFailure answers a refused session: 401 in the shape of better-auth.
+// sessionFailure answers a refused session: 401.
 func (rt *routes) sessionFailure(w http.ResponseWriter, r *http.Request, err error) {
 	var de *apierr.Error
 	if errors.As(err, &de) && de.Code == apierr.Unauthorized {
@@ -299,13 +287,7 @@ func (rt *routes) requestMagicLink(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	var body struct {
-		Email              *string `json:"email"`
-		Name               string  `json:"name"`
-		CallbackURL        string  `json:"callbackURL"`
-		NewUserCallbackURL string  `json:"newUserCallbackURL"`
-		ErrorCallbackURL   string  `json:"errorCallbackURL"`
-	}
+	var body magicLinkBody
 	if f := decodeBody(r, &body); f != nil {
 		writeFailure(w, f)
 		return
@@ -329,7 +311,7 @@ func (rt *routes) requestMagicLink(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	httpserver.WriteJSON(w, http.StatusOK, map[string]bool{"status": true})
+	httpserver.WriteJSON(w, http.StatusOK, statusBody{Status: true})
 }
 
 // redirect answers 302 to location.
@@ -378,10 +360,7 @@ func (rt *routes) verifyMagicLink(w http.ResponseWriter, r *http.Request) {
 	}
 	rt.setCookies(w, rt.names.SessionCookies(rt.cfg.Secret, res.Session.Token, false))
 	if q.Get("callbackURL") == "" {
-		httpserver.WriteJSON(w, http.StatusOK, struct {
-			Token string   `json:"token"`
-			User  userJSON `json:"user"`
-		}{res.Session.Token, userOf(res.Session.User)})
+		httpserver.WriteJSON(w, http.StatusOK, tokenBody{res.Session.Token, userOf(res.Session.User)})
 		return
 	}
 	if res.IsNew {
@@ -420,9 +399,7 @@ func (rt *routes) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, errDeleteNoMail)
 		return
 	}
-	var body struct {
-		CallbackURL string `json:"callbackURL"`
-	}
+	var body deleteUserBody
 	if f := decodeBody(r, &body); f != nil {
 		writeFailure(w, f)
 		return
@@ -440,7 +417,7 @@ func (rt *routes) deleteUser(w http.ResponseWriter, r *http.Request) {
 		rt.fail(w, r, err)
 		return
 	}
-	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "message": "Verification email sent"})
+	httpserver.WriteJSON(w, http.StatusOK, messageBody{Success: true, Message: "Verification email sent"})
 }
 
 // deleteUserCallback deletes the account when the signed-in user opens the link they were sent.
@@ -479,18 +456,12 @@ func (rt *routes) deleteUserCallback(w http.ResponseWriter, r *http.Request) {
 		redirect(w, resolveURL(cb, rt.cfg.BaseURL+"/api/auth"))
 		return
 	}
-	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "message": "User deleted"})
+	httpserver.WriteJSON(w, http.StatusOK, messageBody{Success: true, Message: "User deleted"})
 }
 
 // signInSocial starts a sign-in with a provider.
 func (rt *routes) signInSocial(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Provider           *string `json:"provider"`
-		CallbackURL        string  `json:"callbackURL"`
-		NewUserCallbackURL string  `json:"newUserCallbackURL"`
-		ErrorCallbackURL   string  `json:"errorCallbackURL"`
-		DisableRedirect    bool    `json:"disableRedirect"`
-	}
+	var body signInSocialBody
 	if f := decodeBody(r, &body); f != nil {
 		writeFailure(w, f)
 		return
@@ -514,10 +485,7 @@ func (rt *routes) signInSocial(w http.ResponseWriter, r *http.Request) {
 	if !body.DisableRedirect {
 		w.Header().Set("Location", authURL)
 	}
-	httpserver.WriteJSON(w, http.StatusOK, struct {
-		URL      string `json:"url"`
-		Redirect bool   `json:"redirect"`
-	}{authURL, !body.DisableRedirect})
+	httpserver.WriteJSON(w, http.StatusOK, socialStartBody{authURL, !body.DisableRedirect})
 }
 
 // socialCallback finishes a sign-in with a provider and sends the browser on.

@@ -1,34 +1,24 @@
 package organizations
 
 import (
-	"encoding/json"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 )
 
-type orgJSON struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Slug      string          `json:"slug"`
-	CreatedAt wire.Time       `json:"createdAt"`
-	Logo      *string         `json:"logo"`
-	Metadata  json.RawMessage `json:"metadata,omitempty"`
+// OrgJSON is an organization on the wire (exported so the types that embed it flatten in the contract).
+type OrgJSON struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Slug      string  `json:"slug"`
+	CreatedAt string  `json:"createdAt" format:"date-time"`
+	Logo      *string `json:"logo" nullable:"true"`
 }
 
-// metadataJSON is the stored metadata (a JSON document in a text column) as JSON; absent when there is none.
-func metadataJSON(m *string) json.RawMessage {
-	if m == nil || !json.Valid([]byte(*m)) {
-		return nil
-	}
-	return json.RawMessage(*m)
+func orgOut(o Organization) OrgJSON {
+	return OrgJSON{ID: o.ID, Name: o.Name, Slug: o.Slug, CreatedAt: wire.ISO(o.CreatedAt), Logo: o.Logo}
 }
 
-func orgOut(o Organization) orgJSON {
-	return orgJSON{ID: o.ID, Name: o.Name, Slug: o.Slug, CreatedAt: wire.Time(o.CreatedAt), Logo: o.Logo, Metadata: metadataJSON(o.Metadata)}
-}
-
-func orgsOut(list []Organization) []orgJSON {
-	out := make([]orgJSON, len(list))
+func orgsOut(list []Organization) []OrgJSON {
+	out := make([]OrgJSON, len(list))
 	for i, o := range list {
 		out[i] = orgOut(o)
 	}
@@ -39,57 +29,63 @@ type userJSON struct {
 	ID    string  `json:"id"`
 	Name  string  `json:"name"`
 	Email string  `json:"email"`
-	Image *string `json:"image"`
+	Image *string `json:"image" nullable:"true"`
 }
 
-type memberJSON struct {
-	ID             string    `json:"id"`
-	OrganizationID string    `json:"organizationId"`
-	UserID         string    `json:"userId"`
-	Role           string    `json:"role"`
-	CreatedAt      wire.Time `json:"createdAt"`
-	User           *userJSON `json:"user,omitempty"`
+// MemberJSON is a membership on the wire (exported so the types that embed it flatten in the contract).
+type MemberJSON struct {
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	UserID         string `json:"userId"`
+	Role           string `json:"role"`
+	CreatedAt      string `json:"createdAt" format:"date-time"`
 }
 
-func memberOut(m Member) memberJSON {
-	return memberJSON{ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.Time(m.CreatedAt)}
+type memberUserJSON struct {
+	MemberJSON
+	User userJSON `json:"user"`
 }
 
-func memberUserOut(m MemberUser) memberJSON {
-	return memberJSON{
-		ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.Time(m.CreatedAt),
-		User: &userJSON{ID: m.UserID, Name: m.UserName, Email: m.UserEmail, Image: m.UserImage},
+func memberOut(m Member) MemberJSON {
+	return MemberJSON{ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.ISO(m.CreatedAt)}
+}
+
+func memberUserOut(m MemberUser) memberUserJSON {
+	return memberUserJSON{
+		MemberJSON: MemberJSON{ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.ISO(m.CreatedAt)},
+		User:       userJSON{ID: m.UserID, Name: m.UserName, Email: m.UserEmail, Image: m.UserImage},
 	}
 }
 
-func membersOut(list []MemberUser) []memberJSON {
-	out := make([]memberJSON, len(list))
+func membersOut(list []MemberUser) []memberUserJSON {
+	out := make([]memberUserJSON, len(list))
 	for i, m := range list {
 		out[i] = memberUserOut(m)
 	}
 	return out
 }
 
-type invitationJSON struct {
-	ID             string    `json:"id"`
-	OrganizationID string    `json:"organizationId"`
-	Email          string    `json:"email"`
-	Role           *string   `json:"role"`
-	Status         string    `json:"status"`
-	ExpiresAt      wire.Time `json:"expiresAt"`
-	CreatedAt      wire.Time `json:"createdAt"`
-	InviterID      string    `json:"inviterId"`
+// InvitationJSON is an invitation on the wire (exported so the types that embed it flatten in the contract).
+type InvitationJSON struct {
+	ID             string  `json:"id"`
+	OrganizationID string  `json:"organizationId"`
+	Email          string  `json:"email"`
+	Role           *string `json:"role" nullable:"true"`
+	Status         string  `json:"status"`
+	ExpiresAt      string  `json:"expiresAt" format:"date-time"`
+	CreatedAt      string  `json:"createdAt" format:"date-time"`
+	InviterID      string  `json:"inviterId"`
 }
 
-func invitationOut(i Invitation) invitationJSON {
-	return invitationJSON{
+func invitationOut(i Invitation) InvitationJSON {
+	return InvitationJSON{
 		ID: i.ID, OrganizationID: i.OrganizationID, Email: i.Email, Role: i.Role, Status: i.Status,
-		ExpiresAt: wire.Time(i.ExpiresAt), CreatedAt: wire.Time(i.CreatedAt), InviterID: i.InviterID,
+		ExpiresAt: wire.ISO(i.ExpiresAt), CreatedAt: wire.ISO(i.CreatedAt), InviterID: i.InviterID,
 	}
 }
 
-func invitationsOut(list []Invitation) []invitationJSON {
-	out := make([]invitationJSON, len(list))
+func invitationsOut(list []Invitation) []InvitationJSON {
+	out := make([]InvitationJSON, len(list))
 	for i, inv := range list {
 		out[i] = invitationOut(inv)
 	}

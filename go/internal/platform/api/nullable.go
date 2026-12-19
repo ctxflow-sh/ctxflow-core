@@ -76,3 +76,34 @@ func (Either[A, B]) Schema(r huma.Registry) *huma.Schema {
 		r.Schema(reflect.TypeFor[B](), true, ""),
 	}}
 }
+
+// Maybe is a value of a body that may be absent, null or set; Set is true when the key is in the body (null included).
+// The document says "T or null".
+type Maybe[T any] struct {
+	Set   bool
+	Value *T
+}
+
+// UnmarshalJSON reads null as a set key with no value.
+func (m *Maybe[T]) UnmarshalJSON(b []byte) error {
+	m.Set = true
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		m.Value = nil
+		return nil
+	}
+	m.Value = new(T)
+	return json.Unmarshal(b, m.Value)
+}
+
+// MarshalJSON writes null for no value, else the value.
+func (m Maybe[T]) MarshalJSON() ([]byte, error) {
+	if m.Value == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(m.Value)
+}
+
+// Schema says "T or null".
+func (Maybe[T]) Schema(r huma.Registry) *huma.Schema {
+	return Nullable[T]{}.Schema(r)
+}

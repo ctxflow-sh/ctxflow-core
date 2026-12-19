@@ -144,27 +144,9 @@ type queryKey struct{}
 // project-limited keys reads the path and the query, never the body): these are mistakes of the
 // program, found at boot.
 func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx context.Context, principal P, in *I) (*O, error)) {
-	a.mustBeOpen()
-	op.validate()
-	if !g.Valid() {
-		panic(fmt.Sprintf("api: operation %q registered with a zero Guard", op.ID))
-	}
-	key := routeKey{op.Method, Prefix + op.Path}
-	a.claim(key, op.ID)
-
-	declared := declaredCodes(op, g)
-	oc := &opContext{api: a, op: op}
-	hop := huma.Operation{
-		OperationID:   op.ID,
-		Method:        op.Method,
-		Path:          op.Path,
-		Tags:          op.Tags,
-		Summary:       op.Summary,
-		Description:   op.Description,
-		DefaultStatus: op.SuccessStatus,
-		MaxBodyBytes:  op.MaxBodyBytes,
-		Extensions:    extensions(op, g),
-		Middlewares: huma.Middlewares{func(ctx huma.Context, next func(huma.Context)) {
+	key, declared, oc := startOperation(a, op, g)
+	hop := humaOperation(op, g, op.MaxBodyBytes,
+		func(ctx huma.Context, next func(huma.Context)) {
 			req, w := humachi.Unwrap(ctx)
 			p, err := g.Check(a.cfg.Auth, guard.Call{
 				Request:      req,
@@ -183,8 +165,7 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 			ctx = huma.WithValue(ctx, principalKey{}, p)
 			ctx = huma.WithValue(ctx, queryKey{}, req.URL.Query())
 			next(huma.WithValue(ctx, opContextKey{}, oc))
-		}},
-	}
+		})
 	huma.Register(a.huma, hop, func(ctx context.Context, in *I) (*O, error) {
 		p, ok := ctx.Value(principalKey{}).(P)
 		if !ok {
@@ -202,16 +183,77 @@ func Register[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(ctx co
 	})
 
 	oc.doc = a.operationOf(op)
-	oc.mustBindPathParams()
 	oc.queryParams = queryParamsOf(oc.doc)
 	oc.checkProjectInBody()
+	finishOperation(a, op, g, oc, declared, key)
+}
+
+// startOperation checks that op and its guard are complete and claims its route; it returns the route key, the error
+// codes the operation declares and its context.
+func startOperation[P any](a *API, op Operation, g guard.Guard[P]) (routeKey, map[apierr.Code]bool, *opContext) {
+	a.mustBeOpen()
+	op.validate()
+	if !g.Valid() {
+		panic(fmt.Sprintf("api: operation %q registered with a zero Guard", op.ID))
+	}
+	key := routeKey{op.Method, Prefix + op.Path}
+	a.claim(key, op.ID)
+	return key, declaredCodes(op, g), &opContext{api: a, op: op}
+}
+
+// humaOperation is the huma operation of op: its document fields and the middleware that serves it.
+func humaOperation[P any](op Operation, g guard.Guard[P], maxBody int64, mw func(huma.Context, func(huma.Context))) huma.Operation {
+	return huma.Operation{
+		OperationID:   op.ID,
+		Method:        op.Method,
+		Path:          op.Path,
+		Tags:          op.Tags,
+		Summary:       op.Summary,
+		Description:   op.Description,
+		DefaultStatus: op.SuccessStatus,
+		MaxBodyBytes:  maxBody,
+		Extensions:    extensions(op, g),
+		Middlewares:   huma.Middlewares{mw},
+	}
+}
+
+// finishOperation completes a registered operation: its path parameters, its error responses and its entry.
+func finishOperation[P any](a *API, op Operation, g guard.Guard[P], oc *opContext, declared map[apierr.Code]bool, key routeKey) {
+	oc.mustBindPathParams()
 	if hasInput(oc.doc) {
 		declared[apierr.Validation] = true
 	}
 	a.documentErrors(oc.doc, declared)
-
 	info := infoOf(op, g, declared)
 	a.entries[key] = &entry{guard: g.Kind(), info: &info, oc: oc}
+}
+
+// RegisterWire declares an operation whose handler writes its own answer (a cookie, a redirect, a wire shape that the
+// contract only describes). I and O are the request and the response as the document shows them; the handler reads the
+// request itself and never gets a parsed I, and nothing checks what it writes against O. Use it for a browser flow;
+// anything else is a Register. The operation must be internal.
+func RegisterWire[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(w http.ResponseWriter, r *http.Request, principal P)) {
+	if op.Audience != AudienceInternal {
+		panic(fmt.Sprintf("api: wire operation %q must be internal", op.ID))
+	}
+	key, declared, oc := startOperation(a, op, g)
+	hop := humaOperation(op, g, -1, // the handler reads the body itself, with its own cap
+		func(ctx huma.Context, _ func(huma.Context)) {
+			req, w := humachi.Unwrap(ctx)
+			p, err := g.Check(a.cfg.Auth, guard.Call{Request: req, ProjectID: projectIDOf(req)})
+			if err != nil {
+				writeEnvelope(w, a.failure(op.ID, err, declared))
+				return
+			}
+			h(w, req, p)
+		})
+	huma.Register(a.huma, hop, func(context.Context, *I) (*O, error) {
+		return nil, errors.New("api: a wire operation is served by its middleware")
+	})
+
+	oc.doc = a.operationOf(op)
+	finishOperation(a, op, g, oc, declared, key)
+	a.documentUndefined(oc.doc, op.Statuses)
 }
 
 // RawOption changes how a Raw route behaves.
@@ -317,6 +359,11 @@ func (a *API) failure(where string, err error, declared map[apierr.Code]bool) *e
 	if de, ok := asDomain(err); ok {
 		if declared[de.Code] {
 			return fromDomain(de, declared)
+		}
+		if de.Code == apierr.Unavailable {
+			// A limit of the database layer (statement or acquire timeout): a 503 for any operation, declared or not.
+			a.log.Warn("request hit a database limit", "operation", where, "error", err.Error())
+			return fromDomain(de, nil)
 		}
 		a.log.Error("request failed: undeclared error", "operation", where, "code", string(de.Code), "error", err.Error())
 		return newEnvelope(apierr.Internal, undeclaredError, "", nil)

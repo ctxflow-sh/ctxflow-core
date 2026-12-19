@@ -47,7 +47,7 @@ export const readAccessSchema = z.object({
 
 /** What the core sends to register a project: where and with which key the service sends its traces. */
 export const projectRegistrationSchema = z.object({
-  /** Tenant id: a Better Auth organization id (a random string, not a UUID). */
+  /** Tenant id: an organization id (a random string, not a UUID). */
   tenantId: z.string().min(1).max(128),
   environmentId: z.uuid(),
   /**

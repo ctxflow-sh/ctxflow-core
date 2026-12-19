@@ -6,6 +6,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // ErrNoRows is returned by a single-row query (sqlc :one, CollectOne) that found nothing. It is pgx's error,
@@ -50,6 +52,26 @@ func LastOwnerViolation(err error) bool {
 
 // IsStatementTimeout reports whether err is Postgres cancelling a statement that ran past statement_timeout.
 func IsStatementTimeout(err error) bool { return ErrorCode(err) == "57014" }
+
+// IsAcquireTimeout reports whether err is a request that waited AcquireTimeout for a free connection of the pool.
+func IsAcquireTimeout(err error) bool { return errors.Is(err, ErrAcquireTimeout) }
+
+// limitError turns a statement timeout or an acquire timeout into the domain error UNAVAILABLE (503), keeping err for
+// the log. Every transaction ends in it, so each HTTP error sink maps the failure the same way. Any other error, and an
+// UNAVAILABLE that is already there, pass through.
+func limitError(err error) error {
+	var de *apierr.Error
+	if err == nil || errors.As(err, &de) {
+		return err
+	}
+	switch {
+	case IsStatementTimeout(err):
+		return errors.Join(apierr.New(apierr.Unavailable, "The database took too long to answer; narrow the request or try again"), err)
+	case IsAcquireTimeout(err):
+		return errors.Join(apierr.New(apierr.Unavailable, "The server is busy; try again in a moment"), err)
+	}
+	return err
+}
 
 // Wrap names what failed: err prefixed with what, or nil when err is nil.
 func Wrap(err error, what string) error {

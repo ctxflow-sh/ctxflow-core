@@ -104,7 +104,7 @@ The secret is shown once. Revoke a credential on the same page. These keys are n
 curl -H "Authorization: Bearer <key>" "<core>/api/v1/projects"
 ```
 
-A Bearer request that has no session cookie is not subject to the origin check of mutating requests. The web app uses its session cookie on the same endpoints. In the browser console you can call `fetch("/api/v1/...")` with it. With `curl`, copy the HttpOnly cookie from the developer tools (Application, Cookies, `<core>`): `better-auth.session_token` over `http`, `__Secure-better-auth.session_token` over `https`, sent as `-H "Cookie: <cookie name>=<cookie value>"`.
+A Bearer request that has no session cookie is not subject to the origin check of mutating requests. The web app uses its session cookie on the same endpoints. In the browser console you can call `fetch("/api/v1/...")` with it. With `curl`, copy the HttpOnly cookie from the developer tools (Application, Cookies, `<core>`): `ctxflow.session_token` over `http`, `__Secure-ctxflow.session_token` over `https`, sent as `-H "Cookie: <cookie name>=<cookie value>"`.
 
 The examples below use `-H "Authorization: Bearer <key>"`.
 
@@ -381,8 +381,8 @@ Run `ctxflow serve` (the Docker image does it by default) with these variables. 
 | Variable                                                   | Required   | Purpose                                                                                                                                                                            |
 | ---------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CTXFLOW_DATABASE_URL`                                     | yes        | Postgres connection as the `ctxflow_app` role                                                                                                                                      |
-| `BETTER_AUTH_SECRET`                                       | yes        | 32+ characters (`openssl rand -base64 32`)                                                                                                                                         |
-| `BETTER_AUTH_URL`                                          | yes        | Public base URL of the server                                                                                                                                                      |
+| `CTXFLOW_AUTH_SECRET`                                      | yes        | 32+ characters (`openssl rand -base64 32`)                                                                                                                                         |
+| `CTXFLOW_BASE_URL`                                         | yes        | Public base URL of the server                                                                                                                                                      |
 | `CTXFLOW_SERVICE_KEY_MAX_DAYS`                             | no         | Most days a service key may live (1 to 36500); unset = 90. See Authentication                                                                                                      |
 | `CTXFLOW_AUTH_METHODS`                                     | no         | Comma-separated `password` and `magic-link`; unset = `password`, plus `magic-link` when mail is configured. `magic-link` needs mail                                                |
 | `CTXFLOW_SMTP_URL`                                         | see mail   | SMTP connection, for example `smtps://user:pass@smtp.example.com:465`                                                                                                              |

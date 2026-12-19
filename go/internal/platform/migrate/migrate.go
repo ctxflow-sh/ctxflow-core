@@ -165,8 +165,20 @@ func (m *Migrator) up(ctx context.Context) error {
 	}
 	if len(results) == 0 {
 		m.say("migrate: nothing to apply.\n")
+		return nil
 	}
+	m.analyze(ctx)
 	return nil
+}
+
+// analyze refreshes the planner statistics after migrations ran: a new table, index or backfill has none until
+// autovacuum gets to it. A failure is reported and does not fail the migration, which is committed already.
+func (m *Migrator) analyze(ctx context.Context) {
+	if _, err := m.db.ExecContext(ctx, "ANALYZE"); err != nil {
+		m.say("migrate: ANALYZE failed (run it by hand): %v\n", err)
+		return
+	}
+	m.say("migrate: analyzed.\n")
 }
 
 // prepare creates the version table and takes its privileges away from the app role before any migration runs.

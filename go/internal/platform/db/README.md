@@ -41,7 +41,7 @@ Known gap: SQL can still change the scope inside a transaction (`select set_conf
 
 ## Pool and PgBouncer
 
-`db.Open(ctx, db.Config{URL, MaxConns, ExecMode})`. pgx reads its parameters from the URL (`pool_max_conns`, `default_query_exec_mode`, `sslmode`, ...); `Config` overrides them. With none of them set, the exec mode is `QueryExecModeCacheDescribe`: it works behind a transaction-mode pooler whatever its `max_prepared_statements`, and avoids the generic-plan trap of named prepared statements on queries with optional filters.
+`db.Open(ctx, db.Config{URL, MaxConns, ExecMode, StatementTimeout})`. `StatementTimeout` is applied with `set_config(..., true)` to every transaction that a request opens, and a request waits at most `AcquireTimeout` (10 s) for a connection; both are skipped for a context marked with `txmode.Background` (jobs, detached tasks). `IsStatementTimeout` and `IsAcquireTimeout` tell the two failures apart. pgx reads its parameters from the URL (`pool_max_conns`, `default_query_exec_mode`, `sslmode`, ...); `Config` overrides them. With none of them set, the exec mode is `QueryExecModeCacheDescribe`: it works behind a transaction-mode pooler whatever its `max_prepared_statements`, and avoids the generic-plan trap of named prepared statements on queries with optional filters.
 
 The pgx default (`cache_statement`) with PgBouncer `max_prepared_statements = 0` fails under load (`prepared statement ... already exists`). Run PgBouncer 1.21+ with `max_prepared_statements = 200` (harmless, and ready for a pool that moves to `cache_statement`; then also `ALTER ROLE ctxflow_app SET plan_cache_mode = force_custom_plan`).
 

@@ -73,6 +73,27 @@ func writeEnvelope(w http.ResponseWriter, env *envelope) {
 	_ = marshalJSON(w, env) // the client is gone when this fails; nothing to do
 }
 
+// ErrorBody is an error that a wire operation writes itself.
+type ErrorBody struct {
+	Status  int
+	Code    string // empty: the code of the status
+	Message string
+	Data    any
+}
+
+// WriteError answers with the error envelope as an undefined error ({defined: false, code, status, message, data?}).
+// An empty code is the code of the status (a status with none is a 500).
+func WriteError(w http.ResponseWriter, e ErrorBody) {
+	code := apierr.Code(e.Code)
+	if code == "" {
+		if code = codeByStatus[e.Status]; code == "" {
+			code = apierr.Internal
+		}
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeEnvelope(w, &envelope{Defined: false, Code: code, Status: e.Status, Message: e.Message, Data: e.Data})
+}
+
 // codeByStatus names the transport statuses that huma raises on its own.
 var codeByStatus = map[int]apierr.Code{
 	http.StatusBadRequest:            apierr.BadRequest,

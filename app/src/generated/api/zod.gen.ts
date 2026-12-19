@@ -1960,8 +1960,17 @@ export const zAnalyticsSourceFreshnessBody = z.object({
     totals: zAnalyticsSourcesTotalsBody
 });
 
+export const zAuthChangePasswordBody = z.object({
+    currentPassword: z.string().nullable(),
+    newPassword: z.string().nullable()
+});
+
 export const zAuthCreatedAccountBody = z.object({
     userId: z.string()
+});
+
+export const zAuthDeleteUserBody = z.object({
+    callbackURL: z.string().optional()
 });
 
 export const zAuthJoinBody = z.object({
@@ -1969,6 +1978,19 @@ export const zAuthJoinBody = z.object({
     invitationId: z.string().min(1),
     name: z.string().min(1).max(100),
     password: z.string().min(12).max(128)
+});
+
+export const zAuthMagicLinkBody = z.object({
+    callbackURL: z.string().optional(),
+    email: z.string().nullable(),
+    errorCallbackURL: z.string().optional(),
+    name: z.string().optional(),
+    newUserCallbackURL: z.string().optional()
+});
+
+export const zAuthMessageBody = z.object({
+    message: z.string(),
+    success: z.boolean()
 });
 
 export const zAuthNewAccountBody = z.object({
@@ -1983,6 +2005,7 @@ export const zAuthPasswordStatusBody = z.object({
 });
 
 export const zAuthProvidersBody = z.object({
+    baseUrl: z.string(),
     github: z.boolean(),
     google: z.boolean(),
     magicLink: z.boolean(),
@@ -1990,6 +2013,73 @@ export const zAuthProvidersBody = z.object({
     password: z.boolean(),
     setupAdminConfigured: z.boolean(),
     setupOpen: z.boolean()
+});
+
+export const zAuthSessionJson = z.object({
+    activeOrganizationId: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime(),
+    id: z.string(),
+    ipAddress: z.string().nullable(),
+    token: z.string(),
+    updatedAt: z.iso.datetime(),
+    userAgent: z.string().nullable(),
+    userId: z.string()
+});
+
+export const zAuthSignInEmailBody = z.object({
+    callbackURL: z.string().optional(),
+    email: z.string().nullable(),
+    password: z.string().nullable(),
+    rememberMe: z.boolean().optional()
+});
+
+export const zAuthSignInSocialBody = z.object({
+    callbackURL: z.string().optional(),
+    disableRedirect: z.boolean().optional(),
+    errorCallbackURL: z.string().optional(),
+    newUserCallbackURL: z.string().optional(),
+    provider: z.string().nullable()
+});
+
+export const zAuthSocialStartBody = z.object({
+    redirect: z.boolean(),
+    url: z.string()
+});
+
+export const zAuthStatusBody = z.object({
+    status: z.boolean()
+});
+
+export const zAuthSuccessBody = z.object({
+    success: z.boolean()
+});
+
+export const zAuthUserJson = z.object({
+    createdAt: z.iso.datetime(),
+    email: z.string(),
+    emailVerified: z.boolean(),
+    id: z.string(),
+    image: z.string().nullable(),
+    name: z.string(),
+    updatedAt: z.iso.datetime()
+});
+
+export const zAuthSessionBody = z.object({
+    session: zAuthSessionJson,
+    user: zAuthUserJson
+});
+
+export const zAuthSignInBody = z.object({
+    redirect: z.boolean(),
+    token: z.string(),
+    url: z.string().optional(),
+    user: zAuthUserJson
+});
+
+export const zAuthTokenBody = z.object({
+    token: z.string(),
+    user: zAuthUserJson
 });
 
 export const zCertInputBody = z.object({
@@ -2618,10 +2708,46 @@ export const zOrganizationsAccountDeleteImpactBody = z.object({
     impact: zOrganizationsAccountImpactBody
 });
 
+export const zOrganizationsCreateBody = z.object({
+    keepCurrentActiveOrganization: z.boolean().optional(),
+    logo: z.string().optional(),
+    name: z.string().min(1).nullable(),
+    slug: z.string().min(1).nullable()
+});
+
 export const zOrganizationsDeleteOrganizationBody = z.object({
     activeOrganizationId: z.string().nullable(),
     graceDays: z.int(),
     purgeAfter: z.iso.datetime()
+});
+
+export const zOrganizationsInvitationDetailJson = z.object({
+    createdAt: z.iso.datetime(),
+    email: z.string(),
+    expiresAt: z.iso.datetime(),
+    id: z.string(),
+    inviterEmail: z.string(),
+    inviterId: z.string(),
+    organizationId: z.string(),
+    organizationName: z.string(),
+    organizationSlug: z.string(),
+    role: z.string().nullable(),
+    status: z.string()
+});
+
+export const zOrganizationsInvitationIdBody = z.object({
+    invitationId: z.string().nullable()
+});
+
+export const zOrganizationsInvitationJson = z.object({
+    createdAt: z.iso.datetime(),
+    email: z.string(),
+    expiresAt: z.iso.datetime(),
+    id: z.string(),
+    inviterId: z.string(),
+    organizationId: z.string(),
+    role: z.string().nullable(),
+    status: z.string()
 });
 
 export const zOrganizationsInvitationPreviewBody = z.object({
@@ -2630,6 +2756,50 @@ export const zOrganizationsInvitationPreviewBody = z.object({
     inviterEmail: z.string(),
     organizationName: z.string(),
     role: z.string()
+});
+
+export const zOrganizationsInviteBody = z.object({
+    email: z.string().nullable(),
+    organizationId: z.string().optional(),
+    resend: z.boolean().optional(),
+    role: z.string()
+});
+
+export const zOrganizationsMemberChangeBody = z.object({
+    memberId: z.string().optional(),
+    memberIdOrEmail: z.string().optional(),
+    organizationId: z.string().optional(),
+    role: z.string().optional()
+});
+
+export const zOrganizationsMemberJson = z.object({
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    organizationId: z.string(),
+    role: z.string(),
+    userId: z.string()
+});
+
+export const zOrganizationsAcceptedJson = z.object({
+    invitation: zOrganizationsInvitationJson,
+    member: zOrganizationsMemberJson.nullable()
+});
+
+export const zOrganizationsCreatedOrgJson = z.object({
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    logo: z.string().nullable(),
+    members: z.array(zOrganizationsMemberJson),
+    name: z.string(),
+    slug: z.string()
+});
+
+export const zOrganizationsOrgJson = z.object({
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    logo: z.string().nullable(),
+    name: z.string(),
+    slug: z.string()
 });
 
 export const zOrganizationsOrganizationIdBody = z.object({
@@ -2659,8 +2829,83 @@ export const zOrganizationsPendingOrganizationBody = z.object({
     requestedAt: z.iso.datetime()
 });
 
+export const zOrganizationsRemovedMemberJson = z.object({
+    member: zOrganizationsMemberJson
+});
+
+export const zOrganizationsRoleJson = z.object({
+    role: z.string()
+});
+
+export const zOrganizationsSetActiveBody = z.object({
+    organizationId: z.string().nullish(),
+    organizationSlug: z.string().optional()
+});
+
+export const zOrganizationsSlugBody = z.object({
+    slug: z.string().nullable()
+});
+
+export const zOrganizationsStatusJson = z.object({
+    status: z.boolean()
+});
+
 export const zOrganizationsTransferBody = z.object({
     memberId: z.string().min(1)
+});
+
+export const zOrganizationsUpdateData = z.object({
+    logo: z.string().optional(),
+    name: z.string().optional(),
+    slug: z.string().optional()
+});
+
+export const zOrganizationsUpdateBody = z.object({
+    data: zOrganizationsUpdateData,
+    organizationId: z.string().optional()
+});
+
+export const zOrganizationsUserInvitationJson = z.object({
+    createdAt: z.iso.datetime(),
+    email: z.string(),
+    expiresAt: z.iso.datetime(),
+    id: z.string(),
+    inviterId: z.string(),
+    organizationId: z.string(),
+    organizationName: z.string(),
+    role: z.string().nullable(),
+    status: z.string()
+});
+
+export const zOrganizationsUserJson = z.object({
+    email: z.string(),
+    id: z.string(),
+    image: z.string().nullable(),
+    name: z.string()
+});
+
+export const zOrganizationsMemberUserJson = z.object({
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    organizationId: z.string(),
+    role: z.string(),
+    user: zOrganizationsUserJson,
+    userId: z.string()
+});
+
+export const zOrganizationsFullOrgJson = z.object({
+    createdAt: z.iso.datetime(),
+    id: z.string(),
+    invitations: z.array(zOrganizationsInvitationJson),
+    logo: z.string().nullable(),
+    members: z.array(zOrganizationsMemberUserJson),
+    name: z.string(),
+    slug: z.string()
+});
+
+export const zOrganizationsMemberListJson = z.object({
+    members: z.array(zOrganizationsMemberUserJson),
+    total: z.int()
 });
 
 export const zProjectsNameBody = z.object({
@@ -3344,15 +3589,133 @@ export const zRevokePersonalTokenResponse = zCredentialsPersonalToken;
 
 export const zGetAuthProvidersResponse = zAuthProvidersBody;
 
+export const zChangePasswordBody = zAuthChangePasswordBody;
+
+export const zChangePasswordResponse = zAuthTokenBody;
+
+export const zRequestAccountDeleteBody = zAuthDeleteUserBody;
+
+export const zRequestAccountDeleteResponse = zAuthMessageBody;
+
 export const zJoinWithInvitationBody = zAuthJoinBody;
 
 export const zJoinWithInvitationResponse = zAuthCreatedAccountBody;
 
+export const zAcceptInvitationBody = zOrganizationsInvitationIdBody;
+
+export const zAcceptInvitationResponse = zOrganizationsAcceptedJson;
+
+export const zCancelInvitationBody = zOrganizationsInvitationIdBody;
+
+export const zCancelInvitationResponse = zOrganizationsInvitationJson;
+
+export const zCheckOrganizationSlugBody = zOrganizationsSlugBody;
+
+export const zCheckOrganizationSlugResponse = zOrganizationsStatusJson;
+
+export const zCreateOrganizationBody = zOrganizationsCreateBody;
+
+export const zCreateOrganizationResponse = zOrganizationsCreatedOrgJson;
+
+export const zGetActiveMemberResponse = zOrganizationsMemberUserJson;
+
+export const zGetActiveMemberRoleQuery = z.object({
+    organizationId: z.string().optional(),
+    organizationSlug: z.string().optional(),
+    userId: z.string().optional()
+});
+
+export const zGetActiveMemberRoleResponse = zOrganizationsRoleJson;
+
+export const zGetFullOrganizationQuery = z.object({
+    organizationId: z.string().optional(),
+    organizationSlug: z.string().optional(),
+    membersLimit: z.int().optional()
+});
+
+export const zGetFullOrganizationResponse = zOrganizationsFullOrgJson.nullable();
+
+export const zGetInvitationQuery = z.object({
+    id: z.string().optional()
+});
+
+export const zGetInvitationResponse = zOrganizationsInvitationDetailJson;
+
+export const zGetOrganizationOfSessionQuery = z.object({
+    organizationId: z.string().optional(),
+    organizationSlug: z.string().optional()
+});
+
+export const zGetOrganizationOfSessionResponse = zOrganizationsOrgJson.nullable();
+
+export const zInviteMemberBody = zOrganizationsInviteBody;
+
+export const zInviteMemberResponse = zOrganizationsInvitationJson;
+
+export const zLeaveOrganizationBody = zOrganizationsMemberChangeBody;
+
+export const zLeaveOrganizationResponse = zOrganizationsMemberUserJson;
+
+export const zListOrganizationsResponse = z.array(zOrganizationsOrgJson);
+
+export const zListInvitationsQuery = z.object({
+    organizationId: z.string().optional()
+});
+
+export const zListInvitationsResponse = z.array(zOrganizationsInvitationJson);
+
+export const zListMembersQuery = z.object({
+    organizationId: z.string().optional(),
+    organizationSlug: z.string().optional(),
+    limit: z.int().optional(),
+    offset: z.int().optional()
+});
+
+export const zListMembersResponse = zOrganizationsMemberListJson;
+
+export const zListUserInvitationsResponse = z.array(zOrganizationsUserInvitationJson);
+
+export const zRejectInvitationBody = zOrganizationsInvitationIdBody;
+
+export const zRejectInvitationResponse = zOrganizationsAcceptedJson;
+
+export const zRemoveMemberBody = zOrganizationsMemberChangeBody;
+
+export const zRemoveMemberResponse = zOrganizationsRemovedMemberJson;
+
+export const zSetActiveOrganizationBody = zOrganizationsSetActiveBody;
+
+export const zSetActiveOrganizationResponse = zOrganizationsOrgJson.nullable();
+
+export const zUpdateOrganizationBody = zOrganizationsUpdateBody;
+
+export const zUpdateOrganizationResponse = zOrganizationsOrgJson;
+
+export const zUpdateMemberRoleBody = zOrganizationsMemberChangeBody;
+
+export const zUpdateMemberRoleResponse = zOrganizationsMemberJson;
+
 export const zGetPasswordStatusResponse = zAuthPasswordStatusBody;
+
+export const zGetSessionResponse = zAuthSessionBody.nullable();
 
 export const zCreateFirstAdminBody = zAuthNewAccountBody;
 
 export const zCreateFirstAdminResponse = zAuthCreatedAccountBody;
+
+export const zSignInWithPasswordBody = zAuthSignInEmailBody;
+
+export const zSignInWithPasswordResponse = zAuthSignInBody;
+
+export const zRequestMagicLinkBody = zAuthMagicLinkBody;
+
+export const zRequestMagicLinkResponse = zAuthStatusBody;
+
+export const zSignInWithProviderBody = zAuthSignInSocialBody;
+
+export const zSignInWithProviderResponse = zAuthSocialStartBody;
+
+export const zSignOutResponse = zAuthSuccessBody;
 
 export const zGetDemoAgentStatusResponse = zDemoAgentOutputBody;
 

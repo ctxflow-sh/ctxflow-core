@@ -22,7 +22,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-const AUTH = "/api/auth";
+const AUTH = "/api/v1/auth";
 
 /** A member of the tenant with `role`: its session cookie, user id and member id. */
 async function seedMember(
@@ -30,7 +30,7 @@ async function seedMember(
   role: OrgRole,
 ): Promise<{ cookie: string; userId: string; memberId: string }> {
   const cookie = await seedSession(admin, t, undefined, role);
-  const res = await getRaw(server, cookie, `${AUTH}/get-session`);
+  const res = await getRaw(server, cookie, `${AUTH}/session`);
   const { user } = (await res.json()) as { user: { id: string } };
   const [row] = await admin<{ id: string }[]>`
     select id from member where user_id = ${user.id} and organization_id = ${t.tenantId}`;
@@ -57,7 +57,7 @@ async function requestLink(cookie: string, userId: string): Promise<string> {
 }
 
 const openLink = (cookie: string, token: string): Promise<Response> =>
-  getRaw(server, cookie, `${AUTH}/delete-user/callback?token=${token}`);
+  getRaw(server, cookie, `/api/auth/delete-user/callback?token=${token}`);
 
 const userExists = async (userId: string): Promise<boolean> =>
   (await admin`select 1 from "user" where id = ${userId}`).length > 0;

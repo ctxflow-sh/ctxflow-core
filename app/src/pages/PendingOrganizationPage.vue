@@ -11,7 +11,12 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import OrgPendingBanner from "@/components/app/OrgPendingBanner.vue";
 import PurgeNowDialog from "@/components/app/PurgeNowDialog.vue";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  getPendingOrganizationImpact,
+  purgeOrganizationNow,
+  restoreOrganization,
+  setActiveOrganization,
+} from "@/generated/api/sdk.gen";
 import { useCancelDeletion } from "@/composables/useCancelDeletion";
 import { useClientNow } from "@/composables/useClientNow";
 import {
@@ -23,11 +28,6 @@ import { usePurgeNow } from "@/composables/usePurgeNow";
 import { useSession } from "@/composables/useSession";
 import { errorMessage } from "@/lib/errors";
 import { listDeletedOrganizationsQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
-import {
-  getPendingOrganizationImpact,
-  purgeOrganizationNow,
-  restoreOrganization,
-} from "@/generated/api/sdk.gen";
 
 useTitle("Pending deletion · ctxflow");
 
@@ -98,8 +98,8 @@ async function cancelDeletion(): Promise<void> {
     return;
   }
   // Only now can it be the active organization.
-  const { error } = await useAuthClient().organization.setActive({
-    organizationId: id,
+  const { error } = await setActiveOrganization({
+    body: { organizationId: id },
   });
   if (error) {
     toast.error(errorMessage(error, "Could not switch organization."));

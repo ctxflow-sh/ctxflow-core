@@ -32,7 +32,7 @@ describe("sign-in methods by configuration", () => {
         server,
         cookie,
         "POST",
-        "/api/auth/delete-user",
+        "/api/v1/auth/delete-user",
         {},
       );
       expect(res.status).toBe(501);
@@ -57,13 +57,17 @@ describe("sign-in methods by configuration", () => {
       mail: false,
       google: false,
       github: false,
+      baseUrl: server.baseUrl,
     });
 
-    const magic = await fetch(`${server.baseUrl}/api/auth/sign-in/magic-link`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "someone@example.test" }),
-    });
+    const magic = await fetch(
+      `${server.baseUrl}/api/v1/auth/sign-in/magic-link`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "someone@example.test" }),
+      },
+    );
     expect(magic.status).toBe(404);
     const verify = await fetch(
       `${server.baseUrl}/api/auth/magic-link/verify?token=x`,
@@ -154,7 +158,7 @@ describe("verification rows and sessions with mail on", () => {
       server,
       { cookie },
       "POST",
-      "/api/auth/delete-user",
+      "/api/v1/auth/delete-user",
       {},
     );
     expect(res.status).toBe(200);
@@ -188,11 +192,11 @@ describe("verification rows and sessions with mail on", () => {
       server,
       { cookie },
       "POST",
-      "/api/auth/delete-user",
+      "/api/v1/auth/delete-user",
       {},
     );
     expect(blocked.status, JSON.stringify(blocked.body)).toBe(409);
-    // A ctxflow rule on a `/api/auth` route: status and message, no `code` field in the body.
+    // A ctxflow rule on an account route: the status, the code of the status and the message.
     expect(JSON.stringify(blocked.body)).toContain("You are the only owner of");
     expect(
       await admin`select id from verification where identifier like 'delete-account-%' and value = ${user?.id ?? ""}`,
@@ -201,7 +205,7 @@ describe("verification rows and sessions with mail on", () => {
       server,
       { cookie: "" },
       "POST",
-      "/api/auth/delete-user",
+      "/api/v1/auth/delete-user",
       {},
     );
     expect(anon.status).toBe(401);
@@ -226,7 +230,7 @@ describe("verification rows and sessions with mail on", () => {
       server,
       { cookie: "" },
       "POST",
-      "/api/auth/sign-in/magic-link",
+      "/api/v1/auth/sign-in/magic-link",
       { email },
     );
     expect(asked.status).toBe(200);

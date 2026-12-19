@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// cookieLine formats a Set-Cookie value with the attributes of better-auth. A negative maxAge
+// cookieLine formats a Set-Cookie value with the attributes of a session cookie (Path=/, HttpOnly, SameSite=Lax, Secure over https). A negative maxAge
 // writes none (a cookie of the browser session).
 func cookieLine(name, value string, maxAge int, secure bool) string {
 	var b strings.Builder
@@ -46,7 +46,7 @@ func (c CookieNames) ClearCookies() []string {
 // oauthStateCookie is the name of the cookie that binds a provider sign-in to the browser that began it.
 func (c CookieNames) oauthStateCookie() string {
 	if c.Secure {
-		return securePrefix + "better-auth.oauth_state"
+		return securePrefix + "ctxflow.oauth_state"
 	}
-	return "better-auth.oauth_state"
+	return "ctxflow.oauth_state"
 }

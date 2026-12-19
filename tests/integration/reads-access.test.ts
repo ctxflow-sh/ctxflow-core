@@ -128,6 +128,26 @@ const EXCLUDED: Record<string, string> = {
   getOAuthConsentClient: "mcp-oauth block",
   listOAuthConsents: "mcp-oauth block",
   getPipelineRunItemPath: "pipeline-graph.test.ts (needs an item of a run)",
+  getSession:
+    "organization and session routes (members, invitations, organization blocks)",
+  getActiveMember:
+    "organization and session routes (members, invitations, organization blocks)",
+  getActiveMemberRole:
+    "organization and session routes (members, invitations, organization blocks)",
+  getFullOrganization:
+    "organization and session routes (members, invitations, organization blocks)",
+  getInvitation:
+    "organization and session routes (members, invitations, organization blocks)",
+  getOrganizationOfSession:
+    "organization and session routes (members, invitations, organization blocks)",
+  listInvitations:
+    "organization and session routes (members, invitations, organization blocks)",
+  listMembers:
+    "organization and session routes (members, invitations, organization blocks)",
+  listOrganizations:
+    "organization and session routes (members, invitations, organization blocks)",
+  listUserInvitations:
+    "organization and session routes (members, invitations, organization blocks)",
 };
 
 const call = (credential: Credential, c: ReadCase) => {

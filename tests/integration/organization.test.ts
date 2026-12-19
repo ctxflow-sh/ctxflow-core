@@ -34,7 +34,7 @@ import {
 
 const DAY_MS = 86_400_000;
 const ORG = "/api/v1/organization";
-const AUTH = "/api/auth";
+const AUTH = "/api/v1/auth";
 const PROJECTS = "/api/v1/projects";
 
 let admin: postgres.Sql;
@@ -1028,7 +1028,7 @@ describe("account delete", () => {
       server,
       c,
       "GET",
-      `${AUTH}/delete-user/callback?token=${linkToken}`,
+      `/api/auth/delete-user/callback?token=${linkToken}`,
     );
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     expect(done.body).toMatchObject({ success: true });
@@ -1112,7 +1112,7 @@ describe("account delete", () => {
       server,
       { cookie: stranger },
       "GET",
-      `${AUTH}/delete-user/callback?token=${linkToken}`,
+      `/api/auth/delete-user/callback?token=${linkToken}`,
     );
     expect(foreign.status, JSON.stringify(foreign.body)).toBe(404);
     expect(
@@ -1133,7 +1133,7 @@ describe("account delete", () => {
       server,
       { cookie },
       "GET",
-      `${AUTH}/delete-user/callback?token=nope`,
+      `/api/auth/delete-user/callback?token=nope`,
     );
     expect(res.status, JSON.stringify(res.body)).toBe(404);
     expect(await snapshotTenant(admin, t.tenantId)).toEqual(before);

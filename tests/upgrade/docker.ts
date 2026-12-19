@@ -13,13 +13,19 @@ export interface Run {
   output: string;
 }
 
-/** Runs `docker` with `args`; returns the exit status and the merged stdout and stderr. Never throws on a non-zero exit. */
-export function docker(args: string[]): Run {
+/** Runs `docker` with `args` (killed after `timeoutMs` when it is not zero); returns the exit status and the merged stdout and stderr. Never throws on a non-zero exit. */
+export function docker(args: string[], timeoutMs = 0): Run {
   const res = spawnSync("docker", args, {
     encoding: "utf8",
+    timeout: timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
   });
-  if (res.error) throw res.error;
+  const timedOut =
+    timeoutMs > 0 &&
+    res.error !== undefined &&
+    "code" in res.error &&
+    res.error.code === "ETIMEDOUT";
+  if (res.error && !timedOut) throw res.error;
   return { status: res.status ?? 1, output: `${res.stdout}${res.stderr}` };
 }
 
@@ -100,20 +106,24 @@ export class UpgradeStack {
     image: string,
     command: string[],
     env: Readonly<Record<string, string>>,
+    timeoutMs = 0,
   ): Run {
     const name = `${this.id}-run-${this.names.length}`;
     this.names.push(name);
-    const run = docker([
-      "run",
-      "--rm",
-      "--name",
-      name,
-      "--network",
-      this.network,
-      ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
-      image,
-      ...command,
-    ]);
+    const run = docker(
+      [
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--network",
+        this.network,
+        ...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+        image,
+        ...command,
+      ],
+      timeoutMs,
+    );
     this.logs.set(name, `$ ${command.join(" ")} (${image})\n${run.output}`);
     return run;
   }

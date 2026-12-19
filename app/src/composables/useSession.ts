@@ -1,6 +1,10 @@
 import { ref } from "vue";
-import type { AuthSession } from "@/lib/auth-client";
-import { useAuthClient } from "@/composables/useAuthClient";
+import { getSession } from "@/generated/api/sdk.gen";
+import type { AuthSessionBody } from "@/generated/api/types.gen";
+import { errorStatus } from "@/lib/errors";
+
+/** The session of a signed-in user, as the server answers it. */
+export type AuthSession = AuthSessionBody;
 
 /** Session of the signed-in user: `undefined` until it is loaded, `null` when there is none. Shared by the guard and the shell. */
 const session = ref<AuthSession | null | undefined>(undefined);
@@ -32,12 +36,12 @@ export async function loadSession(): Promise<AuthSession | null> {
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     if (attempt > 0) await wait(RETRY_DELAYS_MS[attempt - 1] ?? 0);
     try {
-      const { data, error } = await useAuthClient().getSession();
+      const { data, error } = await getSession();
       if (error === null || error === undefined) {
-        session.value = data;
-        return data;
+        session.value = data ?? null;
+        return data ?? null;
       }
-      if (!isTransient(error.status)) {
+      if (!isTransient(errorStatus(error) ?? undefined)) {
         session.value = null;
         return null;
       }

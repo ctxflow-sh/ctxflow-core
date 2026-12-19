@@ -29,7 +29,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-const AUTH = "/api/auth/organization";
+const AUTH = "/api/v1/auth/organization";
 
 let clients = 0;
 /** `api` of `world.ts` from a new client address each time (or from `fixedIp`). */
@@ -89,7 +89,7 @@ const memberRows = (tenantId: string) =>
 const hoursFromNow = (date: Date): number =>
   (date.getTime() - Date.now()) / 3_600_000;
 
-/** `code` of a Better Auth error body (`{ code, message }`). */
+/** `code` of an error body (`{ code, message }`). */
 function codeOf(body: unknown): unknown {
   return typeof body === "object" && body !== null && "code" in body
     ? body.code
@@ -335,7 +335,7 @@ describe("invitation lifecycle", () => {
       server,
       { cookie: invitee.cookie },
       "GET",
-      "/api/auth/get-session",
+      "/api/v1/auth/session",
     );
     expect(session.body).toMatchObject({
       session: { activeOrganizationId: tenant.tenantId },
@@ -495,7 +495,7 @@ describe("invite-member errors", () => {
     expect(await snapshots()).toEqual(before);
   });
 
-  it("an unknown role gets 400 with no code and a message that starts with ROLE_NOT_FOUND: <role>, and nothing changes", async () => {
+  it("an unknown role gets 400 with the code of the status and a message that starts with ROLE_NOT_FOUND: <role>, and nothing changes", async () => {
     const before = await snapshots();
     const res = await api(
       server,
@@ -505,7 +505,7 @@ describe("invite-member errors", () => {
       { email: "someone@example.test", role: "superuser" },
     );
     expect(res.status, JSON.stringify(res.body)).toBe(400);
-    expect(codeOf(res.body)).toBeUndefined();
+    expect(codeOf(res.body)).toBe("BAD_REQUEST");
     const message =
       typeof res.body === "object" && res.body !== null && "message" in res.body
         ? res.body.message

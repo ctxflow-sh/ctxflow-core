@@ -7,7 +7,10 @@ import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import OrgSettings from "@/components/app/OrgSettings.vue";
 import QueryState from "@/components/app/QueryState.vue";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  deleteOrganization,
+  updateOrganization,
+} from "@/generated/api/sdk.gen";
 import { useClientNow } from "@/composables/useClientNow";
 import { useConfirmedDelete } from "@/composables/useConfirmedDelete";
 import { useDeleteImpact } from "@/composables/useDeleteImpact";
@@ -16,7 +19,6 @@ import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage } from "@/lib/errors";
 import { getOrganizationDeleteImpactOptions } from "@/generated/api/@tanstack/vue-query.gen";
-import { deleteOrganization } from "@/generated/api/sdk.gen";
 
 useTitle("Organization · ctxflow");
 
@@ -38,8 +40,8 @@ const renaming = ref(false);
 async function rename(name: string): Promise<void> {
   renaming.value = true;
   try {
-    const { error } = await useAuthClient().organization.update({
-      data: { name },
+    const { error } = await updateOrganization({
+      body: { data: { name } },
     });
     if (error) {
       toast.error(errorMessage(error, "Could not rename the organization."));

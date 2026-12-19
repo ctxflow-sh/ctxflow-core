@@ -13,7 +13,7 @@ const (
 	urlVar         = "CTXFLOW_DEMO_AGENT_URL"
 	sharedKeyVar   = "CTXFLOW_DEMO_AGENT_SECRET"
 	otlpVar        = "CTXFLOW_DEMO_AGENT_OTLP_ENDPOINT"
-	baseURLVar     = "BETTER_AUTH_URL"
+	baseURLVar     = "CTXFLOW_BASE_URL"
 	minSecretBytes = 32
 )
 
@@ -37,7 +37,7 @@ type Setting struct {
 }
 
 // ReadSetting reads the demo agent setting through getenv: the one reader of these variables. The demo is off when the URL is unset; a bad URL, secret or traces endpoint turns it off with a
-// warning. BETTER_AUTH_URL, the public URL of the app, is the default origin of the traces endpoint.
+// warning. CTXFLOW_BASE_URL, the public URL of the app, is the default origin of the traces endpoint.
 func ReadSetting(getenv func(string) string) Setting {
 	env := func(name string) string { return operationaccess.JSTrim(getenv(name)) }
 	raw := env(urlVar)
@@ -57,7 +57,7 @@ func ReadSetting(getenv func(string) string) Setting {
 		otlp = strings.TrimRight(env(baseURLVar), "/") + "/v1/traces"
 	}
 	if _, err := whatwg.Parse(otlp); err != nil {
-		return Setting{Warning: otlpVar + " (or BETTER_AUTH_URL) must give a valid URL: the demo agent is off"}
+		return Setting{Warning: otlpVar + " (or CTXFLOW_BASE_URL) must give a valid URL: the demo agent is off"}
 	}
 	return Setting{Config: &Config{URL: strings.TrimRight(raw, "/"), Origin: u.Scheme() + "://" + u.Host(), Secret: secret, OTLPEndpoint: otlp}}
 }

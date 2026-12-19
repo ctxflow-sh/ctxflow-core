@@ -75,7 +75,7 @@ func (e *RateLimitError) Unwrap() error {
 	return apierr.New(apierr.RateLimited, "Too many requests for this key")
 }
 
-// OpenSession returns the session of a cookie token, like better-auth's getSession: it is
+// OpenSession returns the session of a cookie token, it is
 // UNAUTHORIZED when there is none or it expired (an expired one is deleted). With renew, a session
 // that is due is renewed. A session that needs neither is read in a read-only transaction.
 func (s *Service) OpenSession(ctx context.Context, token string, renew bool) (Session, error) {
@@ -341,7 +341,7 @@ func (s *Service) checkProject(ctx context.Context, p Principal) (Principal, err
 	return p, nil
 }
 
-// read runs fn in a read-only transaction outside any tenant (the tables of the better-auth plugins have no policy).
+// read runs fn in a read-only transaction outside any tenant (the account tables have no policy).
 func (s *Service) read(ctx context.Context, fn func(context.Context, db.Unscoped) error) error {
 	return db.WithoutTenant(ctx, s.pool, txmode.Snapshot, fn)
 }

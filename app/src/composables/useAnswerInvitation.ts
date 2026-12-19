@@ -1,7 +1,7 @@
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { toast } from "vue-sonner";
-import { useAuthClient } from "@/composables/useAuthClient";
+import { acceptInvitation, rejectInvitation } from "@/generated/api/sdk.gen";
 import {
   keepQueries,
   useOrganizationChange,
@@ -32,10 +32,9 @@ export function useAnswerInvitation() {
     };
     busy.value = invitationId;
     try {
-      const client = useAuthClient().organization;
       const { error } = accept
-        ? await client.acceptInvitation({ invitationId })
-        : await client.rejectInvitation({ invitationId });
+        ? await acceptInvitation({ body: { invitationId } })
+        : await rejectInvitation({ body: { invitationId } });
       if (error) {
         fail(errorMessage(error, "Could not answer the invitation."));
         return "failed";

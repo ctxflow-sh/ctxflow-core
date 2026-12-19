@@ -38,7 +38,7 @@ function post(
   });
 }
 
-/** Better Auth endpoints that stay closed (404) whatever the sign-in methods: no sign-up through them, no reset, no verification mail. */
+/** Account endpoints that stay closed (404) whatever the sign-in methods: no sign-up through them, no reset, no verification mail. */
 async function expectAlwaysClosed(server: RunningServer): Promise<void> {
   for (const path of [
     "/sign-up/email",
@@ -61,10 +61,10 @@ const setup = (server: RunningServer, account: Account) =>
   post(server, "/api/v1/auth/setup", account);
 const join = (server: RunningServer, account: Account) =>
   post(server, "/api/v1/auth/join", account);
-/** Signs in from a new client address each time: Better Auth limits sign-ins per address, and the limit stays as configured. */
+/** Signs in from a new client address each time: the server limits sign-ins per address, and the limit stays as configured. */
 let clients = 0;
 const signIn = (server: RunningServer, email: string, password: string) =>
-  fetch(`${server.baseUrl}/api/auth/sign-in/email`, {
+  fetch(`${server.baseUrl}/api/v1/auth/sign-in/email`, {
     method: "POST",
     headers: {
       origin: server.baseUrl,
@@ -148,7 +148,7 @@ describe("password sign-up gate", () => {
     });
     expect(created.status).toBe(200);
     const cookie = sessionCookie(created);
-    const session = await fetch(`${server.baseUrl}/api/auth/get-session`, {
+    const session = await fetch(`${server.baseUrl}/api/v1/auth/session`, {
       headers: { cookie },
     });
     expect(await session.json()).toMatchObject({
@@ -258,7 +258,7 @@ describe("password sign-up gate", () => {
     // Right id, email in another case: created verified and signed in.
     const created = await join(server, account(email.toUpperCase(), id));
     expect(created.status).toBe(200);
-    const session = await fetch(`${server.baseUrl}/api/auth/get-session`, {
+    const session = await fetch(`${server.baseUrl}/api/v1/auth/session`, {
       headers: { cookie: sessionCookie(created) },
     });
     expect(await session.json()).toMatchObject({
@@ -389,7 +389,7 @@ describe("password sign-up gate", () => {
     const res = await signIn(server, email, PASSWORD);
     expect(res.status).toBe(200);
     const cookie = sessionCookie(res);
-    const session = await fetch(`${server.baseUrl}/api/auth/get-session`, {
+    const session = await fetch(`${server.baseUrl}/api/v1/auth/session`, {
       headers: { cookie },
     });
     expect(await session.json()).toMatchObject({
@@ -435,7 +435,7 @@ describe("password sign-up gate", () => {
     expect(await status.json()).toEqual({ enabled: true, set: true });
 
     const change = (current: string, next: string) =>
-      sendJson(server, cookie, "POST", "/api/auth/change-password", {
+      sendJson(server, cookie, "POST", "/api/v1/auth/change-password", {
         currentPassword: current,
         newPassword: next,
         // The server revokes the other sessions whether or not the client asks.
@@ -447,7 +447,7 @@ describe("password sign-up gate", () => {
     const changed = await change(PASSWORD, "another long password");
     expect(changed.status).toBe(200);
 
-    const stale = await fetch(`${server.baseUrl}/api/auth/get-session`, {
+    const stale = await fetch(`${server.baseUrl}/api/v1/auth/session`, {
       headers: { cookie: otherCookie },
     });
     expect(await stale.json()).toBeNull();

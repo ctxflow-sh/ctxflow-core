@@ -24,7 +24,7 @@ describe("the rate limit of /api/auth", () => {
     );
     // Past the 100 requests per 10 seconds of the default rule.
     for (let i = 0; i < 130; i++) {
-      const res = await fetch(`${server.baseUrl}/api/auth/get-session`, {
+      const res = await fetch(`${server.baseUrl}/api/v1/auth/session`, {
         headers: { cookie },
       });
       expect(res.status, `get-session #${i + 1}`).toBe(200);
@@ -33,14 +33,17 @@ describe("the rate limit of /api/auth", () => {
     const statuses: number[] = [];
     let limited: Response | undefined;
     for (let i = 0; i < 8 && limited === undefined; i++) {
-      const res = await fetch(`${server.baseUrl}/api/auth/sign-in/magic-link`, {
-        method: "POST",
-        headers: {
-          origin: server.baseUrl,
-          "content-type": "application/json",
+      const res = await fetch(
+        `${server.baseUrl}/api/v1/auth/sign-in/magic-link`,
+        {
+          method: "POST",
+          headers: {
+            origin: server.baseUrl,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ email: "nobody@example.test" }),
         },
-        body: JSON.stringify({ email: "nobody@example.test" }),
-      });
+      );
       statuses.push(res.status);
       if (res.status === 429) limited = res;
     }

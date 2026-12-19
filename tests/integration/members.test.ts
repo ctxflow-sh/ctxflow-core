@@ -32,9 +32,9 @@ afterAll(async () => {
   await admin.end();
 });
 
-const AUTH = "/api/auth/organization";
+const AUTH = "/api/v1/auth/organization";
 
-/** `code` of a Better Auth error body (`{ code, message }`). */
+/** `code` of an error body (`{ code, message }`). */
 function codeOf(body: unknown): unknown {
   return typeof body === "object" && body !== null && "code" in body
     ? body.code
@@ -326,7 +326,7 @@ async function signUpByMagicLink(email: string): Promise<string> {
     server,
     "",
     "POST",
-    "/api/auth/sign-in/magic-link",
+    "/api/v1/auth/sign-in/magic-link",
     {
       email,
     },
@@ -371,8 +371,8 @@ describe("closed sign-up (default)", () => {
 });
 
 /**
- * A refusal raised by ctxflow's own rules (a `DomainError`) on a `/api/auth` route: the body has the
- * status and the message (`{ message }`) and no `code` field, so the message is the identifier.
+ * A refusal raised by ctxflow's own rules (a `DomainError`) on an account route: the error
+ * envelope has the status, the code of the status and the message; the message is the identifier.
  */
 function expectDomainRefused(
   res: { status: number; body: unknown },
@@ -392,7 +392,7 @@ const roleOf = async (id: string): Promise<string | undefined> =>
     ?.role;
 
 const activeOrgOf = async (cookie: string): Promise<unknown> => {
-  const res = await api(server, { cookie }, "GET", "/api/auth/get-session");
+  const res = await api(server, { cookie }, "GET", "/api/v1/auth/session");
   const body = res.body;
   if (typeof body === "object" && body !== null && "session" in body) {
     const session = body.session;

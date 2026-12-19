@@ -85,7 +85,7 @@ func (s *Service) claimKidReload() bool {
 	return true
 }
 
-// NewService returns a Service for the instance identified by id; secret is BETTER_AUTH_SECRET.
+// NewService returns a Service for the instance identified by id; secret is CTXFLOW_AUTH_SECRET.
 func NewService(pool *db.Pool, cfg Config, id Identity, secret string, fetch Fetcher, log *slog.Logger) *Service {
 	return &Service{pool: pool, cfg: cfg, id: id, secret: secret, fetch: fetch, log: log, now: time.Now}
 }
@@ -248,7 +248,7 @@ func (s *Service) createKey(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	stored, err := json.Marshal(enc) // better-auth stores JSON.stringify(<hex>)
+	stored, err := json.Marshal(enc) // the stored value is a JSON string of the hex
 	if err != nil {
 		return fmt.Errorf("encode key: %w", err)
 	}

@@ -35,9 +35,9 @@ type Config struct {
 	CacheTTL time.Duration
 	// EntitlementsCacheTTL is how long a node keeps the cert of an organization.
 	EntitlementsCacheTTL time.Duration
-	// AuthSecret (BETTER_AUTH_SECRET) seals the renewal token; empty stores it as it is.
+	// AuthSecret (CTXFLOW_AUTH_SECRET) seals the renewal token; empty stores it as it is.
 	AuthSecret string
-	// BaseURL is the public URL of the app (BETTER_AUTH_URL): its host tells the license server the domain.
+	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL): its host tells the license server the domain.
 	BaseURL string
 	// Version is the version of this build.
 	Version string

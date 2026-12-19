@@ -304,6 +304,8 @@ func genericCode(status int) apierr.Code {
 		return apierr.Conflict
 	case http.StatusNotFound:
 		return apierr.NotFound
+	case http.StatusServiceUnavailable:
+		return apierr.Unavailable
 	}
 	return apierr.Internal
 }

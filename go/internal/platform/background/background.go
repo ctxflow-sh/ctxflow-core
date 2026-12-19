@@ -6,6 +6,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // Group counts running background tasks. The zero value is ready to use.
@@ -34,12 +36,13 @@ func (g *Group) Cancel() {
 }
 
 // Detached returns a context for a task: it keeps the values of parent but not its cancellation (the request that
-// started the task may end first), ends after timeout, and ends when the group is cancelled.
+// started the task may end first), ends after timeout, and ends when the group is cancelled. It is background work: the request limits of the database
+// (txmode.Background) do not apply to it.
 func (g *Group) Detached(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	g.mu.Lock()
 	base := g.baseLocked()
 	g.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), timeout)
+	ctx, cancel := context.WithTimeout(txmode.Background(context.WithoutCancel(parent)), timeout)
 	stop := context.AfterFunc(base, cancel)
 	return ctx, func() { stop(); cancel() }
 }

@@ -23,6 +23,8 @@ type ProvidersBody struct {
 	Mail                 bool `json:"mail"`
 	Google               bool `json:"google"`
 	GitHub               bool `json:"github"`
+	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL), the origin that links to this instance are built on.
+	BaseURL string `json:"baseUrl"`
 }
 
 type authProvidersOutput struct{ Body ProvidersBody }

@@ -15,9 +15,9 @@ import (
 
 // Config is what the credential checks are built with.
 type Config struct {
-	// Secret signs the session cookie (BETTER_AUTH_SECRET).
+	// Secret signs the session cookie (CTXFLOW_AUTH_SECRET).
 	Secret string
-	// BaseURL is the public URL of the app (BETTER_AUTH_URL): it picks the cookie names and is the
+	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL): it picks the cookie names and is the
 	// origin a mutating request must come from.
 	BaseURL string
 	// TrustedIPHeader names the header that carries the client address (CTXFLOW_TRUSTED_IP_HEADER).
@@ -29,7 +29,7 @@ type Config struct {
 	OAuthOff bool
 }
 
-// Authenticator implements guard.Authenticator on the better-auth data. Build it with
+// Authenticator implements guard.Authenticator on the account tables. Build it with
 // NewAuthenticator and wrap the server with Middleware, which lets it set response headers (the
 // renewed session cookie, Retry-After, WWW-Authenticate).
 type Authenticator struct {
@@ -239,7 +239,7 @@ func (a *Authenticator) dontRemember(r *http.Request) bool {
 	return ok
 }
 
-// setSessionCookie writes the session cookie again with a new lifetime, as better-auth does on renewal.
+// setSessionCookie writes the session cookie again with a new lifetime, on renewal.
 func (a *Authenticator) setSessionCookie(ctx context.Context, token string) {
 	line := fmt.Sprintf("%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Lax",
 		a.cookie.Session, url.QueryEscape(SignValue(a.secret, token)), int(SessionLifetime.Seconds()))

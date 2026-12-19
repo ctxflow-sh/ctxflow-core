@@ -22,7 +22,7 @@ export const embedClaimsSchema = z.object({
   aud: z.url(),
   /** User id. */
   sub: z.string().min(1),
-  /** Tenant id (a Better Auth organization id, not a UUID), project id and environment id. */
+  /** Tenant id (an organization id, not a UUID), project id and environment id. */
   tid: z.string().min(1).max(128),
   pid: z.uuid(),
   eid: z.uuid(),

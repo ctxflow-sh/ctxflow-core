@@ -1,5 +1,5 @@
 -- name: FindSession :one
--- The session of a cookie token with its user, as better-auth reads it.
+-- The session of a cookie token with its user.
 SELECT s.id, s.expires_at, s.created_at, s.updated_at, s.ip_address, s.user_agent, s.active_organization_id,
        u.id AS user_id, u.name, u.email, u.email_verified, u.image,
        u.created_at AS user_created_at, u.updated_at AS user_updated_at
@@ -8,7 +8,7 @@ JOIN "user" u ON u.id = s.user_id
 WHERE s.token = @token;
 
 -- name: RenewSession :execrows
--- Renews a session on read, like better-auth: a new expiry and the update time.
+-- Renews a session on read: a new expiry and the update time.
 UPDATE session
 SET expires_at = @expires_at, updated_at = @updated_at
 WHERE token = @token;

@@ -22,7 +22,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
 import { useAnswerInvitation } from "@/composables/useAnswerInvitation";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  createApiKey,
+  createDemoAgentProject,
+  createOrganization as createOrganizationRequest,
+  createProject,
+  listEnvironments,
+  listProjects,
+  listUserInvitations,
+} from "@/generated/api/sdk.gen";
 import { isDemoProject, useDemoAgentStatus } from "@/composables/useDemoAgent";
 import {
   keepQueries,
@@ -40,13 +48,6 @@ import {
   getDemoAgentStatusQueryKey,
   listProjectsQueryKey,
 } from "@/generated/api/@tanstack/vue-query.gen";
-import {
-  createApiKey,
-  createDemoAgentProject,
-  createProject,
-  listEnvironments,
-  listProjects,
-} from "@/generated/api/sdk.gen";
 
 const route = useRoute();
 const router = useRouter();
@@ -65,14 +66,14 @@ useTitle(wantsNew ? "Create organization · ctxflow" : "Set up · ctxflow");
 const { pending: pendingOrganizations } = usePendingOrganizations();
 
 /**
- * Pending invitations to the signed-in user's own email. Better Auth scopes the list to the
+ * Pending invitations to the signed-in user's own email. The server scopes the list to the
  * session user (verified email only; the client cannot pass another email). Expired ones are
  * hidden. `?new` skips it.
  */
 const invitationsQuery = useQuery({
   queryKey: ["onboarding-invitations", session.value?.user.id ?? null],
   queryFn: async () => {
-    const { data } = await useAuthClient().organization.listUserInvitations();
+    const { data } = await listUserInvitations();
     const now = Date.now();
     return (data ?? []).filter((i) => new Date(i.expiresAt).getTime() > now);
   },
@@ -109,7 +110,6 @@ const steps = computed<readonly string[]>(() =>
   demo.value ? STEPS_DEMO : STEPS_OWN,
 );
 const activeEnvironment = useActiveEnvironment();
-const authClient = useAuthClient();
 const endpoint = otlpEndpoint(location.origin);
 
 /** Arrow keys move focus in the radio group; the ARIA pattern also selects the radio they land on. */
@@ -160,9 +160,11 @@ const canSubmit = computed(
 
 /** Creates the organization (slug unique across organizations: a short random suffix). */
 async function createOrganization(): Promise<boolean> {
-  const { error } = await authClient.organization.create({
-    name: orgName.value.trim(),
-    slug: `${slugify(orgName.value)}-${randomHex(4)}`,
+  const { error } = await createOrganizationRequest({
+    body: {
+      name: orgName.value.trim(),
+      slug: `${slugify(orgName.value)}-${randomHex(4)}`,
+    },
   });
   if (error) {
     toast.error(errorMessage(error, "Could not create the organization."));

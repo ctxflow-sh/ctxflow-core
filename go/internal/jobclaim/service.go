@@ -34,7 +34,7 @@ type Trigger struct {
 // process: a run started by a request outlives the request, runs under base and is tracked by bg so that shutdown can
 // wait for it. A Trigger that is not enabled does nothing (an external scheduler runs `ctxflow sweep` instead).
 func NewTrigger(base context.Context, pool *db.Pool, runner *jobs.Runner, bg *background.Group, log *slog.Logger, enabled bool) *Trigger {
-	return &Trigger{pool: pool, runner: runner, bg: bg, base: base, log: log, enabled: enabled}
+	return &Trigger{pool: pool, runner: runner, bg: bg, base: txmode.Background(base), log: log, enabled: enabled}
 }
 
 // Kick claims the due jobs and runs each one claimed, off the response path. It returns at once. A Kick while a claim

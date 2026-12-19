@@ -1,11 +1,11 @@
 import { ref } from "vue";
 import {
   parseOrgRole,
-  roles,
+  roleAllows,
   type OrgRole,
   type Permissions,
 } from "#shared/access";
-import { useAuthClient } from "@/composables/useAuthClient";
+import { getActiveMemberRole } from "@/generated/api/sdk.gen";
 
 const role = ref<OrgRole | null>(null);
 
@@ -15,14 +15,12 @@ const role = ref<OrgRole | null>(null);
  */
 export function useOrgRole() {
   async function load(): Promise<void> {
-    const { data } = await useAuthClient().organization.getActiveMemberRole();
+    const { data } = await getActiveMemberRole();
     role.value = parseOrgRole(data?.role);
   }
 
   function can(permissions: Permissions): boolean {
-    return (
-      role.value !== null && roles[role.value].authorize(permissions).success
-    );
+    return role.value !== null && roleAllows(role.value, permissions);
   }
 
   return { role, load, can };

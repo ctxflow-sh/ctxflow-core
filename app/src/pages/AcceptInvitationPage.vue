@@ -12,18 +12,18 @@ import AuthCard from "@/components/auth/AuthCard.vue";
 import InvitationJoinForm from "@/components/auth/InvitationJoinForm.vue";
 import { Button } from "@/components/ui/button";
 import { useActiveEnvironment } from "@/composables/useActiveEnvironment";
+import {
+  getInvitationPreview,
+  joinWithInvitation,
+  signOut as signOutRequest,
+} from "@/generated/api/sdk.gen";
 import { useAnswerInvitation } from "@/composables/useAnswerInvitation";
-import { useAuthClient } from "@/composables/useAuthClient";
 import { loadSession, useSession } from "@/composables/useSession";
 import { useTerms } from "@/composables/useTerms";
 import { abortWindowReads } from "@/composables/useWindowRead";
 import LoginPage from "@/pages/LoginPage.vue";
 import { errorStatus, isNotFound } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
-import {
-  getInvitationPreview,
-  joinWithInvitation,
-} from "@/generated/api/sdk.gen";
 
 useTitle("Invitation · ctxflow");
 
@@ -119,7 +119,7 @@ async function respond(accept: boolean): Promise<void> {
 }
 
 async function signOut(): Promise<void> {
-  const { error } = await useAuthClient().signOut();
+  const { error } = await signOutRequest();
   if (error) return;
   forgetEnvironment();
   abortWindowReads();

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 )
 
 // extras are the response headers a credential check asks for. The Authenticator sees only the
@@ -115,7 +115,7 @@ var (
 	safeMethods = map[string]bool{http.MethodGet: true, http.MethodHead: true, http.MethodOptions: true}
 	// A bearer key without a session cookie is no ambient credential: a browser never adds it on its own.
 	bearerHeader = regexp.MustCompile(`(?i)^Bearer +\S+$`)
-	sessionToken = regexp.MustCompile(`(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=`)
+	sessionToken = regexp.MustCompile(`(?:^|;\s*)(?:__Secure-)?ctxflow\.session_token=`)
 	// Routes that take no cookie: the signature of the license certificate, and the MCP server (it
 	// only reads Authorization: Bearer) authenticate them.
 	csrfExempt = map[string]bool{"/api/license/org-cert": true, "/api/v1/mcp": true}
@@ -124,12 +124,12 @@ var (
 // csrf is the CSRF guard of the mutating routes of the API: a request must come from the app origin
 // (Origin, or Referer when the browser sends no Origin) and, when it has a body, be application/json,
 // which a cross-site form cannot send. A request to /api/v1 with Authorization: Bearer and no
-// session cookie skips the origin check. /api/auth is not covered: it keeps its own checks.
+// session cookie skips the origin check. /api/auth and the account routes of /api/v1/auth are not covered: authEdge checks them. The setup and the join of the
+// first accounts are covered.
 func csrf(appOrigin string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if !strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/api/auth/") ||
-			safeMethods[r.Method] || csrfExempt[path] {
+		if !strings.HasPrefix(path, "/api/") || ownsItsChecks(path) || safeMethods[r.Method] || csrfExempt[path] {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -146,6 +146,16 @@ func csrf(appOrigin string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ownsItsChecks is true for the routes whose origin and content type authEdge and their handlers check: /api/auth/* and
+// the account routes of /api/v1/auth/*, all but the setup and the join of the first accounts.
+func ownsItsChecks(path string) bool {
+	if strings.HasPrefix(path, "/api/auth/") {
+		return true
+	}
+	rel, ok := strings.CutPrefix(path, "/api/v1/auth/")
+	return ok && rel != "setup" && rel != "join"
 }
 
 // fromOrigin is true when the Origin header, or without one the origin of Referer, is the app origin.
@@ -197,13 +207,13 @@ func OriginText(u *url.URL) string {
 	return u.Scheme + "://" + host + ":" + port
 }
 
-// authEdge guards /api/auth/*: the rate limit of better-auth, and the origin check of a mutating
+// authEdge guards /api/auth/* and /api/v1/auth/*: the rate limit, and the origin check of a mutating
 // request that carries a cookie (or a sign-in from a page).
 func authEdge(cfg Config, appOrigin string, next http.Handler) http.Handler {
 	lim := newLimiter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rel, ok := strings.CutPrefix(r.URL.Path, "/api/auth")
-		if !ok || (rel != "" && rel[0] != '/') {
+		rel, ok := authRelative(r.URL.Path)
+		if !ok {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -212,7 +222,7 @@ func authEdge(cfg Config, appOrigin string, next http.Handler) http.Handler {
 			if allowed, retry := lim.consume(ClientIP(r, cfg.TrustedIPHeader)+rel, rule); !allowed {
 				w.Header().Set("Retry-After", strconv.Itoa(retry))
 				w.Header().Set("X-Retry-After", strconv.Itoa(retry))
-				httpserver.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"message": "Too many requests. Please try again later."})
+				api.WriteError(w, api.ErrorBody{Status: http.StatusTooManyRequests, Message: "Too many requests. Please try again later."})
 				return
 			}
 		}
@@ -224,6 +234,16 @@ func authEdge(cfg Config, appOrigin string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// authRelative is the path of an account route without its prefix (/api/auth or /api/v1/auth).
+func authRelative(path string) (string, bool) {
+	for _, prefix := range []string{"/api/auth", "/api/v1/auth"} {
+		if rel, ok := strings.CutPrefix(path, prefix); ok && (rel == "" || rel[0] == '/') {
+			return rel, true
+		}
+	}
+	return "", false
 }
 
 // needsOriginCheck is true for a request that a browser could have made on behalf of a user: one
@@ -250,11 +270,8 @@ func checkOrigin(r *http.Request, appOrigin string) *Failure {
 	return nil
 }
 
-// writeFailure answers with the error shape of better-auth: a code (when the rule has one) and a message.
+// writeFailure answers with the error envelope of the API: the code of the rule (the code of the status when it has
+// none) and its message.
 func writeFailure(w http.ResponseWriter, f *Failure) {
-	body := struct {
-		Code    string `json:"code,omitempty"`
-		Message string `json:"message"`
-	}{f.Code, f.Message}
-	httpserver.WriteJSON(w, f.Status, body)
+	api.WriteError(w, api.ErrorBody{Status: f.Status, Code: f.Code, Message: f.Message})
 }

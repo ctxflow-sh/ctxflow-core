@@ -1,5 +1,5 @@
-// Package oauth is the OAuth 2.1 authorization server for MCP clients, on the tables of the better-auth
-// oauth-provider and jwt plugins (existing clients, keys and tokens stay valid):
+// Package oauth is the OAuth 2.1 authorization server for MCP clients, on the existing tables
+// of the OAuth clients, signing keys and tokens (existing ones stay valid):
 // authorize, consent, token, revoke and the signing keys; client registration (dynamic and by metadata document);
 // the discovery documents; the consent screens; and the check of an access token on the MCP endpoint.
 package oauth
@@ -134,7 +134,7 @@ type Identity struct {
 	base        string
 }
 
-// NewIdentity returns the identity of the instance served at baseURL (BETTER_AUTH_URL).
+// NewIdentity returns the identity of the instance served at baseURL (CTXFLOW_BASE_URL).
 func NewIdentity(baseURL string) Identity {
 	base := strings.TrimRight(baseURL, "/")
 	return Identity{Issuer: base + "/api/auth", MCPResource: base + "/api/v1/mcp", base: base}
@@ -168,7 +168,7 @@ func symmetricKey(secret string) []byte {
 
 var envelope = regexp.MustCompile(`^\$ba\$\d+\$`)
 
-// Decrypt reads the output of better-auth symmetricEncrypt: hex(nonce24 || ciphertext), optionally `$ba$<v>$` prefixed.
+// Decrypt reads the stored form of a secret: hex(nonce24 || ciphertext). Secrets stored by older releases carry a version prefix, which is dropped.
 func Decrypt(secret, data string) (string, error) {
 	data = envelope.ReplaceAllString(data, "")
 	raw, err := hex.DecodeString(data)
@@ -189,7 +189,7 @@ func Decrypt(secret, data string) (string, error) {
 	return string(plain), nil
 }
 
-// Encrypt is the inverse of Decrypt (no envelope, as better-auth writes with a string secret).
+// Encrypt is the inverse of Decrypt (no envelope).
 func Encrypt(secret, data string) (string, error) {
 	aead, err := chacha20poly1305.NewX(symmetricKey(secret))
 	if err != nil {

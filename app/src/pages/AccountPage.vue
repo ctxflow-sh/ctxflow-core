@@ -8,11 +8,14 @@ import AccountSettings from "@/components/app/AccountSettings.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import SettingsSkeleton from "@/components/app/SettingsSkeleton.vue";
 import { Button } from "@/components/ui/button";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  changePassword as changePasswordRequest,
+  requestAccountDelete,
+} from "@/generated/api/sdk.gen";
 import { useClientNow } from "@/composables/useClientNow";
 import { useSession } from "@/composables/useSession";
 import { absoluteAppUrl } from "@/lib/app-url";
-import { errorMessage } from "@/lib/errors";
+import { ApiError, errorMessage } from "@/lib/errors";
 import {
   getAccountDeleteImpactOptions,
   getPasswordStatusOptions,
@@ -43,7 +46,7 @@ const passwordError = ref<string | undefined>(undefined);
 /** Remounts the card after a change, which clears its fields. */
 const passwordVersion = ref(0);
 
-/** What the user reads for a refusal of the password change (Better Auth error code). */
+/** What the user reads for a refusal of the password change (error code of the server). */
 const PASSWORD_ERRORS: Readonly<Record<string, string>> = {
   INVALID_PASSWORD: "The current password is not correct.",
   PASSWORD_UNCHANGED: "Choose a password different from the current one.",
@@ -53,15 +56,14 @@ const PASSWORD_ERRORS: Readonly<Record<string, string>> = {
 async function changePassword(current: string, next: string): Promise<void> {
   changingPassword.value = true;
   passwordError.value = undefined;
-  const { error } = await useAuthClient().changePassword({
-    currentPassword: current,
-    newPassword: next,
-    revokeOtherSessions: true,
+  const { error } = await changePasswordRequest({
+    body: { currentPassword: current, newPassword: next },
   });
   changingPassword.value = false;
   if (error) {
     passwordError.value =
-      PASSWORD_ERRORS[error.code ?? ""] ?? "Could not change the password.";
+      PASSWORD_ERRORS[error instanceof ApiError ? error.code : ""] ??
+      "Could not change the password.";
     return;
   }
   passwordVersion.value += 1;
@@ -73,8 +75,8 @@ const deleting = ref(false);
 /** Asks for the confirmation email; the account goes when the user opens its link. */
 async function requestDelete(): Promise<void> {
   deleting.value = true;
-  const { error } = await useAuthClient().deleteUser({
-    callbackURL: absoluteAppUrl("/login"),
+  const { error } = await requestAccountDelete({
+    body: { callbackURL: absoluteAppUrl("/login") },
   });
   deleting.value = false;
   if (error) {

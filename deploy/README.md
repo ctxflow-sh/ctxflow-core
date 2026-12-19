@@ -31,7 +31,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    ```sh
    openssl rand -hex 24      # CTXFLOW_DB_ADMIN_PASSWORD, CTXFLOW_OWNER_PASSWORD, CTXFLOW_APP_PASSWORD (URL-safe)
-   openssl rand -base64 32   # BETTER_AUTH_SECRET
+   openssl rand -base64 32   # CTXFLOW_AUTH_SECRET
    ```
 
    For encrypted backups make a key pair on **your own machine** (not on the server): `age-keygen -o backup.key`. Put the public key (`age1...`) in `CTXFLOW_BACKUP_AGE_RECIPIENT`. Keep `backup.key` in a password manager and **never copy it to the server**; you pipe it into `restore` from your own machine when you need it.
@@ -146,11 +146,12 @@ What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build sto
 - **`schema-manual` and `manual`.** `core` does not migrate: run `docker compose run --rm --no-deps core migrate` before `up` (in `manual` also `rebuild` after it). Without it the server refuses to start and names the missing migration.
 - **Several instances** (rolling upgrade): supported from the previous release only; the release notes say when a migration does not allow it. What happens in the overlap: core README, "Upgrades".
 - **Going back one image version** without a restore: check out the kit of the old release (`git checkout v<old version>`, as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning. Data written meanwhile stays. If it does not start, restore (Roll back).
+- **Required variables.** `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required. In this kit the base URL is not a variable of `.env`: `docker-compose.yml` builds `CTXFLOW_BASE_URL` as `https://$CTXFLOW_DOMAIN`. If you run the image without this kit, set both variables yourself. **Upgrading from 0.6:** the secret that the `.env` of 0.6 held under the auth secret variable of that release must go, with the **same value**, into `CTXFLOW_AUTH_SECRET`. A new value logs every user out and makes the encrypted stored data unreadable: the OAuth signing keys and client secrets and the license renewal token (see Rotate secrets). Do the same with the base URL: `CTXFLOW_BASE_URL` takes the public address that 0.6 used.
 - If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it.
 
 ## Undo a deletion without the app
 
-The app restores a deleted environment, project or organization during the 7-day grace period (`POST .../restore`, see `README.md`, "Deletion"). If you cannot use the app, call the same database function with `psql` connected to the `ctxflow` database as the owner role (`ctxflow`) (the migration connection; use `-v ON_ERROR_STOP=1`). The owner may `SET ROLE ctxflow_purger`, which owns the function. Do not clear `deleted_at` by hand: the `UPDATE` matches no row.
+The app restores a deleted environment, project or organization during the 7-day grace period (`POST .../restore`, see `README.md`, "Deletion"). In the web app: an owner finds a deleted organization on the page that lists the organizations to restore (open it from the organization selector or the onboarding page) and uses "Cancel deletion"; an owner or admin finds a deleted project at the end of the Projects page, and a deleted environment at the end of the environments list of its project, with the same button. After the 7 days, or after "Delete now", nothing can be restored. If you cannot use the app, call the same database function with `psql` connected to the `ctxflow` database as the owner role (`ctxflow`) (the migration connection; use `-v ON_ERROR_STOP=1`). The owner may `SET ROLE ctxflow_purger`, which owns the function. Do not clear `deleted_at` by hand: the `UPDATE` matches no row.
 
 ```sql
 begin;
@@ -168,9 +169,11 @@ Use one of the three `select` lines. The function answers `restored`, `not_pendi
 
 ## Backups
 
-The `backup` service (profile `backup`, on by default in `.env.example`) runs `pg_dump` once a day at `CTXFLOW_BACKUP_HOUR_UTC` and uploads it to `s3://<bucket>/<prefix>/ctxflow-<db>-<UTC timestamp>.dump[.age]`. A dump that does not read back (`pg_restore --list`) is not uploaded. Dumps older than `CTXFLOW_BACKUP_RETENTION_DAYS` (default 14) are deleted after each backup; the newest one is never deleted. Only the dumps of the configured database (`CTXFLOW_DB_NAME`) are listed, restored with `latest` or deleted by retention; another database under the same prefix is never touched. A failed upload, listing or deletion counts as a failed backup: the log says `ERROR`, the success ping is not sent, and it retries every hour (a retry after a failed cleanup uploads a new dump again). Set `CTXFLOW_BACKUP_PING_URL` to a dead-man's-switch monitor (it is called after each success) to learn when backups stop.
+The `backup` service (profile `backup`, on by default in `.env.example`) runs `pg_dump` of the one database `CTXFLOW_DB_NAME` once a day at `CTXFLOW_BACKUP_HOUR_UTC` (UTC; the first one at the next such hour after the start, so take one by hand after the first deploy) and uploads it to `s3://<bucket>/<prefix>/ctxflow-<db>-<UTC timestamp>.dump[.age]`. A dump that does not read back (`pg_restore --list`) is not uploaded. Dumps older than `CTXFLOW_BACKUP_RETENTION_DAYS` (default 14) are deleted after each backup; the newest one is never deleted. Only the dumps of the configured database (`CTXFLOW_DB_NAME`) are listed, restored with `latest` or deleted by retention; another database under the same prefix is never touched. A failed upload, listing or deletion counts as a failed backup: the log says `ERROR`, the success ping is not sent, and it retries every hour (a retry after a failed cleanup uploads a new dump again). Set `CTXFLOW_BACKUP_PING_URL` to a dead-man's-switch monitor (it is called after each success) to learn when backups stop.
 
 **Which role dumps.** The tables use `FORCE ROW LEVEL SECURITY` and the owner role is not `BYPASSRLS`. Measured: `pg_dump` as the owner fails (`query would be affected by row-level security policy`), and with `--enable-row-security` it succeeds but writes tables such as `api_key` **empty**, with no error. So the backup connects as the admin (`CTXFLOW_DB_ADMIN_USER`, a superuser or `BYPASSRLS`), which reads every row. The connection is given with the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, ...), so no password is in a command line (`ps` on the host shows none). The backup service holds only the admin connection, not the owner and app passwords. The script refuses to run with a role that is neither. Format: custom (`-Fc`, compressed), restored with `pg_restore`.
+
+**What is not in a backup.** Only that database. The roles (a restore creates them again from the passwords of `.env`), `.env` itself (keep `CTXFLOW_AUTH_SECRET` and the three passwords in a password manager: a restore needs the same ones), the Caddy volumes (certificates are issued again) and the Docker volume `pgdata` as files.
 
 **Encryption.** If `CTXFLOW_BACKUP_AGE_RECIPIENT` is set the dump is encrypted with [age](https://age-encryption.org) before it leaves the server (a public key: the server cannot decrypt old backups). Without it, the dump is stored unencrypted and the log warns. **Backups may contain text:** by default the SDK sends the text of prompts, answers, chunks, tool results and errors, and the core keeps it in `span_text` while the project's «Store text» is on, for its retention (30 days by default). A dump holds the text that was stored when it ran, and the text stays in the dump after the core's retention deletes it, until the dump itself expires (`CTXFLOW_BACKUP_RETENTION_DAYS`). The database also holds API key hashes, emails and metadata: encrypt.
 
@@ -182,7 +185,7 @@ docker compose logs -f backup
 
 ### Restore
 
-`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), and loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
+`restore` loads a dump into an **empty** database, then creates the roles, gives the database to the owner role and revokes `TEMPORARY` from `PUBLIC` (it runs the same script as `bootstrap-roles`), loads the dump in one transaction (`pg_restore --single-transaction`: it loads everything or nothing) and runs `ANALYZE` (a restored database has no planner statistics until it does). It refuses a database that already has tables. The target is `CTXFLOW_RESTORE_DB` (default: the scratch database `ctxflow_restore`, not production). To restore into production, stop `core` first and set `CTXFLOW_RESTORE_DB=ctxflow` on an empty database (see Roll back). `--no-deps` keeps compose from starting other services; it is a habit here, not a requirement.
 
 The `restore` service (profile `tools`, never started by `up`) holds the role passwords. The age private key goes in on stdin from **your machine**; it is never stored on the server:
 
@@ -200,8 +203,13 @@ for db in ctxflow ctxflow_restore; do
     "select 'org',count(*) from organization union all select 'api_key',count(*) from api_key
      union all select 'evidence_event',count(*) from evidence_event union all select 'span',count(*) from span"
 done
+# the smoke test: the role the server uses (ctxflow_app) must read the restored database
+docker compose run --rm --no-deps --entrypoint sh restore -c \
+  'PGUSER=ctxflow_app PGPASSWORD="$CTXFLOW_APP_PASSWORD" psql -d ctxflow_restore -Atc "select max(version_id) from goose_db_version" -c "select count(*) from organization"'
 docker compose run --rm --no-deps --entrypoint psql restore -d template1 -c 'drop database ctxflow_restore'   # clean up
 ```
+
+The counts of the two databases must be the same. The smoke test prints the newest migration the dump holds and the number of organizations: it fails when the roles, their grants or the passwords of `.env` do not fit the restored database, which the admin counts do not show.
 
 ### Roll back
 
@@ -222,18 +230,24 @@ The backup of Upgrade step 1 is the newest one before the upgrade (`backup list`
 
 ### Disaster recovery on a new server
 
-Do First deploy up to the `.env` (same passwords and secrets, same kit version as the backup). Start only the database (`docker compose up -d --wait postgres`; for an external Postgres create the empty `ctxflow` database), restore with `CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore latest < backup.key` (stdin from your machine, as above), then `docker compose up -d --wait`. The empty `ctxflow` database that the Postgres container creates is accepted. Restored data keeps working only with the same `BETTER_AUTH_SECRET` (else users sign in again).
+Do First deploy up to the `.env` (same passwords and secrets, same kit version as the backup). Start only the database (`docker compose up -d --wait postgres`; for an external Postgres create the empty `ctxflow` database), restore with `CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore latest < backup.key` (stdin from your machine, as above), then run the smoke test of the drill above against `ctxflow` (`-d ctxflow`) and `docker compose up -d --wait`. The empty `ctxflow` database that the Postgres container creates is accepted. Restored data keeps working only with the same `CTXFLOW_AUTH_SECRET` (else users sign in again).
 
 ## Rotate secrets
 
 | Secret                                           | Effect of changing it                                                                                                                                                                                                                                        | How                                                                                             |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_SECRET`                             | Every session and pending magic link is invalid: all users sign in again. Nothing else breaks.                                                                                                                                                               | Edit `.env`, `docker compose up -d core`.                                                       |
+| `CTXFLOW_AUTH_SECRET`                            | Every session and pending magic link is invalid: all users sign in again. The stored license renewal token is encrypted with this secret and can no longer be read: see the note below the table.                                                            | Edit `.env`, `docker compose up -d core`.                                                       |
 | `CTXFLOW_APP_PASSWORD`, `CTXFLOW_OWNER_PASSWORD` | `bootstrap-roles` sets the new passwords in the database; `core` restarts with the new URL. Short outage.                                                                                                                                                    | Edit `.env`, `docker compose up -d --wait` (it runs `bootstrap-roles`, then restarts `core`).   |
 | `CTXFLOW_DB_ADMIN_PASSWORD`                      | Internal Postgres: the container only reads it on the first start, so change it in the database first (`ALTER ROLE postgres PASSWORD '...'`), then in `.env`. External: change it at the provider, then in `.env`. Used by `bootstrap-roles` and the backup. | `docker compose up -d --wait`.                                                                  |
 | S3 keys                                          | Backups fail until `.env` has the new key.                                                                                                                                                                                                                   | Edit `.env`, `docker compose up -d backup`, run `docker compose run --rm --no-deps backup now`. |
 | API keys (ingestion)                             | Revoke in the UI (project page) and create a new one; the collectors need the new key.                                                                                                                                                                       | UI.                                                                                             |
 | `age` key pair                                   | Old backups need the old private key. Keep it until they expire.                                                                                                                                                                                             | New recipient in `.env`, `docker compose up -d backup`.                                         |
+
+**License after changing `CTXFLOW_AUTH_SECRET`.** The renewal token that the license server gave the instance is stored encrypted with this secret. With another secret the core cannot decrypt it and treats the instance as not activated: "Renew now" fails with `not_activated`, and the cert that is stored keeps working until it expires (then grace, then expired). What to do:
+
+- With `CTXFLOW_LICENSE_KEY` in `.env` (and `CTXFLOW_LICENSE_SERVER_URL` set): nothing to do. Changing `.env` restarts `core`, and at its start `core` activates again with the key (`StartEnvActivation`: it runs when the stored license has no readable renewal token) and stores a new token under the new secret. If the license server cannot be reached then, the background sync that requests start tries again later.
+- Without the key (an activation token from the UI): activate again on the license page of the instance admin, and confirm the replace.
+- With `CTXFLOW_LICENSE_CERT` (offline): nothing, the cert does not use a renewal token.
 
 ## Logs and monitoring
 
@@ -255,4 +269,4 @@ Do First deploy up to the `.env` (same passwords and secrets, same kit version a
 | `.env.example`                              | Every variable, with comments                                                                                                                          |
 | `backup/`                                   | Image (`postgres:17-alpine` + aws-cli + age) and `backup.sh` (`daemon`, `now`, `list`, `restore`)                                                      |
 
-Another Postgres major than 17 in an external server: build the backup image with the same or a newer version (`PG_VERSION` build argument in `backup/Dockerfile`). Third-party images are pinned to a minor (`postgres:17.11`, `caddy:2.11`); update the pins on purpose, with a backup first.
+Another Postgres major than 17 in an external server: build the backup image with the same or a newer version (`PG_VERSION` build argument in `backup/Dockerfile`). Third-party images are pinned by tag and digest (`postgres:17.11@sha256:...`, `caddy:2.11@sha256:...`); update both together, on purpose, with a backup first (`docker buildx imagetools inspect <tag>` prints the digest). The backup image is built on the `postgres` alpine image of the same version and is not pinned by digest.

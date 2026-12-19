@@ -617,7 +617,7 @@ describe("license limits replace the configured ones, name by name", () => {
         limited,
         cookie,
         "POST",
-        "/api/auth/organization/invite-member",
+        "/api/v1/auth/organization/invite-member",
         {
           email,
           role: "member",

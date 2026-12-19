@@ -138,6 +138,21 @@ func (a *API) documentErrors(doc *huma.Operation, declared map[apierr.Code]bool)
 	doc.Extensions["x-errors"] = sortedCodes(declared)
 }
 
+// documentUndefined lists the statuses of the undefined errors a wire operation answers; a status that already has a
+// response (a defined error) is kept.
+func (a *API) documentUndefined(doc *huma.Operation, statuses []int) {
+	for _, status := range statuses {
+		text := strconv.Itoa(status)
+		if _, ok := doc.Responses[text]; ok {
+			continue
+		}
+		doc.Responses[text] = &huma.Response{
+			Description: text,
+			Content:     map[string]*huma.MediaType{"application/json": {Schema: a.undefinedRef()}},
+		}
+	}
+}
+
 const errorSuffix = "Error"
 
 // errorRef is the reference to the component of a defined error; it is created on first use.

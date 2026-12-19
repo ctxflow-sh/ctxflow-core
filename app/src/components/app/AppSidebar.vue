@@ -13,7 +13,7 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { useDemoAgentStatus, useDemoProject } from "@/composables/useDemoAgent";
 import { useSession } from "@/composables/useSession";
 import { abortWindowReads } from "@/composables/useWindowRead";
-import { useAuthClient } from "@/composables/useAuthClient";
+import { signOut as signOutRequest } from "@/generated/api/sdk.gen";
 import { useQueryClient } from "@tanstack/vue-query";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { computed, ref, watch } from "vue";
@@ -156,7 +156,7 @@ const userMenuItems = computed(() => {
 });
 
 async function signOut(): Promise<void> {
-  const { error } = await useAuthClient().signOut();
+  const { error } = await signOutRequest();
   if (error) {
     toast.error("Could not sign out. Please try again.");
     return;

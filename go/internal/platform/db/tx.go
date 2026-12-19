@@ -74,11 +74,28 @@ func (p *Pool) begin(ctx context.Context, snapshot bool) (pgx.Tx, error) {
 	if snapshot {
 		o = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	}
-	tx, err := p.p.BeginTx(ctx, o)
+	bctx := ctx
+	if !txmode.IsBackground(ctx) {
+		var cancel context.CancelFunc
+		bctx, cancel = context.WithTimeout(ctx, AcquireTimeout)
+		defer cancel() // the begin context only bounds the wait and the BEGIN statement
+	}
+	tx, err := p.p.BeginTx(bctx, o)
 	if err != nil {
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return nil, limitError(fmt.Errorf("db: begin: %w", ErrAcquireTimeout))
+		}
 		return nil, fmt.Errorf("db: begin: %w", err)
 	}
 	return tx, nil
+}
+
+// requestTimeout is the statement_timeout a transaction of ctx starts with, "" when it has none.
+func (p *Pool) requestTimeout(ctx context.Context) string {
+	if txmode.IsBackground(ctx) {
+		return ""
+	}
+	return p.statementTimeout
 }
 
 // verifyMode says whether run re-reads app.tenant_id before the commit.
@@ -98,6 +115,7 @@ func run[H Handle](ctx context.Context, tx pgx.Tx, h H, setup func(context.Conte
 		}
 		if err != nil {
 			rollback(ctx, tx)
+			err = limitError(err)
 		}
 	}()
 	if setup != nil {
@@ -142,8 +160,16 @@ func rollback(ctx context.Context, tx pgx.Tx) {
 // package starts with it, with empty strings when there is no tenant or project, so a value that SQL set at session
 // level (set_config(..., false)) on the pooled connection can never reach the row-level security policies: the
 // transaction-local value wins until the transaction ends, and a policy reads an empty value as "no rows".
-func setTenant(ctx context.Context, tx pgx.Tx, tenantID, projectID string) error {
-	if _, err := tx.Exec(ctx, `select set_config('app.tenant_id', $1, true), set_config('app.project_id', $2, true)`, tenantID, projectID); err != nil {
+//
+// A non-empty timeout also sets statement_timeout for the transaction, in the same statement.
+func setTenant(ctx context.Context, tx pgx.Tx, tenantID, projectID, timeout string) error {
+	query := `select set_config('app.tenant_id', $1, true), set_config('app.project_id', $2, true)`
+	args := []any{tenantID, projectID}
+	if timeout != "" {
+		query += `, set_config('statement_timeout', $3, true)`
+		args = append(args, timeout)
+	}
+	if _, err := tx.Exec(ctx, query, args...); err != nil {
 		return fmt.Errorf("db: set tenant: %w", err)
 	}
 	return nil
@@ -170,7 +196,7 @@ func WithTenant(ctx context.Context, p *Pool, tenantID string, o Options, fn fun
 		return err
 	}
 	h := TenantTx{s: &scope{x: tx, tx: tx, tenantID: tenantID, projectID: projectID, limitProjectID: o.LimitProjectID}}
-	setup := func(ctx context.Context) error { return setTenant(ctx, tx, tenantID, projectID) }
+	setup := func(ctx context.Context) error { return setTenant(ctx, tx, tenantID, projectID, p.requestTimeout(ctx)) }
 	return run(ctx, tx, h, setup, verifyMode(o.VerifyScope), fn)
 }
 
@@ -190,13 +216,13 @@ func WithTenantSwitch(ctx context.Context, p *Pool, fn func(ctx context.Context,
 		if h.s.done.Load() {
 			return ErrClosed
 		}
-		if err := setTenant(ctx, tx, tenantID, ""); err != nil {
+		if err := setTenant(ctx, tx, tenantID, "", ""); err != nil {
 			return err
 		}
 		h.s.tenantID, h.s.projectID = tenantID, ""
 		return nil
 	}
-	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "") }
+	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "", p.requestTimeout(ctx)) }
 	return run(ctx, tx, h, setup, noVerify, func(ctx context.Context, h TenantTx) error { return fn(ctx, h, enter) })
 }
 
@@ -255,6 +281,6 @@ func WithoutTenant(ctx context.Context, p *Pool, mode txmode.Mode, fn func(ctx c
 	if err != nil {
 		return err
 	}
-	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "") }
+	setup := func(ctx context.Context) error { return setTenant(ctx, tx, "", "", p.requestTimeout(ctx)) }
 	return run(ctx, tx, Unscoped{s: &scope{x: tx, tx: tx}}, setup, noVerify, fn)
 }

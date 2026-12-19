@@ -141,7 +141,7 @@ func (s *Service) roleTarget(ctx context.Context, tx db.Handle, self MemberUser,
 	return target, nil
 }
 
-// checkRoleChange applies the checks of better-auth to a change of role: who may touch an owner, the last owner, the
+// checkRoleChange applies the checks of the roles to a change of role: who may touch an owner, the last owner, the
 // permission and the roles that exist.
 func (s *Service) checkRoleChange(ctx context.Context, tx db.Handle, organizationID string, self, target MemberUser, roles []string) error {
 	updaterOwner := hasRole(self.Role, creatorRole)
@@ -211,7 +211,7 @@ func (s *Service) removeTarget(ctx context.Context, tx db.Handle, organizationID
 	return lookup.Need[MemberUser](errMemberNotFound)(memberByID(ctx, tx, idOrEmail))
 }
 
-// checkRemoval applies the checks of better-auth to a removal: the last owner, the permission and the organization.
+// checkRemoval applies the checks of the roles to a removal: the last owner, the permission and the organization.
 func (s *Service) checkRemoval(ctx context.Context, tx db.Handle, organizationID string, self, target MemberUser) error {
 	if hasRole(target.Role, creatorRole) {
 		if err := s.assertNotLastOwner(ctx, tx, organizationID, hasRole(self.Role, creatorRole)); err != nil {
