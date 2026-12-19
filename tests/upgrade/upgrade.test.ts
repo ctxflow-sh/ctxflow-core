@@ -109,22 +109,32 @@ const serverEnv = (): Record<string, string> => ({
   CTXFLOW_SIGNUP: "open",
 });
 
+/** Time, in ms, that a probe of the previous release may take: an image that has all it needs starts to serve. */
+const PROBE_MS = 15_000;
+
 /**
- * The environment of the previous release, which names its two auth variables differently: started with neither, the
- * image says which ones it misses.
+ * The environment of the previous release, which names its two auth variables differently. The image says which
+ * variables it misses when it starts (some images say all of them at once, some only the first): each probe adds what
+ * the last one reported, until a probe reports nothing or the bound is reached.
  */
 function previousReleaseEnv(): Record<string, string> {
-  const probe = stack.run(FROM_IMAGE, ["serve"], {
-    CTXFLOW_UPGRADE_MODE: "schema-manual",
-  });
-  const secret = /([A-Z][A-Z0-9_]*_SECRET) must be set/.exec(probe.output)?.[1];
-  const base = /([A-Z][A-Z0-9_]*_URL) must be set/.exec(probe.output)?.[1];
-  if (secret === undefined || base === undefined) {
-    throw new Error(
-      `the previous release names no missing variables:\n${probe.output}`,
+  const found: Record<string, string> = {};
+  for (let probe = 0; probe < 6; probe++) {
+    const run = stack.run(
+      FROM_IMAGE,
+      ["serve"],
+      { ...serverEnv(), ...found, CTXFLOW_UPGRADE_MODE: "schema-manual" },
+      PROBE_MS,
     );
+    const missing = [...run.output.matchAll(/([A-Z][A-Z0-9_]*) must be set/g)]
+      .map((m) => m[1] ?? "")
+      .filter((name) => name !== "" && !(name in found));
+    if (missing.length === 0) return { ...serverEnv(), ...found };
+    for (const name of missing) {
+      found[name] = name.endsWith("_URL") ? APP_URL : AUTH_SECRET;
+    }
   }
-  return { ...serverEnv(), [secret]: AUTH_SECRET, [base]: APP_URL };
+  throw new Error("the previous release still misses variables after 6 probes");
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

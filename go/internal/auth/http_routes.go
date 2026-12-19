@@ -39,15 +39,15 @@ func RegisterRoutes(a *api.API, svc *Accounts, authn *Authenticator, cfg Config)
 	post := func(path string, h func(http.ResponseWriter, *http.Request)) {
 		api.Raw(a, http.MethodPost, base+path, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h(w, r) })
 	}
-	wireAuth[noBody, sessionOut](a, rt, "getSession", http.MethodGet, "/session", "The session of the cookie, or null", rt.getSession)
-	wireAuth[signInEmailIn, signInOut](a, rt, "signInWithPassword", http.MethodPost, "/sign-in/email", "Sign in with an email and a password", rt.signInEmail)
-	wireAuth[noBody, successOut](a, rt, "signOut", http.MethodPost, "/sign-out", "End the session of the cookie", rt.signOut)
-	wireAuth[changePasswordIn, tokenOut](a, rt, "changePassword", http.MethodPost, "/change-password", "Set a new password and end the other sessions", rt.changePassword)
-	wireAuth[magicLinkIn, statusOut](a, rt, "requestMagicLink", http.MethodPost, "/sign-in/magic-link", "Mail a sign-in link", rt.requestMagicLink)
+	wireAuth[noBody, sessionOut](a, "getSession", http.MethodGet, "/session", "The session of the cookie, or null", sessionStatuses, rt.getSession)
+	wireAuth[signInEmailIn, signInOut](a, "signInWithPassword", http.MethodPost, "/sign-in/email", "Sign in with an email and a password", bodyStatuses, rt.signInEmail)
+	wireAuth[noBody, successOut](a, "signOut", http.MethodPost, "/sign-out", "End the session of the cookie", signOutStatuses, rt.signOut)
+	wireAuth[changePasswordIn, tokenOut](a, "changePassword", http.MethodPost, "/change-password", "Set a new password and end the other sessions", bodyStatuses, rt.changePassword)
+	wireAuth[magicLinkIn, statusOut](a, "requestMagicLink", http.MethodPost, "/sign-in/magic-link", "Mail a sign-in link", bodyStatuses, rt.requestMagicLink)
 	get("/magic-link/verify", rt.verifyMagicLink)
-	wireAuth[deleteUserIn, messageOut](a, rt, "requestAccountDelete", http.MethodPost, "/delete-user", "Mail the link that confirms the delete of the account", rt.deleteUser)
+	wireAuth[deleteUserIn, messageOut](a, "requestAccountDelete", http.MethodPost, "/delete-user", "Mail the link that confirms the delete of the account", bodyStatuses, rt.deleteUser)
 	get("/delete-user/callback", rt.deleteUserCallback)
-	wireAuth[signInSocialIn, socialStartOut](a, rt, "signInWithProvider", http.MethodPost, "/sign-in/social", "Start a sign-in with Google or GitHub", rt.signInSocial)
+	wireAuth[signInSocialIn, socialStartOut](a, "signInWithProvider", http.MethodPost, "/sign-in/social", "Start a sign-in with Google or GitHub", bodyStatuses, rt.signInSocial)
 	get("/callback/{provider}", rt.socialCallback)
 	get("/error", rt.errorPage)
 	// Endpoints that stay closed whatever the sign-in methods: the account is created only by setup
@@ -227,7 +227,10 @@ func (rt *routes) signOut(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(rt.names.Session); err == nil {
 		if token, ok := verifyCookie(rt.cfg.Secret, c.Value); ok {
 			if err := rt.svc.SignOut(r.Context(), token); err != nil {
-				rt.svc.log.Error("auth: could not delete the session", "error", err.Error())
+				// The session is still on the server: say so, so the client does not take itself for signed out.
+				rt.setCookies(w, rt.names.ClearCookies())
+				rt.fail(w, r, err)
+				return
 			}
 		}
 	}

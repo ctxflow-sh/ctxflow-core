@@ -14475,14 +14475,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14492,14 +14485,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14509,14 +14495,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14526,18 +14505,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Set a new password and end the other sessions",
@@ -14546,10 +14558,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -14601,14 +14609,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14618,14 +14619,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14635,14 +14629,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14652,18 +14639,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Mail the link that confirms the delete of the account",
@@ -14672,10 +14692,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -14800,14 +14816,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14817,14 +14826,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14834,14 +14836,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14851,18 +14846,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Accept an invitation sent to the signed-in user",
@@ -14871,10 +14899,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -14926,14 +14950,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14943,14 +14960,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14960,14 +14970,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -14977,18 +14980,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Cancel a pending invitation",
@@ -14997,10 +15033,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -15052,14 +15084,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15069,14 +15094,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15086,14 +15104,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15103,18 +15114,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Whether an organization slug is free",
@@ -15123,10 +15167,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -15178,14 +15218,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15195,14 +15228,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15212,14 +15238,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15229,21 +15248,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LimitExceededError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Create an organization and join it as its owner",
@@ -15252,11 +15301,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "LIMIT_EXCEEDED",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -15277,18 +15321,21 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "400"
+          },
           "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15298,14 +15345,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15315,35 +15355,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "The membership of the user in the active organization",
@@ -15351,12 +15387,7 @@
           "Organizations"
         ],
         "x-audience": "internal",
-        "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED"
-        ],
+        "x-errors": [],
         "x-guard": "none",
         "x-status": "done"
       }
@@ -15422,14 +15453,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15439,14 +15463,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15456,35 +15473,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "The role of a member of an organization",
@@ -15493,10 +15506,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -15571,14 +15580,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15588,14 +15590,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15605,35 +15600,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "An organization with its members and invitations",
@@ -15642,10 +15633,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -15697,14 +15684,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15714,14 +15694,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15731,35 +15704,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "A pending invitation sent to the signed-in user",
@@ -15768,10 +15737,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -15838,14 +15803,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15855,14 +15813,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15872,35 +15823,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "An organization of the signed-in user",
@@ -15909,10 +15856,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -15964,14 +15907,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15981,14 +15917,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -15998,14 +15927,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16015,21 +15937,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/LimitExceededError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Invite an email to an organization",
@@ -16038,11 +15990,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "LIMIT_EXCEEDED",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -16094,14 +16041,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16111,14 +16051,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16128,14 +16061,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16145,18 +16071,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Leave an organization",
@@ -16165,10 +16124,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -16192,18 +16147,21 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "400"
+          },
           "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16213,14 +16171,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16230,35 +16181,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Organizations of the signed-in user",
@@ -16266,12 +16213,7 @@
           "Organizations"
         ],
         "x-audience": "internal",
-        "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED"
-        ],
+        "x-errors": [],
         "x-guard": "none",
         "x-status": "done"
       }
@@ -16324,14 +16266,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16341,14 +16276,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16358,35 +16286,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Pending invitations of an organization",
@@ -16395,10 +16319,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -16474,14 +16394,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16491,14 +16404,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16508,35 +16414,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Members of an organization",
@@ -16545,10 +16447,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -16572,18 +16470,21 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "400"
+          },
           "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16593,14 +16494,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16610,35 +16504,31 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "404"
           },
-          "409": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Invitations sent to the signed-in user",
@@ -16646,12 +16536,7 @@
           "Organizations"
         ],
         "x-audience": "internal",
-        "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED"
-        ],
+        "x-errors": [],
         "x-guard": "none",
         "x-status": "done"
       }
@@ -16701,14 +16586,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16718,14 +16596,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16735,14 +16606,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16752,18 +16616,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Reject an invitation sent to the signed-in user",
@@ -16772,10 +16669,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -16827,14 +16720,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16844,14 +16730,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16861,14 +16740,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16878,18 +16750,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Remove a member from an organization",
@@ -16898,10 +16803,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -16960,14 +16861,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16977,14 +16871,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -16994,14 +16881,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17011,18 +16891,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Make an organization the active one of the session",
@@ -17031,10 +16944,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -17086,14 +16995,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17103,14 +17005,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17120,14 +17015,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17137,18 +17025,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Rename an organization or change its slug or logo",
@@ -17157,10 +17078,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -17212,14 +17129,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17229,14 +17139,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17246,14 +17149,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17263,18 +17159,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Change the role of a member",
@@ -17283,10 +17212,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -17359,73 +17284,15 @@
             },
             "description": "OK"
           },
-          "401": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "401"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "403"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "404"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "409"
+            "description": "503"
           }
         },
         "summary": "The session of the cookie, or null",
@@ -17433,12 +17300,7 @@
           "Account"
         ],
         "x-audience": "internal",
-        "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED"
-        ],
+        "x-errors": [],
         "x-guard": "none",
         "x-status": "done"
       }
@@ -17583,14 +17445,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17600,14 +17455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17617,14 +17465,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17634,18 +17475,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Sign in with an email and a password",
@@ -17654,10 +17528,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -17709,14 +17579,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17726,14 +17589,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17743,14 +17599,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17760,18 +17609,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Mail a sign-in link",
@@ -17780,10 +17662,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -17835,14 +17713,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17852,14 +17723,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17869,14 +17733,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
@@ -17886,18 +17743,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "409"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "413"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "415"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "429"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndefinedError"
+                }
+              }
+            },
+            "description": "503"
           }
         },
         "summary": "Start a sign-in with Google or GitHub",
@@ -17906,10 +17796,6 @@
         ],
         "x-audience": "internal",
         "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED",
           "VALIDATION"
         ],
         "x-guard": "none",
@@ -17930,73 +17816,35 @@
             },
             "description": "OK"
           },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/UnauthorizedError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "401"
-          },
           "403": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ForbiddenError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
             "description": "403"
           },
-          "404": {
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/NotFoundError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "404"
+            "description": "429"
           },
-          "409": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/ConflictError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/UndefinedError"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/UndefinedError"
                 }
               }
             },
-            "description": "409"
+            "description": "503"
           }
         },
         "summary": "End the session of the cookie",
@@ -18004,12 +17852,7 @@
           "Account"
         ],
         "x-audience": "internal",
-        "x-errors": [
-          "CONFLICT",
-          "FORBIDDEN",
-          "NOT_FOUND",
-          "UNAUTHORIZED"
-        ],
+        "x-errors": [],
         "x-guard": "none",
         "x-status": "done"
       }

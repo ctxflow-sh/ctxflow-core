@@ -5,7 +5,6 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // The bodies and answers of the account operations of the browser session, as the contract describes them. The
@@ -97,11 +96,22 @@ type (
 	socialStartOut struct{ Body socialStartBody }
 )
 
-// wireAuth declares one account operation of the browser session; path is relative to /api/v1/auth.
-func wireAuth[I, O any](a *api.API, _ *routes, id, method, path, summary string, h func(http.ResponseWriter, *http.Request)) {
+// wireAuth declares one account operation of the browser session; path is relative to /api/v1/auth and statuses are
+// the statuses of the errors it answers.
+func wireAuth[I, O any](a *api.API, id, method, path, summary string, statuses []int, h func(http.ResponseWriter, *http.Request)) {
 	api.RegisterWire[guard.Anonymous, I, O](a, api.Operation{
 		ID: id, Method: method, Path: "/auth" + path, Tags: []string{"Account"}, Summary: summary,
-		Audience: api.AudienceInternal, Status: api.StatusDone,
-		Errors: []apierr.Code{apierr.Unauthorized, apierr.Forbidden, apierr.NotFound, apierr.Conflict},
+		Audience: api.AudienceInternal, Status: api.StatusDone, Statuses: statuses,
 	}, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { h(w, r) })
 }
+
+// The statuses of the errors of the account operations: the rules of each (400, 401, 404, 409), the edge (403 for a
+// foreign origin, 429 for a busy client address), the body limits (413, 415) and a database limit (503).
+var (
+	sessionStatuses = []int{http.StatusServiceUnavailable}
+	signOutStatuses = []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable}
+	bodyStatuses    = []int{
+		http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
+		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusTooManyRequests, http.StatusServiceUnavailable,
+	}
+)

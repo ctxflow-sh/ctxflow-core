@@ -71,7 +71,7 @@ func RegisterAuth(a *api.API, svc *Service, sessions Sessions, log *slog.Logger)
 		rt.serve(w, r, "/organization/delete", rt.handlers["/organization/delete"])
 	})
 	get, post := http.MethodGet, http.MethodPost
-	wireOp[createIn, out[createdOrgJSON]](a, rt, "createOrganization", post, "/organization/create", "Create an organization and join it as its owner", apierr.LimitExceeded)
+	wireOp[createIn, out[createdOrgJSON]](a, rt, "createOrganization", post, "/organization/create", "Create an organization and join it as its owner")
 	wireOp[slugIn, out[statusJSON]](a, rt, "checkOrganizationSlug", post, "/organization/check-slug", "Whether an organization slug is free")
 	wireOp[updateIn, out[OrgJSON]](a, rt, "updateOrganization", post, "/organization/update", "Rename an organization or change its slug or logo")
 	wireOp[setActiveIn, out[api.Nullable[OrgJSON]]](a, rt, "setActiveOrganization", post, "/organization/set-active", "Make an organization the active one of the session")
@@ -84,7 +84,7 @@ func RegisterAuth(a *api.API, svc *Service, sessions Sessions, log *slog.Logger)
 	wireOp[memberIn, out[MemberJSON]](a, rt, "updateMemberRole", post, "/organization/update-member-role", "Change the role of a member")
 	wireOp[memberIn, out[removedMemberJSON]](a, rt, "removeMember", post, "/organization/remove-member", "Remove a member from an organization")
 	wireOp[memberIn, out[memberUserJSON]](a, rt, "leaveOrganization", post, "/organization/leave", "Leave an organization")
-	wireOp[inviteIn, out[InvitationJSON]](a, rt, "inviteMember", post, "/organization/invite-member", "Invite an email to an organization", apierr.LimitExceeded)
+	wireOp[inviteIn, out[InvitationJSON]](a, rt, "inviteMember", post, "/organization/invite-member", "Invite an email to an organization")
 	wireOp[invIDIn, out[acceptedJSON]](a, rt, "acceptInvitation", post, "/organization/accept-invitation", "Accept an invitation sent to the signed-in user")
 	wireOp[invIDIn, out[acceptedJSON]](a, rt, "rejectInvitation", post, "/organization/reject-invitation", "Reject an invitation sent to the signed-in user")
 	wireOp[invIDIn, out[InvitationJSON]](a, rt, "cancelInvitation", post, "/organization/cancel-invitation", "Cancel a pending invitation")
@@ -118,29 +118,21 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	httpserver.WriteJSON(w, status, v)
 }
 
-// fail answers an error: a Failure ({ code, message }), a
-// plan limit as the standard error envelope, a rule of ctxflow as a message, anything else as a logged 500.
+// fail answers an error with the error envelope: a Failure with its code (the code of its status when it has none), a
+// plan limit with its data, a rule of ctxflow with its message, anything else as a logged 500.
 func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var f *Failure
 	var de *apierr.Error
 	switch {
 	case errors.As(err, &f):
-		body := struct {
-			Code    string `json:"code,omitempty"`
-			Message string `json:"message"`
-		}{f.Code, f.Message}
-		writeJSON(w, f.Status, body)
+		api.WriteError(w, api.ErrorBody{Status: f.Status, Code: f.Code, Message: f.Message})
 	case errors.As(err, &de) && de.Code == apierr.LimitExceeded:
-		writeJSON(w, apierr.Status(de.Code), map[string]any{
-			"defined": false, "code": de.Code, "status": apierr.Status(de.Code), "message": de.Message, "data": de.Data,
-		})
-	case errors.As(err, &de) && (de.Code == apierr.Conflict || de.Code == apierr.Forbidden):
-		writeJSON(w, apierr.Status(de.Code), map[string]string{"message": de.Message})
-	case errors.As(err, &de) && de.Code == apierr.Unavailable:
-		writeJSON(w, apierr.Status(de.Code), map[string]string{"code": string(de.Code), "message": de.Message})
+		api.WriteError(w, api.ErrorBody{Status: apierr.Status(de.Code), Code: string(de.Code), Message: de.Message, Data: de.Data})
+	case errors.As(err, &de) && (de.Code == apierr.Conflict || de.Code == apierr.Forbidden || de.Code == apierr.Unavailable):
+		api.WriteError(w, api.ErrorBody{Status: apierr.Status(de.Code), Code: string(de.Code), Message: de.Message})
 	default:
 		rt.log.Error("organizations: request failed", "path", r.URL.Path, "error", err.Error())
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"code": "INTERNAL_SERVER_ERROR", "message": "Internal server error"})
+		api.WriteError(w, api.ErrorBody{Status: http.StatusInternalServerError, Message: "Internal server error"})
 	}
 }
 

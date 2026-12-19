@@ -253,6 +253,7 @@ func RegisterWire[P, I, O any](a *API, op Operation, g guard.Guard[P], h func(w 
 
 	oc.doc = a.operationOf(op)
 	finishOperation(a, op, g, oc, declared, key)
+	a.documentUndefined(oc.doc, op.Statuses)
 }
 
 // RawOption changes how a Raw route behaves.

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 )
 
 // extras are the response headers a credential check asks for. The Authenticator sees only the
@@ -124,12 +124,12 @@ var (
 // csrf is the CSRF guard of the mutating routes of the API: a request must come from the app origin
 // (Origin, or Referer when the browser sends no Origin) and, when it has a body, be application/json,
 // which a cross-site form cannot send. A request to /api/v1 with Authorization: Bearer and no
-// session cookie skips the origin check. /api/auth and /api/v1/auth are not covered: they keep their own checks.
+// session cookie skips the origin check. /api/auth and the account routes of /api/v1/auth are not covered: authEdge checks them. The setup and the join of the
+// first accounts are covered.
 func csrf(appOrigin string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if !strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/api/auth/") ||
-			strings.HasPrefix(path, "/api/v1/auth/") || safeMethods[r.Method] || csrfExempt[path] {
+		if !strings.HasPrefix(path, "/api/") || ownsItsChecks(path) || safeMethods[r.Method] || csrfExempt[path] {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -146,6 +146,16 @@ func csrf(appOrigin string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ownsItsChecks is true for the routes whose origin and content type authEdge and their handlers check: /api/auth/* and
+// the account routes of /api/v1/auth/*, all but the setup and the join of the first accounts.
+func ownsItsChecks(path string) bool {
+	if strings.HasPrefix(path, "/api/auth/") {
+		return true
+	}
+	rel, ok := strings.CutPrefix(path, "/api/v1/auth/")
+	return ok && rel != "setup" && rel != "join"
 }
 
 // fromOrigin is true when the Origin header, or without one the origin of Referer, is the app origin.
@@ -212,7 +222,7 @@ func authEdge(cfg Config, appOrigin string, next http.Handler) http.Handler {
 			if allowed, retry := lim.consume(ClientIP(r, cfg.TrustedIPHeader)+rel, rule); !allowed {
 				w.Header().Set("Retry-After", strconv.Itoa(retry))
 				w.Header().Set("X-Retry-After", strconv.Itoa(retry))
-				httpserver.WriteJSON(w, http.StatusTooManyRequests, map[string]string{"message": "Too many requests. Please try again later."})
+				api.WriteError(w, api.ErrorBody{Status: http.StatusTooManyRequests, Message: "Too many requests. Please try again later."})
 				return
 			}
 		}
@@ -260,11 +270,8 @@ func checkOrigin(r *http.Request, appOrigin string) *Failure {
 	return nil
 }
 
-// writeFailure answers with a code (when the rule has one) and a message.
+// writeFailure answers with the error envelope of the API: the code of the rule (the code of the status when it has
+// none) and its message.
 func writeFailure(w http.ResponseWriter, f *Failure) {
-	body := struct {
-		Code    string `json:"code,omitempty"`
-		Message string `json:"message"`
-	}{f.Code, f.Message}
-	httpserver.WriteJSON(w, f.Status, body)
+	api.WriteError(w, api.ErrorBody{Status: f.Status, Code: f.Code, Message: f.Message})
 }

@@ -71,6 +71,9 @@ type Operation struct {
 	// Errors are the codes the handler may return, besides the ones its guard raises. VALIDATION
 	// is added by the layer for an operation that has input.
 	Errors []apierr.Code
+	// Statuses are the statuses of the undefined errors a wire operation (RegisterWire) answers: the document lists
+	// each one as the undefined error. It is empty for any other operation.
+	Statuses []int
 }
 
 // Info is the metadata of a registered operation, as the MCP server and tools read it at runtime.

@@ -3241,10 +3241,14 @@ export type ChangePasswordData = {
 
 export type ChangePasswordErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
@@ -3264,10 +3268,14 @@ export type RequestAccountDeleteData = {
 
 export type RequestAccountDeleteErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type RequestAccountDeleteError = RequestAccountDeleteErrors[keyof RequestAccountDeleteErrors];
@@ -3307,10 +3315,14 @@ export type AcceptInvitationData = {
 
 export type AcceptInvitationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type AcceptInvitationError = AcceptInvitationErrors[keyof AcceptInvitationErrors];
@@ -3330,10 +3342,14 @@ export type CancelInvitationData = {
 
 export type CancelInvitationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type CancelInvitationError = CancelInvitationErrors[keyof CancelInvitationErrors];
@@ -3353,10 +3369,14 @@ export type CheckOrganizationSlugData = {
 
 export type CheckOrganizationSlugErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type CheckOrganizationSlugError = CheckOrganizationSlugErrors[keyof CheckOrganizationSlugErrors];
@@ -3376,10 +3396,14 @@ export type CreateOrganizationData = {
 
 export type CreateOrganizationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | LimitExceededError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type CreateOrganizationError = CreateOrganizationErrors[keyof CreateOrganizationErrors];
@@ -3398,10 +3422,12 @@ export type GetActiveMemberData = {
 };
 
 export type GetActiveMemberErrors = {
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    400: UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type GetActiveMemberError = GetActiveMemberErrors[keyof GetActiveMemberErrors];
@@ -3425,10 +3451,11 @@ export type GetActiveMemberRoleData = {
 
 export type GetActiveMemberRoleErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type GetActiveMemberRoleError = GetActiveMemberRoleErrors[keyof GetActiveMemberRoleErrors];
@@ -3452,10 +3479,11 @@ export type GetFullOrganizationData = {
 
 export type GetFullOrganizationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type GetFullOrganizationError = GetFullOrganizationErrors[keyof GetFullOrganizationErrors];
@@ -3477,10 +3505,11 @@ export type GetInvitationData = {
 
 export type GetInvitationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type GetInvitationError = GetInvitationErrors[keyof GetInvitationErrors];
@@ -3503,10 +3532,11 @@ export type GetOrganizationOfSessionData = {
 
 export type GetOrganizationOfSessionErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type GetOrganizationOfSessionError = GetOrganizationOfSessionErrors[keyof GetOrganizationOfSessionErrors];
@@ -3526,10 +3556,14 @@ export type InviteMemberData = {
 
 export type InviteMemberErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | LimitExceededError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type InviteMemberError = InviteMemberErrors[keyof InviteMemberErrors];
@@ -3549,10 +3583,14 @@ export type LeaveOrganizationData = {
 
 export type LeaveOrganizationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type LeaveOrganizationError = LeaveOrganizationErrors[keyof LeaveOrganizationErrors];
@@ -3571,10 +3609,12 @@ export type ListOrganizationsData = {
 };
 
 export type ListOrganizationsErrors = {
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    400: UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type ListOrganizationsError = ListOrganizationsErrors[keyof ListOrganizationsErrors];
@@ -3596,10 +3636,11 @@ export type ListInvitationsData = {
 
 export type ListInvitationsErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type ListInvitationsError = ListInvitationsErrors[keyof ListInvitationsErrors];
@@ -3624,10 +3665,11 @@ export type ListMembersData = {
 
 export type ListMembersErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type ListMembersError = ListMembersErrors[keyof ListMembersErrors];
@@ -3646,10 +3688,12 @@ export type ListUserInvitationsData = {
 };
 
 export type ListUserInvitationsErrors = {
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    400: UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type ListUserInvitationsError = ListUserInvitationsErrors[keyof ListUserInvitationsErrors];
@@ -3669,10 +3713,14 @@ export type RejectInvitationData = {
 
 export type RejectInvitationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type RejectInvitationError = RejectInvitationErrors[keyof RejectInvitationErrors];
@@ -3692,10 +3740,14 @@ export type RemoveMemberData = {
 
 export type RemoveMemberErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type RemoveMemberError = RemoveMemberErrors[keyof RemoveMemberErrors];
@@ -3715,10 +3767,14 @@ export type SetActiveOrganizationData = {
 
 export type SetActiveOrganizationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type SetActiveOrganizationError = SetActiveOrganizationErrors[keyof SetActiveOrganizationErrors];
@@ -3738,10 +3794,14 @@ export type UpdateOrganizationData = {
 
 export type UpdateOrganizationErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type UpdateOrganizationError = UpdateOrganizationErrors[keyof UpdateOrganizationErrors];
@@ -3761,10 +3821,14 @@ export type UpdateMemberRoleData = {
 
 export type UpdateMemberRoleErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type UpdateMemberRoleError = UpdateMemberRoleErrors[keyof UpdateMemberRoleErrors];
@@ -3802,10 +3866,7 @@ export type GetSessionData = {
 };
 
 export type GetSessionErrors = {
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    503: UndefinedError;
 };
 
 export type GetSessionError = GetSessionErrors[keyof GetSessionErrors];
@@ -3846,10 +3907,14 @@ export type SignInWithPasswordData = {
 
 export type SignInWithPasswordErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type SignInWithPasswordError = SignInWithPasswordErrors[keyof SignInWithPasswordErrors];
@@ -3869,10 +3934,14 @@ export type RequestMagicLinkData = {
 
 export type RequestMagicLinkErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type RequestMagicLinkError = RequestMagicLinkErrors[keyof RequestMagicLinkErrors];
@@ -3892,10 +3961,14 @@ export type SignInWithProviderData = {
 
 export type SignInWithProviderErrors = {
     400: ValidationError | UndefinedError;
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    401: UndefinedError;
+    403: UndefinedError;
+    404: UndefinedError;
+    409: UndefinedError;
+    413: UndefinedError;
+    415: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type SignInWithProviderError = SignInWithProviderErrors[keyof SignInWithProviderErrors];
@@ -3914,10 +3987,9 @@ export type SignOutData = {
 };
 
 export type SignOutErrors = {
-    401: UnauthorizedError | UndefinedError;
-    403: ForbiddenError | UndefinedError;
-    404: NotFoundError | UndefinedError;
-    409: ConflictError | UndefinedError;
+    403: UndefinedError;
+    429: UndefinedError;
+    503: UndefinedError;
 };
 
 export type SignOutError = SignOutErrors[keyof SignOutErrors];

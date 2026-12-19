@@ -371,8 +371,8 @@ describe("closed sign-up (default)", () => {
 });
 
 /**
- * A refusal raised by ctxflow's own rules (a `DomainError`) on a `/api/auth` route: the body has the
- * status and the message (`{ message }`) and no `code` field, so the message is the identifier.
+ * A refusal raised by ctxflow's own rules (a `DomainError`) on an account route: the error
+ * envelope has the status, the code of the status and the message; the message is the identifier.
  */
 function expectDomainRefused(
   res: { status: number; body: unknown },

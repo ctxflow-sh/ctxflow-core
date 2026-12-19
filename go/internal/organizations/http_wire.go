@@ -5,7 +5,6 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // The bodies and answers of the organization operations of the browser session, as the contract describes them.
@@ -144,12 +143,25 @@ type (
 // out is the answer type of an operation: its body.
 type out[T any] struct{ Body T }
 
+// readStatuses and writeStatuses are the statuses of the errors the organization operations answer (the account edge
+// answers 403 for a foreign origin and 429 for a busy client address).
+var (
+	readStatuses  = []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests, http.StatusServiceUnavailable}
+	writeStatuses = []int{
+		http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
+		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusTooManyRequests, http.StatusServiceUnavailable,
+	}
+)
+
 // wireOp declares one organization operation of the browser session. path is relative to the organization routes.
-func wireOp[I, O any](a *api.API, rt *routes, id, method, path, summary string, extra ...apierr.Code) {
+func wireOp[I, O any](a *api.API, rt *routes, id, method, path, summary string) {
 	h := rt.handlers[path]
+	statuses := writeStatuses
+	if method == http.MethodGet {
+		statuses = readStatuses
+	}
 	api.RegisterWire[guard.Anonymous, I, O](a, api.Operation{
 		ID: id, Method: method, Path: "/auth" + path, Tags: []string{"Organizations"}, Summary: summary,
-		Audience: api.AudienceInternal, Status: api.StatusDone,
-		Errors: append([]apierr.Code{apierr.Unauthorized, apierr.Forbidden, apierr.NotFound, apierr.Conflict}, extra...),
+		Audience: api.AudienceInternal, Status: api.StatusDone, Statuses: statuses,
 	}, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) { rt.serve(w, r, path, h) })
 }

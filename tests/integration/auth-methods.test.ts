@@ -196,7 +196,7 @@ describe("verification rows and sessions with mail on", () => {
       {},
     );
     expect(blocked.status, JSON.stringify(blocked.body)).toBe(409);
-    // A ctxflow rule on a `/api/auth` route: status and message, no `code` field in the body.
+    // A ctxflow rule on an account route: the status, the code of the status and the message.
     expect(JSON.stringify(blocked.body)).toContain("You are the only owner of");
     expect(
       await admin`select id from verification where identifier like 'delete-account-%' and value = ${user?.id ?? ""}`,

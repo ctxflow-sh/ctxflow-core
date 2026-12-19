@@ -495,7 +495,7 @@ describe("invite-member errors", () => {
     expect(await snapshots()).toEqual(before);
   });
 
-  it("an unknown role gets 400 with no code and a message that starts with ROLE_NOT_FOUND: <role>, and nothing changes", async () => {
+  it("an unknown role gets 400 with the code of the status and a message that starts with ROLE_NOT_FOUND: <role>, and nothing changes", async () => {
     const before = await snapshots();
     const res = await api(
       server,
@@ -505,7 +505,7 @@ describe("invite-member errors", () => {
       { email: "someone@example.test", role: "superuser" },
     );
     expect(res.status, JSON.stringify(res.body)).toBe(400);
-    expect(codeOf(res.body)).toBeUndefined();
+    expect(codeOf(res.body)).toBe("BAD_REQUEST");
     const message =
       typeof res.body === "object" && res.body !== null && "message" in res.body
         ? res.body.message
