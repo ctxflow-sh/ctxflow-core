@@ -2,6 +2,7 @@ package harness
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 	"time"
 
@@ -40,9 +41,7 @@ func RowDoc(t testing.TB, table, id string) Doc {
 // With returns a copy of d with the key set to value.
 func (d Doc) With(key string, value any) Doc {
 	c := make(Doc, len(d))
-	for k, v := range d {
-		c[k] = v
-	}
+	maps.Copy(c, d)
 	c[key] = value
 	return c
 }

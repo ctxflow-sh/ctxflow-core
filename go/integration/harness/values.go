@@ -1,12 +1,10 @@
 package harness
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
-
-// Ptr returns a pointer to a copy of v, to write the expected value of a nullable field.
-func Ptr[T any](v T) *T { return &v }
 
 // Deref returns *p and fails the test when p is nil (a null field the test needs).
 func Deref[T any](t testing.TB, p *T, what string) T {
@@ -21,14 +19,11 @@ func Deref[T any](t testing.TB, p *T, what string) T {
 // it returns: a lookup that finds nothing must fail, never pass.
 func Find[T any](t testing.TB, items []T, what string, match func(T) bool) T {
 	t.Helper()
-	for _, item := range items {
-		if match(item) {
-			return item
-		}
+	i := slices.IndexFunc(items, match)
+	if i < 0 {
+		t.Fatalf("%s not found in %d items: %+v", what, len(items), items)
 	}
-	t.Fatalf("%s not found in %d items: %+v", what, len(items), items)
-	var none T
-	return none
+	return items[i]
 }
 
 // First returns the first item of items and fails the test when there is none.

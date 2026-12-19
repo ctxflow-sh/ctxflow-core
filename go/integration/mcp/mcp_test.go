@@ -81,7 +81,7 @@ func (m *mcpSuite) listsTools(t *testing.T) {
 	}
 	slices.Sort(names)
 	harness.Equal(t, "tool names", names, exposed)
-	harness.Equal(t, "listProjects readOnlyHint", toolNamed(t, tools, "listProjects").Annotations.ReadOnlyHint, harness.Ptr(true))
+	harness.Equal(t, "listProjects readOnlyHint", toolNamed(t, tools, "listProjects").Annotations.ReadOnlyHint, new(true))
 
 	trace := toolNamed(t, tools, "getTrace").InputSchema
 	harness.Equal(t, "getTrace properties", slices.Sorted(maps.Keys(trace.Properties)), []string{"environmentId", "span", "traceRef"})
@@ -93,7 +93,7 @@ func (m *mcpSuite) listsTools(t *testing.T) {
 		}
 	}
 	harness.Equal(t, "getProvenance required", slices.Sorted(slices.Values(provenance.Required)), []string{"environmentId", "start"})
-	harness.Equal(t, "searchEndUser readOnlyHint", toolNamed(t, tools, "searchEndUser").Annotations.ReadOnlyHint, harness.Ptr(false))
+	harness.Equal(t, "searchEndUser readOnlyHint", toolNamed(t, tools, "searchEndUser").Annotations.ReadOnlyHint, new(false))
 }
 
 func (m *mcpSuite) callsWithKeyPermissions(t *testing.T) {

@@ -65,7 +65,7 @@ func (o *oauthSuite) flowLifecycle(t *testing.T, clientID string) {
 	tokens := harness.Decode[tokenSet](t, o.exchange(t, granted{clientID, code, p.verifier, redirectURI}, nil).RequireStatus(t, http.StatusOK))
 	o.assertTokens(t, org, userID, clientID, tokens)
 	o.assertExchanged(t, org, userID, clientID, consent)
-	o.assertReadBack(t, org, cookie, clientID, consent, tokens)
+	o.assertReadBack(t, org, cookie, consent, tokens)
 
 	// A second authorize finds the consent and skips the page; the consent row is the same row.
 	again := o.authorizeLocation(t, authorizeParams{clientID: clientID}, cookie)
@@ -145,7 +145,7 @@ func (o *oauthSuite) assertExchanged(t *testing.T, org harness.WorldOrg, userID,
 }
 
 // assertReadBack reads the grant back: the connected apps list, and the token on the MCP endpoint (this organization only).
-func (o *oauthSuite) assertReadBack(t *testing.T, org harness.WorldOrg, cookie, clientID string, consent consentRow, tokens tokenSet) {
+func (o *oauthSuite) assertReadBack(t *testing.T, org harness.WorldOrg, cookie string, consent consentRow, tokens tokenSet) {
 	t.Helper()
 	apps := o.listConnectedApps(t, cookie)
 	harness.Equal(t, "connected apps", len(apps), 1)
@@ -213,7 +213,7 @@ func (o *oauthSuite) codeReplay(t *testing.T, clientID string) {
 	assertOAuthError(t, o.exchange(t, g, nil), http.StatusBadRequest, "invalid_grant")
 	// The refresh token of the first use is deleted: refreshing it fails.
 	harness.Equal(t, "refresh tokens after the replay", len(refreshRows(t, userID, clientID)), 0)
-	assertOAuthError(t, o.refreshGrant(t, clientID, tokens.RefreshToken, nil), http.StatusBadRequest, "invalid_grant")
+	assertOAuthError(t, o.refreshGrant(t, clientID, tokens.RefreshToken), http.StatusBadRequest, "invalid_grant")
 	// The consent is untouched.
 	harness.Equal(t, "consents", len(consentRows(t, userID, clientID)), 1)
 }
@@ -234,7 +234,7 @@ func (o *oauthSuite) refreshLifecycle(t *testing.T, clientID string) {
 	harness.Equal(t, "consents", len(consentRows(t, userID, clientID)), 2)
 	oldRow := harness.First(t, inOrganization(refreshRows(t, userID, clientID), tenantA.TenantID), "refresh row of organization A")
 
-	rotated := harness.Decode[tokenSet](t, o.refreshGrant(t, clientID, inA.RefreshToken, nil).RequireStatus(t, http.StatusOK))
+	rotated := harness.Decode[tokenSet](t, o.refreshGrant(t, clientID, inA.RefreshToken).RequireStatus(t, http.StatusOK))
 	harness.Equal(t, "expires_in", rotated.ExpiresIn, 900)
 	if rotated.RefreshToken == inA.RefreshToken || rotated.AccessToken == inA.AccessToken {
 		t.Error("a refresh gives back one of the old tokens")
@@ -256,16 +256,16 @@ func (o *oauthSuite) refreshLifecycle(t *testing.T, clientID string) {
 	harness.Equal(t, "projects of the token", harness.ProjectIDs(t, o.s, rotated.AccessToken), []string{tenantA.ProjectID})
 
 	// A replay inside the window gives the same refresh token.
-	replay := harness.Decode[tokenSet](t, o.refreshGrant(t, clientID, inA.RefreshToken, nil).RequireStatus(t, http.StatusOK))
+	replay := harness.Decode[tokenSet](t, o.refreshGrant(t, clientID, inA.RefreshToken).RequireStatus(t, http.StatusOK))
 	harness.Equal(t, "replayed refresh token", replay.RefreshToken, rotated.RefreshToken)
 
 	// Past the window (state set by SQL: the window is 30 s of wall clock), a reuse is refused and the grants of the
 	// user for this client are deleted in every organization.
 	harness.Exec(t, `update oauth_refresh_token set rotation_replay_expires_at = now() - interval '1 second' where id = $1`, oldRow.ID)
-	assertOAuthError(t, o.refreshGrant(t, clientID, inA.RefreshToken, nil), http.StatusBadRequest, "invalid_grant")
+	assertOAuthError(t, o.refreshGrant(t, clientID, inA.RefreshToken), http.StatusBadRequest, "invalid_grant")
 	harness.Equal(t, "refresh rows", len(refreshRows(t, userID, clientID)), 0)
 	for _, token := range []string{rotated.RefreshToken, inB.RefreshToken} {
-		harness.Equal(t, "refresh of a dead token", o.refreshGrant(t, clientID, token, nil).Status, http.StatusBadRequest)
+		harness.Equal(t, "refresh of a dead token", o.refreshGrant(t, clientID, token).Status, http.StatusBadRequest)
 	}
 	// The consents stay: the user can connect again without the page.
 	harness.Equal(t, "consents", len(consentRows(t, userID, clientID)), 2)
@@ -331,11 +331,11 @@ func (o *oauthSuite) revokeLifecycle(t *testing.T, clientID string) {
 	revoked := slices.DeleteFunc(refreshRows(t, userID, clientID), func(r refreshRow) bool { return r.Revoked == nil })
 	harness.Equal(t, "revoked rows", len(revoked), 1)
 	// Read back: refresh is refused.
-	assertOAuthError(t, o.refreshGrant(t, clientID, tokens.RefreshToken, nil), http.StatusBadRequest, "invalid_grant")
+	assertOAuthError(t, o.refreshGrant(t, clientID, tokens.RefreshToken), http.StatusBadRequest, "invalid_grant")
 	// A second revoke of the same token is refused.
 	assertOAuthError(t, o.revoke(t, clientID, tokens.RefreshToken, "refresh_token"), http.StatusBadRequest, "invalid_request")
 	// The repeated revoke invalidated the family of (client, user): the sibling grant is dead too.
-	assertOAuthError(t, o.refreshGrant(t, clientID, sibling.RefreshToken, nil), http.StatusBadRequest, "invalid_grant")
+	assertOAuthError(t, o.refreshGrant(t, clientID, sibling.RefreshToken), http.StatusBadRequest, "invalid_grant")
 }
 
 func (o *oauthSuite) revokeOtherClient(t *testing.T, clientID string) {
@@ -344,7 +344,7 @@ func (o *oauthSuite) revokeOtherClient(t *testing.T, clientID string) {
 	before := oauthDigest(t, other, "")
 	o.revoke(t, clientID, tokens.RefreshToken, "refresh_token").RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "OAuth rows", oauthDigest(t, other, ""), before)
-	harness.Equal(t, "refresh", o.refreshGrant(t, other, tokens.RefreshToken, nil).Status, http.StatusOK)
+	harness.Equal(t, "refresh", o.refreshGrant(t, other, tokens.RefreshToken).Status, http.StatusOK)
 }
 
 func (o *oauthSuite) revokeUnrevokable(t *testing.T, clientID string) {

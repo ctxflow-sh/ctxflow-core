@@ -33,8 +33,10 @@ type lifecycle struct {
 }
 
 func (f *suite) lifecycle(t *testing.T) {
-	l := &lifecycle{suite: f, owner: f.owner(), admin: f.w.A.As(harness.RoleAdmin), tenantA: f.w.A.Tenant,
-		bBefore: harness.SnapshotTenant(t, f.w.B.Tenant.TenantID), seedRow: harness.ProjectRowOf(t, f.w.A.Tenant.ProjectID)}
+	l := &lifecycle{
+		suite: f, owner: f.owner(), admin: f.w.A.As(harness.RoleAdmin), tenantA: f.w.A.Tenant,
+		bBefore: harness.SnapshotTenant(t, f.w.B.Tenant.TenantID), seedRow: harness.ProjectRowOf(t, f.w.A.Tenant.ProjectID),
+	}
 	l.create(t)
 	l.nameConflict(t)
 	l.renaming(t)
@@ -255,7 +257,7 @@ func (l *lifecycle) assertDeletedAt(t *testing.T, id string, want *time.Time, wh
 func (l *lifecycle) deleteImpactAndEarlyDelete(t *testing.T) {
 	impact := l.impact(t, "/delete-impact")
 	harness.Equal(t, "impact projects", impact.Projects, nil)
-	harness.Equal(t, "impact environments", impact.Environments, harness.Ptr(3))
+	harness.Equal(t, "impact environments", impact.Environments, new(3))
 	harness.Equal(t, "impact active keys", impact.ActiveAPIKeys, 3)
 	if impact.Spans <= 0 || impact.LastIngestAt == nil {
 		t.Errorf("impact = %+v, want spans and a last ingest", impact)
@@ -283,7 +285,7 @@ func (l *lifecycle) deleteProject(t *testing.T) {
 	harness.Equal(t, "requested audit rows of the project", len(requested), 1)
 	row := harness.First(t, requested, "requested audit rows")
 	harness.Equal(t, "audit environment", row.EnvironmentID, nil)
-	harness.Equal(t, "audit requested_by", row.RequestedBy, harness.Ptr(l.w.A.UserIDs[harness.RoleOwner]))
+	harness.Equal(t, "audit requested_by", row.RequestedBy, new(l.w.A.UserIDs[harness.RoleOwner]))
 	harness.AssertSameNullableTime(t, "audit requested_at", row.RequestedAt, &l.deletedAt)
 	l.assertOthersUnchanged(t)
 	l.assertIngest(t, l.tenantA.Secret, http.StatusOK, "the key of the other project")
@@ -317,7 +319,7 @@ func (l *lifecycle) readBackDeleted(t *testing.T) {
 	// every deleted environment counts; the keys are those revoked at the time of the project
 	impact := l.impact(t, "/pending-impact")
 	harness.Equal(t, "pending impact projects", impact.Projects, nil)
-	harness.Equal(t, "pending impact environments", impact.Environments, harness.Ptr(3))
+	harness.Equal(t, "pending impact environments", impact.Environments, new(3))
 	harness.Equal(t, "pending impact active keys", impact.ActiveAPIKeys, 2)
 	// a second delete is a 404 and writes no audit row
 	harness.AssertCode(t, l.do(t, l.owner, http.MethodDelete, l.p(""), nil), http.StatusNotFound, "NOT_FOUND")
@@ -364,7 +366,7 @@ func (l *lifecycle) restore(t *testing.T) {
 // assertProjectAuditRow checks that an audit row is about the project itself, asked by the user.
 func (l *lifecycle) assertProjectAuditRow(t *testing.T, r harness.AuditRow, requestedBy string) {
 	t.Helper()
-	harness.Equal(t, "audit row", [3]any{r.Scope, r.EnvironmentID, r.RequestedBy}, [3]any{"project", (*string)(nil), harness.Ptr(requestedBy)})
+	harness.Equal(t, "audit row", [3]any{r.Scope, r.EnvironmentID, r.RequestedBy}, [3]any{"project", (*string)(nil), new(requestedBy)})
 }
 
 // deleteAgainAndPurge deletes the project again and asks to purge it now.
@@ -436,7 +438,7 @@ func (l *lifecycle) sweep(t *testing.T) {
 // assertEnvironmentsPurged checks that the purge of every environment finished, on the request of the owner.
 func (l *lifecycle) assertEnvironmentsPurged(t *testing.T, purged []harness.AuditRow) {
 	t.Helper()
-	owner := harness.Ptr(l.w.A.UserIDs[harness.RoleOwner])
+	owner := new(l.w.A.UserIDs[harness.RoleOwner])
 	for _, e := range []harness.EnvRow{l.dev, l.staging, l.prod} {
 		var rows []harness.AuditRow
 		for _, r := range purged {

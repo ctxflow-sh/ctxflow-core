@@ -10,8 +10,8 @@ import (
 )
 
 // limitData is the data of the error of a plan limit.
-func limitData(limit string, max float64) map[string]any {
-	return map[string]any{"code": "limit_reached", "limit": limit, "max": max}
+func limitData(limit string, limitMax float64) map[string]any {
+	return map[string]any{"code": "limit_reached", "limit": limit, "max": limitMax}
 }
 
 func (f *suite) limits(t *testing.T) {

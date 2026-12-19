@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -99,9 +100,7 @@ func WithEnv(name, value string) ServerOption {
 // WithEnvMap sets every variable of vars (see WithEnv).
 func WithEnvMap(vars map[string]string) ServerOption {
 	return func(c *serverConfig) {
-		for k, v := range vars {
-			c.env[k] = v
-		}
+		maps.Copy(c.env, vars)
 	}
 }
 
@@ -166,9 +165,7 @@ func serverEnv(c *serverConfig, port int) []string {
 		"CTXFLOW_AUTH_METHODS":   "magic-link",
 		"CTXFLOW_SPA_DIR":        spaDir,
 	}
-	for k, v := range c.env {
-		env[k] = v
-	}
+	maps.Copy(env, c.env)
 	for k := range c.unset {
 		delete(env, k)
 	}

@@ -81,7 +81,7 @@ func (f *readsSuite) ingestFresh(t *testing.T) {
 	r := get(t, f.configured, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
 	body := harness.Decode[ingestBody](t, r)
-	harness.Equal(t, "ingest health", [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, harness.Ptr(1.0)})
+	harness.Equal(t, "ingest health", [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, new(1.0)})
 	if body.AgeSeconds == nil || *body.AgeSeconds >= 3600 {
 		t.Errorf("ageSeconds = %v, want under 3600", body.AgeSeconds)
 	}

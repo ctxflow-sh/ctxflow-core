@@ -112,10 +112,10 @@ func (o *oauthSuite) appsLifecycle(t *testing.T, clientID string) {
 	// Read back: the list, the old tokens, the refresh.
 	harness.Equal(t, "ids after", appIDs(appsOf(o.listConnectedApps(t, cookieA), "apps-")), []string{rowB.ID})
 	harness.Equal(t, "revoked access token", o.mcp(t, tokA.AccessToken).Status, http.StatusUnauthorized)
-	harness.Equal(t, "revoked refresh token", o.refreshGrant(t, clientID, tokA.RefreshToken, nil).Status, http.StatusBadRequest)
+	harness.Equal(t, "revoked refresh token", o.refreshGrant(t, clientID, tokA.RefreshToken).Status, http.StatusBadRequest)
 	harness.Equal(t, "access token of B", o.mcp(t, tokB.AccessToken).Status, http.StatusOK)
 	harness.Equal(t, "access token of the bystander", o.mcp(t, bystander.AccessToken).Status, http.StatusOK)
-	harness.Equal(t, "refresh token of B", o.refreshGrant(t, clientID, tokB.RefreshToken, nil).Status, http.StatusOK)
+	harness.Equal(t, "refresh token of B", o.refreshGrant(t, clientID, tokB.RefreshToken).Status, http.StatusOK)
 
 	// A second revoke of the same id: the consent no longer exists.
 	harness.Equal(t, "second revoke", o.revokeConsent(t, cookieA, rowA.ID).Status, http.StatusNotFound)

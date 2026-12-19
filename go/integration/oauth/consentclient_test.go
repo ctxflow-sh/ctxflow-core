@@ -98,7 +98,7 @@ func (o *oauthSuite) disabledClient(t *testing.T) {
 	harness.Equal(t, "token before", o.mcp(t, tokens.AccessToken).Status, http.StatusOK)
 	o.s.OAuthClient(t, "disable", disabledID)
 	disabled := harness.One[*bool](t, `select disabled from oauth_client where client_id = $1`, disabledID)
-	harness.Equal(t, "disabled", disabled, harness.Ptr(true))
+	harness.Equal(t, "disabled", disabled, new(true))
 	harness.Equal(t, "consent screen", o.getConsentClient(t, cookie, consentClientPath(disabledID, "")).Status, http.StatusNotFound)
 	harness.Equal(t, "token after", o.mcp(t, tokens.AccessToken).Status, http.StatusUnauthorized)
 	listed := slices.ContainsFunc(o.listConnectedApps(t, cookie), func(a connectedApp) bool { return strings.HasPrefix(a.ClientName, "disabled-") })

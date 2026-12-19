@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -363,12 +364,8 @@ func revision(t testing.TB, spans []scenarioSpan, patches ...spanPatch) []scenar
 			return s.trace == p.trace && s.label == p.label
 		})
 		attrs := map[string]any{}
-		for k, v := range span.attrs {
-			attrs[k] = v
-		}
-		for k, v := range p.attrs {
-			attrs[k] = v
-		}
+		maps.Copy(attrs, span.attrs)
+		maps.Copy(attrs, p.attrs)
 		span.attrs = attrs
 		out = append(out, span)
 	}

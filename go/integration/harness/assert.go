@@ -40,12 +40,12 @@ func AssertInvalid(t testing.TB, r Resp, field string) {
 	t.Errorf("%s %s: no validation issue on %q: %s", r.method, r.target, field, r.Body)
 }
 
-// AssertRetryAfter fails unless the Retry-After header of r is a whole number of seconds between min and max.
-func AssertRetryAfter(t testing.TB, r Resp, min, max int) {
+// AssertRetryAfter fails unless the Retry-After header of r is a whole number of seconds between lo and hi.
+func AssertRetryAfter(t testing.TB, r Resp, lo, hi int) {
 	t.Helper()
 	n, err := strconv.Atoi(r.Header.Get("Retry-After"))
-	if err != nil || n < min || n > max {
-		t.Errorf("Retry-After %q, want a number from %d to %d", r.Header.Get("Retry-After"), min, max)
+	if err != nil || n < lo || n > hi {
+		t.Errorf("Retry-After %q, want a number from %d to %d", r.Header.Get("Retry-After"), lo, hi)
 	}
 }
 

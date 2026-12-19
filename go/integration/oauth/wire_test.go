@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -50,9 +51,7 @@ func assertOAuthError(t *testing.T, r harness.Resp, status int, want string) {
 // before, so that the per-address rate limit of the auth routes (429) never decides a test.
 func fresh(extra map[string]string) map[string]string {
 	h := harness.FromNewClient(clientPrefix)
-	for k, v := range extra {
-		h[k] = v
-	}
+	maps.Copy(h, extra)
 	return h
 }
 
@@ -83,13 +82,10 @@ func register(t *testing.T, s *harness.Server, body map[string]any) harness.Resp
 
 // registerClient registers a public client through the registration endpoint (RFC 7591) and returns its id. With no
 // redirect address it registers redirectURI.
-func (o *oauthSuite) registerClient(t *testing.T, name string, redirectURIs ...string) string {
+func (o *oauthSuite) registerClient(t *testing.T, name string) string {
 	t.Helper()
-	if len(redirectURIs) == 0 {
-		redirectURIs = []string{redirectURI}
-	}
 	r := register(t, o.s, map[string]any{
-		"client_name": name, "redirect_uris": redirectURIs, "token_endpoint_auth_method": "none",
+		"client_name": name, "redirect_uris": []string{redirectURI}, "token_endpoint_auth_method": "none",
 		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
 		"scope": "mcp offline_access",
 	}).RequireStatus(t, http.StatusCreated)
@@ -234,9 +230,7 @@ func (o *oauthSuite) exchange(t *testing.T, g granted, over map[string]string) h
 		"grant_type": "authorization_code", "code": g.code, "redirect_uri": g.redirectURI, "client_id": g.clientID,
 		"code_verifier": g.verifier, "resource": o.mcpResource(),
 	}
-	for k, v := range over {
-		form[k] = v
-	}
+	maps.Copy(form, over)
 	return o.tokenRequest(t, form)
 }
 
@@ -248,12 +242,9 @@ func (o *oauthSuite) connect(t *testing.T, clientID, cookie string, redirect ...
 	return harness.Decode[tokenSet](t, o.exchange(t, g, nil).RequireStatus(t, http.StatusOK))
 }
 
-func (o *oauthSuite) refreshGrant(t *testing.T, clientID, refreshToken string, extra map[string]string) harness.Resp {
+func (o *oauthSuite) refreshGrant(t *testing.T, clientID, refreshToken string) harness.Resp {
 	t.Helper()
 	form := map[string]string{"grant_type": "refresh_token", "refresh_token": refreshToken, "client_id": clientID}
-	for k, v := range extra {
-		form[k] = v
-	}
 	return o.tokenRequest(t, form)
 }
 

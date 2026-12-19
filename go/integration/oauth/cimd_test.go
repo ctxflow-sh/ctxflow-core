@@ -34,7 +34,7 @@ func (o *oauthSuite) cimdFirstUse(t *testing.T) {
 	}](t, `select client_id, client_discovery_id from oauth_client where client_id = any($1)`, []string{bound, unbound})
 	harness.Equal(t, "registered clients", len(rows), 2)
 	for _, row := range rows {
-		harness.Equal(t, "discovery of "+row.ClientID, row.ClientDiscoveryID, harness.Ptr("cimd"))
+		harness.Equal(t, "discovery of "+row.ClientID, row.ClientDiscoveryID, new("cimd"))
 	}
 
 	read := func(clientID, redirect string) consentClient {
@@ -42,9 +42,9 @@ func (o *oauthSuite) cimdFirstUse(t *testing.T) {
 	}
 	b := read(bound, "")
 	harness.Equal(t, "bound client", [6]any{b.Origin, b.Host, b.RedirectsBound, b.RedirectURIRegistered, b.Name},
-		[6]any{"cimd", harness.Ptr("cimd.example.com"), true, true, "CIMD app"})
+		[6]any{"cimd", new("cimd.example.com"), true, true, "CIMD app"})
 	u := read(unbound, "")
-	harness.Equal(t, "unbound client", [3]any{u.Origin, u.Host, u.RedirectsBound}, [3]any{"cimd", harness.Ptr("cimd.example.com"), false})
+	harness.Equal(t, "unbound client", [3]any{u.Origin, u.Host, u.RedirectsBound}, [3]any{"cimd", new("cimd.example.com"), false})
 	harness.Equal(t, "unregistered redirect", read(bound, "http://127.0.0.1:1/unregistered").RedirectURIRegistered, false)
 
 	// The client completes the flow and its token works on the MCP endpoint.

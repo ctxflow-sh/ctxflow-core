@@ -413,15 +413,24 @@ func (f *membersSuite) otherOrganizationIsRefused(t *testing.T) {
 		// stays is whether the member of B must keep the role member.
 		stays bool
 	}{
-		{"update-member-role on a member of another organization gets 403 YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER and both organizations are unchanged",
-			"update-member-role", cookieOf(a, harness.RoleOwner), map[string]any{"memberId": foreignMember, "role": "admin"},
-			http.StatusForbidden, "YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER", true},
-		{"remove-member on a member of another organization gets 400 MEMBER_NOT_FOUND and both organizations are unchanged",
-			"remove-member", cookieOf(a, harness.RoleOwner), map[string]any{"memberIdOrEmail": foreignMember},
-			http.StatusBadRequest, "MEMBER_NOT_FOUND", true},
-		{"leave of an organization the caller is not in gets 400 MEMBER_NOT_FOUND",
-			"leave", cookieOf(a, harness.RoleMember), map[string]any{"organizationId": b.Tenant.TenantID},
-			http.StatusBadRequest, "MEMBER_NOT_FOUND", false},
+		{
+			"update-member-role on a member of another organization gets 403 YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER and both organizations are unchanged",
+			"update-member-role", cookieOf(a, harness.RoleOwner),
+			map[string]any{"memberId": foreignMember, "role": "admin"},
+			http.StatusForbidden, "YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER", true,
+		},
+		{
+			"remove-member on a member of another organization gets 400 MEMBER_NOT_FOUND and both organizations are unchanged",
+			"remove-member", cookieOf(a, harness.RoleOwner),
+			map[string]any{"memberIdOrEmail": foreignMember},
+			http.StatusBadRequest, "MEMBER_NOT_FOUND", true,
+		},
+		{
+			"leave of an organization the caller is not in gets 400 MEMBER_NOT_FOUND",
+			"leave", cookieOf(a, harness.RoleMember),
+			map[string]any{"organizationId": b.Tenant.TenantID},
+			http.StatusBadRequest, "MEMBER_NOT_FOUND", false,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

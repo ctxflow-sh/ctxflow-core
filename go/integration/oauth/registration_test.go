@@ -4,6 +4,7 @@ package oauth
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"testing"
@@ -78,14 +79,14 @@ func (o *oauthSuite) registrationLifecycle(t *testing.T) {
 	row := harness.One[clientRow](t, `select client_secret, token_endpoint_auth_method, grant_types, response_types, redirect_uris,
 		scopes, require_pkce, client_discovery_id, metadata, disabled, name, created_at from oauth_client where client_id = $1`, clientID)
 	harness.Equal(t, "client_secret", row.ClientSecret, (*string)(nil))
-	harness.Equal(t, "stored auth method", row.TokenEndpointAuthMethod, harness.Ptr("none"))
+	harness.Equal(t, "stored auth method", row.TokenEndpointAuthMethod, new("none"))
 	harness.Equal(t, "grant_types", row.GrantTypes, []string{"authorization_code", "refresh_token"})
 	harness.Equal(t, "response_types", row.ResponseTypes, []string{"code"})
 	harness.Equal(t, "redirect_uris", row.RedirectURIs, redirects)
 	harness.Equal(t, "scopes", row.Scopes, []string{"mcp", "offline_access"})
 	harness.Equal(t, "require_pkce", row.RequirePKCE, (*bool)(nil))
 	harness.Equal(t, "client_discovery_id", row.ClientDiscoveryID, (*string)(nil))
-	harness.Equal(t, "disabled", row.Disabled, harness.Ptr(false))
+	harness.Equal(t, "disabled", row.Disabled, new(false))
 	harness.Equal(t, "name", row.Name, &name)
 	harness.Equal(t, "metadata", row.Metadata, (*string)(nil))
 	if row.CreatedAt == nil {
@@ -127,9 +128,7 @@ func (o *oauthSuite) registrationRefused(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			marker := "refused-" + uuid.NewString()
 			body := map[string]any{"client_name": marker}
-			for k, v := range row.body {
-				body[k] = v
-			}
+			maps.Copy(body, row.body)
 			assertOAuthError(t, register(t, o.s, body), http.StatusBadRequest, row.error)
 			harness.Equal(t, "stored clients", harness.One[int](t, `select count(*)::int from oauth_client where name = $1`, marker), 0)
 		})

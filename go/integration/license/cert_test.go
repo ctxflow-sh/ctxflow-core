@@ -5,6 +5,7 @@ package license
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"strings"
@@ -70,9 +71,7 @@ func (c *certSuite) payload(over map[string]any) map[string]any {
 		"v": 1, "license_id": "lic_test", "scope": "instance", "instance_id": c.instanceID, "plan": "paid",
 		"features": []string{"feature_a"}, "limits": map[string]any{}, "iat": now() - 100, "exp": now() + 10*daySeconds, "sub_end": now() + 300*daySeconds,
 	}
-	for k, v := range over {
-		p[k] = v
-	}
+	maps.Copy(p, over)
 	return p
 }
 
@@ -96,9 +95,9 @@ func (c *certSuite) accept(t *testing.T, cert string) harness.Resp {
 func (c *certSuite) status(t *testing.T) status { return licenseStatus(t, c.s, c.cookie) }
 
 // expectRejected checks a refused cert: status, reason, and that the instance stays unlicensed.
-func (c *certSuite) expectRejected(t *testing.T, cert string, code int, reason string) {
+func (c *certSuite) expectRejected(t *testing.T, cert string, reason string) {
 	t.Helper()
-	assertFailure(t, c.postCert(t, cert), code, reason)
+	assertFailure(t, c.postCert(t, cert), http.StatusBadRequest, reason)
 	harness.Equal(t, "state", c.status(t).State, "unlicensed")
 }
 
@@ -174,7 +173,7 @@ func (c *certSuite) acceptsValid(t *testing.T) {
 }
 
 func (c *certSuite) rejectsPayloadByte(t *testing.T) {
-	c.expectRejected(t, strings.Replace(c.cert(t, nil), `"paid"`, `"paie"`, 1), http.StatusBadRequest, "bad_signature")
+	c.expectRejected(t, strings.Replace(c.cert(t, nil), `"paid"`, `"paie"`, 1), "bad_signature")
 }
 
 func (c *certSuite) rejectsSignatureByte(t *testing.T) {
@@ -187,7 +186,7 @@ func (c *certSuite) rejectsSignatureByte(t *testing.T) {
 		sigs[0]["sig"] = first + sig[1:]
 		return sigs
 	})
-	c.expectRejected(t, cert, http.StatusBadRequest, "bad_signature")
+	c.expectRejected(t, cert, "bad_signature")
 }
 
 func (c *certSuite) rejectsUnknownKid(t *testing.T) {
@@ -195,7 +194,7 @@ func (c *certSuite) rejectsUnknownKid(t *testing.T) {
 		harness.First(t, sigs, "signatures")["kid"] = "ffffffffffffffff"
 		return sigs
 	})
-	c.expectRejected(t, cert, http.StatusBadRequest, "missing_signature")
+	c.expectRejected(t, cert, "missing_signature")
 }
 
 func (c *certSuite) ignoresUnknownAlg(t *testing.T) {
@@ -204,12 +203,12 @@ func (c *certSuite) ignoresUnknownAlg(t *testing.T) {
 }
 
 func (c *certSuite) rejectsOnlyUnknownAlg(t *testing.T) {
-	c.expectRejected(t, c.withSignatures(t, func([]signature) []signature { return []signature{unknownAlg} }), http.StatusBadRequest, "missing_signature")
+	c.expectRejected(t, c.withSignatures(t, func([]signature) []signature { return []signature{unknownAlg} }), "missing_signature")
 }
 
 func (c *certSuite) rejectsForgedNextToValid(t *testing.T) {
 	forged := signature{"alg": "Ed25519", "kid": c.standby.Trusted().Kid, "sig": "AAAA"}
-	c.expectRejected(t, c.withSignatures(t, func(sigs []signature) []signature { return append(sigs, forged) }), http.StatusBadRequest, "bad_signature")
+	c.expectRejected(t, c.withSignatures(t, func(sigs []signature) []signature { return append(sigs, forged) }), "bad_signature")
 }
 
 func (c *certSuite) keepsUnknownField(t *testing.T) {
@@ -218,15 +217,15 @@ func (c *certSuite) keepsUnknownField(t *testing.T) {
 }
 
 func (c *certSuite) rejectsOtherInstance(t *testing.T) {
-	c.expectRejected(t, c.cert(t, map[string]any{"instance_id": "inst_other"}), http.StatusBadRequest, "wrong_instance")
+	c.expectRejected(t, c.cert(t, map[string]any{"instance_id": "inst_other"}), "wrong_instance")
 }
 
 func (c *certSuite) rejectsIatAfterExp(t *testing.T) {
-	c.expectRejected(t, c.cert(t, map[string]any{"iat": now() + 5*daySeconds, "exp": now() + daySeconds}), http.StatusBadRequest, "iat_after_exp")
+	c.expectRejected(t, c.cert(t, map[string]any{"iat": now() + 5*daySeconds, "exp": now() + daySeconds}), "iat_after_exp")
 }
 
 func (c *certSuite) rejectsUnknownVersion(t *testing.T) {
-	c.expectRejected(t, c.cert(t, map[string]any{"v": 2}), http.StatusBadRequest, "unknown_version")
+	c.expectRejected(t, c.cert(t, map[string]any{"v": 2}), "unknown_version")
 }
 
 func (c *certSuite) rejectsOlderCert(t *testing.T) {
@@ -308,7 +307,7 @@ func (c *certSuite) persistedLifecycle(t *testing.T) {
 	harness.Exec(t, `update licensing.instance_license set renewal_token = 'tok-kept', last_renewed_at = now()`)
 	c.accept(t, c.cert(t, map[string]any{"iat": iat + 50, "plan": "paid-2"}))
 	kept := harness.One[storedLicense](t, storedLicenseSQL)
-	harness.Equal(t, "kept renewal state", [2]any{kept.RenewalToken, kept.Iat}, [2]any{harness.Ptr("tok-kept"), fmt.Sprint(iat + 50)})
+	harness.Equal(t, "kept renewal state", [2]any{kept.RenewalToken, kept.Iat}, [2]any{new("tok-kept"), fmt.Sprint(iat + 50)})
 	if kept.LastRenewedAt == nil {
 		t.Error("last_renewed_at was cleared")
 	}

@@ -150,7 +150,7 @@ func (k *sdkKeys) eraseAll(t *testing.T, ids []string, other sdkUser) {
 	for _, i := range harness.OK[pageOf[struct{ PrincipalRef *string }]](t, k.get(t, "/conversations?"+harness.Window+"&limit=100")).Items {
 		principals = append(principals, i.PrincipalRef)
 	}
-	harness.Equal(t, "conversations", principals, []*string{harness.Ptr(other.id)})
+	harness.Equal(t, "conversations", principals, []*string{new(other.id)})
 	harness.Equal(t, "tools page", k.actionUsers(t), []string{other.id})
 	exported := string(harness.Get(t, k.s, k.cookie, "/api/v1/projects/"+k.tenant.ProjectID+"/export").Body)
 	for _, id := range ids {

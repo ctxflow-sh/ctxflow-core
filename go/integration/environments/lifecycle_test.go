@@ -31,8 +31,10 @@ type lifecycle struct {
 
 func (f *suite) lifecycle(t *testing.T) {
 	p, defaults := f.newProject(t, "Env Lifecycle")
-	l := &lifecycle{suite: f, owner: f.owner(), tenantA: f.w.A.Tenant, project: p, defaults: defaults,
-		bBefore: harness.SnapshotTenant(t, f.w.B.Tenant.TenantID), projectJSON: projectJSON(t, p.ID)}
+	l := &lifecycle{
+		suite: f, owner: f.owner(), tenantA: f.w.A.Tenant, project: p, defaults: defaults,
+		bBefore: harness.SnapshotTenant(t, f.w.B.Tenant.TenantID), projectJSON: projectJSON(t, p.ID),
+	}
 	l.create(t)
 	l.nameConflict(t)
 	l.rename(t)
@@ -164,7 +166,7 @@ func (l *lifecycle) rename(t *testing.T) {
 func (l *lifecycle) settings(t *testing.T) {
 	harness.Equal(t, "settings", l.patchRetention(t, 30), map[string]any{"ledgerRetentionDays": float64(30)})
 	row := harness.EnvRowOf(t, l.env.ID)
-	harness.Equal(t, "row ledger_retention_days", row.LedgerRetentionDays, harness.Ptr(30))
+	harness.Equal(t, "row ledger_retention_days", row.LedgerRetentionDays, new(30))
 	l.assertRetention(t, float64(30), "settings read back")
 	harness.Equal(t, "settings reset", l.patchRetention(t, nil), map[string]any{"ledgerRetentionDays": nil})
 	row = harness.EnvRowOf(t, l.env.ID)

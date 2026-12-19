@@ -95,8 +95,7 @@ func AppTx(t testing.TB, tenantID, projectID string, fn func(ctx context.Context
 
 // PgCode is the SQLSTATE of a Postgres error, or "" when err is none.
 func PgCode(err error) string {
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
+	if pg, ok := errors.AsType[*pgconn.PgError](err); ok {
 		return pg.Code
 	}
 	return ""

@@ -3,6 +3,7 @@
 package credentials
 
 import (
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -136,9 +137,14 @@ func (cs *credSuite) roleCeiling(t *testing.T) {
 		name, creator, asked string
 		status               int
 	}{
-		{"owner asks admin", "owner", "admin", 200}, {"owner asks member", "owner", "member", 200}, {"owner asks viewer", "owner", "viewer", 200},
-		{"admin asks admin", "admin", "admin", 200}, {"admin asks viewer", "admin", "viewer", 200},
-		{"member asks member", "member", "member", 200}, {"member asks viewer", "member", "viewer", 200}, {"member asks admin", "member", "admin", 403},
+		{"owner asks admin", "owner", "admin", 200},
+		{"owner asks member", "owner", "member", 200},
+		{"owner asks viewer", "owner", "viewer", 200},
+		{"admin asks admin", "admin", "admin", 200},
+		{"admin asks viewer", "admin", "viewer", 200},
+		{"member asks member", "member", "member", 200},
+		{"member asks viewer", "member", "viewer", 200},
+		{"member asks admin", "member", "admin", 403},
 	} {
 		t.Run(c.name+" gets "+strconv.Itoa(c.status), func(t *testing.T) {
 			before := harness.SnapshotWorld(t, cs.w)
@@ -167,7 +173,7 @@ func (cs *credSuite) expiry(t *testing.T) {
 			{"name": "default", "role": "viewer"},
 		} {
 			key := harness.OK[createdServiceKey](t, cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, body))
-			assertDaysFromNow(t, apikeyRow(t, key.ID), "expires_at", 90)
+			assertDaysFromNow(t, apikeyRow(t, key.ID), 90)
 		}
 		before := harness.SnapshotWorld(t, cs.w)
 		over := cs.call(t, cs.owner(), http.MethodPost, serviceKeysPath, map[string]any{"name": "over", "role": "viewer", "expiresInDays": 91})
@@ -176,7 +182,7 @@ func (cs *credSuite) expiry(t *testing.T) {
 	})
 	t.Run("accepts a personal token of exactly 365 days", func(t *testing.T) {
 		token := harness.OK[createdPersonalToken](t, cs.call(t, cs.owner(), http.MethodPost, personalPath, map[string]any{"name": "year", "expiresInDays": 365}))
-		assertDaysFromNow(t, apikeyRow(t, token.ID), "expires_at", 365)
+		assertDaysFromNow(t, apikeyRow(t, token.ID), 365)
 	})
 }
 
@@ -190,9 +196,7 @@ type invalidInput struct {
 func (cs *credSuite) invalidInput(t *testing.T) {
 	viewer := func(extra map[string]any) map[string]any {
 		body := map[string]any{"name": "x", "role": "viewer"}
-		for k, v := range extra {
-			body[k] = v
-		}
+		maps.Copy(body, extra)
 		return body
 	}
 	cs.badBodies(t, "service key create", serviceKeysPath, []invalidInput{

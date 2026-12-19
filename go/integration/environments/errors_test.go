@@ -17,8 +17,14 @@ var statusByCredential = []struct {
 	name           string
 	create, rename int
 }{
-	{"cookie:owner", 200, 200}, {"cookie:admin", 200, 200}, {"cookie:member", 200, 403}, {"cookie:viewer", 403, 403},
-	{"service-key:admin", 200, 200}, {"service-key:member", 200, 403}, {"service-key:viewer", 403, 403}, {"personal-token:owner", 200, 200},
+	{"cookie:owner", 200, 200},
+	{"cookie:admin", 200, 200},
+	{"cookie:member", 200, 403},
+	{"cookie:viewer", 403, 403},
+	{"service-key:admin", 200, 200},
+	{"service-key:member", 200, 403},
+	{"service-key:viewer", 403, 403},
+	{"personal-token:owner", 200, 200},
 }
 
 func (f *suite) roles(t *testing.T) {
@@ -30,8 +36,11 @@ func (f *suite) roles(t *testing.T) {
 		t.Run(fmt.Sprintf("rename and settings update: %s -> %d", c.name, c.rename), func(t *testing.T) { f.renameAs(t, c.name, c.rename) })
 	}
 	for _, c := range []struct{ name, method, suffix string }{
-		{"delete", http.MethodDelete, ""}, {"delete-impact", http.MethodGet, "/delete-impact"},
-		{"pending-impact", http.MethodGet, "/pending-impact"}, {"restore", http.MethodPost, "/restore"}, {"purge", http.MethodPost, "/purge"},
+		{"delete", http.MethodDelete, ""},
+		{"delete-impact", http.MethodGet, "/delete-impact"},
+		{"pending-impact", http.MethodGet, "/pending-impact"},
+		{"restore", http.MethodPost, "/restore"},
+		{"purge", http.MethodPost, "/purge"},
 	} {
 		t.Run(c.name+": member, viewer and every key get 403 and nothing changes", func(t *testing.T) { f.internalDenied(t, c.name, c.method, c.suffix) })
 	}
@@ -80,7 +89,7 @@ func (f *suite) renameAs(t *testing.T, name string, status int) {
 	rename.RequireStatus(t, http.StatusOK)
 	settings.RequireStatus(t, http.StatusOK)
 	row := harness.EnvRowOf(t, target.ID)
-	harness.Equal(t, "environment row", [3]any{row.Name, row.Slug, row.LedgerRetentionDays}, [3]any{"Renamed", "dev", harness.Ptr(7)})
+	harness.Equal(t, "environment row", [3]any{row.Name, row.Slug, row.LedgerRetentionDays}, [3]any{"Renamed", "dev", new(7)})
 }
 
 // internalDenied checks a route of audience `internal`: sessions of owner or admin only, every key gets 403.
@@ -147,8 +156,10 @@ func (f *suite) foreignEnvironmentID(t *testing.T) {
 		method, suffix string
 		body           any
 	}{
-		{http.MethodPatch, "", map[string]any{"name": "Hijack"}}, {http.MethodDelete, "", nil},
-		{http.MethodGet, "/settings", nil}, {http.MethodPatch, "/settings", map[string]any{"ledgerRetentionDays": 5}},
+		{http.MethodPatch, "", map[string]any{"name": "Hijack"}},
+		{http.MethodDelete, "", nil},
+		{http.MethodGet, "/settings", nil},
+		{http.MethodPatch, "/settings", map[string]any{"ledgerRetentionDays": 5}},
 	} {
 		route := base(a.ProjectID) + "/" + b.EnvironmentID + c.suffix
 		harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")

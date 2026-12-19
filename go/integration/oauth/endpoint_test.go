@@ -4,6 +4,7 @@ package oauth
 
 import (
 	"encoding/base64"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -92,9 +93,7 @@ func (o *oauthSuite) tokenFor(t *testing.T, p authorizeParams, cookie string, ov
 	form := map[string]string{
 		"grant_type": "authorization_code", "code": code, "redirect_uri": redirectURI, "client_id": p.clientID, "code_verifier": pk.verifier,
 	}
-	for k, v := range over {
-		form[k] = v
-	}
+	maps.Copy(form, over)
 	return o.tokenRequest(t, form)
 }
 
@@ -119,7 +118,7 @@ func (o *oauthSuite) seamRevoke(t *testing.T) {
 	harness.Equal(t, "consents", len(consentRows(t, userID, clientID)), 0)
 	harness.Equal(t, "refresh tokens", len(refreshRows(t, userID, clientID)), 0)
 	harness.Equal(t, "access token", o.mcp(t, tokens.AccessToken).Status, http.StatusUnauthorized)
-	harness.Equal(t, "refresh token", o.refreshGrant(t, clientID, tokens.RefreshToken, nil).Status, http.StatusBadRequest)
+	harness.Equal(t, "refresh token", o.refreshGrant(t, clientID, tokens.RefreshToken).Status, http.StatusBadRequest)
 }
 
 func (o *oauthSuite) removedMember(t *testing.T) {
@@ -160,7 +159,7 @@ func (o *oauthSuite) leaveAndRemove(t *testing.T) {
 		userID string
 	}{{"leaver", leaverTokens, leaver.UserID}, {"removed", removedTokens, removed.UserID}} {
 		harness.Equal(t, c.name+" access token", o.mcp(t, c.tokens.AccessToken).Status, http.StatusUnauthorized)
-		harness.Equal(t, c.name+" refresh token", o.refreshGrant(t, clientID, c.tokens.RefreshToken, nil).Status, http.StatusBadRequest)
+		harness.Equal(t, c.name+" refresh token", o.refreshGrant(t, clientID, c.tokens.RefreshToken).Status, http.StatusBadRequest)
 		harness.Equal(t, c.name+" grants", grantsOf(c.userID), 0)
 	}
 }
