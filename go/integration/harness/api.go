@@ -14,11 +14,17 @@ import (
 	"time"
 )
 
-// Credential authenticates an API call: a session cookie (a Cookie header value) or a Bearer secret.
+// Credential authenticates an API call: a session cookie (a Cookie header value) or a Bearer secret. The zero value
+// is a Bearer call with an empty secret; use Anonymous for a browser call with no session.
 type Credential struct {
 	Cookie string
 	Bearer string
+	// Anonymous is a call with no credential at all, from a browser of the same origin (it carries Origin only).
+	Anonymous bool
 }
+
+// Anonymous is the credential of a call with no session and no key.
+var Anonymous = Credential{Anonymous: true}
 
 // Resp is the answer to a request of the harness.
 type Resp struct {
@@ -61,6 +67,12 @@ func (r Resp) IsJSON() bool { return strings.Contains(r.Header.Get("Content-Type
 // do sends a request and reads the whole answer.
 func do(t testing.TB, method, target string, header http.Header, body []byte) Resp {
 	t.Helper()
+	return doWith(t, http.DefaultClient, method, target, header, body)
+}
+
+// doWith is do with the given client.
+func doWith(t testing.TB, client *http.Client, method, target string, header http.Header, body []byte) Resp {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	var reader io.Reader
@@ -76,7 +88,7 @@ func do(t testing.TB, method, target string, header http.Header, body []byte) Re
 			req.Header.Add(k, v)
 		}
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, target, err)
 	}
@@ -92,12 +104,24 @@ func do(t testing.TB, method, target string, header http.Header, body []byte) Re
 // middleware expects; a Bearer request carries neither cookie nor Origin. A non-nil body is sent as JSON.
 func API(t testing.TB, s *Server, cred Credential, method, path string, body any) Resp {
 	t.Helper()
+	return APIWithHeaders(t, s, cred, nil, method, path, body)
+}
+
+// APIWithHeaders is API with extra request headers (for example the client address header of a server that trusts it).
+func APIWithHeaders(t testing.TB, s *Server, cred Credential, extra map[string]string, method, path string, body any) Resp {
+	t.Helper()
 	h := http.Header{}
-	if cred.Cookie != "" {
+	switch {
+	case cred.Cookie != "":
 		h.Set("Cookie", cred.Cookie)
 		h.Set("Origin", s.BaseURL)
-	} else {
+	case cred.Anonymous:
+		h.Set("Origin", s.BaseURL)
+	default:
 		h.Set("Authorization", "Bearer "+cred.Bearer)
+	}
+	for k, v := range extra {
+		h.Set(k, v)
 	}
 	var data []byte
 	if body != nil {
