@@ -264,7 +264,7 @@ func unpackStep(a *Attributes, statusCode int) stepUnpacked {
 		c.StepIDMode = a.textPtr(semconv.IDMode)
 		c.StepChunkerVer = a.textPtr(semconv.ChunkerVersion)
 		c.StepEmbedModel = a.textPtr(semconv.EmbedModel)
-		truncated, _ := a.boolean(semconv.StepTruncated)
+		truncated := a.boolean(semconv.StepTruncated)
 		c.StepTruncated = &truncated
 	}
 	if hasStepName {

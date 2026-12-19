@@ -221,7 +221,7 @@ func resourceSpansOf(raw any) (ResourceSpans, *issue) {
 	if iss != nil {
 		return out, iss
 	}
-	if out.Resource.Attributes, iss = attributesField(res, "attributes"); iss != nil {
+	if out.Resource.Attributes, iss = attributesField(res); iss != nil {
 		return out, iss.under("resource")
 	}
 	if out.Resource.DroppedAttributes, iss = res.uint32Field("droppedAttributesCount"); iss != nil {
@@ -263,15 +263,15 @@ func scopeOf(o object) (Scope, *issue) {
 	if out.Version, iss = o.stringField("version"); iss != nil {
 		return out, iss
 	}
-	if out.Attributes, iss = attributesField(o, "attributes"); iss != nil {
+	if out.Attributes, iss = attributesField(o); iss != nil {
 		return out, iss
 	}
 	out.DroppedAttributes, iss = o.uint32Field("droppedAttributesCount")
 	return out, iss
 }
 
-func attributesField(o object, name string) ([]KeyValue, *issue) {
-	return listField(o, name, keyValueOf)
+func attributesField(o object) ([]KeyValue, *issue) {
+	return listField(o, "attributes", keyValueOf)
 }
 
 func spanOf(raw any) (Span, *issue) {
@@ -290,7 +290,7 @@ func spanOf(raw any) (Span, *issue) {
 		func() (i *issue) { s.Kind, i = o.intField("kind"); return },
 		func() (i *issue) { s.StartTimeUnixNano, i = o.unixNanoField("startTimeUnixNano"); return },
 		func() (i *issue) { s.EndTimeUnixNano, i = o.unixNanoField("endTimeUnixNano"); return },
-		func() (i *issue) { s.Attributes, i = attributesField(o, "attributes"); return },
+		func() (i *issue) { s.Attributes, i = attributesField(o); return },
 		func() (i *issue) { s.DroppedAttributes, i = o.uint32Field("droppedAttributesCount"); return },
 		func() (i *issue) { s.Events, i = listField(o, "events", eventOf); return },
 		func() (i *issue) { s.DroppedEvents, i = o.uint32Field("droppedEventsCount"); return },
@@ -332,7 +332,7 @@ func eventOf(raw any) (Event, *issue) {
 	if e.Name, iss = o.stringField("name"); iss != nil {
 		return e, iss
 	}
-	if e.Attributes, iss = attributesField(o, "attributes"); iss != nil {
+	if e.Attributes, iss = attributesField(o); iss != nil {
 		return e, iss
 	}
 	e.DroppedAttributes, iss = o.uint32Field("droppedAttributesCount")
@@ -354,7 +354,7 @@ func linkOf(raw any) (Link, *issue) {
 	if l.TraceState, iss = o.stringField("traceState"); iss != nil {
 		return l, iss
 	}
-	if l.Attributes, iss = attributesField(o, "attributes"); iss != nil {
+	if l.Attributes, iss = attributesField(o); iss != nil {
 		return l, iss
 	}
 	if l.DroppedAttributes, iss = o.uint32Field("droppedAttributesCount"); iss != nil {

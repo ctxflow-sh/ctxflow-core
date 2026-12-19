@@ -91,7 +91,7 @@ func inviteRoles(inviter MemberUser, requested []string) ([]string, error) {
 	if unknown := unknownRoles(roles); len(unknown) > 0 {
 		return nil, roleNotFound(unknown)
 	}
-	if !hasRole(inviter.Role, creatorRole) && grantsOwner(roles) {
+	if !isCreatorRole(inviter.Role) && grantsOwner(roles) {
 		return nil, errInviteRole
 	}
 	return roles, nil
@@ -119,7 +119,7 @@ func (s *Service) inviteTarget(ctx context.Context, tx db.Handle, orgID, email s
 
 // resend extends a pending invitation by the time an invitation lives.
 func (s *Service) resend(ctx context.Context, tx db.Handle, inviter MemberUser, inv Invitation) (Invitation, error) {
-	if !hasRole(inviter.Role, creatorRole) && hasRole(ptrx.Or(inv.Role), creatorRole) {
+	if !isCreatorRole(inviter.Role) && isCreatorRole(ptrx.Or(inv.Role)) {
 		return Invitation{}, errInviteRole
 	}
 	inv.ExpiresAt = s.now().Add(invitationTTLSeconds * time.Second)

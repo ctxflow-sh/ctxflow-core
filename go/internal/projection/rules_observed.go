@@ -140,7 +140,7 @@ func observedCommon(a *Attributes, c *observedColumns) error {
 		return err
 	}
 	c.ObsEventID = new(boundKey(eventID))
-	resync, _ := a.boolean(semconv.ObserveResync)
+	resync := a.boolean(semconv.ObserveResync)
 	c.ObsResync = &resync
 	c.ObsVersion = a.textPtr(semconv.ObserveVersion)
 	if c.ObsSince, err = observedTime(a, semconv.ObserveSince); err != nil {

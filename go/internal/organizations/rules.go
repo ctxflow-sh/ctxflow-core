@@ -122,8 +122,8 @@ func ParseRoleList(values ...string) []string {
 	return out
 }
 
-// hasRole reports whether the role value holds the role.
-func hasRole(value, role string) bool { return slices.Contains(ParseRoleList(value), role) }
+// isCreatorRole reports whether the role value holds the creator role.
+func isCreatorRole(value string) bool { return slices.Contains(ParseRoleList(value), creatorRole) }
 
 // knownRole reports whether a role is one of the static roles.
 func knownRole(role string) bool {
@@ -187,11 +187,11 @@ type memberRow struct {
 	Role   string
 }
 
-func (m memberRow) isOwner() bool { return hasRole(m.Role, creatorRole) }
+func (m memberRow) isOwner() bool { return isCreatorRole(m.Role) }
 
 // grantsOwner reports whether a requested role value includes owner.
 func grantsOwner(roles []string) bool {
-	return slices.ContainsFunc(roles, func(r string) bool { return hasRole(r, creatorRole) })
+	return slices.ContainsFunc(roles, func(r string) bool { return isCreatorRole(r) })
 }
 
 // memberChange is a change to the members of an organization, as the request states it.
@@ -291,8 +291,8 @@ func resolveTransferParties(rows []memberRow, userID, memberID string) (transfer
 
 // visibleInvitations hides the invitations to the creator role from a member who is not one.
 func visibleInvitations(list []Invitation, memberRole string) []Invitation {
-	if hasRole(memberRole, creatorRole) {
+	if isCreatorRole(memberRole) {
 		return list
 	}
-	return slicesx.Filter(list, func(i Invitation) bool { return !hasRole(ptrx.Or(i.Role), creatorRole) })
+	return slicesx.Filter(list, func(i Invitation) bool { return !isCreatorRole(ptrx.Or(i.Role)) })
 }

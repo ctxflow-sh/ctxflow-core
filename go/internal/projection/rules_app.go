@@ -107,9 +107,9 @@ func first(a *Attributes, keys ...string) *string {
 	return nil
 }
 
-// portOf is a TCP port from the first key that holds an integer from 0 to 65535.
-func portOf(a *Attributes, key string) *int {
-	if n, ok := a.number(key); ok && isSafeInteger(n) && n >= 0 && n <= 65535 {
+// portOf is the call port, when it holds an integer from 0 to 65535.
+func portOf(a *Attributes) *int {
+	if n, ok := a.number(semconv.CallPort); ok && isSafeInteger(n) && n >= 0 && n <= 65535 {
 		return new(int(n))
 	}
 	return nil
@@ -135,7 +135,7 @@ func serverOf(a *Attributes, s structure) *string {
 	if s.serviceName != nil && *s.serviceName != "" {
 		service = s.serviceName
 	}
-	return mcpServerName(sideOf(s.kind), service, first(a, semconv.CallHost), portOf(a, semconv.CallPort))
+	return mcpServerName(sideOf(s.kind), service, first(a, semconv.CallHost), portOf(a))
 }
 
 // mcpToolServer is the name of the MCP server of a `tools/call` span: a server span names itself, a client span
@@ -211,7 +211,7 @@ func httpCall(a *Attributes, failed bool) call {
 	})
 	return call{
 		protocol: "http", side: "client", operation: method, scheme: first(a, semconv.CallScheme),
-		host: first(a, semconv.CallHost), port: portOf(a, semconv.CallPort), target: target, targetTemplate: targetTemplate,
+		host: first(a, semconv.CallHost), port: portOf(a), target: target, targetTemplate: targetTemplate,
 		templateDerived: derivedTemplate, statusCode: integerCode(a, 0), status: statusOfCall(failed),
 		declaredOp: nilIfEmpty(declaredOp), graphqlType: nilIfEmpty(graphqlType), access: access, accessBasis: basis,
 	}
@@ -226,7 +226,7 @@ func dbCall(a *Attributes, failed bool) call {
 	})
 	return call{
 		protocol: "db", side: "client", operation: verb, system: first(a, semconv.CallSystem), host: first(a, semconv.CallHost),
-		port: portOf(a, semconv.CallPort),
+		port: portOf(a),
 		// A table needs no template: it is its own group key.
 		target: target, targetTemplate: target, status: statusOfCall(failed),
 		declaredOp: nilIfEmpty(declaredOp), graphqlType: nilIfEmpty(graphqlType), access: access, accessBasis: basis,
@@ -267,7 +267,7 @@ func mcpCall(a *Attributes, s structure, method string, failed bool) call {
 	})
 	return call{
 		protocol: "mcp", side: side, pairID: mcpPairID(a), operation: &method, host: first(a, semconv.CallHost),
-		port: portOf(a, semconv.CallPort), target: target, serverName: serverName, status: statusOfCall(failed),
+		port: portOf(a), target: target, serverName: serverName, status: statusOfCall(failed),
 		declaredOp: nilIfEmpty(declaredOp), graphqlType: nilIfEmpty(graphqlType), access: access, accessBasis: basis,
 		protocolCall: operationaccess.IsMCPProtocolMethod(method),
 	}

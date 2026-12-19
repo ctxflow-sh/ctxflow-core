@@ -137,12 +137,12 @@ func (a *Attributes) str(key string) (string, bool) {
 	return "", false
 }
 
-// boolean is the bool value of a key.
-func (a *Attributes) boolean(key string) (value, ok bool) {
+// boolean is the bool value of a key; false when it is absent.
+func (a *Attributes) boolean(key string) bool {
 	if v := a.values[key]; v != nil && v.Bool != nil {
-		return *v.Bool, true
+		return *v.Bool
 	}
-	return false, false
+	return false
 }
 
 // number is an int or a double as a number; an int outside the safe range is absent.
