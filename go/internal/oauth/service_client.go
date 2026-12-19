@@ -60,7 +60,7 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 		return nil, err
 	}
 	if !room {
-		return nil, &Refusal{Status: 429, Code: "temporarily_unavailable", Description: "too many clients registered recently, try again later"}
+		return nil, &RefusalError{Status: 429, Code: "temporarily_unavailable", Description: "too many clients registered recently, try again later"}
 	}
 	clientID, err := randx.String(32, randx.Letters)
 	if err != nil {
@@ -171,7 +171,7 @@ func (s *Service) readDocument(ctx context.Context, clientID string) (CIMDDocume
 		return CIMDDocument{}, refuse("invalid_client", "Metadata document is not valid JSON")
 	}
 	out, err := ParseCIMDDocument(clientID, originText(s.id.Base()), doc)
-	var ref *Refusal
+	var ref *RefusalError
 	switch {
 	case errors.As(err, &ref):
 		return CIMDDocument{}, ref
@@ -199,7 +199,7 @@ func (s *Service) storedClient(ctx context.Context, clientID string) (GetClientR
 
 // clientFor returns the client of an authorization request. A client id that is an https address and has no row yet
 // is registered from its metadata document when CIMD is on; a row of such a client older than the cache time is
-// refreshed from its document (a failed refresh keeps the row). A nil row means there is no such client; a *Refusal
+// refreshed from its document (a failed refresh keeps the row). A nil row means there is no such client; a *RefusalError
 // means the document could not be used.
 func (s *Service) clientFor(ctx context.Context, clientID string) (*GetClientRow, error) {
 	row, missing, err := s.storedClient(ctx, clientID)

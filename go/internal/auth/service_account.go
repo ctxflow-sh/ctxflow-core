@@ -174,7 +174,7 @@ func (s *Accounts) SignInEmail(ctx context.Context, in SignInEmailInput) (NewSes
 	return out, err
 }
 
-func tooLong(password string) *Failure {
+func tooLong(password string) *FailureError {
 	if len([]rune(password)) > PasswordMaxLength {
 		return errPasswordTooLong
 	}

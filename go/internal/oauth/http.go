@@ -65,7 +65,7 @@ func Register(a *api.API, svc *Service, sessions Sessions, log *slog.Logger) {
 
 // fail answers an error of the OAuth wire: the RFC 6749 body, or `{message}` for a refusal with no error code.
 func (rt *routes) fail(w http.ResponseWriter, err error) {
-	var ref *Refusal
+	var ref *RefusalError
 	var de *apierr.Error
 	switch {
 	case errors.As(err, &ref):
@@ -120,7 +120,7 @@ func (rt *routes) authorize(w http.ResponseWriter, r *http.Request) {
 func jsonBody(r *http.Request, v any) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if err != nil || len(body) > maxBody {
-		return &Refusal{Status: http.StatusRequestEntityTooLarge, Code: "invalid_request", Description: "Payload too large"}
+		return &RefusalError{Status: http.StatusRequestEntityTooLarge, Code: "invalid_request", Description: "Payload too large"}
 	}
 	if json.Unmarshal(body, v) != nil {
 		return refuse("invalid_request", "Invalid JSON body")
@@ -191,7 +191,7 @@ func tokenRequest(r *http.Request) (TokenRequest, error) {
 		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(h))
 		id, secret, found := strings.Cut(string(raw), ":")
 		if err != nil || !found {
-			return in, &Refusal{Status: 401, Code: "invalid_client", Description: "invalid Authorization header", Challenge: `Basic realm="oauth"`}
+			return in, &RefusalError{Status: 401, Code: "invalid_client", Description: "invalid Authorization header", Challenge: `Basic realm="oauth"`}
 		}
 		in.BasicID, _ = url.QueryUnescape(id)
 		in.BasicSecret, _ = url.QueryUnescape(secret)

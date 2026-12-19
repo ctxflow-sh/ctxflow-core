@@ -190,7 +190,7 @@ func keptAt(list []trimmed, i int) trimmed {
 	return trimmed{}
 }
 
-// assertCounts counts spans, events and links before any body is built; over a cap is TooLarge.
+// assertCounts counts spans, events and links before any body is built; over a cap is TooLargeError.
 func assertCounts(request *TraceRequest, limits Limits) error {
 	spans, events, links := 0, 0, 0
 	for _, resource := range request.ResourceSpans {
@@ -293,7 +293,7 @@ type batchBuilder struct {
 	out       Result
 }
 
-// ToLedgerBatch checks the whole request and returns what to append, or a Rejection (400) or TooLarge (413). The
+// ToLedgerBatch checks the whole request and returns what to append, or a RejectionError (400) or TooLargeError (413). The
 // content of spans, events and links and the status message are taken off the span; with storeText they are returned
 // as Texts, without it they are dropped and the span is accepted all the same. Content in a resource or scope is
 // rejected (they are shared by many spans and stored once). A known attribute with an invalid value, a bad id or

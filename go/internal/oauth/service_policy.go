@@ -344,7 +344,7 @@ type CIMDDocument struct {
 }
 
 // checkDCRMethods refuses the grants, the auth method and the key material a dynamic client may not use.
-func checkDCRMethods(body map[string]any) ([]string, *Refusal) {
+func checkDCRMethods(body map[string]any) ([]string, *RefusalError) {
 	if m, ok := body["token_endpoint_auth_method"]; ok && m != "none" {
 		return nil, refuse("invalid_client_metadata", `only public clients register themselves: token_endpoint_auth_method must be "none"`)
 	}
@@ -365,7 +365,7 @@ func checkDCRMethods(body map[string]any) ([]string, *Refusal) {
 }
 
 // checkDCRRedirects refuses a redirect list that is empty, long or not allowed.
-func checkDCRRedirects(body map[string]any, httpsHosts []string) ([]string, *Refusal) {
+func checkDCRRedirects(body map[string]any, httpsHosts []string) ([]string, *RefusalError) {
 	redirects, ok := stringList(body["redirect_uris"])
 	if !ok || len(redirects) == 0 || len(redirects) > maxRedirectURIs {
 		return nil, refuse("invalid_redirect_uri", fmt.Sprintf("redirect_uris must list from 1 to %d URIs", maxRedirectURIs))
@@ -377,7 +377,7 @@ func checkDCRRedirects(body map[string]any, httpsHosts []string) ([]string, *Ref
 }
 
 // checkDCRTexts refuses text fields that are too long or not text, and returns them by name.
-func checkDCRTexts(body map[string]any) (map[string]*string, *Refusal) {
+func checkDCRTexts(body map[string]any) (map[string]*string, *RefusalError) {
 	texts := map[string]*string{}
 	for key, limit := range dcrTextLimits {
 		v, ok := body[key]
@@ -396,7 +396,7 @@ func checkDCRTexts(body map[string]any) (map[string]*string, *Refusal) {
 	return texts, nil
 }
 
-func checkDCRContacts(body map[string]any) ([]string, *Refusal) {
+func checkDCRContacts(body map[string]any) ([]string, *RefusalError) {
 	c, ok := body["contacts"]
 	if !ok {
 		return nil, nil
@@ -408,7 +408,7 @@ func checkDCRContacts(body map[string]any) ([]string, *Refusal) {
 	return list, nil
 }
 
-func checkDCRScope(body map[string]any) *Refusal {
+func checkDCRScope(body map[string]any) *RefusalError {
 	s, _ := body["scope"].(string)
 	for sc := range strings.FieldsSeq(s) {
 		if !slices.Contains(supportedScopes, sc) {
@@ -434,7 +434,7 @@ func applicationType(body map[string]any, redirects []string) string {
 // LimitDynamicRegistration checks the body of a dynamic registration (RFC 7591) and returns the client to store:
 // only public clients, only the code and refresh grants, a redirect that allowedDCRRedirect accepts, no key
 // material, and bounded text. `metadata` is dropped, so a client cannot claim to come from the CLI.
-func LimitDynamicRegistration(body map[string]any, httpsHosts []string) (NewClient, *Refusal) {
+func LimitDynamicRegistration(body map[string]any, httpsHosts []string) (NewClient, *RefusalError) {
 	grants, refusal := checkDCRMethods(body)
 	if refusal != nil {
 		return NewClient{}, refusal

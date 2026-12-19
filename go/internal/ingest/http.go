@@ -228,8 +228,8 @@ func (h *Handler) accept(w http.ResponseWriter, r *http.Request, format WireForm
 
 // clientError answers a client mistake and reports whether it did; any other error is returned.
 func (h *Handler) clientError(w http.ResponseWriter, format WireFormat, err error) (bool, error) {
-	var tooLarge *TooLarge
-	var rejection *Rejection
+	var tooLarge *TooLargeError
+	var rejection *RejectionError
 	switch {
 	case errors.As(err, &tooLarge):
 		fail(w, format, http.StatusRequestEntityTooLarge, rpcInvalidArgument, tooLarge.Msg)
@@ -247,7 +247,7 @@ func (h *Handler) clientError(w http.ResponseWriter, format WireFormat, err erro
 }
 
 // readBody reads the request body and gunzips it when asked; nil when it is over the body limit (read or
-// decompressed) or inflates over maxGzipRatio times. A Rejection for a malformed gzip body.
+// decompressed) or inflates over maxGzipRatio times. A RejectionError for a malformed gzip body.
 func (h *Handler) readBody(w http.ResponseWriter, r *http.Request, gzipped bool) ([]byte, error) {
 	limit := h.limits.MaxBodyBytes
 	if r.ContentLength > limit {

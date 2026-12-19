@@ -165,7 +165,7 @@ func (s *Service) sendInvitation(ctx context.Context, inv Invitation, org Organi
 	})
 	if err != nil {
 		s.log.Error("auth: could not send the invitation", "error", err.Error())
-		return &Failure{Status: statusServerError, Message: "We could not send the invitation email. Try again later."}
+		return &FailureError{Status: statusServerError, Message: "We could not send the invitation email. Try again later."}
 	}
 	return nil
 }

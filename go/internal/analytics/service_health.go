@@ -350,7 +350,6 @@ type healthInputs struct {
 	days                                          []string
 }
 
-
 // assembleHealth builds the response from the readings.
 func assembleHealth(ctx context.Context, tx db.TenantTx, env db.Environment, in healthInputs) (HealthSummary, error) {
 	w := in.window

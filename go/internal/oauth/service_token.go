@@ -39,7 +39,7 @@ func (in TokenRequest) credentials() (id, secret, method string) {
 	return in.Form.Get("client_id"), "", ""
 }
 
-func (in TokenRequest) invalidClient(text string) *Refusal {
+func (in TokenRequest) invalidClient(text string) *RefusalError {
 	r := refuse("invalid_client", text)
 	if in.HasBasic {
 		r.Status, r.Challenge = 401, `Basic realm="oauth"`

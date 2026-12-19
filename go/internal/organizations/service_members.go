@@ -99,7 +99,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Member, error) {
 		roles := ParseRoleList(in.Roles...)
 		if len(roles) == 0 {
-			return Member{}, &Failure{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
+			return Member{}, &FailureError{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
 		}
 		id, self, err := callerMember(ctx, tx, c, in.OrganizationID)
 		if err != nil {

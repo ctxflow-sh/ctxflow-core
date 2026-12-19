@@ -201,19 +201,19 @@ func ValidEmail(email string) bool {
 	return emailShape.MatchString(email) && !strings.HasPrefix(email, ".") && !strings.Contains(email, "..")
 }
 
-// Failure is an answer of the /api/auth routes, a status, a code
+// FailureError is an answer of the /api/auth routes, a status, a code
 // (empty for a rule of ctxflow, which answers a message only) and a message.
-type Failure struct {
+type FailureError struct {
 	Status  int
 	Code    string
 	Message string
 }
 
 // Error implements error.
-func (f *Failure) Error() string { return f.Message }
+func (f *FailureError) Error() string { return f.Message }
 
-func failure(status int, code, message string) *Failure {
-	return &Failure{Status: status, Code: code, Message: message}
+func failure(status int, code, message string) *FailureError {
+	return &FailureError{Status: status, Code: code, Message: message}
 }
 
 // The failures the routes answer, with their codes and messages.
@@ -229,7 +229,7 @@ var (
 )
 
 // checkPasswordLength refuses a password outside the limits.
-func checkPasswordLength(password string) *Failure {
+func checkPasswordLength(password string) *FailureError {
 	switch n := len([]rune(password)); {
 	case n < PasswordMinLength:
 		return errPasswordTooShort

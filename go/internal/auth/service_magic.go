@@ -26,7 +26,7 @@ type magicRecord struct {
 	Name  string `json:"name,omitempty"`
 }
 
-var errMailDelivery = func(what string) *Failure {
+var errMailDelivery = func(what string) *FailureError {
 	return failure(500, "", "We could not send the "+what+" email. Try again later.")
 }
 

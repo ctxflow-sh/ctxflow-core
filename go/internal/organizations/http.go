@@ -97,7 +97,7 @@ func RegisterAuth(a *api.API, svc *Service, sessions Sessions, log *slog.Logger)
 func (rt *routes) serve(w http.ResponseWriter, r *http.Request, path string, h func(*call) (any, error)) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if err != nil || len(body) > maxBody {
-		rt.fail(w, r, &Failure{Status: http.StatusRequestEntityTooLarge, Message: "Payload too large"})
+		rt.fail(w, r, &FailureError{Status: http.StatusRequestEntityTooLarge, Message: "Payload too large"})
 		return
 	}
 	c := &call{rt: rt, r: r, body: body}
@@ -118,10 +118,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	httpserver.WriteJSON(w, status, v)
 }
 
-// fail answers an error with the error envelope: a Failure with its code (the code of its status when it has none), a
+// fail answers an error with the error envelope: a FailureError with its code (the code of its status when it has none), a
 // plan limit with its data, a rule of ctxflow with its message, anything else as a logged 500.
 func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
-	var f *Failure
+	var f *FailureError
 	var de *apierr.Error
 	switch {
 	case errors.As(err, &f):
@@ -142,17 +142,17 @@ func (c *call) decode(v any) error {
 		return nil
 	}
 	if ct := strings.ToLower(c.r.Header.Get("Content-Type")); !strings.HasPrefix(ct, "application/json") {
-		return &Failure{Status: http.StatusUnsupportedMediaType, Code: "UNSUPPORTED_MEDIA_TYPE", Message: "Content-Type must be application/json"}
+		return &FailureError{Status: http.StatusUnsupportedMediaType, Code: "UNSUPPORTED_MEDIA_TYPE", Message: "Content-Type must be application/json"}
 	}
 	if err := json.Unmarshal(c.body, v); err != nil {
-		return &Failure{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "Invalid JSON body"}
+		return &FailureError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "Invalid JSON body"}
 	}
 	return nil
 }
 
 // missing is the refusal of a required field of the body that is absent.
-func missing(field string) *Failure {
-	return &Failure{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "[body." + field + "] Invalid input: expected string, received undefined"}
+func missing(field string) *FailureError {
+	return &FailureError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "[body." + field + "] Invalid input: expected string, received undefined"}
 }
 
 // caller is the session of the request as a Caller: 401 when there is none.

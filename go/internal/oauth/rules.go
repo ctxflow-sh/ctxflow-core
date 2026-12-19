@@ -202,9 +202,9 @@ func Encrypt(secret, data string) (string, error) {
 	return hex.EncodeToString(aead.Seal(nonce, nonce, []byte(data), nil)), nil
 }
 
-// Refusal is an error of the OAuth wire (RFC 6749 5.2): a status, an error code and a description. Challenge asks for
+// RefusalError is an error of the OAuth wire (RFC 6749 5.2): a status, an error code and a description. Challenge asks for
 // a WWW-Authenticate header with that value.
-type Refusal struct {
+type RefusalError struct {
 	Status      int
 	Code        string
 	Description string
@@ -212,11 +212,11 @@ type Refusal struct {
 }
 
 // Error implements error.
-func (r *Refusal) Error() string { return r.Code + ": " + r.Description }
+func (r *RefusalError) Error() string { return r.Code + ": " + r.Description }
 
 // refuse is a 400 refusal.
-func refuse(code, description string) *Refusal {
-	return &Refusal{Status: 400, Code: code, Description: description}
+func refuse(code, description string) *RefusalError {
+	return &RefusalError{Status: 400, Code: code, Description: description}
 }
 
 // AuthServerMetadata is the RFC 8414 authorization server metadata document, with only what this server serves.

@@ -27,16 +27,16 @@ const (
 	statusServerError  = 500
 )
 
-// Failure is an error: a status, a code (empty for a rule of ctxflow, which answers a
+// FailureError is an error: a status, a code (empty for a rule of ctxflow, which answers a
 // message only) and a message.
-type Failure struct {
+type FailureError struct {
 	Status  int
 	Code    string
 	Message string
 }
 
 // Error implements error.
-func (f *Failure) Error() string { return f.Message }
+func (f *FailureError) Error() string { return f.Message }
 
 // messages are the messages of the codes of the organization plugin that this module answers.
 var messages = map[string]string{
@@ -71,23 +71,23 @@ var messages = map[string]string{
 }
 
 // refuse is the failure of a code, with the message of the code.
-func refuse(status int, code string) *Failure {
-	return &Failure{Status: status, Code: code, Message: messages[code]}
+func refuse(status int, code string) *FailureError {
+	return &FailureError{Status: status, Code: code, Message: messages[code]}
 }
 
 // refuseWith is a failure with a message of its own.
-func refuseWith(status int, code, message string) *Failure {
-	return &Failure{Status: status, Code: code, Message: message}
+func refuseWith(status int, code, message string) *FailureError {
+	return &FailureError{Status: status, Code: code, Message: message}
 }
 
 // Failures that carry a message only: the rules of ctxflow that run before the checks of the roles.
 var (
-	errForbidden       = &Failure{Status: statusForbidden, Message: "Forbidden"}
-	errOwnerOnly       = &Failure{Status: statusForbidden, Message: "Only an owner can change or remove an owner."}
-	errLastOwner       = &Failure{Status: statusConflict, Message: "The organization needs at least one owner: transfer ownership first."}
-	errOrgDeleted      = &Failure{Status: statusForbidden, Message: "This organization was deleted."}
-	errBadOrgName      = &Failure{Status: statusBadRequest, Message: "The organization name must be 1-80 characters, without control characters."}
-	errDeletionOff     = &Failure{Status: statusNotFound, Code: "ORGANIZATION_DELETION_DISABLED", Message: "Organization deletion is disabled"}
+	errForbidden       = &FailureError{Status: statusForbidden, Message: "Forbidden"}
+	errOwnerOnly       = &FailureError{Status: statusForbidden, Message: "Only an owner can change or remove an owner."}
+	errLastOwner       = &FailureError{Status: statusConflict, Message: "The organization needs at least one owner: transfer ownership first."}
+	errOrgDeleted      = &FailureError{Status: statusForbidden, Message: "This organization was deleted."}
+	errBadOrgName      = &FailureError{Status: statusBadRequest, Message: "The organization name must be 1-80 characters, without control characters."}
+	errDeletionOff     = &FailureError{Status: statusNotFound, Code: "ORGANIZATION_DELETION_DISABLED", Message: "Organization deletion is disabled"}
 	errUnauthenticated = refuse(statusUnauthorized, "UNAUTHORIZED")
 	errOrgNotFound     = refuse(statusBadRequest, "ORGANIZATION_NOT_FOUND")
 	errNoActive        = refuse(statusBadRequest, "NO_ACTIVE_ORGANIZATION")
@@ -143,8 +143,8 @@ func unknownRoles(roles []string) []string {
 }
 
 // roleNotFound is the 400 for roles that do not exist: no code, the message starts with the code.
-func roleNotFound(roles []string) *Failure {
-	return &Failure{Status: statusBadRequest, Message: "ROLE_NOT_FOUND: " + strings.Join(roles, ", ")}
+func roleNotFound(roles []string) *FailureError {
+	return &FailureError{Status: statusBadRequest, Message: "ROLE_NOT_FOUND: " + strings.Join(roles, ", ")}
 }
 
 // mayDo reports whether any role of a stored role value allows the permission.
@@ -166,7 +166,7 @@ func canViewInvitations(roleValue string) bool {
 var nameForbidden = regexp.MustCompile(`[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]`)
 
 // CheckOrganizationName trims the name and refuses one that is empty, over 80 characters or holds control characters.
-func CheckOrganizationName(name string) (string, *Failure) {
+func CheckOrganizationName(name string) (string, *FailureError) {
 	trimmed := strings.TrimFunc(name, unicode.IsSpace)
 	if n := utf8.RuneCountInString(trimmed); n < 1 || n > 80 || nameForbidden.MatchString(trimmed) {
 		return "", errBadOrgName
@@ -224,7 +224,7 @@ func ownerStats(members []memberRow, actorID string) (actor *memberRow, owners i
 // checkMemberChange enforces the last-owner and admin-owner rules before the checks of the roles, which answer 400
 // or 401: 403 when an admin touches an owner or grants owner, 409 when the change would leave no owner. A target it
 // does not find is left to the endpoint. target is nil when the request names none.
-func checkMemberChange(c memberChange, members []memberRow, target *memberRow) *Failure {
+func checkMemberChange(c memberChange, members []memberRow, target *memberRow) *FailureError {
 	actor, owners := ownerStats(members, c.actorID)
 	switch {
 	case actor == nil:
@@ -242,7 +242,7 @@ func checkMemberChange(c memberChange, members []memberRow, target *memberRow) *
 
 // checkTouch is the check of a change to a member that exists: the permission of the actor, who may touch an owner and
 // the last owner.
-func checkTouch(c memberChange, actor, target memberRow, owners int) *Failure {
+func checkTouch(c memberChange, actor, target memberRow, owners int) *FailureError {
 	want := auth.Permissions{"member": {"update"}}
 	if c.path == pathRemove {
 		want = auth.Permissions{"member": {"delete"}}

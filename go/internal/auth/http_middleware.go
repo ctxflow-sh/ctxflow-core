@@ -256,7 +256,7 @@ func needsOriginCheck(r *http.Request, rel string) bool {
 }
 
 // checkOrigin refuses a request whose Origin (or Referer) is not the app.
-func checkOrigin(r *http.Request, appOrigin string) *Failure {
+func checkOrigin(r *http.Request, appOrigin string) *FailureError {
 	sender := r.Header.Get("Origin")
 	if sender == "" {
 		sender = r.Header.Get("Referer")
@@ -272,6 +272,6 @@ func checkOrigin(r *http.Request, appOrigin string) *Failure {
 
 // writeFailure answers with the error envelope of the API: the code of the rule (the code of the status when it has
 // none) and its message.
-func writeFailure(w http.ResponseWriter, f *Failure) {
+func writeFailure(w http.ResponseWriter, f *FailureError) {
 	api.WriteError(w, api.ErrorBody{Status: f.Status, Code: f.Code, Message: f.Message})
 }

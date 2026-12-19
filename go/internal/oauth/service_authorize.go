@@ -92,7 +92,7 @@ func (s *Service) RequestOf(rawQuery string, sess *Session) AuthorizeRequest {
 }
 
 // Authorize runs the authorization request and returns where to send the browser: the client with a code or an
-// error, the login page, the consent page, or the error page. A *Refusal is an answer with no redirect.
+// error, the login page, the consent page, or the error page. A *RefusalError is an answer with no redirect.
 func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (string, error) {
 	q := cloneValues(in.Params)
 	client, early, err := s.requestClient(ctx, q)
@@ -342,13 +342,13 @@ func cloneValues(v url.Values) url.Values {
 // the user is a live member of it. FORBIDDEN (a 403 with a message) otherwise.
 func (s *Service) consentOrganization(ctx context.Context, sess *Session) (string, error) {
 	if sess.ActiveOrganizationID == "" {
-		return "", &Refusal{Status: 403, Description: "Choose an organization before approving the app"}
+		return "", &RefusalError{Status: 403, Description: "Choose an organization before approving the app"}
 	}
 	var out string
 	err := s.read(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		m, err := membershipOfTx(ctx, tx, sess.UserID, sess.ActiveOrganizationID)
 		if errors.Is(err, errGone) || (err == nil && m.Deleted) {
-			return &Refusal{Status: 403, Description: "Not a member of the chosen organization"}
+			return &RefusalError{Status: 403, Description: "Not a member of the chosen organization"}
 		}
 		out = sess.ActiveOrganizationID
 		return err
@@ -434,7 +434,7 @@ func (s *Service) verified(raw string) (SignedQuery, error) {
 	return sq, nil
 }
 
-var errUnauthorized = &Refusal{Status: 401, Description: "Unauthorized"}
+var errUnauthorized = &RefusalError{Status: 401, Description: "Unauthorized"}
 
 // Consent records or refuses the consent of the user and goes on with the authorization.
 func (s *Service) Consent(ctx context.Context, in ConsentRequest) (string, error) {
