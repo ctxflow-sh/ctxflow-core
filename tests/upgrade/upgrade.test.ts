@@ -108,6 +108,13 @@ const serverEnv = (): Record<string, string> => ({
   CTXFLOW_SIGNUP: "open",
 });
 
+/** The previous release reads the old names of the two variables; the current one accepts both sets when both are set. */
+const previousReleaseEnv = (): Record<string, string> => ({
+  ...serverEnv(),
+  BETTER_AUTH_SECRET: AUTH_SECRET,
+  BETTER_AUTH_URL: APP_URL,
+});
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 beforeAll(async () => {
@@ -266,7 +273,7 @@ describe("upgrade from the previous release image to the current one", () => {
       CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
     });
     expect(migrate.status, migrate.output).toBe(0);
-    current = await stack.serve("old", FROM_IMAGE, serverEnv());
+    current = await stack.serve("old", FROM_IMAGE, previousReleaseEnv());
   });
 
   it("creates an organization, a project and API keys through the HTTP API", async () => {
