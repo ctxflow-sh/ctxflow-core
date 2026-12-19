@@ -78,4 +78,26 @@ describe("environment health", () => {
       Number(T0 + 5n * HOUR),
     );
   }, 120_000);
+
+  it("lastTurnAt stays the newest turn after a backfill of many older turns received later", async () => {
+    const t = await seedTenant(admin, "last-turn-backfill");
+    const cookie = await seedSession(admin, t);
+    expect((await postTraces(server, t.secret, turn(1, 50))).status).toBe(200);
+    // One request with 40 older turns, all received after the newest one.
+    const backfill = {
+      resourceSpans: Array.from(
+        { length: 40 },
+        (_, i) => turn(i + 2, i).resourceSpans[0],
+      ),
+    };
+    expect((await postTraces(server, t.secret, backfill)).status).toBe(200);
+    const health = await getJson<{ lastTurnAt: string | null }>(
+      server,
+      cookie,
+      `/api/v1/environments/${t.environmentId}/health?${WINDOW}`,
+    );
+    expect(new Date(health.lastTurnAt ?? "").getTime()).toBe(
+      Number(T0 + 50n * HOUR),
+    );
+  }, 120_000);
 });

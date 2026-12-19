@@ -144,20 +144,15 @@ select exists (
 )::boolean as found;
 
 -- name: LastActivity :many
--- The start of the newest activity span of the environment. Narrow first: the last 1000 spans received (one backward
--- probe of index I1, which covers started_at), then the latest of their start. The newest received span is not always
--- the newest started one (spans arrive out of order), so the latest is taken over a small batch, not over the first row.
-select r.started_at
-from (
-  select s.started_at
-  from span s
-  where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
-    and s.received_at >= @floor_at::timestamptz
-    and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
-  order by s.received_at desc limit 1000
-) r
-where r.started_at is not null
-order by r.started_at desc limit 1;
+-- The start of the newest activity span of the environment: one backward probe of index span_activity_started_idx
+-- (started_at descending, same predicate as I1), with the retention floor as a filter.
+select s.started_at
+from span s
+where s.tenant_id = @tenant_id and s.project_id = @project_id and s.environment_id = @environment_id
+  and s.started_at is not null
+  and s.received_at >= @floor_at::timestamptz
+  and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
+order by s.started_at desc limit 1;
 
 -- name: TurnsByDay :many
 -- Turns per UTC day of their start, over the window turn set (step turns are not counted).

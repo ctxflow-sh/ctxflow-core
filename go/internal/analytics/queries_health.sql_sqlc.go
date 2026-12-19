@@ -403,17 +403,13 @@ func (q *Queries) KeyRejections(ctx context.Context, arg KeyRejectionsParams) ([
 }
 
 const lastActivity = `-- name: LastActivity :many
-select r.started_at
-from (
-  select s.started_at
-  from span s
-  where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3
-    and s.received_at >= $4::timestamptz
-    and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
-  order by s.received_at desc limit 1000
-) r
-where r.started_at is not null
-order by r.started_at desc limit 1
+select s.started_at
+from span s
+where s.tenant_id = $1 and s.project_id = $2 and s.environment_id = $3
+  and s.started_at is not null
+  and s.received_at >= $4::timestamptz
+  and (s.turn_kind = 'agent' or s.llm_operation is not null or s.tool_name is not null or s.tool_kind is not null)
+order by s.started_at desc limit 1
 `
 
 type LastActivityParams struct {
@@ -423,9 +419,8 @@ type LastActivityParams struct {
 	FloorAt       time.Time
 }
 
-// The start of the newest activity span of the environment. Narrow first: the last 1000 spans received (one backward
-// probe of index I1, which covers started_at), then the latest of their start. The newest received span is not always
-// the newest started one (spans arrive out of order), so the latest is taken over a small batch, not over the first row.
+// The start of the newest activity span of the environment: one backward probe of index span_activity_started_idx
+// (started_at descending, same predicate as I1), with the retention floor as a filter.
 func (q *Queries) LastActivity(ctx context.Context, arg LastActivityParams) ([]*time.Time, error) {
 	rows, err := q.db.Query(ctx, lastActivity,
 		arg.TenantID,
