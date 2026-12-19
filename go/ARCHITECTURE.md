@@ -138,8 +138,9 @@ already hidden from every read.
   appended after the start run), by `ctxflow span rebuild` and by `ctxflow sweep span:rebuild`. It is not registered when
   `CTXFLOW_UPGRADE_MODE` is `manual`, and `CTXFLOW_JOBS=off` skips the run at start (the status kick still works).
 - Every run takes the transaction-level advisory lock `pg_try_advisory_xact_lock(hashtextextended('ctxflow:job:<name>', 0))`
-  in a transaction on a dedicated pooled connection. That transaction stays open and idle for the whole run, while the
-  job works on other connections, and ends (rollback) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer):
+  in a transaction on a dedicated connection that is opened for the run, outside the app pool (a lock held on a pool
+  connection could starve the job's own work of connections). That transaction stays open and idle for the whole run,
+  while the job works on pool connections, and ends (rollback, then the connection closes) after it. It is not a session-level lock because that is unsafe behind a transaction-mode pooler (PgBouncer):
   the lock could stay on a server connection that the pooler hands to another client, and the unlock could hit another
   backend. A transaction is pinned to one server connection, so this lock is safe there. The claim sets when a job
   starts; the lock keeps a claimed run, a "Delete now" kick, `ctxflow sweep` and the test-build route from running one
