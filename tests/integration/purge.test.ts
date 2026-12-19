@@ -316,7 +316,7 @@ describe("purge: delete an environment with data", () => {
   }, 60_000);
 });
 
-const AUTH = "/api/auth";
+const AUTH = "/api/v1/auth";
 const EMPTY_TRACES = { resourceSpans: [] };
 
 /** Adds an API key to the environment of `t`; `revokedBy` is 'hand' for a key revoked 3 days ago. */

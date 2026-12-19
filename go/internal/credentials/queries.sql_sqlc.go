@@ -121,7 +121,7 @@ type InsertKeyRow struct {
 	Metadata    *string
 }
 
-// Stores a new credential the way the api-key plugin of better-auth does: the hash of the secret, its first
+// Stores a new credential in its stored format: the hash of the secret, its first
 // characters, no per-key rate limit (the core counts requests itself) and the metadata as JSON text.
 func (q *Queries) InsertKey(ctx context.Context, arg InsertKeyParams) (InsertKeyRow, error) {
 	row := q.db.QueryRow(ctx, insertKey,

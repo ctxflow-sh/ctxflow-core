@@ -87,25 +87,7 @@ func LoadServe() (Serve, error) {
 	err := env.Parse(&cfg)
 	cfg.DatabaseURL = strings.TrimSpace(cfg.DatabaseURL)
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
-	return cfg, errors.Join(err, cfg.validateRenamed(os.Getenv), cfg.validate())
-}
-
-// renamedVars maps a variable name that no longer exists to its replacement.
-var renamedVars = [][2]string{
-	{"BETTER_AUTH_SECRET", "CTXFLOW_AUTH_SECRET"},
-	{"BETTER_AUTH_URL", "CTXFLOW_BASE_URL"},
-}
-
-// validateRenamed reports an old variable name that is set while its replacement is not, so that an upgrade fails with
-// a clear message instead of a generic "must be set" one.
-func (c Serve) validateRenamed(getenv func(string) string) error {
-	var errs []error
-	for _, r := range renamedVars {
-		if getenv(r[0]) != "" && getenv(r[1]) == "" {
-			errs = append(errs, fmt.Errorf("%s was renamed to %s: set the new name", r[0], r[1]))
-		}
-	}
-	return errors.Join(errs...)
+	return cfg, errors.Join(err, cfg.validate())
 }
 
 // defaultStatementTimeout is the statement_timeout of request transactions when CTXFLOW_DB_STATEMENT_TIMEOUT is unset.

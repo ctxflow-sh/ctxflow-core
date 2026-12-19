@@ -50,7 +50,7 @@ export const AUTH_SECRET = "integration-test-secret-0123456789abcdef";
 
 /**
  * Inserts a member of the tenant (an owner unless `role` says otherwise, with a random verified `email` unless given) with a live session (as the superuser) and returns the `Cookie`
- * header of that session: the token signed as Better Auth signs it (HMAC-SHA256, base64).
+ * header of that session: the token signed as the server signs it (HMAC-SHA256, base64).
  */
 export async function seedSession(
   admin: postgres.Sql,
@@ -72,7 +72,7 @@ export async function seedSession(
   const signature = createHmac("sha256", authSecret)
     .update(token)
     .digest("base64");
-  return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
+  return `ctxflow.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
 }
 
 /** Adds a second environment, with its own active API key, to the project of `tenant`. */
@@ -109,7 +109,7 @@ export async function seedUser(
     .update(token)
     .digest("base64");
   return {
-    cookie: `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`,
+    cookie: `ctxflow.session_token=${encodeURIComponent(`${token}.${signature}`)}`,
     userId,
     email,
   };

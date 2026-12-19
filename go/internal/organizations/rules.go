@@ -1,5 +1,5 @@
 // Package organizations serves the organizations, members and invitations of the instance: the
-// better-auth organization plugin on /api/auth/organization/*, on the same wire, with the rules of ctxflow on top
+// organization operations of the browser session on /api/v1/auth/organization/*, with the rules of ctxflow on top
 // (limits, the last owner, the deleted marker), and the organization operations of /api/v1 that are not a delete
 // (the transfer of ownership and the preview of an invitation). The delete itself belongs to internal/purge.
 package organizations
@@ -27,7 +27,7 @@ const (
 	statusServerError  = 500
 )
 
-// Failure is an error in the shape of better-auth: a status, a code (empty for a rule of ctxflow, which answers a
+// Failure is an error: a status, a code (empty for a rule of ctxflow, which answers a
 // message only) and a message.
 type Failure struct {
 	Status  int
@@ -70,7 +70,7 @@ var messages = map[string]string{
 	"UNAUTHORIZED":  "Unauthorized",
 }
 
-// refuse is the failure of a code of better-auth, with the message of the code.
+// refuse is the failure of a code, with the message of the code.
 func refuse(status int, code string) *Failure {
 	return &Failure{Status: status, Code: code, Message: messages[code]}
 }
@@ -80,7 +80,7 @@ func refuseWith(status int, code, message string) *Failure {
 	return &Failure{Status: status, Code: code, Message: message}
 }
 
-// Failures that carry a message only: the rules of ctxflow that run before the checks of better-auth.
+// Failures that carry a message only: the rules of ctxflow that run before the checks of the roles.
 var (
 	errForbidden       = &Failure{Status: statusForbidden, Message: "Forbidden"}
 	errOwnerOnly       = &Failure{Status: statusForbidden, Message: "Only an owner can change or remove an owner."}
@@ -221,7 +221,7 @@ func ownerStats(members []memberRow, actorID string) (actor *memberRow, owners i
 	return actor, owners
 }
 
-// checkMemberChange enforces the last-owner and admin-owner rules before the checks of better-auth, which answer 400
+// checkMemberChange enforces the last-owner and admin-owner rules before the checks of the roles, which answer 400
 // or 401: 403 when an admin touches an owner or grants owner, 409 when the change would leave no owner. A target it
 // does not find is left to the endpoint. target is nil when the request names none.
 func checkMemberChange(c memberChange, members []memberRow, target *memberRow) *Failure {

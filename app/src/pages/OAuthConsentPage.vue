@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAuthClient } from "@/composables/useAuthClient";
+import { setActiveOrganization } from "@/generated/api/sdk.gen";
 import { useSession } from "@/composables/useSession";
 import { errorMessage, isNotFound } from "@/lib/errors";
 import {
@@ -102,11 +102,13 @@ async function approve(): Promise<void> {
   try {
     const organizationChanged = target.id !== activeOrganizationId.value;
     // Always: the consent binds to the active organization of the session, which another tab may have changed.
-    const { error } = await useAuthClient().organization.setActive({
-      organizationId: target.id,
+    const { error } = await setActiveOrganization({
+      body: { organizationId: target.id },
     });
     if (error)
-      throw new Error(error.message ?? "Could not choose the organization.");
+      throw new Error(
+        errorMessage(error, "Could not choose the organization."),
+      );
     leave(
       await approveConsent(location.search, {
         resume: organizationChanged || !isApprovalStep(location.search),

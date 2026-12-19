@@ -14,7 +14,7 @@ WHERE config_id = @config_id AND reference_id = @reference_id AND id = @id
 RETURNING id, name, start, reference_id, enabled, expires_at, last_request, created_at, updated_at, metadata;
 
 -- name: InsertKey :one
--- Stores a new credential the way the api-key plugin of better-auth does: the hash of the secret, its first
+-- Stores a new credential in its stored format: the hash of the secret, its first
 -- characters, no per-key rate limit (the core counts requests itself) and the metadata as JSON text.
 INSERT INTO apikey (
   id, config_id, name, start, reference_id, prefix, key, enabled,

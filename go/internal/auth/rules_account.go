@@ -130,7 +130,7 @@ const (
 	PasswordMaxLength = 128
 )
 
-// scrypt parameters of better-auth.
+// scrypt parameters of the stored password hashes: N=16384, r=16, p=1, keylen 64.
 const (
 	scryptN   = 16384
 	scryptR   = 16
@@ -138,7 +138,7 @@ const (
 	scryptLen = 64
 )
 
-// HashPassword returns the stored form of a password, as better-auth writes it: `saltHex:keyHex`,
+// HashPassword returns the stored form of a password, as stored: `saltHex:keyHex`,
 // scrypt over the NFKC-normalized password with the salt text as the salt.
 func HashPassword(password string) (string, error) {
 	raw := make([]byte, 16)
@@ -181,7 +181,7 @@ const (
 	alphaMagic = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
 
-// NewID returns an id as better-auth makes them: 32 letters and digits.
+// NewID returns an id of 32 letters and digits.
 func NewID() (string, error) { return randx.String(32, alphaID) }
 
 // Lifetimes of the account flows.
@@ -201,7 +201,7 @@ func ValidEmail(email string) bool {
 	return emailShape.MatchString(email) && !strings.HasPrefix(email, ".") && !strings.Contains(email, "..")
 }
 
-// Failure is an answer of the /api/auth routes, in the shape better-auth uses: a status, a code
+// Failure is an answer of the /api/auth routes, a status, a code
 // (empty for a rule of ctxflow, which answers a message only) and a message.
 type Failure struct {
 	Status  int
@@ -216,7 +216,7 @@ func failure(status int, code, message string) *Failure {
 	return &Failure{Status: status, Code: code, Message: message}
 }
 
-// The failures better-auth answers, with its codes and messages.
+// The failures the routes answer, with their codes and messages.
 var (
 	errInvalidCredentials = failure(401, "INVALID_EMAIL_OR_PASSWORD", "Invalid email or password")
 	errInvalidPassword    = failure(400, "INVALID_PASSWORD", "Invalid password")

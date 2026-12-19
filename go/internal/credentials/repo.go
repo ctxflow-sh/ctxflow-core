@@ -1,6 +1,6 @@
 // Package credentials manages the programmatic credentials of the API: the service keys of an
 // organization (CI) and the personal access tokens of a user (scripts). It writes the rows of the
-// better-auth api-key plugin in the format the plugin stores, so existing
+// api key table in its stored format, so existing
 // keys stay valid; checking a key on a request is the auth module.
 package credentials
 

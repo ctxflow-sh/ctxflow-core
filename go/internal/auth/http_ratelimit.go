@@ -15,15 +15,15 @@ type rateRule struct {
 	max    int
 }
 
-// ruleFor is the rate rule of an /api/auth path (relative to /api/auth), as better-auth sets it: ten
+// ruleFor is the rate rule of an /api/auth path (relative to /api/auth): ten
 // seconds and 100 requests, three for the sign-in, sign-up and password change routes, five a
 // minute for the magic link, and the OAuth server routes.
 //
-// Reading one's own session (`/get-session`) has no rule: it needs the session cookie, guesses nothing, and the app
+// Reading one's own session (`/session`) has no rule: it needs the session cookie, guesses nothing, and the app
 // calls it on every page, so a shared client address (a whole organization behind one proxy) must not lock it out.
 func ruleFor(path string) (rateRule, bool) {
 	switch {
-	case path == "/get-session":
+	case path == "/session":
 		return rateRule{}, false
 	// The OAuth endpoints, a minute window each.
 	case path == "/oauth2/token":
@@ -51,7 +51,7 @@ type rateEntry struct {
 	expires time.Time
 }
 
-// limiter counts requests per client address and path in memory, like the default store of better-auth.
+// limiter counts requests per client address and path in memory (a fixed window per key).
 //
 // The store is per process: with N replicas the limits are N times higher, and a restart resets them.
 type limiter struct {

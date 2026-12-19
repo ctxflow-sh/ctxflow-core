@@ -29,7 +29,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-const AUTH = "/api/auth/organization";
+const AUTH = "/api/v1/auth/organization";
 
 let clients = 0;
 /** `api` of `world.ts` from a new client address each time (or from `fixedIp`). */
@@ -89,7 +89,7 @@ const memberRows = (tenantId: string) =>
 const hoursFromNow = (date: Date): number =>
   (date.getTime() - Date.now()) / 3_600_000;
 
-/** `code` of a Better Auth error body (`{ code, message }`). */
+/** `code` of an error body (`{ code, message }`). */
 function codeOf(body: unknown): unknown {
   return typeof body === "object" && body !== null && "code" in body
     ? body.code
@@ -335,7 +335,7 @@ describe("invitation lifecycle", () => {
       server,
       { cookie: invitee.cookie },
       "GET",
-      "/api/auth/get-session",
+      "/api/v1/auth/session",
     );
     expect(session.body).toMatchObject({
       session: { activeOrganizationId: tenant.tenantId },

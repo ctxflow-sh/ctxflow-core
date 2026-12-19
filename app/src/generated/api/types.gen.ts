@@ -1908,8 +1908,17 @@ export type AnalyticsWriteStepBody = {
     status: 'ok' | 'failed';
 };
 
+export type AuthChangePasswordBody = {
+    currentPassword: string | null;
+    newPassword: string | null;
+};
+
 export type AuthCreatedAccountBody = {
     userId: string;
+};
+
+export type AuthDeleteUserBody = {
+    callbackURL?: string;
 };
 
 export type AuthJoinBody = {
@@ -1917,6 +1926,19 @@ export type AuthJoinBody = {
     invitationId: string;
     name: string;
     password: string;
+};
+
+export type AuthMagicLinkBody = {
+    callbackURL?: string;
+    email: string | null;
+    errorCallbackURL?: string;
+    name?: string;
+    newUserCallbackURL?: string;
+};
+
+export type AuthMessageBody = {
+    message: string;
+    success: boolean;
 };
 
 export type AuthNewAccountBody = {
@@ -1939,6 +1961,73 @@ export type AuthProvidersBody = {
     password: boolean;
     setupAdminConfigured: boolean;
     setupOpen: boolean;
+};
+
+export type AuthSessionBody = {
+    session: AuthSessionJson;
+    user: AuthUserJson;
+};
+
+export type AuthSessionJson = {
+    activeOrganizationId: string | null;
+    createdAt: string;
+    expiresAt: string;
+    id: string;
+    ipAddress: string | null;
+    token: string;
+    updatedAt: string;
+    userAgent: string | null;
+    userId: string;
+};
+
+export type AuthSignInBody = {
+    redirect: boolean;
+    token: string;
+    url?: string;
+    user: AuthUserJson;
+};
+
+export type AuthSignInEmailBody = {
+    callbackURL?: string;
+    email: string | null;
+    password: string | null;
+    rememberMe?: boolean;
+};
+
+export type AuthSignInSocialBody = {
+    callbackURL?: string;
+    disableRedirect?: boolean;
+    errorCallbackURL?: string;
+    newUserCallbackURL?: string;
+    provider: string | null;
+};
+
+export type AuthSocialStartBody = {
+    redirect: boolean;
+    url: string;
+};
+
+export type AuthStatusBody = {
+    status: boolean;
+};
+
+export type AuthSuccessBody = {
+    success: boolean;
+};
+
+export type AuthTokenBody = {
+    token: string;
+    user: AuthUserJson;
+};
+
+export type AuthUserJson = {
+    createdAt: string;
+    email: string;
+    emailVerified: boolean;
+    id: string;
+    image: string | null;
+    name: string;
+    updatedAt: string;
 };
 
 export type CertInputBody = {
@@ -2449,6 +2538,11 @@ export type OrgOutputBody = {
     orgId: string;
 };
 
+export type OrganizationsAcceptedJson = {
+    invitation: OrganizationsInvitationJson;
+    member: OrganizationsMemberJson | null;
+};
+
 export type OrganizationsAccountDeleteImpactBody = {
     blockedBy: Array<OrganizationsBlockingBody>;
     impact: OrganizationsAccountImpactBody;
@@ -2475,10 +2569,65 @@ export type OrganizationsBlockingBody = {
     };
 };
 
+export type OrganizationsCreateBody = {
+    keepCurrentActiveOrganization?: boolean;
+    logo?: string;
+    name: string | null;
+    slug: string | null;
+};
+
+export type OrganizationsCreatedOrgJson = {
+    createdAt: string;
+    id: string;
+    logo: string | null;
+    members: Array<OrganizationsMemberJson>;
+    name: string;
+    slug: string;
+};
+
 export type OrganizationsDeleteOrganizationBody = {
     activeOrganizationId: string | null;
     graceDays: number;
     purgeAfter: string;
+};
+
+export type OrganizationsFullOrgJson = {
+    createdAt: string;
+    id: string;
+    invitations: Array<OrganizationsInvitationJson>;
+    logo: string | null;
+    members: Array<OrganizationsMemberUserJson>;
+    name: string;
+    slug: string;
+};
+
+export type OrganizationsInvitationDetailJson = {
+    createdAt: string;
+    email: string;
+    expiresAt: string;
+    id: string;
+    inviterEmail: string;
+    inviterId: string;
+    organizationId: string;
+    organizationName: string;
+    organizationSlug: string;
+    role: string | null;
+    status: string;
+};
+
+export type OrganizationsInvitationIdBody = {
+    invitationId: string | null;
+};
+
+export type OrganizationsInvitationJson = {
+    createdAt: string;
+    email: string;
+    expiresAt: string;
+    id: string;
+    inviterId: string;
+    organizationId: string;
+    role: string | null;
+    status: string;
 };
 
 export type OrganizationsInvitationPreviewBody = {
@@ -2487,6 +2636,50 @@ export type OrganizationsInvitationPreviewBody = {
     inviterEmail: string;
     organizationName: string;
     role: string;
+};
+
+export type OrganizationsInviteBody = {
+    email: string | null;
+    organizationId?: string;
+    resend?: boolean;
+    role: string;
+};
+
+export type OrganizationsMemberChangeBody = {
+    memberId?: string;
+    memberIdOrEmail?: string;
+    organizationId?: string;
+    role?: string;
+};
+
+export type OrganizationsMemberJson = {
+    createdAt: string;
+    id: string;
+    organizationId: string;
+    role: string;
+    userId: string;
+};
+
+export type OrganizationsMemberListJson = {
+    members: Array<OrganizationsMemberUserJson>;
+    total: number;
+};
+
+export type OrganizationsMemberUserJson = {
+    createdAt: string;
+    id: string;
+    organizationId: string;
+    role: string;
+    user: OrganizationsUserJson;
+    userId: string;
+};
+
+export type OrganizationsOrgJson = {
+    createdAt: string;
+    id: string;
+    logo: string | null;
+    name: string;
+    slug: string;
 };
 
 export type OrganizationsOrganizationIdBody = {
@@ -2516,8 +2709,59 @@ export type OrganizationsPendingOrganizationBody = {
     requestedAt: string;
 };
 
+export type OrganizationsRemovedMemberJson = {
+    member: OrganizationsMemberJson;
+};
+
+export type OrganizationsRoleJson = {
+    role: string;
+};
+
+export type OrganizationsSetActiveBody = {
+    organizationId?: string | null;
+    organizationSlug?: string;
+};
+
+export type OrganizationsSlugBody = {
+    slug: string | null;
+};
+
+export type OrganizationsStatusJson = {
+    status: boolean;
+};
+
 export type OrganizationsTransferBody = {
     memberId: string;
+};
+
+export type OrganizationsUpdateBody = {
+    data: OrganizationsUpdateData;
+    organizationId?: string;
+};
+
+export type OrganizationsUpdateData = {
+    logo?: string;
+    name?: string;
+    slug?: string;
+};
+
+export type OrganizationsUserInvitationJson = {
+    createdAt: string;
+    email: string;
+    expiresAt: string;
+    id: string;
+    inviterId: string;
+    organizationId: string;
+    organizationName: string;
+    role: string | null;
+    status: string;
+};
+
+export type OrganizationsUserJson = {
+    email: string;
+    id: string;
+    image: string | null;
+    name: string;
 };
 
 export type ProjectsNameBody = {
@@ -2988,6 +3232,52 @@ export type GetAuthProvidersResponses = {
 
 export type GetAuthProvidersResponse = GetAuthProvidersResponses[keyof GetAuthProvidersResponses];
 
+export type ChangePasswordData = {
+    body: AuthChangePasswordBody;
+    path?: never;
+    query?: never;
+    url: '/auth/change-password';
+};
+
+export type ChangePasswordErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
+
+export type ChangePasswordResponses = {
+    200: AuthTokenBody;
+};
+
+export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
+export type RequestAccountDeleteData = {
+    body: AuthDeleteUserBody;
+    path?: never;
+    query?: never;
+    url: '/auth/delete-user';
+};
+
+export type RequestAccountDeleteErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type RequestAccountDeleteError = RequestAccountDeleteErrors[keyof RequestAccountDeleteErrors];
+
+export type RequestAccountDeleteResponses = {
+    200: AuthMessageBody;
+};
+
+export type RequestAccountDeleteResponse = RequestAccountDeleteResponses[keyof RequestAccountDeleteResponses];
+
 export type JoinWithInvitationData = {
     body: AuthJoinBody;
     path?: never;
@@ -3008,6 +3298,483 @@ export type JoinWithInvitationResponses = {
 
 export type JoinWithInvitationResponse = JoinWithInvitationResponses[keyof JoinWithInvitationResponses];
 
+export type AcceptInvitationData = {
+    body: OrganizationsInvitationIdBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/accept-invitation';
+};
+
+export type AcceptInvitationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type AcceptInvitationError = AcceptInvitationErrors[keyof AcceptInvitationErrors];
+
+export type AcceptInvitationResponses = {
+    200: OrganizationsAcceptedJson;
+};
+
+export type AcceptInvitationResponse = AcceptInvitationResponses[keyof AcceptInvitationResponses];
+
+export type CancelInvitationData = {
+    body: OrganizationsInvitationIdBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/cancel-invitation';
+};
+
+export type CancelInvitationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type CancelInvitationError = CancelInvitationErrors[keyof CancelInvitationErrors];
+
+export type CancelInvitationResponses = {
+    200: OrganizationsInvitationJson;
+};
+
+export type CancelInvitationResponse = CancelInvitationResponses[keyof CancelInvitationResponses];
+
+export type CheckOrganizationSlugData = {
+    body: OrganizationsSlugBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/check-slug';
+};
+
+export type CheckOrganizationSlugErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type CheckOrganizationSlugError = CheckOrganizationSlugErrors[keyof CheckOrganizationSlugErrors];
+
+export type CheckOrganizationSlugResponses = {
+    200: OrganizationsStatusJson;
+};
+
+export type CheckOrganizationSlugResponse = CheckOrganizationSlugResponses[keyof CheckOrganizationSlugResponses];
+
+export type CreateOrganizationData = {
+    body: OrganizationsCreateBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/create';
+};
+
+export type CreateOrganizationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | UndefinedError;
+};
+
+export type CreateOrganizationError = CreateOrganizationErrors[keyof CreateOrganizationErrors];
+
+export type CreateOrganizationResponses = {
+    200: OrganizationsCreatedOrgJson;
+};
+
+export type CreateOrganizationResponse = CreateOrganizationResponses[keyof CreateOrganizationResponses];
+
+export type GetActiveMemberData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/get-active-member';
+};
+
+export type GetActiveMemberErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type GetActiveMemberError = GetActiveMemberErrors[keyof GetActiveMemberErrors];
+
+export type GetActiveMemberResponses = {
+    200: OrganizationsMemberUserJson;
+};
+
+export type GetActiveMemberResponse = GetActiveMemberResponses[keyof GetActiveMemberResponses];
+
+export type GetActiveMemberRoleData = {
+    body?: never;
+    path?: never;
+    query?: {
+        organizationId?: string;
+        organizationSlug?: string;
+        userId?: string;
+    };
+    url: '/auth/organization/get-active-member-role';
+};
+
+export type GetActiveMemberRoleErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type GetActiveMemberRoleError = GetActiveMemberRoleErrors[keyof GetActiveMemberRoleErrors];
+
+export type GetActiveMemberRoleResponses = {
+    200: OrganizationsRoleJson;
+};
+
+export type GetActiveMemberRoleResponse = GetActiveMemberRoleResponses[keyof GetActiveMemberRoleResponses];
+
+export type GetFullOrganizationData = {
+    body?: never;
+    path?: never;
+    query?: {
+        organizationId?: string;
+        organizationSlug?: string;
+        membersLimit?: number;
+    };
+    url: '/auth/organization/get-full-organization';
+};
+
+export type GetFullOrganizationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type GetFullOrganizationError = GetFullOrganizationErrors[keyof GetFullOrganizationErrors];
+
+export type GetFullOrganizationResponses = {
+    200: OrganizationsFullOrgJson | null;
+};
+
+export type GetFullOrganizationResponse = GetFullOrganizationResponses[keyof GetFullOrganizationResponses];
+
+export type GetInvitationData = {
+    body?: never;
+    path?: never;
+    query?: {
+        id?: string;
+    };
+    url: '/auth/organization/get-invitation';
+};
+
+export type GetInvitationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type GetInvitationError = GetInvitationErrors[keyof GetInvitationErrors];
+
+export type GetInvitationResponses = {
+    200: OrganizationsInvitationDetailJson;
+};
+
+export type GetInvitationResponse = GetInvitationResponses[keyof GetInvitationResponses];
+
+export type GetOrganizationOfSessionData = {
+    body?: never;
+    path?: never;
+    query?: {
+        organizationId?: string;
+        organizationSlug?: string;
+    };
+    url: '/auth/organization/get-organization';
+};
+
+export type GetOrganizationOfSessionErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type GetOrganizationOfSessionError = GetOrganizationOfSessionErrors[keyof GetOrganizationOfSessionErrors];
+
+export type GetOrganizationOfSessionResponses = {
+    200: OrganizationsOrgJson | null;
+};
+
+export type GetOrganizationOfSessionResponse = GetOrganizationOfSessionResponses[keyof GetOrganizationOfSessionResponses];
+
+export type InviteMemberData = {
+    body: OrganizationsInviteBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/invite-member';
+};
+
+export type InviteMemberErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | LimitExceededError | UndefinedError;
+};
+
+export type InviteMemberError = InviteMemberErrors[keyof InviteMemberErrors];
+
+export type InviteMemberResponses = {
+    200: OrganizationsInvitationJson;
+};
+
+export type InviteMemberResponse = InviteMemberResponses[keyof InviteMemberResponses];
+
+export type LeaveOrganizationData = {
+    body: OrganizationsMemberChangeBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/leave';
+};
+
+export type LeaveOrganizationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type LeaveOrganizationError = LeaveOrganizationErrors[keyof LeaveOrganizationErrors];
+
+export type LeaveOrganizationResponses = {
+    200: OrganizationsMemberUserJson;
+};
+
+export type LeaveOrganizationResponse = LeaveOrganizationResponses[keyof LeaveOrganizationResponses];
+
+export type ListOrganizationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/list';
+};
+
+export type ListOrganizationsErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type ListOrganizationsError = ListOrganizationsErrors[keyof ListOrganizationsErrors];
+
+export type ListOrganizationsResponses = {
+    200: Array<OrganizationsOrgJson>;
+};
+
+export type ListOrganizationsResponse = ListOrganizationsResponses[keyof ListOrganizationsResponses];
+
+export type ListInvitationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        organizationId?: string;
+    };
+    url: '/auth/organization/list-invitations';
+};
+
+export type ListInvitationsErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type ListInvitationsError = ListInvitationsErrors[keyof ListInvitationsErrors];
+
+export type ListInvitationsResponses = {
+    200: Array<OrganizationsInvitationJson>;
+};
+
+export type ListInvitationsResponse = ListInvitationsResponses[keyof ListInvitationsResponses];
+
+export type ListMembersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        organizationId?: string;
+        organizationSlug?: string;
+        limit?: number;
+        offset?: number;
+    };
+    url: '/auth/organization/list-members';
+};
+
+export type ListMembersErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type ListMembersError = ListMembersErrors[keyof ListMembersErrors];
+
+export type ListMembersResponses = {
+    200: OrganizationsMemberListJson;
+};
+
+export type ListMembersResponse = ListMembersResponses[keyof ListMembersResponses];
+
+export type ListUserInvitationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/list-user-invitations';
+};
+
+export type ListUserInvitationsErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type ListUserInvitationsError = ListUserInvitationsErrors[keyof ListUserInvitationsErrors];
+
+export type ListUserInvitationsResponses = {
+    200: Array<OrganizationsUserInvitationJson>;
+};
+
+export type ListUserInvitationsResponse = ListUserInvitationsResponses[keyof ListUserInvitationsResponses];
+
+export type RejectInvitationData = {
+    body: OrganizationsInvitationIdBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/reject-invitation';
+};
+
+export type RejectInvitationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type RejectInvitationError = RejectInvitationErrors[keyof RejectInvitationErrors];
+
+export type RejectInvitationResponses = {
+    200: OrganizationsAcceptedJson;
+};
+
+export type RejectInvitationResponse = RejectInvitationResponses[keyof RejectInvitationResponses];
+
+export type RemoveMemberData = {
+    body: OrganizationsMemberChangeBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/remove-member';
+};
+
+export type RemoveMemberErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type RemoveMemberError = RemoveMemberErrors[keyof RemoveMemberErrors];
+
+export type RemoveMemberResponses = {
+    200: OrganizationsRemovedMemberJson;
+};
+
+export type RemoveMemberResponse = RemoveMemberResponses[keyof RemoveMemberResponses];
+
+export type SetActiveOrganizationData = {
+    body: OrganizationsSetActiveBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/set-active';
+};
+
+export type SetActiveOrganizationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type SetActiveOrganizationError = SetActiveOrganizationErrors[keyof SetActiveOrganizationErrors];
+
+export type SetActiveOrganizationResponses = {
+    200: OrganizationsOrgJson | null;
+};
+
+export type SetActiveOrganizationResponse = SetActiveOrganizationResponses[keyof SetActiveOrganizationResponses];
+
+export type UpdateOrganizationData = {
+    body: OrganizationsUpdateBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/update';
+};
+
+export type UpdateOrganizationErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type UpdateOrganizationError = UpdateOrganizationErrors[keyof UpdateOrganizationErrors];
+
+export type UpdateOrganizationResponses = {
+    200: OrganizationsOrgJson;
+};
+
+export type UpdateOrganizationResponse = UpdateOrganizationResponses[keyof UpdateOrganizationResponses];
+
+export type UpdateMemberRoleData = {
+    body: OrganizationsMemberChangeBody;
+    path?: never;
+    query?: never;
+    url: '/auth/organization/update-member-role';
+};
+
+export type UpdateMemberRoleErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type UpdateMemberRoleError = UpdateMemberRoleErrors[keyof UpdateMemberRoleErrors];
+
+export type UpdateMemberRoleResponses = {
+    200: OrganizationsMemberJson;
+};
+
+export type UpdateMemberRoleResponse = UpdateMemberRoleResponses[keyof UpdateMemberRoleResponses];
+
 export type GetPasswordStatusData = {
     body?: never;
     path?: never;
@@ -3026,6 +3793,28 @@ export type GetPasswordStatusResponses = {
 };
 
 export type GetPasswordStatusResponse = GetPasswordStatusResponses[keyof GetPasswordStatusResponses];
+
+export type GetSessionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/session';
+};
+
+export type GetSessionErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type GetSessionError = GetSessionErrors[keyof GetSessionErrors];
+
+export type GetSessionResponses = {
+    200: AuthSessionBody | null;
+};
+
+export type GetSessionResponse = GetSessionResponses[keyof GetSessionResponses];
 
 export type CreateFirstAdminData = {
     body: AuthNewAccountBody;
@@ -3047,6 +3836,97 @@ export type CreateFirstAdminResponses = {
 };
 
 export type CreateFirstAdminResponse = CreateFirstAdminResponses[keyof CreateFirstAdminResponses];
+
+export type SignInWithPasswordData = {
+    body: AuthSignInEmailBody;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-in/email';
+};
+
+export type SignInWithPasswordErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type SignInWithPasswordError = SignInWithPasswordErrors[keyof SignInWithPasswordErrors];
+
+export type SignInWithPasswordResponses = {
+    200: AuthSignInBody;
+};
+
+export type SignInWithPasswordResponse = SignInWithPasswordResponses[keyof SignInWithPasswordResponses];
+
+export type RequestMagicLinkData = {
+    body: AuthMagicLinkBody;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-in/magic-link';
+};
+
+export type RequestMagicLinkErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type RequestMagicLinkError = RequestMagicLinkErrors[keyof RequestMagicLinkErrors];
+
+export type RequestMagicLinkResponses = {
+    200: AuthStatusBody;
+};
+
+export type RequestMagicLinkResponse = RequestMagicLinkResponses[keyof RequestMagicLinkResponses];
+
+export type SignInWithProviderData = {
+    body: AuthSignInSocialBody;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-in/social';
+};
+
+export type SignInWithProviderErrors = {
+    400: ValidationError | UndefinedError;
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type SignInWithProviderError = SignInWithProviderErrors[keyof SignInWithProviderErrors];
+
+export type SignInWithProviderResponses = {
+    200: AuthSocialStartBody;
+};
+
+export type SignInWithProviderResponse = SignInWithProviderResponses[keyof SignInWithProviderResponses];
+
+export type SignOutData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/sign-out';
+};
+
+export type SignOutErrors = {
+    401: UnauthorizedError | UndefinedError;
+    403: ForbiddenError | UndefinedError;
+    404: NotFoundError | UndefinedError;
+    409: ConflictError | UndefinedError;
+};
+
+export type SignOutError = SignOutErrors[keyof SignOutErrors];
+
+export type SignOutResponses = {
+    200: AuthSuccessBody;
+};
+
+export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
 
 export type GetDemoAgentStatusData = {
     body?: never;

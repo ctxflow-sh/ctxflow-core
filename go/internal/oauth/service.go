@@ -248,7 +248,7 @@ func (s *Service) createKey(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	stored, err := json.Marshal(enc) // better-auth stores JSON.stringify(<hex>)
+	stored, err := json.Marshal(enc) // the stored value is a JSON string of the hex
 	if err != nil {
 		return fmt.Errorf("encode key: %w", err)
 	}

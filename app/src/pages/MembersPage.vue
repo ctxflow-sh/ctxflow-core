@@ -18,7 +18,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  cancelInvitation,
+  inviteMember,
+  leaveOrganization,
+  removeMember as removeMemberRequest,
+  transferOrganizationOwnership,
+  updateMemberRole,
+} from "@/generated/api/sdk.gen";
 import { useFullOrganization } from "@/composables/useFullOrganization";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
 import { useOrgRole } from "@/composables/useOrgRole";
@@ -50,7 +57,6 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import { transferOrganizationOwnership } from "@/generated/api/sdk.gen";
 
 useTitle("Members · ctxflow");
 
@@ -113,9 +119,8 @@ const changeRole = (member: MemberRow, role: OrgRole) =>
   run(
     member,
     () =>
-      useAuthClient().organization.updateMemberRole({
-        memberId: member.id,
-        role,
+      updateMemberRole({
+        body: { memberId: member.id, role },
       }),
     "Could not change the role.",
     "Role updated.",
@@ -124,8 +129,7 @@ const changeRole = (member: MemberRow, role: OrgRole) =>
 const removeMember = (member: MemberRow) =>
   run(
     member,
-    () =>
-      useAuthClient().organization.removeMember({ memberIdOrEmail: member.id }),
+    () => removeMemberRequest({ body: { memberIdOrEmail: member.id } }),
     "Could not remove the member.",
     "Member removed.",
   );
@@ -154,7 +158,7 @@ async function leave(): Promise<void> {
   const organizationName = organization.value?.name ?? "the organization";
   const left = await run(
     null,
-    () => useAuthClient().organization.leave({ organizationId }),
+    () => leaveOrganization({ body: { organizationId } }),
     "Could not leave the organization.",
     null, // said once, after the page change
   );
@@ -184,9 +188,8 @@ async function invite(): Promise<void> {
   pending.value = true;
   const invitedEmail = email.value.trim();
   createdLink.value = null;
-  const { data, error } = await useAuthClient().organization.inviteMember({
-    email: invitedEmail,
-    role: role.value,
+  const { data, error } = await inviteMember({
+    body: { email: invitedEmail, role: role.value },
   });
   pending.value = false;
   if (error) {
@@ -205,8 +208,8 @@ async function invite(): Promise<void> {
 }
 
 async function cancel(invitationId: string): Promise<void> {
-  const { error } = await useAuthClient().organization.cancelInvitation({
-    invitationId,
+  const { error } = await cancelInvitation({
+    body: { invitationId },
   });
   if (error) {
     toast.error(errorMessage(error, "Could not cancel the invitation."));

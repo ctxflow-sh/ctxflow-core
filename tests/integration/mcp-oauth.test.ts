@@ -1810,7 +1810,7 @@ describe("grants and membership", () => {
       server,
       org.cookies.owner,
       "POST",
-      "/api/auth/organization/invite-member",
+      "/api/v1/auth/organization/invite-member",
       { email, role: "member" },
     );
     expect(invited.status, await invited.clone().text()).toBe(200);
@@ -1821,7 +1821,7 @@ describe("grants and membership", () => {
       server,
       inC,
       "POST",
-      "/api/auth/organization/accept-invitation",
+      "/api/v1/auth/organization/accept-invitation",
       { invitationId },
     );
     expect(res.status, await res.clone().text()).toBe(200);
@@ -2100,7 +2100,7 @@ describe("MCP endpoint with an OAuth access token", () => {
       server,
       leaver,
       "POST",
-      "/api/auth/organization/leave",
+      "/api/v1/auth/organization/leave",
       {
         organizationId: tenant.tenantId,
       },
@@ -2110,7 +2110,7 @@ describe("MCP endpoint with an OAuth access token", () => {
       server,
       owner,
       "POST",
-      "/api/auth/organization/remove-member",
+      "/api/v1/auth/organization/remove-member",
       {
         organizationId: tenant.tenantId,
         memberIdOrEmail: removedEmail,

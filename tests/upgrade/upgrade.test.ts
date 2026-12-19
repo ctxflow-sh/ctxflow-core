@@ -88,6 +88,7 @@ interface Env {
 
 const stack = new UpgradeStack();
 let cookie = "";
+let userEmail = "";
 let projectId = "";
 const envs = new Map<Case, Env>();
 /** What the old server left, taken before the upgrade. */
@@ -108,12 +109,23 @@ const serverEnv = (): Record<string, string> => ({
   CTXFLOW_SIGNUP: "open",
 });
 
-/** The previous release reads the old names of the two variables; the current one accepts both sets when both are set. */
-const previousReleaseEnv = (): Record<string, string> => ({
-  ...serverEnv(),
-  BETTER_AUTH_SECRET: AUTH_SECRET,
-  BETTER_AUTH_URL: APP_URL,
-});
+/**
+ * The environment of the previous release, which names its two auth variables differently: started with neither, the
+ * image says which ones it misses.
+ */
+function previousReleaseEnv(): Record<string, string> {
+  const probe = stack.run(FROM_IMAGE, ["serve"], {
+    CTXFLOW_UPGRADE_MODE: "schema-manual",
+  });
+  const secret = /([A-Z][A-Z0-9_]*_SECRET) must be set/.exec(probe.output)?.[1];
+  const base = /([A-Z][A-Z0-9_]*_URL) must be set/.exec(probe.output)?.[1];
+  if (secret === undefined || base === undefined) {
+    throw new Error(
+      `the previous release names no missing variables:\n${probe.output}`,
+    );
+  }
+  return { ...serverEnv(), [secret]: AUTH_SECRET, [base]: APP_URL };
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -181,15 +193,13 @@ function sendJson(
   });
 }
 
-/** Signs a new user up by email link (open sign-up) and returns the session `Cookie` header. */
-async function signUp(container: CoreContainer, email: string) {
-  const asked = await sendJson(
-    container,
-    "",
-    "POST",
-    "/api/auth/sign-in/magic-link",
-    { email },
-  );
+/** Where each release takes the request of a sign-in link. */
+const OLD_LINK_PATH = "/api/auth/sign-in/magic-link";
+const NEW_LINK_PATH = "/api/v1/auth/sign-in/magic-link";
+
+/** Signs a user in by email link (open sign-up) and returns the session `Cookie` header. */
+async function signUp(container: CoreContainer, email: string, path: string) {
+  const asked = await sendJson(container, "", "POST", path, { email });
   expect(asked.status).toBe(200);
   // The link names the public URL of the app; the container is on another port.
   const url = (await loggedMagicLink(container.name, email)).replace(
@@ -200,7 +210,7 @@ async function signUp(container: CoreContainer, email: string) {
   const session = link.headers
     .getSetCookie()
     .map((c) => c.split(";")[0] ?? "")
-    .filter((c) => c.startsWith("better-auth.session_token="));
+    .filter((c) => /^(?:__Secure-)?[\w.-]*session_token=/.test(c));
   expect(session).toHaveLength(1);
   return session.join("; ");
 }
@@ -278,7 +288,8 @@ describe("upgrade from the previous release image to the current one", () => {
 
   it("creates an organization, a project and API keys through the HTTP API", async () => {
     if (current === undefined) throw new Error("the old server is not up");
-    cookie = await signUp(current, `upgrade-${randomUUID()}@example.test`);
+    userEmail = `upgrade-${randomUUID()}@example.test`;
+    cookie = await signUp(current, userEmail, OLD_LINK_PATH);
     const org = await sendJson(
       current,
       cookie,
@@ -394,6 +405,9 @@ describe("upgrade from the previous release image to the current one", () => {
   });
 
   it("rebuilds until no chain is pending", async () => {
+    if (current === undefined) throw new Error("the new server is not up");
+    // The session cookie of the old release is not read by this one: the user signs in again and finds the same data.
+    cookie = await signUp(current, userEmail, NEW_LINK_PATH);
     const env = { CTXFLOW_DATABASE_URL: appUrl() };
     // Exit 2: another run (for example the server's own) holds the chains: wait and run again.
     let status = 2;
@@ -476,7 +490,6 @@ describe("upgrade from the previous release image to the current one", () => {
       resourceSpans: [],
     });
     expect(bad.status).toBe(401);
-    // The session of the old server still signs in (same secret, same database).
     const projects = await getJson<{ id: string }[]>(
       current,
       cookie,
@@ -498,12 +511,12 @@ describe("upgrade from the previous release image to the current one", () => {
     }
   });
 
-  it("reads the organization and the user of the old session", async () => {
+  it("reads the organization and the user of the signed-in session", async () => {
     if (current === undefined) throw new Error("the new server is not up");
     const session = await getJson<{ user: { email: string } }>(
       current,
       cookie,
-      "/api/auth/get-session",
+      "/api/v1/auth/session",
     );
     expect(session.user.email).toMatch(/^upgrade-.*@example\.test$/);
   });

@@ -1,14 +1,19 @@
 <script setup lang="ts">
-/** Sign-in route: the methods the instance enables (password, magic link, Google, GitHub) through Better Auth. */
+/** Sign-in route: the methods the instance enables (password, magic link, Google, GitHub) through the account routes of the server. */
 import { useQuery } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 import QueryState from "@/components/app/QueryState.vue";
 import LoginForm from "@/components/auth/LoginForm.vue";
-import { useAuthClient } from "@/composables/useAuthClient";
+import {
+  requestMagicLink,
+  signInWithPassword,
+  signInWithProvider,
+} from "@/generated/api/sdk.gen";
 import { useTerms } from "@/composables/useTerms";
 import { absoluteAppUrl } from "@/lib/app-url";
+import { errorStatus } from "@/lib/errors";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { oauthResumePath } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
@@ -79,13 +84,13 @@ const error = computed(() => {
   if (typeof code !== "string") return undefined;
   if (TOKEN_ERRORS.has(code)) return "expired";
   // OAuth refused for an unverified provider email: a new user (the auth service) or a link to an
-  // existing one (Better Auth).
+  // existing one.
   return OAUTH_UNVERIFIED.has(code) ? "unverified_email" : code;
 });
 
 /** Runs an auth request, mapping a failed result to an error code. */
 async function run(
-  request: () => Promise<{ error: { status: number } | null }>,
+  request: () => Promise<{ error?: unknown }>,
   fallback: string,
   byStatus: Readonly<Record<number, string>> = {},
 ): Promise<boolean> {
@@ -93,11 +98,10 @@ async function run(
   failure.value = undefined;
   try {
     const result = await request();
-    if (result.error === null) return true;
+    if (result.error === undefined || result.error === null) return true;
+    const status = errorStatus(result.error) ?? 0;
     failure.value =
-      result.error.status === 429
-        ? "rate_limited"
-        : (byStatus[result.error.status] ?? fallback);
+      status === 429 ? "rate_limited" : (byStatus[status] ?? fallback);
   } catch {
     failure.value = fallback;
   } finally {
@@ -109,13 +113,14 @@ async function run(
 async function onMagicLink(email: string): Promise<void> {
   rememberTerms();
   sent.value = false;
-  const authClient = useAuthClient();
   sent.value = await run(
     () =>
-      authClient.signIn.magicLink({
-        email,
-        callbackURL: absoluteAppUrl(next.value),
-        errorCallbackURL: absoluteAppUrl("/login"),
+      requestMagicLink({
+        body: {
+          email,
+          callbackURL: absoluteAppUrl(next.value),
+          errorCallbackURL: absoluteAppUrl("/login"),
+        },
       }),
     "email_failed",
     { 403: "forbidden" },
@@ -125,9 +130,8 @@ async function onMagicLink(email: string): Promise<void> {
 /** Signs in with email and password; a wrong pair is the one `invalid_credentials` banner, and the session lands the user on `next`. */
 async function onPassword(email: string, password: string): Promise<void> {
   rememberTerms();
-  const authClient = useAuthClient();
   const signedIn = await run(
-    () => authClient.signIn.email({ email, password }),
+    () => signInWithPassword({ body: { email, password } }),
     "failed",
     { 401: "invalid_credentials" },
   );
@@ -137,16 +141,17 @@ async function onPassword(email: string, password: string): Promise<void> {
 /** Starts the OAuth flow of a configured social provider. */
 async function onSocial(provider: "google" | "github"): Promise<void> {
   rememberTerms();
-  const authClient = useAuthClient();
-  await run(
-    () =>
-      authClient.signIn.social({
+  await run(async () => {
+    const result = await signInWithProvider({
+      body: {
         provider,
         callbackURL: absoluteAppUrl(next.value),
         errorCallbackURL: absoluteAppUrl("/login"),
-      }),
-    "failed",
-  );
+      },
+    });
+    if (result.data?.redirect === true) location.assign(result.data.url);
+    return result;
+  }, "failed");
 }
 </script>
 

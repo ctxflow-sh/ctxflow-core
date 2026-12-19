@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
-import { useAuthClient } from "@/composables/useAuthClient";
+import { listOrganizations } from "@/generated/api/sdk.gen";
 import { useSession } from "@/composables/useSession";
 
 /** Organizations of the signed-in user and the active one; one shared query, keyed by the active organization. */
@@ -10,7 +10,7 @@ export function useOrganizations() {
   const query = useQuery({
     queryKey: computed(() => ["organizations", activeId.value ?? null]),
     queryFn: async () => {
-      const { data, error } = await useAuthClient().organization.list();
+      const { data, error } = await listOrganizations();
       if (error) {
         console.warn("Could not load the organizations.", error);
         return [];

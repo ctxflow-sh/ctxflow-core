@@ -18,7 +18,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
 
-// maxBody caps the body of an /api/auth request.
+// maxBody caps the body of a request to these routes.
 const maxBody = 1 << 20
 
 // Sessions reads the session of a request.
@@ -30,6 +30,8 @@ type routes struct {
 	svc      *Service
 	sessions Sessions
 	log      *slog.Logger
+	// handlers is the endpoint of each path, relative to the organization routes.
+	handlers map[string]func(*call) (any, error)
 }
 
 // call is one request of the organization plugin: its raw body, read once so the hooks and the endpoint both see it.
@@ -39,35 +41,56 @@ type call struct {
 	body []byte
 }
 
-// RegisterAuth mounts the endpoints of the better-auth organization plugin that the app uses, on the same wire.
+// RegisterAuth mounts the organization operations of the browser session on a, under /api/v1/auth.
 func RegisterAuth(a *api.API, svc *Service, sessions Sessions, log *slog.Logger) {
 	rt := &routes{svc: svc, sessions: sessions, log: log}
-	reg := func(method, path string, h func(*call) (any, error)) {
-		api.Raw(a, method, "/api/auth"+path, guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
-			rt.serve(w, r, path, h)
-		})
+	rt.handlers = map[string]func(*call) (any, error){
+		"/organization/delete":                 func(*call) (any, error) { return nil, errDeletionOff },
+		"/organization/create":                 rt.create,
+		"/organization/check-slug":             rt.checkSlug,
+		"/organization/update":                 rt.update,
+		"/organization/set-active":             rt.setActive,
+		"/organization/list":                   rt.list,
+		"/organization/get-full-organization":  rt.getFull,
+		"/organization/get-organization":       rt.getOrganization,
+		"/organization/get-active-member":      rt.activeMember,
+		"/organization/get-active-member-role": rt.activeMemberRole,
+		"/organization/list-members":           rt.listMembers,
+		"/organization/update-member-role":     rt.updateMemberRole,
+		"/organization/remove-member":          rt.removeMember,
+		"/organization/leave":                  rt.leave,
+		"/organization/invite-member":          rt.invite,
+		"/organization/accept-invitation":      rt.accept,
+		"/organization/reject-invitation":      rt.reject,
+		"/organization/cancel-invitation":      rt.cancel,
+		"/organization/get-invitation":         rt.getInvitation,
+		"/organization/list-invitations":       rt.listInvitations,
+		"/organization/list-user-invitations":  rt.listUserInvitations,
 	}
-	reg(http.MethodPost, "/organization/create", rt.create)
-	reg(http.MethodPost, "/organization/check-slug", rt.checkSlug)
-	reg(http.MethodPost, "/organization/update", rt.update)
-	reg(http.MethodPost, "/organization/delete", func(*call) (any, error) { return nil, errDeletionOff })
-	reg(http.MethodPost, "/organization/set-active", rt.setActive)
-	reg(http.MethodGet, "/organization/list", rt.list)
-	reg(http.MethodGet, "/organization/get-full-organization", rt.getFull)
-	reg(http.MethodGet, "/organization/get-organization", rt.getOrganization)
-	reg(http.MethodGet, "/organization/get-active-member", rt.activeMember)
-	reg(http.MethodGet, "/organization/get-active-member-role", rt.activeMemberRole)
-	reg(http.MethodGet, "/organization/list-members", rt.listMembers)
-	reg(http.MethodPost, "/organization/update-member-role", rt.updateMemberRole)
-	reg(http.MethodPost, "/organization/remove-member", rt.removeMember)
-	reg(http.MethodPost, "/organization/leave", rt.leave)
-	reg(http.MethodPost, "/organization/invite-member", rt.invite)
-	reg(http.MethodPost, "/organization/accept-invitation", rt.accept)
-	reg(http.MethodPost, "/organization/reject-invitation", rt.reject)
-	reg(http.MethodPost, "/organization/cancel-invitation", rt.cancel)
-	reg(http.MethodGet, "/organization/get-invitation", rt.getInvitation)
-	reg(http.MethodGet, "/organization/list-invitations", rt.listInvitations)
-	reg(http.MethodGet, "/organization/list-user-invitations", rt.listUserInvitations)
+	api.Raw(a, http.MethodPost, "/api/v1/auth/organization/delete", guard.None(), func(w http.ResponseWriter, r *http.Request, _ guard.Anonymous) {
+		rt.serve(w, r, "/organization/delete", rt.handlers["/organization/delete"])
+	})
+	get, post := http.MethodGet, http.MethodPost
+	wireOp[createIn, out[createdOrgJSON]](a, rt, "createOrganization", post, "/organization/create", "Create an organization and join it as its owner", apierr.LimitExceeded)
+	wireOp[slugIn, out[statusJSON]](a, rt, "checkOrganizationSlug", post, "/organization/check-slug", "Whether an organization slug is free")
+	wireOp[updateIn, out[OrgJSON]](a, rt, "updateOrganization", post, "/organization/update", "Rename an organization or change its slug or logo")
+	wireOp[setActiveIn, out[api.Nullable[OrgJSON]]](a, rt, "setActiveOrganization", post, "/organization/set-active", "Make an organization the active one of the session")
+	wireOp[noInput, out[[]OrgJSON]](a, rt, "listOrganizations", get, "/organization/list", "Organizations of the signed-in user")
+	wireOp[fullIn, out[api.Nullable[fullOrgJSON]]](a, rt, "getFullOrganization", get, "/organization/get-full-organization", "An organization with its members and invitations")
+	wireOp[orgQueryIn, out[api.Nullable[OrgJSON]]](a, rt, "getOrganizationOfSession", get, "/organization/get-organization", "An organization of the signed-in user")
+	wireOp[noInput, out[memberUserJSON]](a, rt, "getActiveMember", get, "/organization/get-active-member", "The membership of the user in the active organization")
+	wireOp[roleIn, out[roleJSON]](a, rt, "getActiveMemberRole", get, "/organization/get-active-member-role", "The role of a member of an organization")
+	wireOp[membersIn, out[memberListJSON]](a, rt, "listMembers", get, "/organization/list-members", "Members of an organization")
+	wireOp[memberIn, out[MemberJSON]](a, rt, "updateMemberRole", post, "/organization/update-member-role", "Change the role of a member")
+	wireOp[memberIn, out[removedMemberJSON]](a, rt, "removeMember", post, "/organization/remove-member", "Remove a member from an organization")
+	wireOp[memberIn, out[memberUserJSON]](a, rt, "leaveOrganization", post, "/organization/leave", "Leave an organization")
+	wireOp[inviteIn, out[InvitationJSON]](a, rt, "inviteMember", post, "/organization/invite-member", "Invite an email to an organization", apierr.LimitExceeded)
+	wireOp[invIDIn, out[acceptedJSON]](a, rt, "acceptInvitation", post, "/organization/accept-invitation", "Accept an invitation sent to the signed-in user")
+	wireOp[invIDIn, out[acceptedJSON]](a, rt, "rejectInvitation", post, "/organization/reject-invitation", "Reject an invitation sent to the signed-in user")
+	wireOp[invIDIn, out[InvitationJSON]](a, rt, "cancelInvitation", post, "/organization/cancel-invitation", "Cancel a pending invitation")
+	wireOp[invitationIn, out[invitationDetailJSON]](a, rt, "getInvitation", get, "/organization/get-invitation", "A pending invitation sent to the signed-in user")
+	wireOp[invitationsIn, out[[]InvitationJSON]](a, rt, "listInvitations", get, "/organization/list-invitations", "Pending invitations of an organization")
+	wireOp[noInput, out[[]userInvitationJSON]](a, rt, "listUserInvitations", get, "/organization/list-user-invitations", "Invitations sent to the signed-in user")
 }
 
 // serve runs the hooks of ctxflow, then the endpoint, and writes the answer.
@@ -95,7 +118,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	httpserver.WriteJSON(w, status, v)
 }
 
-// fail answers an error: a Failure in the shape of better-auth (the SPA's better-auth client reads its message), a
+// fail answers an error: a Failure ({ code, message }), a
 // plan limit as the standard error envelope, a rule of ctxflow as a message, anything else as a logged 500.
 func (rt *routes) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var f *Failure
@@ -161,16 +184,8 @@ type refs struct {
 	OrganizationSlug string `json:"organizationSlug"`
 }
 
-// memberChangeBody is the body of the endpoints that change the members.
-type memberChangeBody struct {
-	OrganizationID  string          `json:"organizationId"`
-	MemberID        string          `json:"memberId"`
-	MemberIDOrEmail string          `json:"memberIdOrEmail"`
-	Role            json.RawMessage `json:"role"`
-}
-
 // before runs the hooks of ctxflow that precede the endpoint: an organization marked deleted answers nothing, and the
-// last-owner and admin-owner rules run before the checks of better-auth, which answer 400 or 401.
+// last-owner and admin-owner rules run before the checks of the roles, which answer 400 or 401.
 func (c *call) before(path string) error {
 	if !strings.HasPrefix(path, "/organization/") {
 		return nil
@@ -211,7 +226,7 @@ func (c *call) before(path string) error {
 		target = change.MemberID
 	}
 	caller := Caller{UserID: sess.UserID, SessionID: sess.ID, ActiveOrganizationID: sess.ActiveOrganizationID}
-	return c.rt.svc.AssertMemberChange(c.r.Context(), caller, MemberChange{Path: path, OrganizationID: orgID, Target: target, Roles: rolesOf(change.Role)})
+	return c.rt.svc.AssertMemberChange(c.r.Context(), caller, MemberChange{Path: path, OrganizationID: orgID, Target: target, Roles: roleList(change.Role)})
 }
 
 func appendNonEmpty(list []string, v string) []string {
@@ -221,17 +236,12 @@ func appendNonEmpty(list []string, v string) []string {
 	return append(list, v)
 }
 
-// rolesOf reads a role value that is a string or a list of strings.
-func rolesOf(raw json.RawMessage) []string {
-	var one string
-	if json.Unmarshal(raw, &one) == nil {
-		return []string{one}
+// roleList is the roles a body names: its one role, or none.
+func roleList(role string) []string {
+	if role == "" {
+		return nil
 	}
-	var many []string
-	if json.Unmarshal(raw, &many) == nil {
-		return many
-	}
-	return nil
+	return []string{role}
 }
 
 func intQuery(r *http.Request, name string) int32 {
@@ -243,13 +253,7 @@ func intQuery(r *http.Request, name string) int32 {
 }
 
 func (rt *routes) create(c *call) (any, error) {
-	var b struct {
-		Name       *string         `json:"name"`
-		Slug       *string         `json:"slug"`
-		Logo       *string         `json:"logo"`
-		Metadata   json.RawMessage `json:"metadata"`
-		KeepActive bool            `json:"keepCurrentActiveOrganization"`
-	}
+	var b createBody
 	if err := c.decode(&b); err != nil {
 		return nil, err
 	}
@@ -262,26 +266,15 @@ func (rt *routes) create(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var meta *string
-	if len(b.Metadata) > 0 && string(b.Metadata) != "null" {
-		m := string(b.Metadata)
-		meta = &m
-	}
-	out, err := rt.svc.Create(c.r.Context(), caller, CreateOrganizationInput{Name: *b.Name, Slug: *b.Slug, Logo: b.Logo, Metadata: meta, KeepActive: b.KeepActive})
+	out, err := rt.svc.Create(c.r.Context(), caller, CreateOrganizationInput{Name: *b.Name, Slug: *b.Slug, Logo: b.Logo, KeepActive: b.KeepActive})
 	if err != nil {
 		return nil, err
 	}
-	o := orgOut(out.Organization)
-	return struct {
-		orgJSON
-		Members []memberJSON `json:"members"`
-	}{o, []memberJSON{memberOut(out.Member)}}, nil
+	return createdOrgJSON{orgOut(out.Organization), []MemberJSON{memberOut(out.Member)}}, nil
 }
 
 func (rt *routes) checkSlug(c *call) (any, error) {
-	var b struct {
-		Slug *string `json:"slug"`
-	}
+	var b slugBody
 	if err := c.decode(&b); err != nil {
 		return nil, err
 	}
@@ -294,19 +287,11 @@ func (rt *routes) checkSlug(c *call) (any, error) {
 	if err := rt.svc.SlugAvailable(c.r.Context(), *b.Slug); err != nil {
 		return nil, err
 	}
-	return map[string]bool{"status": true}, nil
+	return statusJSON{Status: true}, nil
 }
 
 func (rt *routes) update(c *call) (any, error) {
-	var b struct {
-		Data struct {
-			Name     *string         `json:"name"`
-			Slug     *string         `json:"slug"`
-			Logo     *string         `json:"logo"`
-			Metadata json.RawMessage `json:"metadata"`
-		} `json:"data"`
-		OrganizationID string `json:"organizationId"`
-	}
+	var b updateBody
 	if err := c.decode(&b); err != nil {
 		return nil, err
 	}
@@ -314,13 +299,8 @@ func (rt *routes) update(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var meta *string
-	if len(b.Data.Metadata) > 0 && string(b.Data.Metadata) != "null" {
-		m := string(b.Data.Metadata)
-		meta = &m
-	}
 	o, err := rt.svc.Update(c.r.Context(), caller, UpdateOrganizationInput{
-		OrganizationID: b.OrganizationID, Name: b.Data.Name, Slug: b.Data.Slug, Logo: b.Data.Logo, Metadata: meta,
+		OrganizationID: b.OrganizationID, Name: b.Data.Name, Slug: b.Data.Slug, Logo: b.Data.Logo,
 	})
 	if err != nil {
 		return nil, err
@@ -329,10 +309,7 @@ func (rt *routes) update(c *call) (any, error) {
 }
 
 func (rt *routes) setActive(c *call) (any, error) {
-	var b struct {
-		OrganizationID   json.RawMessage `json:"organizationId"`
-		OrganizationSlug string          `json:"organizationSlug"`
-	}
+	var b setActiveBody
 	if err := c.decode(&b); err != nil {
 		return nil, err
 	}
@@ -341,11 +318,9 @@ func (rt *routes) setActive(c *call) (any, error) {
 		return nil, err
 	}
 	ref := OrgRef{Slug: b.OrganizationSlug}
-	clear := string(b.OrganizationID) == "null"
-	if len(b.OrganizationID) > 0 && !clear {
-		if err := json.Unmarshal(b.OrganizationID, &ref.ID); err != nil {
-			return nil, &Failure{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "[body.organizationId] Invalid input"}
-		}
+	clear := b.OrganizationID.Set && b.OrganizationID.Value == nil
+	if b.OrganizationID.Value != nil {
+		ref.ID = *b.OrganizationID.Value
 	}
 	o, err := rt.svc.SetActive(c.r.Context(), caller, ref, clear)
 	if err != nil || o == nil {
@@ -380,11 +355,7 @@ func (rt *routes) getFull(c *call) (any, error) {
 	if err != nil || full == nil {
 		return nil, err
 	}
-	return struct {
-		orgJSON
-		Invitations []invitationJSON `json:"invitations"`
-		Members     []memberJSON     `json:"members"`
-	}{orgOut(full.Organization), invitationsOut(full.Invitations), membersOut(full.Members)}, nil
+	return fullOrgJSON{orgOut(full.Organization), invitationsOut(full.Invitations), membersOut(full.Members)}, nil
 }
 
 func (rt *routes) getOrganization(c *call) (any, error) {
@@ -420,7 +391,7 @@ func (rt *routes) activeMemberRole(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"role": role}, nil
+	return roleJSON{Role: role}, nil
 }
 
 func (rt *routes) listMembers(c *call) (any, error) {
@@ -432,7 +403,7 @@ func (rt *routes) listMembers(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"members": membersOut(list.Members), "total": list.Total}, nil
+	return memberListJSON{Members: membersOut(list.Members), Total: list.Total}, nil
 }
 
 func (rt *routes) updateMemberRole(c *call) (any, error) {
@@ -450,7 +421,7 @@ func (rt *routes) updateMemberRole(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := rt.svc.UpdateMemberRole(c.r.Context(), caller, UpdateRoleInput{OrganizationID: b.OrganizationID, MemberID: b.MemberID, Roles: rolesOf(b.Role)})
+	m, err := rt.svc.UpdateMemberRole(c.r.Context(), caller, UpdateRoleInput{OrganizationID: b.OrganizationID, MemberID: b.MemberID, Roles: roleList(b.Role)})
 	if err != nil {
 		return nil, err
 	}
@@ -473,7 +444,7 @@ func (rt *routes) removeMember(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"member": memberOut(m)}, nil
+	return removedMemberJSON{Member: memberOut(m)}, nil
 }
 
 func (rt *routes) leave(c *call) (any, error) {
@@ -496,12 +467,7 @@ func (rt *routes) leave(c *call) (any, error) {
 }
 
 func (rt *routes) invite(c *call) (any, error) {
-	var b struct {
-		Email          *string         `json:"email"`
-		Role           json.RawMessage `json:"role"`
-		OrganizationID string          `json:"organizationId"`
-		Resend         bool            `json:"resend"`
-	}
+	var b inviteBody
 	if err := c.decode(&b); err != nil {
 		return nil, err
 	}
@@ -515,7 +481,7 @@ func (rt *routes) invite(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	inv, err := rt.svc.Invite(c.r.Context(), caller, InviteInput{Email: *b.Email, Roles: rolesOf(b.Role), OrganizationID: b.OrganizationID, Resend: b.Resend})
+	inv, err := rt.svc.Invite(c.r.Context(), caller, InviteInput{Email: *b.Email, Roles: roleList(b.Role), OrganizationID: b.OrganizationID, Resend: b.Resend})
 	if err != nil {
 		return nil, err
 	}
@@ -524,9 +490,7 @@ func (rt *routes) invite(c *call) (any, error) {
 
 // invitationBody reads the body of the endpoints that act on one invitation.
 func (c *call) invitationBody() (string, error) {
-	var b struct {
-		InvitationID *string `json:"invitationId"`
-	}
+	var b invitationIDBody
 	if err := c.decode(&b); err != nil {
 		return "", err
 	}
@@ -555,7 +519,7 @@ func (rt *routes) accept(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"invitation": invitationOut(out.Invitation), "member": memberOut(out.Member)}, nil
+	return acceptedJSON{Invitation: invitationOut(out.Invitation), Member: api.Some(memberOut(out.Member))}, nil
 }
 
 func (rt *routes) reject(c *call) (any, error) {
@@ -563,7 +527,7 @@ func (rt *routes) reject(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"invitation": invitationOut(inv), "member": nil}, nil
+	return acceptedJSON{Invitation: invitationOut(inv)}, nil
 }
 
 func (rt *routes) cancel(c *call) (any, error) {
@@ -587,12 +551,7 @@ func (rt *routes) getInvitation(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return struct {
-		invitationJSON
-		OrganizationName string `json:"organizationName"`
-		OrganizationSlug string `json:"organizationSlug"`
-		InviterEmail     string `json:"inviterEmail"`
-	}{invitationOut(d.Invitation), d.OrganizationName, d.OrganizationSlug, d.InviterEmail}, nil
+	return invitationDetailJSON{invitationOut(d.Invitation), d.OrganizationName, d.OrganizationSlug, d.InviterEmail}, nil
 }
 
 func (rt *routes) listInvitations(c *call) (any, error) {
@@ -616,13 +575,9 @@ func (rt *routes) listUserInvitations(c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	type row struct {
-		invitationJSON
-		OrganizationName string `json:"organizationName"`
-	}
-	out := make([]row, len(list))
+	out := make([]userInvitationJSON, len(list))
 	for i, r := range list {
-		out[i] = row{invitationOut(Invitation{
+		out[i] = userInvitationJSON{invitationOut(Invitation{
 			ID: r.ID, OrganizationID: r.OrganizationID, Email: r.Email, Role: r.Role, Status: r.Status,
 			ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, InviterID: r.InviterID,
 		}), r.OrganizationName}

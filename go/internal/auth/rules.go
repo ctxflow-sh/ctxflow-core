@@ -1,6 +1,6 @@
-// Package auth checks the credentials of a request against the better-auth tables: the session
+// Package auth checks the credentials of a request against the account tables: the session
 // cookie, service keys and personal tokens. It implements the Authenticator of the contract layer
-// and keeps every stored format of better-auth, so existing sessions and rows stay valid. It also serves the account flows of /api/auth (sign in and out, magic link, password
+// and keeps every stored format, so existing sessions and rows stay valid. It also serves the account flows of /api/auth (sign in and out, magic link, password
 // change, account delete, social sign-in) and the setup and join of the first accounts.
 package auth
 
@@ -69,7 +69,7 @@ func withResource(s statements, resource string, actions ...string) statements {
 }
 
 // roleStatements is the permission matrix of the organization roles. The web app gets a generated copy of it
-// (shared/generated/access.ts, written by tools/sharedgen); the better-auth client checks permissions with it.
+// (shared/generated/access.ts, written by tools/sharedgen); the web app checks permissions with it.
 var roleStatements = map[Role]statements{
 	RoleOwner:  ownerStatements,
 	RoleAdmin:  adminStatements,
@@ -100,7 +100,7 @@ func ParseRole(value string) (Role, bool) {
 	return r, ok
 }
 
-// Allows reports whether the role holds every action of want on every resource. Like better-auth,
+// Allows reports whether the role holds every action of want on every resource. It
 // it is false for an empty request, an unknown resource and a resource with no action.
 func (r Role) Allows(want Permissions) bool {
 	have, ok := roleStatements[r]
@@ -245,7 +245,7 @@ func IsInstanceAdmin(admins map[string]bool, email string, verified bool) bool {
 	return verified && admins[strings.ToLower(email)]
 }
 
-// Session lifetime of better-auth, with its defaults: a session lives expiresIn and is renewed on
+// Session lifetime: a session lives expiresIn and is renewed on
 // read once updateAge has passed since the last renewal.
 const (
 	sessionExpiresIn = 7 * 24 * time.Hour
@@ -260,10 +260,10 @@ func NeedsRefresh(expiresAt, now time.Time) bool {
 	return !expiresAt.Add(-sessionExpiresIn + sessionUpdateAge).After(now)
 }
 
-// Cookie names of better-auth (cookie prefix "better-auth"); a base URL on https adds __Secure-.
+// Cookie names (prefix "ctxflow"); a base URL on https adds __Secure-.
 const (
-	sessionCookie      = "better-auth.session_token"
-	dontRememberCookie = "better-auth.dont_remember"
+	sessionCookie      = "ctxflow.session_token"
+	dontRememberCookie = "ctxflow.dont_remember"
 	securePrefix       = "__Secure-"
 )
 
@@ -274,7 +274,7 @@ type CookieNames struct {
 	Secure       bool
 }
 
-// CookieNamesFor returns the cookie names better-auth uses for a base URL.
+// CookieNamesFor returns the cookie names used for a base URL.
 func CookieNamesFor(baseURL string) CookieNames {
 	if strings.HasPrefix(baseURL, "https://") {
 		return CookieNames{Session: securePrefix + sessionCookie, DontRemember: securePrefix + dontRememberCookie, Secure: true}
@@ -289,7 +289,7 @@ func signature(secret, value string) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// SignValue returns value.signature, the form better-auth writes in a signed cookie (before URL-encoding it).
+// SignValue returns value.signature, the form written in a signed cookie (before URL-encoding it).
 func SignValue(secret, value string) string {
 	return value + "." + signature(secret, value)
 }

@@ -347,7 +347,7 @@ type FindSessionRow struct {
 	UserUpdatedAt        time.Time
 }
 
-// The session of a cookie token with its user, as better-auth reads it.
+// The session of a cookie token with its user.
 func (q *Queries) FindSession(ctx context.Context, token string) (FindSessionRow, error) {
 	row := q.db.QueryRow(ctx, findSession, token)
 	var i FindSessionRow
@@ -672,7 +672,7 @@ type RenewSessionParams struct {
 	Token     string
 }
 
-// Renews a session on read, like better-auth: a new expiry and the update time.
+// Renews a session on read: a new expiry and the update time.
 func (q *Queries) RenewSession(ctx context.Context, arg RenewSessionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renewSession, arg.ExpiresAt, arg.UpdatedAt, arg.Token)
 	if err != nil {

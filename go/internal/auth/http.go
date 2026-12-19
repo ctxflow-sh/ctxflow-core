@@ -29,7 +29,7 @@ type Config struct {
 	OAuthOff bool
 }
 
-// Authenticator implements guard.Authenticator on the better-auth data. Build it with
+// Authenticator implements guard.Authenticator on the account tables. Build it with
 // NewAuthenticator and wrap the server with Middleware, which lets it set response headers (the
 // renewed session cookie, Retry-After, WWW-Authenticate).
 type Authenticator struct {
@@ -239,7 +239,7 @@ func (a *Authenticator) dontRemember(r *http.Request) bool {
 	return ok
 }
 
-// setSessionCookie writes the session cookie again with a new lifetime, as better-auth does on renewal.
+// setSessionCookie writes the session cookie again with a new lifetime, on renewal.
 func (a *Authenticator) setSessionCookie(ctx context.Context, token string) {
 	line := fmt.Sprintf("%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Lax",
 		a.cookie.Session, url.QueryEscape(SignValue(a.secret, token)), int(SessionLifetime.Seconds()))

@@ -22,8 +22,8 @@ export class ApiError extends Error {
 
 /**
  * The `ApiError` of a response that is not 2xx: `body` is what the client parsed from it. Only the
- * envelope is trusted; any other body (a proxy page, upstream text) is dropped and the HTTP status
- * text is the message.
+ * envelope (or a `{ message }` body of the account routes) is trusted; any other body (a proxy page, upstream text)
+ * is dropped and the HTTP status text is the message.
  */
 export function apiErrorOf(
   body: unknown,
@@ -32,9 +32,13 @@ export function apiErrorOf(
 ): ApiError {
   const { code, message, data } = asRecord(body);
   const isEnvelope = typeof code === "string";
+  // The account routes answer `{ code?, message }`: a rule of the server has a message and no code.
   return new ApiError(isEnvelope ? code : "UNKNOWN", {
     status,
-    message: isEnvelope && typeof message === "string" ? message : statusText,
+    message:
+      typeof message === "string" && (isEnvelope || message !== "")
+        ? message
+        : statusText,
     data: isEnvelope ? data : undefined,
   });
 }
@@ -129,8 +133,8 @@ function isBareForbidden(error: ApiError): boolean {
 /**
  * Human-readable message of a failed call. For `/api` it reads the error envelope
  * (`{ defined, code, status, message, data? }`, as an `ApiError`): the issues of a VALIDATION
- * error, a text for a bare 403, else the server's message. A Better Auth client error (a plain
- * `{ status, message }` object) gives its message. Anything else (a network failure, a bug in the
+ * error, a text for a bare 403, else the server's message. An object with a `message` (a plain
+ * `{ status, message }`) gives its message. Anything else (a network failure, a bug in the
  * page) gets `fallback`.
  */
 export function errorMessage(error: unknown, fallback: string): string {
@@ -145,7 +149,7 @@ export function errorMessage(error: unknown, fallback: string): string {
   return typeof message === "string" && message !== "" ? message : fallback;
 }
 
-/** HTTP status of a failed call (the envelope's `status`, or the `status` of a Better Auth error), when it has one. */
+/** HTTP status of a failed call (the envelope's `status`, or the `status` of a plain error object), when it has one. */
 export function errorStatus(error: unknown): number | null {
   if (error instanceof ApiError) return error.status;
   const { status } = asRecord(error);

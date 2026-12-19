@@ -4,7 +4,7 @@ import { usePendingOrganizations } from "@/composables/usePendingOrganizations";
 import { useEntitlements } from "@/composables/useEntitlements";
 import { useOrganizations } from "@/composables/useOrganizations";
 import { useOrganizationChange } from "@/composables/useOrganizationChange";
-import { useAuthClient } from "@/composables/useAuthClient";
+import { setActiveOrganization } from "@/generated/api/sdk.gen";
 import { RouterLink, useRouter } from "vue-router";
 import { computed } from "vue";
 import { toast } from "vue-sonner";
@@ -44,8 +44,8 @@ const { pending: pendingOrganizations } = usePendingOrganizations();
 
 async function select(organizationId: string): Promise<void> {
   if (organizationId === activeId.value) return;
-  const { error } = await useAuthClient().organization.setActive({
-    organizationId,
+  const { error } = await setActiveOrganization({
+    body: { organizationId },
   });
   if (error) {
     toast.error(errorMessage(error, "Could not switch organization."));

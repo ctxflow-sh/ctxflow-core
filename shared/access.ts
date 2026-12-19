@@ -1,11 +1,6 @@
-import { createAccessControl } from "better-auth/plugins/access";
-
 import { ORG_ROLES, ROLE_STATEMENTS } from "./generated/access";
 
 export { ORG_ROLES };
-
-/** The better-auth access control of the organization roles. The matrix comes from the Go core (`go/internal/auth/rules.go`); the owner holds every action. */
-export const ac = createAccessControl(ROLE_STATEMENTS.owner);
 
 type Statement = typeof ROLE_STATEMENTS.owner;
 /** A set of actions per resource, e.g. `{ project: ["read"] }`: what a role must allow. */
@@ -15,12 +10,25 @@ export type Permissions = {
 
 export type OrgRole = (typeof ORG_ROLES)[number];
 
-export const roles = {
-  owner: ac.newRole(ROLE_STATEMENTS.owner),
-  admin: ac.newRole(ROLE_STATEMENTS.admin),
-  member: ac.newRole(ROLE_STATEMENTS.member),
-  viewer: ac.newRole(ROLE_STATEMENTS.viewer),
-};
+/**
+ * Whether a role holds every action of `want` on every resource. Like the Go core (`Role.Allows`), it is false for an
+ * empty request, an unknown resource and a resource with no action.
+ */
+export function roleAllows(role: OrgRole, want: Permissions): boolean {
+  const have: Partial<Record<string, readonly string[]>> =
+    ROLE_STATEMENTS[role];
+  const entries = Object.entries(want);
+  if (entries.length === 0) return false;
+  return entries.every(([resource, actions]) => {
+    const held = have[resource];
+    return (
+      held !== undefined &&
+      actions !== undefined &&
+      actions.length > 0 &&
+      actions.every((a) => held.includes(a))
+    );
+  });
+}
 
 /**
  * One-line summary of what each role allows, for role selectors. Keep in step with the matrix of the Go core:

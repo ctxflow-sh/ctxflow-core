@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ActivateLicenseData, ActivateLicenseErrors, ActivateLicenseResponses, CancelEndUserErasureData, CancelEndUserErasureErrors, CancelEndUserErasureResponses, CreateApiKeyData, CreateApiKeyErrors, CreateApiKeyResponses, CreateDemoAgentProjectData, CreateDemoAgentProjectErrors, CreateDemoAgentProjectResponses, CreateEnvironmentData, CreateEnvironmentErrors, CreateEnvironmentResponses, CreateFirstAdminData, CreateFirstAdminErrors, CreateFirstAdminResponses, CreatePersonalTokenData, CreatePersonalTokenErrors, CreatePersonalTokenResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateServiceKeyData, CreateServiceKeyErrors, CreateServiceKeyResponses, DeleteEnvironmentData, DeleteEnvironmentErrors, DeleteEnvironmentResponses, DeleteOrganizationData, DeleteOrganizationErrors, DeleteOrganizationResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, EraseEndUserData, EraseEndUserErrors, EraseEndUserResponses, GetAccountDeleteImpactData, GetAccountDeleteImpactErrors, GetAccountDeleteImpactResponses, GetAuthProvidersData, GetAuthProvidersResponses, GetConversationIssueCountsData, GetConversationIssueCountsErrors, GetConversationIssueCountsResponses, GetDeliveredContextData, GetDeliveredContextErrors, GetDeliveredContextResponses, GetDemoAgentStatusData, GetDemoAgentStatusResponses, GetEntitlementsData, GetEntitlementsErrors, GetEntitlementsResponses, GetEnvironmentCapabilitiesData, GetEnvironmentCapabilitiesErrors, GetEnvironmentCapabilitiesResponses, GetEnvironmentDeleteImpactData, GetEnvironmentDeleteImpactErrors, GetEnvironmentDeleteImpactResponses, GetEnvironmentHealthData, GetEnvironmentHealthErrors, GetEnvironmentHealthResponses, GetEnvironmentMetricsData, GetEnvironmentMetricsErrors, GetEnvironmentMetricsResponses, GetEnvironmentPendingImpactData, GetEnvironmentPendingImpactErrors, GetEnvironmentPendingImpactResponses, GetEnvironmentSettingsData, GetEnvironmentSettingsErrors, GetEnvironmentSettingsResponses, GetEnvironmentStatusData, GetEnvironmentStatusErrors, GetEnvironmentStatusResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetIndexHealthData, GetIndexHealthErrors, GetIndexHealthResponses, GetIngestHealthData, GetIngestHealthErrors, GetIngestHealthResponses, GetInvitationPreviewData, GetInvitationPreviewErrors, GetInvitationPreviewResponses, GetLegalLinksData, GetLegalLinksResponses, GetLicenseStatusData, GetLicenseStatusErrors, GetLicenseStatusResponses, GetNeverRetrievedData, GetNeverRetrievedErrors, GetNeverRetrievedResponses, GetOAuthConsentClientData, GetOAuthConsentClientErrors, GetOAuthConsentClientResponses, GetOmissionSummaryData, GetOmissionSummaryErrors, GetOmissionSummaryResponses, GetOrganizationDeleteImpactData, GetOrganizationDeleteImpactErrors, GetOrganizationDeleteImpactResponses, GetPasswordStatusData, GetPasswordStatusErrors, GetPasswordStatusResponses, GetPendingOrganizationImpactData, GetPendingOrganizationImpactErrors, GetPendingOrganizationImpactResponses, GetPipelineFacetsData, GetPipelineFacetsErrors, GetPipelineFacetsResponses, GetPipelineRunData, GetPipelineRunErrors, GetPipelineRunGraphData, GetPipelineRunGraphErrors, GetPipelineRunGraphResponses, GetPipelineRunItemPathData, GetPipelineRunItemPathErrors, GetPipelineRunItemPathResponses, GetPipelineRunResponses, GetProjectData, GetProjectDeleteImpactData, GetProjectDeleteImpactErrors, GetProjectDeleteImpactResponses, GetProjectErrors, GetProjectPendingImpactData, GetProjectPendingImpactErrors, GetProjectPendingImpactResponses, GetProjectResponses, GetProvenanceData, GetProvenanceErrors, GetProvenanceResponses, GetRebuildStatusData, GetRebuildStatusErrors, GetRebuildStatusResponses, GetRecordDetailData, GetRecordDetailErrors, GetRecordDetailResponses, GetRecordsReadData, GetRecordsReadErrors, GetRecordsReadResponses, GetSourceFreshnessData, GetSourceFreshnessErrors, GetSourceFreshnessResponses, GetTraceData, GetTraceErrors, GetTraceResponses, GetTurnData, GetTurnErrors, GetTurnNeighboursData, GetTurnNeighboursErrors, GetTurnNeighboursResponses, GetTurnResponses, GetTurnTextData, GetTurnTextErrors, GetTurnTextResponses, GetUsageData, GetUsageErrors, GetUsageResponses, JoinWithInvitationData, JoinWithInvitationErrors, JoinWithInvitationResponses, ListActionCallsData, ListActionCallsErrors, ListActionCallsResponses, ListActionUsersData, ListActionUsersErrors, ListActionUsersResponses, ListApiKeysData, ListApiKeysErrors, ListApiKeysResponses, ListAppCallGroupsData, ListAppCallGroupsErrors, ListAppCallGroupsResponses, ListAppCallsData, ListAppCallsErrors, ListAppCallsResponses, ListCatalogChunksData, ListCatalogChunksErrors, ListCatalogChunksResponses, ListCatalogDocumentsData, ListCatalogDocumentsErrors, ListCatalogDocumentsResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ListConversationTurnsData, ListConversationTurnsErrors, ListConversationTurnsResponses, ListDeletedEnvironmentsData, ListDeletedEnvironmentsErrors, ListDeletedEnvironmentsResponses, ListDeletedOrganizationsData, ListDeletedOrganizationsErrors, ListDeletedOrganizationsResponses, ListDeletedProjectsData, ListDeletedProjectsErrors, ListDeletedProjectsResponses, ListEndUserErasuresData, ListEndUserErasuresErrors, ListEndUserErasuresResponses, ListEnvironmentAgentsData, ListEnvironmentAgentsErrors, ListEnvironmentAgentsResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListOAuthConsentsData, ListOAuthConsentsErrors, ListOAuthConsentsResponses, ListOmissionsData, ListOmissionsErrors, ListOmissionsResponses, ListPersonalTokensData, ListPersonalTokensErrors, ListPersonalTokensResponses, ListPipelineRunItemsData, ListPipelineRunItemsErrors, ListPipelineRunItemsResponses, ListPipelineRunsData, ListPipelineRunsErrors, ListPipelineRunsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListRecordVersionsData, ListRecordVersionsErrors, ListRecordVersionsResponses, ListServiceKeysData, ListServiceKeysErrors, ListServiceKeysResponses, ListSpansData, ListSpansErrors, ListSpansResponses, ListToolStatsData, ListToolStatsErrors, ListToolStatsResponses, ListToolTargetsData, ListToolTargetsErrors, ListToolTargetsResponses, ListTracesData, ListTracesErrors, ListTracesResponses, OpenDemoAgentSessionData, OpenDemoAgentSessionErrors, OpenDemoAgentSessionResponses, PasteLicenseCertData, PasteLicenseCertErrors, PasteLicenseCertResponses, PurgeEnvironmentData, PurgeEnvironmentErrors, PurgeEnvironmentResponses, PurgeOrganizationNowData, PurgeOrganizationNowErrors, PurgeOrganizationNowResponses, PurgeProjectNowData, PurgeProjectNowErrors, PurgeProjectNowResponses, RefreshOrgCertData, RefreshOrgCertErrors, RefreshOrgCertResponses, RenameEnvironmentData, RenameEnvironmentErrors, RenameEnvironmentResponses, RenameProjectData, RenameProjectErrors, RenameProjectResponses, RenewLicenseData, RenewLicenseErrors, RenewLicenseResponses, RestoreEnvironmentData, RestoreEnvironmentErrors, RestoreEnvironmentResponses, RestoreOrganizationData, RestoreOrganizationErrors, RestoreOrganizationResponses, RestoreProjectData, RestoreProjectErrors, RestoreProjectResponses, RevokeApiKeyData, RevokeApiKeyErrors, RevokeApiKeyResponses, RevokeOAuthConsentData, RevokeOAuthConsentErrors, RevokeOAuthConsentResponses, RevokePersonalTokenData, RevokePersonalTokenErrors, RevokePersonalTokenResponses, RevokeServiceKeyData, RevokeServiceKeyErrors, RevokeServiceKeyResponses, RotateApiKeyData, RotateApiKeyErrors, RotateApiKeyResponses, SearchEndUserData, SearchEndUserErrors, SearchEndUserResponses, TransferOrganizationOwnershipData, TransferOrganizationOwnershipErrors, TransferOrganizationOwnershipResponses, UpdateEnvironmentSettingsData, UpdateEnvironmentSettingsErrors, UpdateEnvironmentSettingsResponses, UpdateProjectSettingsData, UpdateProjectSettingsErrors, UpdateProjectSettingsResponses, VerifyEvidenceChainData, VerifyEvidenceChainErrors, VerifyEvidenceChainResponses } from './types.gen';
+import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ActivateLicenseData, ActivateLicenseErrors, ActivateLicenseResponses, CancelEndUserErasureData, CancelEndUserErasureErrors, CancelEndUserErasureResponses, CancelInvitationData, CancelInvitationErrors, CancelInvitationResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CheckOrganizationSlugData, CheckOrganizationSlugErrors, CheckOrganizationSlugResponses, CreateApiKeyData, CreateApiKeyErrors, CreateApiKeyResponses, CreateDemoAgentProjectData, CreateDemoAgentProjectErrors, CreateDemoAgentProjectResponses, CreateEnvironmentData, CreateEnvironmentErrors, CreateEnvironmentResponses, CreateFirstAdminData, CreateFirstAdminErrors, CreateFirstAdminResponses, CreateOrganizationData, CreateOrganizationErrors, CreateOrganizationResponses, CreatePersonalTokenData, CreatePersonalTokenErrors, CreatePersonalTokenResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateServiceKeyData, CreateServiceKeyErrors, CreateServiceKeyResponses, DeleteEnvironmentData, DeleteEnvironmentErrors, DeleteEnvironmentResponses, DeleteOrganizationData, DeleteOrganizationErrors, DeleteOrganizationResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, EraseEndUserData, EraseEndUserErrors, EraseEndUserResponses, GetAccountDeleteImpactData, GetAccountDeleteImpactErrors, GetAccountDeleteImpactResponses, GetActiveMemberData, GetActiveMemberErrors, GetActiveMemberResponses, GetActiveMemberRoleData, GetActiveMemberRoleErrors, GetActiveMemberRoleResponses, GetAuthProvidersData, GetAuthProvidersResponses, GetConversationIssueCountsData, GetConversationIssueCountsErrors, GetConversationIssueCountsResponses, GetDeliveredContextData, GetDeliveredContextErrors, GetDeliveredContextResponses, GetDemoAgentStatusData, GetDemoAgentStatusResponses, GetEntitlementsData, GetEntitlementsErrors, GetEntitlementsResponses, GetEnvironmentCapabilitiesData, GetEnvironmentCapabilitiesErrors, GetEnvironmentCapabilitiesResponses, GetEnvironmentDeleteImpactData, GetEnvironmentDeleteImpactErrors, GetEnvironmentDeleteImpactResponses, GetEnvironmentHealthData, GetEnvironmentHealthErrors, GetEnvironmentHealthResponses, GetEnvironmentMetricsData, GetEnvironmentMetricsErrors, GetEnvironmentMetricsResponses, GetEnvironmentPendingImpactData, GetEnvironmentPendingImpactErrors, GetEnvironmentPendingImpactResponses, GetEnvironmentSettingsData, GetEnvironmentSettingsErrors, GetEnvironmentSettingsResponses, GetEnvironmentStatusData, GetEnvironmentStatusErrors, GetEnvironmentStatusResponses, GetFullOrganizationData, GetFullOrganizationErrors, GetFullOrganizationResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetIndexHealthData, GetIndexHealthErrors, GetIndexHealthResponses, GetIngestHealthData, GetIngestHealthErrors, GetIngestHealthResponses, GetInvitationData, GetInvitationErrors, GetInvitationPreviewData, GetInvitationPreviewErrors, GetInvitationPreviewResponses, GetInvitationResponses, GetLegalLinksData, GetLegalLinksResponses, GetLicenseStatusData, GetLicenseStatusErrors, GetLicenseStatusResponses, GetNeverRetrievedData, GetNeverRetrievedErrors, GetNeverRetrievedResponses, GetOAuthConsentClientData, GetOAuthConsentClientErrors, GetOAuthConsentClientResponses, GetOmissionSummaryData, GetOmissionSummaryErrors, GetOmissionSummaryResponses, GetOrganizationDeleteImpactData, GetOrganizationDeleteImpactErrors, GetOrganizationDeleteImpactResponses, GetOrganizationOfSessionData, GetOrganizationOfSessionErrors, GetOrganizationOfSessionResponses, GetPasswordStatusData, GetPasswordStatusErrors, GetPasswordStatusResponses, GetPendingOrganizationImpactData, GetPendingOrganizationImpactErrors, GetPendingOrganizationImpactResponses, GetPipelineFacetsData, GetPipelineFacetsErrors, GetPipelineFacetsResponses, GetPipelineRunData, GetPipelineRunErrors, GetPipelineRunGraphData, GetPipelineRunGraphErrors, GetPipelineRunGraphResponses, GetPipelineRunItemPathData, GetPipelineRunItemPathErrors, GetPipelineRunItemPathResponses, GetPipelineRunResponses, GetProjectData, GetProjectDeleteImpactData, GetProjectDeleteImpactErrors, GetProjectDeleteImpactResponses, GetProjectErrors, GetProjectPendingImpactData, GetProjectPendingImpactErrors, GetProjectPendingImpactResponses, GetProjectResponses, GetProvenanceData, GetProvenanceErrors, GetProvenanceResponses, GetRebuildStatusData, GetRebuildStatusErrors, GetRebuildStatusResponses, GetRecordDetailData, GetRecordDetailErrors, GetRecordDetailResponses, GetRecordsReadData, GetRecordsReadErrors, GetRecordsReadResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSourceFreshnessData, GetSourceFreshnessErrors, GetSourceFreshnessResponses, GetTraceData, GetTraceErrors, GetTraceResponses, GetTurnData, GetTurnErrors, GetTurnNeighboursData, GetTurnNeighboursErrors, GetTurnNeighboursResponses, GetTurnResponses, GetTurnTextData, GetTurnTextErrors, GetTurnTextResponses, GetUsageData, GetUsageErrors, GetUsageResponses, InviteMemberData, InviteMemberErrors, InviteMemberResponses, JoinWithInvitationData, JoinWithInvitationErrors, JoinWithInvitationResponses, LeaveOrganizationData, LeaveOrganizationErrors, LeaveOrganizationResponses, ListActionCallsData, ListActionCallsErrors, ListActionCallsResponses, ListActionUsersData, ListActionUsersErrors, ListActionUsersResponses, ListApiKeysData, ListApiKeysErrors, ListApiKeysResponses, ListAppCallGroupsData, ListAppCallGroupsErrors, ListAppCallGroupsResponses, ListAppCallsData, ListAppCallsErrors, ListAppCallsResponses, ListCatalogChunksData, ListCatalogChunksErrors, ListCatalogChunksResponses, ListCatalogDocumentsData, ListCatalogDocumentsErrors, ListCatalogDocumentsResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ListConversationTurnsData, ListConversationTurnsErrors, ListConversationTurnsResponses, ListDeletedEnvironmentsData, ListDeletedEnvironmentsErrors, ListDeletedEnvironmentsResponses, ListDeletedOrganizationsData, ListDeletedOrganizationsErrors, ListDeletedOrganizationsResponses, ListDeletedProjectsData, ListDeletedProjectsErrors, ListDeletedProjectsResponses, ListEndUserErasuresData, ListEndUserErasuresErrors, ListEndUserErasuresResponses, ListEnvironmentAgentsData, ListEnvironmentAgentsErrors, ListEnvironmentAgentsResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListInvitationsData, ListInvitationsErrors, ListInvitationsResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListOAuthConsentsData, ListOAuthConsentsErrors, ListOAuthConsentsResponses, ListOmissionsData, ListOmissionsErrors, ListOmissionsResponses, ListOrganizationsData, ListOrganizationsErrors, ListOrganizationsResponses, ListPersonalTokensData, ListPersonalTokensErrors, ListPersonalTokensResponses, ListPipelineRunItemsData, ListPipelineRunItemsErrors, ListPipelineRunItemsResponses, ListPipelineRunsData, ListPipelineRunsErrors, ListPipelineRunsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListRecordVersionsData, ListRecordVersionsErrors, ListRecordVersionsResponses, ListServiceKeysData, ListServiceKeysErrors, ListServiceKeysResponses, ListSpansData, ListSpansErrors, ListSpansResponses, ListToolStatsData, ListToolStatsErrors, ListToolStatsResponses, ListToolTargetsData, ListToolTargetsErrors, ListToolTargetsResponses, ListTracesData, ListTracesErrors, ListTracesResponses, ListUserInvitationsData, ListUserInvitationsErrors, ListUserInvitationsResponses, OpenDemoAgentSessionData, OpenDemoAgentSessionErrors, OpenDemoAgentSessionResponses, PasteLicenseCertData, PasteLicenseCertErrors, PasteLicenseCertResponses, PurgeEnvironmentData, PurgeEnvironmentErrors, PurgeEnvironmentResponses, PurgeOrganizationNowData, PurgeOrganizationNowErrors, PurgeOrganizationNowResponses, PurgeProjectNowData, PurgeProjectNowErrors, PurgeProjectNowResponses, RefreshOrgCertData, RefreshOrgCertErrors, RefreshOrgCertResponses, RejectInvitationData, RejectInvitationErrors, RejectInvitationResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, RenameEnvironmentData, RenameEnvironmentErrors, RenameEnvironmentResponses, RenameProjectData, RenameProjectErrors, RenameProjectResponses, RenewLicenseData, RenewLicenseErrors, RenewLicenseResponses, RequestAccountDeleteData, RequestAccountDeleteErrors, RequestAccountDeleteResponses, RequestMagicLinkData, RequestMagicLinkErrors, RequestMagicLinkResponses, RestoreEnvironmentData, RestoreEnvironmentErrors, RestoreEnvironmentResponses, RestoreOrganizationData, RestoreOrganizationErrors, RestoreOrganizationResponses, RestoreProjectData, RestoreProjectErrors, RestoreProjectResponses, RevokeApiKeyData, RevokeApiKeyErrors, RevokeApiKeyResponses, RevokeOAuthConsentData, RevokeOAuthConsentErrors, RevokeOAuthConsentResponses, RevokePersonalTokenData, RevokePersonalTokenErrors, RevokePersonalTokenResponses, RevokeServiceKeyData, RevokeServiceKeyErrors, RevokeServiceKeyResponses, RotateApiKeyData, RotateApiKeyErrors, RotateApiKeyResponses, SearchEndUserData, SearchEndUserErrors, SearchEndUserResponses, SetActiveOrganizationData, SetActiveOrganizationErrors, SetActiveOrganizationResponses, SignInWithPasswordData, SignInWithPasswordErrors, SignInWithPasswordResponses, SignInWithProviderData, SignInWithProviderErrors, SignInWithProviderResponses, SignOutData, SignOutErrors, SignOutResponses, TransferOrganizationOwnershipData, TransferOrganizationOwnershipErrors, TransferOrganizationOwnershipResponses, UpdateEnvironmentSettingsData, UpdateEnvironmentSettingsErrors, UpdateEnvironmentSettingsResponses, UpdateMemberRoleData, UpdateMemberRoleErrors, UpdateMemberRoleResponses, UpdateOrganizationData, UpdateOrganizationErrors, UpdateOrganizationResponses, UpdateProjectSettingsData, UpdateProjectSettingsErrors, UpdateProjectSettingsResponses, VerifyEvidenceChainData, VerifyEvidenceChainErrors, VerifyEvidenceChainResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -39,6 +39,24 @@ export const revokePersonalToken = <ThrowOnError extends boolean = false>(option
 
 export const getAuthProviders = <ThrowOnError extends boolean = false>(options?: Options<GetAuthProvidersData, ThrowOnError>): RequestResult<GetAuthProvidersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetAuthProvidersResponses, unknown, ThrowOnError>({ url: '/auth-providers', ...options });
 
+export const changePassword = <ThrowOnError extends boolean = false>(options: Options<ChangePasswordData, ThrowOnError>): RequestResult<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError> => (options.client ?? client).post<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError>({
+    url: '/auth/change-password',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const requestAccountDelete = <ThrowOnError extends boolean = false>(options: Options<RequestAccountDeleteData, ThrowOnError>): RequestResult<RequestAccountDeleteResponses, RequestAccountDeleteErrors, ThrowOnError> => (options.client ?? client).post<RequestAccountDeleteResponses, RequestAccountDeleteErrors, ThrowOnError>({
+    url: '/auth/delete-user',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
 export const joinWithInvitation = <ThrowOnError extends boolean = false>(options: Options<JoinWithInvitationData, ThrowOnError>): RequestResult<JoinWithInvitationResponses, JoinWithInvitationErrors, ThrowOnError> => (options.client ?? client).post<JoinWithInvitationResponses, JoinWithInvitationErrors, ThrowOnError>({
     url: '/auth/join',
     ...options,
@@ -48,7 +66,126 @@ export const joinWithInvitation = <ThrowOnError extends boolean = false>(options
     }
 });
 
+export const acceptInvitation = <ThrowOnError extends boolean = false>(options: Options<AcceptInvitationData, ThrowOnError>): RequestResult<AcceptInvitationResponses, AcceptInvitationErrors, ThrowOnError> => (options.client ?? client).post<AcceptInvitationResponses, AcceptInvitationErrors, ThrowOnError>({
+    url: '/auth/organization/accept-invitation',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const cancelInvitation = <ThrowOnError extends boolean = false>(options: Options<CancelInvitationData, ThrowOnError>): RequestResult<CancelInvitationResponses, CancelInvitationErrors, ThrowOnError> => (options.client ?? client).post<CancelInvitationResponses, CancelInvitationErrors, ThrowOnError>({
+    url: '/auth/organization/cancel-invitation',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const checkOrganizationSlug = <ThrowOnError extends boolean = false>(options: Options<CheckOrganizationSlugData, ThrowOnError>): RequestResult<CheckOrganizationSlugResponses, CheckOrganizationSlugErrors, ThrowOnError> => (options.client ?? client).post<CheckOrganizationSlugResponses, CheckOrganizationSlugErrors, ThrowOnError>({
+    url: '/auth/organization/check-slug',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const createOrganization = <ThrowOnError extends boolean = false>(options: Options<CreateOrganizationData, ThrowOnError>): RequestResult<CreateOrganizationResponses, CreateOrganizationErrors, ThrowOnError> => (options.client ?? client).post<CreateOrganizationResponses, CreateOrganizationErrors, ThrowOnError>({
+    url: '/auth/organization/create',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getActiveMember = <ThrowOnError extends boolean = false>(options?: Options<GetActiveMemberData, ThrowOnError>): RequestResult<GetActiveMemberResponses, GetActiveMemberErrors, ThrowOnError> => (options?.client ?? client).get<GetActiveMemberResponses, GetActiveMemberErrors, ThrowOnError>({ url: '/auth/organization/get-active-member', ...options });
+
+export const getActiveMemberRole = <ThrowOnError extends boolean = false>(options?: Options<GetActiveMemberRoleData, ThrowOnError>): RequestResult<GetActiveMemberRoleResponses, GetActiveMemberRoleErrors, ThrowOnError> => (options?.client ?? client).get<GetActiveMemberRoleResponses, GetActiveMemberRoleErrors, ThrowOnError>({ url: '/auth/organization/get-active-member-role', ...options });
+
+export const getFullOrganization = <ThrowOnError extends boolean = false>(options?: Options<GetFullOrganizationData, ThrowOnError>): RequestResult<GetFullOrganizationResponses, GetFullOrganizationErrors, ThrowOnError> => (options?.client ?? client).get<GetFullOrganizationResponses, GetFullOrganizationErrors, ThrowOnError>({ url: '/auth/organization/get-full-organization', ...options });
+
+export const getInvitation = <ThrowOnError extends boolean = false>(options?: Options<GetInvitationData, ThrowOnError>): RequestResult<GetInvitationResponses, GetInvitationErrors, ThrowOnError> => (options?.client ?? client).get<GetInvitationResponses, GetInvitationErrors, ThrowOnError>({ url: '/auth/organization/get-invitation', ...options });
+
+export const getOrganizationOfSession = <ThrowOnError extends boolean = false>(options?: Options<GetOrganizationOfSessionData, ThrowOnError>): RequestResult<GetOrganizationOfSessionResponses, GetOrganizationOfSessionErrors, ThrowOnError> => (options?.client ?? client).get<GetOrganizationOfSessionResponses, GetOrganizationOfSessionErrors, ThrowOnError>({ url: '/auth/organization/get-organization', ...options });
+
+export const inviteMember = <ThrowOnError extends boolean = false>(options: Options<InviteMemberData, ThrowOnError>): RequestResult<InviteMemberResponses, InviteMemberErrors, ThrowOnError> => (options.client ?? client).post<InviteMemberResponses, InviteMemberErrors, ThrowOnError>({
+    url: '/auth/organization/invite-member',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const leaveOrganization = <ThrowOnError extends boolean = false>(options: Options<LeaveOrganizationData, ThrowOnError>): RequestResult<LeaveOrganizationResponses, LeaveOrganizationErrors, ThrowOnError> => (options.client ?? client).post<LeaveOrganizationResponses, LeaveOrganizationErrors, ThrowOnError>({
+    url: '/auth/organization/leave',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const listOrganizations = <ThrowOnError extends boolean = false>(options?: Options<ListOrganizationsData, ThrowOnError>): RequestResult<ListOrganizationsResponses, ListOrganizationsErrors, ThrowOnError> => (options?.client ?? client).get<ListOrganizationsResponses, ListOrganizationsErrors, ThrowOnError>({ url: '/auth/organization/list', ...options });
+
+export const listInvitations = <ThrowOnError extends boolean = false>(options?: Options<ListInvitationsData, ThrowOnError>): RequestResult<ListInvitationsResponses, ListInvitationsErrors, ThrowOnError> => (options?.client ?? client).get<ListInvitationsResponses, ListInvitationsErrors, ThrowOnError>({ url: '/auth/organization/list-invitations', ...options });
+
+export const listMembers = <ThrowOnError extends boolean = false>(options?: Options<ListMembersData, ThrowOnError>): RequestResult<ListMembersResponses, ListMembersErrors, ThrowOnError> => (options?.client ?? client).get<ListMembersResponses, ListMembersErrors, ThrowOnError>({ url: '/auth/organization/list-members', ...options });
+
+export const listUserInvitations = <ThrowOnError extends boolean = false>(options?: Options<ListUserInvitationsData, ThrowOnError>): RequestResult<ListUserInvitationsResponses, ListUserInvitationsErrors, ThrowOnError> => (options?.client ?? client).get<ListUserInvitationsResponses, ListUserInvitationsErrors, ThrowOnError>({ url: '/auth/organization/list-user-invitations', ...options });
+
+export const rejectInvitation = <ThrowOnError extends boolean = false>(options: Options<RejectInvitationData, ThrowOnError>): RequestResult<RejectInvitationResponses, RejectInvitationErrors, ThrowOnError> => (options.client ?? client).post<RejectInvitationResponses, RejectInvitationErrors, ThrowOnError>({
+    url: '/auth/organization/reject-invitation',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const removeMember = <ThrowOnError extends boolean = false>(options: Options<RemoveMemberData, ThrowOnError>): RequestResult<RemoveMemberResponses, RemoveMemberErrors, ThrowOnError> => (options.client ?? client).post<RemoveMemberResponses, RemoveMemberErrors, ThrowOnError>({
+    url: '/auth/organization/remove-member',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const setActiveOrganization = <ThrowOnError extends boolean = false>(options: Options<SetActiveOrganizationData, ThrowOnError>): RequestResult<SetActiveOrganizationResponses, SetActiveOrganizationErrors, ThrowOnError> => (options.client ?? client).post<SetActiveOrganizationResponses, SetActiveOrganizationErrors, ThrowOnError>({
+    url: '/auth/organization/set-active',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const updateOrganization = <ThrowOnError extends boolean = false>(options: Options<UpdateOrganizationData, ThrowOnError>): RequestResult<UpdateOrganizationResponses, UpdateOrganizationErrors, ThrowOnError> => (options.client ?? client).post<UpdateOrganizationResponses, UpdateOrganizationErrors, ThrowOnError>({
+    url: '/auth/organization/update',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const updateMemberRole = <ThrowOnError extends boolean = false>(options: Options<UpdateMemberRoleData, ThrowOnError>): RequestResult<UpdateMemberRoleResponses, UpdateMemberRoleErrors, ThrowOnError> => (options.client ?? client).post<UpdateMemberRoleResponses, UpdateMemberRoleErrors, ThrowOnError>({
+    url: '/auth/organization/update-member-role',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
 export const getPasswordStatus = <ThrowOnError extends boolean = false>(options?: Options<GetPasswordStatusData, ThrowOnError>): RequestResult<GetPasswordStatusResponses, GetPasswordStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetPasswordStatusResponses, GetPasswordStatusErrors, ThrowOnError>({ url: '/auth/password', ...options });
+
+export const getSession = <ThrowOnError extends boolean = false>(options?: Options<GetSessionData, ThrowOnError>): RequestResult<GetSessionResponses, GetSessionErrors, ThrowOnError> => (options?.client ?? client).get<GetSessionResponses, GetSessionErrors, ThrowOnError>({ url: '/auth/session', ...options });
 
 export const createFirstAdmin = <ThrowOnError extends boolean = false>(options: Options<CreateFirstAdminData, ThrowOnError>): RequestResult<CreateFirstAdminResponses, CreateFirstAdminErrors, ThrowOnError> => (options.client ?? client).post<CreateFirstAdminResponses, CreateFirstAdminErrors, ThrowOnError>({
     url: '/auth/setup',
@@ -58,6 +195,35 @@ export const createFirstAdmin = <ThrowOnError extends boolean = false>(options: 
         ...options.headers
     }
 });
+
+export const signInWithPassword = <ThrowOnError extends boolean = false>(options: Options<SignInWithPasswordData, ThrowOnError>): RequestResult<SignInWithPasswordResponses, SignInWithPasswordErrors, ThrowOnError> => (options.client ?? client).post<SignInWithPasswordResponses, SignInWithPasswordErrors, ThrowOnError>({
+    url: '/auth/sign-in/email',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const requestMagicLink = <ThrowOnError extends boolean = false>(options: Options<RequestMagicLinkData, ThrowOnError>): RequestResult<RequestMagicLinkResponses, RequestMagicLinkErrors, ThrowOnError> => (options.client ?? client).post<RequestMagicLinkResponses, RequestMagicLinkErrors, ThrowOnError>({
+    url: '/auth/sign-in/magic-link',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const signInWithProvider = <ThrowOnError extends boolean = false>(options: Options<SignInWithProviderData, ThrowOnError>): RequestResult<SignInWithProviderResponses, SignInWithProviderErrors, ThrowOnError> => (options.client ?? client).post<SignInWithProviderResponses, SignInWithProviderErrors, ThrowOnError>({
+    url: '/auth/sign-in/social',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const signOut = <ThrowOnError extends boolean = false>(options?: Options<SignOutData, ThrowOnError>): RequestResult<SignOutResponses, SignOutErrors, ThrowOnError> => (options?.client ?? client).post<SignOutResponses, SignOutErrors, ThrowOnError>({ url: '/auth/sign-out', ...options });
 
 export const getDemoAgentStatus = <ThrowOnError extends boolean = false>(options?: Options<GetDemoAgentStatusData, ThrowOnError>): RequestResult<GetDemoAgentStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetDemoAgentStatusResponses, unknown, ThrowOnError>({ url: '/demo-agent', ...options });
 
