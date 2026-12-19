@@ -42,7 +42,8 @@ x-backup-env: &backup-env
 services:
   postgres:
     profiles: ["internal-db"]
-    image: postgres:17.11
+    # Pinned by digest: the tag alone can move. Update the tag and the digest together, on purpose (see README, Files).
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
     stop_grace_period: 60s
     shm_size: 256mb
     restart: unless-stopped
@@ -136,7 +137,7 @@ services:
       start_period: 10m
 
   caddy:
-    image: caddy:2.11
+    image: caddy:2.11@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     ports:
       - "${CTXFLOW_HTTP_PORT:-80}:80"
@@ -150,6 +151,13 @@ services:
       - ./origin:/certs:ro
       - caddy_data:/data
       - caddy_config:/config
+    # The admin API of Caddy listens on the loopback of the container; it answers once the configuration is loaded.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     depends_on:
       core:
         condition: service_healthy
