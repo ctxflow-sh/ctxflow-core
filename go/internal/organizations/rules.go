@@ -191,7 +191,7 @@ func (m memberRow) isOwner() bool { return isCreatorRole(m.Role) }
 
 // grantsOwner reports whether a requested role value includes owner.
 func grantsOwner(roles []string) bool {
-	return slices.ContainsFunc(roles, func(r string) bool { return isCreatorRole(r) })
+	return slices.ContainsFunc(roles, isCreatorRole)
 }
 
 // memberChange is a change to the members of an organization, as the request states it.

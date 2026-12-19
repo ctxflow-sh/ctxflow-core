@@ -76,7 +76,7 @@ func newOAuthClientResourceTableImpl(schemaName, tableName, alias string) oAuthC
 	return oAuthClientResourceTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		ID:         IDColumn,
 		ClientID:   ClientIDColumn,
 		ResourceID: ResourceIDColumn,

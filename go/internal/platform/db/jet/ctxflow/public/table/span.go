@@ -292,7 +292,7 @@ func newSpanTableImpl(schemaName, tableName, alias string) spanTable {
 	return spanTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		ID:                  IDColumn,
 		TenantID:            TenantIDColumn,
 		ProjectID:           ProjectIDColumn,

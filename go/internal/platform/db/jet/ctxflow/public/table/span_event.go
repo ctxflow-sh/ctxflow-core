@@ -88,7 +88,7 @@ func newSpanEventTableImpl(schemaName, tableName, alias string) spanEventTable {
 	return spanEventTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		ID:               IDColumn,
 		TenantID:         TenantIDColumn,
 		ProjectID:        ProjectIDColumn,

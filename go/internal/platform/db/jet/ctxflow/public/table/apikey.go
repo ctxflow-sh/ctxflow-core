@@ -114,7 +114,7 @@ func newApikeyTableImpl(schemaName, tableName, alias string) apikeyTable {
 	return apikeyTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		ID:                  IDColumn,
 		ConfigID:            ConfigIDColumn,
 		Name:                NameColumn,

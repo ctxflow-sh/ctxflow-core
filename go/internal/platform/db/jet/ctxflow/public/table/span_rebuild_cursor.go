@@ -80,7 +80,7 @@ func newSpanRebuildCursorTableImpl(schemaName, tableName, alias string) spanRebu
 	return spanRebuildCursorTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		TenantID:      TenantIDColumn,
 		ProjectID:     ProjectIDColumn,
 		EnvironmentID: EnvironmentIDColumn,

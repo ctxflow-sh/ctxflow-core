@@ -102,7 +102,7 @@ func newOAuthRefreshTokenTableImpl(schemaName, tableName, alias string) oAuthRef
 	return oAuthRefreshTokenTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		ID:                      IDColumn,
 		Token:                   TokenColumn,
 		ClientID:                ClientIDColumn,

@@ -78,7 +78,7 @@ func newVerificationTableImpl(schemaName, tableName, alias string) verificationT
 	return verificationTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		ID:         IDColumn,
 		Identifier: IdentifierColumn,
 		Value:      ValueColumn,

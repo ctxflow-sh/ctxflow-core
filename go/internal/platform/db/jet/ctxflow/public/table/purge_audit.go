@@ -88,7 +88,7 @@ func newPurgeAuditTableImpl(schemaName, tableName, alias string) purgeAuditTable
 	return purgeAuditTable{
 		Table: postgres.NewTable(schemaName, tableName, alias, allColumns...),
 
-		// Columns
+		//Columns
 		ID:            IDColumn,
 		Event:         EventColumn,
 		Scope:         ScopeColumn,

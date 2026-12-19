@@ -87,6 +87,8 @@ linters:
 formatters:
   exclusions:
     generated: strict
+    paths:
+      - (_sqlc\.go|internal/platform/db/jet/.*)$
   enable:
     - gofumpt
     - goimports

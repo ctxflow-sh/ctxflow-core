@@ -12,12 +12,11 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
 
 const licenseTag = "License"

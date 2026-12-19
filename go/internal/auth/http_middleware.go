@@ -9,9 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
-
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
 
 // extras are the response headers a credential check asks for. The Authenticator sees only the
