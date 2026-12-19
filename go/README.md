@@ -69,6 +69,8 @@ cd go/integration && go test -tags integration ./httpserver/ -run 'TestHTTP' -co
 pnpm test:e2e                                            # the browser specs
 ```
 
+Locally the suite uses one long-lived Postgres container (compose project `ctxflow-it`), started on first use and never stopped by a run, so tests cause no Docker network churn. Each run gets its own database in it and drops it at the end. To remove the container and its data: `docker compose -p ctxflow-it down -v` (repository root).
+
 The e2e specs (`../tests/e2e`, TypeScript) build the web app and the binary (`vite build`, `make -C go spa`, `go build -tags testbuild`) and start `ctxflow serve` with `tests/e2e/support/server.ts`.
 
 ### Test build

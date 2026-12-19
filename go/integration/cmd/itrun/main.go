@@ -1,6 +1,6 @@
-// Command itrun runs the integration suite once over all its packages: it starts Postgres, builds the binary, migrates
-// the database and makes the template once (harness.SetupStack), runs `go test -tags integration` with that stack in the
-// environment, and removes everything at the end. Each package then only copies the template into its own database
+// Command itrun runs the integration suite once over all its packages: it makes sure Postgres runs, builds the binary and
+// migrates the run's template database once (harness.SetupStack), runs `go test -tags integration` with that stack in
+// the environment, and drops the run's databases at the end (the Postgres container stays). Each package then only copies the template into its own database
 // (harness.Run). Arguments go to `go test`; the default is -timeout 60m -count=1 ./...
 //
 // Usage (from go/integration): go run ./cmd/itrun [go test arguments]

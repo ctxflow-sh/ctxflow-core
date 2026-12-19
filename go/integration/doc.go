@@ -28,7 +28,7 @@
 //
 //	make -C go integration                # = cd go/integration && go run ./cmd/itrun   (go test arguments may follow)
 //
-// One package, or one test, alone (it sets up its own stack and removes it at the end):
+// One package, or one test, alone (it sets up its own run database and drops it at the end):
 //
 //	cd go/integration && go test -tags integration ./httpserver/ -run 'TestHTTP' -count=1 -timeout 60m
 //
@@ -36,11 +36,21 @@
 // the harness asks the kernel to (Pdeathsig on Linux). Every _test.go file is behind the `integration` build tag, so a
 // stray `go test ./...` without the tag does not start Docker.
 //
-// The stack: with all three CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set (CI) that database is used; with none, a
-// compose Postgres is started under the project ctxflow-it-<pid> and removed with its volume at the end.
-// CTXFLOW_IT_GO_BIN names a prebuilt binary (relative to go/); otherwise it is built with -tags testbuild. itrun sets
-// CTXFLOW_IT_PREPARED so that the packages do not set the stack up again. The web app is not built (that needs node):
-// the servers serve a placeholder index.html from CTXFLOW_SPA_DIR, so the app routes answer as in production.
+// The database: with none of the CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set, the suite uses one long-lived compose
+// Postgres, the project ctxflow-it (the root docker-compose.yml, a port Docker picks). It is started when it is not
+// running and never stopped or removed by the suite, so a run makes no Docker network change (a bridge or veth that
+// appears or disappears makes Chromium abort its requests). Remove it by hand when you no longer need it, from the
+// repository root: `docker compose -p ctxflow-it down -v`. With all three variables set (CI) that cluster is used
+// instead; set only some of them and the suite fails.
+//
+// Every run (SetupStack) creates its own database it_run_<id> in that cluster, migrates it with the binary and uses it
+// as the template: each package copies it into it_pkg_<id>_*, and the run drops all of them at the end. Runs in
+// parallel (several shells, CI) never share a database. A run keeps a lease (an advisory lock held by its connection
+// to the `postgres` database); the next setup drops the databases of runs whose lease is gone (a run that was killed
+// hard). CTXFLOW_IT_GO_BIN names a prebuilt binary (relative to go/); otherwise it is built with -tags testbuild. itrun
+// sets CTXFLOW_IT_PREPARED and CTXFLOW_IT_RUN so that the packages do not set the stack up again. The web app is not
+// built (that needs node): the servers serve a placeholder index.html from CTXFLOW_SPA_DIR, so the app routes answer
+// as in production.
 //
 // # Writing tests
 //
