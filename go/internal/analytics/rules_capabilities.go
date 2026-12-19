@@ -3,6 +3,7 @@ package analytics
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 
@@ -75,11 +76,8 @@ var derivedCatalog = []derivedSpec{
 func unlocksOf(s Signal) []SignalUnlock {
 	out := []SignalUnlock{}
 	for _, u := range unlockCatalog {
-		for _, r := range u.requires {
-			if r == s {
-				out = append(out, SignalUnlock{Kind: u.kind, ID: u.id, Label: u.label})
-				break
-			}
+		if slices.Contains(u.requires, s) {
+			out = append(out, SignalUnlock{Kind: u.kind, ID: u.id, Label: u.label})
 		}
 	}
 	return out
@@ -114,7 +112,7 @@ func buildSignals(seen map[Signal]seenOf) []SignalCapability {
 		if present {
 			c.FirstSeen, c.LastSeen = isoOf(row.first), isoOf(row.last)
 		} else {
-			c.UnlockedBy = strp(spec.unlockedBy)
+			c.UnlockedBy = new(spec.unlockedBy)
 		}
 		if state != "active" && spec.collected {
 			c.DocsPath = signalGuidePath(spec.id)
@@ -148,7 +146,7 @@ func buildDerived(calls, reads, writes derivedSeen) []DerivedCapability {
 	for i, d := range derivedCatalog {
 		c := DerivedCapability{ID: d.id, Name: d.name, Side: d.side, Present: seen[i].Present, LastSeen: isoOf(seen[i].Last)}
 		if !seen[i].Present {
-			c.UnlockedBy = strp(d.unlockedBy)
+			c.UnlockedBy = new(d.unlockedBy)
 		}
 		out = append(out, c)
 	}
@@ -223,7 +221,7 @@ func summarizeIgnored(raw []byte, now time.Time) IgnoredAttributesSummary {
 		out.TopKeys = out.TopKeys[:ignoredTopKeys]
 	}
 	if out.Total > 0 {
-		out.LastSeen = strp(wire.ISO(written))
+		out.LastSeen = new(wire.ISO(written))
 	}
 	return out
 }

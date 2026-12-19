@@ -165,7 +165,7 @@ func usersPageOf(rows []userTotalsRow, limit int, asOf int64, unattributed total
 	}
 	if len(rows) > limit {
 		last := page[len(page)-1]
-		out.NextCursor = strp(encodeCursor(last.Calls, last.UserRef, asOf))
+		out.NextCursor = new(encodeCursor(last.Calls, last.UserRef, asOf))
 	}
 	u := unattributed.totals()
 	out.Unattributed = &u
@@ -265,7 +265,7 @@ func accessOf(access string) string {
 // sidesOf is the sides of a call, `client` and `server` as stored.
 func sidesOf(sides string) []string {
 	out := []string{}
-	for _, s := range strings.Split(sides, ",") {
+	for s := range strings.SplitSeq(sides, ",") {
 		if s == "client" || s == "server" {
 			out = append(out, s)
 		}

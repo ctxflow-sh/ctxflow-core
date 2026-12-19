@@ -5,6 +5,13 @@ import type { LicenseStatusBody } from "@/generated/api/types.gen";
 
 type LicenseState = LicenseStatusBody["state"];
 
+/** The license the instance holds now, which a confirmed activation replaces. */
+export interface CurrentLicense {
+  state: LicenseState;
+  plan: string | null;
+  exp: number | null;
+}
+
 /** A paid feature: internal name plus its display label. */
 interface LicenseFeature {
   name: string;

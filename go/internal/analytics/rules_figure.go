@@ -53,8 +53,6 @@ func unavailable[T any](reason string, unlockedBy, docsPath *string) Figure[T] {
 	return Figure[T]{Status: "unavailable", Reason: &reason, UnlockedBy: unlockedBy, DocsPath: docsPath}
 }
 
-func strp(s string) *string { return &s }
-
 // ratioOf is a numerator over a denominator above 0.
 func ratioOf(numerator, denominator int) Ratio {
 	return Ratio{Numerator: numerator, Denominator: denominator, Ratio: float64(numerator) / float64(denominator)}
@@ -80,11 +78,11 @@ func appliedRange(from, to *time.Time, defaulted bool, label string) AppliedRang
 	var fromISO, toISO *string
 	if from != nil {
 		start = boundLabel(*from)
-		fromISO = strp(wire.ISO(*from))
+		fromISO = new(wire.ISO(*from))
 	}
 	if to != nil {
 		end = boundLabel(*to)
-		toISO = strp(wire.ISO(*to))
+		toISO = new(wire.ISO(*to))
 	}
 	if label == "" {
 		label = start + " to " + end

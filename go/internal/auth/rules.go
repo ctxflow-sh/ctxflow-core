@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -61,9 +62,7 @@ var (
 // withResource returns a copy of s where resource allows actions.
 func withResource(s statements, resource string, actions ...string) statements {
 	out := make(statements, len(s))
-	for k, v := range s {
-		out[k] = v
-	}
+	maps.Copy(out, s)
 	out[resource] = actions
 	return out
 }

@@ -304,7 +304,7 @@ func shownLineageItem(view TurnView, f flatItem) LineageItem {
 }
 
 // itemViewOf is one item with its title, version, number and lineage.
-func itemViewOf(view TurnView, f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem) ContextItemView {
+func itemViewOf(f flatItem, facts itemFacts, item LineageItem, ev EvaluatedItem) ContextItemView {
 	row := f.row
 	id := row.Declared[declaredSourceID]
 	series := facts.docVersions[id]
@@ -351,7 +351,7 @@ func itemViews(ctx context.Context, tx db.TenantTx, env db.Environment, view Tur
 	}
 	out := map[string][]ContextItemView{}
 	for i, f := range flat {
-		out[f.call.ID] = append(out[f.call.ID], itemViewOf(view, f, facts, lineage[i], evaluated[i]))
+		out[f.call.ID] = append(out[f.call.ID], itemViewOf(f, facts, lineage[i], evaluated[i]))
 	}
 	return out, nil
 }

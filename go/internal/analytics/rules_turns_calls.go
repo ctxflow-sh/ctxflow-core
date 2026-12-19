@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -147,10 +148,8 @@ func accessOfDeclared(declared string) string {
 // deriveToolAccess is the access of a tool from what its child calls did: `write` if any child writes; else `read` if
 // all read; with no child, the declared one; else `unknown`. The declared operation is checked, not obeyed.
 func deriveToolAccess(children []string, declared *string) string {
-	for _, c := range children {
-		if c == "write" {
-			return "write"
-		}
+	if slices.Contains(children, "write") {
+		return "write"
 	}
 	if len(children) == 0 {
 		if declared == nil {

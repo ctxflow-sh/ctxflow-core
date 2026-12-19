@@ -510,6 +510,8 @@ export function layoutProvenance(
     orientation,
     COLUMN_PITCH,
   );
-  memo.set(model, (memo.get(model) ?? new Map()).set(key, layout));
+  const cache =
+    memo.get(model) ?? new Map<string, CanvasLayout<ProvNode, ProvEdge>>();
+  memo.set(model, cache.set(key, layout));
   return layout;
 }

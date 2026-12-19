@@ -71,7 +71,7 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
     loading: true,
   });
   try {
-    const next = await queryClient.fetchQuery({
+    const next = await queryClient.query({
       ...listToolTargetsOptions({
         path: { environmentId: props.environmentId },
         query: {

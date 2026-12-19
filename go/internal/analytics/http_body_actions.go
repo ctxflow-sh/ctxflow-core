@@ -17,8 +17,10 @@ type ToolTargetsPageBody struct {
 }
 
 func toolTargetsPageBody(p ToolTargetsPage) ToolTargetsPageBody {
-	return ToolTargetsPageBody{Window: p.Window, Items: slicesx.Map(p.Items, func(t ToolTarget) ToolTargetBody { return ToolTargetBody(t) }),
-		TargetCount: p.TargetCount, NextOffset: p.NextOffset}
+	return ToolTargetsPageBody{
+		Window: p.Window, Items: slicesx.Map(p.Items, func(t ToolTarget) ToolTargetBody { return ToolTargetBody(t) }),
+		TargetCount: p.TargetCount, NextOffset: p.NextOffset,
+	}
 }
 
 // ActionTotalsBody is the calls of a user, or of the unattributed bucket, in the slice.

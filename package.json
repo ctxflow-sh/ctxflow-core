@@ -57,6 +57,7 @@
     "globals": "^17.15.0",
     "jscpd": "^5.4.3",
     "knip": "^6.47.0",
+    "lefthook": "^2.3.3",
     "postgres": "4.1.1",
     "prettier": "^3.10.1",
     "protobufjs": "^8.8.1",

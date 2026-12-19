@@ -36,10 +36,12 @@ type pipelinesInput struct {
 type pipelinesOutput struct {
 	Body api.Either[PipelineRunPage, PipelineGroupPage]
 }
-type pipelineFacetsOutput struct{ Body PipelineFacets }
-type pipelineRunInput struct{ RunPath }
-type pipelineRunOutput struct{ Body PipelineRunDetail }
-type pipelineGraphOutput struct{ Body PipelineRunGraph }
+type (
+	pipelineFacetsOutput struct{ Body PipelineFacets }
+	pipelineRunInput     struct{ RunPath }
+	pipelineRunOutput    struct{ Body PipelineRunDetail }
+	pipelineGraphOutput  struct{ Body PipelineRunGraph }
+)
 
 type runItemsInput struct {
 	RunPath
@@ -76,9 +78,11 @@ func (in *pipelinesInput) check() error {
 }
 
 func (in *pipelinesInput) query() PipelinesQuery {
-	return PipelinesQuery{Range: in.window(), Status: in.Status, Q: in.Q, Name: in.Name, Worker: in.Worker, Step: in.Step,
+	return PipelinesQuery{
+		Range: in.window(), Status: in.Status, Q: in.Q, Name: in.Name, Worker: in.Worker, Step: in.Step,
 		ArtifactKind: in.ArtifactKind, ArtifactRef: in.ArtifactRef, GroupBy: in.GroupBy, Group: in.Group, TZ: in.TZ,
-		Cursor: in.Cursor, Limit: in.Limit}
+		Cursor: in.Cursor, Limit: in.Limit,
+	}
 }
 
 func registerPipelines(a *api.API, svc *Service) {

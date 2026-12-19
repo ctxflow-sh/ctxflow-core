@@ -7,7 +7,6 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/ledger"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 )
 
 // spanBatch is the span rows per write.
@@ -38,7 +37,7 @@ func (s *Service) Hook(c ledger.Context) ledger.AppendHook {
 		var lastSeq int64
 		var tag *string
 		if info.PreviousHeadSeq == 0 {
-			lastSeq, tag = info.HeadSeq, ptrx.To(ProjectionTag)
+			lastSeq, tag = info.HeadSeq, new(ProjectionTag)
 		}
 		if err := createCursor(ctx, tx, ch, lastSeq, tag); err != nil {
 			return err

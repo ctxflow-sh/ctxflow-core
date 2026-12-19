@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -158,9 +159,7 @@ func addReason(day *StoredReason, count int64, added map[string]int64) *StoredRe
 	var total int64
 	if day != nil {
 		total = day.Count
-		for k, c := range day.Keys {
-			keys[k] = c
-		}
+		maps.Copy(keys, day.Keys)
 	}
 	for k, c := range added {
 		keys[k] += c

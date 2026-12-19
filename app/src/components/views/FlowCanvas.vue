@@ -89,8 +89,9 @@ const emit = defineEmits<FlowCanvasEmits<N, E>>();
 defineSlots<FlowCanvasSlots<N, E>>();
 
 /** The tag of a node: an anchor with a destination, a button when it acts, else a labelled image. */
-function tagOf(node: N): typeof RouterLink | "button" | "div" {
-  if (props.hrefOf?.(node) !== undefined) return RouterLink;
+const TAGS = { link: RouterLink, button: "button", div: "div" } as const;
+function tagOf(node: N): keyof typeof TAGS {
+  if (props.hrefOf?.(node) !== undefined) return "link";
   return props.pressable(node) ? "button" : "div";
 }
 
@@ -977,7 +978,7 @@ const MINIMAP_NODE_CLASS = (n: Node): string =>
               class="fc-handle"
             />
             <component
-              :is="tagOf(p.node)"
+              :is="TAGS[tagOf(p.node)]"
               :to="hrefOf?.(p.node)"
               :type="
                 hrefOf?.(p.node) === undefined && pressable(p.node)

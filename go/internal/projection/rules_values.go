@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jsnum"
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/semconv"
 )
@@ -136,7 +135,7 @@ const unknownMCPServer = "Unknown server"
 func mcpServerName(side string, service, address *string, port *int) *string {
 	if side == "server" {
 		if service == nil || strings.HasPrefix(*service, "unknown_service") {
-			return ptrx.To(unknownMCPServer)
+			return new(unknownMCPServer)
 		}
 		return service
 	}
@@ -146,7 +145,7 @@ func mcpServerName(side string, service, address *string, port *int) *string {
 	if port == nil {
 		return address
 	}
-	return ptrx.To(*address + ":" + strconv.Itoa(*port))
+	return new(*address + ":" + strconv.Itoa(*port))
 }
 
 // textPtr is the non-empty string value of a key, nil when it is absent or empty.
@@ -160,7 +159,7 @@ func (a *Attributes) textPtr(key string) *string {
 // keyPtr is a bounded key of the non-empty string value of a key, nil when there is none.
 func (a *Attributes) keyPtr(key string) *string {
 	if v, ok := a.text(key); ok {
-		return ptrx.To(boundKey(v))
+		return new(boundKey(v))
 	}
 	return nil
 }

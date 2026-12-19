@@ -275,7 +275,7 @@ func parseRegistry(ts []byte) (registry, error) {
 		return r, errors.New("SEMCONV_VERSION not found in semconv.ts")
 	}
 	current := ""
-	for _, line := range strings.Split(string(ts), "\n") {
+	for line := range strings.SplitSeq(string(ts), "\n") {
 		switch {
 		case current != "":
 			if line == "} as const;" {
@@ -295,13 +295,15 @@ func parseRegistry(ts []byte) (registry, error) {
 	return r, nil
 }
 
-// pascal turns snake_case words into PascalCase; the word id is ID, the other words are not initialisms.
+// pascal turns snake_case words into PascalCase; the words id and ids are ID and IDs, the other words are not initialisms.
 func pascal(words []string) string {
 	var b strings.Builder
 	for _, w := range words {
 		switch {
 		case w == "id":
 			b.WriteString("ID")
+		case w == "ids":
+			b.WriteString("IDs")
 		case w != "":
 			b.WriteString(strings.ToUpper(w[:1]) + strings.ToLower(w[1:]))
 		}
@@ -411,8 +413,10 @@ func outputFiles(f fetched, ref, sha string) ([][2]string, [][]byte, error) {
 	}
 	version := fmt.Sprintf("ref: %s\nsha: %s\nsemconv: %s\nrepo: %s\n", ref, sha, r.version, repo)
 	paths := [][2]string{
-		{"go/internal/semconv", "generated.go"}, {"go/internal/semconv", "attributes.schema.json"},
-		{"tests/fixtures/conformance", "rag-turn.golden.json"}, {"tests/fixtures/conformance", "pipeline.golden.json"},
+		{"go/internal/semconv", "generated.go"},
+		{"go/internal/semconv", "attributes.schema.json"},
+		{"tests/fixtures/conformance", "rag-turn.golden.json"},
+		{"tests/fixtures/conformance", "pipeline.golden.json"},
 		{"go/internal/semconv", "VERSION"},
 	}
 	return paths, [][]byte{code, f.schema, f.rag, f.pipeline, []byte(version)}, nil

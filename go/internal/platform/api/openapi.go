@@ -209,7 +209,7 @@ func (a *API) addComponent(name string, s *huma.Schema) {
 // pascal turns UPPER_SNAKE into UpperSnake.
 func pascal(s string) string {
 	var b strings.Builder
-	for _, part := range strings.Split(strings.ToLower(s), "_") {
+	for part := range strings.SplitSeq(strings.ToLower(s), "_") {
 		if part != "" {
 			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
 		}
@@ -372,7 +372,8 @@ func filterPublic(root map[string]any) {
 func pruneComponents(root map[string]any) {
 	comps, _ := root["components"].(map[string]any)
 	schemas, _ := comps["schemas"].(map[string]any)
-	for schemas != nil && removeUnreferenced(root, schemas) {
+	for removed := schemas != nil; removed; {
+		removed = removeUnreferenced(root, schemas)
 	}
 }
 

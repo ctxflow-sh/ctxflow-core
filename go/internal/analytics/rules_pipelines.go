@@ -364,16 +364,20 @@ func buildRunRow(f *runFacts, lo lineageOutcome, errs []runError, parentName *st
 	if len(shown) > runStepNamesShown {
 		shown = shown[:runStepNamesShown]
 	}
-	return &runRow{runFacts: *f, ParentName: parentName, Status: status, FailedSteps: failedSteps, RetriedSteps: retried,
+	return &runRow{
+		runFacts: *f, ParentName: parentName, Status: status, FailedSteps: failedSteps, RetriedSteps: retried,
 		RunErrors: errs, NotThrough: notThrough, StepNames: shown, StepNameCount: len(names), Workers: workers, Lineage: f.StepLineage,
-		Superseded: lo.Superseded, NotThroughBy: lo.NotThroughBy}
+		Superseded: lo.Superseded, NotThroughBy: lo.NotThroughBy,
+	}
 }
 
 func (r *runRow) summary() PipelineRunSummary {
-	return PipelineRunSummary{Ref: r.Ref, Name: r.Name, ParentRef: r.ParentRef, ParentName: r.ParentName,
+	return PipelineRunSummary{
+		Ref: r.Ref, Name: r.Name, ParentRef: r.ParentRef, ParentName: r.ParentName,
 		StartedAt: textOr(r.StartedISO, ""), EndedAt: r.EndedISO, Open: r.Open, Status: r.Status, StepCount: len(r.Steps),
 		FailedSteps: r.FailedSteps, RetriedSteps: r.RetriedSteps, TraceCount: r.TraceCount, StepNames: r.StepNames,
-		StepNameCount: r.StepNameCount, NotThrough: r.NotThrough}
+		StepNameCount: r.StepNameCount, NotThrough: r.NotThrough,
+	}
 }
 
 // runCursor is the keyset position of a page of runs: the order time and the ref of the last one.

@@ -26,11 +26,9 @@ type magicRecord struct {
 	Name  string `json:"name,omitempty"`
 }
 
-var (
-	errMailDelivery = func(what string) *Failure {
-		return failure(500, "", "We could not send the "+what+" email. Try again later.")
-	}
-)
+var errMailDelivery = func(what string) *FailureError {
+	return failure(500, "", "We could not send the "+what+" email. Try again later.")
+}
 
 // RequestMagicLink stores a single-use token (as its hash) and mails the link.
 func (s *Accounts) RequestMagicLink(ctx context.Context, in MagicLinkInput) error {

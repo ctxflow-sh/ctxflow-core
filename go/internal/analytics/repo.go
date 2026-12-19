@@ -16,8 +16,9 @@ import (
 // loadSignalArms is the ways each signal holds in the environment (any time, any agent): each is a
 // narrowed existence probe, never an aggregate over a window.
 func loadSignalArms(ctx context.Context, tx db.TenantTx, env db.Environment) (signalArms, error) {
-	r, err := New(db.Q(tx)).ProbeSignals(ctx, ProbeSignalsParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	r, err := New(db.Q(tx)).ProbeSignals(ctx, ProbeSignalsParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 	if err != nil {
 		return signalArms{}, fmt.Errorf("probe signals: %w", err)
@@ -52,8 +53,9 @@ type seenAt struct{ First, Last *time.Time }
 
 // loadSignalTimes is the first and last time of each signal that holds, by signal; an absent arm is not read.
 func loadSignalTimes(ctx context.Context, tx db.TenantTx, env db.Environment, arms signalArms) (map[Signal]seenAt, error) {
-	raw, err := New(db.Q(tx)).SignalTimes(ctx, SignalTimesParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	raw, err := New(db.Q(tx)).SignalTimes(ctx, SignalTimesParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		AgentTurns: arms.AgentTurns, IdentityConversation: arms.IdentityConversation, IdentityUser: arms.IdentityUser,
 		ToolsTool: arms.ToolsTool, ToolsRetrieval: arms.ToolsRetrieval, RetrievalIds: arms.RetrievalIds,
 		ItemMetadata: arms.ItemMetadata, ItemHash: arms.ItemHash, IndexWritesUpsert: arms.IndexWritesUpsert,
@@ -119,15 +121,17 @@ func loadIgnored(ctx context.Context, tx db.TenantTx, env db.Environment) ([]byt
 
 // loadPipelineWins is true when the environment has events of the pipeline: they win over the observer's.
 func loadPipelineWins(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return db.Queried(ctx, "pipeline wins", New(db.Q(tx)).PipelineWins, PipelineWinsParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	return db.Queried(ctx, "pipeline wins", New(db.Q(tx)).PipelineWins, PipelineWinsParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 }
 
 // eventKinds tells whether the environment has document events and record events.
 func loadEventKinds(ctx context.Context, tx db.TenantTx, env db.Environment) (hasDocument, hasRecord bool, err error) {
-	r, err := New(db.Q(tx)).DocumentEventKinds(ctx, DocumentEventKindsParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	r, err := New(db.Q(tx)).DocumentEventKinds(ctx, DocumentEventKindsParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 	if err != nil {
 		return false, false, fmt.Errorf("document event kinds: %w", err)
@@ -144,8 +148,9 @@ type coverageRow struct {
 }
 
 func loadCoverage(ctx context.Context, tx db.TenantTx, env db.Environment, at time.Time) ([]coverageRow, error) {
-	rows, err := New(db.Q(tx)).ChunkCoverage(ctx, ChunkCoverageParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, At: at,
+	rows, err := New(db.Q(tx)).ChunkCoverage(ctx, ChunkCoverageParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, At: at,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("chunk coverage: %w", err)
@@ -164,8 +169,9 @@ type dailyRow struct {
 }
 
 func loadDaily(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) ([]dailyRow, error) {
-	rows, err := New(db.Q(tx)).ChunkDaily(ctx, ChunkDailyParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	rows, err := New(db.Q(tx)).ChunkDaily(ctx, ChunkDailyParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		RangeFrom: env.RaiseToFloor(from), RangeTo: to,
 	})
 	if err != nil {
@@ -205,8 +211,9 @@ type sourceRow struct {
 
 // loadSources reads the totals and one page (up to limit rows after offset) of the sources as of at.
 func loadSources(ctx context.Context, tx db.TenantTx, env db.Environment, from, at time.Time, hasIndex bool, offset, limit int) (sourcesTotals, []sourceRow, error) {
-	rows, err := New(db.Q(tx)).SourcesPage(ctx, SourcesPageParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	rows, err := New(db.Q(tx)).SourcesPage(ctx, SourcesPageParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		RangeFrom: from, At: at, HasIndex: hasIndex, RowOffset: int64(offset), RowLimit: int64(limit),
 	})
 	if err != nil {
@@ -255,8 +262,9 @@ type recordSourceRow struct {
 
 // loadRecords reads up to limit rows of the records of [from, to) by data source after offset, as of asOf.
 func loadRecords(ctx context.Context, tx db.TenantTx, env db.Environment, from, to, asOf time.Time, offset, limit int) ([]recordSourceRow, error) {
-	rows, err := New(db.Q(tx)).RecordsRead(ctx, RecordsReadParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	rows, err := New(db.Q(tx)).RecordsRead(ctx, RecordsReadParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		RangeFrom: env.RaiseToFloor(from), RangeTo: to, AsOf: asOf, RowOffset: int64(offset), RowLimit: int64(limit),
 	})
 	if err != nil {
@@ -284,8 +292,9 @@ type recordVersionRow struct {
 
 // loadRecordVersions reads up to limit records of [from, to) after offset, optionally of one data source, as of asOf.
 func loadRecordVersions(ctx context.Context, tx db.TenantTx, env db.Environment, from, to, asOf time.Time, source *string, offset, limit int) ([]recordVersionRow, error) {
-	bodies, err := New(db.Q(tx)).RecordVersions(ctx, RecordVersionsParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	bodies, err := New(db.Q(tx)).RecordVersions(ctx, RecordVersionsParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		RangeFrom: env.RaiseToFloor(from), RangeTo: to, AsOf: asOf, Source: source, RowOffset: int64(offset), RowLimit: int64(limit),
 	})
 	if err != nil {
@@ -311,8 +320,9 @@ type deliveredDoc struct {
 
 // loadDelivered reads the items delivered in [from, to): the totals and the documents delivered most.
 func loadDelivered(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time) (deliveredTotals, []deliveredDoc, error) {
-	rows, err := New(db.Q(tx)).Delivered(ctx, DeliveredParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	rows, err := New(db.Q(tx)).Delivered(ctx, DeliveredParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		RangeFrom: env.RaiseToFloor(from), RangeTo: to,
 	})
 	if err != nil {
@@ -366,8 +376,9 @@ type neverCursor struct {
 }
 
 func loadNeverDocuments(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, after *neverCursor, limit int) ([]neverDocument, error) {
-	p := NeverRetrievedDocumentsParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	p := NeverRetrievedDocumentsParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		RangeFrom: env.RaiseToFloor(from), RangeTo: to, RowLimit: int64(limit),
 	}
 	if after != nil {
@@ -381,8 +392,9 @@ func loadNeverDocuments(ctx context.Context, tx db.TenantTx, env db.Environment,
 }
 
 func loadNeverChunks(ctx context.Context, tx db.TenantTx, env db.Environment, from, to time.Time, after *neverCursor, limit int) ([]neverChunk, error) {
-	p := NeverRetrievedChunksParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	p := NeverRetrievedChunksParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 		RangeFrom: env.RaiseToFloor(from), RangeTo: to, RowLimit: int64(limit),
 	}
 	if after != nil {
@@ -397,8 +409,9 @@ func loadNeverChunks(ctx context.Context, tx db.TenantTx, env db.Environment, fr
 
 // loadRetrievalIDCoverage is the retrievals with an identified item over the newest retrieval calls of the environment.
 func loadRetrievalIDCoverage(ctx context.Context, tx db.TenantTx, env db.Environment) (num, den int, err error) {
-	r, err := New(db.Q(tx)).RetrievalIDCoverage(ctx, RetrievalIDCoverageParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	r, err := New(db.Q(tx)).RetrievalIDCoverage(ctx, RetrievalIDCoverageParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 	if err != nil {
 		return 0, 0, fmt.Errorf("s4 coverage: %w", err)
@@ -412,8 +425,9 @@ func loadSourceTitles(ctx context.Context, tx db.TenantTx, env db.Environment, i
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := New(db.Q(tx)).SourceTitles(ctx, SourceTitlesParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SourceIds: ids,
+	rows, err := New(db.Q(tx)).SourceTitles(ctx, SourceTitlesParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SourceIds: ids,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("source titles: %w", err)
@@ -431,8 +445,9 @@ func loadSourceVersions(ctx context.Context, tx db.TenantTx, env db.Environment,
 	if len(ids) == 0 {
 		return result, nil
 	}
-	rows, err := New(db.Q(tx)).SourceVersions(ctx, SourceVersionsParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, SourceIds: ids,
+	rows, err := New(db.Q(tx)).SourceVersions(ctx, SourceVersionsParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Kind: kind, SourceIds: ids,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("source versions: %w", err)
@@ -465,10 +480,10 @@ func loadSourceVersions(ctx context.Context, tx db.TenantTx, env db.Environment,
 func versionFactOf(r SourceVersionsRow) VersionFacts {
 	fact := VersionFacts{VersionOrdinal: int(r.Ordinal)}
 	if r.ByVersion {
-		fact.Value = strp(r.Val)
+		fact.Value = new(r.Val)
 	}
 	if r.HasFirstAt {
-		fact.FirstSeenAt = strp(wire.ISO(r.FirstAt))
+		fact.FirstSeenAt = new(wire.ISO(r.FirstAt))
 	}
 	return fact
 }

@@ -91,8 +91,9 @@ type itemRow struct {
 
 // loadItem is the item a call retrieved at a rank; nil when there is none.
 func loadItem(ctx context.Context, tx db.TenantTx, env db.Environment, spanID int64, rank int) (*itemRow, error) {
-	bodies, err := New(db.Q(tx)).ProvenanceItem(ctx, ProvenanceItemParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanID: spanID, Rank: int64(rank),
+	bodies, err := New(db.Q(tx)).ProvenanceItem(ctx, ProvenanceItemParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, SpanID: spanID, Rank: int64(rank),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("provenance item: %w", err)
@@ -138,8 +139,10 @@ func (r writeRow) event() (writeEvent, error) {
 	if err != nil {
 		return writeEvent{}, fmt.Errorf("write time %q: %w", r.Micros, err)
 	}
-	return writeEvent{IsDelete: r.Direction == "input", At: at, ISO: r.ISO, Seq: r.Seq, VersionKey: versionKeyOf(r.VersionLabel, r.VersionHash),
-		StepSpanRef: r.SpanRef, StepKind: r.StepKind, Service: textOr(r.Service, "")}, nil
+	return writeEvent{
+		IsDelete: r.Direction == "input", At: at, ISO: r.ISO, Seq: r.Seq, VersionKey: versionKeyOf(r.VersionLabel, r.VersionHash),
+		StepSpanRef: r.SpanRef, StepKind: r.StepKind, Service: textOr(r.Service, ""),
+	}, nil
 }
 
 // loadWrites are the writes and deletes of the artifacts, by `kind\0ref`.

@@ -39,9 +39,9 @@ type cachedKeys struct {
 	fetched time.Time
 }
 
-func assertionFailure(text string) *Refusal { return refuse("invalid_client", text) }
+func assertionFailure(text string) *RefusalError { return refuse("invalid_client", text) }
 
-func signatureFailure() *Refusal {
+func signatureFailure() *RefusalError {
 	r := refuse("invalid_client", "client assertion signature verification failed")
 	r.Status, r.Challenge = 401, basicChallenge
 	return r
@@ -159,7 +159,7 @@ func (s *Service) checkSignature(ctx context.Context, client *GetClientRow, asse
 			claims, err = verifySignature(assertion, alg, keys, client.ClientID, accepted, s.now())
 		}
 	}
-	var ref *Refusal
+	var ref *RefusalError
 	switch {
 	case errors.As(err, &ref):
 		return nil, ref

@@ -16,7 +16,7 @@ func ownersOf(ctx context.Context, tx db.Handle, organizationID string) (int, er
 	list, err := listMembersOf(ctx, tx, organizationID, allMembers, 0)
 	n := 0
 	for _, m := range list {
-		if hasRole(m.Role, creatorRole) {
+		if isCreatorRole(m.Role) {
 			n++
 		}
 	}
@@ -99,7 +99,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, c Caller, in UpdateRoleI
 	return run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (Member, error) {
 		roles := ParseRoleList(in.Roles...)
 		if len(roles) == 0 {
-			return Member{}, &Failure{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
+			return Member{}, &FailureError{Status: statusBadRequest, Code: "BAD_REQUEST", Message: "Bad Request"}
 		}
 		id, self, err := callerMember(ctx, tx, c, in.OrganizationID)
 		if err != nil {
@@ -144,9 +144,9 @@ func (s *Service) roleTarget(ctx context.Context, tx db.Handle, self MemberUser,
 // checkRoleChange applies the checks of the roles to a change of role: who may touch an owner, the last owner, the
 // permission and the roles that exist.
 func (s *Service) checkRoleChange(ctx context.Context, tx db.Handle, organizationID string, self, target MemberUser, roles []string) error {
-	updaterOwner := hasRole(self.Role, creatorRole)
+	updaterOwner := isCreatorRole(self.Role)
 	setsOwner := grantsOwner(roles)
-	if (hasRole(target.Role, creatorRole) || setsOwner) && !updaterOwner {
+	if (isCreatorRole(target.Role) || setsOwner) && !updaterOwner {
 		return refuse(statusForbidden, "YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER")
 	}
 	if updaterOwner && self.ID == target.ID && !setsOwner {
@@ -213,8 +213,8 @@ func (s *Service) removeTarget(ctx context.Context, tx db.Handle, organizationID
 
 // checkRemoval applies the checks of the roles to a removal: the last owner, the permission and the organization.
 func (s *Service) checkRemoval(ctx context.Context, tx db.Handle, organizationID string, self, target MemberUser) error {
-	if hasRole(target.Role, creatorRole) {
-		if err := s.assertNotLastOwner(ctx, tx, organizationID, hasRole(self.Role, creatorRole)); err != nil {
+	if isCreatorRole(target.Role) {
+		if err := s.assertNotLastOwner(ctx, tx, organizationID, isCreatorRole(self.Role)); err != nil {
 			return err
 		}
 	}
@@ -250,7 +250,7 @@ func (s *Service) Leave(ctx context.Context, c Caller, organizationID string) (M
 		if err != nil {
 			return m, err
 		}
-		if hasRole(m.Role, creatorRole) {
+		if isCreatorRole(m.Role) {
 			if err := s.assertNotLastOwner(ctx, tx, organizationID, true); err != nil {
 				return m, err
 			}

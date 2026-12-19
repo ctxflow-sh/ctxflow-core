@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -162,7 +163,10 @@ func (p *toolPlan) request(outer *http.Request, args map[string]json.RawMessage)
 	}
 	var reader io.Reader = http.NoBody
 	if p.hasBody {
-		b, _ := json.Marshal(body) // a map of raw JSON values always marshals
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, newEnvelope(apierr.Internal, undeclaredError, "", nil)
+		}
 		reader = bytes.NewReader(b)
 	}
 	// The context of the outer request holds the routing state of chi; a router that finds it would route the new
@@ -294,7 +298,10 @@ func (a *API) inlineRefs(v any, active []string) any {
 			if !found || slices.Contains(active, name) {
 				return map[string]any{}
 			}
-			raw, _ := json.Marshal(target)
+			raw, err := json.Marshal(target)
+			if err != nil {
+				panic(fmt.Sprintf("api: marshal a schema: %v", err))
+			}
 			var inner any
 			_ = json.Unmarshal(raw, &inner) // a schema that marshaled reads back
 			return a.inlineRefs(inner, append(slices.Clone(active), name))
@@ -320,16 +327,12 @@ func (a *API) inlineRefs(v any, active []string) any {
 func flattenObject(s map[string]any) (map[string]any, []string) {
 	props := map[string]any{}
 	if p, ok := s["properties"].(map[string]any); ok {
-		for name, v := range p {
-			props[name] = v
-		}
+		maps.Copy(props, p)
 	}
 	required := stringList(s["required"])
 	for _, member := range objectList(s["allOf"]) {
 		p, r := flattenObject(member)
-		for name, v := range p {
-			props[name] = v
-		}
+		maps.Copy(props, p)
 		required = append(required, r...)
 	}
 	branches := objectList(s["anyOf"])

@@ -426,7 +426,8 @@ function routeAll(
     markUsed(used, r.points);
   }
   const todo = edges.filter((e) => !routes.has(e.id));
-  for (const e of todo.sort((a, b) => span(a) - span(b))) {
+  todo.sort((a, b) => span(a) - span(b));
+  for (const e of todo) {
     const points = routeOne(base, e, fans, horizontal, used, budget);
     markUsed(used, points);
     routes.set(e.id, points);

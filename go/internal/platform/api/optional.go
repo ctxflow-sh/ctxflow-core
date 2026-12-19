@@ -55,7 +55,7 @@ func markStruct(v reflect.Value, values url.Values) {
 		if name == "" || !field.IsExported() || !f.CanAddr() {
 			continue
 		}
-		if p, ok := f.Addr().Interface().(present); ok && values.Has(name) {
+		if p, ok := reflect.TypeAssert[present](f.Addr()); ok && values.Has(name) {
 			p.markPresent()
 		}
 	}

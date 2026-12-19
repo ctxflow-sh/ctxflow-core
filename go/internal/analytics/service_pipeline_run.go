@@ -112,8 +112,10 @@ func loadRunSteps(ctx context.Context, tx db.TenantTx, env db.Environment, run *
 	if err != nil {
 		return nil, err
 	}
-	return &runSteps{run: run, steps: steps, truncated: len(run.Steps) > maxRunSteps, artifacts: artifacts, traces: traces,
-		parents: stepParents(steps, steps, traces)}, nil
+	return &runSteps{
+		run: run, steps: steps, truncated: len(run.Steps) > maxRunSteps, artifacts: artifacts, traces: traces,
+		parents: stepParents(steps, steps, traces),
+	}, nil
 }
 
 // stepTurns are the turns of the agents that ran inside each step, by `trace/span` of the step.
@@ -199,8 +201,10 @@ func runDetailOf(env db.Environment, runRef string, run *runRow, childRefs []str
 	for _, l := range run.Lineage {
 		lineageStepOf[l.RowID] = l
 	}
-	detail := PipelineRunDetail{PipelineRunSummary: run.summary(), RunErrors: []PipelineRunError{}, Children: []PipelineRunSummary{},
-		Steps: make([]StepView, 0, len(loaded.steps)), StepsTruncated: loaded.truncated}
+	detail := PipelineRunDetail{
+		PipelineRunSummary: run.summary(), RunErrors: []PipelineRunError{}, Children: []PipelineRunSummary{},
+		Steps: make([]StepView, 0, len(loaded.steps)), StepsTruncated: loaded.truncated,
+	}
 	for _, ref := range childRefs {
 		if c := children[ref]; c != nil {
 			detail.Children = append(detail.Children, c.summary())
@@ -261,9 +265,11 @@ func graphStepOf(run *runRow, s stepRow, a *stepArtifacts, name string, parent *
 	if a == nil {
 		a = &stepArtifacts{}
 	}
-	g := graphStep{TraceID: s.TraceID, SpanID: s.SpanID, Name: name, ParentSpanID: parent, Writer: writer, Failed: l.Failed,
+	g := graphStep{
+		TraceID: s.TraceID, SpanID: s.SpanID, Name: name, ParentSpanID: parent, Writer: writer, Failed: l.Failed,
 		Superseded: run.Superseded[s.ID], StartedText: s.StartedText, StartedISO: s.StartedISO, EndedText: s.EndedText,
-		EndedISO: s.EndedISO, ServiceName: s.ServiceName}
+		EndedISO: s.EndedISO, ServiceName: s.ServiceName,
+	}
 	for _, e := range stepEdges(l, *a) {
 		switch {
 		case e.Input != nil && e.Output == nil:
@@ -344,7 +350,7 @@ func (s *Service) readRunModel(ctx context.Context, c tenant.Context, environmen
 
 // PipelineRunGraph is the step graph of a run.
 func (s *Service) PipelineRunGraph(ctx context.Context, c tenant.Context, environmentID, runRef string) (out PipelineRunGraph, err error) {
-	err = s.readRunModel(ctx, c, environmentID, runRef, func(env db.Environment, model *runModel, truncated bool) error {
+	err = s.readRunModel(ctx, c, environmentID, runRef, func(_ db.Environment, model *runModel, truncated bool) error {
 		out = PipelineRunGraph{Nodes: model.Nodes, Edges: model.Edges, Truncated: truncated}
 		return nil
 	})
@@ -376,7 +382,7 @@ func decodeItemCursor(cursor string) (*[3]string, bool) {
 
 // PipelineRunItems is a page of the items of a run and its kinds.
 func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, environmentID, runRef string, q RunItemsQuery) (out RunItemsPage, err error) {
-	err = s.readRunModel(ctx, c, environmentID, runRef, func(env db.Environment, model *runModel, truncated bool) error {
+	err = s.readRunModel(ctx, c, environmentID, runRef, func(_ db.Environment, model *runModel, truncated bool) error {
 		f := itemsFilter{Kind: optText(q.Kind), Edge: optText(q.Edge), Step: optText(q.Step), Limit: q.Limit}
 		if q.Cursor != "" {
 			after, ok := decodeItemCursor(q.Cursor)
@@ -388,7 +394,10 @@ func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, enviro
 		items, next := model.itemsPage(f)
 		out = RunItemsPage{Items: items, Kinds: model.runKinds(), Truncated: truncated}
 		if next != nil {
-			b, _ := json.Marshal(next)
+			b, err := json.Marshal(next)
+			if err != nil {
+				return err
+			}
 			cur := base64.RawURLEncoding.EncodeToString(b)
 			out.NextCursor = &cur
 		}

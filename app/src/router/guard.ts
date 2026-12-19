@@ -19,9 +19,7 @@ async function setupRedirect(
 ): Promise<RouteLocationRaw | undefined> {
   if (path !== "/login" && path !== "/setup") return undefined;
   try {
-    const { setupOpen } = await queryClient.fetchQuery(
-      authProvidersQueryOptions(),
-    );
+    const { setupOpen } = await queryClient.query(authProvidersQueryOptions());
     if (path === "/login" && setupOpen) return "/setup";
     if (path === "/setup" && !setupOpen) return "/login";
   } catch {

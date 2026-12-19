@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"maps"
 	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
@@ -31,7 +32,7 @@ func missingWhy(signals []Signal, present map[Signal]bool) *unavailability {
 	if m[0] == SignalIndexWrites || m[0] == SignalSourceReads {
 		docs = signalGuidePath(m[0])
 	}
-	return &unavailability{reason: missingSignalsReason(m), unlockedBy: strp(missingSignalsUnlockedBy(m)), docsPath: docs}
+	return &unavailability{reason: missingSignalsReason(m), unlockedBy: new(missingSignalsUnlockedBy(m)), docsPath: docs}
 }
 
 // na is the unavailable figure of an unavailability.
@@ -41,9 +42,7 @@ func na[T any](w unavailability) Figure[T] { return unavailable[T](w.reason, w.u
 // event exists (a source read or a document delete), or when it is there and no record write is.
 func documentSignals(present map[Signal]bool, hasDocument, hasRecord bool) map[Signal]bool {
 	out := make(map[Signal]bool, len(present))
-	for s, ok := range present {
-		out[s] = ok
-	}
+	maps.Copy(out, present)
 	out[SignalSourceReads] = hasDocument || (present[SignalSourceReads] && !hasRecord)
 	return out
 }
@@ -246,7 +245,7 @@ func nextOffsetCursor(fetched, limit, offset int, asOf time.Time) *string {
 	if fetched <= limit {
 		return nil
 	}
-	return strp(encodeCursor(offset+limit, asOf.UnixMilli()))
+	return new(encodeCursor(offset+limit, asOf.UnixMilli()))
 }
 
 // sourceRows are the rows of a page of sources with their titles and version facts.
@@ -259,7 +258,7 @@ func sourceRows(page []sourceRow, series map[string]map[string]VersionFacts, tit
 			IndexUpToDate: upToDateFigure(r.UpToDate, r.UnknownWhy, noIndex),
 		}
 		if t, ok := titles[r.SourceID]; ok {
-			row.SourceTitle = strp(t)
+			row.SourceTitle = new(t)
 		}
 		if key := versionKey(r.Version, r.Hash); key != nil {
 			if f, ok := series[r.SourceID][*key]; ok {
@@ -292,7 +291,7 @@ func isoOf(t *time.Time) *string {
 	if t == nil {
 		return nil
 	}
-	return strp(wire.ISO(*t))
+	return new(wire.ISO(*t))
 }
 
 func recordVersionRowOf(r recordVersionRow) RecordVersionRow {
@@ -323,7 +322,7 @@ func titleOf(sourceID *string, titles map[string]string) *string {
 		return nil
 	}
 	if t, ok := titles[*sourceID]; ok {
-		return strp(t)
+		return new(t)
 	}
 	return nil
 }

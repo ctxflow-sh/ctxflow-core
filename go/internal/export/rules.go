@@ -3,6 +3,7 @@ package export
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -199,10 +200,8 @@ func ParseQuery(values map[string][]string) (Query, []QueryIssue) {
 			return "", true
 		}
 		if len(vs) == 1 {
-			for _, a := range allowed {
-				if vs[0] == a {
-					return vs[0], true
-				}
+			if slices.Contains(allowed, vs[0]) {
+				return vs[0], true
 			}
 		}
 		issues = append(issues, QueryIssue{name, `expected value to be one of "` + strings.Join(allowed, ", ") + `"`})

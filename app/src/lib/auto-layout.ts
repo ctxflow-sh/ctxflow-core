@@ -7,6 +7,7 @@
  * ancestors of its two ends share a parent.
  */
 import dagre from "@dagrejs/dagre";
+import { z } from "zod";
 import type { Orientation } from "@/lib/graph-canvas";
 
 /** What the layout needs of a node. A container has no size of its own: its children give it (its `width` and `height` are not read). */
@@ -203,6 +204,19 @@ interface Ranked {
 
 /** Ranked levels kept by their input: a fold that changes only the container above leaves the level below as it was, so trying many folds ranks each level once. */
 const rankCache = new Map<string, Ranked>();
+// dagre types the labels it fills in as `any`: check them where they leave the library.
+// Any number passes, NaN and Infinity included, as before.
+const anyNumber = z.custom<number>((v) => typeof v === "number");
+const laidOutNode = z.object({
+  x: anyNumber,
+  y: anyNumber,
+  width: anyNumber,
+  height: anyNumber,
+});
+const laidOutGraph = z.object({
+  width: anyNumber.default(0),
+  height: anyNumber.default(0),
+});
 const RANK_CACHE_MAX = 64;
 
 /** Ranks the `nodes` of one level with dagre (sizes given), along `edges`. */
@@ -233,10 +247,10 @@ function rankLevel(
   for (const e of edges) g.setEdge(e.from, e.to);
   dagre.layout(g);
   const placed: Placed[] = nodes.map((n) => {
-    const { x, y, width, height } = g.node(n.id);
+    const { x, y, width, height } = laidOutNode.parse(g.node(n.id));
     return { id: n.id, x: x - width / 2, y: y - height / 2, width, height };
   });
-  const { width = 0, height = 0 } = g.graph();
+  const { width, height } = laidOutGraph.parse(g.graph());
   const ranked = { placed, width, height };
   if (rankCache.size >= RANK_CACHE_MAX) {
     const oldest = rankCache.keys().next().value;

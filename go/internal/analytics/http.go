@@ -63,12 +63,14 @@ type recordVersionsInput struct {
 	Source string `query:"source" minLength:"1" maxLength:"4096"`
 }
 
-type indexHealthOutput struct{ Body IndexHealthBody }
-type sourceFreshnessOutput struct{ Body SourceFreshnessBody }
-type recordsReadOutput struct{ Body RecordsRead }
-type recordVersionsOutput struct{ Body RecordVersionsPage }
-type deliveredOutput struct{ Body DeliveredBody }
-type neverRetrievedOutput struct{ Body NeverRetrievedBody }
+type (
+	indexHealthOutput     struct{ Body IndexHealthBody }
+	sourceFreshnessOutput struct{ Body SourceFreshnessBody }
+	recordsReadOutput     struct{ Body RecordsRead }
+	recordVersionsOutput  struct{ Body RecordVersionsPage }
+	deliveredOutput       struct{ Body DeliveredBody }
+	neverRetrievedOutput  struct{ Body NeverRetrievedBody }
+)
 
 // ctxOf is the context of a caller as the service takes it.
 func ctxOf(t guard.Tenant) tenant.Context {

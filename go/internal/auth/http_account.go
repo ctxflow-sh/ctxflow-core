@@ -47,9 +47,11 @@ type CreatedAccountBody struct {
 	UserID string `json:"userId"`
 }
 
-type setupInput struct{ Body NewAccountBody }
-type joinInput struct{ Body JoinBody }
-type createdOutput struct{ Body CreatedAccountBody }
+type (
+	setupInput    struct{ Body NewAccountBody }
+	joinInput     struct{ Body JoinBody }
+	createdOutput struct{ Body CreatedAccountBody }
+)
 
 // PasswordStatusBody is the 200 body of getPasswordStatus.
 type PasswordStatusBody struct {

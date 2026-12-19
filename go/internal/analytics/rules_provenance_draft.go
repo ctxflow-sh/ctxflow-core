@@ -1,7 +1,9 @@
 package analytics
 
 import (
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -57,9 +59,7 @@ func groupNodeOf(g groupHead, id string, hidden []*provNode, known *provNode) *p
 	count := len(hidden)
 	depth := math.MaxInt
 	if before != nil {
-		for k, v := range before.States {
-			states[k] = v
-		}
+		maps.Copy(states, before.States)
 		count += before.Count
 		depth = before.Depth
 	}
@@ -96,12 +96,7 @@ func siblingOf(d *draft, e ProvenanceEdge) *sibling {
 }
 
 func hasString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 // groupArtifacts: artifacts of one kind on one side of a step above the threshold become a group; a start is never hidden.
@@ -215,16 +210,16 @@ func plainOf(n versionRef) *string {
 		return nil
 	}
 	if n.VersionKey == "h:"+n.Ref {
-		return strp("value_hash")
+		return new("value_hash")
 	}
-	return strp("value")
+	return new("value")
 }
 
 // factsOfVersion is what a visible name is made of, from the step that names the artifact.
 func factsOfVersion(n *versionNode) ArtifactFacts {
 	via := n.via
 	if n.Kind == "document" || n.Kind == "record" {
-		return ArtifactFacts{SourceID: strp(n.Ref)}
+		return ArtifactFacts{SourceID: new(n.Ref)}
 	}
 	if n.Kind != "chunk" || via == nil {
 		return ArtifactFacts{}
@@ -246,15 +241,17 @@ func factsOfVersion(n *versionNode) ArtifactFacts {
 }
 
 func artifactNodeOf(id string, n *versionNode, namespaces map[string][]string) *ArtifactNode {
-	a := &ArtifactNode{ID: id, Type: "artifact", Kind: n.Kind, Ref: n.Ref, Depth: n.depth, Start: n.start, VersionState: "unknown",
-		Namespaces: []string{}, Plain: plainOf(n.versionRef), Facts: factsOfVersion(n)}
+	a := &ArtifactNode{
+		ID: id, Type: "artifact", Kind: n.Kind, Ref: n.Ref, Depth: n.depth, Start: n.start, VersionState: "unknown",
+		Namespaces: []string{}, Plain: plainOf(n.versionRef), Facts: factsOfVersion(n),
+	}
 	if ns, ok := namespaces[n.artifactKey()]; ok {
 		a.Namespaces = ns
 	}
 	if n.VersionKey != "" {
-		a.VersionKey = strp(n.VersionKey)
+		a.VersionKey = new(n.VersionKey)
 		if strings.HasPrefix(n.VersionKey, "v:") {
-			a.VersionLabel = strp(n.VersionKey[2:])
+			a.VersionLabel = new(n.VersionKey[2:])
 		}
 	}
 	return a

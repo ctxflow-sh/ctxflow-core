@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -281,7 +282,8 @@ func decodePosition(cursor string) (position, error) {
 
 // readAgentScoped runs fn in a read of the environment after checking that the agent (when set) has a turn span in the window.
 func readAgentScoped[T any](ctx context.Context, s *Service, c tenant.Context, environmentID, agent string, from, to time.Time,
-	fn func(ctx context.Context, tx db.TenantTx, env db.Environment) (T, error)) (T, error) {
+	fn func(ctx context.Context, tx db.TenantTx, env db.Environment) (T, error),
+) (T, error) {
 	var out T
 	err := s.read(ctx, c, environmentID, func(ctx context.Context, tx db.TenantTx, env db.Environment) error {
 		if err := s.requireAgent(ctx, tx, env, agent, from, to); err != nil {
@@ -421,12 +423,7 @@ func matchesTurnFilters(f conversationFacts, counts map[string]int, q Conversati
 }
 
 func anyTurn(turns []TurnView, f func(TurnView) bool) bool {
-	for _, t := range turns {
-		if f(t) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(turns, f)
 }
 
 func conversationSummaryOf(env db.Environment, cand candidate, f conversationFacts, counts map[string]int, kinds kindSet) ConversationSummary {

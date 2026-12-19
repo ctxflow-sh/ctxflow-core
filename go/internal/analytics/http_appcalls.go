@@ -24,8 +24,10 @@ type appCallRowsInput struct {
 	Transport      api.Optional[string] `query:"transport" enum:"model,mcp"`
 }
 
-type appCallsOutput struct{ Body AppCallsPage }
-type appCallRowsOutput struct{ Body AppCallRowsPage }
+type (
+	appCallsOutput    struct{ Body AppCallsPage }
+	appCallRowsOutput struct{ Body AppCallRowsPage }
+)
 
 func optionalText(o api.Optional[string]) *string {
 	if !o.IsSet {
@@ -35,8 +37,10 @@ func optionalText(o api.Optional[string]) *string {
 }
 
 func (in *appCallRowsInput) key() appCallGroupKey {
-	return appCallGroupKey{Protocol: in.Protocol, Service: optionalText(in.ServiceName), Host: optionalText(in.Host),
-		Template: optionalText(in.TargetTemplate)}
+	return appCallGroupKey{
+		Protocol: in.Protocol, Service: optionalText(in.ServiceName), Host: optionalText(in.Host),
+		Template: optionalText(in.TargetTemplate),
+	}
 }
 
 func registerAppCalls(a *api.API, svc *Service) {

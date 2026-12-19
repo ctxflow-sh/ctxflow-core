@@ -331,11 +331,11 @@ type OrgRef struct {
 	ID, Slug string
 }
 
-// SetActive makes an organization the active one of the session; clear drops it. It answers the organization, or nil
+// SetActive makes an organization the active one of the session; drop clears it. It answers the organization, or nil
 // for none. A user who is not a member of it gets a 403 and their active organization is cleared.
-func (s *Service) SetActive(ctx context.Context, c Caller, ref OrgRef, clear bool) (*Organization, error) {
+func (s *Service) SetActive(ctx context.Context, c Caller, ref OrgRef, drop bool) (*Organization, error) {
 	out, err := run(ctx, s, txmode.ReadWrite, func(ctx context.Context, tx db.Unscoped) (setActiveResult, error) {
-		return s.setActive(ctx, tx, c, ref, clear)
+		return s.setActive(ctx, tx, c, ref, drop)
 	})
 	if err == nil && out.refusal != nil {
 		err = out.refusal
@@ -350,10 +350,10 @@ type setActiveResult struct {
 	refusal error
 }
 
-func (s *Service) setActive(ctx context.Context, tx db.Handle, c Caller, ref OrgRef, clear bool) (setActiveResult, error) {
+func (s *Service) setActive(ctx context.Context, tx db.Handle, c Caller, ref OrgRef, drop bool) (setActiveResult, error) {
 	id := ref.ID
 	switch {
-	case clear:
+	case drop:
 		if c.ActiveOrganizationID == "" {
 			return setActiveResult{}, nil
 		}

@@ -4,10 +4,10 @@ package analytics
 // else no retrieval call when it needs one; nil when it is available.
 func unavailableWhy(requires []Signal, needsRetrieval bool, present map[Signal]bool, hasRetrieval bool) *unavailability {
 	if m := missing(requires, present); len(m) > 0 {
-		return &unavailability{reason: missingSignalsReason(m), unlockedBy: strp(missingSignalsUnlockedBy(m))}
+		return &unavailability{reason: missingSignalsReason(m), unlockedBy: new(missingSignalsUnlockedBy(m))}
 	}
 	if needsRetrieval && !hasRetrieval {
-		return &unavailability{reason: noRetrievalReason, unlockedBy: strp(signalCatalog[SignalRetrievalIDs].unlockedBy)}
+		return &unavailability{reason: noRetrievalReason, unlockedBy: new(signalCatalog[SignalRetrievalIDs].unlockedBy)}
 	}
 	return nil
 }

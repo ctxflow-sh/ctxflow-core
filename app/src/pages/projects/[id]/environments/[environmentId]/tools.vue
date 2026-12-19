@@ -165,7 +165,7 @@ async function loadMoreTools(): Promise<void> {
   loadingTools.value = true;
   toolsMoreFailed.value = false;
   try {
-    const next = await queryClient.fetchQuery({
+    const next = await queryClient.query({
       ...listToolStatsOptions({
         path: { environmentId: env.environmentId },
         query: { from: current.window.from, to: current.window.to, offset },
@@ -191,7 +191,7 @@ async function ensureSummary(): Promise<void> {
     summary.value = page.summary;
     return;
   }
-  const first = await queryClient.fetchQuery(
+  const first = await queryClient.query(
     listActionUsersOptions({
       path: { environmentId: env.environmentId },
       query: { limit: 1, ...listRange.value },
