@@ -17,7 +17,8 @@ type lineageSuite struct {
 }
 
 func TestLineage(t *testing.T) {
-	l := &lineageSuite{s: harness.StartServer(t)}
+	srv := harness.StartServer(t)
+	l := &lineageSuite{s: srv}
 	t.Run("gives current, stale by hash, stale by delete, unknown, ambiguous and applies a late event", l.goldenTimeline)
 	t.Run("gives the state of the source now (latest) without changing chunk validity or stale context", l.latestState)
 	t.Run("is unavailable, never 0, when retrieval ids and source reads exist but no item has a known state", l.unavailableNever0)

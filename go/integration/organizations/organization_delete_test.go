@@ -25,15 +25,10 @@ func startOrgSuite(t *testing.T) *orgSuite {
 	return &orgSuite{s: s, shared: harness.SeedWorld(t, s)}
 }
 
-func (f *orgSuite) call(t *testing.T, cred harness.Credential, method, path string, body any) harness.Resp {
-	t.Helper()
-	return harness.API(t, f.s, cred, method, path, body)
-}
-
 // ok calls a route and requires 200.
 func (f *orgSuite) ok(t *testing.T, cred harness.Credential, method, path string, body any) harness.Resp {
 	t.Helper()
-	res := f.call(t, cred, method, path, body)
+	res := harness.API(t, f.s, cred, method, path, body)
 	if res.Status != http.StatusOK {
 		t.Fatalf("%s %s -> %d: %s", method, path, res.Status, res.Body)
 	}
@@ -245,8 +240,8 @@ func (f *orgSuite) readBackAfterDelete(t *testing.T, st *lifecycleState) {
 		t.Errorf("pending impact %s, want 2 projects and 4 environments", res.Body)
 	}
 	assertSame(t, "members losing access", pending.MembersLosingAccess, everyRoleOnce)
-	assertEnvelopeCode(t, f.call(t, cookieOf(st.w.A, harness.RoleAdmin), http.MethodGet, pendingURL, nil), http.StatusForbidden, "FORBIDDEN")
-	assertEnvelopeCode(t, f.call(t, cookieOf(st.w.B, harness.RoleOwner), http.MethodGet, pendingURL, nil), http.StatusNotFound, "NOT_FOUND")
+	assertEnvelopeCode(t, harness.API(t, f.s, cookieOf(st.w.A, harness.RoleAdmin), http.MethodGet, pendingURL, nil), http.StatusForbidden, "FORBIDDEN")
+	assertEnvelopeCode(t, harness.API(t, f.s, cookieOf(st.w.B, harness.RoleOwner), http.MethodGet, pendingURL, nil), http.StatusNotFound, "NOT_FOUND")
 	for _, role := range []harness.Role{harness.RoleOwner, harness.RoleMember} {
 		if slices.Contains(organizationIDs(t, f.s, st.w.A.Cookies[role]), st.tid) {
 			t.Errorf("the list of organizations of the %s still has the deleted one", role)
@@ -262,12 +257,12 @@ func (f *orgSuite) assertStaleSession(t *testing.T, st *lifecycleState) {
 	t.Helper()
 	viewer := st.w.A.UserIDs[harness.RoleViewer]
 	harness.Exec(t, `update session set active_organization_id = $1 where user_id = $2`, st.tid, viewer)
-	assertEnvelopeCode(t, f.call(t, cookieOf(st.w.A, harness.RoleViewer), http.MethodGet, projectsPath, nil), http.StatusForbidden, "FORBIDDEN")
+	assertEnvelopeCode(t, harness.API(t, f.s, cookieOf(st.w.A, harness.RoleViewer), http.MethodGet, projectsPath, nil), http.StatusForbidden, "FORBIDDEN")
 	assertSame(t, "the viewer sessions", harness.SessionOrganizations(t, viewer), []string{harness.NoOrganization})
 	// Deleting it again from such a session: 403 "This organization was deleted", nothing is written (one `requested`
 	// row, the marker is the same).
 	harness.Exec(t, `update session set active_organization_id = $1 where user_id = $2 and active_organization_id = $3`, st.tid, st.ownerID, st.other.TenantID)
-	assertEnvelopeCode(t, f.call(t, st.owner, http.MethodDelete, orgAPI, nil), http.StatusForbidden, "FORBIDDEN")
+	assertEnvelopeCode(t, harness.API(t, f.s, st.owner, http.MethodDelete, orgAPI, nil), http.StatusForbidden, "FORBIDDEN")
 	assertSame(t, "the marker", markerOf(t, st.tid), []markerRow{st.marker})
 	// only the session of this request is cleared; the owner's other session still points at it
 	assertSame(t, "the sessions of the owner", sortedCopy(harness.SessionOrganizations(t, st.ownerID)), sortedCopy([]string{st.tid, harness.NoOrganization}))
@@ -283,9 +278,9 @@ func (f *orgSuite) refuseRestore(t *testing.T, st *lifecycleState) {
 	body := map[string]any{"organizationId": st.tid}
 	cancelledBefore := orgAudit(t, st.tid, "cancelled")
 	for _, c := range []namedResp{
-		{"admin", f.call(t, cookieOf(st.w.A, harness.RoleAdmin), http.MethodPost, orgAPI+"/restore", body)},
-		{"stranger", f.call(t, cookieOf(st.w.B, harness.RoleOwner), http.MethodPost, orgAPI+"/restore", body)},
-		{"unknown", f.call(t, st.owner, http.MethodPost, orgAPI+"/restore", map[string]any{"organizationId": "org-missing"})},
+		{"admin", harness.API(t, f.s, cookieOf(st.w.A, harness.RoleAdmin), http.MethodPost, orgAPI+"/restore", body)},
+		{"stranger", harness.API(t, f.s, cookieOf(st.w.B, harness.RoleOwner), http.MethodPost, orgAPI+"/restore", body)},
+		{"unknown", harness.API(t, f.s, st.owner, http.MethodPost, orgAPI+"/restore", map[string]any{"organizationId": "org-missing"})},
 	} {
 		if got := harness.AssertEnvelope(t, c.res, http.StatusForbidden); got.Code != "FORBIDDEN" {
 			t.Errorf("restore by %s: code %s, want FORBIDDEN", c.name, got.Code)
@@ -356,15 +351,15 @@ func (f *orgSuite) readBackAfterRestore(t *testing.T, st *lifecycleState) {
 		if c.Credential.Cookie != "" {
 			continue
 		}
-		if res := f.call(t, c.Credential, http.MethodGet, projectsPath, nil); res.Status != http.StatusOK {
+		if res := harness.API(t, f.s, c.Credential, http.MethodGet, projectsPath, nil); res.Status != http.StatusOK {
 			t.Errorf("GET /projects with %s -> %d, want 200", c.Name, res.Status)
 		}
 	}
 	f.ok(t, st.owner, http.MethodPost, authOrg+"/set-active", map[string]any{"organizationId": st.tid})
 	f.ok(t, st.owner, http.MethodGet, projectsPath+"/"+st.tenant.ProjectID, nil)
 	// the early project is still hidden
-	assertEnvelopeCode(t, f.call(t, st.owner, http.MethodGet, projectsPath+"/"+st.projectQ, nil), http.StatusNotFound, "NOT_FOUND")
-	assertEnvelopeCode(t, f.call(t, st.owner, http.MethodPost, orgAPI+"/restore", map[string]any{"organizationId": st.tid}), http.StatusNotFound, "NOT_FOUND")
+	assertEnvelopeCode(t, harness.API(t, f.s, st.owner, http.MethodGet, projectsPath+"/"+st.projectQ, nil), http.StatusNotFound, "NOT_FOUND")
+	assertEnvelopeCode(t, harness.API(t, f.s, st.owner, http.MethodPost, orgAPI+"/restore", map[string]any{"organizationId": st.tid}), http.StatusNotFound, "NOT_FOUND")
 }
 
 // deleteAgainAndPurgeNow deletes again, refuses "Delete now" to a non-owner and a stranger, and expedites it.
@@ -373,8 +368,8 @@ func (f *orgSuite) deleteAgainAndPurgeNow(t *testing.T, st *lifecycleState) {
 	body := map[string]any{"organizationId": st.tid}
 	f.ok(t, st.owner, http.MethodDelete, orgAPI, nil)
 	assertSame(t, "requested audit rows", len(orgAudit(t, st.tid, "requested")), 2)
-	assertEnvelopeCode(t, f.call(t, cookieOf(st.w.A, harness.RoleAdmin), http.MethodPost, orgAPI+"/purge", body), http.StatusForbidden, "FORBIDDEN")
-	assertEnvelopeCode(t, f.call(t, cookieOf(st.w.B, harness.RoleOwner), http.MethodPost, orgAPI+"/purge", body), http.StatusNotFound, "NOT_FOUND")
+	assertEnvelopeCode(t, harness.API(t, f.s, cookieOf(st.w.A, harness.RoleAdmin), http.MethodPost, orgAPI+"/purge", body), http.StatusForbidden, "FORBIDDEN")
+	assertEnvelopeCode(t, harness.API(t, f.s, cookieOf(st.w.B, harness.RoleOwner), http.MethodPost, orgAPI+"/purge", body), http.StatusNotFound, "NOT_FOUND")
 	assertSame(t, "expedited audit rows", len(orgAudit(t, st.tid, "expedited")), 0)
 
 	purge := f.ok(t, st.owner, http.MethodPost, orgAPI+"/purge", body)
@@ -387,7 +382,7 @@ func (f *orgSuite) deleteAgainAndPurgeNow(t *testing.T, st *lifecycleState) {
 	// The purge runs in the background and may finish before this read. Only when the target still exists is the
 	// 409 branch exercised; if the sweep won the race the lenient branch runs (404 or 409). The sweep itself is
 	// asserted afterwards in any case.
-	lateRestore := f.call(t, st.owner, http.MethodPost, orgAPI+"/restore", body)
+	lateRestore := harness.API(t, f.s, st.owner, http.MethodPost, orgAPI+"/restore", body)
 	latePending := deletedList(t, f.s, st.owner)
 	if organizationGone(t, st.tid) {
 		if lateRestore.Status != http.StatusNotFound && lateRestore.Status != http.StatusConflict {
@@ -427,7 +422,7 @@ func (f *orgSuite) assertSweep(t *testing.T, st *lifecycleState) {
 	assertSame(t, "owner rows", len(harness.Rows[string](t, `select id from "user" where id = $1`, st.ownerID)), 1)
 	harness.AssertUnchanged(t, st.w.B.Tenant.TenantID, st.bBefore)
 	assertSame(t, "tables changed in the other organization", harness.ChangedTables(st.otherSnap, harness.SnapshotTenant(t, st.other.TenantID)), []string{"session"})
-	assertEnvelopeCode(t, f.call(t, st.owner, http.MethodPost, orgAPI+"/purge", map[string]any{"organizationId": st.tid}), http.StatusNotFound, "NOT_FOUND")
+	assertEnvelopeCode(t, harness.API(t, f.s, st.owner, http.MethodPost, orgAPI+"/purge", map[string]any{"organizationId": st.tid}), http.StatusNotFound, "NOT_FOUND")
 	assertSame(t, "deleted list", deletedList(t, f.s, st.owner), []pendingOrg{})
 }
 
@@ -446,7 +441,7 @@ func TestKeysOfDeletedOrganization(t *testing.T) {
 	assertKeys := func(t *testing.T, org harness.WorldOrg, label string, status int) {
 		t.Helper()
 		for _, c := range keyCredentials(org) {
-			if res := f.call(t, c.Credential, http.MethodGet, projectsPath, nil); res.Status != status {
+			if res := harness.API(t, f.s, c.Credential, http.MethodGet, projectsPath, nil); res.Status != status {
 				t.Errorf("%s%s: GET /projects -> %d, want %d: %s", label, c.Name, res.Status, status, res.Body)
 			}
 		}
@@ -486,7 +481,7 @@ func TestOrganizationDeleteErrors(t *testing.T) {
 // assertForbidden checks that a call is refused with 403 FORBIDDEN.
 func (f *orgSuite) assertForbidden(t *testing.T, label string, cred harness.NamedCredential, method, path string, body any) {
 	t.Helper()
-	if got := harness.AssertEnvelope(t, f.call(t, cred.Credential, method, path, body), http.StatusForbidden); got.Code != "FORBIDDEN" {
+	if got := harness.AssertEnvelope(t, harness.API(t, f.s, cred.Credential, method, path, body), http.StatusForbidden); got.Code != "FORBIDDEN" {
 		t.Errorf("%s %s: code %s, want FORBIDDEN", label, cred.Name, got.Code)
 	}
 }
@@ -534,18 +529,18 @@ func (f *orgSuite) refusedOnLiveOrganizations(t *testing.T) {
 	t.Run("restore: a non-owner gets 403 before the marker is looked at, the owner gets 404 on a live organization", func(t *testing.T) {
 		before := harness.SnapshotTenant(t, a.Tenant.TenantID)
 		body := map[string]any{"organizationId": a.Tenant.TenantID}
-		assertEnvelopeCode(t, f.call(t, cookieOf(a, harness.RoleAdmin), http.MethodPost, orgAPI+"/restore", body), http.StatusForbidden, "FORBIDDEN")
-		assertEnvelopeCode(t, f.call(t, ownerA, http.MethodPost, orgAPI+"/restore", body), http.StatusNotFound, "NOT_FOUND")
-		assertEnvelopeCode(t, f.call(t, ownerA, http.MethodPost, orgAPI+"/purge", body), http.StatusNotFound, "NOT_FOUND")
-		assertEnvelopeCode(t, f.call(t, ownerA, http.MethodGet, orgAPI+"/pending-impact?organizationId="+a.Tenant.TenantID, nil), http.StatusNotFound, "NOT_FOUND")
+		assertEnvelopeCode(t, harness.API(t, f.s, cookieOf(a, harness.RoleAdmin), http.MethodPost, orgAPI+"/restore", body), http.StatusForbidden, "FORBIDDEN")
+		assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodPost, orgAPI+"/restore", body), http.StatusNotFound, "NOT_FOUND")
+		assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodPost, orgAPI+"/purge", body), http.StatusNotFound, "NOT_FOUND")
+		assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodGet, orgAPI+"/pending-impact?organizationId="+a.Tenant.TenantID, nil), http.StatusNotFound, "NOT_FOUND")
 		harness.AssertUnchanged(t, a.Tenant.TenantID, before)
 	})
 	t.Run("another organization's id in the body or the query changes nothing in either organization", func(t *testing.T) {
 		before := snapshotsOf(t, f.shared)
 		body := map[string]any{"organizationId": b.Tenant.TenantID}
-		assertEnvelopeCode(t, f.call(t, ownerA, http.MethodPost, orgAPI+"/restore", body), http.StatusForbidden, "FORBIDDEN")
-		assertEnvelopeCode(t, f.call(t, ownerA, http.MethodPost, orgAPI+"/purge", body), http.StatusNotFound, "NOT_FOUND")
-		assertEnvelopeCode(t, f.call(t, ownerA, http.MethodGet, orgAPI+"/pending-impact?organizationId="+b.Tenant.TenantID, nil), http.StatusNotFound, "NOT_FOUND")
+		assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodPost, orgAPI+"/restore", body), http.StatusForbidden, "FORBIDDEN")
+		assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodPost, orgAPI+"/purge", body), http.StatusNotFound, "NOT_FOUND")
+		assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodGet, orgAPI+"/pending-impact?organizationId="+b.Tenant.TenantID, nil), http.StatusNotFound, "NOT_FOUND")
 		assertBothUnchanged(t, f.shared, before)
 	})
 }
@@ -567,12 +562,12 @@ func (f *orgSuite) validationErrors(t *testing.T) {
 	for _, c := range validation {
 		t.Run(c.name+" answers 400 VALIDATION and changes nothing", func(t *testing.T) {
 			before := harness.SnapshotTenant(t, a.Tenant.TenantID)
-			assertEnvelopeCode(t, f.call(t, ownerA, http.MethodPost, c.path, c.body), http.StatusBadRequest, "VALIDATION")
+			assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodPost, c.path, c.body), http.StatusBadRequest, "VALIDATION")
 			harness.AssertUnchanged(t, a.Tenant.TenantID, before)
 		})
 	}
 	t.Run("pending-impact without the query parameter answers 400 VALIDATION", func(t *testing.T) {
-		assertEnvelopeCode(t, f.call(t, ownerA, http.MethodGet, orgAPI+"/pending-impact", nil), http.StatusBadRequest, "VALIDATION")
+		assertEnvelopeCode(t, harness.API(t, f.s, ownerA, http.MethodGet, orgAPI+"/pending-impact", nil), http.StatusBadRequest, "VALIDATION")
 	})
 }
 
@@ -588,7 +583,7 @@ func (f *orgSuite) noActiveOrganization(t *testing.T) {
 		{http.MethodGet, orgAPI + "/deleted-projects", nil},
 		{http.MethodPost, orgAPI + "/transfer-ownership", map[string]any{"memberId": "x"}},
 	} {
-		if got := harness.AssertEnvelope(t, f.call(t, c, r.method, r.path, r.body), http.StatusConflict); got.Code != "NO_ACTIVE_ORGANIZATION" {
+		if got := harness.AssertEnvelope(t, harness.API(t, f.s, c, r.method, r.path, r.body), http.StatusConflict); got.Code != "NO_ACTIVE_ORGANIZATION" {
 			t.Errorf("%s %s: code %s, want NO_ACTIVE_ORGANIZATION", r.method, r.path, got.Code)
 		}
 	}
@@ -618,7 +613,7 @@ func (f *orgSuite) noSession(t *testing.T) {
 		{http.MethodPost, orgAPI + "/transfer-ownership", map[string]any{"memberId": "x"}},
 	} {
 		t.Run(fmt.Sprintf("%s %s without a session answers 401", c.method, c.path), func(t *testing.T) {
-			assertEnvelopeCode(t, f.call(t, harness.Anonymous, c.method, c.path, c.body), http.StatusUnauthorized, "UNAUTHORIZED")
+			assertEnvelopeCode(t, harness.API(t, f.s, harness.Anonymous, c.method, c.path, c.body), http.StatusUnauthorized, "UNAUTHORIZED")
 		})
 	}
 }
