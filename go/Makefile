@@ -57,7 +57,7 @@ quality-update:
 
 # Readable domain names: the humannames analyzer (taxonomy codes and numbered variants in Go names,
 # file names, typographic or invisible characters) through go vet, and the same rules for the names in queries*.sql.
-# It fails while the tree has hits, so `check` does not run it yet; it joins `check` once the tree is clean.
+# It fails on any hit; `check` runs it.
 HUMANCHECK_FLAGS := -tags testbuild
 human-check:
 	mkdir -p bin

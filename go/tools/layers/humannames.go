@@ -17,8 +17,8 @@ import (
 
 // HumanNames checks that names are readable domain names: it reports product taxonomy codes in names (s4Unlock,
 // rules_lineage_c6.go), numbered variants of a name (ok2 next to ok), and
-// typographic or invisible characters in the source. It is not part of the golangci plugin yet: `make human-check`
-// runs it through tools/layers/cmd/humancheck, and it joins `make lint` once the tree is clean (see ARCHITECTURE.md).
+// typographic or invisible characters in the source. It is not part of the golangci plugin: `make human-check`
+// runs it through tools/layers/cmd/humancheck (see ARCHITECTURE.md).
 // Generated files (*_sqlc.go, the jet output, a "Code generated" header) are skipped.
 var HumanNames = &analysis.Analyzer{
 	Name: "humannames",
