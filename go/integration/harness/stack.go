@@ -36,15 +36,18 @@ func init() {
 	repoRoot = filepath.Dir(goDir)
 }
 
-// Stack is a migrated Postgres, the built binary and the template database the tests copy. One Stack serves a whole
-// `go test` run: cmd/itrun makes it once and hands it to every package through Env.
+// Stack is a migrated database of a Postgres cluster, the built binary and the template the tests copy. One Stack serves
+// a whole `go test` run: cmd/itrun makes it once and hands it to every package through Env.
 type Stack struct {
+	// AdminURL, OwnerURL and AppURL reach the cluster (the database in their path is not the run's).
 	AdminURL string
 	OwnerURL string
 	AppURL   string
 	// Bin is the built `ctxflow` binary.
 	Bin string
-	// Down removes the compose stack (nothing for an external database) and the template of an external one.
+	// RunID names the databases of this run: the template (it_run_<id>) and the copies (it_pkg_<id>_*).
+	RunID string
+	// Down drops the databases of the run and releases its lease. It never stops the Postgres container.
 	Down func()
 }
 
@@ -52,7 +55,7 @@ type Stack struct {
 func (s *Stack) Env() []string {
 	return []string{
 		"CTXFLOW_IT_ADMIN_URL=" + s.AdminURL, "CTXFLOW_IT_OWNER_URL=" + s.OwnerURL, "CTXFLOW_IT_APP_URL=" + s.AppURL,
-		"CTXFLOW_IT_GO_BIN=" + s.Bin, "CTXFLOW_IT_PREPARED=1",
+		"CTXFLOW_IT_GO_BIN=" + s.Bin, "CTXFLOW_IT_RUN=" + s.RunID, "CTXFLOW_IT_PREPARED=1",
 	}
 }
 
@@ -68,7 +71,8 @@ func binaryPath() string {
 	return filepath.Join(goDir, name)
 }
 
-// compose runs docker compose for one project; CTXFLOW_PG_PORT=0 lets Docker pick a free host port.
+// compose runs docker compose for one project; CTXFLOW_PG_PORT=0 lets Docker pick a free host port (it is read when the
+// container is created, then `compose port` tells it).
 func compose(ctx context.Context, project string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", "compose")
 	cmd.Args = append(cmd.Args, args...)
@@ -150,44 +154,50 @@ func migrate(ctx context.Context, bin, ownerURL string) error {
 	return cmd.Run()
 }
 
-// SetupStack starts Postgres, builds the binary, migrates the database and makes the template. With all three
-// CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set (CI) it uses that database; with only some of them it fails;
-// with none it starts the compose postgres under the project ctxflow-it-<pid> on a free port and removes it
-// (with its volume) on Down. A failure, or the cancel of ctx (an interrupt), removes what was started before it returns. CTXFLOW_IT_GO_BIN names a prebuilt binary and skips the build.
+// SetupStack gives the run its own migrated database in a Postgres cluster, builds the binary and returns the stack.
+// With all three CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set (CI) the cluster is that one; with only some of them it
+// fails; with none it is the long-lived compose Postgres of the project ctxflow-it, started here only when it is not
+// running and never stopped. In both cases the run creates its own database it_run_<id>, migrates it and uses it as
+// the template of its package databases, so concurrent runs never share a database. The run holds a lease (an advisory
+// lock of its connection): the databases of runs whose lease is gone (killed hard) are dropped at the next setup.
+// Down drops the databases of the run. A failure, or the cancel of ctx (an interrupt), removes what was created before
+// it returns. CTXFLOW_IT_GO_BIN names a prebuilt binary and skips the build.
 func SetupStack(ctx context.Context) (_ *Stack, err error) {
 	admin, owner, app, external, err := externalURLs()
 	if err != nil {
 		return nil, err
 	}
-	project := fmt.Sprintf("ctxflow-it-%d", os.Getpid())
-	st := &Stack{}
-	st.Down = func() {
-		if !external {
-			_, _ = compose(context.Background(), project, "down", "-v")
-		} else {
-			dropDatabase(st.AdminURL, templateDB)
+	if !external {
+		if admin, owner, app, err = ensureSharedPostgres(ctx); err != nil {
+			return nil, err
 		}
+	}
+	st := &Stack{AdminURL: admin, OwnerURL: owner, AppURL: app, RunID: newRunID()}
+	lease, err := acquireLease(ctx, admin, st.RunID)
+	if err != nil {
+		return nil, fmt.Errorf("lease: %w", err)
+	}
+	st.Down = func() {
+		dropRunDatabases(st.AdminURL, st.RunID)
+		_ = lease.Close(context.Background())
 	}
 	defer func() {
 		if err != nil {
 			st.Down()
 		}
 	}()
-	if !external {
-		if admin, owner, app, err = startPostgres(ctx, project); err != nil {
-			return nil, err
-		}
+	if err = sweepDeadRuns(ctx, admin); err != nil {
+		return nil, fmt.Errorf("sweep: %w", err)
 	}
-	st.AdminURL, st.OwnerURL, st.AppURL = admin, owner, app
 	st.Bin = binaryPath()
 	if err = prepareBinary(ctx, st.Bin); err != nil {
 		return nil, err
 	}
-	if err = migrate(ctx, st.Bin, st.OwnerURL); err != nil {
-		return nil, fmt.Errorf("migrate: %w", err)
+	if err = createRunDatabase(ctx, admin, st.RunID); err != nil {
+		return nil, fmt.Errorf("run database: %w", err)
 	}
-	if err = createTemplate(st.AdminURL); err != nil {
-		return nil, fmt.Errorf("template: %w", err)
+	if err = migrate(ctx, st.Bin, onDatabase(st.OwnerURL, runDBName(st.RunID))); err != nil {
+		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	return st, nil
 }
@@ -206,39 +216,12 @@ func prepareBinary(ctx context.Context, bin string) error {
 	return nil
 }
 
-// startPostgres starts the compose postgres of the project on a free port and returns the three URLs.
-func startPostgres(ctx context.Context, project string) (admin, owner, app string, err error) {
-	if _, err = compose(ctx, project, "up", "-d", "--wait", "postgres"); err != nil {
-		return "", "", "", fmt.Errorf("compose up: %w", err)
-	}
-	mapped, err := compose(ctx, project, "port", "postgres", "5432")
-	if err != nil {
-		return "", "", "", fmt.Errorf("compose port: %w", err)
-	}
-	mapped = strings.TrimSpace(mapped)
-	at := "localhost:" + mapped[strings.LastIndex(mapped, ":")+1:] + "/ctxflow"
-	return "postgres://postgres:" + dbLogin.admin + "@" + at,
-		"postgres://ctxflow:" + dbLogin.owner + "@" + at,
-		"postgres://ctxflow_app:" + dbLogin.app + "@" + at, nil
-}
-
-// templateDB is the migrated database with no user in it that nothing ever connects to: every test package and every
-// NewEmptyInstance copies it (a database cannot be copied while anyone is connected to it).
-const templateDB = "ctxflow_it_template"
+// templateDB is the migrated database of the run (it_run_<id>) with no user in it that nothing connects to: every
+// test package and every NewEmptyInstance copies it (a database cannot be copied while anyone is connected to it). Run sets it.
+var templateDB string
 
 // postgresErrorObjectInUse is SQLSTATE 55006: the template database has connections.
 const postgresErrorObjectInUse = "55006"
-
-// createTemplate copies the freshly migrated database into templateDB, before any client connects to it. A template left
-// by an interrupted run of an external database is dropped first: it may hold older migrations.
-func createTemplate(adminURL string) error {
-	u, err := url.Parse(adminURL)
-	if err != nil {
-		return err
-	}
-	dropDatabase(adminURL, templateDB)
-	return copyDatabase(adminURL, templateDB, strings.TrimPrefix(u.Path, "/"))
-}
 
 // copyDatabase makes the database name from the template database source. Two copies at once both read the template,
 // and Postgres allows one session on it: it retries while the template is busy.
