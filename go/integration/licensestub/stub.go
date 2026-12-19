@@ -136,8 +136,7 @@ func (s *Stub) ControlPort() int {
 
 // KeyID is the id of the signing key: the first 16 hex characters of sha256 of the raw public key.
 func (s *Stub) KeyID() string {
-	sum := sha256.Sum256(s.rawPublic)
-	return hex.EncodeToString(sum[:])[:16]
+	return KeyIDOf(s.rawPublic)
 }
 
 // PublicKey is the raw public key, base64url without padding.
@@ -205,15 +204,7 @@ func jcs(v any) []byte {
 }
 
 // signed signs a payload as the cert envelope (raw JSON text).
-func (s *Stub) signed(payload map[string]any) string {
-	sig := ed25519.Sign(s.key, append([]byte(signingPrefix), jcs(payload)...))
-	return string(jcs(map[string]any{
-		"payload": payload,
-		"signatures": []any{map[string]any{
-			"alg": "Ed25519", "kid": s.KeyID(), "sig": base64.RawURLEncoding.EncodeToString(sig),
-		}},
-	}))
-}
+func (s *Stub) signed(payload map[string]any) string { return SignCert(s.key, payload) }
 
 func notNil(l []string) []string {
 	if l == nil {
