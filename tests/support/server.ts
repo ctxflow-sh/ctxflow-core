@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -15,7 +17,20 @@ async function freePort(): Promise<number> {
   });
 }
 
-/** The built Nitro server running as a child process against the test database. */
+/** The `go/` module directory. */
+export const GO_DIR = resolve(fileURLToPath(import.meta.url), "../../../go");
+
+/** The binary of the Go server; `CTXFLOW_IT_GO_BIN` overrides the default `go/bin/ctxflow`. */
+export function goBinaryPath(): string {
+  return resolve(GO_DIR, process.env.CTXFLOW_IT_GO_BIN || "bin/ctxflow");
+}
+
+/** Command and arguments that start the server under test: `ctxflow serve`. */
+export function serverCommand(): [command: string, args: string[]] {
+  return [goBinaryPath(), ["serve"]];
+}
+
+/** The Go server running as a child process against the test database. */
 export interface RunningServer {
   baseUrl: string;
   process: ChildProcess;
@@ -24,10 +39,9 @@ export interface RunningServer {
 }
 
 /**
- * Environment of the built server as the app role (`appUrl`) on `port`, signing sessions with
- * `authSecret`. Allowlisted: a test runner may set `TEST`, which Nitro reads as "test mode" and so
- * never starts its scheduled tasks (the sweeps); the server under test must run as in
- * production.
+ * Environment of the server as the app role (`appUrl`) on `port`, signing sessions with
+ * `authSecret`. Allowlisted: the server under test must run as in production, whatever variables
+ * the test runner has set.
  */
 export function builtServerEnv(
   appUrl: string,
@@ -57,7 +71,7 @@ export function builtServerEnv(
 }
 
 /**
- * Starts the built server (`.output`) as the app role (`appUrl`), signing sessions with
+ * Starts the Go binary as the app role (`appUrl`), signing sessions with
  * `authSecret`, and waits until `/api/v1/health` is ok. `extraEnv` adds variables to the child.
  */
 export async function startBuiltServer(
@@ -67,7 +81,7 @@ export async function startBuiltServer(
 ): Promise<RunningServer> {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn("node", [".output/server/index.mjs"], {
+  const child = spawn(...serverCommand(), {
     stdio: ["ignore", "pipe", "inherit"],
     env: builtServerEnv(appUrl, authSecret, port, extraEnv),
   });

@@ -21,9 +21,8 @@ import { z } from "zod";
 import {
   entitlementsResponseSchema,
   gateErrorSchema,
-  type EntitlementsResponse,
-} from "../../shared/entitlements";
-import { CERT_SIGNING_PREFIX, type LicenseStatus } from "../../shared/license";
+} from "./entitlements-schema.ts";
+import { CERT_SIGNING_PREFIX } from "../../shared/license";
 import {
   getRaw,
   postTraces,
@@ -31,7 +30,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { builtServerEnv } from "../support/server.ts";
+import { builtServerEnv, serverCommand } from "../support/server.ts";
 import { startLicenseStub, type LicenseStub } from "../support/license-stub.ts";
 import { ORG_ROLES } from "../../shared/access";
 import {
@@ -42,8 +41,12 @@ import {
   type Tenant,
 } from "./seed.ts";
 import { api, seedWorld, snapshotTenant, type World } from "./world.ts";
+import type {
+  InstanceEntitlementsBody as EntitlementsResponse,
+  LicenseStatusBody as LicenseStatus,
+} from "../../app/src/generated/api/types.gen";
 
-// Paid feature and routes of the test build (server/entitlements/test-feature.ts, server/ee).
+// Paid feature and routes of the test build (go/internal/testbuild).
 const FEATURE = "ctxflow_test_paid_feature";
 const PAID_ROUTE = "/api/_test/paid-feature";
 const LIMIT_ROUTE = "/api/_test/limit";
@@ -693,7 +696,7 @@ describe("license limits replace the configured ones, name by name", () => {
 
 describe("named limits at boot", () => {
   it("Node does not boot with an invalid named-limit value", async () => {
-    const child = spawn("node", [".output/server/index.mjs"], {
+    const child = spawn(...serverCommand(), {
       stdio: ["ignore", "ignore", "pipe"],
       env: builtServerEnv(inject("appUrl"), AUTH_SECRET, 0, {
         CTXFLOW_LIMITS_EXPORT_PER_DAY: "not-a-number",

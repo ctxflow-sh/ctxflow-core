@@ -11,13 +11,8 @@ import { computed } from "vue";
 import {
   ATTRIBUTE_LIMITS,
   IGNORED_ATTRIBUTES_DAYS,
-  type IgnoredAttributeReason,
-  type DerivedCapability,
-  type EnvironmentCapabilities,
-  type SignalCapability,
   type SignalId,
 } from "#shared/capabilities";
-import type { SignalUnlock } from "#shared/data-views";
 import {
   SILENT_AFTER_MS,
   sideTone,
@@ -29,6 +24,13 @@ import PanelHeader from "@/components/views/PanelHeader.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatDay, plural } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+import type {
+  AnalyticsDerivedCapability as DerivedCapability,
+  AnalyticsSignalUnlock as SignalUnlock,
+  AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities,
+  AnalyticsSignalCapabilityBody as SignalCapability,
+  AnalyticsIgnoredAttributeKey,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   caps: EnvironmentCapabilities;
@@ -37,8 +39,15 @@ const props = defineProps<{
   kind?: EnvironmentKind;
 }>();
 
-const AGENT: readonly SignalId[] = ["S1", "S2", "S3", "S4", "S5", "S6"];
-const INGESTION: readonly SignalId[] = ["S9", "S10"];
+const AGENT: readonly SignalId[] = [
+  "agent-turns",
+  "identity",
+  "tools",
+  "retrieval-ids",
+  "item-metadata",
+  "item-hash",
+];
+const INGESTION: readonly SignalId[] = ["index-writes", "source-reads"];
 
 const groups = computed(() =>
   [
@@ -123,7 +132,7 @@ const DOT: Record<StateTone, string> = {
 /** Attributes the ingest left out in the period: one line, the why behind the (i). */
 const ignored = computed(() => props.caps.ignoredAttributes);
 const LIMITS_LINE = `more than ${ATTRIBUTE_LIMITS.perList} attributes in a span, event or link, a key over ${ATTRIBUTE_LIMITS.keyChars} characters, a value over ${ATTRIBUTE_LIMITS.valueChars / 1024} KiB or a list over ${ATTRIBUTE_LIMITS.listItems.toLocaleString("en-US")} items, or a URL attribute (url.full and the like) whose value is not a string.`;
-const IGNORED_REASON: Record<IgnoredAttributeReason, string> = {
+const IGNORED_REASON: Record<AnalyticsIgnoredAttributeKey["reason"], string> = {
   unknown_key: "unknown key",
   over_limit: "over a limit",
 };

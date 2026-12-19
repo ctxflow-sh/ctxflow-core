@@ -1,5 +1,5 @@
+import type { TraceSpanLink as SpanLink } from "@/generated/api/types.gen";
 /** Links from any item to the trace explorer: one place builds the path and the trace/span query. */
-import type { SpanLink } from "#shared/trace-read";
 
 /** What "Observed" means on a trace: its figures are those of the spans ctxflow has received so far. */
 export const OBSERVED_HINT =

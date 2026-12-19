@@ -1,5 +1,5 @@
 // Stub of the license server, for development and tests. Never part of the image.
-// A real HTTP server (node:http) with `POST /v1/activate` and `POST /v1/renew` as in shared/license.ts,
+// A real HTTP server (node:http) with `POST /v1/activate` and `POST /v1/renew` as in scripts/license-protocol.ts,
 // signing with an Ed25519 key that is passed in (`--private-key <base64url PKCS#8 DER>`) or made at start.
 // `GET /v1/org-cert` gives the cert of an organization license, and `/control/push-org-cert` pushes it to a core.
 // A second server (the control port) stays up when the license endpoints are stopped.
@@ -24,12 +24,12 @@ import {
 import { parseArgs } from "node:util";
 import canonicalize from "canonicalize";
 import { z } from "zod";
+import { CERT_SIGNING_PREFIX } from "../shared/license.ts";
 import {
-  CERT_SIGNING_PREFIX,
   activateRequestSchema,
   renewRequestSchema,
   limitValueSchema,
-} from "../shared/license.ts";
+} from "./license-protocol.ts";
 
 const DAY = 86_400;
 

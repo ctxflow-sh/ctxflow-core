@@ -73,7 +73,7 @@ export function makeBase(laid: {
   height: number;
   boxes: LayoutBox[];
 }): Base {
-  const byId = new Map(laid.boxes.map((b) => [b.id, b]));
+  const byId = new Map(laid.boxes.map((box) => [box.id, box]));
   const abs = new Map<string, Rect>();
   const place = (id: string): Rect => {
     const known = abs.get(id);
@@ -90,12 +90,12 @@ export function makeBase(laid: {
     abs.set(id, rect);
     return rect;
   };
-  for (const b of laid.boxes) place(b.id);
+  for (const box of laid.boxes) place(box.id);
   const kids = new Map<string | undefined, string[]>();
   const lastRow = new Map<string | undefined, number>();
-  for (const b of laid.boxes) {
-    kids.set(b.parent, [...(kids.get(b.parent) ?? []), b.id]);
-    lastRow.set(b.parent, Math.max(lastRow.get(b.parent) ?? 0, b.row));
+  for (const box of laid.boxes) {
+    kids.set(box.parent, [...(kids.get(box.parent) ?? []), box.id]);
+    lastRow.set(box.parent, Math.max(lastRow.get(box.parent) ?? 0, box.row));
   }
   const chain = (id: string): string[] => {
     const out: string[] = [];

@@ -91,8 +91,8 @@ type Action =
 const action = ref<Action | null>(null);
 /** `action` is kept after close so the dialog text does not flicker during the close animation. */
 const open = ref(false);
-function ask(a: Action): void {
-  action.value = a;
+function ask(next: Action): void {
+  action.value = next;
   open.value = true;
 }
 /**
@@ -132,11 +132,11 @@ function byTestId(id: string): HTMLElement | null {
 }
 /** The control that opened the dialog, else its row, else the table: focus never falls to the page body. */
 function focusOpener(): void {
-  const a = action.value;
-  if (a === null) return;
-  const email = a.member.email;
+  const pending = action.value;
+  if (pending === null) return;
+  const email = pending.member.email;
   const ids =
-    a.kind === "promote"
+    pending.kind === "promote"
       ? [`role-select-${email}`, `member-actions-${email}`]
       : [`member-actions-${email}`, `role-select-${email}`];
   const target =
@@ -199,13 +199,14 @@ const TEXT = {
 } as const;
 
 function confirm(): void {
-  const a = action.value;
-  if (a === null) return;
+  const pending = action.value;
+  if (pending === null) return;
   open.value = false;
   refocus = true;
-  if (a.kind === "remove") emit("remove", a.member);
-  else if (a.kind === "transfer") emit("transfer", a.member);
-  else if (a.kind === "promote") emit("change-role", a.member, "owner");
+  if (pending.kind === "remove") emit("remove", pending.member);
+  else if (pending.kind === "transfer") emit("transfer", pending.member);
+  else if (pending.kind === "promote")
+    emit("change-role", pending.member, "owner");
   else emit("leave");
 }
 </script>

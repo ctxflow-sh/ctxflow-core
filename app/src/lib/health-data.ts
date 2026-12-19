@@ -4,12 +4,15 @@
  * of the server in `why`, never a 0.
  */
 import type { RouteLocationRaw } from "vue-router";
-import type { Figure } from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import { displayName } from "#shared/display-name";
-import type { HealthData, PipelineLastRun } from "#shared/health";
 import { formatDateTime, formatRatio, formatSeconds, plural } from "./format";
 import { NOT_THROUGH_HINT } from "./pipeline-list";
 import type { StateTone } from "./state-tone";
+import type {
+  AnalyticsPipelineLastRun as PipelineLastRun,
+  AnalyticsHealthDataBody as HealthData,
+} from "@/generated/api/types.gen";
 
 /** Why a tile has no value: the (i) next to its label. */
 interface KpiWhy {

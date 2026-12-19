@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { authProvidersSchema } from "../../shared/instance";
 import { createEmptyInstance } from "../support/empty-instance.ts";
 import { startBuiltServer, type RunningServer } from "../support/server.ts";
 import { sendJson, startServer } from "./harness.ts";
 import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
+import { zAuthProvidersBody } from "../../app/src/generated/api/zod.gen";
 
 const PASSWORD = "correct horse battery staple";
 const ADMIN = "first-admin@example.test";
@@ -85,7 +85,7 @@ function sessionCookie(res: Response): string {
 async function providers(server: RunningServer) {
   const res = await fetch(`${server.baseUrl}/api/v1/auth-providers`);
   expect(res.status).toBe(200);
-  return authProvidersSchema.parse(await res.json());
+  return zAuthProvidersBody.parse(await res.json());
 }
 
 describe("password sign-up gate", () => {

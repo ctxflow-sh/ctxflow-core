@@ -1,7 +1,7 @@
 /**
  * Organization deletion lifecycle (delete, impact, restore, "Delete now", purge sweep), the effect
  * on the keys of the organization, the transfer of ownership and the account delete.
- * Written from the contract (`shared/contract/org.ts`).
+ * Written from the API spec (`go/openapi.json`).
  */
 import postgres from "postgres";
 import { z } from "zod";
@@ -21,15 +21,16 @@ import {
   type WorldOrg,
 } from "./world.ts";
 import type { OrgRole } from "../../shared/access";
+import { projectSchema } from "./project-schema.ts";
 import {
-  accountDeleteImpactSchema,
-  deleteImpactSchema,
-  deleteOrganizationResultSchema,
-  pendingOrganizationSchema,
-  purgeNowResultSchema,
-  restoreResultSchema,
-} from "../../shared/purge";
-import { projectSchema } from "../../shared/contract/projects";
+  zOrganizationsAccountDeleteImpactBody,
+  zOrganizationsDeleteOrganizationBody,
+  zOrganizationsPendingOrganizationBody,
+  zGetOrganizationDeleteImpactResponse,
+  zGetPendingOrganizationImpactResponse,
+  zPurgeNowResultBody,
+  zPurgeRestoreResultBody,
+} from "../../app/src/generated/api/zod.gen";
 
 const DAY_MS = 86_400_000;
 const ORG = "/api/v1/organization";
@@ -220,7 +221,7 @@ describe("organization lifecycle", () => {
     );
 
     // --- impact (live)
-    const impact = deleteImpactSchema.parse(
+    const impact = zGetOrganizationDeleteImpactResponse.parse(
       (await api(server, owner, "GET", `${ORG}/delete-impact`)).body,
     );
     expect(impact).toMatchObject({
@@ -244,7 +245,7 @@ describe("organization lifecycle", () => {
     // --- delete
     const deleted = await api(server, owner, "DELETE", ORG);
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
-    const result = deleteOrganizationResultSchema.parse(deleted.body);
+    const result = zOrganizationsDeleteOrganizationBody.parse(deleted.body);
     expect(result.graceDays).toBe(7);
     expect(result.activeOrganizationId).toBe(other.tenantId);
     const marker = await markerOf(t);
@@ -303,7 +304,7 @@ describe("organization lifecycle", () => {
 
     // --- read back after the delete
     const deletedList = z
-      .array(pendingOrganizationSchema)
+      .array(zOrganizationsPendingOrganizationBody)
       .parse((await api(server, owner, "GET", `${ORG}/deleted`)).body);
     expect(deletedList).toEqual([
       {
@@ -318,7 +319,7 @@ describe("organization lifecycle", () => {
       (await api(server, cookieOf(w.A, "admin"), "GET", `${ORG}/deleted`)).body,
     ).toEqual([]);
     const pendingUrl = `${ORG}/pending-impact?organizationId=${t}`;
-    const pending = deleteImpactSchema.parse(
+    const pending = zGetPendingOrganizationImpactResponse.parse(
       (await api(server, owner, "GET", pendingUrl)).body,
     );
     // "Delete now" takes every project of the organization, the one deleted earlier included (3 + 1 environments)
@@ -409,7 +410,7 @@ describe("organization lifecycle", () => {
       `${ORG}/restore`,
       restoreBody,
     );
-    expect(restoreResultSchema.parse(restored.body)).toEqual({
+    expect(zPurgeRestoreResultBody.parse(restored.body)).toEqual({
       restored: true,
     });
     expect(await markerOf(t)).toBeUndefined();
@@ -511,7 +512,7 @@ describe("organization lifecycle", () => {
     );
     expect(await orgAudit(t, "expedited")).toEqual([]);
     const purge = await api(server, owner, "POST", `${ORG}/purge`, restoreBody);
-    expect(purgeNowResultSchema.parse(purge.body)).toEqual({ purging: true });
+    expect(zPurgeNowResultBody.parse(purge.body)).toEqual({ purging: true });
     const expedited = await orgAudit(t, "expedited");
     expect(expedited).toHaveLength(1);
     expect(expedited[0]).toMatchObject({
@@ -531,7 +532,7 @@ describe("organization lifecycle", () => {
       restoreBody,
     );
     const latePending = z
-      .array(pendingOrganizationSchema)
+      .array(zOrganizationsPendingOrganizationBody)
       .parse((await api(server, owner, "GET", `${ORG}/deleted`)).body);
     if ((await admin`select id from organization where id = ${t}`).length > 0) {
       expectError(lateRestore, 409, "CONFLICT");
@@ -813,7 +814,7 @@ describe("organization delete: errors", () => {
       );
     }
     expect((await api(server, c, "GET", `${ORG}/deleted`)).body).toEqual([]);
-    const impact = accountDeleteImpactSchema.parse(
+    const impact = zOrganizationsAccountDeleteImpactBody.parse(
       (await api(server, c, "GET", "/api/v1/account/delete-impact")).body,
     );
     expect(impact.blockedBy).toEqual([]);
@@ -991,7 +992,7 @@ describe("account delete", () => {
     const soloBefore = await snapshotTenant(admin, solo.tenantId);
     const sharedBefore = await snapshotTenant(admin, shared2.tenantId);
 
-    const impact = accountDeleteImpactSchema.parse(
+    const impact = zOrganizationsAccountDeleteImpactBody.parse(
       (await api(server, c, "GET", "/api/v1/account/delete-impact")).body,
     );
     expect(impact.blockedBy).toEqual([]);

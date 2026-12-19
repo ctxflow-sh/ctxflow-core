@@ -17,6 +17,7 @@ import {
   isReloading,
   showLoadError,
 } from "@/lib/chunk-reload";
+import "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
 import { stashActivationTokenFromAddress } from "@/lib/license-token";
 import { createAppRouter } from "@/router";

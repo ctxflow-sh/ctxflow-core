@@ -1,0 +1,243 @@
+package analytics
+
+import (
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/ingest"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/wire"
+)
+
+// The text of a turn: which stored text is the prompt, the answer, the input, result and error of each tool call and the
+// text of each retrieved item, each with a state. A text is live when it holds a value received inside the text
+// retention of the project.
+
+const (
+	// maxTextCalls is the tool calls a response covers; later ones are left out.
+	maxTextCalls = 100
+	// maxItemRows is the item text rows read for one turn; items past it are not shown.
+	maxItemRows = maxTextCalls * maxItemsPerCall
+	// fallbackRows is the rows read to find the first input and the last output of the turn's own spans.
+	fallbackRows = 50
+	// maxResponseTextBytes is the text a response holds; values past it are not shown.
+	maxResponseTextBytes = 2 * 1024 * 1024
+	// maxValueBytes is the largest value one row holds (the per-attribute cap of ingestion).
+	maxValueBytes = 64 * 1024
+)
+
+var (
+	inputKeys  = []string{"input.value", "gen_ai.input.messages", "gen_ai.tool.call.arguments", "traceloop.entity.input", "gen_ai.prompt"}
+	outputKeys = []string{"output.value", "gen_ai.output.messages", "gen_ai.tool.call.result", "traceloop.entity.output", "gen_ai.completion"}
+)
+
+// itemContentKeys are the keys that hold the text of the item of rank rank, first match wins.
+func itemContentKeys(rank int) []string {
+	return []string{
+		fmt.Sprintf("retrieval.documents.%d.document.content", rank),
+		fmt.Sprintf("reranker.output_documents.%d.document.content", rank),
+	}
+}
+
+// TextValue is one text of a turn with its state.
+type TextValue struct {
+	State      string  `json:"state" enum:"stored,truncated,expired,over_cap,not_received,not_shown"`
+	Text       *string `json:"text" nullable:"true"`
+	Key        *string `json:"key" nullable:"true"`
+	Bytes      *int32  `json:"bytes" nullable:"true"`
+	ReceivedAt *string `json:"receivedAt" nullable:"true" format:"date-time"`
+}
+
+// ItemText is the text of a retrieved item, by rank.
+type ItemText struct {
+	Rank    int       `json:"rank"`
+	Content TextValue `json:"content"`
+}
+
+// ToolCallText is the text of a tool call.
+type ToolCallText struct {
+	ToolCallID string     `json:"toolCallId"`
+	Input      TextValue  `json:"input"`
+	Output     TextValue  `json:"output"`
+	Error      TextValue  `json:"error"`
+	Items      []ItemText `json:"items"`
+}
+
+// TurnText is the text of one turn.
+type TurnText struct {
+	StoreText          bool           `json:"storeText"`
+	RetentionDays      int            `json:"retentionDays"`
+	Prompt             TextValue      `json:"prompt"`
+	Answer             TextValue      `json:"answer"`
+	ToolCalls          []ToolCallText `json:"toolCalls"`
+	ToolCallsTruncated bool           `json:"toolCallsTruncated"`
+}
+
+// textRow is a text row without its value.
+type textRow struct {
+	ID          int64
+	Seq         int64
+	SpanID      string
+	Key         string
+	Bytes       int32
+	Truncated   bool
+	ReceivedAt  time.Time
+	OmittedKeys []string
+	Live        bool
+	Expired     bool
+}
+
+// found is a text to show: a row, nothing (nil row), or a row a bound left unread.
+type found struct {
+	row    *textRow
+	unread bool
+}
+
+type keyedRows map[string]*textRow
+
+// bySpanKey is the rows by span, then key; a span sent twice is stored twice and its latest copy wins.
+func bySpanKey(rows []textRow) map[string]keyedRows {
+	sorted := append([]textRow(nil), rows...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Seq < sorted[j].Seq })
+	out := map[string]keyedRows{}
+	for i := range sorted {
+		r := &sorted[i]
+		if out[r.SpanID] == nil {
+			out[r.SpanID] = keyedRows{}
+		}
+		out[r.SpanID][r.Key] = r
+	}
+	return out
+}
+
+// bySeqKey is the rows by ledger seq, then key.
+func bySeqKey(rows []textRow) map[int64]keyedRows {
+	out := map[int64]keyedRows{}
+	for i := range rows {
+		r := &rows[i]
+		if out[r.Seq] == nil {
+			out[r.Seq] = keyedRows{}
+		}
+		out[r.Seq][r.Key] = r
+	}
+	return out
+}
+
+// pickText is the first of keys the texts have; else the omitted marker of the span when one of keys is among the texts
+// it stands for; else nil.
+func pickText(texts keyedRows, keys []string) *textRow {
+	for _, k := range keys {
+		if r, ok := texts[k]; ok {
+			return r
+		}
+	}
+	marker := texts[ingest.OmittedTextKey]
+	if marker == nil {
+		return nil
+	}
+	for _, mk := range marker.OmittedKeys {
+		for _, k := range keys {
+			if mk == k {
+				return marker
+			}
+		}
+	}
+	return nil
+}
+
+// ownLlmSpans is the LLM calls of the turn: descendants of root (not itself) that are LLM spans, outside every tool call.
+func ownLlmSpans(t *DetailTrace, root string, calls map[string]bool) []string {
+	children := map[string][]string{}
+	for _, s := range t.Spans {
+		if s.ParentSpanID != nil {
+			children[*s.ParentSpanID] = append(children[*s.ParentSpanID], s.SpanID)
+		}
+	}
+	var out []string
+	seen := map[string]bool{root: true}
+	queue := append([]string(nil), children[root]...)
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		if calls[id] || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if s := t.ByID[id]; s != nil && s.LlmOperation != nil {
+			out = append(out, id)
+		}
+		queue = append(queue, children[id]...)
+	}
+	return out
+}
+
+// withinBudget is the ids of the rows whose values fit in the response, in order (each value counted once).
+func withinBudget(rows []*textRow) map[int64]bool {
+	ids := map[int64]bool{}
+	budget := int64(maxResponseTextBytes)
+	for _, r := range rows {
+		if ids[r.ID] {
+			continue
+		}
+		size := int64(min(r.Bytes, maxValueBytes))
+		if size > budget {
+			continue
+		}
+		budget -= size
+		ids[r.ID] = true
+	}
+	return ids
+}
+
+// itemPair is an item shown: the call that returned it, its rank and the seq of that call's span version.
+type itemPair struct {
+	callID string
+	rank   int
+	seq    int64
+}
+
+// itemKeyPairs is exactly the (span seq, key) pairs of the items shown.
+func itemKeyPairs(items []itemPair) (seqs []int64, pairs []string) {
+	seen := map[string]bool{}
+	for _, it := range items {
+		for _, k := range itemContentKeys(it.rank) {
+			p := fmt.Sprintf("%d|%s", it.seq, k)
+			if !seen[p] {
+				seen[p] = true
+				seqs = append(seqs, it.seq)
+				pairs = append(pairs, p)
+			}
+		}
+	}
+	return seqs, pairs
+}
+
+// textView is one text as the response shows it. values holds the fetched values by row id.
+func textView(f found, values map[int64]string, fetched map[int64]bool) TextValue {
+	if f.row == nil && !f.unread {
+		return TextValue{State: "not_received"}
+	}
+	if f.unread {
+		return TextValue{State: "not_shown"}
+	}
+	r := f.row
+	at := wire.ISO(r.ReceivedAt)
+	base := TextValue{Key: &r.Key, Bytes: &r.Bytes, ReceivedAt: &at}
+	if text, ok := values[r.ID]; ok {
+		base.Text = &text
+		base.State = "stored"
+		if r.Truncated {
+			base.State = "truncated"
+		}
+		return base
+	}
+	switch {
+	case r.Live && !fetched[r.ID]:
+		base.State = "not_shown"
+	case r.Expired || r.Live:
+		base.State = "expired"
+	default:
+		base.State = "over_cap"
+	}
+	return base
+}

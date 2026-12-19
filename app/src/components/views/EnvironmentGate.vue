@@ -6,13 +6,15 @@
 import { useClientNow } from "@/composables/useClientNow";
 import type { useViewLoading } from "@/composables/useViewLoading";
 import { computed } from "vue";
-import type { EnvironmentCapabilities } from "#shared/capabilities";
 import EmptyProject from "@/components/views/EmptyProject.vue";
 import KeyRejection from "@/components/views/KeyRejection.vue";
 import ViewProgress from "@/components/views/ViewProgress.vue";
 import WaitingLine from "@/components/views/WaitingLine.vue";
 import { latestRejection } from "#shared/api-keys";
-import type { ApiKeySummary } from "#shared/tenancy";
+import type {
+  AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities,
+  EnvkeysKeyBody as ApiKeySummary,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   /** `empty`: no key traffic; `waiting`: key created, no span yet; anything else renders the view. */

@@ -6,7 +6,6 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { useTitle } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { ActionUsersPage, ToolStatsPage } from "#shared/actions";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import ActionsSummary from "@/components/views/ActionsSummary.vue";
 import ActionsTable from "@/components/views/ActionsTable.vue";
@@ -32,7 +31,15 @@ import { useQueryParam } from "@/composables/useQueryParam";
 import { useUrlCursor } from "@/composables/useUrlCursor";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
+import {
+  listActionCallsOptions,
+  listActionUsersOptions,
+  listToolStatsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  AnalyticsActionUsersPageBody as ActionUsersPage,
+  AnalyticsToolStatsPageBody as ToolStatsPage,
+} from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Tools · ${env.environmentName.value} · ctxflow`);
@@ -42,8 +49,8 @@ const route = useRoute();
 const router = useRouter();
 
 const param = useQueryParam();
-/** The user filter needs S2: without it the field is disabled and the URL drops it (known once the environment loaded). */
-const userEnabled = computed(() => !env.ready.value || env.has(["S2"]));
+/** The user filter needs end-user identity: without it the field is disabled and the URL drops it (known once the environment loaded). */
+const userEnabled = computed(() => !env.ready.value || env.has(["identity"]));
 const user = computed(() =>
   userEnabled.value && param("user") !== "" ? param("user") : null,
 );
@@ -74,7 +81,7 @@ function setFilter(next: { user?: string; unattributed?: boolean }): void {
   if (next.unattributed) query.unattributed = "1";
   void router.replace({ query });
 }
-// Without S2 a `?user=` or `?unattributed=` of the URL is dropped from it too.
+// Without end-user identity a `?user=` or `?unattributed=` of the URL is dropped from it too.
 watch(
   userEnabled,
   (enabled) => {
@@ -92,12 +99,9 @@ const {
   refresh: refreshUsers,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.actions.users.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...listRange.value,
-        cursor: users.cursor.value,
-      },
+    listActionUsersOptions({
+      path: { environmentId: env.environmentId },
+      query: { cursor: users.cursor.value, ...listRange.value },
     }),
 });
 const {
@@ -106,13 +110,13 @@ const {
   refresh: refreshCalls,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.actions.calls.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...listRange.value,
+    listActionCallsOptions({
+      path: { environmentId: env.environmentId },
+      query: {
         cursor: calls.cursor.value,
         user: user.value ?? undefined,
         unattributed: unattributed.value ? true : undefined,
+        ...listRange.value,
       },
     }),
 });
@@ -123,13 +127,14 @@ const {
   refresh: refreshToolStats,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.actions.tools.queryOptions({
-      input: { environmentId: env.environmentId, ...env.callWindow.value },
+    listToolStatsOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.callWindow.value },
     }),
 });
 const loading = useViewLoading(reads);
 
-/** Tools read after the first page ("more", D1: none is out of reach); a new response starts again. */
+/** Tools read after the first page ("more": none is out of reach); a new response starts again. */
 const furtherTools = ref<ToolStatsPage["items"]>([]);
 const toolsNextOffset = ref<number | null>(null);
 const loadingTools = ref(false);
@@ -161,13 +166,9 @@ async function loadMoreTools(): Promise<void> {
   toolsMoreFailed.value = false;
   try {
     const next = await queryClient.fetchQuery({
-      ...orpc.envActivity.actions.tools.queryOptions({
-        input: {
-          environmentId: env.environmentId,
-          from: current.window.from,
-          to: current.window.to,
-          offset,
-        },
+      ...listToolStatsOptions({
+        path: { environmentId: env.environmentId },
+        query: { from: current.window.from, to: current.window.to, offset },
       }),
       staleTime: 0,
     });
@@ -191,12 +192,9 @@ async function ensureSummary(): Promise<void> {
     return;
   }
   const first = await queryClient.fetchQuery(
-    orpc.envActivity.actions.users.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...listRange.value,
-        limit: 1,
-      },
+    listActionUsersOptions({
+      path: { environmentId: env.environmentId },
+      query: { limit: 1, ...listRange.value },
     }),
   );
   summary.value = first.summary;
@@ -288,7 +286,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
           v-else-if="callsPage?.unavailable"
           class="m-3"
           what="Actions per user"
-          :missing="env.missing(['S2', 'S3'])"
+          :missing="env.missing(['identity', 'tools'])"
           :reason="callsPage.unavailable"
           testid="unavailable-actions"
         />
@@ -305,7 +303,7 @@ const conversationTo = (row: { conversationRef: string | null }) =>
             v-if="usersPage.unavailable"
             class="m-3"
             what="Totals and the per-user list"
-            :missing="env.missing(['S2', 'S3'])"
+            :missing="env.missing(['identity', 'tools'])"
             :reason="usersPage.unavailable"
             testid="unavailable-actions-users"
           />

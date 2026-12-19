@@ -6,7 +6,6 @@
  */
 import { useQueryClient } from "@tanstack/vue-query";
 import { ref, watch } from "vue";
-import type { ToolStatsPage, ToolTarget } from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,13 +25,17 @@ import {
   CARD_TABLE,
   TIGHT,
 } from "@/lib/table-cards";
-import { orpc } from "@/lib/orpc";
 import { formatStat, targetText, toolLabel } from "@/lib/turn-view";
+import { listToolTargetsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  AnalyticsToolStatsPageBody as ToolStatsPage,
+  AnalyticsToolTargetBody as ToolTarget,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{ page: ToolStatsPage; environmentId: string }>();
 const queryClient = useQueryClient();
 
-/** The destinations of a tool read past the ones the page embeds (D1: none is out of reach). */
+/** The destinations of a tool read past the ones the page embeds (none is out of reach). */
 const more = ref(
   new Map<string, { items: ToolTarget[]; failed: boolean; loading: boolean }>(),
 );
@@ -69,9 +72,9 @@ async function loadMore(t: ToolStatsPage["items"][number]): Promise<void> {
   });
   try {
     const next = await queryClient.fetchQuery({
-      ...orpc.envActivity.actions.toolTargets.queryOptions({
-        input: {
-          environmentId: props.environmentId,
+      ...listToolTargetsOptions({
+        path: { environmentId: props.environmentId },
+        query: {
           from: props.page.window.from,
           to: props.page.window.to,
           toolName: t.toolName,

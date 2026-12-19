@@ -33,9 +33,7 @@ import { usePendingDeletions } from "@/composables/usePendingDeletions";
 import { usePurgeNow } from "@/composables/usePurgeNow";
 import { errorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
-import { orpc } from "@/lib/orpc";
 import { requiredError } from "@/lib/validation";
-import type { PendingDeletion as PendingItem } from "#shared/purge";
 import EdgePage from "@/components/app/EdgePage.vue";
 import PageNote from "@/components/app/PageNote.vue";
 import Panel from "@/components/views/Panel.vue";
@@ -47,6 +45,19 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
+import {
+  createProjectMutation,
+  listDeletedProjectsQueryKey,
+  listProjectsOptions,
+  listProjectsQueryKey,
+  purgeProjectNowMutation,
+  restoreProjectMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import {
+  getProjectPendingImpact,
+  listDeletedProjects,
+} from "@/generated/api/sdk.gen";
+import type { PurgePendingDeletionBody as PendingItem } from "@/generated/api/types.gen";
 
 useTitle("Projects · ctxflow");
 
@@ -55,7 +66,7 @@ const queryClient = useQueryClient();
 const { can } = useOrgRole();
 const now = useClientNow();
 // The same query as the shell's: a refresh here reaches the switcher and the sidebar too.
-const projectsQuery = useQuery(orpc.projects.list.queryOptions());
+const projectsQuery = useQuery(listProjectsOptions());
 const projects = projectsQuery.data;
 const demoStatus = useDemoAgentStatus();
 const { project: demoProject } = useDemoProject();
@@ -70,17 +81,17 @@ const showDemoButton = computed(
 
 /** Reads the projects again, here and in the shell. */
 async function refresh(): Promise<void> {
-  await queryClient.invalidateQueries({ queryKey: orpc.projects.list.key() });
+  await queryClient.invalidateQueries({ queryKey: listProjectsQueryKey() });
 }
 
 /* Projects deleted in the last days: they stay listed until they are purged. */
 const canRestore = computed(() => can({ project: ["delete"] }));
 const { list: deletedProjects, refresh: refreshDeleted } = usePendingDeletions(
-  () => orpc.org.deleted.projects.queryKey(),
-  () => orpc.org.deleted.projects.call(),
+  () => listDeletedProjectsQueryKey(),
+  () => listDeletedProjects({ throwOnError: true }).then((r) => r.data),
   canRestore,
 );
-const restoreProject = useMutation(orpc.projects.restore.mutationOptions());
+const restoreProject = useMutation(restoreProjectMutation());
 const { restoring, cancel } = useCancelDeletion({
   noun: "project",
   who: "owners and admins",
@@ -89,26 +100,32 @@ const { restoring, cancel } = useCancelDeletion({
 });
 function cancelDeletion(project: PendingItem): Promise<boolean> {
   return cancel(project.id, () =>
-    restoreProject.mutateAsync({ projectId: project.id }),
+    restoreProject.mutateAsync({ path: { projectId: project.id } }),
   );
 }
 
 /* "Delete now": irreversible, confirmed by typing the name; the row shows "Purging…" until it is gone. */
-const purgeProject = useMutation(orpc.projects.purge.mutationOptions());
+const purgeProject = useMutation(purgeProjectNowMutation());
 const purgeNow = usePurgeNow({
   noun: "project",
   who: "owners and admins",
-  readImpact: (id) => orpc.projects.pendingImpact.call({ projectId: id }),
+  readImpact: (id) =>
+    getProjectPendingImpact({
+      path: { projectId: id },
+      throwOnError: true,
+    }).then((r) => r.data),
   items: () => deletedProjects.value,
   refresh: refreshDeleted,
   onGone: refresh,
 });
 function purge(): Promise<void> {
-  return purgeNow.confirm((id) => purgeProject.mutateAsync({ projectId: id }));
+  return purgeNow.confirm((id) =>
+    purgeProject.mutateAsync({ path: { projectId: id } }),
+  );
 }
 
 const name = ref("");
-const createProject = useMutation(orpc.projects.create.mutationOptions());
+const createProject = useMutation(createProjectMutation());
 /** True from the submit until the list is read again and the new project is open: no second submit meanwhile. */
 const pending = ref(false);
 /** Shown after a submit with an empty name; cleared when the user types again. */
@@ -123,7 +140,9 @@ async function create(): Promise<void> {
   }
   pending.value = true;
   try {
-    const created = await createProject.mutateAsync({ name: name.value });
+    const created = await createProject.mutateAsync({
+      body: { name: name.value },
+    });
     name.value = "";
     await refresh();
     await router.push(`/projects/${encodeURIComponent(created.id)}`);

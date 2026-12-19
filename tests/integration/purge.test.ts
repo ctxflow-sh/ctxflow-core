@@ -11,11 +11,7 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import type {
-  CatalogChunk,
-  DocumentsPage,
-  CatalogPage,
-} from "../../shared/catalog";
+import type { Page } from "../../shared/agent-read";
 import {
   seedEnvironment,
   seedSession,
@@ -23,6 +19,10 @@ import {
   seedUser,
   type Tenant,
 } from "./seed.ts";
+import type {
+  AnalyticsCatalogChunk as CatalogChunk,
+  AnalyticsCatalogDocumentsBody as DocumentsPage,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -95,7 +95,7 @@ async function catalogTotals(
               cookie,
               `${base}/chunks?source=${encodeURIComponent(top.sourceId)}&${filter}`,
             )
-          ).json()) as CatalogPage<CatalogChunk>
+          ).json()) as Page<CatalogChunk>
         ).items.reduce((sum, c) => sum + c.retrieved, 0);
   return {
     documents: docs.items.reduce((sum, d) => sum + d.retrieved, 0),

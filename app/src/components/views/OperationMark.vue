@@ -7,9 +7,9 @@
 import { RouterLink } from "vue-router";
 import { Badge } from "@/components/ui/badge";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
-import type { OperationView } from "#shared/call-operations";
 import { spanTo } from "@/lib/trace-links";
 import { accessMark } from "@/lib/turn-view";
+import type { AnalyticsOperationView as OperationView } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 defineProps<{

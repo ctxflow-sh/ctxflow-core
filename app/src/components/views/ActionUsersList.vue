@@ -5,7 +5,6 @@
  */
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { RouterLink } from "vue-router";
-import type { ActionTotals, ActionUsersPage } from "#shared/actions";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -19,6 +18,10 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import { formatDateTime } from "@/lib/format";
 import { LOCAL_HINT, REMOTE_HINT } from "@/lib/turn-view";
 import { TIGHT } from "@/lib/table-cards";
+import type {
+  AnalyticsActionTotalsBody as ActionTotals,
+  AnalyticsActionUsersPageBody as ActionUsersPage,
+} from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 

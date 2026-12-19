@@ -7,8 +7,8 @@ import QueryState from "@/components/app/QueryState.vue";
 import SetupForm from "@/components/auth/SetupForm.vue";
 import { useTerms } from "@/composables/useTerms";
 import { errorCode } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import { authProvidersQueryOptions, queryClient } from "@/lib/query-client";
+import { createFirstAdmin } from "@/generated/api/sdk.gen";
 
 useTitle("Set up · ctxflow");
 
@@ -44,7 +44,10 @@ async function onSubmit(
   pending.value = true;
   failure.value = undefined;
   try {
-    await orpc.auth.setup.create.call({ name, email, password });
+    await createFirstAdmin({
+      body: { name, email, password },
+      throwOnError: true,
+    });
     location.assign("/");
     return;
   } catch (cause) {

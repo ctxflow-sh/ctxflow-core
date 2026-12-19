@@ -1,0 +1,320 @@
+package analytics
+
+import (
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/slicesx"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/trace"
+)
+
+// ConversationSummaryBody is a conversation as the list shows it on the wire.
+type ConversationSummaryBody struct {
+	ID                       string                    `json:"id"`
+	Ref                      string                    `json:"ref"`
+	Key                      string                    `json:"key"`
+	Agent                    api.Nullable[AgentRef]    `json:"agent"`
+	PrincipalRef             *string                   `json:"principalRef" nullable:"true"`
+	FirstSeen                string                    `json:"firstSeen" format:"date-time"`
+	LastSeen                 string                    `json:"lastSeen" format:"date-time"`
+	TurnCount                int                       `json:"turnCount"`
+	Topics                   ConversationTopics        `json:"topics"`
+	Title                    *string                   `json:"title" nullable:"true"`
+	OmissionsByKind          OmissionCounts            `json:"omissionsByKind"`
+	OmissionKindsUnavailable []UnavailableOmissionKind `json:"omissionKindsUnavailable"`
+}
+
+// ConversationPageBody is one page of conversations on the wire.
+type ConversationPageBody struct {
+	Items                    []ConversationSummaryBody `json:"items"`
+	NextCursor               *string                   `json:"nextCursor" nullable:"true" minLength:"1"`
+	OmissionKindsUnavailable []UnavailableOmissionKind `json:"omissionKindsUnavailable"`
+}
+
+func conversationPageBody(p ConversationPage) ConversationPageBody {
+	items := make([]ConversationSummaryBody, len(p.Items))
+	for i, c := range p.Items {
+		items[i] = ConversationSummaryBody{
+			ID: c.ID, Ref: c.Ref, Key: c.Key, Agent: nullableOf(c.Agent), PrincipalRef: c.PrincipalRef, FirstSeen: c.FirstSeen,
+			LastSeen: c.LastSeen, TurnCount: c.TurnCount, Topics: c.Topics, Title: c.Title, OmissionsByKind: c.OmissionsByKind,
+			OmissionKindsUnavailable: c.OmissionKindsUnavailable,
+		}
+	}
+	return ConversationPageBody{Items: items, NextCursor: p.NextCursor, OmissionKindsUnavailable: p.OmissionKindsUnavailable}
+}
+
+// OmissionBody is an omission of a turn on the wire.
+type OmissionBody struct {
+	TurnRef         string       `json:"turnRef"`
+	ConversationRef *string      `json:"conversationRef" nullable:"true"`
+	AgentID         *string      `json:"agentId" nullable:"true"`
+	OccurredAt      string       `json:"occurredAt" format:"date-time"`
+	Kind            string       `json:"kind" enum:"no_retrieval,tool_failed,retrieval_failed,stale_context"`
+	Subject         string       `json:"subject"`
+	ReasonCode      string       `json:"reasonCode"`
+	Reason          string       `json:"reason"`
+	Confidence      string       `json:"confidence" enum:"high,low"`
+	Evidence        EvidenceBody `json:"evidence"`
+}
+
+// EvidenceBody is what proves an omission.
+type EvidenceBody struct {
+	ToolCallIDs     []string `json:"toolCallIds"`
+	ContextItemRefs []string `json:"contextItemRefs"`
+	EvidenceIDs     []int64  `json:"evidenceIds"`
+}
+
+// StepSummaryBody is a step span as the turn shows it.
+type StepSummaryBody struct {
+	Span       trace.SpanLink `json:"span"`
+	Name       string         `json:"name"`
+	Status     string         `json:"status" enum:"ok,failed"`
+	Attempt    *int32         `json:"attempt" nullable:"true"`
+	StartedAt  string         `json:"startedAt" format:"date-time"`
+	DurationMs *int64         `json:"durationMs" nullable:"true"`
+}
+
+// WriteStepBody is a step in the chain of a record write.
+type WriteStepBody struct {
+	StepSummaryBody
+	Relation string `json:"relation" enum:"around,inside"`
+	Depth    int    `json:"depth"`
+}
+
+// RecordWriteBody is a record a write declared as written.
+type RecordWriteBody struct {
+	SourceID   string                        `json:"sourceId"`
+	Source     string                        `json:"source"`
+	ID         string                        `json:"id"`
+	Version    *string                       `json:"version" nullable:"true"`
+	Writer     string                        `json:"writer"`
+	ObservedAt string                        `json:"observedAt" format:"date-time"`
+	Span       api.Nullable[trace.SpanLink]  `json:"span"`
+	Write      api.Nullable[StepSummaryBody] `json:"write"`
+	Steps      []WriteStepBody               `json:"steps"`
+}
+
+// CallActivityBody is what a tool call, or "outside a tool", did.
+type CallActivityBody struct {
+	Operations []OperationView   `json:"operations"`
+	Writes     []RecordWriteBody `json:"writes"`
+	Transport  []OperationView   `json:"transport"`
+}
+
+// PublishedBody is what the deciding source published at the time of the retrieval.
+type PublishedBody struct {
+	SourceName   *string                    `json:"sourceName" nullable:"true"`
+	Hash         *string                    `json:"hash" nullable:"true"`
+	Version      *string                    `json:"version" nullable:"true"`
+	VersionFacts api.Nullable[VersionFacts] `json:"versionFacts"`
+	Level        *string                    `json:"level" nullable:"true" enum:"versions-only,content-hashes"`
+}
+
+// LatestSourceBody is the state of the source now.
+type LatestSourceBody struct {
+	Version      *string                    `json:"version" nullable:"true"`
+	VersionFacts api.Nullable[VersionFacts] `json:"versionFacts"`
+	Hash         *string                    `json:"hash" nullable:"true"`
+	ObservedAt   string                     `json:"observedAt" format:"date-time"`
+	Deleted      bool                       `json:"deleted"`
+	Level        string                     `json:"level" enum:"versions-only,content-hashes"`
+}
+
+// ItemLineageBody is the lineage of one retrieved item.
+type ItemLineageBody struct {
+	T                  *string                        `json:"t" nullable:"true" format:"date-time"`
+	TOrigin            *string                        `json:"tOrigin" nullable:"true" enum:"tool_call,turn"`
+	Validity           string                         `json:"validity" enum:"valid,not_valid,unknown,ambiguous"`
+	ValidityReasonCode string                         `json:"validityReasonCode" enum:"in_interval,deleted_before_t,not_indexed_yet,never_observed,no_index_signal,not_a_chunk,no_retrieval_time,within_poll_window,resync_gap,multiple_indexes,not_verifiable,content_mismatch,hash_ambiguous"`
+	ValidityReason     string                         `json:"validityReason"`
+	ValidityUnlockedBy *string                        `json:"validityUnlockedBy" nullable:"true"`
+	SourceState        string                         `json:"sourceState" enum:"current,stale,unknown,ambiguous"`
+	SourceReasonCode   string                         `json:"sourceReasonCode" enum:"source_deleted,chunk_deleted,hash_mismatch,hash_match,version_mismatch,version_match,not_verifiable,content_mismatch,hash_ambiguous,within_poll_window,resync_gap,multiple_sources,multiple_indexes,no_source_id,no_item_hash,source_not_observed,source_level_versions_only,no_published_hash,no_source_signal,no_retrieval_time"`
+	SourceReason       string                         `json:"sourceReason"`
+	SourceUnlockedBy   *string                        `json:"sourceUnlockedBy" nullable:"true"`
+	Published          PublishedBody                  `json:"published"`
+	HashOrigin         *string                        `json:"hashOrigin" nullable:"true" enum:"span,index"`
+	VersionsLookedUp   bool                           `json:"versionsLookedUp"`
+	Latest             api.Nullable[LatestSourceBody] `json:"latest"`
+	Confidence         string                         `json:"confidence" enum:"verified,observed,unresolved"`
+	IndexNames         []string                       `json:"indexNames"`
+	IndexEventIDs      []int64                        `json:"indexEventIds"`
+	SourceEventIDs     []int64                        `json:"sourceEventIds"`
+	EvidenceIDs        []int64                        `json:"evidenceIds"`
+}
+
+// ContextItemBody is an item a tool call returned.
+type ContextItemBody struct {
+	Rank           int                        `json:"rank"`
+	Kind           string                     `json:"kind"`
+	Ref            string                     `json:"ref"`
+	Score          *float64                   `json:"score" nullable:"true"`
+	DeclaredSource map[string]string          `json:"declaredSource" nullable:"true"`
+	HasContentHash bool                       `json:"hasContentHash"`
+	ChunkOrdinal   *int                       `json:"chunkOrdinal" nullable:"true"`
+	Version        api.Nullable[VersionFacts] `json:"version"`
+	SourceTitle    *string                    `json:"sourceTitle" nullable:"true"`
+	Lineage        ItemLineageBody            `json:"lineage"`
+}
+
+// ToolCallBody is a tool call of the turn on the wire.
+type ToolCallBody struct {
+	ID                    string            `json:"id"`
+	SpanRef               string            `json:"spanRef"`
+	Span                  trace.SpanLink    `json:"span"`
+	ToolName              string            `json:"toolName"`
+	Side                  string            `json:"side"`
+	Kind                  *string           `json:"kind" nullable:"true"`
+	Tool                  bool              `json:"tool"`
+	Status                *string           `json:"status" nullable:"true"`
+	PairID                *string           `json:"pairId" nullable:"true"`
+	CallKey               string            `json:"callKey"`
+	Remote                bool              `json:"remote"`
+	StartedAt             *string           `json:"startedAt" nullable:"true" format:"date-time"`
+	EndedAt               *string           `json:"endedAt" nullable:"true" format:"date-time"`
+	ContextItems          []ContextItemBody `json:"contextItems"`
+	ContextItemsTruncated bool              `json:"contextItemsTruncated"`
+	ServerName            *string           `json:"serverName" nullable:"true"`
+	Access                string            `json:"access" enum:"read,write,unknown"`
+	DeclaredOperation     *string           `json:"declaredOperation" nullable:"true" enum:"read,write,update,delete"`
+	DeclaredMismatch      bool              `json:"declaredMismatch"`
+	Activity              CallActivityBody  `json:"activity"`
+}
+
+// ProtocolCallsBody is the MCP protocol calls of the turn.
+type ProtocolCallsBody struct {
+	Count      int             `json:"count"`
+	Methods    []string        `json:"methods"`
+	Operations []OperationView `json:"operations"`
+}
+
+// StepContextBody is the step a turn runs in.
+type StepContextBody struct {
+	RunRef     *string `json:"runRef" nullable:"true"`
+	RunName    *string `json:"runName" nullable:"true"`
+	StepName   string  `json:"stepName"`
+	StepStatus string  `json:"stepStatus" enum:"ok,failed"`
+	Attempt    *int32  `json:"attempt" nullable:"true"`
+}
+
+// ConversationContextBody is where a turn sits in its conversation.
+type ConversationContextBody struct {
+	TurnCount       int                `json:"turnCount"`
+	Position        int                `json:"position"`
+	PrevTurnRef     *string            `json:"prevTurnRef" nullable:"true"`
+	NextTurnRef     *string            `json:"nextTurnRef" nullable:"true"`
+	StartedAt       *string            `json:"startedAt" nullable:"true" format:"date-time"`
+	EndedAt         *string            `json:"endedAt" nullable:"true" format:"date-time"`
+	FirstSeen       string             `json:"firstSeen" format:"date-time"`
+	Topics          ConversationTopics `json:"topics"`
+	Title           *string            `json:"title" nullable:"true"`
+	OmissionsByKind OmissionCounts     `json:"omissionsByKind"`
+}
+
+// TurnDetailBody is one turn with its tool calls, items and omissions.
+type TurnDetailBody struct {
+	TurnSummary
+	Span                trace.SpanLink                        `json:"span"`
+	Step                api.Nullable[StepContextBody]         `json:"step"`
+	Conversation        api.Nullable[ConversationContextBody] `json:"conversation"`
+	ConversationKey     *string                               `json:"conversationKey" nullable:"true"`
+	Agent               api.Nullable[AgentRef]                `json:"agent"`
+	PrincipalRef        *string                               `json:"principalRef" nullable:"true"`
+	Closed              bool                                  `json:"closed"`
+	ToolCalls           []ToolCallBody                        `json:"toolCalls"`
+	OutsideTool         CallActivityBody                      `json:"outsideTool"`
+	ProtocolCalls       ProtocolCallsBody                     `json:"protocolCalls"`
+	ModelTransport      []ModelTransport                      `json:"modelTransport"`
+	Omissions           []OmissionBody                        `json:"omissions"`
+	UnavailableOmission []UnavailableOmissionKind             `json:"unavailableOmissions"`
+}
+
+func stepBodyOf(s StepSummary) StepSummaryBody {
+	return StepSummaryBody(s)
+}
+
+func activityBodyOf(a CallActivity) CallActivityBody {
+	out := CallActivityBody{Operations: a.Operations, Transport: a.Transport, Writes: make([]RecordWriteBody, len(a.Writes))}
+	for i, w := range a.Writes {
+		b := RecordWriteBody{
+			SourceID: w.SourceID, Source: w.Source, ID: w.ID, Version: w.Version, Writer: w.Writer, ObservedAt: w.ObservedAt,
+			Span: nullableOf(w.Span), Steps: make([]WriteStepBody, len(w.Steps)),
+		}
+		if w.Write != nil {
+			b.Write = api.Some(stepBodyOf(*w.Write))
+		}
+		for j, s := range w.Steps {
+			b.Steps[j] = WriteStepBody{StepSummaryBody: stepBodyOf(s.StepSummary), Relation: s.Relation, Depth: s.Depth}
+		}
+		out.Writes[i] = b
+	}
+	return out
+}
+
+func lineageBodyOf(l ItemLineage) ItemLineageBody {
+	return ItemLineageBody{
+		T: l.T, TOrigin: l.TOrigin, Validity: l.Validity, ValidityReasonCode: l.ValidityReasonCode, ValidityReason: l.ValidityReason,
+		ValidityUnlockedBy: l.ValidityUnlockedBy, SourceState: l.SourceState, SourceReasonCode: l.SourceReasonCode,
+		SourceReason: l.SourceReason, SourceUnlockedBy: l.SourceUnlockedBy,
+		Published: PublishedBody{
+			SourceName: l.Published.SourceName, Hash: l.Published.Hash, Version: l.Published.Version,
+			VersionFacts: nullableOf(l.Published.VersionFacts), Level: l.Published.Level,
+		},
+		HashOrigin: l.HashOrigin, VersionsLookedUp: l.VersionsLookedUp, Latest: latestBodyOf(l.Latest), Confidence: l.Confidence, IndexNames: l.IndexNames,
+		IndexEventIDs: l.IndexEventIDs, SourceEventIDs: l.SourceEventIDs, EvidenceIDs: l.EvidenceIDs,
+	}
+}
+
+func toolCallBodyOf(c ToolCallView) ToolCallBody {
+	items := make([]ContextItemBody, len(c.ContextItems))
+	for i, it := range c.ContextItems {
+		items[i] = ContextItemBody{
+			Rank: it.Rank, Kind: it.Kind, Ref: it.Ref, Score: it.Score, DeclaredSource: it.DeclaredSource, HasContentHash: it.HasContentHash,
+			ChunkOrdinal: it.ChunkOrdinal, Version: nullableOf(it.Version), SourceTitle: it.SourceTitle, Lineage: lineageBodyOf(it.Lineage),
+		}
+	}
+	return ToolCallBody{
+		ID: c.ID, SpanRef: c.SpanRef, Span: c.Span, ToolName: c.ToolName, Side: c.Side, Kind: c.Kind, Tool: c.Tool, Status: c.Status,
+		PairID: c.PairID, CallKey: c.CallKey, Remote: c.Remote, StartedAt: c.StartedAt, EndedAt: c.EndedAt, ContextItems: items,
+		ContextItemsTruncated: c.ContextItemsTruncated, ServerName: c.ServerName, Access: c.Access,
+		DeclaredOperation: c.DeclaredOperation, DeclaredMismatch: c.DeclaredMismatch, Activity: activityBodyOf(c.Activity),
+	}
+}
+
+func omissionBodyOf(o Omission) OmissionBody {
+	return OmissionBody{
+		TurnRef: o.TurnRef, ConversationRef: o.ConversationRef, AgentID: o.AgentID, OccurredAt: o.OccurredAt, Kind: o.Kind,
+		Subject: o.Subject, ReasonCode: o.ReasonCode, Reason: o.Reason, Confidence: o.Confidence,
+		Evidence: EvidenceBody{ToolCallIDs: slicesx.NonNil(o.Evidence.ToolCallIDs), ContextItemRefs: slicesx.NonNil(o.Evidence.ContextItemRefs), EvidenceIDs: slicesx.NonNil(o.Evidence.EvidenceIDs)},
+	}
+}
+
+func turnDetailBody(d TurnDetail) TurnDetailBody {
+	out := TurnDetailBody{
+		TurnSummary: d.TurnSummary, Span: d.Span, ConversationKey: d.ConversationKey, Agent: nullableOf(d.Agent), PrincipalRef: d.PrincipalRef,
+		Closed: d.Closed, ToolCalls: make([]ToolCallBody, len(d.ToolCalls)), OutsideTool: activityBodyOf(d.OutsideTool),
+		ProtocolCalls:  ProtocolCallsBody{Count: d.ProtocolCalls.Count, Methods: d.ProtocolCalls.Methods, Operations: d.ProtocolCalls.Operations},
+		ModelTransport: d.ModelTransport, Omissions: make([]OmissionBody, len(d.Omissions)), UnavailableOmission: d.Unavailable,
+	}
+	for i, c := range d.ToolCalls {
+		out.ToolCalls[i] = toolCallBodyOf(c)
+	}
+	for i, o := range d.Omissions {
+		out.Omissions[i] = omissionBodyOf(o)
+	}
+	if s := d.Step; s != nil {
+		out.Step = api.Some(StepContextBody{RunRef: s.RunRef, RunName: s.RunName, StepName: s.StepName, StepStatus: s.StepStatus, Attempt: s.Attempt})
+	}
+	if c := d.Conversation; c != nil {
+		out.Conversation = api.Some(ConversationContextBody{
+			TurnCount: c.TurnCount, Position: c.Position, PrevTurnRef: c.PrevTurnRef, NextTurnRef: c.NextTurnRef, StartedAt: c.StartedAt,
+			EndedAt: c.EndedAt, FirstSeen: c.FirstSeen, Topics: c.Topics, Title: c.Title, OmissionsByKind: c.OmissionsByKind,
+		})
+	}
+	return out
+}
+
+func latestBodyOf(l *LatestSource) api.Nullable[LatestSourceBody] {
+	if l == nil {
+		return api.Nullable[LatestSourceBody]{}
+	}
+	return api.Some(LatestSourceBody{Version: l.Version, VersionFacts: nullableOf(l.VersionFacts), Hash: l.Hash, ObservedAt: l.ObservedAt, Deleted: l.Deleted, Level: l.Level})
+}

@@ -1,7 +1,11 @@
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
-import type { RunItem } from "#shared/pipelines";
-import { orpc } from "@/lib/orpc";
+import { listPipelineRunItemsInfiniteQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
+import { listPipelineRunItems } from "@/generated/api/sdk.gen";
+import type {
+  AnalyticsRunItem as RunItem,
+  AnalyticsRunItemsPage as RunItemsPage,
+} from "@/generated/api/types.gen";
 
 /** Items per page of the list under the graph. */
 const PAGE = 50;
@@ -25,20 +29,37 @@ export function useRunItems(
   const query = useInfiniteQuery(
     computed(() => {
       const f = toValue(filter);
+      const request = {
+        path: { environmentId, runRef },
+        query: {
+          limit: PAGE,
+          ...(f.kind === null ? {} : { kind: f.kind }),
+          ...(f.step === null ? {} : { step: f.step }),
+          ...(f.edge === null ? {} : { edge: f.edge }),
+        },
+      };
       return {
-        ...orpc.envActivity.pipelines.items.infiniteOptions({
-          input: (cursor: string | undefined) => ({
-            environmentId,
-            runRef,
-            limit: PAGE,
-            ...(f.kind === null ? {} : { kind: f.kind }),
-            ...(f.step === null ? {} : { step: f.step }),
-            ...(f.edge === null ? {} : { edge: f.edge }),
-            ...(cursor === undefined ? {} : { cursor }),
-          }),
-          initialPageParam: undefined,
-          getNextPageParam: (last) => last.nextCursor ?? undefined,
-        }),
+        queryKey: listPipelineRunItemsInfiniteQueryKey(request),
+        queryFn: async ({
+          pageParam,
+          signal,
+        }: {
+          pageParam: string | undefined;
+          signal: AbortSignal;
+        }) =>
+          (
+            await listPipelineRunItems({
+              path: request.path,
+              query: {
+                ...request.query,
+                ...(pageParam === undefined ? {} : { cursor: pageParam }),
+              },
+              signal,
+              throwOnError: true,
+            })
+          ).data,
+        initialPageParam: undefined as string | undefined,
+        getNextPageParam: (last: RunItemsPage) => last.nextCursor ?? undefined,
         enabled: toValue(enabled),
         // A new filter keeps the rows and kind chips on screen until its own page arrives: the chip the
         // reader pressed (and holds the focus) is not unmounted, and the table does not flash.

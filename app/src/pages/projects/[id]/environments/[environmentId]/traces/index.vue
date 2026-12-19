@@ -2,6 +2,7 @@
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
 import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
+import { z } from "zod";
 import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { useTraceDetail } from "@/composables/useTraceDetail";
@@ -12,23 +13,19 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type {
-  SpanPage,
-  SpanSummary,
-  TracePage,
-  TraceSummary,
-} from "#shared/trace-read";
 import {
   INDEXED_SORTS,
   LONG_WINDOW_SORT_HINT,
   MAX_TRACE_WINDOW_MS,
   MAX_UNINDEXED_SORT_WINDOW_MS,
-  tracesQuerySchema,
-  spansQuerySchema,
-  traceDetailQuerySchema,
   TRACE_SORT_OPTIONS,
   SPAN_SORT_OPTIONS,
 } from "#shared/trace-read";
+import {
+  zGetTraceQuery,
+  zListSpansQuery,
+  zListTracesQuery,
+} from "@/generated/api/zod.gen";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -49,7 +46,16 @@ import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import { errorCode, errorStatus } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import {
+  listSpansOptions,
+  listTracesOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  TracePage,
+  TraceSpanPage as SpanPage,
+  TraceSpanSummary as SpanSummary,
+  TraceSummary,
+} from "@/generated/api/types.gen";
 
 const view = useEnvironmentView();
 
@@ -89,8 +95,8 @@ function validSortOrFilter(
 ) {
   const schema =
     key === "sort" && tab === "spans"
-      ? spansQuerySchema.shape.sort
-      : tracesQuerySchema.shape[key];
+      ? zListSpansQuery.shape.sort
+      : zListTracesQuery.shape[key];
   // The URL holds text; `limit` is a number in the contract.
   return schema.safeParse(key === "limit" ? Number(value) : value).success;
 }
@@ -120,6 +126,8 @@ function canonicalFilters(raw: Record<string, string>) {
   }
   return { next, changedBinding };
 }
+/** A time in the URL: ISO 8601, with a `Z` or an offset (the API takes both; the generated schema allows `Z` only). */
+const URL_TIME = z.iso.datetime({ offset: true });
 /** The window a cursor was issued for, when the URL pins it and it is a valid one. */
 function pinnedWindow(
   raw: Record<string, string>,
@@ -128,8 +136,8 @@ function pinnedWindow(
   const to = raw.windowTo;
   return from &&
     to &&
-    tracesQuerySchema.shape.from.safeParse(from).success &&
-    tracesQuerySchema.shape.to.safeParse(to).success &&
+    URL_TIME.safeParse(from).success &&
+    URL_TIME.safeParse(to).success &&
     Date.parse(to) > Date.parse(from)
     ? { from, to }
     : null;
@@ -139,9 +147,7 @@ const MAX_TRACE_PARAM = 64;
 /** The `trace` (and its `span`) of the URL when they can name one: a span without a trace goes. */
 function openedParams(raw: Record<string, string>): Record<string, string> {
   if (!raw.trace || raw.trace.length > MAX_TRACE_PARAM) return {};
-  const span = traceDetailQuerySchema.shape.span.safeParse(
-    raw.span || undefined,
-  );
+  const span = zGetTraceQuery.shape.span.safeParse(raw.span || undefined);
   return {
     trace: raw.trace,
     ...(span.success && span.data ? { span: span.data } : {}),
@@ -278,7 +284,7 @@ function switchTab(value: string) {
   const next = { ...validQuery.value };
   delete next.cursor;
   if (value === "spans") next.tab = "spans";
-  const schema = value === "spans" ? spansQuerySchema : tracesQuerySchema;
+  const schema = value === "spans" ? zListSpansQuery : zListTracesQuery;
   if (next.sort && !schema.shape.sort.safeParse(next.sort).success)
     delete next.sort;
   replaceQuery(next);
@@ -315,9 +321,9 @@ const pinnedWindowDiffers = computed(
     Date.parse(requestWindow.value.to) !== Date.parse(view.range.value.to),
 );
 const windowTooLong = computed(() => windowMs.value > MAX_TRACE_WINDOW_MS);
-/** Sorts that no index serves are refused for a window longer than this: their options wait for a shorter range. */
+/** Span sorts that no index serves are refused for a window longer than this: their options wait for a shorter range. Trace sorts take any window. */
 const longForSort = computed(
-  () => windowMs.value > MAX_UNINDEXED_SORT_WINDOW_MS,
+  () => tab.value === "spans" && windowMs.value > MAX_UNINDEXED_SORT_WINDOW_MS,
 );
 const reads = useViewReads("Traces", view);
 /** The query of the URL as the contract takes it; a URL that is not valid yet reads nothing (it is being normalized). */
@@ -326,27 +332,23 @@ const readQuery = computed(() => ({
   limit:
     query.value.limit === undefined ? undefined : Number(query.value.limit),
 }));
-const traceInput = computed(() => tracesQuerySchema.safeParse(readQuery.value));
-const spanInput = computed(() => spansQuerySchema.safeParse(readQuery.value));
+const traceInput = computed(() => zListTracesQuery.safeParse(readQuery.value));
+const spanInput = computed(() => zListSpansQuery.safeParse(readQuery.value));
 // Only the open tab reads: the other has its own read.
-const traceRead = useWindowRead<TracePage>(reads, {
+const traceRead = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.traces.list.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        ...(traceInput.value.success ? traceInput.value.data : {}),
-      },
+    listTracesOptions({
+      path: { environmentId: view.environmentId },
+      query: { ...(traceInput.value.success ? traceInput.value.data : {}) },
     }),
   enabled: () =>
     tab.value === "traces" && !windowTooLong.value && traceInput.value.success,
 });
-const spanRead = useWindowRead<SpanPage>(reads, {
+const spanRead = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.spans.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        ...(spanInput.value.success ? spanInput.value.data : {}),
-      },
+    listSpansOptions({
+      path: { environmentId: view.environmentId },
+      query: { ...(spanInput.value.success ? spanInput.value.data : {}) },
     }),
   enabled: () =>
     tab.value === "spans" && !windowTooLong.value && spanInput.value.success,
@@ -439,6 +441,17 @@ const sortSelectOptions = computed(() =>
     disabled: longForSort.value && !INDEXED_SORTS.includes(option.value),
   })),
 );
+/** What to tell next to the Sort select when the server did not order the whole range (traces only). */
+const sortScopeNote = computed(() => {
+  const scope =
+    page.value && "sortScope" in page.value ? page.value.sortScope : undefined;
+  if (scope?.limited && scope.truncated)
+    return `Sorted among the newest traces this range allows reading, fewer than ${scope.among.toLocaleString("en-US")}.`;
+  if (scope?.limited)
+    return `Sorted among the newest ${scope.among.toLocaleString("en-US")} traces.`;
+  if (scope?.truncated) return "Page cut short for this range. Use Next.";
+  return undefined;
+});
 const LIMIT_OPTIONS = [10, 25, 50, 100].map((n) => ({
   value: String(n),
   label: String(n),
@@ -620,6 +633,13 @@ const filterCount = computed(
                 {{
                   `Received ${formatDateTime(page.window.from)} – ${formatDateTime(page.window.to)}`
                 }}
+              </p>
+              <p
+                v-if="sortScopeNote && !error && !windowTooLong"
+                class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+                data-testid="trace-sort-scope-note"
+              >
+                {{ sortScopeNote }}
               </p>
               <Alert
                 v-if="!windowTooLong && page?.indexing.state === 'building'"

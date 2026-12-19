@@ -6,15 +6,17 @@
 import { useId } from "vue";
 import { ChevronRight } from "@lucide/vue";
 import type { RouteLocationRaw } from "vue-router";
+import type { PipelineGroupBy } from "#shared/pipelines";
 import type {
-  PipelineGroupBy,
-  PipelineRunGroup,
-  PipelineRunSummary,
-  PipelinesQuery,
-} from "#shared/pipelines";
+  ListPipelineRunsData,
+  AnalyticsPipelineRunGroup as PipelineRunGroup,
+  AnalyticsPipelineRunSummary as PipelineRunSummary,
+} from "@/generated/api/types.gen";
 import PipelineGroupRuns from "@/components/views/PipelineGroupRuns.vue";
 import { formatDateTime, plural } from "@/lib/format";
 import { NOT_THROUGH_HINT } from "@/lib/pipeline-list";
+
+type PipelinesQuery = ListPipelineRunsData["query"];
 
 const props = defineProps<{
   groups: PipelineRunGroup[];

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { sendJson, startServer, type RunningServer } from "./harness.ts";
 import {
-  contractProcedures,
+  apiProcedures,
   readCases,
   requestOf,
   seedReadWorld,
@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 
 /** The operations that `meta.mcp.expose` turns into tools: derived from the contract. */
-const EXPOSED = contractProcedures()
+const EXPOSED = apiProcedures()
   .filter((p) => p.expose)
   .map((p) => p.operationId);
 

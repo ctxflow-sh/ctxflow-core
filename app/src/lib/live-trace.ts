@@ -2,9 +2,11 @@
  * Rows of the live trace panel: the spans of a trace or the steps of a pipeline run, as an indented
  * tree with their timing for the waterfall, plus the session list of followed traces and runs.
  */
-import type { PipelineRunDetail } from "#shared/pipelines";
-import type { SpanSummary } from "#shared/trace-read";
 import { formatSpan } from "@/lib/format";
+import type {
+  TraceSpanSummary as SpanSummary,
+  AnalyticsPipelineRunDetail as PipelineRunDetail,
+} from "@/generated/api/types.gen";
 
 /** What a span does, for its tag. */
 export type LiveSpanKind =

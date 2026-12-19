@@ -1,1 +1,0 @@
-CREATE INDEX "span_text_export_idx" ON "span_text" USING btree ("tenant_id","project_id","environment_id","id");

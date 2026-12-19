@@ -7,12 +7,15 @@
 import { ArrowRight, OctagonMinus, RefreshCw, X } from "@lucide/vue";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import type { PipelineRunGraph, RunItemPath } from "#shared/pipelines";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import type { PickedItem } from "@/composables/useRunPageState";
 import { kindName, pathOrder } from "@/lib/run-graph";
 import { spanTo } from "@/lib/trace-links";
+import type {
+  AnalyticsPipelineRunGraph as PipelineRunGraph,
+  AnalyticsRunItemPath as RunItemPath,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   picked: PickedItem;

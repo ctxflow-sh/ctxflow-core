@@ -6,15 +6,15 @@
  * Under 640 px the bar keeps the environment and a short status. On organization pages it shows
  * the organization only.
  */
-import type {
-  EnvironmentRow,
-  EnvironmentStatus,
-} from "#shared/environment-status";
 import EnvSwitcher from "@/components/app/EnvSwitcher.vue";
 import IngestStatus from "@/components/app/IngestStatus.vue";
 import LoadingBar from "@/components/app/LoadingBar.vue";
 import ThemeToggle from "@/components/app/ThemeToggle.vue";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import type {
+  EnvironmentsRowBody as EnvironmentRow,
+  EnvironmentsStatusBody as EnvironmentStatus,
+} from "@/generated/api/types.gen";
 
 defineProps<{
   organization: string | null;

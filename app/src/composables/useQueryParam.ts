@@ -4,8 +4,8 @@ import { useRoute } from "vue-router";
 export function useQueryParam(): (name: string) => string {
   const route = useRoute();
   return (name) => {
-    const v = route.query[name];
-    const first = Array.isArray(v) ? v[0] : v;
+    const raw = route.query[name];
+    const first = Array.isArray(raw) ? raw[0] : raw;
     return typeof first === "string" ? first : "";
   };
 }

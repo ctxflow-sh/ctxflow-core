@@ -6,17 +6,6 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import {
-  actionCallPageSchema,
-  actionUsersPageSchema,
-  toolStatsPageSchema,
-} from "../../shared/actions";
-import {
-  conversationPageSchema,
-  turnDetailSchema,
-  turnSummarySchema,
-} from "../../shared/agent-read";
-import { spanPageSchema, tracePageSchema } from "../../shared/trace-read";
 import { startServer, type RunningServer } from "./harness.ts";
 import { seedEnvironment } from "./seed.ts";
 import {
@@ -25,7 +14,7 @@ import {
   RANGE_D1,
   RANGE_D2,
   chunkScenario,
-  contractProcedures,
+  apiProcedures,
   erasureScenario,
   ingestSpans,
   query,
@@ -48,6 +37,16 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
+import {
+  zAnalyticsActionCallPageBody,
+  zAnalyticsActionUsersPageBody,
+  zAnalyticsConversationPageBody,
+  zAnalyticsToolStatsPageBody,
+  zAnalyticsTurnDetailBody,
+  zAnalyticsTurnSummary,
+  zTracePage,
+  zTraceSpanPage,
+} from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -148,7 +147,7 @@ const mayCall = (name: string, c: ReadCase) =>
 
 describe("read procedures: who may call them (shared/access.ts: every role reads; owner and admin for the user-id lists)", () => {
   it("has a case for every read procedure of the contract, and only for them", () => {
-    const procedures = contractProcedures();
+    const procedures = apiProcedures();
     const excluded = Object.keys(EXCLUDED);
     // every exclusion names a procedure that exists
     expect(
@@ -391,7 +390,19 @@ describe("read procedures: the declared errors of the input", () => {
     },
   );
 
-  it.each(["listSpans", "listTraces"])(
+  it("listTraces answers 200 with a sortScope for a sort no index serves over a long window", async () => {
+    const c = caseOf("listTraces");
+    const ok = await call(
+      { cookie: world.A.cookies.owner },
+      { ...c, args: { ...c.args, ...RANGE_ALL, sort: "duration_desc" } },
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({
+      sortScope: { limited: false, among: 10000, truncated: false },
+    });
+  });
+
+  it.each(["listSpans"])(
     "%s answers 400 SORT_WINDOW_TOO_LONG for a sort no index serves over more than one day, and 200 over one day",
     async (op) => {
       const c = caseOf(op);
@@ -529,8 +540,8 @@ describe("read procedures: the window is the time a span was received", () => {
       to: new Date(Date.now() + hour).toISOString(),
     };
     for (const [route, schema] of [
-      ["traces", tracePageSchema],
-      ["spans", spanPageSchema],
+      ["traces", zTracePage],
+      ["spans", zTraceSpanPage],
     ] as const) {
       const byEvent = await readOk(
         server,
@@ -551,7 +562,7 @@ describe("read procedures: the window is the time a span was received", () => {
       server,
       owner,
       `${base}/traces${query(around)}`,
-      tracePageSchema,
+      zTracePage,
     );
     expect(traces.items.map((t) => t.traceId)).toEqual([tid(CHUNK_TURNS.T4.n)]);
   });
@@ -597,32 +608,32 @@ describe("read procedures: a pending end-user erasure hides the whole trace of t
       server,
       owner(),
       r("conversations"),
-      conversationPageSchema,
+      zAnalyticsConversationPageBody,
     );
     const calls = await readOk(
       server,
       owner(),
       r("actions/calls"),
-      actionCallPageSchema,
+      zAnalyticsActionCallPageBody,
     );
     const tools = await readOk(
       server,
       owner(),
       r("actions/tools"),
-      toolStatsPageSchema,
+      zAnalyticsToolStatsPageBody,
     );
     const users = await readOk(
       server,
       owner(),
       r("actions/users"),
-      actionUsersPageSchema,
+      zAnalyticsActionUsersPageBody,
     );
-    const traces = await readOk(server, owner(), r("traces"), tracePageSchema);
+    const traces = await readOk(server, owner(), r("traces"), zTracePage);
     const spans = await readOk(
       server,
       owner(),
       `${r("spans")}&limit=100`,
-      spanPageSchema,
+      zTraceSpanPage,
     );
     return {
       conversations: conversations.items.map((c) => c.key).sort(),
@@ -651,7 +662,7 @@ describe("read procedures: a pending end-user erasure hides the whole trace of t
         server,
         owner(),
         `${base()}/conversations${query(AROUND)}`,
-        conversationPageSchema,
+        zAnalyticsConversationPageBody,
       )
     ).items.find((c) => c.key === "c-carol")?.ref;
     if (carolConversation === undefined)
@@ -661,7 +672,7 @@ describe("read procedures: a pending end-user erasure hides the whole trace of t
         server,
         owner(),
         `${base()}/traces${query(AROUND)}`,
-        tracePageSchema,
+        zTracePage,
       )
     ).items.find((t) => t.traceId === tid(62))?.traceRef;
     if (traceRef === undefined) throw new Error("no trace of carol");
@@ -707,7 +718,7 @@ describe("read procedures: a pending end-user erasure hides the whole trace of t
       server,
       owner(),
       `${base()}/turns/${tid(61)}-${sid(61, 1)}`,
-      turnDetailSchema,
+      zAnalyticsTurnDetailBody,
     );
     expect(dave.toolCalls.map((t) => t.toolName)).toEqual(["t_dave"]);
 
@@ -730,7 +741,7 @@ describe("read procedures: a pending end-user erasure hides the whole trace of t
       server,
       owner(),
       `${base()}/turns/${carolTurn}/neighbours`,
-      z.array(turnSummarySchema),
+      z.array(zAnalyticsTurnSummary),
     );
     expect(neighbours.map((t) => t.ref)).toEqual([carolTurn]);
   });

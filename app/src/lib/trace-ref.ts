@@ -1,10 +1,10 @@
-/** Bytes of the digest the server keeps for a ref (`server/utils/ref.ts`). */
+/** Bytes of the digest the server keeps for a ref (`wire.StableRef`). */
 const REF_BYTES = 16;
 
 /**
- * The hashed ref of a raw OTel trace id, the id in trace URLs: the same formula as `stableRef` in
- * `server/utils/ref.ts` (`base64url(sha256(scope 0x00 part))[0:16 bytes]`) with the environment id
- * as scope. The formula is a contract of the server; keep both in step (`stableRef` carries the same note).
+ * The hashed ref of a raw OTel trace id, the id in trace URLs: the same formula as `StableRef` in
+ * `go/internal/platform/wire/wire.go` (`base64url(sha256(scope 0x00 part))[0:16 bytes]`) with the
+ * environment id as scope. Refs already issued use it, so keep both in step.
  */
 export async function traceRefOf(
   environmentId: string,

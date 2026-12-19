@@ -25,7 +25,7 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 import { writtenVersion } from "@/lib/turn-view";
-import type { RecordVersionsPage } from "#shared/data-views";
+import type { AnalyticsRecordVersionsPage as RecordVersionsPage } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 defineProps<{ page: RecordVersionsPage }>();

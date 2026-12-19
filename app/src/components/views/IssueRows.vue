@@ -11,10 +11,13 @@ import type { RouteLocationRaw } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
-import type { OmissionCounts } from "#shared/agent-read";
-import type { OmissionKind, OmissionKindSummary } from "#shared/omissions";
+import type { OmissionKind } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import { TONE_BAR, TONE_TEXT } from "@/lib/state-tone";
+import type {
+  AnalyticsOmissionCounts as OmissionCounts,
+  AnalyticsOmissionKindSummaryBody as OmissionKindSummary,
+} from "@/generated/api/types.gen";
 
 defineEmits<{ retry: [] }>();
 const props = defineProps<{

@@ -16,8 +16,13 @@ import CredentialRows from "@/components/app/CredentialRows.vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { orpc } from "@/lib/orpc";
 import { PERSONAL_TOKEN_MAX_DAYS } from "#shared/credentials";
+import {
+  createPersonalTokenMutation,
+  listPersonalTokensOptions,
+  revokePersonalTokenMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import { operationKey } from "@/lib/api-client";
 
 const DEFAULT_DAYS = "30";
 
@@ -28,9 +33,7 @@ const organizationName = computed(
   () => organization.data.value?.name ?? "this organization",
 );
 
-const tokensQuery = useQuery(
-  orpc.credentials.personalTokens.list.queryOptions(),
-);
+const tokensQuery = useQuery(listPersonalTokensOptions());
 
 const name = ref("");
 /** The number input gives a number once typed in, a string when empty. */
@@ -45,12 +48,8 @@ const expiryDays = computed<number | null>(() => {
     : null;
 });
 
-const createToken = useMutation(
-  orpc.credentials.personalTokens.create.mutationOptions(),
-);
-const revokeToken = useMutation(
-  orpc.credentials.personalTokens.revoke.mutationOptions(),
-);
+const createToken = useMutation(createPersonalTokenMutation());
+const revokeToken = useMutation(revokePersonalTokenMutation());
 
 function openCreate(): void {
   name.value = "";
@@ -60,7 +59,7 @@ function openCreate(): void {
 
 async function reload(): Promise<void> {
   await queryClient.invalidateQueries({
-    queryKey: orpc.credentials.personalTokens.list.key(),
+    queryKey: operationKey("listPersonalTokens"),
   });
 }
 
@@ -71,12 +70,16 @@ function createTokenConfirmed(): Promise<boolean> | undefined {
   const days = expiryDays.value;
   if (name.value.trim() === "" || days === null) return;
   return create(() =>
-    createToken.mutateAsync({ name: name.value, expiresInDays: days }),
+    createToken.mutateAsync({
+      body: { name: name.value, expiresInDays: days },
+    }),
   );
 }
 
 function revokeConfirmed(): Promise<void> {
-  return revoke((target) => revokeToken.mutateAsync({ keyId: target.id }));
+  return revoke((target) =>
+    revokeToken.mutateAsync({ path: { keyId: target.id } }),
+  );
 }
 
 /** The list holds the tokens of every organization of the user: the ones of another are marked. */

@@ -14,7 +14,6 @@ import CopyId from "@/components/app/CopyId.vue";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import { TONE_TEXT } from "@/lib/state-tone";
 import { sourceMoved, type ChunkRow } from "@/lib/turn-view";
-import type { TextValue } from "#shared/turn-text";
 import TextBlock from "@/components/views/TextBlock.vue";
 import { NOT_RECEIVED, type TextsOf } from "@/lib/turn-text";
 import {
@@ -24,6 +23,7 @@ import {
   versionLabel,
 } from "@/lib/format";
 import { declaredVersion } from "#shared/version-key";
+import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   rows: ChunkRow[];
@@ -101,7 +101,7 @@ watch(
         }}</span>
         <span
           class="min-w-0 truncate"
-          :title="r.item.declaredC1?.[DECLARED_SOURCE_ID] ?? undefined"
+          :title="r.item.declaredSource?.[DECLARED_SOURCE_ID] ?? undefined"
         >
           <span data-testid="chunk-document">{{ r.document }}</span>
           <template v-if="r.ordinal">
@@ -231,7 +231,7 @@ watch(
             >{{ r.versionRaw }}</code
           >
           <code class="font-mono text-xs text-muted-foreground">{{
-            hashLabel(r.item.declaredC1?.[DECLARED_SOURCE_HASH])
+            hashLabel(r.item.declaredSource?.[DECLARED_SOURCE_HASH])
           }}</code>
           <ArrowRight
             class="size-3.5 text-muted-foreground"

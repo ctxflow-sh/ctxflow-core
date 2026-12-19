@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { DOCS } from "../../shared/docs.ts";
-import { LINEAGE_REASON_TEXT } from "../../shared/lineage.ts";
+import { LINEAGE_REASON_TEXT } from "./lineage-reason-text.ts";
+import { shiftFixtureToNow, WINDOW } from "../integration/harness.ts";
 import type { Tenant } from "../integration/seed.ts";
-import { WINDOW } from "../integration/harness.ts";
 import { expect, test } from "./fixtures.ts";
 
 const VIEWS = ["conversations", "tools", "documents", "usage"] as const;
@@ -27,7 +27,7 @@ async function expectAgentPrompt(page: Page, secrets: string[]): Promise<void> {
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
 }
 
-/** A trace of one agent span and nothing else: the environment gets S1 (turns) and no other signal. */
+/** A trace of one agent span and nothing else: the environment gets agent turns and no other signal. */
 const AGENT_ONLY_TRACE = {
   resourceSpans: [
     {
@@ -144,13 +144,15 @@ test("views say what is not available and which integration unlocks it, never a 
     for (const view of VIEWS) {
       await page.goto(viewPath(base, view));
       await expect(page.getByTestId("waiting-for-data")).toBeVisible();
-      await expect(page.getByTestId("waiting-S1")).toContainText("waiting");
+      await expect(page.getByTestId("waiting-agent-turns")).toContainText(
+        "waiting",
+      );
       // The how-to and the "check again" action sit behind the (i).
       await page.getByTestId("waiting-info").click();
       await expect(page.getByTestId("waiting-check")).toBeVisible();
       await expectAgentPrompt(page, [base.secret, keyPrefix]);
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("card-m3")).toHaveCount(0);
+      await expect(page.getByTestId("card-retrievals-with-ids")).toHaveCount(0);
     }
     // The same block in the dialog of a new key; the shown secret is not in the prompt.
     await page.goto(viewPath(base, "keys"));
@@ -162,7 +164,7 @@ test("views say what is not available and which integration unlocks it, never a 
     await expectAgentPrompt(page, [secret]);
   });
 
-  await test.step("an environment with turns only (S1) marks every other part as not available", async () => {
+  await test.step("an environment with agent turns only marks every other part as not available", async () => {
     const tenant = await seed.emptyTenant("e2e-s1-only");
     const res = await fetch(`${baseURL}/v1/traces`, {
       method: "POST",
@@ -181,39 +183,47 @@ test("views say what is not available and which integration unlocks it, never a 
       where environment_id = ${tenant.environmentId} and turn_kind = 'agent'`;
     expect(turn).toBeDefined();
 
-    // Conversations: S2 is missing, so the list says so instead of "No conversations yet".
+    // Conversations: identity is missing, so the list says so instead of "No conversations yet".
     await page.goto(viewPath(tenant, "conversations"));
     const conversations = page.getByTestId("unavailable-conversations");
     await expect(conversations).toBeVisible();
     // What unlocks it, with its signal, is behind the (i).
     await page.getByTestId("unavailable-conversations-info").click();
-    await expect(page.getByTestId("unlock-S2")).toContainText(unlockedBy("S2"));
+    await expect(page.getByTestId("unlock-identity")).toContainText(
+      unlockedBy("identity"),
+    );
     await expect(page.getByTestId("conversations-none")).toHaveCount(0);
     await expect(page.getByTestId("conversation-row")).toHaveCount(0);
 
-    // Actions: S3 is missing, so no totals and no empty list.
+    // Actions: tools are missing, so no totals and no empty list.
     await page.goto(viewPath(tenant, "tools"));
     const actions = page.getByTestId("unavailable-actions");
     await expect(actions).toBeVisible();
-    await expect(actions.getByTestId("unlock-S3")).toContainText(
-      unlockedBy("S3"),
+    await expect(actions.getByTestId("unlock-tools")).toContainText(
+      unlockedBy("tools"),
     );
     await expect(page.getByTestId("actions-summary")).toHaveCount(0);
     await expect(page.getByTestId("actions-empty")).toHaveCount(0);
 
-    // Catalog: S4 is missing, so no "No retrievals" fact.
+    // Catalog: retrieval ids is missing, so no "No retrievals" fact.
     await page.goto(viewPath(tenant, "documents"));
     const catalog = page.getByTestId("unavailable-catalog");
     await expect(catalog).toBeVisible();
-    await expect(catalog.getByTestId("unlock-S4")).toContainText(
-      unlockedBy("S4"),
+    await expect(catalog.getByTestId("unlock-retrieval-ids")).toContainText(
+      unlockedBy("retrieval-ids"),
     );
     await expect(page.getByTestId("catalog-empty")).toHaveCount(0);
     await expect(page.getByTestId("catalog-table")).toHaveCount(0);
 
     // Usage: every figure is unavailable with the reason of the server, no value and no link.
     await page.goto(viewPath(tenant, "usage"));
-    for (const id of ["stale", "delivered", "m3", "m4", "m5"]) {
+    for (const id of [
+      "stale",
+      "delivered",
+      "retrievals-with-ids",
+      "tool-calls-linked",
+      "turns-rebuilt",
+    ]) {
       const card = page.getByTestId(`card-${id}`);
       await expect(card).toHaveAttribute("data-status", "unavailable");
       await expect(card.getByTestId(`card-${id}-unavailable`)).toBeVisible();
@@ -227,14 +237,14 @@ test("views say what is not available and which integration unlocks it, never a 
       await expect(card.getByTestId("card-drilldown")).toHaveCount(0);
       await expect(card).not.toContainText(/\b0 ?%/);
     }
-    // Failed retrieval needs only S1: it is measured (a row, no count of failures). The other kinds
+    // Failed retrieval needs only agent turns: it is measured (a row, no count of failures). The other kinds
     // fold into one line per missing signal, each "n/a" with what unlocks it.
     await expect(
       page.getByTestId("issue-row-failed-retrieval"),
     ).toHaveAttribute("data-status", "available");
     for (const [signal, codes] of [
-      ["S3", ["missing-retrieval", "failed-tool"]],
-      ["S4", ["stale"]],
+      ["tools", ["missing-retrieval", "failed-tool"]],
+      ["retrieval-ids", ["stale"]],
     ] as const) {
       const group = page.getByTestId(`group-usage-omissions-${signal}`);
       await group.locator("summary").click();
@@ -250,8 +260,8 @@ test("views say what is not available and which integration unlocks it, never a 
     // Turn: tools and retrieval each name their integration; no chunk, no user.
     await page.goto(viewPath(tenant, `turns/${turn?.id}`));
     for (const [testid, signal] of [
-      ["unavailable-tools", "S3"],
-      ["unavailable-retrieval", "S4"],
+      ["unavailable-tools", "tools"],
+      ["unavailable-retrieval", "retrieval-ids"],
     ] as const) {
       const line = page.getByTestId(testid);
       await expect(line).toBeVisible();
@@ -268,8 +278,10 @@ test("views say what is not available and which integration unlocks it, never a 
   });
 
   await test.step("an environment that lost item metadata keeps what it has and names the rest", async () => {
-    const tenant = await seed.ingestedTenant("ctxobs");
-    // S5, S9 and S10 are lost: the items keep no declared keys and no span is a step.
+    const tenant = await seed.ingestedTenant("ctxobs", {
+      transform: shiftFixtureToNow,
+    });
+    // item metadata, index writes and source reads are lost: the items keep no declared keys and no span is a step.
     await admin`update span_document set declared = null
       where environment_id = ${tenant.environmentId}`;
     await admin`update span set step_kind = null
@@ -285,16 +297,16 @@ test("views say what is not available and which integration unlocks it, never a 
       order by a.trace_id, a.span_id limit 1`;
 
     await page.goto(viewPath(tenant, "usage"));
-    // Usage: M3 and the delivered chunks are still figures; C6 (needs S10) folds into one collapsed
+    // Usage: retrievals with ids and the delivered chunks are still figures; stale context (needs source reads) folds into one collapsed
     // line per missing signal, never a card with a 0 %: opened, each item is "n/a" with what unlocks it.
-    await expect(page.getByTestId("card-m3")).toHaveAttribute(
+    await expect(page.getByTestId("card-retrievals-with-ids")).toHaveAttribute(
       "data-status",
       "available",
     );
     await expect(
-      page.getByTestId("card-m3").getByTestId("card-value"),
+      page.getByTestId("card-retrievals-with-ids").getByTestId("card-value"),
     ).toBeVisible();
-    await expect(page.getByTestId("card-m3")).toContainText(
+    await expect(page.getByTestId("card-retrievals-with-ids")).toContainText(
       /\d+ of \d+ retrieval calls/,
     );
     await expect(page.getByTestId("card-delivered")).toHaveAttribute(
@@ -302,12 +314,16 @@ test("views say what is not available and which integration unlocks it, never a 
       "available",
     );
     await expect(page.getByTestId("card-stale")).toHaveCount(0);
-    const s10 = page.getByTestId("group-usage-metrics-S10");
-    await s10.locator("summary").click();
-    await expect(s10.locator('[data-code="C6"]')).toContainText("n/a");
-    await expect(s10).toContainText(unlockedBy("S10"));
-    await expect(s10).not.toContainText(/\b0 ?%/);
-    const staleGroup = page.getByTestId("group-usage-omissions-S10");
+    const sourceReadsGroup = page.getByTestId(
+      "group-usage-metrics-source-reads",
+    );
+    await sourceReadsGroup.locator("summary").click();
+    await expect(
+      sourceReadsGroup.locator('[data-code="stale-context"]'),
+    ).toContainText("n/a");
+    await expect(sourceReadsGroup).toContainText(unlockedBy("source-reads"));
+    await expect(sourceReadsGroup).not.toContainText(/\b0 ?%/);
+    const staleGroup = page.getByTestId("group-usage-omissions-source-reads");
     await staleGroup.locator("summary").click();
     await expect(
       staleGroup.locator('[data-code="stale_context"]'),
@@ -318,13 +334,15 @@ test("views say what is not available and which integration unlocks it, never a 
     await page.goto(viewPath(tenant, "documents"));
     await expect(page.getByTestId("catalog-table")).toBeVisible();
     await expect(
-      page.getByTestId("unavailable-catalog-metadata").getByTestId("unlock-S5"),
-    ).toContainText(unlockedBy("S5"));
+      page
+        .getByTestId("unavailable-catalog-metadata")
+        .getByTestId("unlock-item-metadata"),
+    ).toContainText(unlockedBy("item-metadata"));
 
-    // Turn: the chunks stay, and the page names S5.
+    // Turn: the chunks stay, and the page names item metadata.
     await page.goto(viewPath(tenant, `turns/${turn?.id}`));
     await expect(page.getByTestId("chunk-row").first()).toBeVisible();
-    // Lineage: every chunk is unknown (the items declare no source id), with the key and S9 as what unlocks it.
+    // Lineage: every chunk is unknown (the items declare no source id), with the key and index writes as what unlocks it.
     const rows = await page.getByTestId("chunk-row").all();
     for (const row of rows) {
       await expect(row).toHaveAttribute("data-state", "unknown");
@@ -344,12 +362,14 @@ test("views say what is not available and which integration unlocks it, never a 
         "ctxflow.source_id",
       );
       await expect(row.getByTestId("chunk-index-unlocked-by")).toContainText(
-        unlockedBy("S9"),
+        unlockedBy("index-writes"),
       );
       await expect(row.getByTestId("chunk-detail")).not.toContainText(/\b0 ?%/);
     }
     // Metadata is a plain line that names what unlocks it.
-    for (const [testid, signal] of [["unavailable-metadata", "S5"]] as const) {
+    for (const [testid, signal] of [
+      ["unavailable-metadata", "item-metadata"],
+    ] as const) {
       await page.getByTestId(`${testid}-info`).click();
       await expect(page.getByTestId(`unlock-${signal}`)).toContainText(
         unlockedBy(signal),
@@ -401,13 +421,21 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
   );
   await page.keyboard.press("Escape");
 
-  // Data received: S1 active, the others never seen, S7, S8 and S11 not collected by this version.
+  // Data received: agent turns active, the others never seen, usage, ingestion and target system not collected by this version.
   await page.goto(viewPath(tenant, "data-received"));
-  await expect(page.getByTestId("received-row-S1")).toHaveAttribute(
+  await expect(page.getByTestId("received-row-agent-turns")).toHaveAttribute(
     "data-state",
     "active",
   );
-  for (const id of ["S2", "S3", "S4", "S5", "S6", "S9", "S10"]) {
+  for (const id of [
+    "identity",
+    "tools",
+    "retrieval-ids",
+    "item-metadata",
+    "item-hash",
+    "index-writes",
+    "source-reads",
+  ]) {
     const row = page.getByTestId(`received-row-${id}`);
     await expect(row).toHaveAttribute("data-state", "never_seen");
     await row.getByTestId(`received-info-${id}`).click();
@@ -418,9 +446,9 @@ test("Signals and Never retrieved show n/a with what unlocks them, never a 0", a
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("figure-unlocked-by")).toHaveCount(0);
   }
-  // S7, S8 and S11 are one line under the groups, with each reason behind its (i).
+  // usage, ingestion and target system are one line under the groups, with each reason behind its (i).
   await page.getByTestId("not-collected-info").click();
-  for (const id of ["S7", "S8", "S11"]) {
+  for (const id of ["usage", "ingestion", "target-system"]) {
     await expect(
       page.locator(`[data-testid="signal-not-collected"][data-signal="${id}"]`),
     ).toContainText(unlockedBy(id));

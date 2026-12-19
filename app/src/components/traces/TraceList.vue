@@ -11,10 +11,11 @@ import SortedHead from "@/components/traces/SortedHead.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { OBSERVED_HINT } from "@/lib/trace-links";
-import { TRACE_SORT_OPTIONS, type TraceSummary } from "#shared/trace-read";
+import { TRACE_SORT_OPTIONS } from "#shared/trace-read";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { CARDS_LG } from "@/lib/table-cards";
+import type { TraceSummary } from "@/generated/api/types.gen";
 
 defineProps<{
   sort: string;

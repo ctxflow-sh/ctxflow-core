@@ -11,11 +11,10 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
-import { ORPCError } from "@orpc/client";
+import { ApiError, isAbort, isNotFound } from "@/lib/errors";
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
 import { useMediaQuery, useTitle } from "@vueuse/core";
 import { ChevronLeft } from "@lucide/vue";
-import type { RecordSummary } from "#shared/record-detail";
 import QueryState from "@/components/app/QueryState.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import EdgePage from "@/components/app/EdgePage.vue";
@@ -32,12 +31,12 @@ import RecordWriteCard from "@/components/views/RecordWriteCard.vue";
 import SplitView from "@/components/views/SplitView.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import type { ProvenanceStart } from "@/composables/useProvenanceGraph";
-import { isAbort, isNotFound } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import { formatDateTime } from "@/lib/format";
 import { findWrite, writeKeys } from "@/lib/record-history";
 import { writtenVersion } from "@/lib/turn-view";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getRecordDetailOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { RecordsRecordSummary as RecordSummary } from "@/generated/api/types.gen";
 
 const view = useEnvironmentView();
 const route = useRoute();
@@ -54,13 +53,9 @@ const {
   refetch: refresh,
 } = useQuery(
   computed(() => ({
-    ...orpc.envReads.data.record.queryOptions({
-      input: {
-        environmentId: view.environmentId,
-        source,
-        id,
-        cursor: pager.cursor.value,
-      },
+    ...getRecordDetailOptions({
+      path: { environmentId: view.environmentId },
+      query: { source, id, cursor: pager.cursor.value },
     }),
     // The page on screen stays until the next one arrives.
     placeholderData: keepPreviousData,
@@ -70,7 +65,7 @@ const {
 const failure = computed<unknown>(() => {
   if (view.error.value) return view.error.value;
   return missingId || isNotFound(error.value)
-    ? new ORPCError("NOT_FOUND", { status: 404, message: "Record not found" })
+    ? new ApiError("NOT_FOUND", { status: 404, message: "Record not found" })
     : null;
 });
 /** The facts and reads come with the first page only: the page keeps them while it moves on. */

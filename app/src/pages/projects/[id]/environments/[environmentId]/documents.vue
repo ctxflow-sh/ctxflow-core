@@ -14,7 +14,6 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { CatalogChunk, DocumentsPage } from "#shared/catalog";
 import CatalogDocumentPanel from "@/components/views/CatalogDocumentPanel.vue";
 import CatalogTable from "@/components/views/CatalogTable.vue";
 import CatalogTabs from "@/components/views/CatalogTabs.vue";
@@ -34,7 +33,9 @@ import { docKey, type CatalogDoc } from "@/lib/catalog-doc";
 import { catalogTabOf } from "@/lib/catalog-tabs";
 import { documentName, documentNameClass } from "@/lib/format";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { listCatalogDocumentsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { listCatalogChunks } from "@/generated/api/sdk.gen";
+import type { AnalyticsCatalogChunk as CatalogChunk } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 const route = useRoute();
@@ -53,14 +54,11 @@ const {
   data: page,
   error,
   refresh,
-} = useWindowRead<DocumentsPage>(reads, {
+} = useWindowRead(reads, {
   query: () =>
-    orpc.projects.catalog.documents.queryOptions({
-      input: {
-        projectId: env.projectId,
-        ...slice.value,
-        cursor: pager.cursor.value,
-      },
+    listCatalogDocumentsOptions({
+      path: { projectId: env.projectId },
+      query: { cursor: pager.cursor.value, ...slice.value },
     }),
   // The documents load only while their tab is open (the other tab has its own read).
   enabled: () => tab.value === "consulted",
@@ -68,7 +66,7 @@ const {
 reads.restorePoint(pager.snapshot, pager.restore);
 const loading = useViewLoading(reads);
 
-const available = computed(() => env.missing(["S4"]).length === 0);
+const available = computed(() => env.missing(["retrieval-ids"]).length === 0);
 
 /** The document of the panel: `doc` in the query, when the page of documents lists it. */
 const selected = computed(() => {
@@ -101,14 +99,19 @@ async function loadChunks(
   chunksError.value = null;
   const request = ++chunksRequest;
   try {
-    const res = await orpc.projects.catalog.chunks.call({
-      projectId: env.projectId,
-      ...slice.value,
-      ...(doc.sourceId === null
-        ? { unknownSource: true }
-        : { source: doc.sourceId }),
-      cursor: cursor ?? undefined,
-    });
+    const res = (
+      await listCatalogChunks({
+        path: { projectId: env.projectId },
+        query: {
+          cursor: cursor ?? undefined,
+          ...slice.value,
+          ...(doc.sourceId === null
+            ? { unknownSource: true }
+            : { source: doc.sourceId }),
+        },
+        throwOnError: true,
+      })
+    ).data;
     if (request !== chunksRequest) return;
     chunks.value = {
       sourceId: doc.sourceId,
@@ -220,7 +223,7 @@ env.refreshWhenReady(refresh);
             v-if="!available"
             class="m-3"
             what="Documents"
-            :missing="env.missing(['S4'])"
+            :missing="env.missing(['retrieval-ids'])"
             testid="unavailable-catalog"
           />
           <ViewError
@@ -255,10 +258,10 @@ env.refreshWhenReady(refresh);
                     </PanelEmpty>
                     <template v-else>
                       <UnavailableBanner
-                        v-if="env.missing(['S5']).length > 0"
+                        v-if="env.missing(['item-metadata']).length > 0"
                         class="m-3"
                         what="Document names and versions"
-                        :missing="env.missing(['S5'])"
+                        :missing="env.missing(['item-metadata'])"
                         testid="unavailable-catalog-metadata"
                       />
                       <CatalogTable

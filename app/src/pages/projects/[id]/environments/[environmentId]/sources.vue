@@ -8,15 +8,14 @@ import { usePagedDataView } from "@/composables/usePagedDataView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { SourceFreshness as SourceFreshnessData } from "#shared/data-views";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import SourceFreshness from "@/components/views/SourceFreshness.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { orpc } from "@/lib/orpc";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getSourceFreshnessOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Sources · ${env.environmentName.value} · ctxflow`);
@@ -28,8 +27,11 @@ const {
   refresh,
   pager,
   older,
-} = usePagedDataView<SourceFreshnessData>(reads, env, (input) =>
-  orpc.envReads.data.sources.queryOptions({ input }),
+} = usePagedDataView(reads, env, (input) =>
+  getSourceFreshnessOptions({
+    path: { environmentId: input.environmentId },
+    query: { from: input.from, to: input.to, cursor: input.cursor },
+  }),
 );
 const loading = useViewLoading(reads);
 </script>

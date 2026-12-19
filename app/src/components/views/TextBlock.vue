@@ -6,13 +6,13 @@
  */
 
 import { computed } from "vue";
-import type { TextValue } from "#shared/turn-text";
 import { textReason, truncatedNote } from "@/lib/turn-text";
+import type { AnalyticsTextValue as TextValue } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   label: string;
   value: TextValue | null | undefined;
-  /** «Store text» of the project now. */
+  /** "Store text" of the project now. */
   storeText: boolean;
   retentionDays: number;
   testid: string;

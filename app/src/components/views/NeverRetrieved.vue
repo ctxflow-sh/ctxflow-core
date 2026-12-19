@@ -8,7 +8,6 @@
 
 import { computed } from "vue";
 import { CircleHelp, PartyPopper } from "@lucide/vue";
-import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import DataFigure from "@/components/views/DataFigure.vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
@@ -39,6 +38,12 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import type {
+  AnalyticsNeverRetrievedBody as NeverRetrieved,
+  AnalyticsNeverRetrievedPageBody,
+} from "@/generated/api/types.gen";
+
+type NeverRetrievedLevel = AnalyticsNeverRetrievedPageBody["level"];
 
 const props = defineProps<{
   data: NeverRetrieved;
@@ -128,12 +133,12 @@ function levelOf(id: string): NeverRetrievedLevel {
                   'tabular-nums',
                   content.guard.complete ? '' : 'text-warning',
                 ]"
-                data-testid="guard-s4"
+                data-testid="guard-retrieval-id-coverage"
               >
                 <strong>{{
-                  content.guard.s4Coverage === null
+                  content.guard.retrievalIdCoverage === null
                     ? "unknown"
-                    : formatRatio(content.guard.s4Coverage.ratio)
+                    : formatRatio(content.guard.retrievalIdCoverage.ratio)
                 }}</strong>
               </dd>
             </div>

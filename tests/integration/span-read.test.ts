@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import postgres from "postgres";
-import { stableRef } from "../../server/utils/ref";
+import { goBinaryPath } from "../support/server.ts";
+import { stableRef } from "../support/ref.ts";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   WINDOW,
@@ -37,16 +38,17 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
-import type { EnvironmentCapabilities } from "../../shared/capabilities";
+import type { Page } from "../../shared/agent-read";
+import type { OmissionKind } from "../../shared/omissions";
 import type {
-  ConversationSummary,
-  Page,
-  TurnDetail,
-  TurnSummary,
-} from "../../shared/agent-read";
-import type { TraceDetail } from "../../shared/trace-read";
-import type { EnvironmentMetrics } from "../../shared/metrics";
-import type { OmissionKind, OmissionSummary } from "../../shared/omissions";
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsOmissionSummaryBody as OmissionSummary,
+  AnalyticsConversationSummaryBody,
+  AnalyticsEnvironmentCapabilitiesBody,
+  AnalyticsTurnDetailBody,
+  AnalyticsTurnSummary,
+  TraceDetail,
+} from "../../app/src/generated/api/types.gen";
 
 const cases = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
 let admin: postgres.Sql;
@@ -63,7 +65,7 @@ afterAll(async () => {
 });
 
 const fixture = (file: string) =>
-  new URL(`../fixtures/spike/${file}`, import.meta.url);
+  new URL(`../fixtures/agent-traces/${file}`, import.meta.url);
 
 interface Expected {
   spans: number;
@@ -77,7 +79,7 @@ interface Expected {
 
 type Unavailable = { unavailable: string };
 
-/** Spike figures of M3-M5, C6 and the omissions of one database (see `usage.note`). */
+/** Reference figures of the metrics and the omissions of one database (see `usage.note`). */
 interface Usage {
   metrics: Record<
     string,
@@ -86,8 +88,8 @@ interface Usage {
   omissions: Record<string, number | Unavailable>;
   /** Omission counts per conversation key and kind. */
   byConversation: Record<string, Partial<Record<OmissionKind, number>>>;
-  /** Spike split of the retrieved chunks by C6 state; absent when the DB has none. */
-  c6Coverage?: {
+  /** Reference split of the retrieved chunks by stale context state; absent when the DB has none. */
+  staleContextCoverage?: {
     status: string;
     total: number;
     known: number;
@@ -96,7 +98,7 @@ interface Usage {
   };
 }
 
-/** Counts of the spike views (`v_turns`, `v_tool_calls`, `v_retrieved_chunks`) per database. */
+/** Counts of the reference views (`v_turns`, `v_tool_calls`, `v_retrieved_chunks`) per database. */
 const expected = JSON.parse(readFileSync(fixture("expected.json"), "utf8")) as {
   ctxobs: Expected;
   ctxobs_sql: Expected;
@@ -129,7 +131,7 @@ async function counts(t: Tenant) {
   return row;
 }
 
-describe("span read model parity with the spike views (POST /v1/traces)", () => {
+describe("span read model parity with the reference views (POST /v1/traces)", () => {
   const tenants = new Map<string, Tenant>();
   beforeAll(async () => {
     for (const name of cases)
@@ -145,7 +147,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       return tenant;
     };
 
-    it(`${name}: ledger, conversations, turns and retrieved items match the spike`, async () => {
+    it(`${name}: ledger, conversations, turns and retrieved items match the reference`, async () => {
       const [ledger] = await admin<
         { spans: number }[]
       >`select count(*)::int as spans from evidence_event where environment_id = ${tenantOf().environmentId} and kind = 'span'`;
@@ -154,13 +156,13 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       expect(ledger?.spans).toBe(want.spans);
       const got = await counts(tenantOf());
       expect(got.conversations).toBe(want.conversations);
-      // Turns that come from an `agent.turn` span are exactly the spike's turns ...
+      // Turns that come from an `agent.turn` span are exactly the reference turns ...
       expect(got.turns).toBe(want.turns);
       expect(got.items).toBe(want.retrieved_chunks);
       expect(got.items_with_c1 > 0).toBe(want.retrieved_chunks > 0);
     });
 
-    it(`${name}: M3-M5 and the omissions match the spike (HTTP API, signed-in user)`, async () => {
+    it(`${name}: retrievals with ids to turns rebuilt and the omissions match the reference (HTTP API, signed-in user)`, async () => {
       const t = tenantOf();
       const cookie = await seedSession(admin, t);
       const base = `/api/v1/environments/${t.environmentId}`;
@@ -169,13 +171,13 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
         cookie,
         `${base}/metrics?${WINDOW}`,
       );
-      // The spike pinned C6 from index and source events. C6 is
-      // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (S10), and
-      // its 71 retrieved items all have a known source state (current, N2) with none stale. The other
-      // fixtures carry no source reads (S10), so C6 is unavailable and says what unlocks it.
+      // The reference pinned stale context from index and source events. It is
+      // computed at read time from the pipeline spans: `ctxobs` carries `ingest.parse` spans (source reads), and
+      // its 71 retrieved items all have a known source state (current, content-hashes) with none stale. The other
+      // fixtures carry no source reads, so stale context is unavailable and says what unlocks it.
       for (const [id, metric] of Object.entries(usage.metrics)) {
         const got = metrics.metrics.find((m) => m.id === id);
-        if (id === "C6" && name === "ctxobs") {
+        if (id === "stale-context" && name === "ctxobs") {
           expect([id, got?.status, got?.numerator, got?.denominator]).toEqual([
             id,
             "available",
@@ -184,7 +186,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
           ]);
           continue;
         }
-        if (id === "C6") {
+        if (id === "stale-context") {
           expect([id, got?.status, got?.numerator]).toEqual([
             id,
             "unavailable",
@@ -212,7 +214,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       );
       for (const [kind, count] of Object.entries(usage.omissions)) {
         if (kind === "stale_context") {
-          // The same as C6: `ctxobs` has source reads, so the kind is available and finds none
+          // The same as stale context: `ctxobs` has source reads, so the kind is available and finds none
           // stale; the other fixtures have none, so it is unavailable and counts nothing.
           const stale = summary.kinds.find((k) => k.kind === kind);
           if (name === "ctxobs") {
@@ -265,7 +267,7 @@ describe("span read model parity with the spike views (POST /v1/traces)", () => 
       expect(perConversation).toEqual(expectedByConversation);
     });
 
-    it(`${name}: tool calls by side match the spike`, async () => {
+    it(`${name}: tool calls by side match the reference`, async () => {
       const got = await counts(tenantOf());
       expect({
         tool_calls: got.tool_calls,
@@ -340,7 +342,7 @@ const IDENTITY = { "session.id": "dedup-session", "user.id": "dedup-user" };
 
 /**
  * The same turn, two search calls and one mail action, as `ctxflow-otel` emits it. The retrieval
- * span is under the server `mcp.tool` span (the shape of the spike).
+ * span is under the server `mcp.tool` span (the shape of the reference fixtures).
  */
 const ctxflowSpans: SpanSpec[] = [
   {
@@ -433,7 +435,7 @@ async function traceTurns(
   cookie: string,
   t: Tenant,
   traceId: string,
-): Promise<TurnDetail[]> {
+): Promise<AnalyticsTurnDetailBody[]> {
   const detail = await getJson<TraceDetail>(
     server,
     cookie,
@@ -441,13 +443,17 @@ async function traceTurns(
   );
   return Promise.all(
     detail.links.turns.map((turn) =>
-      getJson<TurnDetail>(server, cookie, `${apiOf(t)}/turns/${turn.ref}`),
+      getJson<AnalyticsTurnDetailBody>(
+        server,
+        cookie,
+        `${apiOf(t)}/turns/${turn.ref}`,
+      ),
     ),
   );
 }
 
 /** The tool calls of the turns as `name/side/kind`, sorted, and the items by call side, in rank order. */
-function callsAndItems(turns: TurnDetail[]) {
+function callsAndItems(turns: AnalyticsTurnDetailBody[]) {
   const calls = turns.flatMap((t) => t.toolCalls);
   return {
     calls: calls
@@ -480,7 +486,7 @@ async function snapshot(cookie: string, t: Tenant, traceId: string) {
 }
 
 describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
-  it("a rebuild from the ledger (span rows dropped, then span:rebuild) reads the same as the incremental ingest", async () => {
+  it("a rebuild from the ledger (span rows dropped, then ctxflow span rebuild) reads the same as the incremental ingest", async () => {
     const tenant = await seedTenant(admin, "dedup");
     expect(
       (
@@ -516,7 +522,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
     // The refs are the ids of the links: a conversation ref hashes the environment and its key, a
     // turn ref is `<trace>-<turn span>`.
     const [conversation] = (
-      await getJson<Page<ConversationSummary>>(
+      await getJson<Page<AnalyticsConversationSummaryBody>>(
         server,
         cookie,
         `${base}/conversations?${WINDOW}`,
@@ -526,7 +532,7 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
       stableRef(tenant.environmentId, "dedup-session"),
     );
     const [turn] = (
-      await getJson<Page<TurnSummary>>(
+      await getJson<Page<AnalyticsTurnSummary>>(
         server,
         cookie,
         `${base}/conversations/${conversation?.ref}/turns`,
@@ -534,14 +540,17 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
     ).items;
     expect(turn?.ref).toBe(`${DEDUP_TRACE}-c000000000000001`);
 
-    // A rebuild from the ledger (the span rows dropped, then `span:rebuild`) reads the same.
+    // A rebuild from the ledger (the span rows dropped, then `ctxflow span rebuild`) reads the same.
     const incremental = await snapshot(cookie, tenant, DEDUP_TRACE);
     await admin`delete from span where environment_id = ${tenant.environmentId}`;
     await admin`delete from span_rebuild_cursor where environment_id = ${tenant.environmentId}`;
-    await run("pnpm", ["span:rebuild", "--environment", tenant.environmentId], {
-      cwd: new URL("../..", import.meta.url),
-      env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
-    });
+    await run(
+      goBinaryPath(),
+      ["span", "rebuild", "--environment", tenant.environmentId],
+      {
+        env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
+      },
+    );
     expect(await snapshot(cookie, tenant, DEDUP_TRACE)).toEqual(incremental);
     expect(
       (await getRaw(server, cookie, `${base}/turns/${turn?.ref}`)).status,
@@ -550,13 +559,13 @@ describe("the read after a rebuild from the ledger (POST /v1/traces)", () => {
 });
 
 /**
- * The ingestion spans that make S9 (index writes) and S10 (source reads): a chunk written and
- * deleted, and a document read. They are the only source of S9 and S10 (there are no `index.change` or `source.version` spans).
+ * The ingestion spans that make the index writes and source reads signals: a chunk written and
+ * deleted, and a document read. They are the only source of index writes and source reads (there are no `index.change` or `source.version` spans).
  */
 const ingestSpans: PipelineSpan[] = [
   {
     name: "ingest.upsert",
-    service: "spike",
+    service: "pipeline",
     trace: 1,
     span: 1,
     at: "2027-01-15T08:00:00.123Z",
@@ -566,7 +575,7 @@ const ingestSpans: PipelineSpan[] = [
   },
   {
     name: "ingest.delete",
-    service: "spike",
+    service: "pipeline",
     trace: 2,
     span: 2,
     at: "2027-01-15T08:05:00.000Z",
@@ -584,7 +593,7 @@ const ingestSpans: PipelineSpan[] = [
 ];
 
 describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST /v1/traces)", () => {
-  it("shows S9 and S10 with first and last seen, once per span, and isolates tenants", async () => {
+  it("shows index writes and source reads with first and last seen, once per span, and isolates tenants", async () => {
     const a = await seedTenant(admin, "ingest-events");
     const b = await seedEnvironment(admin, a, "ingest-events-other");
     const cookie = await seedSession(admin, a);
@@ -608,10 +617,10 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
       { step_kind: "parse", source_id: "doc-1", chunks: [] },
     ]);
 
-    // S9 and S10 are present in the capabilities, with first and last seen (the spans start one
+    // Index writes and source reads are present in the capabilities, with first and last seen (the spans start one
     // second before they end).
     const capabilitiesOf = (environmentId: string) =>
-      getJson<EnvironmentCapabilities>(
+      getJson<AnalyticsEnvironmentCapabilitiesBody>(
         server,
         cookie,
         `/api/v1/environments/${environmentId}/capabilities`,
@@ -622,12 +631,12 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
       );
       return [signal?.present, signal?.firstSeen, signal?.lastSeen];
     };
-    expect(await seen(a.environmentId, "S9")).toEqual([
+    expect(await seen(a.environmentId, "index-writes")).toEqual([
       true,
       "2027-01-15T07:59:59.123Z",
       "2027-01-15T08:04:59.000Z",
     ]);
-    expect(await seen(a.environmentId, "S10")).toEqual([
+    expect(await seen(a.environmentId, "source-reads")).toEqual([
       true,
       "2027-01-15T08:09:59.000Z",
       "2027-01-15T08:09:59.000Z",
@@ -637,7 +646,7 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
     expect(
       (await postTraces(server, a.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
-    expect(await seen(a.environmentId, "S9")).toEqual([
+    expect(await seen(a.environmentId, "index-writes")).toEqual([
       true,
       "2027-01-15T07:59:59.123Z",
       "2027-01-15T08:04:59.000Z",
@@ -650,12 +659,16 @@ describe("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST 
 
     // The same spans in another environment of the project are events of that environment, and the
     // first one is not signalled by them.
-    expect(await seen(b.environmentId, "S9")).toEqual([false, null, null]);
+    expect(await seen(b.environmentId, "index-writes")).toEqual([
+      false,
+      null,
+      null,
+    ]);
     expect(
       (await postTraces(server, b.secret, pipelineBody(...ingestSpans))).status,
     ).toBe(200);
     expect((await distinct(b.environmentId))[0]?.n).toBe(3);
-    expect((await seen(b.environmentId, "S10"))[0]).toBe(true);
+    expect((await seen(b.environmentId, "source-reads"))[0]).toBe(true);
 
     // Another tenant sees none of it (RLS, as the app role): not its own context's rows only,
     // and nothing without a context.
@@ -707,7 +720,7 @@ describe("traces without a step keep the turns of today", () => {
   async function turnsOfTrace(t: Tenant, n: number) {
     return traceTurns(await cookieOf(t), t, traceOf(n));
   }
-  const toolSpans = (turn: TurnDetail) =>
+  const toolSpans = (turn: AnalyticsTurnDetailBody) =>
     turn.toolCalls.map((c) => c.id).sort();
 
   it("the spans of two agents in two steps, with no step or pipeline key, give one turn of the trace that owns every tool call, item and operation", async () => {
@@ -850,7 +863,7 @@ describe("traces without a step keep the turns of today", () => {
       dataWriteSpan({ trace: 2, span: 12, parent: 11, from: 100, to: 4000 }),
       httpSpan({ trace: 2, span: 13, parent: 12, from: 200, to: 300 }),
     );
-    const opsOfTurn = (turn: TurnDetail | undefined) =>
+    const opsOfTurn = (turn: AnalyticsTurnDetailBody | undefined) =>
       turn?.outsideTool.operations.map((o) => o.span.spanRef);
     const [first] = await turnsOfTrace(tenant, 1);
     const [second] = await turnsOfTrace(tenant, 2);

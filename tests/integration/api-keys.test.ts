@@ -1,14 +1,13 @@
 /**
  * Block: ingest API keys (`projectEnvironments.apiKeys.*`), their use on `POST /v1/traces` and
- * `GET /v1/whoami`. Written from the contract (`shared/contract/**`).
+ * `GET /v1/whoami`. Written from the API spec (`go/openapi.json`).
  */
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
 import { parseOrgRole } from "../../shared/access";
-import { apiKeySummarySchema, createdApiKeySchema } from "../../shared/tenancy";
-import { whoamiResponseSchema } from "../../shared/whoami";
+import { whoamiResponseSchema } from "./whoami.ts";
 import { postTraces, startServer, type RunningServer } from "./harness.ts";
 import { seedSession, seedTenant } from "./seed.ts";
 import {
@@ -21,6 +20,10 @@ import {
   type World,
   type WorldOrg,
 } from "./world.ts";
+import {
+  zEnvkeysCreatedKeyBody,
+  zEnvkeysKeyBody,
+} from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -118,26 +121,26 @@ async function expectUnauthenticated(res: Response): Promise<void> {
 async function listKeys(
   credential: Credential,
   org: WorldOrg,
-): Promise<z.infer<typeof apiKeySummarySchema>[]> {
+): Promise<z.infer<typeof zEnvkeysKeyBody>[]> {
   const res = await api(server, credential, "GET", keysPath(org));
   expect(res.status).toBe(200);
-  return z.array(apiKeySummarySchema).parse(res.body);
+  return z.array(zEnvkeysKeyBody).parse(res.body);
 }
 
 async function createKey(
   credential: Credential,
   org: WorldOrg,
   name: string,
-): Promise<z.infer<typeof createdApiKeySchema>> {
+): Promise<z.infer<typeof zEnvkeysCreatedKeyBody>> {
   const res = await api(server, credential, "POST", keysPath(org), { name });
   expect(res.status).toBe(200);
-  return createdApiKeySchema.parse(res.body);
+  return zEnvkeysCreatedKeyBody.parse(res.body);
 }
 
 /** Summary of a created key without its secret, as the list returns it. */
 function summaryOf(
-  created: z.infer<typeof createdApiKeySchema>,
-): z.infer<typeof apiKeySummarySchema> {
+  created: z.infer<typeof zEnvkeysCreatedKeyBody>,
+): z.infer<typeof zEnvkeysKeyBody> {
   const { secret: _secret, ...summary } = created;
   return summary;
 }
@@ -230,7 +233,7 @@ describe("ingest key lifecycle: create, use, rotate, revoke", () => {
       { name: "second" },
     );
     expect(rotated.status).toBe(200);
-    const k2 = createdApiKeySchema.parse(rotated.body);
+    const k2 = zEnvkeysCreatedKeyBody.parse(rotated.body);
     expect(k2).toMatchObject({ name: "second", replacedById: null });
     expect(k2.secret).toMatch(SECRET_RE);
     expect(k2.id).not.toBe(k1.id);
@@ -281,7 +284,7 @@ describe("ingest key lifecycle: create, use, rotate, revoke", () => {
       {},
     );
     expect(revoked.status).toBe(200);
-    const revokedSummary = apiKeySummarySchema.parse(revoked.body);
+    const revokedSummary = zEnvkeysKeyBody.parse(revoked.body);
     expect(revokedSummary).toMatchObject({ id: k2.id, replacedById: null });
     expect(revokedSummary.revokedAt).not.toBeNull();
     const k2After = await keyRow(k2.id);
@@ -346,7 +349,7 @@ describe("ingest key lifecycle: create, use, rotate, revoke", () => {
       { name: "third" },
     );
     expect(rotatedAgain.status).toBe(200);
-    const k3 = createdApiKeySchema.parse(rotatedAgain.body);
+    const k3 = zEnvkeysCreatedKeyBody.parse(rotatedAgain.body);
     expect((await keyRow(k1.id)).replaced_by_id).toBe(k3.id);
 
     // revoked old key keeps its link: k1 is revoked after being replaced by k3, then k3 is revoked
@@ -360,7 +363,7 @@ describe("ingest key lifecycle: create, use, rotate, revoke", () => {
       { name: "pair-new" },
     );
     expect(rotatedPair.status).toBe(200);
-    const p2 = createdApiKeySchema.parse(rotatedPair.body);
+    const p2 = zEnvkeysCreatedKeyBody.parse(rotatedPair.body);
     expect(
       (await api(server, owner, "POST", `${keysPath(A)}/${p1.id}/revoke`, {}))
         .status,
@@ -512,10 +515,10 @@ describe("roles on the key endpoints", () => {
 
       if (status === 200) {
         expect(create.status).toBe(200);
-        const created = createdApiKeySchema.parse(create.body);
+        const created = zEnvkeysCreatedKeyBody.parse(create.body);
         expect((await keyRow(created.id)).created_by).toBe(creatorOf(A, name));
         expect(rotate.status).toBe(200);
-        const rotated = createdApiKeySchema.parse(rotate.body);
+        const rotated = zEnvkeysCreatedKeyBody.parse(rotate.body);
         expect((await keyRow(target.id)).replaced_by_id).toBe(rotated.id);
         expect(revoke.status).toBe(200);
         expect((await keyRow(toRevoke.id)).revoked_at).not.toBeNull();

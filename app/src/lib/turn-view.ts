@@ -11,21 +11,25 @@ import {
   DECLARED_SOURCE_ID,
   DECLARED_SOURCE_VERSION,
   UNNAMED_TOOL,
-  type ContextItemView,
-  type OmissionCounts,
-  type ToolCallView,
-  type TurnDetail,
 } from "#shared/agent-read";
-import type { CallActivity, OperationView } from "#shared/call-operations";
 import type {
-  DeclaredOperation,
-  OperationAccess,
-} from "#shared/operation-access";
-import type { Omission } from "#shared/omissions";
+  AnalyticsToolCallBody as ToolCallView,
+  AnalyticsTurnDetailBody as TurnDetail,
+  AnalyticsOmissionBody as Omission,
+  AnalyticsOmissionCounts as OmissionCounts,
+  AnalyticsCallActivityBody as CallActivity,
+  AnalyticsOperationView as OperationView,
+  AnalyticsContextItemBody as ContextItemView,
+} from "@/generated/api/types.gen";
 import type { StateTone } from "@/lib/state-tone";
 import { chunkParts, displayName } from "#shared/display-name";
 import { declaredVersion } from "#shared/version-key";
 import { formatMs, versionLabel } from "@/lib/format";
+
+/** `access` of an operation: read, write or unknown. */
+type OperationAccess = OperationView["access"];
+/** What the app declared with `ctxflow.data.operation`. */
+type DeclaredOperation = NonNullable<OperationView["declaredOperation"]>;
 
 /** The one state mark of a chunk row; null when the source is current. */
 interface ChunkFlag {
@@ -46,7 +50,7 @@ export interface ChunkRow {
    * `source_id`); for a record `<data.source> · <id>` or its declared title. Never empty.
    */
   document: string;
-  /** The data source of a record (C7); null for a chunk. */
+  /** The data source of a record; null for a chunk. */
   dataSource: string | null;
   /** `chunk N` (order of appearance in its document); null for a record and for an item with no id of its own. */
   ordinal: string | null;
@@ -129,7 +133,7 @@ export function sourceMoved(r: ChunkRow): boolean {
   if (l.latest === null) return false;
   if (l.sourceState === "stale" || l.latest.deleted) return true;
   // The same content hash is the same source: a new version label alone is no change.
-  const servedHash = r.item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  const servedHash = r.item.declaredSource?.[DECLARED_SOURCE_HASH] || null;
   if (servedHash !== null && servedHash === l.latest.hash) return false;
   return (
     declaredVersion(l.latest.version) !== null &&
@@ -174,9 +178,9 @@ function namesOf(item: ContextItemView): {
   ordinal: string | null;
   dataSource: string | null;
 } {
-  const sourceId = item.declaredC1?.[DECLARED_SOURCE_ID] || null;
+  const sourceId = item.declaredSource?.[DECLARED_SOURCE_ID] || null;
   if (item.kind === "record") {
-    const dataSource = item.declaredC1?.[DECLARED_DATA_SOURCE] || null;
+    const dataSource = item.declaredSource?.[DECLARED_DATA_SOURCE] || null;
     return {
       document: displayName({
         kind: "record",
@@ -200,9 +204,11 @@ function namesOf(item: ContextItemView): {
 /** The row of one chunk or record: its names come from `displayName`. */
 function chunkRowOf(item: ContextItemView): ChunkRow {
   const names = namesOf(item);
-  const declared = declaredVersion(item.declaredC1?.[DECLARED_SOURCE_VERSION]);
+  const declared = declaredVersion(
+    item.declaredSource?.[DECLARED_SOURCE_VERSION],
+  );
   const searched = item.lineage.versionsLookedUp;
-  const servedHash = item.declaredC1?.[DECLARED_SOURCE_HASH] || null;
+  const servedHash = item.declaredSource?.[DECLARED_SOURCE_HASH] || null;
   return {
     item,
     kind: item.kind === "record" ? "record" : "chunk",

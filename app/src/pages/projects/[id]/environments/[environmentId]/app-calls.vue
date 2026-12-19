@@ -15,7 +15,6 @@ import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { useTitle } from "@vueuse/core";
-import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
 import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import AppCallGroupPanel from "@/components/views/AppCallGroupPanel.vue";
@@ -31,7 +30,12 @@ import ViewHeader from "@/components/views/ViewHeader.vue";
 import WindowNote from "@/components/views/WindowNote.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { groupDestination, groupKey } from "@/lib/app-call-group";
-import { orpc } from "@/lib/orpc";
+import { listAppCallGroupsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { listAppCallGroups } from "@/generated/api/sdk.gen";
+import type {
+  AnalyticsAppCallGroup as AppCallGroup,
+  AnalyticsAppCallsPage as AppCallsPage,
+} from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 const route = useRoute();
@@ -44,16 +48,17 @@ const {
   data: page,
   error,
   refresh,
-} = useWindowRead<AppCallsPage>(reads, {
+} = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.data.appCalls.queryOptions({
-      input: { environmentId: env.environmentId, ...env.callWindow.value },
+    listAppCallGroupsOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.callWindow.value },
     }),
 });
 const loading = useViewLoading(reads);
 env.refreshWhenReady(refresh);
 
-/** Groups read after the first page ("more", D1: none is out of reach); a new page of the first starts again. */
+/** Groups read after the first page ("more": none is out of reach); a new page of the first starts again. */
 const further = ref<AppCallGroup[]>([]);
 const nextOffset = ref<number | null>(null);
 const loadingMore = ref(false);
@@ -104,12 +109,13 @@ async function loadMore(): Promise<void> {
   loadingMore.value = true;
   moreFailed.value = false;
   try {
-    const next = await orpc.envReads.data.appCalls.call({
-      environmentId: env.environmentId,
-      from: current.window.from,
-      to: current.window.to,
-      offset,
-    });
+    const next = (
+      await listAppCallGroups({
+        path: { environmentId: env.environmentId },
+        query: { from: current.window.from, to: current.window.to, offset },
+        throwOnError: true,
+      })
+    ).data;
     further.value = [...further.value, ...next.items];
     nextOffset.value = next.nextOffset;
   } catch {

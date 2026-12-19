@@ -5,13 +5,13 @@
  */
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import type { TraceDetail } from "#shared/trace-read";
 import { turnLabel } from "#shared/display-name";
 import CopyId from "@/components/app/CopyId.vue";
 import { Badge } from "@/components/ui/badge";
 import { formatMs, MS_ELAPSED, plural } from "@/lib/format";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { OBSERVED_HINT, type PathOf } from "@/lib/trace-links";
+import type { TraceDetail } from "@/generated/api/types.gen";
 
 const props = defineProps<{ data: TraceDetail; pathOf: PathOf }>();
 /** The pipeline runs of the steps of the trace, once each. */

@@ -11,7 +11,6 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useTitle } from "@vueuse/core";
-import type { RecordsRead, RecordVersionsPage } from "#shared/data-views";
 import RecordVersionsTable from "@/components/views/RecordVersionsTable.vue";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import PaginationBar from "@/components/views/PaginationBar.vue";
@@ -24,7 +23,10 @@ import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
-import { orpc } from "@/lib/orpc";
+import {
+  getRecordsReadOptions,
+  listRecordVersionsOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Records · ${env.environmentName.value} · ctxflow`);
@@ -36,8 +38,11 @@ const {
   refresh,
   pager,
   older,
-} = usePagedDataView<RecordsRead>(reads, env, (input) =>
-  orpc.envReads.data.records.queryOptions({ input }),
+} = usePagedDataView(reads, env, (input) =>
+  getRecordsReadOptions({
+    path: { environmentId: input.environmentId },
+    query: { from: input.from, to: input.to, cursor: input.cursor },
+  }),
 );
 
 // The records one by one need a window: the range, at most the last 30 days.
@@ -46,14 +51,11 @@ const {
   data: versions,
   error: versionsError,
   refresh: refreshVersions,
-} = useWindowRead<RecordVersionsPage>(reads, {
+} = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.data.recordVersions.queryOptions({
-      input: {
-        environmentId: env.environmentId,
-        ...env.callWindow.value,
-        cursor: versionsPager.cursor.value,
-      },
+    listRecordVersionsOptions({
+      path: { environmentId: env.environmentId },
+      query: { cursor: versionsPager.cursor.value, ...env.callWindow.value },
     }),
 });
 watch(env.rangeKey, () => {

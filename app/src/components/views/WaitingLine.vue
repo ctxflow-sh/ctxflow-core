@@ -5,7 +5,6 @@
  */
 import { computed } from "vue";
 import { BookOpen, Copy, RefreshCw } from "@lucide/vue";
-import type { EnvironmentCapabilities } from "#shared/capabilities";
 import AgentPrompt from "@/components/app/AgentPrompt.vue";
 import CopyId from "@/components/app/CopyId.vue";
 import { Button } from "@/components/ui/button";
@@ -13,6 +12,7 @@ import InfoPopover from "@/components/views/InfoPopover.vue";
 import { agentPrompt } from "@/lib/agent-prompt";
 import { copyText } from "@/lib/clipboard";
 import { DOCS_HREF, otlpEndpoint } from "@/lib/otlp";
+import type { AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities } from "@/generated/api/types.gen";
 
 const props = defineProps<{ caps: EnvironmentCapabilities }>();
 defineEmits<{ check: [] }>();
@@ -20,7 +20,7 @@ defineEmits<{ check: [] }>();
 const endpoint = otlpEndpoint(location.origin);
 
 /** The signals a first trace usually carries, in the order they show up. */
-const AWAITED = ["S1", "S2", "S3", "S4"] as const;
+const AWAITED = ["agent-turns", "identity", "tools", "retrieval-ids"] as const;
 const rows = computed(() =>
   props.caps.signals.filter((s) => AWAITED.some((a) => a === s.signal)),
 );

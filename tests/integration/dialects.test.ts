@@ -14,7 +14,10 @@ import {
   spansBody,
   type SpanSpec,
 } from "./spans-body.ts";
-import type { AgentRef, IssueCounts } from "../../shared/agent-read";
+import type {
+  AnalyticsIssueCounts as IssueCounts,
+  AnalyticsAgentRef,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -396,7 +399,7 @@ describe("agent nodes below a chain span of an agent turn", () => {
     ]).toEqual(["support-bot", 128, 20, "gpt-4o-mini"]);
     expect(turn.toolCalls.map((c) => c.toolName)).toEqual(["lookup_policy"]);
     // The SQL readers agree: the nodes are no agent turn, so the environment lists one agent.
-    const agents = await getJson<AgentRef[]>(
+    const agents = await getJson<AnalyticsAgentRef[]>(
       server,
       read.cookie,
       `/api/v1/environments/${read.tenant.environmentId}/agents?${WINDOW}`,
@@ -437,7 +440,7 @@ describe("a child agent span whose interval contains its parent agent", () => {
       "late-app",
     );
     expect((await readTurn(server, read)).agent?.name).toBe("outer");
-    const agents = await getJson<AgentRef[]>(
+    const agents = await getJson<AnalyticsAgentRef[]>(
       server,
       read.cookie,
       `/api/v1/environments/${read.tenant.environmentId}/agents?${WINDOW}`,
@@ -512,7 +515,7 @@ describe("a parent cycle between agent spans", () => {
       ],
     );
     await readTurn(server, read);
-    const agents = await getJson<AgentRef[]>(
+    const agents = await getJson<AnalyticsAgentRef[]>(
       server,
       read.cookie,
       `/api/v1/environments/${read.tenant.environmentId}/agents?${WINDOW}`,

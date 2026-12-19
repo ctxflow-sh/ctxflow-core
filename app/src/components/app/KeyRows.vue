@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * M9: the keys of one environment as rows, one state per key in the fixed palette: in use (green,
+ * The keys of one environment as rows, one state per key in the fixed palette: in use (green,
  * last used), never used (grey), rejected and still sent (red, the fix behind the (i)), replaced
  * by a rotation and not revoked yet (amber, with Revoke), revoked (grey, last). Active keys carry
- * Rotate. Without a client clock (server render) a rejection is judged without its age limit.
+ * Rotate. Without a client clock (before the page is mounted) a rejection is judged without its age limit.
  */
 import { useClientNow } from "@/composables/useClientNow";
 import { computed } from "vue";
@@ -11,10 +11,10 @@ import { RotateCw } from "@lucide/vue";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import { Button } from "@/components/ui/button";
 import { pendingRejection } from "#shared/api-keys";
-import type { ApiKeySummary } from "#shared/tenancy";
 import { REJECTION_HELP, REJECTION_LABEL, formatAgo } from "@/lib/api-keys";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+import type { EnvkeysKeyBody as ApiKeySummary } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   keys: ApiKeySummary[];
@@ -39,30 +39,30 @@ function ago(iso: string): string {
   return now.value === null ? formatDateTime(iso) : formatAgo(iso, now.value);
 }
 
-function stateOf(k: ApiKeySummary): KeyState {
-  const r = pendingRejection(k, now.value ?? undefined);
-  if (r !== null)
+function stateOf(key: ApiKeySummary): KeyState {
+  const rejection = pendingRejection(key, now.value ?? undefined);
+  if (rejection !== null)
     return {
-      text: `rejected ${ago(r.at)} · ${REJECTION_LABEL[r.reason]}`,
+      text: `rejected ${ago(rejection.at)} · ${REJECTION_LABEL[rejection.reason]}`,
       tone: "failed",
       dot: "bg-destructive",
-      help: REJECTION_HELP[r.reason],
+      help: REJECTION_HELP[rejection.reason],
     };
-  if (k.revokedAt !== null)
+  if (key.revokedAt !== null)
     return {
-      text: `revoked ${formatDay(k.revokedAt)}`,
+      text: `revoked ${formatDay(key.revokedAt)}`,
       tone: "neutral",
       dot: "bg-muted-foreground/40",
       help: null,
     };
-  if (k.replacedById !== null)
+  if (key.replacedById !== null)
     return {
       text: "replaced, still in use",
       tone: "attention",
       dot: "border-2 border-warning",
       help: "Rotated: revoke it once the collector sends the new key.",
     };
-  if (k.lastUsedAt === null)
+  if (key.lastUsedAt === null)
     return {
       text: "never used",
       tone: "neutral",
@@ -74,16 +74,16 @@ function stateOf(k: ApiKeySummary): KeyState {
 
 /** Quiet revoked keys last, newest first inside each half. */
 const rows = computed(() => {
-  const quiet = (k: ApiKeySummary): number =>
+  const quiet = (key: ApiKeySummary): number =>
     Number(
-      k.revokedAt !== null &&
-        pendingRejection(k, now.value ?? undefined) === null,
+      key.revokedAt !== null &&
+        pendingRejection(key, now.value ?? undefined) === null,
     );
   return [...props.keys]
     .sort(
       (a, b) => quiet(a) - quiet(b) || b.createdAt.localeCompare(a.createdAt),
     )
-    .map((k) => ({ k, s: stateOf(k) }));
+    .map((key) => ({ key, state: stateOf(key) }));
 });
 </script>
 
@@ -97,67 +97,69 @@ const rows = computed(() => {
       {{ emptyText ?? "No keys yet." }}
     </li>
     <li
-      v-for="{ k, s } in rows"
-      :key="k.id"
+      v-for="{ key, state } in rows"
+      :key="key.id"
       class="grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3.5 py-2 @2xl:grid-cols-[0.75rem_minmax(0,1.2fr)_8rem_minmax(0,1.6fr)_6.5rem]"
-      :data-testid="`key-row-${k.id}`"
-      :data-tone="s.tone"
+      :data-testid="`key-row-${key.id}`"
+      :data-tone="state.tone"
     >
-      <span :class="['size-2 rounded-full', s.dot]" aria-hidden="true" />
+      <span :class="['size-2 rounded-full', state.dot]" aria-hidden="true" />
       <span
         :class="[
           'truncate text-sm font-medium',
-          k.revokedAt !== null &&
-            s.tone === 'neutral' &&
+          key.revokedAt !== null &&
+            state.tone === 'neutral' &&
             'text-muted-foreground',
         ]"
-        :data-testid="`key-name-${k.id}`"
-        >{{ k.name }}</span
+        :data-testid="`key-name-${key.id}`"
+        >{{ key.name }}</span
       >
       <code
         class="col-start-2 row-start-2 truncate font-mono text-xs text-muted-foreground @2xl:col-start-auto @2xl:row-start-auto"
-        >{{ k.prefix }}…</code
+        >{{ key.prefix }}…</code
       >
       <span
         :class="[
           'col-start-2 row-start-3 inline-flex items-center gap-1 text-sm tabular-nums @2xl:col-start-auto @2xl:row-start-auto',
-          TONE_TEXT[s.tone],
+          TONE_TEXT[state.tone],
         ]"
-        :data-testid="`key-state-${k.id}`"
+        :data-testid="`key-state-${key.id}`"
       >
-        {{ s.text
+        {{ state.text
         }}<span
-          v-if="s.tone === 'ok' && k.lastUsedAt"
+          v-if="state.tone === 'ok' && key.lastUsedAt"
           class="text-muted-foreground"
-          >· {{ ago(k.lastUsedAt) }}</span
+          >· {{ ago(key.lastUsedAt) }}</span
         >
         <InfoPopover
-          v-if="s.help"
-          :label="`${k.name} state`"
-          :text="s.help"
-          :testid="`key-help-${k.id}`"
+          v-if="state.help"
+          :label="`${key.name} state`"
+          :text="state.help"
+          :testid="`key-help-${key.id}`"
         />
       </span>
       <span
         class="col-start-3 row-span-3 row-start-1 flex justify-end @2xl:col-start-auto @2xl:row-span-1 @2xl:row-start-auto"
       >
         <Button
-          v-if="k.revokedAt === null && k.replacedById === null && canRotate"
+          v-if="
+            key.revokedAt === null && key.replacedById === null && canRotate
+          "
           variant="outline"
           size="sm"
-          :data-testid="`key-rotate-${k.id}`"
-          @click="$emit('rotate', k)"
+          :data-testid="`key-rotate-${key.id}`"
+          @click="$emit('rotate', key)"
           ><RotateCw />Rotate</Button
         >
         <Button
           v-else-if="
-            k.revokedAt === null && k.replacedById !== null && canRevoke
+            key.revokedAt === null && key.replacedById !== null && canRevoke
           "
           variant="outline"
           size="sm"
           class="border-destructive/50 text-destructive"
-          :data-testid="`key-revoke-${k.id}`"
-          @click="$emit('revoke', k)"
+          :data-testid="`key-revoke-${key.id}`"
+          @click="$emit('revoke', key)"
           >Revoke</Button
         >
       </span>

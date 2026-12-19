@@ -3,8 +3,8 @@
 import { computed } from "vue";
 import KpiStrip from "@/components/views/KpiStrip.vue";
 import KpiTile from "@/components/views/KpiTile.vue";
-import type { ActionsSummary } from "#shared/actions";
 import { toolLabel } from "@/lib/turn-view";
+import type { AnalyticsActionsSummaryBody as ActionsSummary } from "@/generated/api/types.gen";
 
 const props = defineProps<{ summary: ActionsSummary }>();
 const peak = computed(() =>

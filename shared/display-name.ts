@@ -1,5 +1,4 @@
 import { formatDateTime, formatDay } from "./format-time";
-import type { ConversationTopics } from "./agent-read";
 import { NO_VERSION } from "./version-key";
 
 /**
@@ -16,6 +15,14 @@ export interface DisplayName {
   origin: "sdk" | "derived";
 }
 
+/** What a conversation was about (the `topics` of a conversation summary): the names shown and the totals. */
+interface ConversationTopics {
+  documents: string[];
+  documentCount: number;
+  tools: string[];
+  toolCount: number;
+}
+
 /** Facts of a conversation. `sdkTitle` is `ConversationSummary.title`. */
 interface ConversationEntity {
   kind: "conversation";
@@ -29,7 +36,7 @@ interface ConversationEntity {
 interface DocumentEntity {
   kind: "document";
   sdkTitle: string | null;
-  /** The C1 `source_id`; null when the retriever declared none. */
+  /** The declared `source_id`; null when the retriever declared none. */
   sourceId: string | null;
 }
 
@@ -44,7 +51,7 @@ interface ChunkEntity {
 
 /**
  * Facts of a record read by a tool. `sdkTitle` is the declared `source_title` of the record,
- * `sourceId` its C1 `source_id` (`<dataSource>/<id>`) and `dataSource` the declared
+ * `sourceId` its declared `source_id` (`<dataSource>/<id>`) and `dataSource` the declared
  * `ctxflow.data.source`, which may itself contain `/` (`GET /customers/{id}`).
  */
 interface RecordEntity {

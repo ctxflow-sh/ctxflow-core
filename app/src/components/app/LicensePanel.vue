@@ -17,7 +17,8 @@ import {
   featureOf,
   formatEpochDay,
 } from "@/lib/license-view";
-import { GRACE_SECONDS, type LicenseStatus } from "#shared/license";
+import { GRACE_SECONDS } from "#shared/license";
+import type { LicenseStatusBody as LicenseStatus } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   status: LicenseStatus;

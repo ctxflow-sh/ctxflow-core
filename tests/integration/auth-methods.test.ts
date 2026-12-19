@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { authProvidersSchema } from "../../shared/instance";
-import { builtServerEnv } from "../support/server.ts";
+import { builtServerEnv, serverCommand } from "../support/server.ts";
 import postgres from "postgres";
 import { sendJson, startServer, type RunningServer } from "./harness.ts";
 import { api, snapshotTenant } from "./world.ts";
 import { AUTH_SECRET, seedSession, seedTenant } from "./seed.ts";
+import { zAuthProvidersBody } from "../../app/src/generated/api/zod.gen";
 
 describe("sign-in methods by configuration", () => {
   let server: RunningServer;
@@ -49,7 +49,7 @@ describe("sign-in methods by configuration", () => {
   it("starts without mail, reports the methods and has no magic-link endpoint", async () => {
     const res = await fetch(`${server.baseUrl}/api/v1/auth-providers`);
     expect(res.status).toBe(200);
-    expect(authProvidersSchema.parse(await res.json())).toEqual({
+    expect(zAuthProvidersBody.parse(await res.json())).toEqual({
       password: true,
       setupOpen: expect.any(Boolean),
       setupAdminConfigured: expect.any(Boolean),
@@ -77,7 +77,7 @@ describe("sign-in methods at boot", () => {
   async function bootFailure(
     extraEnv: Record<string, string>,
   ): Promise<{ code: number | null; stderr: string }> {
-    const child = spawn("node", [".output/server/index.mjs"], {
+    const child = spawn(...serverCommand(), {
       stdio: ["ignore", "ignore", "pipe"],
       env: builtServerEnv(inject("appUrl"), AUTH_SECRET, 0, extraEnv),
     });

@@ -17,9 +17,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { orpc } from "@/lib/orpc";
+import { listProjectsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
-const projectsQuery = useQuery(orpc.projects.list.queryOptions());
+const projectsQuery = useQuery(listProjectsOptions());
 const projects = computed(() => projectsQuery.data.value ?? []);
 const picked = ref<string | null>(null);
 /** The project picked, else the first one. */

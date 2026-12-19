@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { SpanSummary } from "#shared/trace-read";
+import type { TraceSpanSummary as SpanSummary } from "@/generated/api/types.gen";
 const props = defineProps<{ spans: SpanSummary[]; selected: string }>();
 const emit = defineEmits<{ select: [ref: string] }>();
 const forest = computed(() => {

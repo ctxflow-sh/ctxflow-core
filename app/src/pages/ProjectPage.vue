@@ -29,19 +29,36 @@ import { usePurgeNow } from "@/composables/usePurgeNow";
 import { OWNER_OR_ADMIN_ONLY } from "@/lib/account-data";
 import { errorMessage } from "@/lib/errors";
 import { plural } from "@/lib/format";
-import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
 import { integerRangeError, parseNumberInput } from "@/lib/validation";
-import type { PendingDeletion as PendingItem } from "#shared/purge";
 import {
   DEFAULT_TEXT_RETENTION_DAYS,
   MAX_TEXT_RETENTION_DAYS,
-  type ProjectSettings,
 } from "#shared/tenancy";
 import EdgePage from "@/components/app/EdgePage.vue";
 import SettingsRow from "@/components/views/SettingsRow.vue";
 import SettingsSection from "@/components/views/SettingsSection.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import {
+  createEnvironmentMutation,
+  deleteProjectMutation,
+  getProjectDeleteImpactOptions,
+  getProjectOptions,
+  getUsageOptions,
+  listDeletedEnvironmentsQueryKey,
+  purgeEnvironmentMutation,
+  renameProjectMutation,
+  restoreEnvironmentMutation,
+  updateProjectSettingsMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import {
+  getEnvironmentPendingImpact,
+  listDeletedEnvironments,
+} from "@/generated/api/sdk.gen";
+import type {
+  ProjectsSettingsBody as ProjectSettings,
+  PurgePendingDeletionBody as PendingItem,
+} from "@/generated/api/types.gen";
 
 const route = useRoute();
 const router = useRouter();
@@ -51,16 +68,14 @@ const eid = encodeURIComponent(id);
 const endpoint = otlpEndpoint(location.origin);
 const { can } = useOrgRole();
 
-const projectQuery = useQuery(
-  orpc.projects.get.queryOptions({ input: { projectId: id } }),
-);
+const projectQuery = useQuery(getProjectOptions({ path: { projectId: id } }));
 const project = projectQuery.data;
 // The key the shell reads too: a new environment shows in the switcher at once.
 const { data: environments, reload: reloadEnvironments } =
   useProjectEnvironments(id);
 useTitle(() => `${project.value?.name ?? "Project"} · ctxflow`);
 
-/** Text settings: «Store text» and how many days the text is kept. */
+/** Text settings: "Store text" and how many days the text is kept. */
 const settings = ref<ProjectSettings | null>(null);
 const days = ref<number | null>(DEFAULT_TEXT_RETENTION_DAYS);
 watch(
@@ -75,9 +90,7 @@ watch(
   },
   { immediate: true },
 );
-const saveProjectSettings = useMutation(
-  orpc.projects.updateSettings.mutationOptions(),
-);
+const saveProjectSettings = useMutation(updateProjectSettingsMutation());
 const saving = computed(() => saveProjectSettings.isPending.value);
 const canEditSettings = computed(() => can({ project: ["update"] }));
 const daysError = computed(() =>
@@ -89,8 +102,8 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
   if (saving.value) return;
   try {
     const saved = await saveProjectSettings.mutateAsync({
-      projectId: id,
-      ...patch,
+      path: { projectId: id },
+      body: patch,
     });
     settings.value = saved;
     days.value = saved.textRetentionDays;
@@ -104,14 +117,17 @@ async function saveSettings(patch: Partial<ProjectSettings>): Promise<void> {
 const canManage = computed(() => can({ project: ["delete"] }));
 const now = useClientNow();
 const { impact, open: deleteOpen } = useDeleteImpact(
-  orpc.projects.deleteImpact.queryOptions({ input: { projectId: id } }),
+  getProjectDeleteImpactOptions({ path: { projectId: id } }),
 );
-const renameProject = useMutation(orpc.projects.update.mutationOptions());
+const renameProject = useMutation(renameProjectMutation());
 const renaming = computed(() => renameProject.isPending.value);
 
 async function rename(newName: string): Promise<void> {
   try {
-    await renameProject.mutateAsync({ projectId: id, name: newName });
+    await renameProject.mutateAsync({
+      path: { projectId: id },
+      body: { name: newName },
+    });
     toast.success("Project renamed.");
     await queryClient.invalidateQueries();
   } catch (e) {
@@ -122,13 +138,15 @@ async function rename(newName: string): Promise<void> {
 /* Environments deleted in the last days: they stay listed until they are purged. */
 const { list: deletedEnvironments, refresh: refreshDeleted } =
   usePendingDeletions(
-    orpc.projects.deletedEnvironments.queryKey({ input: { projectId: id } }),
-    () => orpc.projects.deletedEnvironments.call({ projectId: id }),
+    listDeletedEnvironmentsQueryKey({ path: { projectId: id } }),
+    () =>
+      listDeletedEnvironments({
+        path: { projectId: id },
+        throwOnError: true,
+      }).then((r) => r.data),
     canManage,
   );
-const restoreEnvironment = useMutation(
-  orpc.projectEnvironments.environments.restore.mutationOptions(),
-);
+const restoreEnvironment = useMutation(restoreEnvironmentMutation());
 const { restoring, cancel } = useCancelDeletion({
   noun: "environment",
   who: "owners and admins",
@@ -137,35 +155,37 @@ const { restoring, cancel } = useCancelDeletion({
 });
 function cancelDeletion(env: PendingItem): Promise<boolean> {
   return cancel(env.id, () =>
-    restoreEnvironment.mutateAsync({ projectId: id, environmentId: env.id }),
+    restoreEnvironment.mutateAsync({
+      path: { projectId: id, environmentId: env.id },
+    }),
   );
 }
 
 /* "Delete now" of an environment: asks for the name, then the row shows "Purging…" until it is gone. */
-const purgeEnvironment = useMutation(
-  orpc.projectEnvironments.environments.purge.mutationOptions(),
-);
+const purgeEnvironment = useMutation(purgeEnvironmentMutation());
 const purgeNow = usePurgeNow({
   noun: "environment",
   who: "owners and admins",
   readImpact: (envId) =>
-    orpc.projectEnvironments.environments.pendingImpact.call({
-      projectId: id,
-      environmentId: envId,
-    }),
+    getEnvironmentPendingImpact({
+      path: { projectId: id, environmentId: envId },
+      throwOnError: true,
+    }).then((r) => r.data),
   items: () => deletedEnvironments.value,
   refresh: refreshDeleted,
   onGone: reloadEnvironments,
 });
 function confirmPurge(): Promise<void> {
   return purgeNow.confirm((envId) =>
-    purgeEnvironment.mutateAsync({ projectId: id, environmentId: envId }),
+    purgeEnvironment.mutateAsync({
+      path: { projectId: id, environmentId: envId },
+    }),
   );
 }
 
-const deleteProject = useMutation(orpc.projects.delete.mutationOptions());
+const deleteProject = useMutation(deleteProjectMutation());
 const { deleting, remove } = useConfirmedDelete({
-  request: () => deleteProject.mutateAsync({ projectId: id }),
+  request: () => deleteProject.mutateAsync({ path: { projectId: id } }),
   label: "Project",
   scope: "project",
   cancelHint: "from the Projects list",
@@ -232,7 +252,7 @@ async function showKeys(slug?: string): Promise<void> {
 /* Export: plain downloads, streamed by the server. */
 const exportBase = `/api/v1/projects/${eid}/export`;
 // Same query as the shell's: one request serves both.
-const usageQuery = useQuery(orpc.instance.usage.get.queryOptions());
+const usageQuery = useQuery(getUsageOptions());
 const exhausted = computed(() => {
   const e = usageQuery.data.value?.exports;
   return e !== undefined && e.limit !== null && e.used >= e.limit;
@@ -246,9 +266,7 @@ const csvHref = {
   text: `${exportBase}?format=csv&type=text`,
 };
 
-const createEnvironment = useMutation(
-  orpc.projectEnvironments.environments.create.mutationOptions(),
-);
+const createEnvironment = useMutation(createEnvironmentMutation());
 /** True from the submit until the environments are read again: no second submit meanwhile. */
 const pending = ref(false);
 
@@ -256,7 +274,10 @@ async function create(envName: string): Promise<void> {
   if (pending.value) return;
   pending.value = true;
   try {
-    await createEnvironment.mutateAsync({ projectId: id, name: envName });
+    await createEnvironment.mutateAsync({
+      path: { projectId: id },
+      body: { name: envName },
+    });
     await reloadEnvironments();
   } catch (e) {
     toast.error(errorMessage(e, "Could not create the environment."));

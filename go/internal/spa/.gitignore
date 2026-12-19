@@ -1,0 +1,3 @@
+# The built web app is copied here by `make spa`; only the placeholder is tracked.
+web/*
+!web/.gitkeep

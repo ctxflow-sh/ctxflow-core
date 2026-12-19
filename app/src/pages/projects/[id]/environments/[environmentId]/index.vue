@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Health, the landing view of an environment (B1): four primary tiles in state colour with their
+ * Health, the landing view of an environment: four primary tiles in state colour with their
  * drill-down, a secondary row, "Needs attention" (at most 5 linked rows) and one folded "Not
  * measured" line. At most one alert: a rejected key, else a silent agent outside Development.
  * Before the first data the gate shows the empty or waiting state instead.
@@ -14,7 +14,6 @@ import EnvironmentBoundary from "@/components/views/EnvironmentBoundary.vue";
 import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
 import DocLinkedText from "@/components/views/DocLinkedText.vue";
 import AlertLine from "@/components/views/AlertLine.vue";
 import AttentionRows from "@/components/views/AttentionRows.vue";
@@ -28,7 +27,7 @@ import BusyRegion from "@/components/views/BusyRegion.vue";
 import HealthSkeleton from "@/components/views/skeletons/HealthSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { SIGNAL_CATALOG } from "#shared/capabilities";
-import type { Figure, Ratio } from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import { sideTone } from "#shared/environment-status";
 import {
   HEALTH_FIGURE_LABEL,
@@ -49,6 +48,8 @@ import RangePicker from "@/components/app/RangePicker.vue";
 import { Button } from "@/components/ui/button";
 import { RANGE_PRESET_LABEL, presetMs } from "@/lib/range";
 import ViewHeader from "@/components/views/ViewHeader.vue";
+import { getEnvironmentHealthOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsRatio as Ratio } from "@/generated/api/types.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Health · ${env.environmentName.value} · ctxflow`);
@@ -60,8 +61,9 @@ const {
   refresh,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.health.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getEnvironmentHealthOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 const loading = useViewLoading(reads);
@@ -236,12 +238,15 @@ const secondary = computed((): SecondaryStat[] => {
     {
       id: "index-lag",
       label: HEALTH_FIGURE_LABEL["index-lag"],
-      value: lag?.medianS == null ? "not measured" : formatSeconds(lag.medianS),
+      value:
+        lag?.medianSeconds == null
+          ? "not measured"
+          : formatSeconds(lag.medianSeconds),
       to: env.pathOf("index-health"),
       spark: null,
       tone: "neutral",
       why:
-        lag?.medianS == null && h.indexLag.status !== "unavailable"
+        lag?.medianSeconds == null && h.indexLag.status !== "unavailable"
           ? {
               text: "No source change reached the index in this range: the lag is measured from the pipeline's source reads to its index writes.",
               unlockedBy: null,

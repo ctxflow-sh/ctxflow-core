@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * B1 "Needs attention" as a panel: at most 5 linked rows, red first, each one line: icon · subject · what
+ * "Needs attention" as a panel: at most 5 linked rows, red first, each one line: icon · subject · what
  * happened · count → the list or turn behind it. Empty: one green line.
  */
 import { RouterLink } from "vue-router";
@@ -16,13 +16,15 @@ import {
   TriangleAlert,
   WrenchOff,
 } from "@lucide/vue";
-import type { AttentionItem } from "#shared/health";
+import type { AnalyticsHealthBody } from "@/generated/api/types.gen";
 import { documentName, plural } from "@/lib/format";
 import { toolLabel } from "@/lib/turn-view";
 import { UNNAMED_TOOL } from "#shared/agent-read";
 import Panel from "@/components/views/Panel.vue";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import { TONE_TEXT, type StateTone } from "@/lib/state-tone";
+
+type AttentionItem = AnalyticsHealthBody["attention"][number];
 
 const props = defineProps<{
   items: AttentionItem[];

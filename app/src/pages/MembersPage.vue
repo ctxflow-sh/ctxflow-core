@@ -26,7 +26,6 @@ import { useSession } from "@/composables/useSession";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage, errorStatus } from "@/lib/errors";
 import { invitationLink } from "@/lib/invitation-link";
-import { orpc } from "@/lib/orpc";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { emailError } from "@/lib/validation";
 import type { MemberRow } from "@/lib/account-data";
@@ -51,6 +50,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
+import { transferOrganizationOwnership } from "@/generated/api/sdk.gen";
 
 useTitle("Members · ctxflow");
 
@@ -135,7 +135,10 @@ const transferOwnership = (member: MemberRow) =>
     member,
     async () => {
       try {
-        await orpc.org.transferOwnership.call({ memberId: member.id });
+        await transferOrganizationOwnership({
+          body: { memberId: member.id },
+          throwOnError: true,
+        });
         return { error: null };
       } catch (error) {
         return { error };

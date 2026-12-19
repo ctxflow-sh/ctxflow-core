@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, expect, inject, it } from "vitest";
-import { endUserKeys } from "../../server/semconv/dialects";
+import { END_USER_KEYS } from "../support/end-user-keys.ts";
 
 let admin: postgres.Sql;
 
@@ -17,5 +17,5 @@ it("lists in ctxflow_trace_names_user the same end-user keys the core reads", as
     select pg_get_functiondef('public.ctxflow_trace_names_user(text,text,text,text,text)'::regprocedure) as def`;
   const array = /ARRAY\[([^\]]*)\]/.exec(row?.def ?? "")?.[1] ?? "";
   const sqlKeys = [...array.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
-  expect(sqlKeys).toEqual([...endUserKeys()].sort());
+  expect(sqlKeys).toEqual([...END_USER_KEYS].sort());
 });

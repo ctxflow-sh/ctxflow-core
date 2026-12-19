@@ -38,7 +38,10 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import type { PendingErasureItem, SharedData } from "#shared/end-user-erasure";
+import type {
+  ErasurePendingItemBody as PendingErasureItem,
+  ErasureSharedBody as SharedData,
+} from "@/generated/api/types.gen";
 
 /** Count columns of the result table, in order; `key` is the field of a row and of the totals. */
 const COUNT_COLUMNS = [

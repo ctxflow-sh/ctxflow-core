@@ -5,10 +5,10 @@
  * a failed call and "server side, unpaired" for an MCP call seen only from its server. The
  * JSON-RPC transport of an MCP call is folded under it. Never content: the DTO carries none.
  */
-import type { OperationView } from "#shared/call-operations";
 import { formatDateTime } from "@/lib/format";
 import OperationMark from "@/components/views/OperationMark.vue";
 import { operationText } from "@/lib/turn-view";
+import type { AnalyticsOperationView as OperationView } from "@/generated/api/types.gen";
 
 defineProps<{
   op: OperationView;

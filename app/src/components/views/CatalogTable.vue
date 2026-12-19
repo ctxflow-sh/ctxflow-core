@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Consulted catalog: documents (C1 `source_id`) with their retrieved counts. A row
+ * Consulted catalog: documents (by declared `source_id`) with their retrieved counts. A row
  * is selectable: the page opens its chunks and versions in a panel. Retrievals with no declared source form one "Unattributed" group, which
  * the server lists after the attributed documents (last row of the last page); on the other pages
  * a one-line summary from `coverage` tells how many there are. "Retrieved" opens the conversations that
@@ -11,7 +11,6 @@ import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
 import { ChevronRight } from "@lucide/vue";
 import { computed } from "vue";
-import type { DocumentsPage } from "#shared/catalog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -38,6 +37,7 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
+import type { AnalyticsCatalogDocumentsBody as DocumentsPage } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   page: DocumentsPage;

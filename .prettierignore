@@ -1,18 +1,16 @@
 .nitro
-.output
 node_modules
 pnpm-lock.yaml
-server/db/migrations
-server/semconv/generated.ts
-server/semconv/*.json
-server/semconv/conformance/*.json
+go/internal/semconv/*.json
+tests/fixtures/conformance/*.json
 .quality
+app/src/generated
+go/openapi.json
 test-results
 playwright-report
 
-server/semconv/*.generated.mjs
-server/ingest/otlp.generated.*
 licenses
 
 .mega/
 dist
+go/internal/spa/web

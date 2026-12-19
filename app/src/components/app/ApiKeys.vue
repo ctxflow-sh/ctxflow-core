@@ -15,9 +15,14 @@ import KeyRows from "@/components/app/KeyRows.vue";
 import KeySetup from "@/components/app/KeySetup.vue";
 import { useCredentialFlow } from "@/composables/useCredentialFlow";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { orpc } from "@/lib/orpc";
 import { environmentKeysPath, environmentPath } from "@/lib/nav";
-import type { ApiKeySummary } from "#shared/tenancy";
+import {
+  createApiKeyMutation,
+  listApiKeysOptions,
+  revokeApiKeyMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import { operationKey } from "@/lib/api-client";
+import type { EnvkeysKeyBody as ApiKeySummary } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   projectId: string;
@@ -35,11 +40,8 @@ const { can } = useOrgRole();
 const queryClient = useQueryClient();
 const keysQuery = useQuery(
   computed(() =>
-    orpc.projectEnvironments.apiKeys.list.queryOptions({
-      input: {
-        projectId: props.projectId,
-        environmentId: props.environmentId,
-      },
+    listApiKeysOptions({
+      path: { projectId: props.projectId, environmentId: props.environmentId },
     }),
   ),
 );
@@ -47,17 +49,13 @@ const keys = keysQuery.data;
 
 const name = ref("");
 
-const createKey = useMutation(
-  orpc.projectEnvironments.apiKeys.create.mutationOptions(),
-);
-const revokeKey = useMutation(
-  orpc.projectEnvironments.apiKeys.revoke.mutationOptions(),
-);
+const createKey = useMutation(createApiKeyMutation());
+const revokeKey = useMutation(revokeApiKeyMutation());
 
 /** Reads the keys again; the project page reloads its environments (key counts) through `changed`. */
 async function reload(): Promise<void> {
   await queryClient.invalidateQueries({
-    queryKey: orpc.projectEnvironments.apiKeys.list.key(),
+    queryKey: operationKey("listApiKeys"),
   });
   emit("changed");
 }
@@ -69,9 +67,11 @@ async function createNamed(): Promise<void> {
   if (name.value.trim() === "") return;
   const created = await create(async () => {
     const key = await createKey.mutateAsync({
-      projectId: props.projectId,
-      environmentId: props.environmentId,
-      name: name.value,
+      path: {
+        projectId: props.projectId,
+        environmentId: props.environmentId,
+      },
+      body: { name: name.value },
     });
     createKey.reset();
     return key;
@@ -82,9 +82,11 @@ async function createNamed(): Promise<void> {
 function revokeConfirmed(): Promise<void> {
   return revoke((target) =>
     revokeKey.mutateAsync({
-      projectId: props.projectId,
-      environmentId: props.environmentId,
-      keyId: target.id,
+      path: {
+        projectId: props.projectId,
+        environmentId: props.environmentId,
+        keyId: target.id,
+      },
     }),
   );
 }

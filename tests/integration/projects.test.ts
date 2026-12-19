@@ -1,7 +1,7 @@
 /**
  * Projects: the life of a project through the API (create, read, rename, settings, delete, restore,
  * "Delete now", purge sweep) and the error tables (roles, another organization, invalid input).
- * Written from the contract (`shared/contract/projects.ts`).
+ * Written from the API spec (`go/openapi.json`).
  */
 import postgres from "postgres";
 import { z } from "zod";
@@ -18,16 +18,16 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
-import { projectSchema } from "../../shared/contract/projects";
+import { projectSchema } from "./project-schema.ts";
 import {
-  deleteImpactSchema,
-  deleteResultSchema,
-  pendingDeletionSchema,
-  purgeNowResultSchema,
-  restoreResultSchema,
-} from "../../shared/purge";
-import { projectSettingsSchema } from "../../shared/tenancy";
-import { environmentRowSchema } from "../../shared/environment-status";
+  zEnvironmentsRowBody,
+  zProjectsSettingsBody,
+  zPurgeDeleteImpactBody,
+  zPurgeDeleteResultBody,
+  zPurgeNowResultBody,
+  zPurgePendingDeletionBody,
+  zPurgeRestoreResultBody,
+} from "../../app/src/generated/api/zod.gen";
 
 const DAY_MS = 86_400_000;
 
@@ -283,7 +283,7 @@ describe("project lifecycle", () => {
       ),
     ).toEqual(project);
     const envList = z
-      .array(environmentRowSchema)
+      .array(zEnvironmentsRowBody)
       .parse(
         (await api(server, owner, "GET", `${PROJECTS}/${P}/environments`)).body,
       );
@@ -354,7 +354,7 @@ describe("project lifecycle", () => {
       storeText: false,
       textRetentionDays: 10,
     });
-    expect(projectSettingsSchema.parse(s1.body)).toEqual({
+    expect(zProjectsSettingsBody.parse(s1.body)).toEqual({
       storeText: false,
       textRetentionDays: 10,
     });
@@ -367,7 +367,7 @@ describe("project lifecycle", () => {
     const s2 = await api(server, owner, "PATCH", `${PROJECTS}/${P}/settings`, {
       storeText: true,
     });
-    expect(projectSettingsSchema.parse(s2.body)).toEqual({
+    expect(zProjectsSettingsBody.parse(s2.body)).toEqual({
       storeText: true,
       textRetentionDays: 10,
     });
@@ -398,7 +398,7 @@ describe("project lifecycle", () => {
     expect(handRevokedAt).not.toBeNull();
 
     // --- delete impact (live project), then delete `staging` on its own first
-    const impact = deleteImpactSchema.parse(
+    const impact = zPurgeDeleteImpactBody.parse(
       (await api(server, owner, "GET", `${PROJECTS}/${P}/delete-impact`)).body,
     );
     expect(impact).toMatchObject({
@@ -423,7 +423,7 @@ describe("project lifecycle", () => {
     // --- delete the project
     const deleted = await api(server, owner, "DELETE", `${PROJECTS}/${P}`);
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
-    const result = deleteResultSchema.parse(deleted.body);
+    const result = zPurgeDeleteResultBody.parse(deleted.body);
     expect(result.graceDays).toBe(7);
     const delRow = await projectRow(P);
     const T = delRow?.deleted_at;
@@ -481,7 +481,7 @@ describe("project lifecycle", () => {
     expect(await ingest(devKey.secret, ONE_SPAN)).toBe(401);
     expect(await ingest(prodKey.secret, ONE_SPAN)).toBe(401);
     const pendingEnvs = z
-      .array(pendingDeletionSchema)
+      .array(zPurgePendingDeletionBody)
       .parse(
         (
           await api(
@@ -505,7 +505,7 @@ describe("project lifecycle", () => {
         Date.parse(e.deletedAt) + 7 * DAY_MS,
       );
     }
-    const pendingImpact = deleteImpactSchema.parse(
+    const pendingImpact = zPurgeDeleteImpactBody.parse(
       (await api(server, owner, "GET", `${PROJECTS}/${P}/pending-impact`)).body,
     );
     // every deleted environment counts; the keys are those revoked at the project's own time
@@ -534,7 +534,7 @@ describe("project lifecycle", () => {
       `${PROJECTS}/${P}/restore`,
       {},
     );
-    expect(restoreResultSchema.parse(restored.body)).toEqual({
+    expect(zPurgeRestoreResultBody.parse(restored.body)).toEqual({
       restored: true,
     });
     expect((await projectRow(P))?.deleted_at).toBeNull();
@@ -577,7 +577,7 @@ describe("project lifecycle", () => {
     ).toContain(P);
     expect(
       z
-        .array(environmentRowSchema)
+        .array(zEnvironmentsRowBody)
         .parse(
           (await api(server, owner, "GET", `${PROJECTS}/${P}/environments`))
             .body,
@@ -586,7 +586,7 @@ describe("project lifecycle", () => {
     ).toEqual([dev.id, prod.id]);
     expect(
       z
-        .array(pendingDeletionSchema)
+        .array(zPurgePendingDeletionBody)
         .parse(
           (
             await api(
@@ -622,7 +622,7 @@ describe("project lifecycle", () => {
       `${PROJECTS}/${P}/purge`,
       {},
     );
-    expect(purgeNowResultSchema.parse(purge.body)).toEqual({ purging: true });
+    expect(zPurgeNowResultBody.parse(purge.body)).toEqual({ purging: true });
     const expedited = await auditRows(A.tenantId, P, "expedited");
     expect(expedited).toHaveLength(1);
     expect(expedited[0]).toMatchObject({
@@ -643,7 +643,7 @@ describe("project lifecycle", () => {
       {},
     );
     const latePending = z
-      .array(pendingDeletionSchema)
+      .array(zPurgePendingDeletionBody)
       .parse(
         (
           await api(
@@ -784,7 +784,7 @@ describe("project lifecycle", () => {
     const ok = await call("PATCH", `${PROJECTS}/${secondProject.id}/settings`, {
       textRetentionDays: 20,
     });
-    expect(projectSettingsSchema.parse(ok.body).textRetentionDays).toBe(20);
+    expect(zProjectsSettingsBody.parse(ok.body).textRetentionDays).toBe(20);
     // the environments of a new project take the ledger retention capped at the limit
     const envs = await envRows(secondProject.id);
     expect(envs.map((e) => e.ledger_retention_days)).toEqual([20, 20, 20]);
@@ -1111,7 +1111,7 @@ describe("projects: invalid input", () => {
     },
   );
 
-  it("a project id that is not a uuid is an opaque string (contract: idSchema, non-empty string): the environment list answers 404 NOT_FOUND", async () => {
+  it("a project id that is not a uuid is an opaque string (an id is a non-empty string): the environment list answers 404 NOT_FOUND", async () => {
     const res = await api(
       server,
       ownerOf(world),

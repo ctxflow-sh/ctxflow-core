@@ -7,9 +7,12 @@
 
 import { computed, ref, useId, watch } from "vue";
 import { useResizeObserver } from "@vueuse/core";
-import type { TextValue, TurnText } from "#shared/turn-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { textReason, truncatedNote } from "@/lib/turn-text";
+import type {
+  AnalyticsTextValue as TextValue,
+  AnalyticsTurnText as TurnText,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{
   /** undefined while loading, null when the texts failed to load. */

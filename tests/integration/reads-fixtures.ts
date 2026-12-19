@@ -1,12 +1,11 @@
 /**
  * Fixtures of the read-API blocks (`reads-*.test.ts`, `mcp-tools.test.ts`): small OTLP scenarios
- * with known counts, and one table of every read procedure of the contract (REST request and MCP
+ * with known counts, and one table of every read procedure of the API spec (REST request and MCP
  * arguments) so the access, error and MCP tables run over the same cases.
  */
 import type postgres from "postgres";
 import { expect } from "vitest";
-import { z } from "zod";
-import { contract } from "../../shared/contract";
+import type { z } from "zod";
 import {
   attribute,
   stringList,
@@ -14,11 +13,15 @@ import {
   type KeyValue,
 } from "./pipeline-spans.ts";
 import { postTraces, type RunningServer } from "./harness.ts";
+import { errorEnvelope } from "./error-envelope.ts";
+import { specOperations } from "./openapi.ts";
 import { seedEnvironment } from "./seed.ts";
 import { api, type Credential, type World } from "./world.ts";
-import { conversationPageSchema } from "../../shared/agent-read";
-import { pipelineRunPageSchema } from "../../shared/pipelines";
-import { tracePageSchema } from "../../shared/trace-read";
+import {
+  zAnalyticsConversationPageBody,
+  zAnalyticsPipelineRunPage,
+  zTracePage,
+} from "../../app/src/generated/api/zod.gen";
 
 /** An attribute value: a scalar or a list of strings. */
 export type Value = Attr | string[];
@@ -635,7 +638,7 @@ export const recordDrafts = (): Sp[] =>
   ]);
 
 // ---------------------------------------------------------------------------------------------
-// Index and source events of the chunk scenario (signals S9 and S10)
+// Index and source events of the chunk scenario (signals index writes and source reads)
 // ---------------------------------------------------------------------------------------------
 
 /** The chunks the index `kb-main` holds: id, document (null: declares none). */
@@ -730,54 +733,28 @@ export function erasureScenario(now: number = Date.now()): Sp[] {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The procedures of the contract
+// The procedures of the API spec
 // ---------------------------------------------------------------------------------------------
 
-const procedureDefinition = z.object({
-  route: z.object({ operationId: z.string(), method: z.string() }),
-  meta: z.object({ mcp: z.object({ expose: z.boolean() }).optional() }),
-});
-
-/** One procedure of the contract: its operation id, HTTP method and `meta.mcp.expose`. */
-export interface ContractProcedure {
+/** One procedure of the API spec: its operation id, HTTP method and `x-mcp-expose`. */
+export interface ApiProcedure {
   operationId: string;
   method: string;
   expose: boolean;
 }
 
-/** Every procedure of the contract (walks `shared/contract`), the spec the tables are checked against. */
-export function contractProcedures(
-  node: unknown = contract,
-  found: ContractProcedure[] = [],
-): ContractProcedure[] {
-  if (typeof node !== "object" || node === null) return found;
-  if ("~orpc" in node) {
-    const parsed = procedureDefinition.safeParse(node["~orpc"]);
-    if (parsed.success) {
-      found.push({
-        operationId: parsed.data.route.operationId,
-        method: parsed.data.route.method,
-        expose: parsed.data.meta.mcp?.expose === true,
-      });
-    }
-    return found;
-  }
-  for (const child of Object.values(node)) contractProcedures(child, found);
-  return found;
+/** Every operation of the API spec (`go/openapi.json`), the spec the tables are checked against. */
+export function apiProcedures(): ApiProcedure[] {
+  return specOperations().map((op) => ({
+    operationId: op.operationId,
+    method: op.method,
+    expose: op.expose,
+  }));
 }
 
 // ---------------------------------------------------------------------------------------------
 // Wire shapes the tests read without a schema of the contract
 // ---------------------------------------------------------------------------------------------
-
-/** The error envelope of every error under `/api/v1`. */
-export const errorEnvelope = z.object({
-  defined: z.boolean(),
-  code: z.string(),
-  status: z.number(),
-  message: z.string(),
-  data: z.unknown().optional(),
-});
 
 /** Parses an API error body; fails the test when it is not the envelope. */
 export function envelopeOf(body: unknown): z.infer<typeof errorEnvelope> {
@@ -1160,21 +1137,21 @@ export async function seedReadWorld(
     server,
     owner,
     `${base}/conversations${query(RANGE_ALL)}`,
-    conversationPageSchema,
+    zAnalyticsConversationPageBody,
   );
   const alice = conversations.items.find((c) => c.key === "c-alice");
   const traces = await readOk(
     server,
     owner,
     `${base}/traces${query(RANGE_ALL)}`,
-    tracePageSchema,
+    zTracePage,
   );
   const trace = traces.items.find((t) => t.traceId === tid(CHUNK_TURNS.T2.n));
   const runs = await readOk(
     server,
     owner,
     `${base}/pipelines${query(RANGE_ALL)}`,
-    pipelineRunPageSchema,
+    zAnalyticsPipelineRunPage,
   );
   const run = runs.items.find((r) => r.name === "nightly");
   if (alice === undefined || trace === undefined || run === undefined) {

@@ -3,13 +3,17 @@ import { gunzipSync } from "node:zlib";
 import type postgres from "postgres";
 import { inject } from "vitest";
 import { startBuiltServer, type RunningServer } from "../support/server.ts";
-import type { ConversationSummary, Page } from "../../shared/agent-read";
-import type { OmissionKind, OmissionPage } from "../../shared/omissions";
+import type { Page } from "../../shared/agent-read";
+import type { OmissionKind } from "../../shared/omissions";
 import { AUTH_SECRET, seedTenant, type Tenant } from "./seed.ts";
+import type {
+  AnalyticsOmissionPageBody as OmissionPage,
+  AnalyticsConversationSummaryBody,
+} from "../../app/src/generated/api/types.gen";
 
 export type { RunningServer };
 
-/** Starts the built server (`.output`) as the app role against the integration database. */
+/** Starts the Go server as the app role against the integration database. */
 export function startServer(
   extraEnv: Readonly<Record<string, string>> = {},
 ): Promise<RunningServer> {
@@ -32,12 +36,12 @@ export function postTraces(
   });
 }
 
-/** The sweep tasks that a test can run on demand. */
+/** The background jobs that a test can run on demand. */
 export type SweepTask =
   "text:sweep" | "purge:sweep" | "ledger:sweep" | "auth:sweep";
 
 /**
- * Runs the task `name` now (test-build route, `server/test-build/run-task-route.ts`), until
+ * Runs the job `name` now (test-build route `/api/_test/tasks/:name`), until
  * `done` holds: a sweep works in bounded steps, so one run may leave work for the next. Fails after
  * `maxRuns` runs, so a sweep that never gets there fails the test instead of looping.
  */
@@ -105,7 +109,7 @@ export async function omissionsByConversation(
 ): Promise<Record<string, Partial<Record<OmissionKind, number>>>> {
   const keyOf = new Map(
     (
-      await getJson<Page<ConversationSummary>>(
+      await getJson<Page<AnalyticsConversationSummaryBody>>(
         server,
         cookie,
         `${base}/conversations?${WINDOW}&limit=100`,
@@ -166,16 +170,16 @@ export function getRaw(
 }
 
 const fixtureUrl = (file: string): URL =>
-  new URL(`../fixtures/spike/${file}`, import.meta.url);
+  new URL(`../fixtures/agent-traces/${file}`, import.meta.url);
 
-/** Requests of a gzip fixture of `tests/fixtures/spike`. */
+/** Requests of a gzip fixture of `tests/fixtures/agent-traces`. */
 function fixtureRequests(file: string): unknown[] {
   return JSON.parse(
     gunzipSync(readFileSync(fixtureUrl(file))).toString("utf8"),
   ) as unknown[];
 }
 
-/** Seeds an environment and posts every request of a spike fixture. */
+/** Seeds an environment and posts every request of an agent-traces fixture. */
 export async function ingestFixture(
   admin: postgres.Sql,
   server: Pick<RunningServer, "baseUrl">,
@@ -185,6 +189,28 @@ export async function ingestFixture(
   const tenant = await seedTenant(admin, name.replace("_", "-"));
   await ingestFixtureInto(admin, server, tenant, name, options);
   return tenant;
+}
+
+/** End of the latest span of the agent-traces fixtures (2026-11-18T18:26:49Z): the anchor of {@link shiftFixtureToNow}. */
+const AGENT_TRACES_END_MS = Date.UTC(2026, 10, 18, 18, 27);
+
+/**
+ * A `transform` for {@link IngestOptions} that moves every `*UnixNano` time of an agent-traces fixture request so that the
+ * fixture ends now. Specs that open a page on its default window (the last 30 days) need it: a fixed date ages out.
+ */
+export function shiftFixtureToNow(body: unknown): void {
+  const offsetNs = BigInt(Date.now() - AGENT_TRACES_END_MS) * 1_000_000n;
+  const shift = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(shift);
+    else if (typeof node === "object" && node !== null) {
+      for (const [key, value] of Object.entries(node)) {
+        if (key.endsWith("UnixNano") && typeof value === "string") {
+          Reflect.set(node, key, String(BigInt(value) + offsetNs));
+        } else shift(value);
+      }
+    }
+  };
+  shift(body);
 }
 
 /** Options of {@link ingestFixture}. */

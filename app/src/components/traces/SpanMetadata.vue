@@ -4,13 +4,16 @@ import { computed } from "vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { Copy } from "@lucide/vue";
 import { useClipboard } from "@vueuse/core";
-import type { SpanSummary, TraceLinks } from "#shared/trace-read";
 import {
   formatDateTime,
   formatMs,
   MS_ELAPSED,
   spanStatusText,
 } from "@/lib/format";
+import type {
+  TraceLinks,
+  TraceSpanSummary as SpanSummary,
+} from "@/generated/api/types.gen";
 const props = defineProps<{
   span: SpanSummary;
   spans: SpanSummary[];

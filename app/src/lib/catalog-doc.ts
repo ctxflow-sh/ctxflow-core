@@ -1,4 +1,4 @@
-import type { DocumentsPage } from "#shared/catalog";
+import type { AnalyticsCatalogDocumentsBody as DocumentsPage } from "@/generated/api/types.gen";
 
 /** A document row of the consulted catalog. */
 export type CatalogDoc = DocumentsPage["items"][number];

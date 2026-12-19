@@ -7,7 +7,7 @@ import {
   EXPORT_TEXT_COLUMNS,
   exportLineSchema,
   type ExportLine,
-} from "../../shared/project-export";
+} from "./project-export-lines.ts";
 import {
   getRaw,
   postTraces,
@@ -15,7 +15,6 @@ import {
   startServer,
   type RunningServer,
 } from "./harness.ts";
-import { usageSchema } from "../../shared/limits";
 import {
   api,
   seedWorld,
@@ -29,6 +28,7 @@ import {
   seedTenant,
   type Tenant,
 } from "./seed.ts";
+import { zInstanceUsageBody } from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -596,7 +596,7 @@ describe("project export: daily limit", () => {
   const usage = async (cookie: string) => {
     const res = await api(limited, { cookie }, "GET", "/api/v1/usage");
     expect(res.status).toBe(200);
-    return usageSchema.parse(res.body).exports;
+    return zInstanceUsageBody.parse(res.body).exports;
   };
 
   it("counts each export, answers 429 RATE_LIMITED with retry-after when used up, and refused calls do not count", async () => {

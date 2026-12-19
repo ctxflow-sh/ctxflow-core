@@ -1,7 +1,9 @@
 /** View helpers of the license screens. The server resolves the state; the UI only shows it. */
 import { z } from "zod";
 import { errorReason, errorStatus } from "@/lib/errors";
-import type { LicenseState } from "#shared/license";
+import type { LicenseStatusBody } from "@/generated/api/types.gen";
+
+type LicenseState = LicenseStatusBody["state"];
 
 /** A paid feature: internal name plus its display label. */
 interface LicenseFeature {

@@ -13,10 +13,10 @@ import { useRouter, RouterLink, type RouteLocationRaw } from "vue-router";
 import { ISSUE_LIST } from "@/lib/issues";
 import { formatSpan } from "@/lib/format";
 import { tabTone } from "@/lib/turn-view";
-import type { TurnSummary } from "#shared/agent-read";
 import PanelHeader from "@/components/views/PanelHeader.vue";
 import TurnListRow, { type TurnRow } from "@/components/views/TurnListRow.vue";
 import { Button } from "@/components/ui/button";
+import type { AnalyticsTurnSummary as TurnSummary } from "@/generated/api/types.gen";
 
 const router = useRouter();
 const props = defineProps<{

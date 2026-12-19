@@ -1,10 +1,6 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import { ingestHealthSchema } from "../../shared/instance-health";
-import { legalLinksSchema } from "../../shared/instance";
-import { pendingErasureListSchema } from "../../shared/end-user-erasure";
-import { environmentSettingsSchema } from "../../shared/tenancy";
 import { startServer, type RunningServer } from "./harness.ts";
 import {
   alignReceived,
@@ -20,6 +16,12 @@ import {
   snapshotTenant,
   type World,
 } from "./world.ts";
+import {
+  zEnvironmentsSettingsBody,
+  zErasurePendingListBody,
+  zInstanceIngestBody,
+  zInstanceLegalBody,
+} from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -73,7 +75,7 @@ describe("health.ingest (GET /api/v1/health/ingest)", () => {
   it("answers 200 off while CTXFLOW_INGEST_STALE_HOURS is unset (README: Ingest health)", async () => {
     const res = await fetch(`${server.baseUrl}/api/v1/health/ingest`);
     expect(res.status).toBe(200);
-    const body = ingestHealthSchema.parse(await res.json());
+    const body = zInstanceIngestBody.parse(await res.json());
     expect(body).toMatchObject({
       status: "off",
       stale: false,
@@ -89,7 +91,7 @@ describe("health.ingest (GET /api/v1/health/ingest)", () => {
     );
     const res = await fetch(`${configured.baseUrl}/api/v1/health/ingest`);
     expect(res.status).toBe(200);
-    const body = ingestHealthSchema.parse(await res.json());
+    const body = zInstanceIngestBody.parse(await res.json());
     expect(body).toMatchObject({
       status: "fresh",
       stale: false,
@@ -120,7 +122,7 @@ describe("legal.get (GET /api/v1/legal)", () => {
   it("returns the terms and privacy links and the terms version when they are configured", async () => {
     const res = await fetch(`${configured.baseUrl}/api/v1/legal`);
     expect(res.status).toBe(200);
-    expect(legalLinksSchema.parse(await res.json())).toEqual({
+    expect(zInstanceLegalBody.parse(await res.json())).toEqual({
       termsUrl: "https://example.test/terms",
       privacyUrl: "https://example.test/privacy",
       termsVersion: "2026-01",
@@ -137,7 +139,7 @@ describe("settings.get (GET .../projects/{projectId}/environments/{environmentId
     for (const { name, credential } of apiCredentials(world.A)) {
       const res = await api(server, credential, "GET", own);
       expect([name, res.status]).toEqual([name, 200]);
-      expect(environmentSettingsSchema.parse(res.body)).toEqual({
+      expect(zEnvironmentsSettingsBody.parse(res.body)).toEqual({
         ledgerRetentionDays: null,
       });
     }
@@ -152,7 +154,7 @@ describe("settings.get (GET .../projects/{projectId}/environments/{environmentId
       { ledgerRetentionDays: 30 },
     );
     expect(set.status).toBe(200);
-    expect(environmentSettingsSchema.parse(set.body)).toEqual({
+    expect(zEnvironmentsSettingsBody.parse(set.body)).toEqual({
       ledgerRetentionDays: 30,
     });
     const [row] = await admin<
@@ -164,7 +166,7 @@ describe("settings.get (GET .../projects/{projectId}/environments/{environmentId
         server,
         { cookie: world.A.cookies.viewer },
         own,
-        environmentSettingsSchema,
+        zEnvironmentsSettingsBody,
       ),
     ).toEqual({ ledgerRetentionDays: 30 });
     const afterA = await snapshotTenant(admin, world.A.tenant.tenantId);
@@ -197,7 +199,7 @@ describe("endUsers.erasures (GET .../projects/{projectId}/end-users/erasures)", 
 
   it("is empty when nothing is pending", async () => {
     expect(
-      await readOk(server, owner(), own(), pendingErasureListSchema),
+      await readOk(server, owner(), own(), zErasurePendingListBody),
     ).toEqual({ erasures: [] });
   });
 
@@ -214,7 +216,7 @@ describe("endUsers.erasures (GET .../projects/{projectId}/end-users/erasures)", 
       server,
       { cookie: world.A.cookies.admin },
       own(),
-      pendingErasureListSchema,
+      zErasurePendingListBody,
     );
     expect(list.erasures.map((e) => e.userId).sort()).toEqual(["alice", "bob"]);
     for (const e of list.erasures) {
@@ -236,12 +238,7 @@ describe("endUsers.erasures (GET .../projects/{projectId}/end-users/erasures)", 
       { userId: "alice" },
     );
     expect(cancel.status).toBe(200);
-    const after = await readOk(
-      server,
-      owner(),
-      own(),
-      pendingErasureListSchema,
-    );
+    const after = await readOk(server, owner(), own(), zErasurePendingListBody);
     expect(after.erasures.map((e) => e.userId)).toEqual(["bob"]);
   });
 });

@@ -1,7 +1,7 @@
 /** Display helpers for the data views. Every time of day renders in the viewer's zone and says which (see `#shared/format-time`). */
 
 import { displayName, type DisplayName } from "#shared/display-name";
-import type { VersionFacts } from "#shared/lineage";
+import type { AnalyticsVersionFacts as VersionFacts } from "@/generated/api/types.gen";
 
 export {
   formatClock,
@@ -189,3 +189,11 @@ export function countOf(n: number, noun: string): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** The words of each observer level (the slug is the wire value). */
+export const OBSERVER_LEVEL_LABEL: Readonly<
+  Record<"versions-only" | "content-hashes", string>
+> = {
+  "versions-only": "versions only",
+  "content-hashes": "content hashes",
+};

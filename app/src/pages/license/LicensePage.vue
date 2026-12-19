@@ -17,8 +17,13 @@ import {
   useLicenseStatus,
 } from "@/composables/useLicenseStatus";
 import { useOrgRole } from "@/composables/useOrgRole";
-import { orpc } from "@/lib/orpc";
 import { licenseErrorMessage } from "@/lib/license-view";
+import {
+  activateLicenseMutation,
+  pasteLicenseCertMutation,
+  refreshOrgCertMutation,
+  renewLicenseMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("License · ctxflow");
 
@@ -44,14 +49,10 @@ const busy = ref(false);
 const instanceError = ref<string | null>(null);
 const orgError = ref<string | null>(null);
 
-const activateMutation = useMutation(
-  orpc.license.activate.create.mutationOptions(),
-);
-const certMutation = useMutation(orpc.license.cert.create.mutationOptions());
-const renewMutation = useMutation(orpc.license.renew.create.mutationOptions());
-const orgRefreshMutation = useMutation(
-  orpc.license.orgCert.refresh.mutationOptions(),
-);
+const activateMutation = useMutation(activateLicenseMutation());
+const certMutation = useMutation(pasteLicenseCertMutation());
+const renewMutation = useMutation(renewLicenseMutation());
+const orgRefreshMutation = useMutation(refreshOrgCertMutation());
 
 /** Runs a license request, then reloads what the page shows. */
 async function run(
@@ -74,13 +75,13 @@ async function run(
 
 const activate = (key: string) =>
   run(
-    () => activateMutation.mutateAsync({ key, replace: true }),
+    () => activateMutation.mutateAsync({ body: { key, replace: true } }),
     instanceError,
     "License activated.",
   );
 const applyCert = (cert: string) =>
   run(
-    () => certMutation.mutateAsync({ cert }),
+    () => certMutation.mutateAsync({ body: { cert } }),
     instanceError,
     "Certificate applied.",
   );

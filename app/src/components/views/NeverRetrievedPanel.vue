@@ -8,13 +8,15 @@
 import { ref, watch } from "vue";
 import { useKeysetPager } from "@/composables/useKeysetPager";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
-import type { NeverRetrieved, NeverRetrievedLevel } from "#shared/data-views";
 import BusyRegion from "@/components/views/BusyRegion.vue";
 import NeverRetrievedView from "@/components/views/NeverRetrieved.vue";
 import Toolbar from "@/components/views/Toolbar.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Skeleton } from "@/components/ui/skeleton";
-import { orpc } from "@/lib/orpc";
+import { getNeverRetrievedOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import type { AnalyticsNeverRetrievedPageBody } from "@/generated/api/types.gen";
+
+type NeverRetrievedLevel = AnalyticsNeverRetrievedPageBody["level"];
 
 const props = defineProps<{
   environmentId: string;
@@ -32,15 +34,11 @@ const props = defineProps<{
 
 const level = ref<NeverRetrievedLevel>("documents");
 const pager = useKeysetPager();
-const { data, error, refresh } = useWindowRead<NeverRetrieved>(props.reads, {
+const { data, error, refresh } = useWindowRead(props.reads, {
   query: () =>
-    orpc.envReads.data.neverRetrieved.queryOptions({
-      input: {
-        environmentId: props.environmentId,
-        ...props.range,
-        level: level.value,
-        cursor: pager.cursor.value,
-      },
+    getNeverRetrievedOptions({
+      path: { environmentId: props.environmentId },
+      query: { level: level.value, cursor: pager.cursor.value, ...props.range },
     }),
 });
 props.reads.restorePoint(

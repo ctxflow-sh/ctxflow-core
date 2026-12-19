@@ -18,9 +18,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, formatRatio, formatSeconds } from "@/lib/format";
-import type { DailyChange, IndexHealth } from "#shared/data-views";
+import {
+  formatDateTime,
+  formatRatio,
+  formatSeconds,
+  OBSERVER_LEVEL_LABEL,
+} from "@/lib/format";
 import { viewStateOf } from "@/lib/data-views";
+import type {
+  AnalyticsDailyChange as DailyChange,
+  AnalyticsIndexHealthBody as IndexHealth,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{ data: IndexHealth }>();
 /** A lag in words; "not measured" while no change was measured (never a 0). */
@@ -296,7 +304,7 @@ const baselineDays = computed(
           >
             <span class="font-mono text-xs">{{ i.indexName }}</span>
             <span class="font-mono text-xs text-muted-foreground">{{
-              i.level
+              OBSERVER_LEVEL_LABEL[i.level]
             }}</span>
           </p>
         </template>
@@ -340,7 +348,7 @@ const baselineDays = computed(
                   >
                 </TableCell>
                 <TableCell class="font-mono text-xs text-muted-foreground">{{
-                  i.level
+                  OBSERVER_LEVEL_LABEL[i.level]
                 }}</TableCell>
                 <TableCell class="text-right tabular-nums">
                   <template v-if="i.coverage.value"
@@ -486,7 +494,7 @@ const baselineDays = computed(
           >
             <template v-if="data.lag.value">
               <p
-                v-if="data.lag.value.medianS === null"
+                v-if="data.lag.value.medianSeconds === null"
                 class="text-xs text-muted-foreground"
                 data-testid="lag-none"
               >
@@ -503,7 +511,7 @@ const baselineDays = computed(
                     class="text-2xl font-semibold tabular-nums"
                     data-testid="lag-median"
                   >
-                    {{ lagText(data.lag.value.medianS) }}
+                    {{ lagText(data.lag.value.medianSeconds) }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">median</dt>
                 </div>
@@ -512,7 +520,7 @@ const baselineDays = computed(
                     class="text-2xl font-semibold tabular-nums"
                     data-testid="lag-p95"
                   >
-                    {{ lagText(data.lag.value.p95S) }}
+                    {{ lagText(data.lag.value.p95Seconds) }}
                   </dd>
                   <dt class="text-xs text-muted-foreground">p95</dt>
                 </div>

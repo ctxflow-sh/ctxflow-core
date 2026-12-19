@@ -4,17 +4,19 @@ import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { ref, computed, watch } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 import type {
-  PipelineRunPage,
-  PipelineRunSummary,
-  PipelinesQuery,
-} from "#shared/pipelines";
+  ListPipelineRunsData,
+  AnalyticsPipelineRunPage as PipelineRunPage,
+  AnalyticsPipelineRunSummary as PipelineRunSummary,
+} from "@/generated/api/types.gen";
 import PipelineRunList from "@/components/views/PipelineRunList.vue";
 import ListSkeleton from "@/components/views/skeletons/ListSkeleton.vue";
 import ViewError from "@/components/views/ViewError.vue";
 import { Loader2Icon } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { useAfterDelay } from "@/composables/useAfterDelay";
-import { orpc } from "@/lib/orpc";
+import { listPipelineRunsOptions } from "@/generated/api/@tanstack/vue-query.gen";
+
+type PipelinesQuery = ListPipelineRunsData["query"];
 
 const props = defineProps<{
   environmentId: string;
@@ -32,12 +34,9 @@ const {
   status,
 } = useQuery(
   computed(() =>
-    orpc.envActivity.pipelines.list.queryOptions({
-      input: {
-        environmentId: props.environmentId,
-        ...props.query,
-        limit: PAGE_SIZE,
-      },
+    listPipelineRunsOptions({
+      path: { environmentId: props.environmentId },
+      query: { limit: PAGE_SIZE, ...props.query },
     }),
   ),
 );
@@ -70,13 +69,9 @@ async function loadMore(): Promise<void> {
   moreError.value = false;
   try {
     const page = await queryClient.fetchQuery({
-      ...orpc.envActivity.pipelines.list.queryOptions({
-        input: {
-          environmentId: props.environmentId,
-          ...props.query,
-          limit: PAGE_SIZE,
-          cursor: cursor.value,
-        },
+      ...listPipelineRunsOptions({
+        path: { environmentId: props.environmentId },
+        query: { limit: PAGE_SIZE, cursor: cursor.value, ...props.query },
       }),
       staleTime: 0,
     });

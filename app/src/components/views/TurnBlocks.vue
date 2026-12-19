@@ -20,7 +20,6 @@ import {
 import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import QueryState from "@/components/app/QueryState.vue";
 import TurnConversationHeader from "@/components/views/TurnConversationHeader.vue";
 import ResizableDock from "@/components/views/ResizableDock.vue";
@@ -43,6 +42,7 @@ import {
   summaryOf,
 } from "@/lib/turn-view";
 import { TONE_TEXT } from "@/lib/state-tone";
+import { getTurnTextOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   turnRef: string;
@@ -109,8 +109,8 @@ watch(
 /** The texts of the turn, loaded after the page: they never delay the turn. */
 const { data: textData, error: textError } = useQuery(
   computed(() => ({
-    ...orpc.envActivity.turns.text.queryOptions({
-      input: { environmentId: view.environmentId, turnRef: props.turnRef },
+    ...getTurnTextOptions({
+      path: { environmentId: view.environmentId, turnRef: props.turnRef },
     }),
     enabled: view.ready.value,
   })),
@@ -137,12 +137,12 @@ const title = computed(() => {
 useTitle(() => `${title.value} · ctxflow`);
 /** Stopped signals the turn surface needs: one warning, what the server computed stays. */
 const stopped = computed(() =>
-  stoppedSignals(view.caps.value, ["S3", "S4", "S5"]),
+  stoppedSignals(view.caps.value, ["tools", "retrieval-ids", "item-metadata"]),
 );
 const missing = computed(() => ({
-  tools: view.missing(["S3"]),
-  retrieval: view.missing(["S4"]),
-  metadata: view.missing(["S5"]),
+  tools: view.missing(["tools"]),
+  retrieval: view.missing(["retrieval-ids"]),
+  metadata: view.missing(["item-metadata"]),
 }));
 
 const calls = computed(() => (turn.value === null ? [] : callRows(turn.value)));

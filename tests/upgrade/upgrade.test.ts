@@ -8,13 +8,8 @@ import {
   omissionsByConversation,
   WINDOW,
 } from "../integration/harness.ts";
-import type {
-  ConversationSummary,
-  Page,
-  TurnSummary,
-} from "../../shared/agent-read";
-import type { EnvironmentMetrics } from "../../shared/metrics";
-import type { OmissionKind, OmissionSummary } from "../../shared/omissions";
+import type { Page } from "../../shared/agent-read";
+import type { OmissionKind } from "../../shared/omissions";
 import {
   APP_PASSWORD,
   OWNER_PASSWORD,
@@ -22,19 +17,25 @@ import {
   requireImage,
   type CoreContainer,
 } from "./docker.ts";
+import type {
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsOmissionSummaryBody as OmissionSummary,
+  AnalyticsConversationSummaryBody,
+  AnalyticsTurnSummary,
+} from "../../app/src/generated/api/types.gen";
 
 /**
  * Upgrades a database WITH DATA from the previous release image to the current one, as an operator
- * does: old image (roles, migrate, serve), data through the HTTP API, old container stopped, new
- * image started on the same database (it migrates by itself), the projection rebuilt, then the
- * public read API compared with the spike figures (`tests/fixtures/spike/expected.json`).
+ * does: old image (roles, migrate, serve), data through the HTTP API, old container stopped, the
+ * current image migrates (`ctxflow migrate`, then serve), the projection rebuilt, then the public
+ * read API, the ledger chain, the API keys and the session compared with what the old server held
+ * (and the figures in `tests/fixtures/agent-traces/expected.json`).
  *
- * `CTXFLOW_UPGRADE_FROM_IMAGE`: the previous release (default below). `CTXFLOW_UPGRADE_TO_IMAGE`: the
- * image under test (required). Both must be in the local Docker image store.
+ * `CTXFLOW_UPGRADE_FROM_IMAGE`: the previous release (required). `CTXFLOW_UPGRADE_TO_IMAGE`: the
+ * image under test (required). Both must be in the local Docker image store. They may be the same
+ * image: a same-version upgrade keeps the data and has nothing to migrate.
  */
-const FROM_IMAGE =
-  process.env["CTXFLOW_UPGRADE_FROM_IMAGE"] ??
-  "ghcr.io/ctxflow-sh/ctxflow-core:0.6.0";
+const FROM_IMAGE = process.env["CTXFLOW_UPGRADE_FROM_IMAGE"] ?? "";
 const TO_IMAGE = process.env["CTXFLOW_UPGRADE_TO_IMAGE"];
 
 /** A projection tag no release has: marks every chain as written by another projection version. */
@@ -67,12 +68,12 @@ interface Usage {
 }
 
 const fixture = (file: string) =>
-  new URL(`../fixtures/spike/${file}`, import.meta.url);
+  new URL(`../fixtures/agent-traces/${file}`, import.meta.url);
 const expected = JSON.parse(readFileSync(fixture("expected.json"), "utf8")) as {
   usage: Record<Case, Usage>;
 } & Record<Case, Expected>;
 
-/** Requests of a gzip fixture of `tests/fixtures/spike`. */
+/** Requests of a gzip fixture of `tests/fixtures/agent-traces`. */
 function fixtureRequests(name: Case): unknown[] {
   return JSON.parse(
     gunzipSync(readFileSync(fixture(`${name}.otlp.json.gz`))).toString("utf8"),
@@ -89,14 +90,17 @@ const stack = new UpgradeStack();
 let cookie = "";
 let projectId = "";
 const envs = new Map<Case, Env>();
+/** What the old server left, taken before the upgrade. */
+let before: { counts: Record<string, number>; heads: Map<Case, string> };
 let current: CoreContainer | undefined;
 
 const appUrl = () => stack.url("ctxflow_app", APP_PASSWORD);
 const ownerUrl = () => stack.url("ctxflow", OWNER_PASSWORD);
 
-/** The environment an operator of the old kit has (`deploy/docker-compose.yml`), plus open sign-up for the test user. */
+/** The environment an operator of the compose kit has (`deploy/docker-compose.yml`: `auto` mode needs the owner URL), plus open sign-up for the test user. */
 const serverEnv = (): Record<string, string> => ({
   CTXFLOW_DATABASE_URL: appUrl(),
+  CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
   BETTER_AUTH_SECRET: AUTH_SECRET,
   BETTER_AUTH_URL: APP_URL,
   CTXFLOW_MAIL_TRANSPORT: "log",
@@ -110,6 +114,11 @@ beforeAll(async () => {
   if (TO_IMAGE === undefined || TO_IMAGE === "") {
     throw new Error(
       "CTXFLOW_UPGRADE_TO_IMAGE is not set: name the image to upgrade to (a local tag, built with `docker build -t ctxflow-core:local .`).",
+    );
+  }
+  if (FROM_IMAGE === "") {
+    throw new Error(
+      "CTXFLOW_UPGRADE_FROM_IMAGE is not set: name the image of the previous release.",
     );
   }
   requireImage("CTXFLOW_UPGRADE_FROM_IMAGE", FROM_IMAGE);
@@ -197,20 +206,41 @@ async function bodyOf<T>(res: Response): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-const journalEntries = (
-  JSON.parse(
-    readFileSync(
-      new URL("../../server/db/migrations/meta/_journal.json", import.meta.url),
-      "utf8",
-    ),
-  ) as { entries: unknown[] }
-).entries.length;
-
-/** Number of migrations the database records as applied. */
+/** Number of migrations goose records as applied (the baseline counts as one). */
 const migrationCount = (): number =>
-  Number(stack.psql("select count(*) from drizzle.__drizzle_migrations"));
+  Number(
+    stack.psql(
+      "select count(*) from goose_db_version where is_applied and version_id > 0",
+    ),
+  );
 
-/** The ledger holds the spans of the spike fixtures, as the integration spike test checks. */
+/** Rows of the tables the old server wrote outside the ledger: they must survive the upgrade untouched. */
+const TABLES = [
+  '"user"',
+  "session",
+  "organization",
+  "member",
+  "project",
+  "environment",
+  "api_key",
+] as const;
+
+/** Row count of each table of {@link TABLES}. */
+function tableCounts(): Record<string, number> {
+  return Object.fromEntries(
+    TABLES.map((t) => [t, Number(stack.psql(`select count(*) from ${t}`))]),
+  );
+}
+
+/** Head of the ledger chain of an environment: its last `seq` and hash. */
+const chainHead = (envId: string): string =>
+  stack
+    .psql(
+      `select seq || ':' || hash from evidence_event where environment_id = '${envId}' order by seq desc limit 1`,
+    )
+    .trim();
+
+/** The ledger holds the spans of the agent-traces fixtures, as the span-read integration test checks. */
 function expectLedger(): void {
   for (const name of CASES) {
     const env = envs.get(name);
@@ -259,7 +289,7 @@ describe("upgrade from the previous release image to the current one", () => {
       "POST",
       "/api/v1/projects",
       {
-        name: "spike",
+        name: "agent-traces",
       },
     );
     projectId = (await bodyOf<{ id: string }>(created)).id;
@@ -287,7 +317,7 @@ describe("upgrade from the previous release image to the current one", () => {
     }
   });
 
-  it("ingests the spike fixtures by OTLP/HTTP", async () => {
+  it("ingests the agent-traces fixtures by OTLP/HTTP", async () => {
     if (current === undefined) throw new Error("the old server is not up");
     for (const name of CASES) {
       const env = envs.get(name);
@@ -299,8 +329,18 @@ describe("upgrade from the previous release image to the current one", () => {
     }
   });
 
-  it("holds every ledger span of the spike before the upgrade", () => {
+  it("holds every ledger span of the fixtures before the upgrade", () => {
     expectLedger();
+  });
+
+  it("records what the old server holds", () => {
+    const heads = new Map<Case, string>();
+    for (const [name, env] of envs) heads.set(name, chainHead(env.id));
+    before = { counts: tableCounts(), heads };
+    expect(before.counts["project"]).toBeGreaterThan(0);
+    expect(before.counts["api_key"]).toBeGreaterThanOrEqual(CASES.length);
+    expect(before.counts["session"]).toBeGreaterThan(0);
+    for (const head of heads.values()) expect(head).not.toBe("");
   });
 
   it("marks every chain as projected by another version", () => {
@@ -311,20 +351,35 @@ describe("upgrade from the previous release image to the current one", () => {
     expect(Number(marked)).toBeGreaterThan(0);
   });
 
-  it("upgrades: the current image migrates and becomes healthy", async () => {
+  it("upgrades: the current image migrates the database and has nothing left to apply", async () => {
     current?.stop();
-    // The documented upgrade (`docker compose up`) runs `bootstrap-roles` of the new image first.
+    // The documented upgrade runs `bootstrap-roles` of the new image first.
     const roles = stack.bootstrapRoles(TO_IMAGE ?? "");
     expect(roles.status, roles.output).toBe(0);
-    const before = migrationCount();
-    current = await stack.serve("new", TO_IMAGE ?? "", {
-      ...serverEnv(),
-      CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
-    });
-    // A release with no new migration applies none: the table holds exactly the journal, and never shrinks.
-    const after = migrationCount();
-    expect(after).toBeGreaterThanOrEqual(before);
-    expect(after).toBe(journalEntries);
+    const owner = { CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl() };
+    const applied = migrationCount();
+    expect(applied).toBeGreaterThan(0);
+    const up = stack.run(TO_IMAGE ?? "", ["migrate"], owner);
+    expect(up.status, up.output).toBe(0);
+    // A release with no new migration applies none; one with new migrations only adds to the table.
+    expect(migrationCount()).toBeGreaterThanOrEqual(applied);
+    const next = stack.run(TO_IMAGE ?? "", ["migrate"], owner);
+    expect(next.status, next.output).toBe(0);
+    expect(next.output).toContain("migrate: nothing to apply.");
+    // The app role reads the version table and cannot write it.
+    const privileges = stack.psql(
+      "select privilege_type from information_schema.role_table_grants where table_name = 'goose_db_version' and grantee = 'ctxflow_app'",
+    );
+    expect(privileges).toBe("SELECT\n");
+    current = await stack.serve("new", TO_IMAGE ?? "", serverEnv());
+    expect(stack.logOf(current.name)).not.toContain("migrate: applied");
+  });
+
+  it("keeps every row of the old server and the head of every ledger chain", () => {
+    expect(tableCounts()).toEqual(before.counts);
+    for (const [name, env] of envs) {
+      expect([name, chainHead(env.id)]).toEqual([name, before.heads.get(name)]);
+    }
   });
 
   it("keeps every ledger span through the upgrade", () => {
@@ -355,29 +410,29 @@ describe("upgrade from the previous release image to the current one", () => {
   });
 
   for (const name of CASES) {
-    it(`${name}: the read API matches the spike`, async () => {
+    it(`${name}: the read API matches the reference`, async () => {
       if (current === undefined) throw new Error("the new server is not up");
       const env = envs.get(name);
       if (env === undefined) throw new Error("no environment");
       const want = expected[name];
       const base = envBase(env.id);
 
-      const conversations = await listAll<ConversationSummary>(
+      const conversations = await listAll<AnalyticsConversationSummaryBody>(
         `${base}/conversations?${WINDOW}&limit=100`,
       );
       expect(conversations).toHaveLength(want.conversations);
 
-      const turns: TurnSummary[] = [];
+      const turns: AnalyticsTurnSummary[] = [];
       for (const c of conversations) {
         turns.push(
-          ...(await listAll<TurnSummary>(
+          ...(await listAll<AnalyticsTurnSummary>(
             `${base}/conversations/${c.ref}/turns?limit=100`,
           )),
         );
       }
       expect(turns).toHaveLength(want.turns);
 
-      // Tool calls and retrieved chunks as the integration spike test counts them: from the rows of `span`.
+      // Tool calls and retrieved chunks as the span-read integration test counts them: from the rows of `span`.
       const [row = ""] = stack
         .psql(
           `select
@@ -423,21 +478,85 @@ describe("upgrade from the previous release image to the current one", () => {
     expect(projects.map((p) => p.id)).toContain(projectId);
   });
 
+  it("the ledger chain of every environment verifies", async () => {
+    if (current === undefined) throw new Error("the new server is not up");
+    for (const [name, env] of envs) {
+      const verdict = await getJson<{ ok: boolean; checked: number }>(
+        current,
+        cookie,
+        `${envBase(env.id)}/chain/verify`,
+      );
+      expect([name, verdict.ok]).toEqual([name, true]);
+      expect(verdict.checked).toBeGreaterThanOrEqual(expected[name].spans);
+    }
+  });
+
+  it("reads the organization and the user of the old session", async () => {
+    if (current === undefined) throw new Error("the new server is not up");
+    const session = await getJson<{ user: { email: string } }>(
+      current,
+      cookie,
+      "/api/auth/get-session",
+    );
+    expect(session.user.email).toMatch(/^upgrade-.*@example\.test$/);
+  });
+
+  it("ingests a new span after the upgrade and the chain still verifies", async () => {
+    if (current === undefined) throw new Error("the new server is not up");
+    const env = envs.get("ctxobs");
+    if (env === undefined) throw new Error("no environment");
+    const spansBefore = Number(
+      stack.psql(
+        `select count(*) from evidence_event where environment_id = '${env.id}'`,
+      ),
+    );
+    const now = BigInt(Date.now()) * 1_000_000n;
+    const res = await postTraces(current, env.key, {
+      resourceSpans: [
+        {
+          resource: { attributes: [] },
+          scopeSpans: [
+            {
+              scope: { name: "upgrade-test" },
+              spans: [
+                {
+                  traceId: randomUUID().replaceAll("-", ""),
+                  spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+                  name: "after-upgrade",
+                  kind: 1,
+                  startTimeUnixNano: String(now),
+                  endTimeUnixNano: String(now + 1_000_000n),
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.status, await res.text()).toBe(200);
+    expect(
+      Number(
+        stack.psql(
+          `select count(*) from evidence_event where environment_id = '${env.id}'`,
+        ),
+      ),
+    ).toBeGreaterThan(spansBefore);
+    const verdict = await getJson<{ ok: boolean }>(
+      current,
+      cookie,
+      `${envBase(env.id)}/chain/verify`,
+    );
+    expect(verdict.ok).toBe(true);
+  });
+
   it("a second start of the current image applies nothing and is healthy", async () => {
     current?.stop();
-    const before = stack.psql(
-      "select count(*) from drizzle.__drizzle_migrations",
-    );
-    current = await stack.serve("again", TO_IMAGE ?? "", {
-      ...serverEnv(),
-      CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
-    });
+    const appliedBefore = migrationCount();
+    current = await stack.serve("again", TO_IMAGE ?? "", serverEnv());
     const log = stack.logOf(current.name);
     expect(log).toContain("migrate: nothing to apply.");
     expect(log).not.toContain("migrate: applied");
-    expect(
-      stack.psql("select count(*) from drizzle.__drizzle_migrations"),
-    ).toBe(before);
+    expect(migrationCount()).toBe(appliedBefore);
   });
 
   /** Every item of a paged list, following the cursor. */
@@ -457,7 +576,7 @@ describe("upgrade from the previous release image to the current one", () => {
     return items;
   }
 
-  /** M3-M5, C6 and the omission counts of the spike, as the integration spike test checks them. */
+  /** retrievals with ids to turns rebuilt, stale context and the omission counts of the fixtures, as the span-read integration test checks them. */
   async function expectUsage(base: string, name: Case): Promise<void> {
     if (current === undefined) throw new Error("no server");
     const usage = expected.usage[name];
@@ -468,7 +587,7 @@ describe("upgrade from the previous release image to the current one", () => {
     );
     for (const [id, metric] of Object.entries(usage.metrics)) {
       const got = metrics.metrics.find((m) => m.id === id);
-      if (id === "C6") {
+      if (id === "stale-context") {
         // Only `ctxobs` carries source reads: its 71 retrieved items are all current, none stale.
         if (name === "ctxobs") {
           expect([id, got?.status, got?.numerator, got?.denominator]).toEqual([

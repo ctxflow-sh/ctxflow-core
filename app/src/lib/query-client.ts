@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/vue-query";
-import { orpc } from "@/lib/orpc";
+import { getAuthProvidersOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * The app's query client. It lives outside a component so the router guard can read through the
@@ -24,9 +24,11 @@ export const queryClient = new QueryClient({
  * The sign-in methods and setup state of the instance. The guard and the sign-in and setup pages
  * read it with these options, so one request serves a page visit.
  */
-export function authProvidersQueryOptions() {
+export function authProvidersQueryOptions(): ReturnType<
+  typeof getAuthProvidersOptions
+> & { staleTime: number } {
   return {
-    ...orpc.instance.authProviders.get.queryOptions(),
+    ...getAuthProvidersOptions(),
     staleTime: 30_000,
   };
 }

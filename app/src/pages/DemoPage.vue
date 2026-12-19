@@ -26,12 +26,15 @@ import { useOrgRole } from "@/composables/useOrgRole";
 import { errorMessage, errorStatus } from "@/lib/errors";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import type { LiveTarget } from "@/lib/live-trace";
-import { orpc } from "@/lib/orpc";
 import {
   frameMessageSchema,
   hostMessageSchema,
   type HostMessage,
 } from "#shared/demo-agent/protocol";
+import {
+  listProjectsQueryKey,
+  openDemoAgentSessionMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("Chat demo · ctxflow");
 
@@ -50,9 +53,9 @@ const { query: projectsQuery, project } = useDemoProject();
 const { resolved: theme } = useColorMode();
 
 const queryClient = useQueryClient();
-const openSession = useMutation(orpc.demoAgent.session.mutationOptions());
+const openSession = useMutation(openDemoAgentSessionMutation());
 /** Separate from `openSession`: a failed refresh must not replace the live iframe. */
-const refreshSession = useMutation(orpc.demoAgent.session.mutationOptions());
+const refreshSession = useMutation(openDemoAgentSessionMutation());
 /** The session of the first call: its `embedUrl` is the iframe source and must not change. */
 const session = ref<Awaited<ReturnType<typeof openSession.mutateAsync>> | null>(
   null,
@@ -60,12 +63,12 @@ const session = ref<Awaited<ReturnType<typeof openSession.mutateAsync>> | null>(
 
 async function start(): Promise<void> {
   try {
-    session.value = await openSession.mutateAsync();
+    session.value = await openSession.mutateAsync({});
   } catch (error) {
     // The project may be gone: read the list again so the create state shows.
     if (errorStatus(error) === 404)
       await queryClient.invalidateQueries({
-        queryKey: orpc.projects.list.key(),
+        queryKey: listProjectsQueryKey(),
       });
   }
 }
@@ -146,7 +149,7 @@ async function refreshToken(): Promise<void> {
     return;
   lastRefreshAt = now;
   try {
-    const next = await refreshSession.mutateAsync();
+    const next = await refreshSession.mutateAsync({});
     send({
       type: "ctxflow-demo/token",
       token: next.token,

@@ -19,16 +19,18 @@ import {
   takeActivationToken,
   type ActivationState,
 } from "@/lib/license-view";
+import { operationKey } from "@/lib/api-client";
 import { errorReason } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import {
+  activateLicenseMutation,
+  getLicenseStatusOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("Activate license · ctxflow");
 
 const router = useRouter();
 const queryClient = useQueryClient();
-const activateMutation = useMutation(
-  orpc.license.activate.create.mutationOptions(),
-);
+const activateMutation = useMutation(activateLicenseMutation());
 
 const state = ref<ActivationState>("loading");
 const plan = ref<string | null>(null);
@@ -39,9 +41,7 @@ const pendingToken = ref<string | null>(null);
 /** A reload after success has no token: the page shows success when the instance is active. */
 async function showCurrentStatus(): Promise<void> {
   try {
-    const status = await queryClient.fetchQuery(
-      orpc.license.status.get.queryOptions(),
-    );
+    const status = await queryClient.fetchQuery(getLicenseStatusOptions());
     plan.value = status.plan;
     state.value = status.state === "active" ? "success" : "invalid";
   } catch {
@@ -56,9 +56,7 @@ onMounted(async () => {
     return;
   }
   try {
-    const status = await queryClient.fetchQuery(
-      orpc.license.status.get.queryOptions(),
-    );
+    const status = await queryClient.fetchQuery(getLicenseStatusOptions());
     if (!status.canManage) {
       state.value = "forbidden";
       return;
@@ -84,15 +82,19 @@ async function confirm(): Promise<void> {
   state.value = "loading";
   try {
     const result = await activateMutation.mutateAsync({
-      activation_token: token,
-      replace: current.value !== null && current.value.state !== "unlicensed",
+      body: {
+        activation_token: token,
+        replace: current.value !== null && current.value.state !== "unlicensed",
+      },
     });
     plan.value = result.plan;
     state.value = "success";
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: orpc.license.status.key() }),
       queryClient.invalidateQueries({
-        queryKey: orpc.instance.entitlements.key(),
+        queryKey: operationKey("getLicenseStatus"),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: operationKey("getEntitlements"),
       }),
     ]);
   } catch (e) {
@@ -100,7 +102,7 @@ async function confirm(): Promise<void> {
       // The instance got a license since the page loaded: show it and ask again, never auto-confirm.
       try {
         const status = await queryClient.fetchQuery({
-          ...orpc.license.status.get.queryOptions(),
+          ...getLicenseStatusOptions(),
           staleTime: 0,
         });
         askToConfirm(token, status);

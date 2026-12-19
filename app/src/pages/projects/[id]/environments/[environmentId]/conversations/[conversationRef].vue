@@ -26,7 +26,9 @@ import {
 import { useTurnDetail } from "@/composables/useTurnDetail";
 import { useTurnSelection } from "@/composables/useTurnSelection";
 import { isAbort } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import { listConversationTurnsInfiniteQueryKey } from "@/generated/api/@tanstack/vue-query.gen";
+import { listConversationTurns } from "@/generated/api/sdk.gen";
+import type { AnalyticsTurnPage } from "@/generated/api/types.gen";
 
 /** Turns per page of the list. */
 const PAGE = 50;
@@ -46,16 +48,36 @@ const {
   refetch: refresh,
 } = useInfiniteQuery(
   computed(() => ({
-    ...orpc.envActivity.conversations.turns.infiniteOptions({
-      input: (cursor: string | undefined) => ({
+    queryKey: listConversationTurnsInfiniteQueryKey({
+      path: {
         environmentId: view.environmentId,
         conversationRef: conversationRef.value,
-        limit: PAGE,
-        ...(cursor === undefined ? {} : { cursor }),
-      }),
-      initialPageParam: undefined,
-      getNextPageParam: (last) => last.nextCursor ?? undefined,
+      },
+      query: { limit: PAGE },
     }),
+    queryFn: async ({
+      pageParam,
+      signal,
+    }: {
+      pageParam: string | undefined;
+      signal: AbortSignal;
+    }) =>
+      (
+        await listConversationTurns({
+          path: {
+            environmentId: view.environmentId,
+            conversationRef: conversationRef.value,
+          },
+          query: {
+            limit: PAGE,
+            ...(pageParam === undefined ? {} : { cursor: pageParam }),
+          },
+          signal,
+          throwOnError: true,
+        })
+      ).data,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: AnalyticsTurnPage) => last.nextCursor ?? undefined,
     enabled: view.ready.value,
   })),
 );

@@ -2,11 +2,11 @@
 /** The facts of one received span of the turn, and the link to it in the trace explorer. */
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import type { SpanSummary } from "#shared/trace-read";
 import CopyId from "@/components/app/CopyId.vue";
 import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { formatDateTime, formatMs, MS_ELAPSED } from "@/lib/format";
 import { spanTo } from "@/lib/trace-links";
+import type { TraceSpanSummary as SpanSummary } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   span: SpanSummary;

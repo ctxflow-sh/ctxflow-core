@@ -1,11 +1,13 @@
 /** Builders of one OTLP/JSON trace from a short spec per span, and the reads of its turn through the API. */
 import type postgres from "postgres";
 import { expect } from "vitest";
-import type { TurnDetail } from "../../shared/agent-read";
-import type { TraceDetail } from "../../shared/trace-read";
-import { stableRef } from "../../server/utils/ref";
+import { stableRef } from "../support/ref.ts";
 import { getJson, postTraces, type RunningServer } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
+import type {
+  AnalyticsTurnDetailBody,
+  TraceDetail,
+} from "../../app/src/generated/api/types.gen";
 
 export type Attr = string | number;
 
@@ -95,14 +97,14 @@ export async function ingestTrace(
 export async function readTurn(
   server: Pick<RunningServer, "baseUrl">,
   read: IngestedTrace,
-): Promise<TurnDetail> {
+): Promise<AnalyticsTurnDetailBody> {
   const detail = await getJson<TraceDetail>(
     server,
     read.cookie,
     `${apiOf(read.tenant)}/traces/${stableRef(read.tenant.environmentId, read.traceId)}`,
   );
   expect(detail.links.turns).toHaveLength(1);
-  return getJson<TurnDetail>(
+  return getJson<AnalyticsTurnDetailBody>(
     server,
     read.cookie,
     `${apiOf(read.tenant)}/turns/${detail.links.turns[0]?.ref}`,

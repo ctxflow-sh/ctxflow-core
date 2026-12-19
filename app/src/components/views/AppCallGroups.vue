@@ -6,7 +6,6 @@
  */
 
 import { ChevronRight } from "@lucide/vue";
-import type { AppCallGroup, AppCallsPage } from "#shared/data-views";
 import {
   Table,
   TableBody,
@@ -30,6 +29,10 @@ import {
   CARD_TABLE,
 } from "@/lib/table-cards";
 import { formatStat } from "@/lib/turn-view";
+import type {
+  AnalyticsAppCallGroup as AppCallGroup,
+  AnalyticsAppCallsPage as AppCallsPage,
+} from "@/generated/api/types.gen";
 
 defineProps<{
   page: AppCallsPage;

@@ -33,10 +33,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { pendingRejection } from "#shared/api-keys";
-import type { ApiKeySummary, CreatedApiKey } from "#shared/tenancy";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
 import { otlpEndpoint } from "@/lib/otlp";
+import {
+  createApiKeyMutation,
+  revokeApiKeyMutation,
+  rotateApiKeyMutation,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import type {
+  EnvkeysCreatedKeyBody as CreatedApiKey,
+  EnvkeysKeyBody as ApiKeySummary,
+} from "@/generated/api/types.gen";
 
 const props = defineProps<{ env: EnvironmentView }>();
 
@@ -50,15 +57,9 @@ const keyParams = {
   environmentId: props.env.environmentId,
 };
 // A created secret comes back once: it lives only in the refs of this page, cleared when its dialog closes.
-const createKey = useMutation(
-  orpc.projectEnvironments.apiKeys.create.mutationOptions(),
-);
-const rotateKey = useMutation(
-  orpc.projectEnvironments.apiKeys.rotate.mutationOptions(),
-);
-const revokeKey = useMutation(
-  orpc.projectEnvironments.apiKeys.revoke.mutationOptions(),
-);
+const createKey = useMutation(createApiKeyMutation());
+const rotateKey = useMutation(rotateApiKeyMutation());
+const revokeKey = useMutation(revokeApiKeyMutation());
 const keys = computed(() => props.env.keys.value);
 const now = useClientNow();
 
@@ -96,8 +97,8 @@ async function create(): Promise<void> {
   pending.value = true;
   try {
     const created = await createKey.mutateAsync({
-      ...keyParams,
-      name: createName.value,
+      path: keyParams,
+      body: { name: createName.value },
     });
     createdSecret.value = created.secret;
     createKey.reset();
@@ -133,9 +134,8 @@ async function rotate(): Promise<void> {
   pending.value = true;
   try {
     const created = await rotateKey.mutateAsync({
-      ...keyParams,
-      keyId: old.id,
-      name: rotateName.value,
+      path: { ...keyParams, keyId: old.id },
+      body: { name: rotateName.value },
     });
     rotated.value = created;
     rotateKey.reset();
@@ -154,7 +154,7 @@ async function revoke(key: ApiKeySummary): Promise<boolean> {
   if (pending.value) return false;
   pending.value = true;
   try {
-    await revokeKey.mutateAsync({ ...keyParams, keyId: key.id });
+    await revokeKey.mutateAsync({ path: { ...keyParams, keyId: key.id } });
     await props.env.recheck();
     return true;
   } catch (e) {

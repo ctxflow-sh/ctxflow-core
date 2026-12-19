@@ -8,7 +8,6 @@
 import { ref, computed, watch } from "vue";
 import { useRoute } from "vue-router";
 import { CalendarDays, ChevronDown } from "@lucide/vue";
-import type { IssueCounts } from "#shared/agent-read";
 import ChipGroup from "@/components/views/ChipGroup.vue";
 import FilterChip from "@/components/views/FilterChip.vue";
 import IssueFilter from "@/components/views/IssueFilter.vue";
@@ -23,12 +22,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import type { AnalyticsIssueCounts as IssueCounts } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   /** Conversations with each issue under the other filters; null while unknown (chips show no count). */
   issueCounts: IssueCounts | null;
   agents: { id: string; name: string | null; serviceName: string }[];
-  /** Filters that cannot be applied because their signal is absent (e.g. end user without S2). */
+  /** Filters that cannot be applied because their signal is absent (e.g. end user without identity). */
   disabled?: { user?: boolean };
   /** Render the stacked fields of the toolbar's sheet instead of the inline row. */
   inSheet?: boolean;
@@ -53,8 +53,8 @@ const DATE_MODES = [
 ] as const;
 
 const agentName = computed(() => {
-  const a = props.agents.find((x) => x.id === filters.value.agentId);
-  return a === undefined ? null : (a.name ?? a.serviceName);
+  const agent = props.agents.find((x) => x.id === filters.value.agentId);
+  return agent === undefined ? null : (agent.name ?? agent.serviceName);
 });
 const dateModeLabel = computed(
   () => DATE_MODES.find((m) => m.value === filters.value.dateMode)?.label ?? "",
@@ -88,7 +88,10 @@ function remove(key: string): void {
 const ALL_AGENTS = "all";
 const agentOptions = computed(() => [
   { id: ALL_AGENTS, label: "All agents" },
-  ...props.agents.map((a) => ({ id: a.id, label: a.name ?? a.serviceName })),
+  ...props.agents.map((agent) => ({
+    id: agent.id,
+    label: agent.name ?? agent.serviceName,
+  })),
 ]);
 function setDateMode(id: string): void {
   const mode = DATE_MODES.find((m) => m.value === id);
@@ -219,15 +222,15 @@ const BUTTON =
           All agents
         </button>
         <button
-          v-for="a in agents"
-          :key="a.id"
+          v-for="agent in agents"
+          :key="agent.id"
           type="button"
           class="rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
-          :aria-current="filters.agentId === a.id ? 'true' : undefined"
-          :data-testid="`filter-agent-${a.id}`"
-          @click="filters.agentId = a.id"
+          :aria-current="filters.agentId === agent.id ? 'true' : undefined"
+          :data-testid="`filter-agent-${agent.id}`"
+          @click="filters.agentId = agent.id"
         >
-          {{ a.name ?? a.serviceName }}
+          {{ agent.name ?? agent.serviceName }}
         </button>
       </PopoverContent>
     </Popover>

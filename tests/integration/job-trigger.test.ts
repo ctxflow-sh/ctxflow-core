@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import type { TurnText } from "../../shared/turn-text";
+import type { AnalyticsTurnText as TurnText } from "../../app/src/generated/api/types.gen";
 import {
   getJson,
   ingestFixture,

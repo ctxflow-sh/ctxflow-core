@@ -8,7 +8,10 @@ import {
 } from "./harness.ts";
 import { pipelineBody, type PipelineSpan } from "./pipeline-spans.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
-import type { RecordDetail, RecordWrite } from "../../shared/record-detail";
+import type {
+  RecordsDetailBody as RecordDetail,
+  RecordsWriteBody as RecordWrite,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;

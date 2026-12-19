@@ -2,9 +2,6 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import type { TurnDetail } from "../../shared/agent-read";
-import type { EnvironmentMetrics } from "../../shared/metrics";
-import { turnTextSchema, type TurnText } from "../../shared/turn-text";
 import {
   WINDOW,
   getJson,
@@ -24,6 +21,12 @@ import {
   type Credential,
   type World,
 } from "./world.ts";
+import type {
+  AnalyticsEnvironmentMetricsBody as EnvironmentMetrics,
+  AnalyticsTurnDetailBody,
+  AnalyticsTurnText,
+} from "../../app/src/generated/api/types.gen";
+import { zAnalyticsTurnText } from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -40,7 +43,7 @@ type Request = {
 const DOCUMENT_ID = /^retrieval\.documents\.(\d+)\.document\.id$/;
 
 /**
- * Adds text to a spike request in place, as an SDK sends it: the prompt and the
+ * Adds text to an agent-traces request in place, as an SDK sends it: the prompt and the
  * answer on each root span and the text of each retrieved document.
  */
 function addText(body: unknown): void {
@@ -80,7 +83,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-describe("text retention: the scheduled text:sweep", () => {
+describe("text retention: the text:sweep", () => {
   it("deletes expired text and leaves metrics and lineage intact", async () => {
     const tenant = await ingestFixture(admin, server, "ctxobs", {
       transform: addText,
@@ -111,7 +114,7 @@ describe("text retention: the scheduled text:sweep", () => {
     }
     const base = `/api/v1/environments/${tenant.environmentId}`;
     const read = async () => ({
-      turn: await getJson<TurnDetail>(
+      turn: await getJson<AnalyticsTurnDetailBody>(
         server,
         cookie,
         `${base}/turns/${expiring.ref}`,
@@ -121,12 +124,12 @@ describe("text retention: the scheduled text:sweep", () => {
         cookie,
         `${base}/metrics?${WINDOW}`,
       ),
-      text: await getJson<TurnText>(
+      text: await getJson<AnalyticsTurnText>(
         server,
         cookie,
         `${base}/turns/${expiring.ref}/text`,
       ),
-      keptText: await getJson<TurnText>(
+      keptText: await getJson<AnalyticsTurnText>(
         server,
         cookie,
         `${base}/turns/${kept.ref}/text`,
@@ -269,7 +272,7 @@ describe("text settings, store-text and the text sweep (T1, T2, T3, T4)", () => 
       `/api/v1/environments/${org.tenant.environmentId}/turns/${turnRef(trace)}/text`,
     );
     expect(res.status).toBe(200);
-    return turnTextSchema.parse(res.body);
+    return zAnalyticsTurnText.parse(res.body);
   };
   const dbText = (trace: string) =>
     admin<

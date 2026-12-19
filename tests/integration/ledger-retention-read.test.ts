@@ -1,7 +1,7 @@
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { exportLineSchema } from "../../shared/project-export";
-import { stableRef } from "../../server/utils/ref";
+import { exportLineSchema } from "./project-export-lines.ts";
+import { stableRef } from "../support/ref.ts";
 import {
   getRaw,
   postTraces,

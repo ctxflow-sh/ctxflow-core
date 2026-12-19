@@ -5,7 +5,6 @@
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { chainVerifyResponseSchema } from "../../shared/chain-verify";
 import { postTraces, startServer, type RunningServer } from "./harness.ts";
 import { seedSession, seedTenant, type Tenant } from "./seed.ts";
 import {
@@ -15,6 +14,7 @@ import {
   snapshotTenant,
   type World,
 } from "./world.ts";
+import { zLedgerVerifyBody } from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 /** Superuser connection with triggers off (`session_replication_role = replica`): the append-only triggers also stop the superuser. */
@@ -240,7 +240,7 @@ describe("ledger rows written by POST /v1/traces", () => {
 /*
  * Tampered chains stay in the shared database after the tests (the ledger is append-only, so the test cannot
  * repair them). They are harmless to the rest of the suite: every tenant of this file is a fresh one, and the
- * global jobs (the scheduled sweeps run through `runTaskUntil`) act per organization on what the retention
+ * global jobs (the sweeps run through `runTaskUntil`) act per organization on what the retention
  * and purge rules select (old events, deleted projects), which these young, live tenants do not match.
  * Chain verify is per environment, so a broken chain here never shows in another test's verify.
  */
@@ -375,7 +375,7 @@ describe("chain verify: tampering (done as superuser: a state the API cannot rea
 
       const res = await verifyRaw(cookie, t);
       expect(res.status).toBe(200);
-      expect(chainVerifyResponseSchema.parse(res.body)).toEqual({
+      expect(zLedgerVerifyBody.parse(res.body)).toEqual({
         ok: false,
         checked: 0,
         error: { seq, reason },
@@ -410,7 +410,7 @@ describe("chain verify: who may call it", () => {
       const res = await api(server, credential, "GET", path);
       if (ALLOWED.has(name)) {
         expect(res.status, name).toBe(200);
-        expect(chainVerifyResponseSchema.parse(res.body), name).toEqual({
+        expect(zLedgerVerifyBody.parse(res.body), name).toEqual({
           ok: true,
           checked: rows.length,
         });

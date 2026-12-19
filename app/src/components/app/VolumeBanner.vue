@@ -8,7 +8,7 @@ import { computed } from "vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
 import { formatDay } from "@/lib/format";
-import type { QuotaUsage } from "#shared/limits";
+import type { QuotaUsage } from "@/lib/quota-usage";
 
 const props = defineProps<{ usage: QuotaUsage }>();
 

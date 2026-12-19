@@ -7,7 +7,10 @@ import { computed } from "vue";
  */
 
 import { RouterLink } from "vue-router";
-import type { TurnDetail } from "#shared/agent-read";
+import type {
+  AnalyticsTurnDetailBody as TurnDetail,
+  AnalyticsTurnText as TurnText,
+} from "@/generated/api/types.gen";
 import { Badge } from "@/components/ui/badge";
 import AnswerLine from "@/components/views/AnswerLine.vue";
 import CallActivityLines from "@/components/views/CallActivityLines.vue";
@@ -28,7 +31,6 @@ import {
   lowNoRetrieval,
   type CallRow,
 } from "@/lib/turn-view";
-import type { TurnText } from "#shared/turn-text";
 import {
   DEFAULT_TEXT_SETTINGS,
   callTexts,

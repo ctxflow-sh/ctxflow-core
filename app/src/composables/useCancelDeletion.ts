@@ -1,7 +1,7 @@
 import { nextTick, ref } from "vue";
 import { toast } from "vue-sonner";
 import { errorMessage, errorStatus } from "@/lib/errors";
-import type { RestoreResult } from "#shared/purge";
+import type { PurgeRestoreResultBody as RestoreResult } from "@/generated/api/types.gen";
 
 /**
  * Cancel the deletion of a project, environment or organization in its grace period. A success says

@@ -4,11 +4,12 @@
  * `limit_reached` (the plan allows no more). Generic: it takes the failed request's error and shows
  * nothing for any other error, so a page can pass every error it gets.
  */
+import { ApiError } from "@/lib/errors";
 import { Gauge, Lock } from "@lucide/vue";
-import { ORPCError } from "@orpc/client";
 import { computed } from "vue";
 import { Button } from "@/components/ui/button";
-import { gateErrorSchema } from "#shared/entitlements";
+import type { LimitData } from "@/generated/api/types.gen";
+import type { ErrorData } from "#shared/generated/error-codes";
 
 const props = defineProps<{
   /** The error of a failed API call. */
@@ -21,11 +22,36 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [] }>();
 
-const reason = computed(() => {
-  if (!(props.error instanceof ORPCError)) return null;
-  const parsed = gateErrorSchema.safeParse(props.error.data);
-  return parsed.success ? parsed.data : null;
-});
+/** `data` of the 403 `LICENSE_REQUIRED`; no operation declares that error yet, so the OpenAPI document has no type for it and the error catalogue supplies it. */
+type FeatureData = ErrorData["LICENSE_REQUIRED"];
+
+/** The `data` of a refused request when it is a gate error, narrowed field by field. */
+function gateOf(data: unknown): FeatureData | LimitData | null {
+  if (typeof data !== "object" || data === null) return null;
+  if (
+    "code" in data &&
+    data.code === "feature_not_licensed" &&
+    "feature" in data &&
+    typeof data.feature === "string"
+  ) {
+    return { code: data.code, feature: data.feature };
+  }
+  if (
+    "code" in data &&
+    data.code === "limit_reached" &&
+    "limit" in data &&
+    typeof data.limit === "string" &&
+    "max" in data &&
+    typeof data.max === "number"
+  ) {
+    return { code: data.code, limit: data.limit, max: data.max };
+  }
+  return null;
+}
+
+const reason = computed(() =>
+  props.error instanceof ApiError ? gateOf(props.error.data) : null,
+);
 </script>
 
 <template>

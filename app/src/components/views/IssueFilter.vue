@@ -7,11 +7,11 @@
 import { RouterLink } from "vue-router";
 import type { LocationQuery } from "vue-router";
 import InfoPopover from "@/components/views/InfoPopover.vue";
-import type { OmissionCounts } from "#shared/agent-read";
 import type { OmissionKind } from "#shared/omissions";
 import { ISSUE_LIST, type IssueSlug } from "@/lib/issues";
 import { chipClass } from "@/lib/chip";
 import { TONE_TEXT } from "@/lib/state-tone";
+import type { AnalyticsOmissionCounts as OmissionCounts } from "@/generated/api/types.gen";
 
 const props = defineProps<{
   active: IssueSlug | null;

@@ -1,4 +1,8 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { GO_DIR, goBinaryPath } from "./server.ts";
 
 /** Fixed passwords of the test stack, set explicitly so a developer `.env` cannot change them. */
 const OWNER_PASSWORD = "ctxflow";
@@ -30,7 +34,34 @@ function compose(project: string, ...args: string[]): string {
 }
 
 /**
- * Real Postgres, migrated as the owner, and the app built once (`pnpm build`). With all three
+ * Builds the Go server once: the web app (vite) is bundled into the binary (`make spa`), and the
+ * test-only routes are compiled in with the `testbuild` tag. Go does not create its scratch dir, and
+ * /tmp may be a small tmpfs: default both dirs under ~/.cache and create them.
+ */
+function buildGoBinary(out: string): void {
+  const run = (command: string, args: string[], cwd?: string): void => {
+    execFileSync(command, args, { stdio: "inherit", cwd, env: goEnv });
+  };
+  const cache = join(homedir(), ".cache");
+  const goTmp = process.env.GOTMPDIR ?? join(cache, "go-tmp");
+  const goEnv = {
+    ...process.env,
+    GOTMPDIR: goTmp,
+    GOCACHE: process.env.GOCACHE ?? join(cache, "go-build"),
+  };
+  mkdirSync(goTmp, { recursive: true });
+  run("pnpm", ["exec", "vite", "build"]);
+  run("make", ["-C", GO_DIR, "spa"]);
+  run(
+    "go",
+    ["build", "-tags", "testbuild", "-o", out, "./cmd/ctxflow"],
+    GO_DIR,
+  );
+}
+
+/**
+ * Real Postgres, migrated as the owner by `ctxflow migrate`, and the Go server built once (or the
+ * prebuilt binary of `CTXFLOW_IT_GO_BIN`). With all three
  * `CTXFLOW_<kind>_{ADMIN,OWNER,APP}_URL` variables set (CI) the roles already exist
  * (docker/initdb/01-roles.sh) and that database is used; with only some of them set it is an
  * error. With none, starts the compose postgres under a project name unique to this run
@@ -67,18 +98,17 @@ export function setupStack(kind: "IT" | "E2E"): Stack {
       ownerUrl = `postgres://ctxflow:${OWNER_PASSWORD}@${at}`;
       appUrl = `postgres://ctxflow_app:${APP_PASSWORD}@${at}`;
     }
-    execFileSync("pnpm", ["db:migrate"], {
+    const bin = goBinaryPath();
+    if (
+      process.env.CTXFLOW_IT_GO_BIN === undefined ||
+      process.env.CTXFLOW_IT_GO_BIN === ""
+    ) {
+      buildGoBinary(bin);
+    }
+    // The schema is owned by the Go migrations (goose); the database starts empty.
+    execFileSync(bin, ["migrate"], {
       stdio: "inherit",
       env: { ...process.env, CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl },
-    });
-    execFileSync("pnpm", ["build"], {
-      stdio: "inherit",
-      // The test-only paid feature and routes are compiled in for test builds only.
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        CTXFLOW_TEST_BUILD: "1",
-      },
     });
     return { adminUrl, appUrl, down };
   } catch (error) {

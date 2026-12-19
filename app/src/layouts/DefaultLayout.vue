@@ -18,9 +18,14 @@ import { useSession } from "@/composables/useSession";
 import { useShell } from "@/composables/useShell";
 import { formatEpochDay, type LicenseBannerKind } from "@/lib/license-view";
 import { environmentKeysPath } from "@/lib/nav";
-import { orpc } from "@/lib/orpc";
 import { GRACE_SECONDS } from "#shared/license";
-import type { QuotaUsage } from "#shared/limits";
+import type { QuotaUsage } from "@/lib/quota-usage";
+
+import {
+  getRebuildStatusOptions,
+  getUsageQueryKey,
+} from "@/generated/api/@tanstack/vue-query.gen";
+import { getUsage } from "@/generated/api/sdk.gen";
 
 /** Moves focus to the main region (an in-page anchor alone would not move it with a client router). */
 function focusMain(): void {
@@ -69,13 +74,13 @@ const licenseNotice = computed<{
 // regains focus and every few minutes. It is not read on every route change. Failing to read it
 // just hides the banner.
 const USAGE_REFRESH_MS = 5 * 60_000;
-const usageOptions = orpc.instance.usage.get.queryOptions();
 const { data: usage, refetch: refreshUsage } = useQuery({
-  ...usageOptions,
   queryKey: computed(() => [
-    ...usageOptions.queryKey,
+    ...getUsageQueryKey(),
     session.value?.session.activeOrganizationId ?? null,
   ]),
+  queryFn: async ({ signal }) =>
+    (await getUsage({ signal, throwOnError: true })).data,
   enabled: computed(() => session.value?.session.activeOrganizationId != null),
   refetchInterval: USAGE_REFRESH_MS,
 });
@@ -89,7 +94,7 @@ const volume = computed<QuotaUsage | null>(() => {
 // anyone else), and polled only while some are pending, so the banner goes away by itself.
 const REBUILD_REFRESH_MS = 30_000;
 const { data: rebuild } = useQuery({
-  ...orpc.instance.rebuild.get.queryOptions(),
+  ...getRebuildStatusOptions(),
   enabled: canManageLicense,
   refetchInterval: (query) =>
     (query.state.data?.pending ?? 0) > 0 ? REBUILD_REFRESH_MS : false,

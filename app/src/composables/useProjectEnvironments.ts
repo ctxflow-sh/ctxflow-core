@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
-import { orpc } from "@/lib/orpc";
+import { listEnvironmentsOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 /**
  * Environments of a project with their ingest status. The shell, the environment views and the
@@ -14,9 +14,7 @@ export function useProjectEnvironments(
     computed(() => {
       const id = toValue(projectId);
       return {
-        ...orpc.projectEnvironments.environments.list.queryOptions({
-          input: { projectId: id ?? "" },
-        }),
+        ...listEnvironmentsOptions({ path: { projectId: id ?? "" } }),
         enabled: id !== null,
       };
     }),

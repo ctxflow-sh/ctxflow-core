@@ -21,14 +21,12 @@ import {
   type PipelineSpan,
 } from "./pipeline-spans.ts";
 import type {
-  EnvironmentCapabilities,
-  SignalCapability,
-} from "../../shared/capabilities";
-import type {
-  NeverChunkRow,
-  NeverDocumentRow,
-  NeverRetrieved,
-} from "../../shared/data-views";
+  AnalyticsEnvironmentCapabilitiesBody,
+  AnalyticsNeverChunkRow,
+  AnalyticsNeverDocumentRow,
+  AnalyticsNeverRetrievedBody,
+  AnalyticsSignalCapabilityBody,
+} from "../../app/src/generated/api/types.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -62,7 +60,7 @@ let counter = 0;
 /** A unique 16-hex id. */
 const uniqueId = () => (++counter).toString(16).padStart(16, "0");
 
-/** One chunk write or delete of an ingestion (`ingest.upsert` / `ingest.delete`): the chunk and its C1. */
+/** One chunk write or delete of an ingestion (`ingest.upsert` / `ingest.delete`): the chunk and its declared source. */
 interface IndexChange {
   index: string;
   chunk: string;
@@ -164,7 +162,7 @@ function retrievalBody(
   };
 }
 
-/** A turn with an agent span only (S1): no identity, no tool, no retrieval. */
+/** A turn with an agent span only: no identity, no tool, no retrieval. */
 function agentOnlyBody(time: string, day = DAY) {
   const id = uniqueId();
   return {
@@ -206,8 +204,8 @@ function neverRetrieved(
   tenant: Tenant,
   cookie: string,
   query = WINDOW,
-): Promise<NeverRetrieved> {
-  return getJson<NeverRetrieved>(
+): Promise<AnalyticsNeverRetrievedBody> {
+  return getJson<AnalyticsNeverRetrievedBody>(
     server,
     cookie,
     `/api/v1/environments/${tenant.environmentId}/data/never-retrieved?${query}`,
@@ -217,8 +215,8 @@ function neverRetrieved(
 function capabilities(
   tenant: Tenant,
   cookie: string,
-): Promise<EnvironmentCapabilities> {
-  return getJson<EnvironmentCapabilities>(
+): Promise<AnalyticsEnvironmentCapabilitiesBody> {
+  return getJson<AnalyticsEnvironmentCapabilitiesBody>(
     server,
     cookie,
     `/api/v1/environments/${tenant.environmentId}/capabilities`,
@@ -226,9 +224,9 @@ function capabilities(
 }
 
 function signalOf(
-  caps: EnvironmentCapabilities,
+  caps: AnalyticsEnvironmentCapabilitiesBody,
   signal: string,
-): SignalCapability {
+): AnalyticsSignalCapabilityBody {
   const found = caps.signals.find((s) => s.signal === signal);
   if (found === undefined) throw new Error(`no ${signal} in the capabilities`);
   return found;
@@ -291,7 +289,7 @@ const INDEX_EVENTS: IndexChange[] = [
   },
 ];
 
-const bySource = (a: NeverDocumentRow, b: NeverDocumentRow) =>
+const bySource = (a: AnalyticsNeverDocumentRow, b: AnalyticsNeverDocumentRow) =>
   `${a.sourceId}`.localeCompare(`${b.sourceId}`);
 
 describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () => {
@@ -318,7 +316,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       label: "1970-01-01 to 2100-01-01",
     });
     // Live in the range: c1 c2 c3 c4 c5 f1 (6). Retrieved: c1, c3. Never: c2 c4 c5 f1 (4).
-    // Retrieved ids: c1, c3, ghost; 2 of 3 are chunk ids of the index. S4: 3 of 3 retrievals.
+    // Retrieved ids: c1, c3, ghost; 2 of 3 are chunk ids of the index. Retrieval id coverage: 3 of 3 retrievals.
     expect(docs.result.status).toBe("partial");
     const content = docs.result.value;
     if (content === null) throw new Error("no value");
@@ -332,7 +330,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
       denominator: 3,
       ratio: 2 / 3,
     });
-    expect(content.guard.s4Coverage).toEqual({
+    expect(content.guard.retrievalIdCoverage).toEqual({
       numerator: 3,
       denominator: 3,
       ratio: 1,
@@ -385,7 +383,7 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     const chunks = await neverRetrieved(a, cookieA, `${WINDOW}&level=chunks`);
     const page = chunks.result.value?.page;
     if (page?.level !== "chunks") throw new Error("no chunk page");
-    const rows: NeverChunkRow[] = [...page.items].sort((x, y) =>
+    const rows: AnalyticsNeverChunkRow[] = [...page.items].sort((x, y) =>
       x.chunkId.localeCompare(y.chunkId),
     );
     expect(rows).toEqual([
@@ -632,8 +630,8 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(res.result.unlockedBy).toContain("document.id");
   });
 
-  it("is unavailable, with null figures and what unlocks it, without S4 or S9", async () => {
-    // S1 only: both signals are missing.
+  it("is unavailable, with null figures and what unlocks it, without retrieval ids or index writes", async () => {
+    // Agent turns only: both signals are missing.
     const bare = await seedTenant(admin, "never-s1");
     const cookieBare = await seedSession(admin, bare);
     await ingest(bare, [agentOnlyBody("10:00:00")]);
@@ -642,33 +640,33 @@ describe("never-retrieved (POST /v1/traces, GET .../data/never-retrieved)", () =
     expect(none.result.value).toBeNull();
     expect(none.result.unlockedBy).toContain("Retrieval with IDs");
     expect(none.result.unlockedBy).toContain("Index writes");
-    // The guide section of the first missing signal (S4).
+    // The guide section of the first missing signal (retrieval ids).
     expect(none.result.docsPath).toBe(
       "https://docs.ctxflow.sh/instrument/retrieval/#a-complete-rag-turn",
     );
 
-    // Retrieval with ids but no index writes: only S9 is missing.
-    const noIndex = await seedTenant(admin, "never-no-s9");
+    // Retrieval with ids but no index writes: only index writes is missing.
+    const noIndex = await seedTenant(admin, "never-no-index-writes");
     const cookieNoIndex = await seedSession(admin, noIndex);
     await ingest(noIndex, [retrievalBody("c1", "10:00:00")]);
-    const s9 = await neverRetrieved(noIndex, cookieNoIndex);
-    expect(s9.result.status).toBe("unavailable");
-    expect(s9.result.value).toBeNull();
-    expect(s9.result.unlockedBy).toContain("Index writes");
-    expect(s9.result.unlockedBy).not.toContain("Retrieval with IDs");
-    expect(s9.result.docsPath).toBe(
+    const indexWrites = await neverRetrieved(noIndex, cookieNoIndex);
+    expect(indexWrites.result.status).toBe("unavailable");
+    expect(indexWrites.result.value).toBeNull();
+    expect(indexWrites.result.unlockedBy).toContain("Index writes");
+    expect(indexWrites.result.unlockedBy).not.toContain("Retrieval with IDs");
+    expect(indexWrites.result.docsPath).toBe(
       "https://docs.ctxflow.sh/instrument/ingestion/",
     );
 
-    // Index events but no retrieval with ids: only S4 is missing.
-    const noRetrieval = await seedTenant(admin, "never-no-s4");
+    // Index events but no retrieval with ids: only retrieval ids is missing.
+    const noRetrieval = await seedTenant(admin, "never-no-retrieval-ids");
     const cookieNoRetrieval = await seedSession(admin, noRetrieval);
     await ingest(noRetrieval, [indexBody(INDEX_EVENTS)]);
-    const s4 = await neverRetrieved(noRetrieval, cookieNoRetrieval);
-    expect(s4.result.status).toBe("unavailable");
-    expect(s4.result.value).toBeNull();
-    expect(s4.result.unlockedBy).toContain("Retrieval with IDs");
-    expect(s4.result.unlockedBy).not.toContain("Index writes");
+    const retrievalIds = await neverRetrieved(noRetrieval, cookieNoRetrieval);
+    expect(retrievalIds.result.status).toBe("unavailable");
+    expect(retrievalIds.result.value).toBeNull();
+    expect(retrievalIds.result.unlockedBy).toContain("Retrieval with IDs");
+    expect(retrievalIds.result.unlockedBy).not.toContain("Index writes");
   });
 });
 
@@ -679,21 +677,21 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     await ingest(t, [indexBody(INDEX_EVENTS), retrievalBody("c1", "10:00:00")]);
     const caps = await capabilities(t, cookie);
     expect(caps.signals.map((s) => s.signal)).toEqual([
-      "S1",
-      "S2",
-      "S3",
-      "S4",
-      "S5",
-      "S6",
-      "S7",
-      "S8",
-      "S9",
-      "S10",
-      "S11",
+      "agent-turns",
+      "identity",
+      "tools",
+      "retrieval-ids",
+      "item-metadata",
+      "item-hash",
+      "usage",
+      "ingestion",
+      "index-writes",
+      "source-reads",
+      "target-system",
     ]);
 
     // The fields that were already there keep their meaning.
-    const s1 = signalOf(caps, "S1");
+    const s1 = signalOf(caps, "agent-turns");
     expect(s1.present).toBe(true);
     expect(s1.lastSeen).toBe("2027-01-15T09:59:59.000Z");
     expect(s1.unlockedBy).toBeNull();
@@ -702,8 +700,8 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     expect(s1.docsPath).toBeNull();
     expect(s1.stoppedDaysAgo).toBeNull();
 
-    const s9 = signalOf(caps, "S9");
-    expect(s9).toMatchObject({
+    const indexWrites = signalOf(caps, "index-writes");
+    expect(indexWrites).toMatchObject({
       present: true,
       state: "active",
       collected: true,
@@ -711,23 +709,23 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       unlockedBy: null,
       stoppedDaysAgo: null,
     });
-    expect(s9.unlocks).toContainEqual({
+    expect(indexWrites.unlocks).toContainEqual({
       kind: "view",
       id: "never-retrieved",
       label: "Never retrieved",
     });
 
-    const s4 = signalOf(caps, "S4");
-    expect(s4.unlocks).toContainEqual({
+    const retrievalIds = signalOf(caps, "retrieval-ids");
+    expect(retrievalIds.unlocks).toContainEqual({
       kind: "view",
       id: "never-retrieved",
       label: "Never retrieved",
     });
-    expect(s4.unlocks.map((u) => u.id)).toContain("C6");
+    expect(retrievalIds.unlocks.map((u) => u.id)).toContain("stale-context");
 
     // Collected but never seen: the integration and the guide section.
-    const s10 = signalOf(caps, "S10");
-    expect(s10).toMatchObject({
+    const sourceReads = signalOf(caps, "source-reads");
+    expect(sourceReads).toMatchObject({
       present: false,
       state: "never_seen",
       collected: true,
@@ -736,11 +734,11 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       emitsOnChange: true,
       docsPath: "https://docs.ctxflow.sh/instrument/ingestion/",
     });
-    expect(s10.unlockedBy).toContain("ingest.parse");
-    expect(s10.unlocks.map((u) => u.id)).toContain("C6");
+    expect(sourceReads.unlockedBy).toContain("ingest.parse");
+    expect(sourceReads.unlocks.map((u) => u.id)).toContain("stale-context");
 
-    // S7, S8 and S11 are never recorded by this version: no unlock that cannot happen.
-    for (const id of ["S7", "S8", "S11"]) {
+    // usage, ingestion and target system are never recorded by this version: no unlock that cannot happen.
+    for (const id of ["usage", "ingestion", "target-system"]) {
       const s = signalOf(caps, id);
       expect(s).toMatchObject({
         present: false,
@@ -753,7 +751,7 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     }
   });
 
-  it("marks S2-S6 as stopped when they were last seen over 7 days before the last turn", async () => {
+  it("marks identity to item content hash as stopped when they were last seen over 7 days before the last turn", async () => {
     const t = await seedTenant(admin, "caps-stopped");
     const cookie = await seedSession(admin, t);
     // Turn 1 (2027-01-01) has identity, a tool call and a retrieval; turn 2 (2027-01-15) is an agent span only.
@@ -762,11 +760,11 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       agentOnlyBody("10:00:00", "2027-01-15"),
     ]);
     const caps = await capabilities(t, cookie);
-    expect(signalOf(caps, "S1")).toMatchObject({
+    expect(signalOf(caps, "agent-turns")).toMatchObject({
       state: "active",
       stoppedDaysAgo: null,
     });
-    for (const id of ["S2", "S3", "S4"]) {
+    for (const id of ["identity", "tools", "retrieval-ids"]) {
       const s = signalOf(caps, id);
       // Turn 2 starts 14 days and 1 s after turn 1: 14 whole days.
       expect(s).toMatchObject({
@@ -779,11 +777,11 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       // Still present (the metrics keep their availability): unlockedBy stays null, as before.
       expect(s.unlockedBy).toBeNull();
     }
-    expect(signalOf(caps, "S3").docsPath).toBe(
+    expect(signalOf(caps, "tools").docsPath).toBe(
       "https://docs.ctxflow.sh/instrument/retrieval/#a-complete-rag-turn",
     );
     // Never sent: not stopped.
-    expect(signalOf(caps, "S5")).toMatchObject({
+    expect(signalOf(caps, "item-metadata")).toMatchObject({
       present: false,
       state: "never_seen",
       stoppedDaysAgo: null,
@@ -798,7 +796,7 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
       agentOnlyBody("10:00:00", "2027-01-15"),
     ]);
     const caps = await capabilities(t, cookie);
-    for (const id of ["S2", "S3", "S4"]) {
+    for (const id of ["identity", "tools", "retrieval-ids"]) {
       expect(signalOf(caps, id)).toMatchObject({
         state: "active",
         stoppedDaysAgo: null,
@@ -807,16 +805,19 @@ describe("capabilities (GET .../capabilities): collected, state, unlocks, docsPa
     }
   });
 
-  it("never marks S9 or S10 as stopped: index and source events arrive only on changes", async () => {
+  it("never marks index writes or source reads as stopped: index and source events arrive only on changes", async () => {
     const t = await seedTenant(admin, "caps-events");
     const cookie = await seedSession(admin, t);
     await ingest(t, [
       indexBody(INDEX_EVENTS),
       agentOnlyBody("10:00:00", "2027-02-20"),
     ]);
-    const s9 = signalOf(await capabilities(t, cookie), "S9");
+    const indexWrites = signalOf(await capabilities(t, cookie), "index-writes");
     // Its last event is 36 days before the last turn.
-    expect(s9).toMatchObject({ state: "active", stoppedDaysAgo: null });
+    expect(indexWrites).toMatchObject({
+      state: "active",
+      stoppedDaysAgo: null,
+    });
   });
 });
 

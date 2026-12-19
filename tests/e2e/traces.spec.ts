@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { postTraces } from "../integration/harness.ts";
+import { postTraces, shiftFixtureToNow } from "../integration/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 async function choose(
@@ -146,7 +146,9 @@ test("a user explores received traces and spans on desktop and mobile", async ({
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 720 });
-  const tenant = await seed.ingestedTenant("ctxobs");
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
   const [counts] = await admin<
     { evidence: number; projected: number; traces: number }[]
   >`
@@ -1092,7 +1094,9 @@ test("a trace opens in a split above the list, by click, by link and by the old 
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
-  const tenant = await seed.ingestedTenant("ctxobs");
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
   await seed.signIn(context, tenant);
   const explorer = `/projects/${tenant.projectId}/environments/${tenant.environmentId}/traces`;
   await page.goto(explorer);

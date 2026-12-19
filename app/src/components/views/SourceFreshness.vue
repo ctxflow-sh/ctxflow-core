@@ -25,6 +25,7 @@ import {
   documentName,
   documentNameClass,
   formatDateTime,
+  OBSERVER_LEVEL_LABEL,
   shortHash,
   versionLabel,
 } from "@/lib/format";
@@ -36,15 +37,16 @@ import {
   CARD_ROW,
   CARD_TABLE,
 } from "@/lib/table-cards";
-import type {
-  Figure,
-  SourceFreshness,
-  SourceRow,
-  SourcesTotals,
-} from "#shared/data-views";
+import type { Figure } from "@/lib/figure";
 import PanelEmpty from "@/components/views/PanelEmpty.vue";
+import type {
+  AnalyticsSourceFreshnessBody as SourceFreshness,
+  AnalyticsSourceRowBody as SourceRow,
+  AnalyticsSourcesTotalsBody as SourcesTotals,
+} from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
+
 const props = defineProps<{
   data: SourceFreshness;
   /** Page above the current one exists (the cursor trail is the page's). */
@@ -181,7 +183,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                 <span class="inline-flex items-center gap-1"
                   >Index<InfoPopover
                     label="Index"
-                    text="Level reported by the retired observers (older data only): N1 saw versions only, N2 also saw content hashes."
+                    text="Level reported by the retired observers (older data only): versions only, or versions and content hashes."
                     testid="sources-levels-info"
                     ><ul
                       class="flex flex-col gap-1"
@@ -196,7 +198,7 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                         <span class="truncate font-mono text-xs">{{
                           r.sourceId
                         }}</span><span class="font-mono text-xs">{{
-                          r.level
+                          OBSERVER_LEVEL_LABEL[r.level]
                         }}</span>
                       </li>
                     </ul></InfoPopover
@@ -300,8 +302,14 @@ function fig(k: keyof SourcesTotals): Figure<number> {
                   kind="na"
                   icon-only
                   word-below-md
-                  :label="r.level === 'N1' ? 'needs content hashes' : 'n/a'"
-                  :data-testid="r.level === 'N1' ? 'cell-needs-n2' : undefined"
+                  :label="
+                    r.level === 'versions-only' ? 'needs content hashes' : 'n/a'
+                  "
+                  :data-testid="
+                    r.level === 'versions-only'
+                      ? 'cell-needs-content-hashes'
+                      : undefined
+                  "
                 />
               </TableCell>
               <TableCell :class="[CARD_CELL, 'max-md:empty:hidden']">

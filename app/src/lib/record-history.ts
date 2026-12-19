@@ -1,4 +1,4 @@
-import type { RecordWrite } from "#shared/record-detail";
+import type { RecordsWriteBody as RecordWrite } from "@/generated/api/types.gen";
 
 /** The `version` query value of a write that declared no version. */
 const NO_VERSION_KEY = "none";

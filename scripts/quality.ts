@@ -1,5 +1,5 @@
 /**
- * Code-quality ratchet. Runs eslint (quality rules), jscpd, knip, the excess-docs check and
+ * Code-quality ratchet. Runs eslint (quality rules), jscpd (TypeScript and Go/SQL), knip, the excess-docs check and
  * `pnpm audit`, then compares the counts with `quality-baseline.json`.
  *
  * Usage: node scripts/quality.ts [--update | --ci]
@@ -18,11 +18,8 @@ import {
 import { join, relative } from "node:path";
 import ts from "typescript";
 
-const ROOTS = ["app", "server", "shared", "scripts"];
+const ROOTS = ["app", "shared", "scripts"];
 const EXCLUDED = [
-  "server/semconv/generated.ts",
-  "server/ingest/otlp.generated.d.ts",
-  "server/db/migrations/",
   "app/src/components/ui/", // vendored shadcn-vue generator output
 ];
 const BASELINE_FILE = "quality-baseline.json";
@@ -38,6 +35,7 @@ interface Report {
 /** Goal per metric prefix, shown next to the deltas. */
 const GOALS: ReadonlyArray<[string, string]> = [
   ["jscpd/duplicatedLinesPct", "< 3 %"],
+  ["jscpd-go/duplicatedLinesPct", "< 3 %"],
   ["eslint/jsdoc/require-jsdoc", "0"],
   ["docs/excess", "0"],
   ["eslint/sonarjs/cognitive-complexity", "0"],
@@ -115,13 +113,19 @@ interface JscpdReport {
   statistics: { total: { clones: number; percentage: number } };
 }
 
-function runJscpd(metrics: Record<string, number>): void {
-  run("pnpm", ["exec", "jscpd", "--config", ".jscpd.json"]);
+/** Runs jscpd with `config` and records its clones and duplicated-lines percentage under `prefix`. */
+function runJscpd(
+  metrics: Record<string, number>,
+  config: string,
+  reportDir: string,
+  prefix: string,
+): void {
+  run("pnpm", ["exec", "jscpd", "--config", config]);
   const r = JSON.parse(
-    readFileSync(join(OUT_DIR, "jscpd-report.json"), "utf8"),
+    readFileSync(join(reportDir, "jscpd-report.json"), "utf8"),
   ) as JscpdReport;
-  metrics["jscpd/clones"] = r.statistics.total.clones;
-  metrics["jscpd/duplicatedLinesPct"] =
+  metrics[`${prefix}/clones`] = r.statistics.total.clones;
+  metrics[`${prefix}/duplicatedLinesPct`] =
     Math.round(r.statistics.total.percentage * 100) / 100;
 }
 
@@ -212,7 +216,9 @@ function measure(): Report {
   mkdirSync(OUT_DIR, { recursive: true });
   const report: Report = { metrics: {}, advisories: [] };
   runEslint(report.metrics);
-  runJscpd(report.metrics);
+  runJscpd(report.metrics, ".jscpd.json", OUT_DIR, "jscpd");
+  // The Go core: hand-written Go and SQL (queries). The Go clone groups are also counted by go/tools/quality.
+  runJscpd(report.metrics, ".jscpd.go.json", join(OUT_DIR, "go"), "jscpd-go");
   runKnip(report.metrics);
   countExcessDocs(report.metrics);
   runAudit(report);

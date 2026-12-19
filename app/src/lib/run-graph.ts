@@ -4,14 +4,14 @@
  * texts and the path helpers of the run page. `run-layout.ts` places the projection on the canvas.
  * Pure; the page owns the data and the state.
  */
-import type {
-  ArtifactCount,
-  PipelineRunGraph,
-  RunGraphEdge,
-  RunGraphNode,
-} from "#shared/pipelines";
 import { countOf } from "@/lib/format";
 import type { CanvasEdge, CanvasNode } from "@/lib/graph-canvas";
+import type {
+  AnalyticsArtifactCount as ArtifactCount,
+  AnalyticsPipelineRunGraph as PipelineRunGraph,
+  AnalyticsRunGraphEdge as RunGraphEdge,
+  AnalyticsRunGraphNode as RunGraphNode,
+} from "@/generated/api/types.gen";
 
 /** Chips an expanded edge shows before its "more" chip. */
 export const EXPAND_MAX = 8;
@@ -194,8 +194,8 @@ export function pathOrder(
     waiting.set(e.to, (waiting.get(e.to) ?? 0) + 1);
   }
   const rank = (n: string): number => first.get(n) ?? Infinity;
-  const byTime = (a: string, b: string): number =>
-    rank(a) - rank(b) || a.localeCompare(b);
+  const byTime = (first: string, second: string): number =>
+    rank(first) - rank(second) || first.localeCompare(second);
   const out: string[] = [];
   const left = new Set(nodes);
   while (left.size > 0) {
@@ -220,7 +220,7 @@ export function highlightOf(
   const nodes = new Set<string>();
   for (const id of path.nodes) {
     nodes.add(id);
-    for (const a of up.get(id) ?? []) nodes.add(a);
+    for (const ancestor of up.get(id) ?? []) nodes.add(ancestor);
   }
   return { nodes, edges: new Set(path.edges) };
 }

@@ -3,16 +3,15 @@
  *
  * The demo agent is an external service. The core and the service talk through this protocol,
  * and the core owns it:
- * - the service API (`demoProtocolContract`), which the service implements and the core calls
- *   with `Authorization: Bearer <shared secret>`;
+ * - the service API (`GET /v1/health`, `GET` and `PUT /v1/projects/{projectId}`, with the shapes
+ *   below), which the service implements and the core calls with `Authorization: Bearer <shared secret>`;
  * - the embed token (`./token.ts`) that the core signs for the iframe and the service verifies;
  * - the `postMessage` messages between the iframe and the host page.
  *
  * The service keeps a pinned copy of this folder and its CI diffs it against the core, so these
- * files are self-contained: they import only `zod` and `@orpc/contract`, and use only WebCrypto
- * (they run on Node and on Cloudflare Workers).
+ * files are self-contained: they import only `zod`, and use only WebCrypto
+ * (they run wherever WebCrypto does).
  */
-import { oc } from "@orpc/contract";
 import { z } from "zod";
 
 export {
@@ -52,7 +51,7 @@ export const projectRegistrationSchema = z.object({
   tenantId: z.string().min(1).max(128),
   environmentId: z.uuid(),
   /**
-   * Same shape as `SECRET_RE` in `server/api-keys/api-keys.rules.ts`; keep both in step. Sent only
+   * Same shape as `secretRe` in `go/internal/apikeys/rules.go`; keep both in step. Sent only
    * when the service needs it (`needsKey`); the service keeps the one it has otherwise.
    */
   ingestKey: z
@@ -122,16 +121,3 @@ export type ProjectRegistration = z.infer<typeof projectRegistrationSchema>;
 export type ProjectState = z.infer<typeof projectStateSchema>;
 export type FrameMessage = z.infer<typeof frameMessageSchema>;
 export type HostMessage = z.infer<typeof hostMessageSchema>;
-
-/** The endpoints the service implements. */
-export const demoProtocolContract = {
-  health: oc.route({ method: "GET", path: "/v1/health" }).output(healthSchema),
-  project: oc
-    .route({ method: "GET", path: "/v1/projects/{projectId}" })
-    .input(z.object({ projectId: z.uuid() }))
-    .output(projectStateSchema),
-  register: oc
-    .route({ method: "PUT", path: "/v1/projects/{projectId}" })
-    .input(projectRegistrationSchema.extend({ projectId: z.uuid() }))
-    .output(projectStateSchema),
-};

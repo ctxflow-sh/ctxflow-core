@@ -7,7 +7,6 @@ import { useEnvironmentView } from "@/composables/useEnvironmentView";
 import { useViewLoading } from "@/composables/useViewLoading";
 import { useIssueCounts } from "@/composables/useIssueCounts";
 import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
-import { orpc } from "@/lib/orpc";
 import EnvironmentGate from "@/components/views/EnvironmentGate.vue";
 import UsageOverview from "@/components/views/UsageOverview.vue";
 import BusyRegion from "@/components/views/BusyRegion.vue";
@@ -16,6 +15,11 @@ import ViewError from "@/components/views/ViewError.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
 import RangePicker from "@/components/app/RangePicker.vue";
 import { Badge } from "@/components/ui/badge";
+import {
+  getDeliveredContextOptions,
+  getEnvironmentMetricsOptions,
+  getOmissionSummaryOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 const env = useEnvironmentView();
 useTitle(() => `Context quality · ${env.environmentName.value} · ctxflow`);
@@ -27,8 +31,9 @@ const {
   refresh: refreshMetrics,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.metrics.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getEnvironmentMetricsOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 const {
@@ -37,8 +42,9 @@ const {
   refresh: refreshOmissions,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envActivity.omissions.summary.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getOmissionSummaryOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 
@@ -48,8 +54,9 @@ const {
   refresh: refreshDelivered,
 } = useWindowRead(reads, {
   query: () =>
-    orpc.envReads.data.delivered.queryOptions({
-      input: { environmentId: env.environmentId, ...env.range.value },
+    getDeliveredContextOptions({
+      path: { environmentId: env.environmentId },
+      query: { ...env.range.value },
     }),
 });
 

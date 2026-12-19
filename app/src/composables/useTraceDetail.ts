@@ -1,9 +1,9 @@
-import { ORPCError } from "@orpc/client";
+import { ApiError } from "@/lib/errors";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch, type MaybeRefOrGetter, toValue } from "vue";
-import { traceRefParamsSchema } from "#shared/trace-read";
 import type { useEnvironmentView } from "@/composables/useEnvironmentView";
-import { orpc } from "@/lib/orpc";
+import { getTraceOptions } from "@/generated/api/@tanstack/vue-query.gen";
+import { zGetTracePath } from "@/generated/api/zod.gen";
 
 /**
  * Reads one trace of the environment for the trace split. A span the URL names is asked for with the
@@ -17,7 +17,7 @@ export function useTraceDetail(
 ) {
   const invalidRef = computed(
     () =>
-      !traceRefParamsSchema.safeParse({
+      !zGetTracePath.safeParse({
         environmentId: view.environmentId,
         traceRef: toValue(traceRef),
       }).success,
@@ -33,12 +33,12 @@ export function useTraceDetail(
   );
   const query = useQuery(
     computed(() => ({
-      ...orpc.envActivity.traces.get.queryOptions({
-        input: {
+      ...getTraceOptions({
+        path: {
           environmentId: view.environmentId,
           traceRef: toValue(traceRef),
-          span: wantedSpan.value,
         },
+        query: { span: wantedSpan.value },
       }),
       enabled: view.ready.value && !invalidRef.value,
     })),
@@ -53,7 +53,7 @@ export function useTraceDetail(
   );
   const failure = computed<unknown>(() =>
     invalidRef.value
-      ? new ORPCError("NOT_FOUND", { status: 404, message: "Trace not found" })
+      ? new ApiError("NOT_FOUND", { status: 404, message: "Trace not found" })
       : null,
   );
   return { ...query, invalidRef, failure };

@@ -1,10 +1,6 @@
 /** Helpers over the capabilities of an environment (`GET /capabilities`). */
-import {
-  SIGNALS,
-  SIGNAL_CATALOG,
-  type EnvironmentCapabilities,
-  type SignalId,
-} from "#shared/capabilities";
+import { SIGNALS, SIGNAL_CATALOG, type SignalId } from "#shared/capabilities";
+import type { AnalyticsEnvironmentCapabilitiesBody as EnvironmentCapabilities } from "@/generated/api/types.gen";
 
 /** A signal the environment lacks and the integration that unlocks it. */
 export interface MissingSignal {
@@ -42,7 +38,7 @@ export function missingSignals(
 
 /** An item that is not available and the signals it needs (a metric, an omission kind, a step). */
 export interface HiddenItem {
-  /** Short code or kind, e.g. `M4`. */
+  /** Metric id or omission kind, e.g. `tool-calls-linked`. */
   code: string;
   /** What is not available, e.g. "Tool calls attributed to a user and a conversation". */
   label: string;
@@ -56,32 +52,32 @@ export interface SignalGroup {
 
 /** How the environment lacks each signal, in the words of the group line ("this environment ..."). */
 export const SIGNAL_CAUSE: Record<SignalId, string> = {
-  S1: "reports no agent turns",
-  S2: "reports no session or user ids",
-  S3: "reports no tool spans",
-  S4: "reports no retriever spans with ids",
-  S5: "reports no metadata on the retrieved items",
-  S6: "reports no content hash of the items",
-  S7: "is not measured (the usage judgement was removed)",
-  S8: "reports no ingestion spans",
-  S9: "has no index writes from the ingestion",
-  S10: "has no source reads from the ingestion",
-  S11: "has no target system connector",
+  "agent-turns": "reports no agent turns",
+  identity: "reports no session or user ids",
+  tools: "reports no tool spans",
+  "retrieval-ids": "reports no retriever spans with ids",
+  "item-metadata": "reports no metadata on the retrieved items",
+  "item-hash": "reports no content hash of the items",
+  usage: "is not measured by this version",
+  ingestion: "reports no ingestion spans",
+  "index-writes": "has no index writes from the ingestion",
+  "source-reads": "has no source reads from the ingestion",
+  "target-system": "has no target system connector",
 };
 
 /** The part of the product each signal feeds, as the prefix of a group title ("Tool metrics"). */
 export const SIGNAL_SUBJECT: Record<SignalId, string> = {
-  S1: "Turn",
-  S2: "Identity",
-  S3: "Tool",
-  S4: "Retrieval",
-  S5: "Item metadata",
-  S6: "Content hash",
-  S7: "Usage",
-  S8: "Ingestion",
-  S9: "Index",
-  S10: "Source",
-  S11: "Target system",
+  "agent-turns": "Turn",
+  identity: "Identity",
+  tools: "Tool",
+  "retrieval-ids": "Retrieval",
+  "item-metadata": "Item metadata",
+  "item-hash": "Content hash",
+  usage: "Usage",
+  ingestion: "Ingestion",
+  "index-writes": "Index",
+  "source-reads": "Source",
+  "target-system": "Target system",
 };
 
 /**

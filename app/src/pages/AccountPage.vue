@@ -13,7 +13,10 @@ import { useClientNow } from "@/composables/useClientNow";
 import { useSession } from "@/composables/useSession";
 import { absoluteAppUrl } from "@/lib/app-url";
 import { errorMessage } from "@/lib/errors";
-import { orpc } from "@/lib/orpc";
+import {
+  getAccountDeleteImpactOptions,
+  getPasswordStatusOptions,
+} from "@/generated/api/@tanstack/vue-query.gen";
 
 useTitle("Account · ctxflow");
 
@@ -22,9 +25,7 @@ const now = useClientNow();
 const email = computed(() => session.value?.user.email ?? "");
 
 // `blockedBy` decides at once whether the button is on; opening the dialog reads it again.
-const { data, error, refetch } = useQuery(
-  orpc.org.account.deleteImpact.queryOptions(),
-);
+const { data, error, refetch } = useQuery(getAccountDeleteImpactOptions());
 const confirmOpen = ref(false);
 watch(confirmOpen, (isOpen) => {
   if (isOpen) void refetch();
@@ -32,7 +33,7 @@ watch(confirmOpen, (isOpen) => {
 
 // The card shows only when password sign-in is on and this account has a password (the server says).
 const { data: password, refetch: refetchPassword } = useQuery(
-  orpc.auth.password.get.queryOptions(),
+  getPasswordStatusOptions(),
 );
 const canChangePassword = computed(
   () => password.value?.enabled === true && password.value.set,

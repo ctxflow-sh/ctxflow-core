@@ -1,4 +1,4 @@
-import type { AppCallGroup } from "#shared/data-views";
+import type { AnalyticsAppCallGroup as AppCallGroup } from "@/generated/api/types.gen";
 
 /** The keys that are the identity of a group; the `group` query value of the App calls page. */
 export function groupKey(g: AppCallGroup): string {

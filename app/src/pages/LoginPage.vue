@@ -9,10 +9,10 @@ import LoginForm from "@/components/auth/LoginForm.vue";
 import { useAuthClient } from "@/composables/useAuthClient";
 import { useTerms } from "@/composables/useTerms";
 import { absoluteAppUrl } from "@/lib/app-url";
-import { orpc } from "@/lib/orpc";
 import { authProvidersQueryOptions } from "@/lib/query-client";
 import { oauthResumePath } from "@/lib/oauth-consent";
 import { safeNext } from "@/lib/safe-next";
+import { getInvitationPreviewOptions } from "@/generated/api/@tanstack/vue-query.gen";
 
 const props = defineProps<{
   /** The email to sign in as, read-only (an invitation page embeds this form for the invited address). */
@@ -55,9 +55,7 @@ const invitationId = computed(
 );
 const { data: invitationPreview } = useQuery(
   computed(() => ({
-    ...orpc.org.invitationPreview.get.queryOptions({
-      input: { id: invitationId.value ?? "" },
-    }),
+    ...getInvitationPreviewOptions({ path: { id: invitationId.value ?? "" } }),
     enabled: invitationId.value !== undefined && !props.embedded,
   })),
 );
@@ -80,7 +78,7 @@ const error = computed(() => {
   const code = route.query.error;
   if (typeof code !== "string") return undefined;
   if (TOKEN_ERRORS.has(code)) return "expired";
-  // OAuth refused for an unverified provider email: a new user (server/auth) or a link to an
+  // OAuth refused for an unverified provider email: a new user (the auth service) or a link to an
   // existing one (Better Auth).
   return OAUTH_UNVERIFIED.has(code) ? "unverified_email" : code;
 });

@@ -4,12 +4,6 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
 import { parseOrgRole, type OrgRole } from "../../shared/access";
 import {
-  createdPersonalTokenSchema,
-  createdServiceKeySchema,
-  personalTokenSummarySchema,
-  serviceKeySummarySchema,
-} from "../../shared/credentials";
-import {
   getRaw,
   postTraces,
   sendJson,
@@ -29,6 +23,12 @@ import {
   type World,
   type WorldOrg,
 } from "./world.ts";
+import {
+  zCredentialsCreatedPersonalToken,
+  zCredentialsCreatedServiceKey,
+  zCredentialsPersonalToken,
+  zCredentialsServiceKey,
+} from "../../app/src/generated/api/zod.gen";
 
 let admin: postgres.Sql;
 let server: RunningServer;
@@ -645,7 +645,7 @@ describe("service key lifecycle", () => {
       expiresInDays: 30,
     });
     expect(create.status).toBe(200);
-    const key = createdServiceKeySchema.parse(create.body);
+    const key = zCredentialsCreatedServiceKey.parse(create.body);
     expect(key.secret.startsWith("ctxs_")).toBe(true);
     expect(key).toMatchObject({
       name: "ci",
@@ -683,7 +683,7 @@ describe("service key lifecycle", () => {
     expect(changedTables(beforeA, afterA)).toEqual(["apikey"]);
     expect(afterB).toEqual(beforeB);
     const listed = z
-      .array(serviceKeySummarySchema)
+      .array(zCredentialsServiceKey)
       .parse((await api(server, owner, "GET", SERVICE_KEYS)).body);
     const { secret: _secret, ...summary } = key;
     expect(listed[0]).toEqual(summary);
@@ -706,7 +706,7 @@ describe("service key lifecycle", () => {
     expect(used2.rate_window_start).toEqual(used1.rate_window_start);
     const afterUse = (
       await api(server, owner, "GET", SERVICE_KEYS).then((r) =>
-        z.array(serviceKeySummarySchema).parse(r.body),
+        z.array(zCredentialsServiceKey).parse(r.body),
       )
     ).find((k) => k.id === key.id);
     expect(afterUse?.lastUsedAt).toBe(used2.last_request?.toISOString());
@@ -739,7 +739,7 @@ describe("service key lifecycle", () => {
       {},
     );
     expect(revoke.status).toBe(200);
-    const revoked = serviceKeySummarySchema.parse(revoke.body);
+    const revoked = zCredentialsServiceKey.parse(revoke.body);
     const revokedRow = await mustRow(key.id);
     expect(revokedRow.enabled).toBe(false);
     expect(revoked.revokedAt).toBe(revokedRow.updated_at.toISOString());
@@ -761,7 +761,7 @@ describe("service key lifecycle", () => {
       ),
     ).toEqual(["apikey"]);
     const listedRevoked = z
-      .array(serviceKeySummarySchema)
+      .array(zCredentialsServiceKey)
       .parse((await api(server, owner, "GET", SERVICE_KEYS)).body)
       .find((k) => k.id === key.id);
     expect(listedRevoked?.revokedAt).toBe(revoked.revokedAt);
@@ -775,7 +775,7 @@ describe("service key lifecycle", () => {
       {},
     );
     expect(repeat.status).toBe(200);
-    expect(serviceKeySummarySchema.parse(repeat.body).revokedAt).toBe(
+    expect(zCredentialsServiceKey.parse(repeat.body).revokedAt).toBe(
       revoked.revokedAt,
     );
     expect((await mustRow(key.id)).updated_at).toEqual(revokedRow.updated_at);
@@ -798,7 +798,7 @@ describe("service key lifecycle", () => {
       expiresInDays: 1,
     });
     expect(minted.status).toBe(200);
-    const key = createdServiceKeySchema.parse(minted.body);
+    const key = zCredentialsCreatedServiceKey.parse(minted.body);
     expect(
       (await api(server, { bearer: key.secret }, "GET", "/api/v1/projects"))
         .status,
@@ -815,7 +815,7 @@ describe("service key lifecycle", () => {
     expect(res.headers.get("www-authenticate")).toBe("Bearer");
     expect(await credentialRow(key.id)).toBeUndefined();
     const listed = z
-      .array(serviceKeySummarySchema)
+      .array(zCredentialsServiceKey)
       .parse((await api(server, owner, "GET", SERVICE_KEYS)).body);
     expect(listed.map((k) => k.id)).not.toContain(key.id);
   });
@@ -833,7 +833,7 @@ describe("personal token lifecycle", () => {
       expiresInDays: 7,
     });
     expect(create.status).toBe(200);
-    const token = createdPersonalTokenSchema.parse(create.body);
+    const token = zCredentialsCreatedPersonalToken.parse(create.body);
     expect(token.secret.startsWith("ctxp_")).toBe(true);
     expect(token).toMatchObject({
       name: "scripts",
@@ -864,7 +864,7 @@ describe("personal token lifecycle", () => {
     expect(changedTables(beforeA, afterA)).toEqual([PERSONAL_TOKENS]);
     expect(afterB).toEqual(beforeB);
     const list = z
-      .array(personalTokenSummarySchema)
+      .array(zCredentialsPersonalToken)
       .parse((await api(server, owner, "GET", PERSONAL)).body);
     const { secret: _secret, ...summary } = token;
     expect(list[0]).toEqual(summary);
@@ -877,7 +877,7 @@ describe("personal token lifecycle", () => {
     expect(used.request_count).toBe(1);
     expect(used.last_request).not.toBeNull();
     const listedUsed = z
-      .array(personalTokenSummarySchema)
+      .array(zCredentialsPersonalToken)
       .parse((await api(server, owner, "GET", PERSONAL)).body)
       .find((t) => t.id === token.id);
     expect(listedUsed?.lastUsedAt).toBe(used.last_request?.toISOString());
@@ -927,7 +927,7 @@ describe("personal token lifecycle", () => {
       {},
     );
     expect(revoke.status).toBe(200);
-    const revoked = personalTokenSummarySchema.parse(revoke.body);
+    const revoked = zCredentialsPersonalToken.parse(revoke.body);
     const revokedRow = await mustRow(token.id);
     expect(revokedRow.enabled).toBe(false);
     expect(revoked.revokedAt).toBe(revokedRow.updated_at.toISOString());
@@ -940,7 +940,7 @@ describe("personal token lifecycle", () => {
       changedTables(afterA, await snapshotTenant(admin, A.tenant.tenantId)),
     ).toEqual([PERSONAL_TOKENS]);
     const listedRevoked = z
-      .array(personalTokenSummarySchema)
+      .array(zCredentialsPersonalToken)
       .parse((await api(server, owner, "GET", PERSONAL)).body)
       .find((t) => t.id === token.id);
     expect(listedRevoked?.revokedAt).toBe(revoked.revokedAt);
@@ -960,7 +960,7 @@ describe("personal token lifecycle", () => {
       expiresInDays: 1,
     });
     expect(minted.status).toBe(200);
-    const token = createdPersonalTokenSchema.parse(minted.body);
+    const token = zCredentialsCreatedPersonalToken.parse(minted.body);
     await admin`update apikey set expires_at = now() - interval '1 minute' where id = ${token.id}`;
     const res = await api(
       server,
@@ -971,7 +971,7 @@ describe("personal token lifecycle", () => {
     expectError(res, 401, "UNAUTHORIZED");
     expect(await credentialRow(token.id)).toBeUndefined();
     const list = z
-      .array(personalTokenSummarySchema)
+      .array(zCredentialsPersonalToken)
       .parse((await api(server, owner, "GET", PERSONAL)).body);
     expect(list.map((t) => t.id)).not.toContain(token.id);
   });
@@ -980,7 +980,7 @@ describe("personal token lifecycle", () => {
     const { A, B } = world;
     const ids = async (cookie: string): Promise<string[]> =>
       z
-        .array(personalTokenSummarySchema)
+        .array(zCredentialsPersonalToken)
         .parse((await api(server, { cookie }, "GET", PERSONAL)).body)
         .map((t) => t.id);
     const owner = await ids(A.cookies.owner);
@@ -1029,7 +1029,7 @@ describe("rate limit on every route a key can reach", () => {
         { name: "rl", role: "admin" },
       );
       expect(minted.status).toBe(200);
-      const key = createdServiceKeySchema.parse(minted.body);
+      const key = zCredentialsCreatedServiceKey.parse(minted.body);
       const [beforeA, beforeB] = await snapshots();
       await awaitWindowRoom();
       await admin`update apikey set request_count = 600, rate_prev_count = 0, rate_window_start = to_timestamp(floor(extract(epoch from now()) / 60) * 60) where id = ${key.id}`;
@@ -1074,7 +1074,7 @@ describe("roles on the credential endpoints", () => {
       );
       if (code === null) {
         expect(res.status).toBe(200);
-        const key = createdServiceKeySchema.parse(res.body);
+        const key = zCredentialsCreatedServiceKey.parse(res.body);
         expect(
           JSON.parse((await mustRow(key.id)).metadata ?? "{}"),
         ).toMatchObject({
@@ -1111,7 +1111,7 @@ describe("roles on the credential endpoints", () => {
         { name: "to-revoke", role: "viewer" },
       );
       expect(minted.status).toBe(200);
-      const key = createdServiceKeySchema.parse(minted.body);
+      const key = zCredentialsCreatedServiceKey.parse(minted.body);
       const [beforeA, beforeB] = await snapshots();
       const res = await api(
         server,
@@ -1153,7 +1153,7 @@ describe("roles on the credential endpoints", () => {
       });
       if (status === 200) {
         expect(res.status).toBe(200);
-        const token = createdPersonalTokenSchema.parse(res.body);
+        const token = zCredentialsCreatedPersonalToken.parse(res.body);
         expect((await mustRow(token.id)).reference_id).toBe(
           A.userIds[roleOf(name)],
         );
@@ -1192,7 +1192,7 @@ describe("role ceiling of a service key", () => {
       );
       if (status === 200) {
         expect(res.status).toBe(200);
-        const key = createdServiceKeySchema.parse(res.body);
+        const key = zCredentialsCreatedServiceKey.parse(res.body);
         expect(key.role).toBe(asked);
         expect(
           JSON.parse((await mustRow(key.id)).metadata ?? "{}"),
@@ -1235,7 +1235,8 @@ describe("expiry of a service key and of a personal token", () => {
     });
     expect(max.status).toBe(200);
     expectDaysFromNow(
-      (await mustRow(createdServiceKeySchema.parse(max.body).id)).expires_at,
+      (await mustRow(zCredentialsCreatedServiceKey.parse(max.body).id))
+        .expires_at,
       90,
     );
     const def = await api(server, owner, "POST", SERVICE_KEYS, {
@@ -1244,7 +1245,8 @@ describe("expiry of a service key and of a personal token", () => {
     });
     expect(def.status).toBe(200);
     expectDaysFromNow(
-      (await mustRow(createdServiceKeySchema.parse(def.body).id)).expires_at,
+      (await mustRow(zCredentialsCreatedServiceKey.parse(def.body).id))
+        .expires_at,
       90,
     );
     const [beforeA, beforeB] = await snapshots();
@@ -1271,7 +1273,8 @@ describe("expiry of a service key and of a personal token", () => {
     );
     expect(res.status).toBe(200);
     expectDaysFromNow(
-      (await mustRow(createdPersonalTokenSchema.parse(res.body).id)).expires_at,
+      (await mustRow(zCredentialsCreatedPersonalToken.parse(res.body).id))
+        .expires_at,
       365,
     );
   });
@@ -1407,7 +1410,7 @@ describe("another organization's credentials", () => {
     const { A, B } = world;
     const owner = { cookie: A.cookies.owner };
     const listed = z
-      .array(serviceKeySummarySchema)
+      .array(zCredentialsServiceKey)
       .parse((await api(server, owner, "GET", SERVICE_KEYS)).body)
       .map((k) => k.id);
     expect(listed).toContain(A.serviceKeys.admin.id);

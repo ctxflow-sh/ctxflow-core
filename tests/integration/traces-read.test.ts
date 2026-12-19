@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import postgres from "postgres";
+import { goBinaryPath } from "../support/server.ts";
 import { afterAll, beforeAll, expect, inject, it } from "vitest";
 import {
   getRaw,
@@ -539,16 +540,16 @@ it("isolates tenants, reads write no span rows, rejects invalid reads without wa
   expect(await count()).toBe(0);
   // The rebuild is the command itself, as the app role (row-level security applies).
   await run(
-    "pnpm",
+    goBinaryPath(),
     [
-      "span:rebuild",
+      "span",
+      "rebuild",
       "--environment",
       a.tenant.environmentId,
       "--batch-size",
       "400",
     ],
     {
-      cwd: new URL("../..", import.meta.url),
       env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
     },
   );
@@ -599,10 +600,13 @@ it("drops the projection tag when an append finds another tag, so the rebuild pr
   await upload(tenant, [makeSpan(60, 3)]);
   expect(await tagOf()).toBeNull();
   expect(await listed(current)).toBe(1);
-  await run("pnpm", ["span:rebuild", "--environment", chain.environment], {
-    cwd: new URL("../..", import.meta.url),
-    env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
-  });
+  await run(
+    goBinaryPath(),
+    ["span", "rebuild", "--environment", chain.environment],
+    {
+      env: { ...process.env, CTXFLOW_DATABASE_URL: inject("appUrl") },
+    },
+  );
   expect(await tagOf()).toBe(current);
   expect(await listed(current)).toBe(0);
 }, 120_000);
@@ -901,10 +905,6 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
       const path = `${base(tenant)}/${endpoint}?sort=${sort}&limit=1&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
       const first = await page(cookie, path);
       expect(first.nextCursor).toBeTruthy();
-      const next = await page(
-        cookie,
-        `${path}&cursor=${encodeURIComponent(first.nextCursor!)}`,
-      );
       const last = first.items[0]!;
       const old = encode({
         v: 1,
@@ -921,11 +921,14 @@ it("emits bounded v2 cursors and rejects invalid, stale or cross-endpoint sort a
               : (last as Item & { lastReceivedAt: string }).lastReceivedAt,
         ref: endpoint === "spans" ? last.spanRef : last.traceRef,
       });
-      const legacy = await page(
+      // A version 1 cursor is no longer read: it gets the invalid-cursor error.
+      const legacy = await getRaw(
+        server,
         cookie,
         `${path}&cursor=${encodeURIComponent(old)}`,
       );
-      expect(legacy.items).toEqual(next.items);
+      expect(legacy.status).toBe(400);
+      expect(await legacy.json()).toMatchObject({ code: "VALIDATION" });
     }
     for (const sort of ["name_asc", "service_asc"]) {
       const q = "Long";

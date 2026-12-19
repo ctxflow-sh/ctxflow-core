@@ -8,7 +8,6 @@ import { useEnvPathOf } from "@/composables/useEnvPathOf";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { RouteLocationRaw } from "vue-router";
-import type { ActionCall } from "#shared/actions";
 import InfoPopover from "@/components/views/InfoPopover.vue";
 import {
   Table,
@@ -37,6 +36,7 @@ import {
   CARD_TABLE,
   TIGHT,
 } from "@/lib/table-cards";
+import type { AnalyticsActionCallBody as ActionCall } from "@/generated/api/types.gen";
 
 const pathOf = useEnvPathOf();
 const props = defineProps<{

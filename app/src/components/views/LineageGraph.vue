@@ -26,7 +26,7 @@ import {
 } from "@lucide/vue";
 import { useMediaQuery, useMounted } from "@vueuse/core";
 import type { Component } from "vue";
-import type { TurnDetail } from "#shared/agent-read";
+import type { AnalyticsTurnDetailBody as TurnDetail } from "@/generated/api/types.gen";
 import LazyFlowCanvas from "@/components/views/LazyFlowCanvas.vue";
 import GraphLegend from "@/components/views/GraphLegend.vue";
 import GraphNodeCard from "@/components/views/GraphNodeCard.vue";
@@ -70,7 +70,7 @@ const emit = defineEmits<{ pick: [ref: string]; clear: [] }>();
 
 /**
  * Phone width (Tailwind `sm`): the graph turns vertical and groups the chunks by document. It
- * only counts once mounted, so the first client render equals the server render.
+ * only counts once mounted, so the first render equals the one before mount.
  */
 const mounted = useMounted();
 const phoneQuery = useMediaQuery("(max-width: 639px)");
