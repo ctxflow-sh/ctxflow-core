@@ -39,12 +39,6 @@ func path(projectID, suffix string) string { return harness.ProjectsPath + "/" +
 
 func (f *suite) owner() harness.Credential { return f.w.A.As(harness.RoleOwner) }
 
-// call sends a request of the suite to the default server.
-func (f *suite) call(t *testing.T, cred harness.Credential, method, route string, body any) harness.Resp {
-	t.Helper()
-	return harness.API(t, f.s, cred, method, route, body)
-}
-
 // countProjects is the number of project rows of the tenant, deleted ones included.
 func countProjects(t *testing.T, tenantID string) int {
 	t.Helper()
@@ -54,7 +48,7 @@ func countProjects(t *testing.T, tenantID string) int {
 // listProjects reads GET /projects as cred and checks the body against the contract.
 func (f *suite) listProjects(t *testing.T, cred harness.Credential) []harness.Project {
 	t.Helper()
-	r := f.call(t, cred, http.MethodGet, harness.ProjectsPath, nil).RequireStatus(t, http.StatusOK)
+	r := harness.API(t, f.s, cred, http.MethodGet, harness.ProjectsPath, nil).RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
 	return harness.Decode[[]harness.Project](t, r)
 }
@@ -62,7 +56,7 @@ func (f *suite) listProjects(t *testing.T, cred harness.Credential) []harness.Pr
 // getProject reads one project as cred and checks the body against the contract.
 func (f *suite) getProject(t *testing.T, cred harness.Credential, id string) harness.Project {
 	t.Helper()
-	r := f.call(t, cred, http.MethodGet, path(id, ""), nil).RequireStatus(t, http.StatusOK)
+	r := harness.API(t, f.s, cred, http.MethodGet, path(id, ""), nil).RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
 	return harness.Decode[harness.Project](t, r)
 }

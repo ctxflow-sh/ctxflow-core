@@ -36,7 +36,7 @@ func (l *lineageSuite) postDeleteEvents(t *testing.T, tenant harness.Tenant) {
 }
 
 // lineage is the lineage of the item in the detail of its turn; the test fails when the turn does not hold the item.
-func (l *lineageSuite) lineage(t *testing.T) map[string]any {
+func (l *lineageSuite) lineage(t *testing.T) harness.Lineage {
 	t.Helper()
 	detail := harness.GetJSON[harness.TurnDetail](t, l.s, l.cookie, "/api/v1/environments/"+l.a.EnvironmentID+"/turns/"+l.turnRef)
 	var items []harness.ContextItem
@@ -77,8 +77,8 @@ func TestLineageTenantIsolation(t *testing.T) {
 		l.postDeleteEvents(t, l.a)
 		after := l.lineage(t)
 		// A deletion between the last ingest event and the retrieval makes the item stale.
-		harness.Equal(t, "source state before", before["sourceState"], any("current"))
-		harness.Equal(t, "source state after", after["sourceState"], any("stale"))
-		harness.Equal(t, "source reason after", after["sourceReasonCode"], any("source_deleted"))
+		harness.Equal(t, "source state before", before.SourceState, "current")
+		harness.Equal(t, "source state after", after.SourceState, "stale")
+		harness.Equal(t, "source reason after", after.SourceReasonCode, "source_deleted")
 	})
 }

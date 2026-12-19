@@ -82,15 +82,10 @@ func (cs *credSuite) owner() harness.Credential {
 	return harness.Credential{Cookie: cs.w.A.Cookies[harness.RoleOwner]}
 }
 
-func (cs *credSuite) call(t *testing.T, cred harness.Credential, method, path string, body any) harness.Resp {
-	t.Helper()
-	return harness.API(t, cs.s, cred, method, path, body)
-}
-
 // withKey sends a request with Authorization: Bearer <secret> and nothing else (no cookie, no Origin).
 func (cs *credSuite) withKey(t *testing.T, secret, method, path string, body any) harness.Resp {
 	t.Helper()
-	return cs.call(t, harness.Credential{Bearer: secret}, method, path, body)
+	return harness.API(t, cs.s, harness.Credential{Bearer: secret}, method, path, body)
 }
 
 func (cs *credSuite) get(t *testing.T, secret, path string) harness.Resp {
@@ -107,13 +102,13 @@ func tenantWithOwner(t *testing.T, label string) (harness.Tenant, string) {
 
 func (cs *credSuite) createServiceKey(t *testing.T, cookie string, body map[string]any) createdServiceKey {
 	t.Helper()
-	return harness.OK[createdServiceKey](t, cs.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, serviceKeysPath, body))
+	return harness.OK[createdServiceKey](t, harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodPost, serviceKeysPath, body))
 }
 
 func (cs *credSuite) createPersonalToken(t *testing.T, cookie string) createdPersonalToken {
 	t.Helper()
 	body := map[string]any{"name": "it", "expiresInDays": 30}
-	return harness.OK[createdPersonalToken](t, cs.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, personalPath, body))
+	return harness.OK[createdPersonalToken](t, harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodPost, personalPath, body))
 }
 
 // keepAnOwner seeds another owner, so that the organization may lose its first owner (the database keeps one owner).
@@ -173,10 +168,10 @@ func assertDaysFromNow(t *testing.T, row harness.Doc, days int) {
 // serviceKeys lists the service keys of A as owner.
 func (cs *credSuite) serviceKeys(t *testing.T) []serviceKey {
 	t.Helper()
-	return harness.OK[[]serviceKey](t, cs.call(t, cs.owner(), http.MethodGet, serviceKeysPath, nil))
+	return harness.OK[[]serviceKey](t, harness.API(t, cs.s, cs.owner(), http.MethodGet, serviceKeysPath, nil))
 }
 
 func (cs *credSuite) personalTokens(t *testing.T, cookie string) []personalToken {
 	t.Helper()
-	return harness.OK[[]personalToken](t, cs.call(t, harness.Credential{Cookie: cookie}, http.MethodGet, personalPath, nil))
+	return harness.OK[[]personalToken](t, harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodGet, personalPath, nil))
 }

@@ -47,8 +47,8 @@ func StringList(key string, values []string) KeyValue {
 	return arrayAttribute(key, items)
 }
 
-// intList makes an OTLP int-array attribute (the integers travel as decimal text).
-func intList(key string, values []int) KeyValue {
+// IntList makes an OTLP int-array attribute (the integers travel as decimal text).
+func IntList(key string, values []int) KeyValue {
 	items := make([]any, len(values))
 	for i, v := range values {
 		items[i] = map[string]any{"intValue": strconv.Itoa(v)}
@@ -236,7 +236,7 @@ func StepSpan(o StepOptions) OTLPSpan {
 		derived = derived || counts[i] != 0
 	}
 	if derived {
-		attrs = append(attrs, intList("ctxflow.step.output_derived_counts", counts), intList("ctxflow.step.output_derived_from", flat))
+		attrs = append(attrs, IntList("ctxflow.step.output_derived_counts", counts), IntList("ctxflow.step.output_derived_from", flat))
 	}
 	if o.Truncated {
 		attrs = append(attrs, Attribute("ctxflow.step.truncated", true))

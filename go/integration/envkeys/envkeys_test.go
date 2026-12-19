@@ -70,14 +70,9 @@ func (k *ingestKeys) path(org harness.WorldOrg) string {
 	return "/api/v1/projects/" + org.Tenant.ProjectID + "/environments/" + org.Tenant.EnvironmentID + "/api-keys"
 }
 
-func (k *ingestKeys) call(t *testing.T, cred harness.Credential, method, path string, body any) harness.Resp {
-	t.Helper()
-	return harness.API(t, k.s, cred, method, path, body)
-}
-
 func (k *ingestKeys) list(t *testing.T, cred harness.Credential, org harness.WorldOrg) []keyBody {
 	t.Helper()
-	return harness.OK[[]keyBody](t, k.call(t, cred, http.MethodGet, k.path(org), nil))
+	return harness.OK[[]keyBody](t, harness.API(t, k.s, cred, http.MethodGet, k.path(org), nil))
 }
 
 // listed is the key with the id in the list of org, as owner; the test fails when the list does not show it.
@@ -88,17 +83,17 @@ func (k *ingestKeys) listed(t *testing.T, org harness.WorldOrg, id string) keyBo
 
 func (k *ingestKeys) create(t *testing.T, cred harness.Credential, org harness.WorldOrg, name string) createdKey {
 	t.Helper()
-	return harness.OK[createdKey](t, k.call(t, cred, http.MethodPost, k.path(org), map[string]any{"name": name}))
+	return harness.OK[createdKey](t, harness.API(t, k.s, cred, http.MethodPost, k.path(org), map[string]any{"name": name}))
 }
 
 func (k *ingestKeys) rotate(t *testing.T, cred harness.Credential, org harness.WorldOrg, id, name string) harness.Resp {
 	t.Helper()
-	return k.call(t, cred, http.MethodPost, k.path(org)+"/"+id+"/rotate", map[string]any{"name": name})
+	return harness.API(t, k.s, cred, http.MethodPost, k.path(org)+"/"+id+"/rotate", map[string]any{"name": name})
 }
 
 func (k *ingestKeys) revoke(t *testing.T, cred harness.Credential, org harness.WorldOrg, id string) harness.Resp {
 	t.Helper()
-	return k.call(t, cred, http.MethodPost, k.path(org)+"/"+id+"/revoke", map[string]any{})
+	return harness.API(t, k.s, cred, http.MethodPost, k.path(org)+"/"+id+"/revoke", map[string]any{})
 }
 
 // owner is the session of the owner of organization A.
@@ -213,7 +208,7 @@ func (k *ingestKeys) stepCreate(t *testing.T, w *walkState) {
 	harness.Equal(t, "the environment", harness.RowDoc(t, "environment", a.Tenant.EnvironmentID), env)
 	harness.AssertUnchanged(t, k.w.B.Tenant.TenantID, w.beforeB)
 
-	resp := k.call(t, k.owner(), http.MethodGet, k.path(a), nil)
+	resp := harness.API(t, k.s, k.owner(), http.MethodGet, k.path(a), nil)
 	list := harness.OK[[]keyBody](t, resp)
 	harness.Equal(t, "first listed key", harness.First(t, list, "key list"), w.k1.keyBody)
 	if body := string(resp.Body); strings.Contains(body, w.k1.Secret) || strings.Contains(body, sha256Hex(w.k1.Secret)) {

@@ -71,10 +71,13 @@ func RetrievalSpan(tool string, o SpanOptions, ids, hashes []string) OTLPSpan {
 }
 
 // HTTPSpan is an HTTP client call: GET /v1/items of api.example.test, answered 200. Its kind is client.
-func HTTPSpan(o SpanOptions) OTLPSpan {
+func HTTPSpan(o SpanOptions) OTLPSpan { return HTTPSpanTo(o, "/v1/items") }
+
+// HTTPSpanTo is HTTPSpan with the url.template of the call.
+func HTTPSpanTo(o SpanOptions, urlTemplate string) OTLPSpan {
 	o.Kind = 3
 	return NewSpan(withAttributes(o, "GET", Attribute("http.request.method", "GET"), Attribute("server.address", "api.example.test"),
-		Attribute("url.template", "/v1/items"), Attribute("http.response.status_code", 200)))
+		Attribute("url.template", urlTemplate), Attribute("http.response.status_code", 200)))
 }
 
 // AgentsInSteps is the spans of a trace with two steps and agents inside them: extract holds two sibling agents, each
@@ -98,7 +101,7 @@ func AgentsInSteps(trace int, withKeys bool) []OTLPSpan {
 	return []OTLPSpan{
 		step("extract", 1, 0, 4000),
 		AgentSpan("researcher", at(2, 1, 100, 1500, conversation)),
-		RetrievalSpan("search", at(3, 2, 200, 900), []string{"c-1", "c-2"}, []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}),
+		RetrievalSpan("search", at(3, 2, 200, 900), []string{"c-1", "c-2"}, []string{HexHash("a"), HexHash("b")}),
 		HTTPSpan(at(4, 3, 300, 400)),
 		LLMSpan(at(5, 2, 1000, 1400), 10, 20),
 		AgentSpan("writer", at(6, 1, 1600, 3000, conversation)),
@@ -107,7 +110,7 @@ func AgentsInSteps(trace int, withKeys bool) []OTLPSpan {
 		HTTPSpan(at(9, 1, 3200, 3300)),
 		step("answer", 10, 4100, 6000),
 		AgentSpan("checker", at(11, 10, 4200, 5800, conversation)),
-		RetrievalSpan("search", at(12, 11, 4300, 4800), []string{"c-3"}, []string{strings.Repeat("c", 64)}),
+		RetrievalSpan("search", at(12, 11, 4300, 4800), []string{"c-3"}, []string{HexHash("c")}),
 	}
 }
 

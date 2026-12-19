@@ -39,7 +39,7 @@ func (cs *credSuite) scope(t *testing.T) {
 	t.Run("gives a service key created without an expiry one of at most 90 days", func(t *testing.T) {
 		_, cookie := tenantWithOwner(t, "bearer-default-expiry")
 		key := cs.createServiceKey(t, cookie, map[string]any{"name": "d", "role": "viewer"})
-		keys := harness.OK[[]serviceKey](t, cs.call(t, harness.Credential{Cookie: cookie}, http.MethodGet, serviceKeysPath, nil))
+		keys := harness.OK[[]serviceKey](t, harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodGet, serviceKeysPath, nil))
 		listed := harness.Find(t, keys, "the new key", func(k serviceKey) bool { return k.ID == key.ID })
 		days := time.Until(harness.ParseTime(t, harness.Deref(t, listed.ExpiresAt, "expiresAt"))).Hours() / 24
 		if days <= 89 || days > 90 {
@@ -82,7 +82,7 @@ func (cs *credSuite) deadKeys(t *testing.T) {
 	_, cookie := tenantWithOwner(t, "bearer-dead")
 	revoked := cs.createServiceKey(t, cookie, map[string]any{"name": "r", "role": "viewer"})
 	expired := cs.createServiceKey(t, cookie, map[string]any{"name": "e", "role": "viewer"})
-	harness.Equal(t, "revoke", cs.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, serviceKeysPath+"/"+revoked.ID+"/revoke", map[string]any{}).Status, 200)
+	harness.Equal(t, "revoke", harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodPost, serviceKeysPath+"/"+revoked.ID+"/revoke", map[string]any{}).Status, 200)
 	harness.Exec(t, `update apikey set expires_at = now() - interval '1 minute' where id = $1`, expired.ID)
 	for _, secret := range []string{"ctxs_" + strings.Repeat("x", 64), revoked.Secret, expired.Secret} {
 		r := cs.get(t, secret, "/api/v1/projects")
@@ -109,7 +109,7 @@ func (cs *credSuite) rateLimited(t *testing.T) {
 	// A refused request is not counted, and a session is not limited at all.
 	harness.Equal(t, "request_count", int(apikeyRow(t, service.ID).Num(t, "request_count")), rateLimit)
 	for range 4 {
-		harness.Equal(t, "cookie", cs.call(t, harness.Credential{Cookie: cookie}, http.MethodGet, "/api/v1/projects", nil).Status, 200)
+		harness.Equal(t, "cookie", harness.API(t, cs.s, harness.Credential{Cookie: cookie}, http.MethodGet, "/api/v1/projects", nil).Status, 200)
 	}
 }
 

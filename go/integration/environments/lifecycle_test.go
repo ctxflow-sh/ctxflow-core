@@ -56,7 +56,7 @@ func projectJSON(t *testing.T, id string) string {
 func (l *lifecycle) path(suffix string) string { return base(l.project.ID) + "/" + l.env.ID + suffix }
 
 func (l *lifecycle) do(t *testing.T, cred harness.Credential, method, route string, body any) harness.Resp {
-	return l.call(t, cred, method, route, body)
+	return harness.API(t, l.s, cred, method, route, body)
 }
 
 // assertOthersUnchanged checks the sibling environments, their keys, the project and the other tenant.

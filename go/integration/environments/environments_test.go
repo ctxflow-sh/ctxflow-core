@@ -39,11 +39,6 @@ func base(projectID string) string { return harness.ProjectsPath + "/" + project
 
 func (f *suite) owner() harness.Credential { return f.w.A.As(harness.RoleOwner) }
 
-func (f *suite) call(t *testing.T, cred harness.Credential, method, route string, body any) harness.Resp {
-	t.Helper()
-	return harness.API(t, f.s, cred, method, route, body)
-}
-
 // newProject creates a project of organization A through the API and returns it with its three environments.
 func (f *suite) newProject(t *testing.T, name string) (harness.Project, []harness.EnvRow) {
 	t.Helper()
@@ -54,7 +49,7 @@ func (f *suite) newProject(t *testing.T, name string) (harness.Project, []harnes
 // create POSTs an environment as cred and returns the response.
 func (f *suite) create(t *testing.T, cred harness.Credential, projectID, name string) harness.Resp {
 	t.Helper()
-	return f.call(t, cred, http.MethodPost, base(projectID), map[string]any{"name": name})
+	return harness.API(t, f.s, cred, http.MethodPost, base(projectID), map[string]any{"name": name})
 }
 
 // environment reads the body of a successful create or rename and checks it against the contract.
@@ -67,7 +62,7 @@ func environment(t *testing.T, r harness.Resp) harness.Environment {
 // list reads the environments of a project as cred.
 func (f *suite) list(t *testing.T, cred harness.Credential, projectID string) []harness.Environment {
 	t.Helper()
-	r := f.call(t, cred, http.MethodGet, base(projectID), nil).RequireStatus(t, http.StatusOK)
+	r := harness.API(t, f.s, cred, http.MethodGet, base(projectID), nil).RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
 	return harness.Decode[[]harness.Environment](t, r)
 }

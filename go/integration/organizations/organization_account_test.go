@@ -27,7 +27,7 @@ func (f *orgSuite) transfer(t *testing.T) {
 		return harness.MemberID(t, org.Tenant.TenantID, org.UserIDs[role])
 	}
 	transfer := func(cred harness.Credential, memberID string) harness.Resp {
-		return f.call(t, cred, http.MethodPost, orgAPI+"/transfer-ownership", map[string]any{"memberId": memberID})
+		return harness.API(t, f.s, cred, http.MethodPost, orgAPI+"/transfer-ownership", map[string]any{"memberId": memberID})
 	}
 	bBefore := harness.SnapshotTenant(t, w.B.Tenant.TenantID)
 	before := harness.SnapshotTenant(t, tid)
@@ -65,7 +65,7 @@ func (f *orgSuite) transfer(t *testing.T) {
 	}
 	assertSame(t, "role of the former owner", roleOf(owner), "admin")
 	assertSame(t, "role of the new owner", roleOf(cookieOf(w.A, harness.RoleMember)), "owner")
-	assertEnvelopeCode(t, f.call(t, owner, http.MethodDelete, orgAPI, nil), http.StatusForbidden, "FORBIDDEN")
+	assertEnvelopeCode(t, harness.API(t, f.s, owner, http.MethodDelete, orgAPI, nil), http.StatusForbidden, "FORBIDDEN")
 	if got := f.ingest(t, w.A.IngestKey); got != http.StatusOK {
 		t.Errorf("ingest -> %d, want 200", got)
 	}
@@ -128,7 +128,7 @@ func (f *orgSuite) requestAndOpen(t *testing.T) {
 	f.assertSoloMarked(t, solo, user.UserID)
 	f.assertSharedKept(t, shared, token)
 	// read back: the session is gone
-	assertEnvelopeCode(t, f.call(t, c, http.MethodGet, accountDeleteImpact, nil), http.StatusUnauthorized, "UNAUTHORIZED")
+	assertEnvelopeCode(t, harness.API(t, f.s, c, http.MethodGet, accountDeleteImpact, nil), http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 func (f *orgSuite) assertAccountRemoved(t *testing.T, user harness.Member, link string) {
@@ -190,7 +190,7 @@ func (f *orgSuite) foreignLink(t *testing.T) {
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 	link := harness.RequestAccountDeleteLink(t, f.s, cookie(user.Cookie), user.UserID).DeleteAccountToken()
 
-	foreign := f.call(t, cookie(stranger.Cookie), http.MethodGet, "/api/auth/delete-user/callback?token="+link, nil)
+	foreign := harness.API(t, f.s, cookie(stranger.Cookie), http.MethodGet, "/api/auth/delete-user/callback?token="+link, nil)
 	if foreign.Status != http.StatusNotFound {
 		t.Errorf("link opened by another user -> %d, want 404: %s", foreign.Status, foreign.Body)
 	}
@@ -204,7 +204,7 @@ func (f *orgSuite) unknownLink(t *testing.T) {
 	tenant := harness.SeedTenant(t, "acct-bad-token")
 	member := harness.SeedMember(t, tenant, harness.MemberOpts{})
 	before := harness.SnapshotTenant(t, tenant.TenantID)
-	res := f.call(t, cookie(member.Cookie), http.MethodGet, "/api/auth/delete-user/callback?token=nope", nil)
+	res := harness.API(t, f.s, cookie(member.Cookie), http.MethodGet, "/api/auth/delete-user/callback?token=nope", nil)
 	if res.Status != http.StatusNotFound {
 		t.Errorf("unknown token -> %d, want 404: %s", res.Status, res.Body)
 	}

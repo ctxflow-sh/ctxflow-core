@@ -57,13 +57,13 @@ func (k *ingestKeys) roleCase(t *testing.T, name string, status int) {
 	countBefore := keyCount(t, a.Tenant.EnvironmentID)
 
 	// list (apiKey:read): every role of the organization; an ingest key is no caller
-	list := k.call(t, caller, http.MethodGet, k.path(a), nil)
+	list := harness.API(t, k.s, caller, http.MethodGet, k.path(a), nil)
 	if status == http.StatusUnauthorized {
 		harness.AssertCode(t, list, 401, "UNAUTHORIZED")
 	} else if list.Status != http.StatusOK {
 		t.Errorf("list -> %d", list.Status)
 	}
-	create := k.call(t, caller, http.MethodPost, k.path(a), map[string]any{"name": "by-" + name})
+	create := harness.API(t, k.s, caller, http.MethodPost, k.path(a), map[string]any{"name": "by-" + name})
 	rotate := k.rotate(t, caller, a, target.ID, "rot-"+name)
 	revoke := k.revoke(t, caller, a, toRevoke.ID)
 
@@ -147,7 +147,7 @@ func (k *ingestKeys) crossOrganization(t *testing.T, name string) {
 	bKeyBefore := keyRow(t, bKey)
 	for _, c := range calls {
 		t.Run(c.name, func(t *testing.T) {
-			harness.AssertCode(t, k.call(t, caller, c.method, c.path, c.body), http.StatusNotFound, "NOT_FOUND")
+			harness.AssertCode(t, harness.API(t, k.s, caller, c.method, c.path, c.body), http.StatusNotFound, "NOT_FOUND")
 		})
 	}
 	harness.AssertUnchanged(t, a.Tenant.TenantID, snapA)
@@ -158,16 +158,16 @@ func (k *ingestKeys) crossOrganization(t *testing.T, name string) {
 func (k *ingestKeys) limitedServiceKey(t *testing.T) {
 	a := k.w.A
 	owner := k.owner()
-	project := harness.OK[struct{ ID string }](t, k.call(t, owner, http.MethodPost, "/api/v1/projects", map[string]any{"name": "second-" + time.Now().Format("150405.000")}))
+	project := harness.OK[struct{ ID string }](t, harness.API(t, k.s, owner, http.MethodPost, "/api/v1/projects", map[string]any{"name": "second-" + time.Now().Format("150405.000")}))
 	envID := harness.One[string](t, `select id from environment where project_id = $1 order by created_at limit 1`, project.ID)
-	minted := harness.OK[struct{ Secret string }](t, k.call(t, owner, http.MethodPost, "/api/v1/organization/service-keys",
+	minted := harness.OK[struct{ Secret string }](t, harness.API(t, k.s, owner, http.MethodPost, "/api/v1/organization/service-keys",
 		map[string]any{"name": "limited", "role": "admin", "projectId": a.Tenant.ProjectID}))
 	limited := harness.Credential{Bearer: minted.Secret}
 	other := "/api/v1/projects/" + project.ID + "/environments/" + envID + "/api-keys"
 
 	snapA := harness.SnapshotTenant(t, a.Tenant.TenantID)
-	harness.AssertCode(t, k.call(t, limited, http.MethodGet, other, nil), http.StatusNotFound, "NOT_FOUND")
-	harness.AssertCode(t, k.call(t, limited, http.MethodPost, other, map[string]any{"name": "x"}), http.StatusNotFound, "NOT_FOUND")
+	harness.AssertCode(t, harness.API(t, k.s, limited, http.MethodGet, other, nil), http.StatusNotFound, "NOT_FOUND")
+	harness.AssertCode(t, harness.API(t, k.s, limited, http.MethodPost, other, map[string]any{"name": "x"}), http.StatusNotFound, "NOT_FOUND")
 	harness.AssertUnchanged(t, a.Tenant.TenantID, snapA)
 	harness.Equal(t, "keys of the other project", keyCount(t, envID), 0)
 	k.create(t, limited, a, "ok")
@@ -180,7 +180,7 @@ func (k *ingestKeys) deletedEnvironment(t *testing.T) {
 	harness.Exec(t, `update environment set deleted_at = now() where id = $1`, tenant.EnvironmentID)
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 	path := "/api/v1/projects/" + tenant.ProjectID + "/environments/" + tenant.EnvironmentID + "/api-keys"
-	harness.AssertCode(t, k.call(t, harness.Credential{Cookie: cookie}, http.MethodPost, path, map[string]any{"name": "x"}), http.StatusNotFound, "NOT_FOUND")
+	harness.AssertCode(t, harness.API(t, k.s, harness.Credential{Cookie: cookie}, http.MethodPost, path, map[string]any{"name": "x"}), http.StatusNotFound, "NOT_FOUND")
 	harness.AssertUnchanged(t, tenant.TenantID, before)
 }
 
@@ -200,7 +200,7 @@ func (k *ingestKeys) invalidInput(t *testing.T) {
 			target := k.create(t, k.owner(), a, "to-rotate")
 			snapA, snapB := harness.SnapshotTenant(t, a.Tenant.TenantID), harness.SnapshotTenant(t, b.Tenant.TenantID)
 			for _, path := range []string{k.path(a), k.path(a) + "/" + target.ID + "/rotate"} {
-				harness.AssertInvalid(t, k.call(t, k.owner(), http.MethodPost, path, c.body), "name")
+				harness.AssertInvalid(t, harness.API(t, k.s, k.owner(), http.MethodPost, path, c.body), "name")
 			}
 			harness.AssertUnchanged(t, a.Tenant.TenantID, snapA)
 			harness.AssertUnchanged(t, b.Tenant.TenantID, snapB)
