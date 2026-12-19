@@ -2,13 +2,10 @@ package harness
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,27 +34,19 @@ type Resp struct {
 	target string
 }
 
-// Decode unmarshals the JSON body into v and fails the test when it is not JSON of that shape.
-func (r Resp) Decode(t testing.TB, v any) {
-	t.Helper()
-	if err := json.Unmarshal(r.Body, v); err != nil {
-		t.Fatalf("%s %s -> %d: body is not the expected JSON: %v\n%s", r.method, r.target, r.Status, err, r.Body)
-	}
-}
-
 // Map decodes the JSON body as an object.
 func (r Resp) Map(t testing.TB) map[string]any {
 	t.Helper()
-	var m map[string]any
-	r.Decode(t, &m)
-	return m
+	return Decode[map[string]any](t, r)
 }
 
-// Decode is Resp.Decode returning a T.
+// Decode unmarshals the JSON body into a T and fails the test, with the body, when it is not JSON of that shape.
 func Decode[T any](t testing.TB, r Resp) T {
 	t.Helper()
 	var v T
-	r.Decode(t, &v)
+	if err := json.Unmarshal(r.Body, &v); err != nil {
+		t.Fatalf("%s %s -> %d: body is not the expected JSON: %v\n%s", r.method, r.target, r.Status, err, r.Body)
+	}
 	return v
 }
 
@@ -161,164 +150,27 @@ func Raw(t testing.TB, s *Server, method, path string, headers map[string]string
 	return do(t, method, s.BaseURL+path, h, body)
 }
 
-// PostTraces POSTs an OTLP/JSON body to /v1/traces with the ingest key secret (none when empty).
-func PostTraces(t testing.TB, s *Server, secret string, body any) Resp {
+// OK requires status 200, checks the body against go/openapi.json and decodes it into a T.
+func OK[T any](t testing.TB, r Resp) T {
 	t.Helper()
-	data, err := json.Marshal(body)
+	r.RequireStatus(t, http.StatusOK).ValidateContract(t)
+	return Decode[T](t, r)
+}
+
+// JSON is the JSON text of v.
+func JSON(t testing.TB, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
 	if err != nil {
-		t.Fatalf("encode OTLP body: %v", err)
+		t.Fatalf("encode: %v", err)
 	}
-	h := map[string]string{"Content-Type": "application/json"}
-	if secret != "" {
-		h["Authorization"] = "Bearer " + secret
-	}
-	return Raw(t, s, http.MethodPost, "/v1/traces", h, data)
+	return string(data)
 }
 
-// Gzip compresses data.
-func Gzip(t testing.TB, data []byte) []byte {
+// DecodeJSON unmarshals JSON text into v and fails the test when it is not JSON of that shape.
+func DecodeJSON(t testing.TB, text string, v any) {
 	t.Helper()
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if _, err := zw.Write(data); err != nil {
-		t.Fatalf("gzip: %v", err)
+	if err := json.Unmarshal([]byte(text), v); err != nil {
+		t.Fatalf("not the expected JSON: %v\n%s", err, text)
 	}
-	if err := zw.Close(); err != nil {
-		t.Fatalf("gzip: %v", err)
-	}
-	return buf.Bytes()
-}
-
-// SweepTask names a background job a test can run on demand.
-type SweepTask string
-
-// The jobs of the test-build route /api/_test/tasks/<name>.
-const (
-	TaskTextSweep   SweepTask = "text:sweep"
-	TaskPurgeSweep  SweepTask = "purge:sweep"
-	TaskLedgerSweep SweepTask = "ledger:sweep"
-	TaskAuthSweep   SweepTask = "auth:sweep"
-)
-
-// testPost POSTs a test-build route with the Origin it expects.
-func testPost(t testing.TB, s *Server, path string) Resp {
-	t.Helper()
-	return Raw(t, s, http.MethodPost, path, map[string]string{"Origin": s.BaseURL}, nil)
-}
-
-// RunTaskUntil runs the job name now until done holds: a sweep works in bounded steps, so one run may leave work
-// for the next. It fails after maxRuns runs (10 when 0), so a sweep that never gets there fails the test.
-func RunTaskUntil(t testing.TB, s *Server, name SweepTask, done func() bool, maxRuns int) {
-	t.Helper()
-	if maxRuns == 0 {
-		maxRuns = 10
-	}
-	for run := 1; run <= maxRuns; run++ {
-		if r := testPost(t, s, "/api/_test/tasks/"+url.PathEscape(string(name))); r.Status/100 != 2 {
-			t.Fatalf("task %s -> %d", name, r.Status)
-		}
-		if done() {
-			return
-		}
-	}
-	t.Fatalf("%s did not finish in %d runs", name, maxRuns)
-}
-
-// WaitPurgeIdle waits until the background purge:sweep kicked by a delete has finished (nothing running, nothing
-// queued), through the test-build route POST /api/_test/purge/idle.
-func WaitPurgeIdle(t testing.TB, s *Server) {
-	t.Helper()
-	if r := testPost(t, s, "/api/_test/purge/idle"); r.Status/100 != 2 {
-		t.Fatalf("purge idle -> %d", r.Status)
-	}
-}
-
-// Window is a time window that covers the data of every test: the from and to query parameters the read API requires.
-const Window = "from=1970-01-01T00:00:00Z&to=2100-01-01T00:00:00Z"
-
-// RecentWindow is like Window but ends 60 days from now: the per-day series of Health covers the last 90 days of the
-// window, so data received now and fixture runs dated early 2027 both fall in it.
-func RecentWindow() string {
-	return "from=1970-01-01T00:00:00Z&to=" + time.Now().AddDate(0, 0, 60).UTC().Format("2006-01-02") + "T00:00:00Z"
-}
-
-// agentTracesEnd is the end of the latest span of the agent-traces fixtures (2026-11-18T18:27Z): the anchor of
-// ShiftFixtureToNow.
-var agentTracesEnd = time.Date(2026, 11, 18, 18, 27, 0, 0, time.UTC)
-
-// ShiftFixtureToNow is a transform for IngestOptions that moves every *UnixNano time of an agent-traces fixture
-// request so that the fixture ends now. Specs that open a page on its default window (the last 30 days) need it.
-func ShiftFixtureToNow(body any) {
-	shiftTimes(body, time.Since(agentTracesEnd).Nanoseconds())
-}
-
-// shiftTimes adds offset nanoseconds to every *UnixNano string of a decoded JSON tree.
-func shiftTimes(node any, offset int64) {
-	switch n := node.(type) {
-	case []any:
-		for _, v := range n {
-			shiftTimes(v, offset)
-		}
-	case map[string]any:
-		for k, v := range n {
-			s, isText := v.(string)
-			ns, err := strconv.ParseInt(s, 10, 64)
-			if isText && strings.HasSuffix(k, "UnixNano") && err == nil {
-				n[k] = strconv.FormatInt(ns+offset, 10)
-				continue
-			}
-			shiftTimes(v, offset)
-		}
-	}
-}
-
-// IngestOptions changes how a fixture is posted.
-type IngestOptions struct {
-	// Transform changes each request body (decoded JSON) in place before it is posted.
-	Transform func(body any)
-}
-
-// fixtureRequests reads the requests of a gzip fixture of tests/fixtures/agent-traces.
-func fixtureRequests(t testing.TB, file string) []any {
-	t.Helper()
-	zr, err := gzip.NewReader(bytes.NewReader(ReadFile(t, "tests/fixtures/agent-traces/"+file)))
-	if err != nil {
-		t.Fatalf("fixture %s: %v", file, err)
-	}
-	var requests []any
-	if err := json.NewDecoder(zr).Decode(&requests); err != nil {
-		t.Fatalf("fixture %s: %v", file, err)
-	}
-	return requests
-}
-
-// IngestFixture seeds an environment and posts every request of the agent-traces fixture name.
-func IngestFixture(t testing.TB, s *Server, name string, opts IngestOptions) Tenant {
-	t.Helper()
-	tenant := SeedTenant(t, strings.ReplaceAll(name, "_", "-"))
-	IngestFixtureInto(t, s, tenant, name, opts)
-	return tenant
-}
-
-// IngestFixtureInto posts the fixture name with the key of an existing tenant (or environment).
-func IngestFixtureInto(t testing.TB, s *Server, tenant Tenant, name string, opts IngestOptions) {
-	t.Helper()
-	for _, body := range fixtureRequests(t, name+".otlp.json.gz") {
-		if opts.Transform != nil {
-			opts.Transform(body)
-		}
-		if r := PostTraces(t, s, tenant.Secret, body); r.Status != http.StatusOK {
-			t.Fatalf("POST /v1/traces -> %d: %s", r.Status, r.Body)
-		}
-	}
-}
-
-// JSONHas reports whether the JSON object text has the string value at key.
-func JSONHas(t testing.TB, text, key, want string) bool {
-	t.Helper()
-	var m map[string]any
-	if err := json.Unmarshal([]byte(text), &m); err != nil {
-		t.Fatalf("not a JSON object: %q: %v", text, err)
-	}
-	return m[key] == want
 }

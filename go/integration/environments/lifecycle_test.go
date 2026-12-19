@@ -84,7 +84,7 @@ func (l *lifecycle) keysOfDefaults(t *testing.T) [][]harness.KeyRow {
 
 func (l *lifecycle) assertRevokedAt(t *testing.T, id string, want *time.Time, what string) {
 	t.Helper()
-	harness.AssertSameTime(t, what, harness.KeyRevokedAt(t, l.project.ID, l.env.ID, id), want)
+	harness.AssertSameNullableTime(t, what, harness.KeyRevokedAt(t, l.project.ID, l.env.ID, id), want)
 }
 
 func (l *lifecycle) settingsBody(t *testing.T, cred harness.Credential) harness.Resp {
@@ -205,7 +205,7 @@ func (l *lifecycle) deleteEnvironment(t *testing.T) {
 	requested := harness.PurgeAudit(t, l.project.ID, l.env.ID, "requested")
 	harness.Equal(t, "requested audit rows", len(requested), 1)
 	l.assertAuditRow(t, harness.First(t, requested, "requested audit rows"), l.w.A.UserIDs[harness.RoleOwner])
-	harness.AssertSameTime(t, "audit requested_at", harness.First(t, requested, "requested audit rows").RequestedAt, &l.deletedAt)
+	harness.AssertSameNullableTime(t, "audit requested_at", harness.First(t, requested, "requested audit rows").RequestedAt, &l.deletedAt)
 	l.assertOthersUnchanged(t, true)
 }
 

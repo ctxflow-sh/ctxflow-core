@@ -35,8 +35,8 @@ type Server struct {
 // Output is the last 64 KB the server wrote to stdout and stderr (its JSON log lines).
 func (s *Server) Output() string { return s.out.String() }
 
-// HasExited reports whether the process is gone.
-func (s *Server) HasExited() bool {
+// hasExited reports whether the process is gone.
+func (s *Server) hasExited() bool {
 	select {
 	case <-s.exited:
 		return true
@@ -45,9 +45,9 @@ func (s *Server) HasExited() bool {
 	}
 }
 
-// Stop sends SIGTERM and waits up to 10 s, then kills the process.
-func (s *Server) Stop() {
-	if s.HasExited() {
+// stop sends SIGTERM and waits up to 10 s, then kills the process.
+func (s *Server) stop() {
+	if s.hasExited() {
 		return
 	}
 	_ = s.cmd.Process.Signal(syscall.SIGTERM)
@@ -83,9 +83,9 @@ func (b *tailBuffer) String() string {
 
 // serverConfig is what the options of StartServer change.
 type serverConfig struct {
-	env    map[string]string
-	unset  map[string]bool
-	appURL string
+	env   map[string]string
+	unset map[string]bool
+	dbURL string
 }
 
 // ServerOption changes the configuration of a server started by StartServer or StartRefused.
@@ -116,11 +116,11 @@ func WithoutEnv(names ...string) ServerOption {
 
 // WithDatabaseURL runs the server as another database role (default: the app role, AppURL).
 func WithDatabaseURL(url string) ServerOption {
-	return func(c *serverConfig) { c.appURL = url }
+	return func(c *serverConfig) { c.dbURL = url }
 }
 
-// AuthSecret signs the session cookies of the test servers; SeedMember signs with the same.
-const AuthSecret = "integration-test-secret-0123456789abcdef"
+// authSecret signs the session cookies of the test servers; SeedMember signs with the same.
+const authSecret = "integration-test-secret-0123456789abcdef"
 
 // reservedPorts are the ports handed out by this process: no two servers ever share one.
 var (
@@ -159,12 +159,12 @@ func serverEnv(c *serverConfig, port int) []string {
 	env := map[string]string{
 		"PORT":                   strconv.Itoa(port),
 		"HOST":                   "127.0.0.1",
-		"CTXFLOW_DATABASE_URL":   c.appURL,
-		"CTXFLOW_AUTH_SECRET":    AuthSecret,
+		"CTXFLOW_DATABASE_URL":   c.dbURL,
+		"CTXFLOW_AUTH_SECRET":    authSecret,
 		"CTXFLOW_BASE_URL":       fmt.Sprintf("http://127.0.0.1:%d", port),
 		"CTXFLOW_MAIL_TRANSPORT": "log",
 		"CTXFLOW_AUTH_METHODS":   "magic-link",
-		"CTXFLOW_SPA_DIR":        SPADir,
+		"CTXFLOW_SPA_DIR":        spaDir,
 	}
 	for k, v := range c.env {
 		env[k] = v
@@ -185,7 +185,7 @@ func serverEnv(c *serverConfig, port int) []string {
 }
 
 func newConfig(opts []ServerOption) *serverConfig {
-	c := &serverConfig{env: map[string]string{}, unset: map[string]bool{}, appURL: AppURL}
+	c := &serverConfig{env: map[string]string{}, unset: map[string]bool{}, dbURL: appURL}
 	for _, o := range opts {
 		o(c)
 	}
@@ -198,7 +198,7 @@ func spawn(c *serverConfig) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(context.Background(), BinaryPath, "serve")
+	cmd := exec.CommandContext(context.Background(), testBinary, "serve")
 	cmd.Env = serverEnv(c, port)
 	out := &tailBuffer{}
 	cmd.Stdout, cmd.Stderr = out, out
@@ -248,12 +248,12 @@ func StartServer(t testing.TB, opts ...ServerOption) *Server {
 			t.Fatalf("start server: %v", err)
 		}
 		if waitHealthy(s) {
-			t.Cleanup(s.Stop)
+			t.Cleanup(s.stop)
 			return s
 		}
-		s.Stop()
+		s.stop()
 		if !portClash(s) || attempt >= 3 {
-			t.Fatalf("the server did not become healthy (exited: %v): %s", s.HasExited(), tail(s.Output(), 2000))
+			t.Fatalf("the server did not become healthy (exited: %v): %s", s.hasExited(), tail(s.Output(), 2000))
 		}
 	}
 }
@@ -261,7 +261,7 @@ func StartServer(t testing.TB, opts ...ServerOption) *Server {
 // waitHealthy polls the health route until it is ok, the process exits or 120 s pass.
 func waitHealthy(s *Server) bool {
 	deadline := time.Now().Add(120 * time.Second)
-	for time.Now().Before(deadline) && !s.HasExited() {
+	for time.Now().Before(deadline) && !s.hasExited() {
 		if healthy(s.BaseURL) {
 			return true
 		}
@@ -299,14 +299,14 @@ func StartRefused(t testing.TB, opts ...ServerOption) Refusal {
 		}
 		everListened := false
 		deadline := time.Now().Add(30 * time.Second)
-		for !s.HasExited() && time.Now().Before(deadline) {
+		for !s.hasExited() && time.Now().Before(deadline) {
 			if listening(s.Port, s.cmd.Process.Pid) {
 				everListened = true
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
-		if !s.HasExited() {
-			s.Stop()
+		if !s.hasExited() {
+			s.stop()
 			t.Fatal("the server did not exit in 30 s")
 		}
 		if portClash(s) && attempt < 3 {

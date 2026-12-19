@@ -23,7 +23,7 @@ func NewAppRoleClone(t testing.TB) AppRoleClone {
 	name := "ctxflow_it_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	ident := pgx.Identifier{name}.Sanitize()
 	Exec(t, "create role "+ident+" login password '"+name+"' in role ctxflow_app")
-	u, err := url.Parse(AppURL)
+	u, err := url.Parse(appURL)
 	if err != nil {
 		t.Fatalf("app URL: %v", err)
 	}

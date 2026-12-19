@@ -86,13 +86,6 @@ func (s *Server) LoggedLink(t testing.TB, email, subject string) string {
 	return ""
 }
 
-// HoursUntil returns how many hours from now the time at is.
-func HoursUntil(at time.Time) float64 { return time.Until(at).Hours() }
-
-// SignSession returns the Cookie header value of a session whose token is token, signed as the server does. Use it
-// for a session row inserted by hand (SeedMember does it for the sessions it seeds).
-func SignSession(token string) string { return sessionCookie(token) }
-
 // SessionBody is the part of GET /api/v1/auth/session that the tests read.
 type SessionBody struct {
 	User struct {
@@ -156,18 +149,4 @@ func AccountLinkRows(t testing.TB, token string) int {
 func UserExists(t testing.TB, userID string) bool {
 	t.Helper()
 	return len(Rows[int](t, `select 1 from "user" where id = $1`, userID)) > 0
-}
-
-// Find returns the first item of items for which match holds, and fails the test when there is none: a lookup that
-// must not pass when the item is missing.
-func Find[T any](t testing.TB, items []T, what string, match func(T) bool) T {
-	t.Helper()
-	for _, item := range items {
-		if match(item) {
-			return item
-		}
-	}
-	t.Fatalf("%s: not found among %d items", what, len(items))
-	var zero T
-	return zero
 }

@@ -144,10 +144,10 @@ func instanceAdminServer(t *testing.T, appURL, email, staleHours string) *harnes
 func (f *suite) ingestHealthLifecycle(t *testing.T) {
 	// A fresh instance has no ledger event: this one is a copy of the migrated template.
 	empty := harness.NewEmptyInstance(t)
-	harness.UseDatabase(t, empty.AdminURL)
+	db := empty.Pool(t)
 	email := fmt.Sprintf("instance-admin-%s@example.test", uuid.NewString())
-	tenant := harness.SeedTenant(t, "instance-empty")
-	cookie := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleOwner, Email: email}).Cookie
+	tenant := harness.SeedTenantOn(t, db, "instance-empty")
+	cookie := harness.SeedMemberOn(t, db, tenant, harness.MemberOpts{Role: harness.RoleOwner, Email: email}).Cookie
 	emptyServer := instanceAdminServer(t, empty.AppURL, email, "24")
 	// A threshold of 3.6 microseconds: any event is older than that.
 	staleServer := instanceAdminServer(t, empty.AppURL, email, "0.000000001")
@@ -157,7 +157,7 @@ func (f *suite) ingestHealthLifecycle(t *testing.T) {
 		r.ValidateContract(t)
 		harness.Equal(t, "rebuild status", r.Map(t), map[string]any{"pending": float64(0), "capped": false})
 	}
-	harness.Equal(t, "events of the empty instance", harness.One[int](t, `select count(*)::int from evidence_event`), 0)
+	harness.Equal(t, "events of the empty instance", harness.OneOn[int](t, db, `select count(*)::int from evidence_event`), 0)
 
 	none := get(t, emptyServer, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	none.ValidateContract(t)

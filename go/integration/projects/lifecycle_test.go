@@ -242,13 +242,13 @@ func (l *lifecycle) keyRevokedAt(t *testing.T, id string) *time.Time {
 // assertRevokedAt checks the revoked_at of the key: nil when want is nil, else the same instant.
 func (l *lifecycle) assertRevokedAt(t *testing.T, id string, want *time.Time, what string) {
 	t.Helper()
-	harness.AssertSameTime(t, what, l.keyRevokedAt(t, id), want)
+	harness.AssertSameNullableTime(t, what, l.keyRevokedAt(t, id), want)
 }
 
 // assertDeletedAt checks the deleted_at of the environment: nil when want is nil, else the same instant.
 func (l *lifecycle) assertDeletedAt(t *testing.T, id string, want *time.Time, what string) {
 	t.Helper()
-	harness.AssertSameTime(t, what, harness.EnvRowOf(t, id).DeletedAt, want)
+	harness.AssertSameNullableTime(t, what, harness.EnvRowOf(t, id).DeletedAt, want)
 }
 
 // deleteImpactAndEarlyDelete reads the impact of deleting the live project, then deletes `staging` on its own.
@@ -284,7 +284,7 @@ func (l *lifecycle) deleteProject(t *testing.T) {
 	row := harness.First(t, requested, "requested audit rows")
 	harness.Equal(t, "audit environment", row.EnvironmentID, nil)
 	harness.Equal(t, "audit requested_by", row.RequestedBy, harness.Ptr(l.w.A.UserIDs[harness.RoleOwner]))
-	harness.AssertSameTime(t, "audit requested_at", row.RequestedAt, &l.deletedAt)
+	harness.AssertSameNullableTime(t, "audit requested_at", row.RequestedAt, &l.deletedAt)
 	l.assertOthersUnchanged(t)
 	l.assertIngest(t, l.tenantA.Secret, http.StatusOK, "the key of the other project")
 }

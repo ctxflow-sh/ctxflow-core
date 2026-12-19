@@ -2,7 +2,9 @@
 
 package harness
 
-import "os/exec"
+import (
+	"os/exec"
+)
 
 // killWithParent has no effect outside Linux.
 func killWithParent(*exec.Cmd) {}

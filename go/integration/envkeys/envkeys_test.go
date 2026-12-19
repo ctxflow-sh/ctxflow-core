@@ -371,7 +371,7 @@ func (k *ingestKeys) lastEventAt(t *testing.T) {
 	if w.LastEventAt == nil {
 		t.Fatal("lastEventAt is null")
 	}
-	harness.AssertSameInstant(t, "lastEventAt", *w.LastEventAt, newest)
+	harness.AssertTimeText(t, "lastEventAt", *w.LastEventAt, newest)
 }
 
 func (k *ingestKeys) trimsName(t *testing.T) {

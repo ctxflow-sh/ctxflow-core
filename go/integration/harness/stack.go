@@ -21,10 +21,10 @@ var dbLogin = struct{ owner, app, admin string }{owner: "ctxflow", app: "ctxflow
 
 // Directories of the checkout the suite runs in.
 var (
-	// GoDir is the go/ module directory.
-	GoDir string
-	// RepoRoot is the repository root (the parent of go/).
-	RepoRoot string
+	// goDir is the go/ module directory.
+	goDir string
+	// repoRoot is the repository root (the parent of go/).
+	repoRoot string
 )
 
 func init() {
@@ -32,8 +32,8 @@ func init() {
 	if !ok {
 		panic("integration: cannot locate the source directory")
 	}
-	GoDir = filepath.Dir(filepath.Dir(filepath.Dir(file)))
-	RepoRoot = filepath.Dir(GoDir)
+	goDir = filepath.Dir(filepath.Dir(filepath.Dir(file)))
+	repoRoot = filepath.Dir(goDir)
 }
 
 // Stack is a migrated Postgres, the built binary and the template database the tests copy. One Stack serves a whole
@@ -65,14 +65,14 @@ func binaryPath() string {
 	if filepath.IsAbs(name) {
 		return name
 	}
-	return filepath.Join(GoDir, name)
+	return filepath.Join(goDir, name)
 }
 
 // compose runs docker compose for one project; CTXFLOW_PG_PORT=0 lets Docker pick a free host port.
 func compose(ctx context.Context, project string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", "compose")
 	cmd.Args = append(cmd.Args, args...)
-	cmd.Dir = RepoRoot
+	cmd.Dir = repoRoot
 	cmd.Stderr = os.Stderr
 	cmd.Env = append(os.Environ(),
 		"COMPOSE_PROJECT_NAME="+project,
@@ -136,7 +136,7 @@ func buildBinary(ctx context.Context, out string) error {
 	}
 	cmd := exec.CommandContext(ctx, "go", "build", "-tags", "testbuild", "-o")
 	cmd.Args = append(cmd.Args, out, "./cmd/ctxflow")
-	cmd.Dir = GoDir
+	cmd.Dir = goDir
 	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
@@ -271,8 +271,8 @@ func dropDatabase(adminURL, name string) {
 	_, _ = conn.Exec(ctx, "drop database if exists "+pgx.Identifier{name}.Sanitize()+" with (force)")
 }
 
-// SPADir is the directory the test servers serve the web app from (CTXFLOW_SPA_DIR).
-var SPADir string
+// spaDir is the directory the test servers serve the web app from (CTXFLOW_SPA_DIR).
+var spaDir string
 
 // writeSPAPlaceholder writes a minimal web app (an index.html): the app routes (/oauth/consent, /login...) answer as
 // in production, with the index, without a vite build or node. No integration test asserts on the app itself.

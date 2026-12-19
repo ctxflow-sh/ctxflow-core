@@ -34,10 +34,9 @@ func TestWorld(t *testing.T) {
 // projectIDs returns the ids of a JSON list body.
 func projectIDs(t *testing.T, r Resp) []string {
 	t.Helper()
-	var items []struct {
+	items := Decode[[]struct {
 		ID string `json:"id"`
-	}
-	r.Decode(t, &items)
+	}](t, r)
 	ids := make([]string, len(items))
 	for i, item := range items {
 		ids[i] = item.ID
@@ -82,9 +81,11 @@ func assertMembersSeeded(t *testing.T, name string, org WorldOrg) {
 // assertKeysSeeded checks the service keys, the personal token and the environment of the org.
 func assertKeysSeeded(t *testing.T, name string, org WorldOrg) {
 	t.Helper()
-	for _, role := range ServiceKeyRoles {
+	for _, role := range serviceKeyRoles {
 		meta := One[string](t, `select metadata from apikey where id = $1`, org.ServiceKeys[role].ID)
-		if !JSONHas(t, meta, "role", string(role)) {
+		var got struct{ Role string }
+		DecodeJSON(t, meta, &got)
+		if got.Role != string(role) {
 			t.Errorf("org %s: service key %s metadata %s lacks role %s", name, role, meta, role)
 		}
 	}

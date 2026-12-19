@@ -1,14 +1,11 @@
 package harness
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Doc is a table row read as JSON: column name to value. Two reads of an unchanged row are equal with reflect.DeepEqual,
@@ -77,98 +74,4 @@ func (d Doc) Num(t testing.TB, key string) float64 {
 func (d Doc) Time(t testing.TB, key string) time.Time {
 	t.Helper()
 	return ParseTime(t, d.Str(t, key))
-}
-
-// ParseTime parses an RFC 3339 time, as the API writes it and as Postgres prints it in JSON.
-func ParseTime(t testing.TB, s string) time.Time {
-	t.Helper()
-	at, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		t.Fatalf("not a time: %q: %v", s, err)
-	}
-	return at
-}
-
-// AssertSameInstant fails unless the API time got and the database time want are the same instant to the millisecond (an
-// API may round to milliseconds what Postgres keeps in microseconds).
-func AssertSameInstant(t testing.TB, what, got string, want time.Time) {
-	t.Helper()
-	if at := ParseTime(t, got); !at.Truncate(time.Millisecond).Equal(want.Truncate(time.Millisecond)) {
-		t.Errorf("%s: %s, want %s", what, got, want.Format(time.RFC3339Nano))
-	}
-}
-
-// AppTx runs fn in a transaction as the app role (ctxflow_app, subject to RLS) with the settings the server puts on a
-// tenant transaction: app.tenant_id and, when projectID is not empty, app.project_id. It commits when fn returns nil
-// and rolls back otherwise, and returns fn's error (or the one of the connection) so a test can check an SQLSTATE
-// with PgCode.
-func AppTx(t testing.TB, tenantID, projectID string, fn func(ctx context.Context, tx pgx.Tx) error) error {
-	t.Helper()
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, AppURL)
-	if err != nil {
-		t.Fatalf("connect as the app role: %v", err)
-	}
-	defer func() { _ = conn.Close(ctx) }()
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		t.Fatalf("begin: %v", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	settings := [][2]string{{"app.tenant_id", tenantID}, {"app.project_id", projectID}}
-	for _, s := range settings {
-		if s[1] == "" {
-			continue
-		}
-		if _, err := tx.Exec(ctx, `select set_config($1, $2, true)`, s[0], s[1]); err != nil {
-			t.Fatalf("set %s: %v", s[0], err)
-		}
-	}
-	if err := fn(ctx, tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
-// PgCode is the SQLSTATE of a Postgres error, or "" when err is none.
-func PgCode(err error) string {
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
-		return pg.Code
-	}
-	return ""
-}
-
-// Eventually calls read every 100 ms until it reports ok and returns its value; it fails the test after timeout. Use
-// it for what the server writes in the background.
-func Eventually[T any](t testing.TB, timeout time.Duration, read func() (T, bool)) T {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for {
-		if v, ok := read(); ok {
-			return v
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("condition not reached in %s", timeout)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// JSON is the JSON text of v.
-func JSON(t testing.TB, v any) string {
-	t.Helper()
-	data, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("encode: %v", err)
-	}
-	return string(data)
-}
-
-// DecodeJSON unmarshals JSON text into v and fails the test when it is not JSON of that shape.
-func DecodeJSON(t testing.TB, text string, v any) {
-	t.Helper()
-	if err := json.Unmarshal([]byte(text), v); err != nil {
-		t.Fatalf("not the expected JSON: %v\n%s", err, text)
-	}
 }

@@ -2,11 +2,8 @@ package harness
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
 )
 
@@ -50,20 +47,11 @@ func StringList(key string, values []string) KeyValue {
 	return arrayAttribute(key, items)
 }
 
-// IntList makes an OTLP int-array attribute (the integers travel as decimal text).
-func IntList(key string, values []int) KeyValue {
+// intList makes an OTLP int-array attribute (the integers travel as decimal text).
+func intList(key string, values []int) KeyValue {
 	items := make([]any, len(values))
 	for i, v := range values {
 		items[i] = map[string]any{"intValue": strconv.Itoa(v)}
-	}
-	return arrayAttribute(key, items)
-}
-
-// DoubleList makes an OTLP double-array attribute (to write a value an integer list must refuse).
-func DoubleList(key string, values []float64) KeyValue {
-	items := make([]any, len(values))
-	for i, v := range values {
-		items[i] = map[string]any{"doubleValue": v}
 	}
 	return arrayAttribute(key, items)
 }
@@ -73,10 +61,10 @@ const scenarioDay = "2027-01-15"
 
 // Nano returns the time as OTLP nanoseconds since the epoch: a bare "HH:MM:SS" is on 2027-01-15 (UTC), a full
 // RFC 3339 time keeps its own date. plusMs shifts it by milliseconds.
-func Nano(at string, plusMs int) string { return NanoMicros(at, plusMs, 0) }
+func Nano(at string, plusMs int) string { return nanoMicros(at, plusMs, 0) }
 
-// NanoMicros is Nano with a further shift in microseconds.
-func NanoMicros(at string, plusMs, plusMicros int) string {
+// nanoMicros is Nano with a further shift in microseconds.
+func nanoMicros(at string, plusMs, plusMicros int) string {
 	if !strings.Contains(at, "T") {
 		at = scenarioDay + "T" + at + "Z"
 	}
@@ -257,7 +245,7 @@ func StepSpan(o StepOptions) OTLPSpan {
 		derived = derived || counts[i] != 0
 	}
 	if derived {
-		attrs = append(attrs, IntList("ctxflow.step.output_derived_counts", counts), IntList("ctxflow.step.output_derived_from", flat))
+		attrs = append(attrs, intList("ctxflow.step.output_derived_counts", counts), intList("ctxflow.step.output_derived_from", flat))
 	}
 	if o.Truncated {
 		attrs = append(attrs, Attribute("ctxflow.step.truncated", true))
@@ -268,182 +256,17 @@ func StepSpan(o StepOptions) OTLPSpan {
 	})
 }
 
-// with returns o with the attributes put in front of its own.
-func with(o SpanOptions, name string, attrs ...KeyValue) OTLPSpan {
-	o.Name = name
-	o.Attributes = append(attrs, o.Attributes...)
-	return NewSpan(o)
+// SimpleTraceBody is an OTLP request with one root span of the trace and span labelled label (TraceOf, SpanOf), dated
+// 2023-11-14 UTC, with the attributes. It is the smallest request the ingest accepts.
+func SimpleTraceBody(name string, label int, attrs ...KeyValue) map[string]any {
+	return RequestBody("it", NewSpan(SpanOptions{
+		Name: name, Trace: label, Span: label, At: "2023-11-14T22:13:20Z", Attributes: attrs,
+	}))
 }
 
-// tokenAttributes makes the token usage of an LLM or chain span; a zero count is left out.
-func tokenAttributes(in, out int) []KeyValue {
-	var attrs []KeyValue
-	if in != 0 {
-		attrs = append(attrs, Attribute("llm.token_count.prompt", in))
-	}
-	if out != 0 {
-		attrs = append(attrs, Attribute("llm.token_count.completion", out))
-	}
-	return attrs
-}
-
-// AgentSpan makes `invoke_agent <agent>` (GenAI): an agent turn as the SDK writes it.
-func AgentSpan(o SpanOptions, agent string) OTLPSpan {
-	return with(o, "invoke_agent "+agent, Attribute("gen_ai.operation.name", "invoke_agent"), Attribute("gen_ai.agent.name", agent))
-}
-
-// LLMSpan makes an LLM call (OpenInference LLM) with its token usage (a zero count is left out).
-func LLMSpan(o SpanOptions, tokensIn, tokensOut int) OTLPSpan {
-	attrs := append([]KeyValue{Attribute("openinference.span.kind", "LLM"), Attribute("llm.model_name", "test-model")},
-		tokenAttributes(tokensIn, tokensOut)...)
-	return with(o, "generate", attrs...)
-}
-
-// ChainSpan makes an OpenInference CHAIN span, with the token usage it may carry (a turn of another dialect).
-func ChainSpan(o SpanOptions, tokensIn, tokensOut int) OTLPSpan {
-	attrs := append([]KeyValue{Attribute("openinference.span.kind", "CHAIN")}, tokenAttributes(tokensIn, tokensOut)...)
-	return with(o, "chain", attrs...)
-}
-
-// DataWriteSpan makes a data.write span (a step) that wrote one record.
-func DataWriteSpan(o SpanOptions) OTLPSpan {
-	return with(o, "data.write", Attribute("ctxflow.data.source", "crm"),
-		StringList("ctxflow.data.record_ids", []string{"r-1"}), StringList("ctxflow.data.record_versions", []string{"v1"}))
-}
-
-// RetrievedItems are the chunks a retrieval tool call returned: their ids and the text hash of each.
-type RetrievedItems struct {
-	IDs, Hashes []string
-}
-
-// ToolSpan makes a tool call of an agent (agent.tool_call); with items it returned those chunks by id.
-func ToolSpan(o SpanOptions, tool string, items *RetrievedItems) OTLPSpan {
-	kind := "tool"
-	if items != nil {
-		kind = "retrieval"
-	}
-	attrs := []KeyValue{Attribute("ctxflow.tool.name", tool), Attribute("ctxflow.tool.kind", kind), Attribute("ctxflow.tool.status", "OK")}
-	if items != nil {
-		attrs = append(attrs, StringList("ctxflow.retrieval.item_ids", items.IDs), StringList("ctxflow.retrieval.item_hashes", items.Hashes))
-	}
-	return with(o, "agent.tool_call", attrs...)
-}
-
-// HTTPSpan makes an HTTP client call; url is the url.template (default /v1/items).
-func HTTPSpan(o SpanOptions, url string) OTLPSpan {
-	if url == "" {
-		url = "/v1/items"
-	}
-	o.Kind = 3
-	return with(o, "GET", Attribute("http.request.method", "GET"), Attribute("server.address", "api.example.test"),
-		Attribute("url.template", url), Attribute("http.response.status_code", 200))
-}
-
-// AgentsInSteps makes the spans of a trace with two steps and agents inside them: `extract` holds two sibling agents,
-// each with a tool and an LLM call (the first tool returns two chunks and has an HTTP call under it), and an HTTP
-// call outside the agents; `answer` holds one agent with a tool that returns a chunk. withKeys false gives the same
-// tree with no step or pipeline key. Span labels: extract 1, agents 2, 6 and 11, tools 3, 7 and 12, LLM calls 5 and
-// 8, HTTP 4 and 9, answer 10.
-func AgentsInSteps(trace int, withKeys bool) []OTLPSpan {
-	conversation := Attribute("gen_ai.conversation.id", fmt.Sprintf("conv-%d", trace))
-	step := func(name string, span, from, to int) OTLPSpan {
-		if withKeys {
-			return StepSpan(StepOptions{Name: name, Trace: trace, Span: span, From: from, To: to,
-				Pipeline: &Pipeline{ID: fmt.Sprintf("p-%d", trace), Name: "agents"}})
-		}
-		return NewSpan(SpanOptions{Name: "step " + name, Trace: trace, Span: span, From: from, To: to})
-	}
-	at := func(span, parent, from, to int, attrs ...KeyValue) SpanOptions {
-		return SpanOptions{Trace: trace, Span: span, Parent: parent, From: from, To: to, Attributes: attrs}
-	}
-	hash := func(c string) string { return strings.Repeat(c, 64) }
-	return []OTLPSpan{
-		step("extract", 1, 0, 4000),
-		AgentSpan(at(2, 1, 100, 1500, conversation), "researcher"),
-		ToolSpan(at(3, 2, 200, 900), "search", &RetrievedItems{IDs: []string{"c-1", "c-2"}, Hashes: []string{hash("a"), hash("b")}}),
-		HTTPSpan(at(4, 3, 300, 400), ""),
-		LLMSpan(at(5, 2, 1000, 1400), 10, 20),
-		AgentSpan(at(6, 1, 1600, 3000, conversation), "writer"),
-		ToolSpan(at(7, 6, 1700, 2000), "lookup", nil),
-		LLMSpan(at(8, 6, 2100, 2900), 3, 4),
-		HTTPSpan(at(9, 1, 3200, 3300), ""),
-		step("answer", 10, 4100, 6000),
-		AgentSpan(at(11, 10, 4200, 5800, conversation), "checker"),
-		ToolSpan(at(12, 11, 4300, 4800), "search", &RetrievedItems{IDs: []string{"c-3"}, Hashes: []string{hash("c")}}),
-	}
-}
-
-// SpanSpec is a short spec of one span of SpansBody.
-type SpanSpec struct {
-	ID     string
-	Parent string
-	Name   string
-	Scope  string
-	Kind   int
-	// From and To are ms after the instant 1_800_000_000_000 ms.
-	From, To int
-	// Attrs are string or int attributes; they are written sorted by key.
-	Attrs map[string]any
-	// Status is the OTLP status code: 0 unset (default), 1 ok, 2 error.
-	Status int
-}
-
-// specEpochMs is the instant From and To of a SpanSpec count from.
-const specEpochMs = 1_800_000_000_000
-
-// SpansBody makes one OTLP request with every span of one trace, grouped by instrumentation scope.
-func SpansBody(traceID string, spans []SpanSpec, service string) map[string]any {
-	var scopes []string
-	bySpec := map[string][]any{}
-	for _, s := range spans {
-		if _, seen := bySpec[s.Scope]; !seen {
-			scopes = append(scopes, s.Scope)
-		}
-		kind := s.Kind
-		if kind == 0 {
-			kind = 1
-		}
-		var attrs []KeyValue
-		for _, k := range slices.Sorted(maps.Keys(s.Attrs)) {
-			attrs = append(attrs, Attribute(k, s.Attrs[k]))
-		}
-		bySpec[s.Scope] = append(bySpec[s.Scope], map[string]any{
-			"traceId": traceID, "spanId": s.ID, "parentSpanId": s.Parent, "name": s.Name, "kind": kind,
-			"startTimeUnixNano": strconv.FormatInt((specEpochMs+int64(s.From))*1_000_000, 10),
-			"endTimeUnixNano":   strconv.FormatInt((specEpochMs+int64(s.To))*1_000_000, 10),
-			"attributes":        attrs, "status": map[string]any{"code": s.Status},
-		})
-	}
-	scopeSpans := make([]any, 0, len(scopes))
-	for _, scope := range scopes {
-		scopeSpans = append(scopeSpans, map[string]any{"scope": map[string]any{"name": scope}, "spans": bySpec[scope]})
-	}
-	return map[string]any{"resourceSpans": []any{map[string]any{
-		"resource": map[string]any{"attributes": []KeyValue{Attribute("service.name", service)}}, "scopeSpans": scopeSpans,
-	}}}
-}
-
-// IngestedTrace is an environment that holds one ingested trace, and a signed-in session on it.
-type IngestedTrace struct {
-	Tenant  Tenant
-	Cookie  string
-	TraceID string
-}
-
-// IngestTrace seeds a tenant, ingests one trace of service (e.g. "merge-agent") through the OTLP route (expecting 200)
-// and signs in.
-func IngestTrace(t testing.TB, s *Server, label, traceID string, spans []SpanSpec, service string) IngestedTrace {
-	t.Helper()
-	tenant := SeedTenant(t, label)
-	if r := PostTraces(t, s, tenant.Secret, SpansBody(traceID, spans, service)); r.Status != 200 {
-		t.Fatalf("POST /v1/traces -> %d: %s", r.Status, r.Body)
-	}
-	return IngestedTrace{Tenant: tenant, Cookie: SeedSession(t, tenant), TraceID: traceID}
-}
-
-// PostOneSpan posts a request with one span to /v1/traces with the ingest key secret and returns the HTTP status.
-func PostOneSpan(t testing.TB, s *Server, secret string) int {
-	t.Helper()
-	body := RequestBody("it", NewSpan(SpanOptions{Name: "one-span", Trace: 1, Span: 1}))
-	return PostTraces(t, s, secret, body).Status
+// RecentSpan is an OTLP request with one span that ended now, named name, with the attributes.
+func RecentSpan(name string, attrs ...KeyValue) map[string]any {
+	return RequestBody("it", NewSpan(SpanOptions{
+		Name: name, Trace: 1, Span: 1, At: time.Now().Add(-time.Second).UTC().Format(time.RFC3339), Attributes: attrs,
+	}))
 }

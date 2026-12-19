@@ -2,15 +2,14 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// Admin is the shared pool of the superuser: it seeds and reads data bypassing RLS.
-func Admin() *pgxpool.Pool { return adminPool }
 
 // Exec runs a statement as the superuser ($1, $2... are the arguments) and fails the test on error.
 func Exec(t testing.TB, sql string, args ...any) {
@@ -62,18 +61,43 @@ func OneOn[T any](t testing.TB, db *pgxpool.Pool, sql string, args ...any) T {
 	return rows[0]
 }
 
-// UseDatabase makes Exec, Rows, One and every seeding helper work on the database of adminURL (for example the AdminURL
-// of a NewEmptyInstance) until the test ends. The redirect is global: do not use it in parallel tests.
-func UseDatabase(t testing.TB, adminURL string) {
+// AppTx runs fn in a transaction as the app role (ctxflow_app, subject to RLS) with the settings the server puts on a
+// tenant transaction: app.tenant_id and, when projectID is not empty, app.project_id. It commits when fn returns nil
+// and rolls back otherwise, and returns fn's error (or the one of the connection) so a test can check an SQLSTATE
+// with PgCode.
+func AppTx(t testing.TB, tenantID, projectID string, fn func(ctx context.Context, tx pgx.Tx) error) error {
 	t.Helper()
-	pool, err := pgxpool.New(context.Background(), adminURL)
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, appURL)
 	if err != nil {
-		t.Fatalf("connect %s: %v", adminURL, err)
+		t.Fatalf("connect as the app role: %v", err)
 	}
-	previous := adminPool
-	adminPool = pool
-	t.Cleanup(func() {
-		adminPool = previous
-		pool.Close()
-	})
+	defer func() { _ = conn.Close(ctx) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	settings := [][2]string{{"app.tenant_id", tenantID}, {"app.project_id", projectID}}
+	for _, s := range settings {
+		if s[1] == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `select set_config($1, $2, true)`, s[0], s[1]); err != nil {
+			t.Fatalf("set %s: %v", s[0], err)
+		}
+	}
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// PgCode is the SQLSTATE of a Postgres error, or "" when err is none.
+func PgCode(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return pg.Code
+	}
+	return ""
 }

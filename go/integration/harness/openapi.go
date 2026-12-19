@@ -29,7 +29,7 @@ var spec struct {
 
 func loadSpec() (*openapi3.T, routers.Router, error) {
 	spec.once.Do(func() {
-		doc, err := openapi3.NewLoader().LoadFromFile(filepath.Join(GoDir, "openapi.json"))
+		doc, err := openapi3.NewLoader().LoadFromFile(filepath.Join(goDir, "openapi.json"))
 		if err != nil {
 			spec.err = err
 			return
@@ -119,12 +119,12 @@ func SpecOperations(t testing.TB) []SpecOperation {
 	return ops
 }
 
-// ReadFile reads a file of the checkout relative to the repository root.
-func ReadFile(t testing.TB, rel string) []byte {
+// readFile reads a file of the checkout relative to the repository root.
+func readFile(t testing.TB, rel string) []byte {
 	t.Helper()
-	root, err := os.OpenRoot(RepoRoot)
+	root, err := os.OpenRoot(repoRoot)
 	if err != nil {
-		t.Fatalf("open %s: %v", RepoRoot, err)
+		t.Fatalf("open %s: %v", repoRoot, err)
 	}
 	defer func() { _ = root.Close() }()
 	data, err := root.ReadFile(rel)

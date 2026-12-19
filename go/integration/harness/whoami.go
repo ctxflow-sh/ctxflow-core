@@ -13,7 +13,7 @@ type Whoami struct {
 	} `json:"project"`
 	Environment struct {
 		Name string `json:"name"`
-		// Kind is one of EnvironmentKinds (from the environment slug). A client treats a missing or unknown kind as
+		// Kind is one of environmentKinds (from the environment slug). A client treats a missing or unknown kind as
 		// "unknown", not as an error.
 		Kind string `json:"kind"`
 	} `json:"environment"`
@@ -21,21 +21,20 @@ type Whoami struct {
 	LastEventAt *string `json:"lastEventAt"`
 }
 
-// EnvironmentKinds are the values of Whoami.Environment.Kind.
-var EnvironmentKinds = []string{"development", "staging", "production", "other"}
+// environmentKinds are the values of Whoami.Environment.Kind.
+var environmentKinds = []string{"development", "staging", "production", "other"}
 
 // ParseWhoami decodes the body of GET /v1/whoami and checks its shape: project and environment names, a known kind.
 func ParseWhoami(t testing.TB, r Resp) Whoami {
 	t.Helper()
-	var w map[string]any
-	r.Decode(t, &w)
+	w := r.Map(t)
 	for _, key := range []string{"project", "environment", "lastEventAt"} {
 		if _, ok := w[key]; !ok {
 			t.Fatalf("whoami without %q: %s", key, r.Body)
 		}
 	}
 	got := Decode[Whoami](t, r)
-	if got.Project.Name == "" || got.Environment.Name == "" || !slices.Contains(EnvironmentKinds, got.Environment.Kind) {
+	if got.Project.Name == "" || got.Environment.Name == "" || !slices.Contains(environmentKinds, got.Environment.Kind) {
 		t.Fatalf("whoami with a bad shape: %s", r.Body)
 	}
 	return got

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 
@@ -136,7 +137,7 @@ func (f *mailSuite) deleteRequest(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("%d delete-account rows, want 1", len(rows))
 	}
-	if hours := harness.HoursUntil(rows[0].ExpiresAt); hours <= 23 || hours >= 25 {
+	if hours := time.Until(rows[0].ExpiresAt).Hours(); hours <= 23 || hours >= 25 {
 		t.Errorf("the token expires in %.2f h, want about 24", hours)
 	}
 	harness.AssertUnchanged(t, tenant.TenantID, before)
@@ -189,7 +190,7 @@ func (f *mailSuite) magicLink(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("%d verification rows, want 1", len(rows))
 	}
-	if secs := harness.HoursUntil(rows[0].ExpiresAt) * 3600; secs <= 280 || secs >= 301 {
+	if secs := time.Until(rows[0].ExpiresAt).Hours() * 3600; secs <= 280 || secs >= 301 {
 		t.Errorf("the link expires in %.0f s, want about 300", secs)
 	}
 

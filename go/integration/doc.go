@@ -66,7 +66,10 @@
 // Each package has a main_test.go with `func TestMain(m *testing.M) { os.Exit(harness.Run(m)) }`. The server and the world
 // of a file are built once in its TestFoo. A mutation case asserts the response, the DB side effects (harness.Rows and
 // harness.One, as the superuser) and a read back through the API; errors go through harness.AssertEnvelope; a body the
-// spec describes goes through Resp.ValidateContract. Use t.Parallel only where the cases are independent. Do not use
+// spec describes goes through Resp.ValidateContract. A test that needs another database (EmptyInstance) opens its pool
+// with EmptyInstance.Pool and passes it to the On variants (RowsOn, OneOn, ExecOn, SeedTenantOn, ...): there is no global
+// redirect of the admin pool. Find an item in a list with harness.Find (it fails when the item is missing), never an
+// assertion inside a loop. Before adding a helper, look for one that already does it. Use t.Parallel only where the cases are independent. Do not use
 // calls gosec flags (exec with variable arguments, os.ReadFile of a variable path: use os.Root) and no nolint directive.
 //
 // The package imports nothing from go/internal or go/cmd: constants the server owns (roles, error codes) are written by

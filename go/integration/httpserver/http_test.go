@@ -311,11 +311,10 @@ func (f *httpSuite) bearerForeignOrigin(t *testing.T) {
 // /api/v1. Path-item entries that are not operations are skipped.
 func documentedOperations(t *testing.T, res harness.Resp) map[string]string {
 	t.Helper()
-	var doc struct {
+	doc := harness.Decode[struct {
 		OpenAPI string                                `json:"openapi"`
 		Paths   map[string]map[string]json.RawMessage `json:"paths"`
-	}
-	res.Decode(t, &doc)
+	}](t, res)
 	if doc.OpenAPI == "" {
 		t.Error("no openapi version")
 	}

@@ -1,6 +1,9 @@
 package harness
 
-import "slices"
+import (
+	"slices"
+	"testing"
+)
 
 // As is the cookie credential of the user of the organization with the role.
 func (o WorldOrg) As(role Role) Credential { return Credential{Cookie: o.Cookies[role]} }
@@ -18,3 +21,16 @@ func CredentialsWithout(org WorldOrg, names ...string) []NamedCredential {
 
 // Bearer is the credential of a Bearer secret (a service key, a personal token, an ingest key or any text).
 func Bearer(secret string) Credential { return Credential{Bearer: secret} }
+
+// CredentialNamed returns the credential of org with the name AllCredentials gives it ("cookie:admin",
+// "service-key:viewer", "personal-token:owner", "ingest-key").
+func CredentialNamed(t testing.TB, org WorldOrg, name string) Credential {
+	t.Helper()
+	for _, c := range AllCredentials(org) {
+		if c.Name == name {
+			return c.Credential
+		}
+	}
+	t.Fatalf("unknown credential %q", name)
+	return Credential{}
+}

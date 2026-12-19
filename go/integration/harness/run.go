@@ -19,10 +19,10 @@ var (
 	// AdminURL is the superuser URL of the package's own database: tests seed and read data with it (a superuser
 	// bypasses RLS).
 	AdminURL string
-	// AppURL is the ctxflow_app URL of the package's own database: the role the server runs as, subject to RLS.
-	AppURL string
-	// BinaryPath is the built `ctxflow` binary.
-	BinaryPath string
+	// appURL is the ctxflow_app URL of the package's own database: the role the server runs as, subject to RLS.
+	appURL string
+	// testBinary is the built `ctxflow` binary.
+	testBinary string
 
 	adminPool *pgxpool.Pool
 )
@@ -67,12 +67,12 @@ func Run(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "integration setup: package database:", err)
 		return 1
 	}
-	AdminURL, AppURL, BinaryPath = onDatabase(st.AdminURL, pkgDB), onDatabase(st.AppURL, pkgDB), st.Bin
-	if SPADir, err = writeSPAPlaceholder(); err != nil {
+	AdminURL, appURL, testBinary = onDatabase(st.AdminURL, pkgDB), onDatabase(st.AppURL, pkgDB), st.Bin
+	if spaDir, err = writeSPAPlaceholder(); err != nil {
 		fmt.Fprintln(os.Stderr, "integration setup:", err)
 		return 1
 	}
-	defer func() { _ = os.RemoveAll(SPADir) }()
+	defer func() { _ = os.RemoveAll(spaDir) }()
 	if adminPool, err = pgxpool.New(context.Background(), AdminURL); err != nil {
 		fmt.Fprintln(os.Stderr, "integration setup: admin pool:", err)
 		return 1

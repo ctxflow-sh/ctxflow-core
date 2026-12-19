@@ -20,8 +20,8 @@ type MintedSecret struct {
 	Secret string `json:"secret"`
 }
 
-// ServiceKeyRoles are the roles a service key can hold (never above its creator's).
-var ServiceKeyRoles = []Role{RoleViewer, RoleMember, RoleAdmin}
+// serviceKeyRoles are the roles a service key can hold (never above its creator's).
+var serviceKeyRoles = []Role{RoleViewer, RoleMember, RoleAdmin}
 
 // WorldOrg is one organization of the world with every credential a test may need.
 type WorldOrg struct {
@@ -55,7 +55,7 @@ func APICredentials(org WorldOrg) []NamedCredential {
 	for _, r := range OrgRoles {
 		out = append(out, NamedCredential{"cookie:" + string(r), Credential{Cookie: org.Cookies[r]}})
 	}
-	for _, r := range ServiceKeyRoles {
+	for _, r := range serviceKeyRoles {
 		out = append(out, NamedCredential{"service-key:" + string(r), Credential{Bearer: org.ServiceKeys[r].Secret}})
 	}
 	return append(out, NamedCredential{"personal-token:owner", Credential{Bearer: org.PersonalToken.Secret}})
@@ -95,7 +95,7 @@ func seedOrg(t testing.TB, s *Server, label string) WorldOrg {
 		org.Cookies[role], org.UserIDs[role] = m.Cookie, m.UserID
 	}
 	owner := org.Cookies[RoleOwner]
-	for _, role := range ServiceKeyRoles {
+	for _, role := range serviceKeyRoles {
 		org.ServiceKeys[role] = mint(t, s, owner, "/api/v1/organization/service-keys",
 			map[string]any{"name": "world-" + string(role), "role": role})
 	}
@@ -223,4 +223,21 @@ func AssertUnchanged(t testing.TB, tenantID string, before TenantSnapshot) {
 	if changed := ChangedTables(before, SnapshotTenant(t, tenantID)); len(changed) > 0 {
 		t.Fatalf("tenant %s changed in: %v", tenantID, changed)
 	}
+}
+
+// WorldSnapshot is the state of both organizations of a World, to check that a refused request changed nothing in
+// either.
+type WorldSnapshot [2]TenantSnapshot
+
+// SnapshotWorld snapshots organizations A and B of w.
+func SnapshotWorld(t testing.TB, w *World) WorldSnapshot {
+	t.Helper()
+	return WorldSnapshot{SnapshotTenant(t, w.A.Tenant.TenantID), SnapshotTenant(t, w.B.Tenant.TenantID)}
+}
+
+// AssertUnchanged fails the test when a row of either organization of w differs from before.
+func (s WorldSnapshot) AssertUnchanged(t testing.TB, w *World) {
+	t.Helper()
+	AssertUnchanged(t, w.A.Tenant.TenantID, s[0])
+	AssertUnchanged(t, w.B.Tenant.TenantID, s[1])
 }
