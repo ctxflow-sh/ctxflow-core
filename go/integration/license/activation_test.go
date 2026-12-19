@@ -118,20 +118,20 @@ func TestLicenseActivation(t *testing.T) {
 	tenant := harness.SeedTenant(t, "license-act")
 	owner := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleOwner})
 	a.cookie, a.email = harness.Credential{Cookie: owner.Cookie}, owner.Email
-	each := func(name string, fn func(*testing.T)) {
-		t.Run(name, func(t *testing.T) {
-			harness.Exec(t, `delete from licensing.instance_license`)
-			harness.Exec(t, `delete from licensing.license_iat_seen`)
-			harness.Exec(t, `update licensing.instance set max_seen_now = 0, lock_until = null, lock_owner = null,
-				last_attempt_at = null, clock_skew_seconds = null`)
-			a.stub.Control(t, "/control/clear-requests", nil)
-			a.stub.Control(t, "/control/clock", map[string]any{"offset_seconds": 0})
-			a.stub.Start(t)
-			fn(t)
-		})
-	}
-
 	t.Run("license activation and renewal (V2)", func(t *testing.T) {
+		each := func(name string, fn func(*testing.T)) {
+			t.Run(name, func(t *testing.T) {
+				harness.Exec(t, `delete from licensing.instance_license`)
+				harness.Exec(t, `delete from licensing.license_iat_seen`)
+				harness.Exec(t, `update licensing.instance set max_seen_now = 0, lock_until = null, lock_owner = null,
+				last_attempt_at = null, clock_skew_seconds = null`)
+				a.stub.Control(t, "/control/clear-requests", nil)
+				a.stub.Control(t, "/control/clock", map[string]any{"offset_seconds": 0})
+				a.stub.Start(t)
+				fn(t)
+			})
+		}
+
 		each("(a) activates from CTXFLOW_LICENSE_KEY at startup", a.activatesFromEnv)
 		each("(b) activates with a key and with an activation token to the same state", a.activatesWithKeyAndToken)
 		each("(c) Renew now brings a plan change without a restart, and flags a skewed clock", a.renewNow)
