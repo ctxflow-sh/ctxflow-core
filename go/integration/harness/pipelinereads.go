@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// API is the path of the environment of the tenant in the API: /api/v1/environments/<id>.
-func (tn Tenant) API() string { return "/api/v1/environments/" + tn.EnvironmentID }
-
 // IngestSpans posts the spans as one request of the service "svc" with the ingest key of the tenant, requiring 200.
 func IngestSpans(t testing.TB, s *Server, tenant Tenant, spans ...OTLPSpan) {
 	t.Helper()

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -14,6 +15,23 @@ func Deref[T any](t testing.TB, p *T, what string) T {
 	}
 	return *p
 }
+
+// Optional is a JSON field that is missing, null or a value: a pointer cannot tell the first two apart.
+type Optional[T any] struct {
+	// Present is true when the key is in the object, whatever its value.
+	Present bool
+	// Value is nil when the field is missing or null.
+	Value *T
+}
+
+// UnmarshalJSON records that the key is present, then reads its value (null leaves Value nil).
+func (o *Optional[T]) UnmarshalJSON(data []byte) error {
+	o.Present = true
+	return json.Unmarshal(data, &o.Value)
+}
+
+// IsNull is true when the key is present and its value is null.
+func (o Optional[T]) IsNull() bool { return o.Present && o.Value == nil }
 
 // Find returns the first item of items that match accepts, and fails the test when there is none. Assert on the item
 // it returns: a lookup that finds nothing must fail, never pass.

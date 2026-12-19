@@ -1,26 +1,8 @@
 package harness
 
 import (
-	"encoding/json"
 	"testing"
 )
-
-// Optional is a JSON field that is missing, null or a value: a pointer cannot tell the first two apart.
-type Optional[T any] struct {
-	// Present is true when the key is in the object, whatever its value.
-	Present bool
-	// Value is nil when the field is missing or null.
-	Value *T
-}
-
-// UnmarshalJSON records that the key is present, then reads its value (null leaves Value nil).
-func (o *Optional[T]) UnmarshalJSON(data []byte) error {
-	o.Present = true
-	return json.Unmarshal(data, &o.Value)
-}
-
-// IsNull is true when the key is present and its value is null.
-func (o Optional[T]) IsNull() bool { return o.Present && o.Value == nil }
 
 // TurnDetail is the part of a turn of GET /environments/{id}/turns/{ref} that the tests read.
 type TurnDetail struct {
@@ -110,7 +92,7 @@ type SpanLink struct {
 // into a T (a TurnDetail, or a generic value to compare two reads).
 func TraceTurns[T any](t testing.TB, s *Server, cred Credential, tenant Tenant, traceID string) []T {
 	t.Helper()
-	env := "/api/v1/environments/" + tenant.EnvironmentID
+	env := tenant.API()
 	detail := GetJSON[struct {
 		Links struct {
 			Turns []struct{ Ref string } `json:"turns"`

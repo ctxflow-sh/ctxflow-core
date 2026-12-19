@@ -175,7 +175,7 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	IngestRecordScenario(t, s, recordEnv)
 	owner := w.A.As(RoleOwner)
 	read := func(route string) Resp {
-		return Get(t, s, owner, "/api/v1/environments/"+chunkEnv.EnvironmentID+route+"?"+rangeAll)
+		return Get(t, s, owner, chunkEnv.API()+route+"?"+rangeAll)
 	}
 	conversations := OK[struct{ Items []refItem }](t, read("/conversations"))
 	traces := OK[struct{ Items []refItem }](t, read("/traces"))

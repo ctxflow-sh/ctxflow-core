@@ -65,6 +65,9 @@ type Tenant struct {
 	Secret string
 }
 
+// API is the path of the environment of the tenant in the API: /api/v1/environments/<id>.
+func (tn Tenant) API() string { return "/api/v1/environments/" + tn.EnvironmentID }
+
 // SeedTenant inserts a tenant as the superuser (bypasses RLS). The ids are unique per call.
 func SeedTenant(t testing.TB, label string) Tenant {
 	t.Helper()
