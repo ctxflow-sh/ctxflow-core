@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test integration upgrade sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -35,15 +35,19 @@ lint-bin:
 fmt: lint-bin
 	$(LINT) fmt ./...
 
-# The second run lints the files behind the testbuild tag; tools/quality rejects every other build constraint.
+# The second run lints the files behind the testbuild tag; tools/quality rejects every other build constraint. go/integration is
+# its own module (the integration suite and the license stub, see its doc.go and .golangci.yml, which is the core one without the layers analyzer), so the runs above skip it: it is vetted, checked
+# for formatting and linted here, from its own directory, with the same configuration.
 lint: lint-bin
 	go vet ./...
 	go vet -tags testbuild ./...
+	(cd integration && go vet -tags integration ./... && go vet -tags upgrade ./upgrade/)
 	(cd tools/layers && go vet ./... && go test ./...)
 	(cd tools/quality && go vet ./...)
 	$(LINT) fmt --diff ./...
 	$(LINT) run ./...
 	$(LINT) run --build-tags testbuild ./...
+	(cd integration && ../$(LINT) fmt --diff ./... && ../$(LINT) run --build-tags integration ./... && ../$(LINT) run --build-tags upgrade ./upgrade/)
 
 vuln:
 	go tool -modfile=tools.mod govulncheck ./...
@@ -68,6 +72,11 @@ human-check:
 test:
 	go test ./...
 	go test -tags testbuild ./...
+
+# The integration suite (go/integration, its own module): Postgres, the binary and the migrations are set up once, then every package runs
+# in parallel on its own database. Not part of `check`: it needs Docker and takes minutes. One package alone: see integration/doc.go.
+integration:
+	cd integration && go run ./cmd/itrun
 
 # sqlc: static SQL (internal/<module>/queries.sql -> *_sqlc.go). Needs no database.
 sqlc:
@@ -118,3 +127,8 @@ shared-check:
 	go run ./tools/sharedgen -check
 
 check: build lint vuln quality human-check sqlc-check shared-check migration-check test
+
+# The upgrade test (go/integration/upgrade): the image of the previous release upgraded to the image under test on a database with
+# data. Needs Docker and two local images (variables: README.md, the upgrade test). Not part of `integration`. The timeout is under the CI job's 30 minutes.
+upgrade:
+	cd integration && go test -tags upgrade ./upgrade/ -count=1 -timeout 25m -v

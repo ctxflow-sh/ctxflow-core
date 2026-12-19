@@ -16,7 +16,6 @@ const rootDir = fileURLToPath(new URL(".", import.meta.url));
 const untypedFiles = [
   "**/*.mjs",
   "vite.config.ts",
-  "vitest.upgrade.config.ts",
   "openapi-ts.config.ts",
   // The ratchet scripts are frozen (see AGENTS.md) and hold findings that type information would add to the quality baseline.
   "scripts/check-api.ts",
@@ -66,11 +65,7 @@ export default defineConfig(
     languageOptions: { parserOptions: { project: ["tsconfig.scripts.json"] } },
   },
   {
-    files: [
-      "tests/**/*.ts",
-      "vitest.integration.config.ts",
-      "playwright.config.ts",
-    ],
+    files: ["tests/**/*.ts", "playwright.config.ts"],
     languageOptions: { parserOptions: { project: ["tsconfig.tests.json"] } },
   },
   {

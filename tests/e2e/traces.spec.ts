@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { postTraces, shiftFixtureToNow } from "../integration/harness.ts";
+import { postTraces, shiftFixtureToNow } from "./support/harness.ts";
 import { expect, receivedWindowQuery, test } from "./fixtures.ts";
 
 async function choose(

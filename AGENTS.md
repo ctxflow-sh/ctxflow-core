@@ -6,7 +6,7 @@ Instructions for contributors and coding agents. The README describes the produc
 
 - `go/` is the core: the server (ingestion, ledger, API, control plane, auth, MCP) as one Go binary that embeds the web app. How it is layered (transport, service, repo, rules), the libraries, the gates and the rules the linters enforce are in [go/ARCHITECTURE.md](go/ARCHITECTURE.md). Read it before you change the server.
 - `app/` is the web app (Vue, Vite). It talks to the server through the client generated from `go/openapi.json` (`pnpm api:generate`; `pnpm check:api` fails when it is stale). `shared/` holds the code the web app and the tests share.
-- `tests/` has the integration, e2e and upgrade suites. They run black-box over HTTP against the Go binary.
+- Tests: unit tests next to the code in `go/internal`; Go integration tests in `go/integration` (own module; layout and conventions in [go/integration/doc.go](go/integration/doc.go)); browser tests in `tests/e2e` (Playwright).
 - The schema is owned by the goose migrations in `go/migrations`. A schema change is a new migration file after the baseline (see go/README.md, Migrations).
 
 ## Gates

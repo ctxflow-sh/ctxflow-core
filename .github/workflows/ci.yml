@@ -13,7 +13,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # First: the longest job, so it takes a runner first.
+  # The Go integration suite (go/integration, its own module): builds the binary with `-tags testbuild`, migrates the empty
+  # database and runs every package in parallel. It does not need node or pnpm: the servers serve a placeholder web app.
   integration:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
@@ -42,13 +43,6 @@ jobs:
             echo "CTXFLOW_IT_APP_URL=postgres://ctxflow_app:ctxflow_app@localhost:$PGPORT/ctxflow"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
-          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
-      - run: pnpm install --frozen-lockfile
       - name: Create database roles
         run: sh docker/initdb/01-roles.sh
         env:
@@ -56,14 +50,15 @@ jobs:
           POSTGRES_DB: ctxflow
           PGHOST: localhost
           PGPASSWORD: postgres
-      # The global setup builds the Go binary (web app embedded, `-tags testbuild`), migrates the empty database
-      # with `ctxflow migrate` and starts `ctxflow serve` for every test.
       - uses: actions/setup-go@v6
         with:
           go-version-file: go/go.mod
+          # Same rule as the other Go jobs: a self-hosted runner keeps its own Go caches.
           cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
-          cache-dependency-path: go/go.sum
-      - run: pnpm test:integration
+          cache-dependency-path: |
+            go/go.sum
+            go/integration/go.sum
+      - run: make -C go integration
 
   gates:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -104,7 +99,9 @@ jobs:
           go-version-file: go/go.mod
           # Same rule as pnpm in the gates job: a self-hosted runner keeps its own Go caches.
           cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
-          cache-dependency-path: go/go.sum
+          cache-dependency-path: |
+            go/go.sum
+            go/integration/go.sum
       # `make check` builds golangci-lint with the `layers` analyzer (about 30 s). The build is cached by the hash of its inputs;
       # make keeps a stamp of the same hash in bin/ and rebuilds only when it differs. A self-hosted runner keeps its own checkout state, so it skips this.
       - if: vars.CI_RUNNER != 'self-hosted'
@@ -185,16 +182,13 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Upgrade test skipped: PREVIOUS_VERSION='$PREVIOUS_VERSION' is below 0.7.0, the first release of the Go core. It runs when PREVIOUS_VERSION is 0.7.0 or later."
           fi
-      - uses: pnpm/action-setup@v6
-        if: steps.gate.outputs.run == 'true'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-go@v6
         if: steps.gate.outputs.run == 'true'
         with:
-          node-version-file: .nvmrc
-          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
-          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
-      - run: pnpm install --frozen-lockfile
-        if: steps.gate.outputs.run == 'true'
+          go-version-file: go/go.mod
+          # Same rule as the other Go jobs: a self-hosted runner keeps its own Go caches.
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/integration/go.sum
       # Same builder choice as the `image` job.
       - uses: docker/setup-buildx-action@v3
         if: steps.gate.outputs.run == 'true'
@@ -239,12 +233,12 @@ jobs:
           fi
           echo "image=$image" >> "$GITHUB_OUTPUT"
       # Starts the previous image, ingests the agent-traces fixtures, upgrades to the current image and reads them back.
-      - run: pnpm test:upgrade
+      - run: make -C go upgrade
         if: steps.gate.outputs.run == 'true'
         env:
           CTXFLOW_UPGRADE_FROM_IMAGE: ${{ steps.previous.outputs.image }}
           CTXFLOW_UPGRADE_TO_IMAGE: ${{ env.CURRENT_IMAGE }}
-      # A self-hosted runner keeps what a timed-out or cancelled run left (vitest dies before its teardown): remove the
+      # A self-hosted runner keeps what a timed-out or cancelled run left (the test dies before its teardown): remove the
       # containers and networks of this run by their name prefix, then its images and files.
       - if: always() && steps.gate.outputs.run == 'true'
         run: |

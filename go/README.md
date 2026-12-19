@@ -61,17 +61,18 @@ All commands read `CTXFLOW_DATABASE_MIGRATION_URL`, the URL of the owner role `c
 
 ## Integration and e2e tests
 
-The test suites (`tests/integration`, `tests/e2e`, written in TypeScript) run black-box over HTTP against the Go binary.
+The Go integration suite is its own module (`integration/`); its layout, the stack, the environment variables and how to write a test are in [integration/doc.go](integration/doc.go). The browser specs are in `../tests/e2e` (Playwright, TypeScript).
 
 ```sh
-pnpm test:integration                                    # every integration file
-pnpm test:integration tests/integration/instance.test.ts # one file
+make -C go integration                                   # every package, one stack set up once, each package on its own database
+cd go/integration && go test -tags integration ./httpserver/ -run 'TestHTTP' -count=1 -timeout 60m   # one package alone
 pnpm test:e2e                                            # the browser specs
+make -C go upgrade                                       # the upgrade test (Docker; needs CTXFLOW_UPGRADE_FROM_IMAGE and CTXFLOW_UPGRADE_TO_IMAGE)
 ```
 
-The global setup starts a Postgres stack (or uses `CTXFLOW_<IT|E2E>_{ADMIN,OWNER,APP}_URL` in CI), builds the binary once, and migrates the empty database with `ctxflow migrate` as the owner role. The build is: `vite build`, `make -C go spa` (the web app goes into the binary) and `go build -tags testbuild -o go/bin/ctxflow ./cmd/ctxflow` (`GOTMPDIR` and `GOCACHE` default to `~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs). Set `CTXFLOW_IT_GO_BIN` to a prebuilt binary (it needs the `testbuild` tag and the embedded web app) and the setup skips the build.
+Locally the suite uses one long-lived Postgres container (compose project `ctxflow-it`), started on first use and never stopped by a run, so tests cause no Docker network churn. Each run gets its own database in it and drops it at the end. To remove the container and its data: `docker compose -p ctxflow-it down -v` (repository root).
 
-Every test that starts a server runs `ctxflow serve` with the environment of `tests/support/server.ts`: `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET`, `CTXFLOW_BASE_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other `CTXFLOW_*` variable the test sets.
+The e2e specs (`../tests/e2e`, TypeScript) build the web app and the binary (`vite build`, `make -C go spa`, `go build -tags testbuild`) and start `ctxflow serve` with `tests/e2e/support/server.ts`.
 
 ### Test build
 

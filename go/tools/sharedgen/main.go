@@ -156,17 +156,10 @@ func accessTS() ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// errorCodesTS is the error-code catalogue: HTTP status, default message and whether a procedure may declare the code.
+// errorCodesTS is the typed `data` payload of each error code that carries one.
 func errorCodesTS() []byte {
 	var b strings.Builder
 	b.WriteString(header)
-	b.WriteString("\n/**\n * Every error code of the API with its HTTP status and default message. `declarable` codes may be\n")
-	b.WriteString(" * declared by an operation; the others are the transport's own answers and always have `defined: false`.\n */\n")
-	b.WriteString("export const ERROR_CODES = {\n")
-	for _, e := range apierr.Entries() {
-		fmt.Fprintf(&b, "  %s: {\n    status: %d,\n    message: %s,\n    declarable: %t,\n  },\n", e.Code, e.Status, strconv.Quote(e.Message), e.Declarable)
-	}
-	b.WriteString("} as const;\n\nexport type ErrorCode = keyof typeof ERROR_CODES;\n")
 	b.WriteString(errorDataTS())
 	return []byte(b.String())
 }

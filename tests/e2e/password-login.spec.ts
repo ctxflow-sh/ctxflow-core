@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { startBuiltServer, type RunningServer } from "../support/server.ts";
+import { startBuiltServer, type RunningServer } from "./support/server.ts";
 import { expect, test } from "./fixtures.ts";
 import { E2E_ENV, E2E_LEGAL_ENV } from "./global-setup.ts";
 
