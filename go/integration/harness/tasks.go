@@ -9,8 +9,17 @@ import (
 // SweepTask names a background job a test can run on demand.
 type SweepTask string
 
-// TaskPurgeSweep is the purge job of the test-build route /api/_test/tasks/<name>.
-const TaskPurgeSweep SweepTask = "purge:sweep"
+// The jobs of the test-build route /api/_test/tasks/<name>.
+const (
+	// TaskPurgeSweep deletes what a project or organization delete left behind.
+	TaskPurgeSweep SweepTask = "purge:sweep"
+	// TaskLedgerSweep cuts the ledger of an environment at its retention.
+	TaskLedgerSweep SweepTask = "ledger:sweep"
+	// TaskTextSweep expires the stored text at its retention.
+	TaskTextSweep SweepTask = "text:sweep"
+	// TaskAuthSweep removes the expired credentials.
+	TaskAuthSweep SweepTask = "auth:sweep"
+)
 
 // testPost POSTs a test-build route with the Origin it expects.
 func testPost(t testing.TB, s *Server, path string) Resp {
