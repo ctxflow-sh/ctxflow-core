@@ -2,6 +2,8 @@ module github.com/ctxflow-sh/ctxflow-core/go
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/danielgtaylor/huma/v2 v2.41.0
