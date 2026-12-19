@@ -37,8 +37,10 @@
 // stray `go test ./...` without the tag does not start Docker.
 //
 // The database: with none of the CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set, the suite uses one long-lived compose
-// Postgres, the project ctxflow-it (the root docker-compose.yml, a port Docker picks). It is started when it is not
-// running and never stopped or removed by the suite, so a run makes no Docker network change (a bridge or veth that
+// Postgres, the project ctxflow-it (a compose file the harness writes under the temp directory, the same from every
+// worktree; 1000 connections; a port Docker picks; the roles come from docker/initdb/01-roles.sh, run inside it when they
+// are missing). It is started when it is not running (a stopped one is started as it is, a running one is never
+// touched, so nothing recreates it and no connection is cut) and never stopped or removed by the suite, so a run makes no Docker network change (a bridge or veth that
 // appears or disappears makes Chromium abort its requests). Remove it by hand when you no longer need it, from the
 // repository root: `docker compose -p ctxflow-it down -v`. With all three variables set (CI) that cluster is used
 // instead; set only some of them and the suite fails.
@@ -47,10 +49,18 @@
 // as the template: each package copies it into it_pkg_<id>_*, and the run drops all of them at the end. Runs in
 // parallel (several shells, CI) never share a database. A run keeps a lease (an advisory lock held by its connection
 // to the `postgres` database); the next setup drops the databases of runs whose lease is gone (a run that was killed
-// hard). CTXFLOW_IT_GO_BIN names a prebuilt binary (relative to go/); otherwise it is built with -tags testbuild. itrun
+// hard). CTXFLOW_IT_GO_BIN names a prebuilt binary (relative to go/); otherwise each run builds its own, go/bin/ctxflow-it-<id>
+// (with -tags testbuild), and removes it at the end. itrun
 // sets CTXFLOW_IT_PREPARED and CTXFLOW_IT_RUN so that the packages do not set the stack up again. The web app is not
 // built (that needs node): the servers serve a placeholder index.html from CTXFLOW_SPA_DIR, so the app routes answer
 // as in production.
+//
+// # Time-bound cases
+//
+// itrun runs every package in parallel, which loads the machine. A case whose assertion is a time bound starts with
+// harness.Serial(t): the parallel phase skips it and records it, and itrun then runs only those cases, one at a time,
+// in a final serial phase (the output says "serial phase"). A direct `go test` has no phases and runs the case
+// normally. Never relax the bound of a case for the parallel load: mark it.
 //
 // # Writing tests
 //
