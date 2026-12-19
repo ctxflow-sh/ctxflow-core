@@ -60,3 +60,10 @@ func (l *LicenseStub) Requests(t testing.TB) []StubRequest {
 	t.Helper()
 	return Decode[[]StubRequest](t, do(t, http.MethodGet, l.ControlURL+"/control/requests", nil, nil))
 }
+
+// Start starts the license endpoints again after Control("/control/stop"). The stub answers an error when they run
+// already, so this is the call that is safe to make before every test.
+func (l *LicenseStub) Start(t testing.TB) {
+	t.Helper()
+	do(t, http.MethodPost, l.ControlURL+"/control/start", nil, []byte("{}"))
+}

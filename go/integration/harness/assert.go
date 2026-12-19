@@ -131,3 +131,20 @@ func IngestOK(t testing.TB, s *Server, secret string, body any) {
 		t.Fatalf("POST /v1/traces -> %d: %s", r.Status, r.Body)
 	}
 }
+
+// RequireStatus fails the test, with the body, when the status of r is not want. It returns r to chain a decode.
+func (r Resp) RequireStatus(t testing.TB, want int) Resp {
+	t.Helper()
+	if r.Status != want {
+		t.Fatalf("%s %s -> %d, want %d: %s", r.method, r.target, r.Status, want, r.Body)
+	}
+	return r
+}
+
+// AssertSameTime fails the test unless the two optional database times are both nil or the same instant.
+func AssertSameTime(t testing.TB, what string, got, want *time.Time) {
+	t.Helper()
+	if (got == nil) != (want == nil) || (got != nil && !got.Equal(*want)) {
+		t.Errorf("%s: got %v, want %v", what, got, want)
+	}
+}
