@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path"
@@ -101,7 +104,7 @@ func countClones(fsys fs.FS, dir string, scope duplScope) (int, error) {
 var harnessQualifier = regexp.MustCompile(`\bharness\.`)
 
 // unqualified copies the files of the integration module into a temporary directory with the `harness.` qualifier taken
-// out, and returns the copies. A helper pasted from the harness into a test package then has the same tokens as the
+// out and the suite wiring blanked (see blankWiring), and returns the copies. A helper pasted from the harness into a test package then has the same tokens as the
 // original: with the qualifier the selector expressions differ, and the clone falls under the threshold. The names of the
 // copies keep the path of the original, so the groups still point at it. cleanup removes the directory.
 func unqualified(files []string, root string) (copies []string, cleanup func(), err error) {
@@ -126,13 +129,80 @@ func unqualified(files []string, root string) (copies []string, cleanup func(), 
 			cleanup()
 			return nil, nil, err
 		}
-		if err := os.WriteFile(out, harnessQualifier.ReplaceAll(src, nil), 0o600); err != nil {
+		if err := os.WriteFile(out, blankWiring(harnessQualifier.ReplaceAll(src, nil)), 0o600); err != nil {
 			cleanup()
 			return nil, nil, err
 		}
 		copies = append(copies, out)
 	}
 	return copies, cleanup, nil
+}
+
+// blankWiring replaces with spaces the statements that only wire a suite: `t.Run(name, f)` where f is an identifier or a
+// method value (s.method, x.y.z), or a func literal that holds only such statements. A suite lists its cases like this in every package, so the lists would be clones of
+// each other without being code to share. A t.Run with a func literal is wiring only when its body holds nothing but wiring (a group
+// of cases); with any other statement it is a test body and stays, like every other statement. Line breaks are kept. A file that does not parse is returned as it is.
+func blankWiring(src []byte) []byte {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
+	if err != nil {
+		return src
+	}
+	out := append([]byte(nil), src...)
+	ast.Inspect(file, func(n ast.Node) bool {
+		stmt, ok := n.(*ast.ExprStmt)
+		if !ok || !isWiring(stmt.X) {
+			return true
+		}
+		for i := fset.Position(stmt.Pos()).Offset; i < fset.Position(stmt.End()).Offset; i++ {
+			if out[i] != '\n' {
+				out[i] = ' '
+			}
+		}
+		return false
+	})
+	return out
+}
+
+// isWiring reports whether expr is a call `<ident>.Run(<any>, f)` where f is an identifier or a selector chain of
+// identifiers (a function or a method value), or a func literal whose body holds only wiring statements: a group of cases.
+func isWiring(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 2 {
+		return false
+	}
+	fn, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || fn.Sel.Name != "Run" {
+		return false
+	}
+	if _, ok := fn.X.(*ast.Ident); !ok {
+		return false
+	}
+	if lit, ok := call.Args[1].(*ast.FuncLit); ok {
+		return onlyWiring(lit.Body)
+	}
+	return isNameChain(call.Args[1])
+}
+
+// onlyWiring reports whether every statement of body is wiring. An empty body is not wiring.
+func onlyWiring(body *ast.BlockStmt) bool {
+	for _, st := range body.List {
+		if es, ok := st.(*ast.ExprStmt); !ok || !isWiring(es.X) {
+			return false
+		}
+	}
+	return len(body.List) > 0
+}
+
+// isNameChain reports whether expr is an identifier or a selector chain of identifiers (a function or a method value).
+func isNameChain(expr ast.Expr) bool {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return isNameChain(e.X)
+	}
+	return false
 }
 
 // duplFiles lists the files that count for the metric, as paths on disk.

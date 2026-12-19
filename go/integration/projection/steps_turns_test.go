@@ -100,14 +100,11 @@ func (p *stepsSuite) turnPerAgent(t *testing.T) {
 	var steps []string
 	var tools [][]string
 	for _, turn := range turns {
-		step := harness.Deref(t, turn.Step, "step of "+turn.Ref)
+		step := harness.Deref(t, turn.Step.Value, "step of "+turn.Ref)
 		steps = append(steps, fmt.Sprintf("%s/%s/%s", step.StepName, tokenText(turn.TokensIn), tokenText(turn.TokensOut)))
 		var calls []string
 		for _, c := range turn.ToolCalls {
-			refs := make([]string, len(c.ContextItems))
-			for i, item := range c.ContextItems {
-				refs[i] = item.Ref
-			}
+			refs := harness.Pluck(c.ContextItems, func(i harness.ContextItem) string { return i.Ref })
 			calls = append(calls, c.ToolName+":"+strings.Join(refs, ","))
 		}
 		tools = append(tools, calls)

@@ -90,10 +90,9 @@ func (p *stepsSuite) golden(t *testing.T) {
 	harness.Equal(t, "events that carry a derivation", stored, 1)
 
 	steps := harness.StepsOf(t, tenant)
-	names := make([]string, len(steps))
-	for i, st := range steps {
-		names[i] = fmt.Sprintf("%s/%s/%s", st.Name, attemptText(st.Attempt), st.Status)
-	}
+	names := harness.Pluck(steps, func(st harness.StepRow) string {
+		return fmt.Sprintf("%s/%s/%s", st.Name, attemptText(st.Attempt), st.Status)
+	})
 	slices.Sort(names)
 	harness.Equal(t, "steps", names, []string{
 		"data.write/-/ok", "embed/-/ok", "fetch/-/ok", "lookup/-/ok", "merge/-/ok", "ocr/1/failed", "ocr/2/ok",
@@ -238,7 +237,7 @@ func (p *stepsSuite) crmSync(t *testing.T) {
 	write := func(trace, span int, at, version string) map[string]any {
 		return harness.PipelineBody(harness.PipelineSpan{
 			Name: "data.write", Service: "crm", Trace: trace, Span: span, At: at,
-			Record: &harness.RecordWrite{Source: "crm", IDs: []string{"1003"}, Versions: []string{version}},
+			Record: &harness.PipelineRecord{Source: "crm", IDs: []string{"1003"}, Versions: []string{version}},
 		})
 	}
 	harness.IngestOK(t, p.s, tenant.Secret, write(1, 1, "08:00:00", "8"))
@@ -295,8 +294,8 @@ func (p *stepsSuite) inputNobodyProduces(t *testing.T) {
 			Inputs:  []harness.StepArtifact{{Kind: "transcript", ID: "t-1", Hash: "tt"}},
 			Outputs: []harness.StepArtifact{{Kind: "summary", ID: "s-1", Hash: "ss"}},
 		}),
-		harness.LLMSpan(harness.UsageOptions{Trace: 1, Span: 2, Parent: 1, From: 100, To: 800, TokensIn: 5, TokensOut: 6}),
-		harness.HTTPSpan(harness.HTTPOptions{Trace: 1, Span: 3, Parent: 1, From: 200, To: 300}),
+		harness.LLMSpan(harness.SpanOptions{Trace: 1, Span: 2, Parent: 1, From: 100, To: 800}, 5, 6),
+		harness.HTTPSpan(harness.SpanOptions{Trace: 1, Span: 3, Parent: 1, From: 200, To: 300}),
 	)
 	for _, e := range harness.EdgesOf(t, tenant) {
 		if e.Output == "transcript:t-1@h:tt" {

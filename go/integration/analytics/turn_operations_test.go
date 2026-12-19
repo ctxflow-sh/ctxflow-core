@@ -32,8 +32,8 @@ func turnOperations(t *testing.T, s *harness.Server) {
 	}
 	with := func(attrs ...harness.KeyValue) []harness.KeyValue { return append(slices.Clone(identity), attrs...) }
 	const turn, tool, post, update, read, unnamed = "5a00000000000001", "5a00000000000002", "5a00000000000003", "5a00000000000004", "5a00000000000005", "5a00000000000006"
-	harness.IngestOK(t, s, tenant.Secret, harness.ResourceSpans(
-		harness.ResourceGroup("ops-agent", "ctxflow-otel", []harness.OTLPSpan{
+	harness.IngestOK(t, s, tenant.Secret, harness.ExportOf(
+		harness.ServiceResourceSpans("ops-agent",
 			op(turn, "", "agent.turn", 1, -1000, 3000, identity...),
 			op(tool, turn, "agent.tool_call", 1, 0, 1000, with(harness.Attribute("ctxflow.tool.name", "update_order"), harness.Attribute("ctxflow.tool.kind", "tool"))...),
 			// C-B: an HTTP POST client call of the tool.
@@ -44,9 +44,10 @@ func turnOperations(t *testing.T, s *harness.Server) {
 				harness.Attribute("db.operation.name", "UPDATE"), harness.Attribute("db.collection.name", "client.orders")),
 			// The tool with no name.
 			op(unnamed, turn, "agent.tool_call", 1, 1500, 1600, with(harness.Attribute("ctxflow.tool.kind", "tool"))...),
-		}),
+		),
 		// C-G: an MCP server span, no resource uri.
-		harness.ResourceGroup("files-mcp", "mcp-server", []harness.OTLPSpan{op(read, tool, "resources/read", 2, 500, 520, harness.Attribute("mcp.method.name", "resources/read"))}),
+		harness.ResourceSpans(harness.ServiceResource("files-mcp"), harness.ScopeSpans(map[string]any{"name": "mcp-server"},
+			[]harness.OTLPSpan{op(read, tool, "resources/read", 2, 500, 520, harness.Attribute("mcp.method.name", "resources/read"))})),
 	))
 	detail := harness.TurnOf(t, s, cred, tenant, onlyTurnRef(t, tenant))
 	tools := map[string]harness.ToolCall{}
@@ -75,7 +76,7 @@ func turnOperations(t *testing.T, s *harness.Server) {
 	harness.Equal(t, "operations of the unnamed tool", len(tools[unnamedTool].Activity.Operations), 0)
 }
 
-func assertHTTPPost(t *testing.T, o harness.OperationView) {
+func assertHTTPPost(t *testing.T, o harness.Operation) {
 	t.Helper()
 	harness.Equal(t, "post", [11]any{
 		o.Protocol, o.Method, o.Target, o.TargetTemplate, o.TemplateDerived, o.Host, o.StatusCode, o.Status, o.Access, o.AccessBasis,
@@ -84,13 +85,13 @@ func assertHTTPPost(t *testing.T, o harness.OperationView) {
 		[11]any{"http", "POST", new("/customers/{id}"), new("/customers/{id}"), false, new("api.example.com"), new(201), new("ok"), "write", "method", 120.0})
 }
 
-func assertDBUpdate(t *testing.T, o harness.OperationView) {
+func assertDBUpdate(t *testing.T, o harness.Operation) {
 	t.Helper()
 	harness.Equal(t, "update", [5]any{o.Protocol, o.System, o.Method, o.Target, o.Access},
 		[5]any{"db", new("postgresql"), "UPDATE", new("client.orders"), "write"})
 }
 
-func assertMCPRead(t *testing.T, o harness.OperationView) {
+func assertMCPRead(t *testing.T, o harness.Operation) {
 	t.Helper()
 	harness.Equal(t, "read", [6]any{o.Protocol, o.Method, o.Sides, o.ServerName, o.Target, o.Access},
 		[6]any{"mcp", "resources/read", []string{"server"}, new("files-mcp"), (*string)(nil), "read"})

@@ -39,7 +39,7 @@ func (p *provenanceSuite) chainOfChunk(t *testing.T) {
 		{Name: "ingest.chunk", Service: "splitter", Trace: 1, Span: 2, At: "08:01:00", SourceID: "doc-1", SourceVersion: "v1", IDs: []string{"c-1"}, Hashes: []string{h1}},
 		{Name: "ingest.upsert", Service: "idx-a", Trace: 2, Span: 3, At: "08:02:00", SourceID: "doc-1", SourceVersion: "v1", IDs: []string{"c-1"}, Hashes: []string{h1}},
 		{Name: "ingest.upsert", Service: "idx-a", Trace: 3, Span: 4, At: "08:03:00", SourceID: "doc-2", SourceVersion: "v1", IDs: []string{"c-2"}, Hashes: []string{h2}},
-		{Name: "data.write", Service: "crm-sync", Trace: 4, Span: 5, At: "08:04:00", Record: &harness.RecordWrite{Source: "crm", IDs: []string{"1003"}, Versions: []string{"8"}}},
+		{Name: "data.write", Service: "crm-sync", Trace: 4, Span: 5, At: "08:04:00", Record: &harness.PipelineRecord{Source: "crm", IDs: []string{"1003"}, Versions: []string{"8"}}},
 		{Name: "ingest.upsert", Service: "idx-a", Trace: 5, Span: 6, At: "08:05:00", IDs: []string{"c-9"}, Hashes: []string{h1}},
 		{Name: "ingest.upsert", Service: "idx-b", Trace: 6, Span: 7, At: "08:06:00", IDs: []string{"c-9"}, Hashes: []string{h2}},
 	} {
@@ -52,20 +52,12 @@ func (p *provenanceSuite) chainOfChunk(t *testing.T) {
 		harness.IngestOK(t, p.s, tenant.Secret, harness.ChunkReadBody(read.label, read.at, []string{read.id}, []string{read.hash}))
 	}
 	harness.IngestOK(t, p.s, tenant.Secret, harness.RequestBody("crm-agent",
-		harness.AgentSpan(harness.AgentOptions{
-			Agent: "crm",
-			Trace: 20, Span: 1, At: "09:05:00",
-			Attributes: []harness.KeyValue{harness.Attribute("gen_ai.conversation.id", "s-6")},
-		}),
-		harness.ToolSpan(harness.ToolOptions{
-			Tool:  "lookup",
-			Trace: 20, Span: 2, Parent: 1, At: "09:05:00", From: 100, To: 500,
-			Attributes: []harness.KeyValue{
-				harness.Attribute("ctxflow.data.source", "crm"),
-				harness.StringList("ctxflow.data.record_ids", []string{"1003"}),
-				harness.StringList("ctxflow.data.record_versions", []string{"8"}),
-			},
-		}),
+		harness.AgentSpan("crm", harness.SpanOptions{Trace: 20, Span: 1, At: "09:05:00", Attributes: []harness.KeyValue{harness.Attribute("gen_ai.conversation.id", "s-6")}}),
+		harness.ToolSpan("lookup", harness.SpanOptions{Trace: 20, Span: 2, Parent: 1, At: "09:05:00", From: 100, To: 500, Attributes: []harness.KeyValue{
+			harness.Attribute("ctxflow.data.source", "crm"),
+			harness.StringList("ctxflow.data.record_ids", []string{"1003"}),
+			harness.StringList("ctxflow.data.record_versions", []string{"8"}),
+		}}),
 	))
 
 	p.chunkWithDocument(t, tenant, cred, h1)

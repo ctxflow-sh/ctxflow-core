@@ -77,9 +77,9 @@ func (p *provenanceSuite) appCalls(t *testing.T) {
 	cred := harness.OwnerCredential(t, tenant)
 	harness.IngestSpans(t, p.s, tenant,
 		harness.StepSpan(harness.StepOptions{Name: "embed", Trace: 1, Span: 1, From: 0, To: 2000, Pipeline: &harness.Pipeline{ID: "emb", Name: "emb"}}),
-		harness.HTTPSpan(harness.HTTPOptions{Trace: 1, Span: 2, Parent: 1, From: 100, To: 300, URL: "/v1/in-step"}),
+		harness.HTTPSpanTo(harness.SpanOptions{Trace: 1, Span: 2, Parent: 1, From: 100, To: 300}, "/v1/in-step"),
 	)
-	harness.IngestSpans(t, p.s, tenant, harness.HTTPSpan(harness.HTTPOptions{Trace: 2, Span: 3, From: 100, To: 300, URL: "/v1/loose"}))
+	harness.IngestSpans(t, p.s, tenant, harness.HTTPSpanTo(harness.SpanOptions{Trace: 2, Span: 3, From: 100, To: 300}, "/v1/loose"))
 	// Windows read the arrival of a span: make it the event time, as for spans that arrive as they end.
 	harness.Exec(t, `update span set received_at = coalesce(started_at, received_at) where environment_id = $1`, tenant.EnvironmentID)
 	groups := harness.OK[appCallGroups](t, harness.Get(t, p.s, cred, tenant.API()+"/data/app-calls?"+appCallsWindow))
@@ -114,9 +114,7 @@ func (p *provenanceSuite) appCallPaging(t *testing.T) {
 	cred := harness.OwnerCredential(t, tenant)
 	const total = 9
 	for n := 1; n <= total; n++ {
-		harness.IngestSpans(t, p.s, tenant, harness.HTTPSpan(harness.HTTPOptions{
-			Trace: n, Span: n, From: 100, To: 300, URL: "/v1/same-ms",
-		}))
+		harness.IngestSpans(t, p.s, tenant, harness.HTTPSpanTo(harness.SpanOptions{Trace: n, Span: n, From: 100, To: 300}, "/v1/same-ms"))
 	}
 	// Every row arrives in the same millisecond and differs only in microseconds.
 	harness.Exec(t, `update span set received_at = '2027-01-15 12:00:00.123000+00'::timestamptz + (id % 100) * interval '1 microsecond'
@@ -152,7 +150,7 @@ func (p *provenanceSuite) turnInStep(t *testing.T) {
 	}
 	harness.Equal(t, "agents of extract", agents, []string{"researcher", "writer"})
 	turn := harness.TurnOf(t, p.s, cred, tenant, harness.First(t, extract.Turns, "turns of extract").Ref)
-	harness.Equal(t, "step of the turn", harness.Deref(t, turn.Step, "step"), harness.StepContext{
+	harness.Equal(t, "step of the turn", harness.Deref(t, turn.Step.Value, "step"), harness.StepContext{
 		RunRef: run.Ref, RunName: new("agents"), StepName: "extract", StepStatus: "ok",
 	})
 	var tools []string
@@ -166,5 +164,5 @@ func (p *provenanceSuite) turnInStep(t *testing.T) {
 	outsideCred := harness.OwnerCredential(t, outside)
 	harness.IngestOK(t, p.s, outside.Secret, harness.ChunkReadBody("1", "09:00:00", []string{"c-1"}, []string{harness.HexHash("1")}))
 	plainRef, _ := readTurnOf(t, p.s, outsideCred, outside, "1")
-	harness.Equal(t, "step of a turn outside a step", harness.TurnOf(t, p.s, outsideCred, outside, plainRef).Step, (*harness.StepContext)(nil))
+	harness.Equal(t, "step of a turn outside a step", harness.TurnOf(t, p.s, outsideCred, outside, plainRef).Step.IsNull(), true)
 }

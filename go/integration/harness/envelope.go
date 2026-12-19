@@ -74,3 +74,13 @@ func AssertEnvelope(t testing.TB, r Resp, status int) Envelope {
 	}
 	return e
 }
+
+// AssertDefined is AssertCode for an error the operation declares in the spec: the envelope must say defined true.
+func AssertDefined(t testing.TB, r Resp, status int, code string) Envelope {
+	t.Helper()
+	e := AssertCode(t, r, status, code)
+	if !e.Defined {
+		t.Errorf("%s %s: the %s error is not declared in the spec: %s", r.method, r.target, code, r.Body)
+	}
+	return e
+}

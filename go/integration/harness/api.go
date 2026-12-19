@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -62,6 +63,16 @@ func do(t testing.TB, method, target string, header http.Header, body []byte) Re
 // doWith is do with the given client.
 func doWith(t testing.TB, client *http.Client, method, target string, header http.Header, body []byte) Resp {
 	t.Helper()
+	r, err := send(client, method, target, header, body)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, target, err)
+	}
+	return r
+}
+
+// send sends a request and reads the whole answer; it returns an error instead of failing a test, so that a goroutine
+// may use it.
+func send(client *http.Client, method, target string, header http.Header, body []byte) (Resp, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	var reader io.Reader
@@ -70,7 +81,7 @@ func doWith(t testing.TB, client *http.Client, method, target string, header htt
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		t.Fatalf("%s %s: %v", method, target, err)
+		return Resp{}, err
 	}
 	for k, vs := range header {
 		for _, v := range vs {
@@ -79,14 +90,14 @@ func doWith(t testing.TB, client *http.Client, method, target string, header htt
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		t.Fatalf("%s %s: %v", method, target, err)
+		return Resp{}, err
 	}
 	defer drain(resp.Body)
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		t.Fatalf("%s %s: read body: %v", method, target, err)
+		return Resp{}, fmt.Errorf("read body: %w", err)
 	}
-	return Resp{Status: resp.StatusCode, Header: resp.Header, Body: data, method: method, target: target}
+	return Resp{Status: resp.StatusCode, Header: resp.Header, Body: data, method: method, target: target}, nil
 }
 
 // API sends one request to the API with a cookie or a Bearer credential. A cookie request carries the Origin the CSRF
@@ -155,6 +166,20 @@ func OK[T any](t testing.TB, r Resp) T {
 	t.Helper()
 	r.RequireStatus(t, http.StatusOK).ValidateContract(t)
 	return Decode[T](t, r)
+}
+
+// OKExact is OK for a body the test compares whole: the JSON may hold no field that T does not name, so that a field
+// the server adds fails the test as it fails a TS toEqual.
+func OKExact[T any](t testing.TB, r Resp) T {
+	t.Helper()
+	r.RequireStatus(t, http.StatusOK).ValidateContract(t)
+	var v T
+	dec := json.NewDecoder(bytes.NewReader(r.Body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("%s %s -> %d: body is not exactly the expected JSON: %v\n%s", r.method, r.target, r.Status, err, r.Body)
+	}
+	return v
 }
 
 // JSON is the JSON text of v.

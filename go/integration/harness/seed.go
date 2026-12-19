@@ -175,3 +175,11 @@ func SeedUser(t testing.TB) Member {
 		"ses-"+id, token, m.UserID)
 	return m
 }
+
+// SeedOwnedTenant seeds a tenant and returns it with the session Cookie header value of its owner: how a test that needs
+// a tenant of its own starts.
+func SeedOwnedTenant(t testing.TB, label string) (Tenant, string) {
+	t.Helper()
+	tenant := SeedTenant(t, label)
+	return tenant, SeedSession(t, tenant)
+}

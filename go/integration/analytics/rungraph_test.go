@@ -69,11 +69,7 @@ type runItemPath struct {
 
 // refs lists the refs of the items.
 func (p runItems) refs() []string {
-	out := make([]string, len(p.Items))
-	for i, it := range p.Items {
-		out[i] = it.Ref
-	}
-	return out
+	return harness.Pluck(p.Items, func(i runItem) string { return i.Ref })
 }
 
 // artifactOf is a declared artifact of the kind with a hash made of its id.

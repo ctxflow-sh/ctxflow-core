@@ -100,7 +100,7 @@ func itemLineages(t *testing.T, turn harness.TurnDetail) map[string]harness.Line
 	return out
 }
 
-func (l *lineageSuite) recordWrite(t *testing.T) {
+func (l *verdictSuite) recordWrite(t *testing.T) {
 	e := newLineageEnv(t, l.s, "lineage-record-write")
 	b := &lineageBuilder{}
 	source := "GET /customers/{id}"
@@ -138,7 +138,7 @@ func (l *lineageSuite) recordWrite(t *testing.T) {
 	harness.Equal(t, "resolved items", resolved, []string{source + "/1003 true null", source + "/1004 true v:8"})
 }
 
-func (l *lineageSuite) recordMsTie(t *testing.T) {
+func (l *verdictSuite) recordMsTie(t *testing.T) {
 	e := newLineageEnv(t, l.s, "lineage-record-ms-tie")
 	b := &lineageBuilder{}
 	source := "GET /orders/{id}"

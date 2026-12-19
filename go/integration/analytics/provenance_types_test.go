@@ -220,11 +220,6 @@ type conversationSummary struct {
 	Key string `json:"key"`
 }
 
-type page[T any] struct {
-	Items      []T     `json:"items"`
-	NextCursor *string `json:"nextCursor"`
-}
-
 // readTurnOf finds the turn of the conversation "s-<label>" that ChunkReadBody posts, and the ref of its first tool
 // call, through the API.
 func readTurnOf(t testing.TB, s *harness.Server, cred harness.Credential, tenant harness.Tenant, label string) (turnRef, call string) {

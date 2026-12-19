@@ -109,17 +109,14 @@ type SpanOptions struct {
 	Attributes []KeyValue
 }
 
-// NewSpan makes one span with explicit labels and times: the base of the step, agent, LLM and HTTP spans of the tests.
+// NewSpan makes one span with label ids and times: the base of the step, agent, LLM and HTTP spans of the tests.
 func NewSpan(o SpanOptions) OTLPSpan {
-	at, to, kind, parent := o.At, o.To, o.Kind, ""
+	at, to, parent := o.At, o.To, ""
 	if at == "" {
 		at = "09:00:00"
 	}
 	if to == 0 {
 		to = 1000
-	}
-	if kind == 0 {
-		kind = 1
 	}
 	if o.Parent != 0 {
 		parent = SpanOf(o.Parent)
@@ -128,23 +125,17 @@ func NewSpan(o SpanOptions) OTLPSpan {
 	if o.Failed {
 		status = 2
 	}
-	attrs := o.Attributes
-	if attrs == nil {
-		attrs = []KeyValue{}
-	}
-	return OTLPSpan{
-		"traceId": TraceOf(o.Trace), "spanId": SpanOf(o.Span), "parentSpanId": parent, "name": o.Name, "kind": kind,
-		"startTimeUnixNano": Nano(at, o.From), "endTimeUnixNano": Nano(at, to), "attributes": attrs,
-		"status": map[string]any{"code": status},
-	}
+	return WireSpan(WireSpanOptions{
+		TraceID: TraceOf(o.Trace), SpanID: SpanOf(o.Span), ParentSpanID: parent, Name: o.Name, Kind: o.Kind,
+		Start: Nano(at, o.From), End: Nano(at, to), Attributes: o.Attributes, Status: map[string]any{"code": status},
+	})
 }
 
-// RequestBody is one OTLP request with these spans under one resource (service.name).
+// RequestBody is one OTLP request with these spans under one resource (service.name) and the scope ctxflow-otel.
 func RequestBody(service string, spans ...OTLPSpan) map[string]any {
-	return map[string]any{"resourceSpans": []any{map[string]any{
-		"resource":   map[string]any{"attributes": []KeyValue{Attribute("service.name", service)}},
-		"scopeSpans": []any{map[string]any{"scope": map[string]any{"name": "ctxflow-otel"}, "spans": spans}},
-	}}}
+	return ExportRequest(ExportOptions{
+		Resource: []KeyValue{Attribute("service.name", service)}, Scope: map[string]any{"name": "ctxflow-otel"}, Spans: spans,
+	})
 }
 
 // StepArtifact is an artifact a step names: a declared one {Kind, ID, Hash}, a plain value (no Kind), or a plain value
@@ -275,13 +266,15 @@ func RecentSpan(name string, attrs ...KeyValue) map[string]any {
 const DefaultTrace = "0af7651916cd43dd8448eb211c80319c"
 
 // WireSpanOptions is a span with explicit ids and the nanosecond texts as they travel. The zero value is the smallest
-// valid span: trace DefaultTrace, name "work", kind 1, one second from 1700000000 s, no attributes, status unset.
+// valid span: trace DefaultTrace, name "work", kind 1, one second from 1700000000 s. Like a client that leaves out
+// what it does not set, WireSpan writes parentSpanId, attributes, events, links and status only when the caller sets them
+// (an empty non-nil list is written as an empty list).
 type WireSpanOptions struct {
 	TraceID, SpanID, ParentSpanID, Name string
 	Kind                                int
 	// Start and End are the OTLP nanosecond texts.
 	Start, End string
-	// Status is {code, message}; default {code: 0}.
+	// Status is {code, message}; nil leaves it out.
 	Status map[string]any
 	// DroppedAttributes is droppedAttributesCount; nil leaves it out.
 	DroppedAttributes *int
@@ -297,19 +290,29 @@ func WireSpan(o WireSpanOptions) OTLPSpan {
 		}
 		return v
 	}
-	kind, status := o.Kind, o.Status
+	kind := o.Kind
 	if kind == 0 {
 		kind = 1
 	}
-	if status == nil {
-		status = map[string]any{"code": 0}
-	}
 	span := OTLPSpan{
-		"traceId": orDefault(o.TraceID, DefaultTrace), "spanId": o.SpanID, "parentSpanId": o.ParentSpanID,
-		"name": orDefault(o.Name, "work"), "kind": kind,
+		"traceId": orDefault(o.TraceID, DefaultTrace), "spanId": o.SpanID, "name": orDefault(o.Name, "work"), "kind": kind,
 		"startTimeUnixNano": orDefault(o.Start, "1700000000000000000"),
 		"endTimeUnixNano":   orDefault(o.End, "1700000001000000000"),
-		"attributes":        orEmpty(o.Attributes), "events": orEmpty(o.Events), "links": orEmpty(o.Links), "status": status,
+	}
+	if o.ParentSpanID != "" {
+		span["parentSpanId"] = o.ParentSpanID
+	}
+	if o.Attributes != nil {
+		span["attributes"] = o.Attributes
+	}
+	if o.Events != nil {
+		span["events"] = o.Events
+	}
+	if o.Links != nil {
+		span["links"] = o.Links
+	}
+	if o.Status != nil {
+		span["status"] = o.Status
 	}
 	if o.DroppedAttributes != nil {
 		span["droppedAttributesCount"] = *o.DroppedAttributes
@@ -345,10 +348,35 @@ func ExportRequest(o ExportOptions) map[string]any {
 	if scope == nil {
 		scope = map[string]any{"name": "it"}
 	}
-	return map[string]any{"resourceSpans": []any{map[string]any{
-		"resource":   resource,
-		"scopeSpans": []any{map[string]any{"scope": scope, "spans": o.Spans}},
-	}}}
+	return ExportOf(ResourceSpans(resource, ScopeSpans(scope, o.Spans)))
+}
+
+// ExportOf is an OTLP request of these resourceSpans entries.
+func ExportOf(resourceSpans ...map[string]any) map[string]any {
+	entries := make([]any, len(resourceSpans))
+	for i, rs := range resourceSpans {
+		entries[i] = rs
+	}
+	return map[string]any{"resourceSpans": entries}
+}
+
+// ResourceSpans is a resourceSpans entry: a resource object and its scopeSpans entries.
+func ResourceSpans(resource map[string]any, scopeSpans ...map[string]any) map[string]any {
+	entries := make([]any, len(scopeSpans))
+	for i, ss := range scopeSpans {
+		entries[i] = ss
+	}
+	return map[string]any{"resource": resource, "scopeSpans": entries}
+}
+
+// ScopeSpans is a scopeSpans entry: an instrumentation scope object and its spans.
+func ScopeSpans(scope map[string]any, spans []OTLPSpan) map[string]any {
+	return map[string]any{"scope": scope, "spans": spans}
+}
+
+// ServiceResource is the resource object of a service.name.
+func ServiceResource(service string) map[string]any {
+	return map[string]any{"attributes": []KeyValue{Attribute("service.name", service)}}
 }
 
 // SpansRequest is the export of the spans with the ids, all of DefaultTrace, under service.name service: the request

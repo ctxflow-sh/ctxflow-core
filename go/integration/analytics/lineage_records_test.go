@@ -10,7 +10,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-func (l *lineageSuite) latestState(t *testing.T) {
+func (l *verdictSuite) latestState(t *testing.T) {
 	e := newLineageEnv(t, l.s, "lineage-latest")
 	b := &lineageBuilder{}
 	corpus := func(key, op, time, hash, version string) ingestEvent {
@@ -70,7 +70,7 @@ func (l *lineageSuite) latestState(t *testing.T) {
 	assertStaleContext(t, e.staleContext(t), 2, 4)
 }
 
-func (l *lineageSuite) unavailableNever0(t *testing.T) {
+func (l *verdictSuite) unavailableNever0(t *testing.T) {
 	e := newLineageEnv(t, l.s, "lineage-unknown")
 	b := &lineageBuilder{}
 	// The source reads signal comes from an observed source; the retrieved item names another one: not observed.

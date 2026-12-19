@@ -163,10 +163,7 @@ func (p *provenanceSuite) runs(t *testing.T) {
 // checkRunList checks the runs of the list and returns the pdf run.
 func (f *runsFixture) checkRunList(t *testing.T) harness.PipelineRun {
 	harness.Equal(t, "instrumented", f.list.Instrumented, true)
-	labels := make([]string, len(f.list.Items))
-	for i, r := range f.list.Items {
-		labels[i] = r.Label()
-	}
+	labels := harness.Pluck(f.list.Items, harness.PipelineRun.Label)
 	slices.Sort(labels)
 	harness.Equal(t, "runs", labels, []string{"broken", "mini", "page", "pdf-ingest"})
 	// The retried ocr does not fail the run; a failed step nobody retried does. An ingest.upsert with no pipeline id is no run.

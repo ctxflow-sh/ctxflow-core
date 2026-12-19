@@ -29,15 +29,15 @@ func (p *stepsSuite) outerAgentUsage(t *testing.T) {
 		outer := at(2, 1, 100, 4900)
 		outer.Attributes = agentAttrs
 		return []harness.OTLPSpan{
-			harness.ChainSpan(harness.UsageOptions{SpanOptions: at(1, 0, 0, 5000), TokensIn: chainTokens, TokensOut: chainTokens}),
-			harness.AgentSpan(harness.AgentOptions{SpanOptions: outer, Agent: "outer"}),
-			harness.LLMSpan(harness.UsageOptions{SpanOptions: at(3, 2, 200, 800), TokensIn: 10, TokensOut: 10}),
+			harness.ChainSpan(at(1, 0, 0, 5000), chainTokens, chainTokens),
+			harness.AgentSpan("outer", outer),
+			harness.LLMSpan(at(3, 2, 200, 800), 10, 10),
 			harness.StepSpan(harness.StepOptions{
 				Name: "inner", Trace: trace, Span: 4, Parent: 2, From: 1000, To: 4000,
 				Pipeline: &harness.Pipeline{ID: fmt.Sprintf("p-%d", trace), Name: "usage"},
 			}),
-			harness.AgentSpan(harness.AgentOptions{SpanOptions: at(5, 4, 1100, 3900), Agent: "inner"}),
-			harness.LLMSpan(harness.UsageOptions{SpanOptions: at(6, 5, 1200, 3800), TokensIn: 7, TokensOut: 7}),
+			harness.AgentSpan("inner", at(5, 4, 1100, 3900)),
+			harness.LLMSpan(at(6, 5, 1200, 3800), 7, 7),
 		}
 	}
 	// Trace 1: a CHAIN above the outer agent donates 100. Trace 2: the outer agent reports 17 itself.
