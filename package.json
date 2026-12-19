@@ -14,7 +14,6 @@
     "api:openapi": "cd go && go run ./cmd/ctxflow openapi > openapi.json.tmp && mv openapi.json.tmp openapi.json",
     "api:generate": "pnpm api:openapi && openapi-ts",
     "check:api": "node scripts/check-api.ts",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
     "quality": "node scripts/quality.ts",
     "quality:update": "node scripts/quality.ts --update",
@@ -62,7 +61,6 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.0.0",
     "vite": "^8.4.2",
-    "vitest": "^5.1.1",
     "vue-tsc": "^3.3.14"
   },
   "packageManager": "pnpm@11.3.0",

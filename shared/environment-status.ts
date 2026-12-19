@@ -11,13 +11,8 @@ export type IngestState =
 export const SILENT_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** Kind of an environment: Development is quiet by design, so its silence is not a warning. */
-export const ENVIRONMENT_KINDS = [
-  "development",
-  "staging",
-  "production",
-  "other",
-] as const;
-export type EnvironmentKind = (typeof ENVIRONMENT_KINDS)[number];
+export type EnvironmentKind =
+  "development" | "staging" | "production" | "other";
 
 /** Tone of an ingest state in the fixed palette (aqua is never a state). */
 export type IngestTone = "ok" | "attention" | "failed" | "neutral";

@@ -65,11 +65,7 @@ export default defineConfig(
     languageOptions: { parserOptions: { project: ["tsconfig.scripts.json"] } },
   },
   {
-    files: [
-      "tests/**/*.ts",
-      "vitest.integration.config.ts",
-      "playwright.config.ts",
-    ],
+    files: ["tests/**/*.ts", "playwright.config.ts"],
     languageOptions: { parserOptions: { project: ["tsconfig.tests.json"] } },
   },
   {

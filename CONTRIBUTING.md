@@ -38,7 +38,7 @@ Requirements and the local setup are in [Run locally](README.md#run-locally). Th
 pnpm check              # lint, format, API client check, strict typecheck
 make -C go check        # Go: build, vet, lint, vulnerabilities, quality ratchet, sqlc, generated shared files, migrations, tests
 pnpm quality:ci         # duplication, docs, probable bugs, complexity, dead code, vulnerable dependencies
-pnpm test:integration   # needs the Postgres of docker compose
+make -C go integration  # Go integration tests; needs Docker (see go/integration/doc.go)
 pnpm test:e2e           # Playwright
 ```
 
