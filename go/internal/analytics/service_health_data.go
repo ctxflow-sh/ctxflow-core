@@ -260,9 +260,9 @@ func pipelineFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 		const unlock = "Pipeline steps: ctxflow.step.name on the ingestion spans (the ctxflow SDK sends them)"
 		docs := signalGuidePath(SignalIndexWrites)
 		return HealthPipelines{
-			Runs: unavailable[PipelineRunCounts](noSteps, strp(unlock), docs), FailedRuns: unavailable[Ratio](noSteps, strp(unlock), docs),
-			NotThrough: unavailable[int](noSteps, strp(unlock), docs), Duration: unavailable[RunDuration](noSteps, strp(unlock), docs),
-			LastRuns: unavailable[LastRuns](noSteps, strp(unlock), docs),
+			Runs: unavailable[PipelineRunCounts](noSteps, new(unlock), docs), FailedRuns: unavailable[Ratio](noSteps, new(unlock), docs),
+			NotThrough: unavailable[int](noSteps, new(unlock), docs), Duration: unavailable[RunDuration](noSteps, new(unlock), docs),
+			LastRuns: unavailable[LastRuns](noSteps, new(unlock), docs),
 		}, nil
 	}
 	counts, err := loadRunCounts(ctx, tx, env, r.From, r.To)
@@ -331,13 +331,13 @@ func artifactFigures(ctx context.Context, tx db.TenantTx, env db.Environment, r 
 		return none, Figure[int]{}, err
 	}
 	docsUpdated := unavailable[int]("No document was declared in this environment",
-		strp("Pipeline steps that declare documents (kind document)"), signalGuidePath(SignalIndexWrites))
+		new("Pipeline steps that declare documents (kind document)"), signalGuidePath(SignalIndexWrites))
 	if documents {
 		docsUpdated = available(len(updated))
 	}
 	if !found {
 		return unavailable[ArtifactsCreated]("No artifact was declared in this environment",
-			strp("Pipeline steps or data.write spans that declare documents, chunks or records"), signalGuidePath(SignalIndexWrites)), docsUpdated, nil
+			new("Pipeline steps or data.write spans that declare documents, chunks or records"), signalGuidePath(SignalIndexWrites)), docsUpdated, nil
 	}
 	kind := func(k kindDay) string { return k.Kind }
 	day := func(k kindDay) string { return k.Day }
@@ -382,14 +382,14 @@ func chunkWritesFigure(ctx context.Context, tx db.TenantTx, env db.Environment, 
 	if ever {
 		return available(ChunkWrites{}), nil
 	}
-	return unavailable[ChunkWrites]("No index write was seen in this environment", strp(indexWritesUnlock), signalGuidePath(SignalIndexWrites)), nil
+	return unavailable[ChunkWrites]("No index write was seen in this environment", new(indexWritesUnlock), signalGuidePath(SignalIndexWrites)), nil
 }
 
 // turnDays are the UTC days of the turns sparkline, oldest first, ending at the last instant of the range.
 func turnDays(to time.Time) (days []string, first, end time.Time) {
 	last := dayStart(to.Add(-time.Millisecond))
 	first = last.Add(-(turnsSparkDays - 1) * dayDuration)
-	for i := 0; i < turnsSparkDays; i++ {
+	for i := range turnsSparkDays {
 		days = append(days, first.Add(time.Duration(i)*dayDuration).Format("2006-01-02"))
 	}
 	return days, first, last.Add(dayDuration)

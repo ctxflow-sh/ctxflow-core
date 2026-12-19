@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/db"
 )
@@ -85,10 +86,5 @@ func staleItemsOf(ctx context.Context, tx db.TenantTx, env db.Environment, views
 
 // anyClientCall is whether some call is a client side call.
 func anyClientCall(calls []*DetailSpan) bool {
-	for _, c := range calls {
-		if isClientCall(c) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(calls, isClientCall)
 }

@@ -52,8 +52,8 @@ func memberOut(m Member) MemberJSON {
 
 func memberUserOut(m MemberUser) memberUserJSON {
 	return memberUserJSON{
-		MemberJSON: MemberJSON{ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.ISO(m.CreatedAt)},
-		User:       userJSON{ID: m.UserID, Name: m.UserName, Email: m.UserEmail, Image: m.UserImage},
+		ID: m.ID, OrganizationID: m.OrganizationID, UserID: m.UserID, Role: m.Role, CreatedAt: wire.ISO(m.CreatedAt),
+		User: userJSON{ID: m.UserID, Name: m.UserName, Email: m.UserEmail, Image: m.UserImage},
 	}
 }
 

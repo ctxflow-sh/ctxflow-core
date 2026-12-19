@@ -102,10 +102,11 @@ export function useShell() {
       return routeEnvironment;
     const list = environments.value;
     const rememberedEnvironment =
-      remembered.value?.projectId === projectId.value
-        ? remembered.value?.environmentId
+      remembered.value !== null &&
+      remembered.value.projectId === projectId.value
+        ? remembered.value.environmentId
         : undefined;
-    if (list === null || list === undefined) return null;
+    if (list === null) return null;
     if (list.some((e) => e.id === rememberedEnvironment))
       return rememberedEnvironment ?? null;
     return list[0]?.id ?? null;

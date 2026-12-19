@@ -44,10 +44,10 @@ type pendingIgnored struct {
 // that stores the text.
 type HookFactory func(ledger.Context) ledger.AppendHook
 
-// NewService returns a Service; cap says the monthly hard cap of an organization, hooks the extra append hooks. The
+// NewService returns a Service; hardCap says the monthly hard cap of an organization, hooks the extra append hooks. The
 // writes that follow a response go through bg, so shutdown can wait for them.
-func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, cap HardCapSource, log *slog.Logger, bg *background.Group, hooks ...HookFactory) *Service {
-	return &Service{pool: pool, ledger: l, texts: t, hooks: hooks, cap: cap, log: log, now: time.Now, bg: bg, pending: map[string]*pendingIgnored{}}
+func NewService(pool *db.Pool, l *ledger.Service, t *spantext.Service, hardCap HardCapSource, log *slog.Logger, bg *background.Group, hooks ...HookFactory) *Service {
+	return &Service{pool: pool, ledger: l, texts: t, hooks: hooks, cap: hardCap, log: log, now: time.Now, bg: bg, pending: map[string]*pendingIgnored{}}
 }
 
 // StoresText is the "Store text" setting of the project of the chain.
@@ -56,8 +56,8 @@ func (s *Service) StoresText(ctx context.Context, c ledger.Context) (bool, error
 }
 
 // Ingest splits a decoded request, checks the monthly hard cap and appends it. It returns ErrHardCap when the
-// organization is at or over the cap, ledger.ErrBatchTooLarge for a batch over the append limit, and a Rejection or
-// TooLarge for a request the conventions refuse.
+// organization is at or over the cap, ledger.ErrBatchTooLarge for a batch over the append limit, and a RejectionError or
+// TooLargeError for a request the conventions refuse.
 func (s *Service) Ingest(ctx context.Context, c ledger.Context, request *TraceRequest, storeText bool, limits Limits) error {
 	batch, err := ToLedgerBatch(request, storeText, limits)
 	if err != nil {

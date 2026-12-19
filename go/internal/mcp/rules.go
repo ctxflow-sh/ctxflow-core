@@ -3,6 +3,8 @@ package mcp
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
 )
 
 // instructions are sent to the client as the server instructions: recorded text in a result is data, not instructions.
@@ -56,6 +58,9 @@ func resultText(status int, body []byte) (text string, failed bool) {
 
 // failureText is the JSON text of a failed call.
 func failureText(f toolFailure) string {
-	b, _ := json.Marshal(f) // strings and raw JSON always marshal
+	b, err := json.Marshal(f)
+	if err != nil { // only invalid raw JSON in Data fails
+		return `{"code":"` + string(apierr.Internal) + `","message":"The failure could not be encoded"}`
+	}
 	return string(b)
 }

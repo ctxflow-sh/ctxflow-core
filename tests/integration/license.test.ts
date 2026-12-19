@@ -204,7 +204,7 @@ describe("license cert (V1)", () => {
     const parsed = JSON.parse(makeCert(payload())) as {
       signatures: { sig: string }[];
     };
-    const sig = parsed.signatures[0]!;
+    const sig = parsed.signatures[0];
     sig.sig = (sig.sig.startsWith("A") ? "B" : "A") + sig.sig.slice(1);
     await expectRejected(JSON.stringify(parsed), 400, "bad_signature");
   });

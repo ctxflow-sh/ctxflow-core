@@ -87,10 +87,10 @@ func resolveTurn(ctx context.Context, tx db.TenantTx, env db.Environment, ref st
 func turnNodeOf(environmentID, traceID string, t trace.Turn) TurnNode {
 	n := TurnNode{ID: "turn:" + traceID + "-" + t.TurnSpanID, Type: "turn", TurnRef: traceID + "-" + t.TurnSpanID}
 	if t.Conversation.Value != nil {
-		n.ConversationRef = strp(wire.StableRef(environmentID, *t.Conversation.Value))
+		n.ConversationRef = new(wire.StableRef(environmentID, *t.Conversation.Value))
 	}
 	if t.StartedAt != nil {
-		n.StartedAt = strp(wire.ISO(*t.StartedAt))
+		n.StartedAt = new(wire.ISO(*t.StartedAt))
 	}
 	return n
 }
@@ -126,7 +126,7 @@ func itemStart(ctx context.Context, tx db.TenantTx, env db.Environment, q Proven
 		return resolvedStart{}, notFoundOf("Item")
 	}
 	tn := turnNodeOf(env.EnvironmentID, turn.traceID, turn.turn)
-	res := resolvedStart{itemTurn: &tn, readAt: readAtOf(call), startMatch: strp("none")}
+	res := resolvedStart{itemTurn: &tn, readAt: readAtOf(call), startMatch: new("none")}
 	return itemStarts(ctx, tx, env, item, res)
 }
 
@@ -146,7 +146,7 @@ func itemStarts(ctx context.Context, tx db.TenantTx, env db.Environment, item *i
 		hash = item.ContentHash
 	}
 	if key := itemVersionKey(item.Kind, item.Version, hash); key != "" {
-		res.starts, res.startMatch = []versionRef{{Kind: item.Kind, Ref: item.ItemRef, VersionKey: key}}, strp("version")
+		res.starts, res.startMatch = []versionRef{{Kind: item.Kind, Ref: item.ItemRef, VersionKey: key}}, new("version")
 		return res, nil
 	}
 	writes, err := loadWrites(ctx, tx, env, []versionRef{{Kind: item.Kind, Ref: item.ItemRef}})
@@ -155,7 +155,7 @@ func itemStarts(ctx context.Context, tx db.TenantTx, env db.Environment, item *i
 	}
 	live := liveVersionsOf(writes[item.Kind+keySep+item.ItemRef])
 	res.starts = liveStarts(item, live)
-	res.startMatch = strp(liveMatchOf(len(live)))
+	res.startMatch = new(liveMatchOf(len(live)))
 	return res, nil
 }
 

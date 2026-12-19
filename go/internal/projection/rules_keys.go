@@ -1,9 +1,5 @@
 package projection
 
-import (
-	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/ptrx"
-)
-
 // artifactRef is an artifact version a step names: its identity `(kind, ref)` and what tells its version (label, else
 // hash). kind is `document`, `chunk`, `record`, a kind a client declared, or "" for a plain value, matched at read
 // time.
@@ -24,10 +20,10 @@ func boundRef(r artifactRef) artifactRef {
 	r.Kind = boundKey(r.Kind)
 	r.Ref = boundKey(r.Ref)
 	if r.Hash != nil {
-		r.Hash = ptrx.To(boundKey(*r.Hash))
+		r.Hash = new(boundKey(*r.Hash))
 	}
 	if r.VersionLabel != nil {
-		r.VersionLabel = ptrx.To(boundKey(*r.VersionLabel))
+		r.VersionLabel = new(boundKey(*r.VersionLabel))
 	}
 	return r
 }

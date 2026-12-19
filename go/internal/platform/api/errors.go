@@ -118,8 +118,7 @@ func newError(status int, msg string, errs ...error) huma.StatusError {
 // newErrorWithContext is huma.NewErrorWithContext.
 func newErrorWithContext(_ huma.Context, status int, msg string, errs ...error) huma.StatusError {
 	for _, err := range errs {
-		var env *envelope
-		if errors.As(err, &env) {
+		if env, ok := errors.AsType[*envelope](err); ok {
 			return env
 		}
 	}
@@ -148,8 +147,7 @@ func validationOf(errs []error) *envelope {
 func issuesOf(errs []error) []apierr.ValidationIssue {
 	issues := make([]apierr.ValidationIssue, 0, len(errs))
 	for _, err := range errs {
-		var d *huma.ErrorDetail
-		if errors.As(err, &d) {
+		if d, ok := errors.AsType[*huma.ErrorDetail](err); ok {
 			issues = append(issues, issueOf(d.Location, d.Message))
 		}
 	}

@@ -294,7 +294,7 @@ func listRuns(ctx context.Context, tx db.TenantTx, env db.Environment, q Pipelin
 	if err != nil {
 		return PipelineRunPage{}, err
 	}
-	for round := 0; round < maxListRounds; round++ {
+	for range maxListRounds {
 		done, err := scanRound(ctx, tx, env, cond, st, q.Limit+1)
 		if err != nil {
 			return PipelineRunPage{}, err

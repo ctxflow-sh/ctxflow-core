@@ -141,9 +141,9 @@ func catalogDocument(r CatalogDocumentsRow, lookedUp bool, series map[string]Ver
 	if r.SourceKey == "" {
 		return doc
 	}
-	doc.SourceID = strp(r.SourceKey)
+	doc.SourceID = new(r.SourceKey)
 	if t, ok := titles[r.SourceKey]; ok {
-		doc.SourceTitle = strp(t)
+		doc.SourceTitle = new(t)
 	}
 	for i, v := range r.Versions {
 		if key := versionKey(&v, nil); key != nil {

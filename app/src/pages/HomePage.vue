@@ -37,7 +37,7 @@ const resolving = ref(true);
 /** The environments of a project, read through the shared cache; a failed read counts as none. */
 async function environmentsOf(projectId: string) {
   try {
-    return await queryClient.fetchQuery(
+    return await queryClient.query(
       listEnvironmentsOptions({ path: { projectId } }),
     );
   } catch {
@@ -87,7 +87,7 @@ async function resolve(): Promise<void> {
   resolving.value = true;
   let projects;
   try {
-    projects = await queryClient.fetchQuery(listProjectsOptions());
+    projects = await queryClient.query(listProjectsOptions());
   } catch {
     // The query shows its error with a retry.
     resolving.value = false;

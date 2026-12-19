@@ -280,7 +280,9 @@ func stepNodeOf(w *walkStep, depth int, superseded map[int64]bool, runOf runOfSp
 	if runRef == nil {
 		runRef = r.PipelineRef
 	}
-	return &StepNode{ID: "step:" + r.SpanRef, Type: "step", Depth: depth, Name: r.StepName, Status: w.step.status(), Superseded: superseded[r.ID],
+	return &StepNode{
+		ID: "step:" + r.SpanRef, Type: "step", Depth: depth, Name: r.StepName, Status: w.step.status(), Superseded: superseded[r.ID],
 		Attempt: r.StepAttempt, StartedAt: textOr(r.StartedISO, ""), EndedAt: r.EndedISO, ServiceName: r.ServiceName, RunRef: runRef,
-		TraceID: r.TraceID, SpanID: r.SpanID, Declared: declaredFacts(r)}
+		TraceID: r.TraceID, SpanID: r.SpanID, Declared: declaredFacts(r),
+	}
 }

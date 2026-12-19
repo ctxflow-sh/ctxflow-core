@@ -32,9 +32,11 @@ type actionCallsInput struct {
 	PageQuery
 }
 
-type toolTargetsOutput struct{ Body ToolTargetsPageBody }
-type actionUsersOutput struct{ Body ActionUsersPageBody }
-type actionCallsOutput struct{ Body ActionCallPageBody }
+type (
+	toolTargetsOutput struct{ Body ToolTargetsPageBody }
+	actionUsersOutput struct{ Body ActionUsersPageBody }
+	actionCallsOutput struct{ Body ActionCallPageBody }
+)
 
 // registerActions declares listActionCalls, listToolTargets and listActionUsers. listToolStats is with the omissions.
 func registerActions(a *api.API, svc *Service) {

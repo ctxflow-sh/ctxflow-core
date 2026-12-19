@@ -309,8 +309,10 @@ func figuresOf(list []graphStep, name string, nameOfSpan map[string]string) node
 }
 
 func nodeOfFigures(name string, count int, f nodeFigures) RunGraphNode {
-	n := RunGraphNode{ID: name, Name: name, Parent: mostCommon(f.parents), Executions: count, Failed: f.failed, Retried: f.retried,
-		Status: "ok", StartedAt: f.startedAt, ServiceName: mostCommon(f.services)}
+	n := RunGraphNode{
+		ID: name, Name: name, Parent: mostCommon(f.parents), Executions: count, Failed: f.failed, Retried: f.retried,
+		Status: "ok", StartedAt: f.startedAt, ServiceName: mostCommon(f.services),
+	}
 	if f.failed > 0 {
 		n.Status = "failed"
 	}
@@ -471,8 +473,10 @@ func buildDataEdges(items []*modelItem, nodeOf []string, containers map[string]b
 			kinds[i] = it.kind
 		}
 		edgeItems[id] = keys
-		edges = append(edges, RunGraphEdge{ID: id, From: e.from, To: e.to, Kind: "data", Items: countKinds(kinds),
-			Container: containers[e.from] || containers[e.to]})
+		edges = append(edges, RunGraphEdge{
+			ID: id, From: e.from, To: e.to, Kind: "data", Items: countKinds(kinds),
+			Container: containers[e.from] || containers[e.to],
+		})
 	}
 	return edges, edgeItems
 }

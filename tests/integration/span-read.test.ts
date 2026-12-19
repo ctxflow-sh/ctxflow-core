@@ -977,6 +977,6 @@ describe("traces without a step keep the turns of today", () => {
         t.toolCalls.flatMap((c) => c.contextItems.map((i) => i.ref)),
       ),
     ).toEqual([["c-1"], []]);
-    expect(toolSpans(turns[0]!)).toEqual([spanOf(5)]);
+    expect(toolSpans(turns[0])).toEqual([spanOf(5)]);
   });
 });

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { getFullOrganization } from "@/generated/api/sdk.gen";
+import { apiErrorOf } from "@/lib/errors";
 import { useSession } from "@/composables/useSession";
 
 /**
@@ -15,7 +16,8 @@ export function useFullOrganization() {
     queryKey: computed(() => ["full-organization", activeId.value ?? null]),
     queryFn: async () => {
       const { data, error } = await getFullOrganization();
-      if (error) throw error;
+      // The client interceptor already turns a failure into an ApiError; this narrows the type.
+      if (error) throw error instanceof Error ? error : apiErrorOf(error, 0);
       return data;
     },
     enabled: computed(() => activeId.value != null),

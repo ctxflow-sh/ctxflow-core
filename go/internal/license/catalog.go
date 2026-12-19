@@ -1,6 +1,9 @@
 package license
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // FeatureDef is a paid feature: a stable name and the label the UI shows.
 type FeatureDef struct {
@@ -20,12 +23,7 @@ var alwaysFree = []string{
 
 // IsAlwaysFree reports whether name is a surface that must never be gated.
 func IsAlwaysFree(name string) bool {
-	for _, free := range alwaysFree {
-		if free == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(alwaysFree, name)
 }
 
 // checkCatalog returns an error when a feature of defs is always free, so it cannot be in the paid catalog.

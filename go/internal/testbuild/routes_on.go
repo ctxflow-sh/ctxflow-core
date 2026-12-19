@@ -11,6 +11,7 @@ import (
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/jobs"
 )
 
@@ -83,8 +84,7 @@ func registerJobRoutes(a *api.API, h Hooks) {
 					return
 				}
 			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"result": result}) // the client is gone when this fails; nothing to do
+			httpserver.WriteJSON(w, http.StatusOK, map[string]any{"result": result})
 		})
 	// Answers once the kicked purge sweep has finished.
 	api.Raw(a, http.MethodPost, "/api/_test/purge/idle", guard.None(),
@@ -98,8 +98,7 @@ func registerJobRoutes(a *api.API, h Hooks) {
 }
 
 func writeOK(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true}) // the client is gone when this fails; nothing to do
+	httpserver.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body string) {

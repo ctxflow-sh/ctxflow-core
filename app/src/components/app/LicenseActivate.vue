@@ -7,17 +7,7 @@ import { CircleAlert, CircleCheck, Loader, TriangleAlert } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import Panel from "@/components/views/Panel.vue";
 import { STATE_LABEL, formatEpochDay } from "@/lib/license-view";
-import type { ActivationState } from "@/lib/license-view";
-import type { LicenseStatusBody } from "@/generated/api/types.gen";
-
-type LicenseState = LicenseStatusBody["state"];
-
-/** The license the instance holds now, which a confirmed activation replaces. */
-export interface CurrentLicense {
-  state: LicenseState;
-  plan: string | null;
-  exp: number | null;
-}
+import type { ActivationState, CurrentLicense } from "@/lib/license-view";
 
 defineProps<{
   state: ActivationState;

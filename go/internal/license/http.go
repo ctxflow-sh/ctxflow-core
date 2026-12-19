@@ -16,6 +16,7 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/apierr"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
 
 const licenseTag = "License"
@@ -150,7 +151,6 @@ func registerStatus(a *api.API, svc *Service) {
 		}
 		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status), CanManage: true}}}, nil
 	})
-
 }
 
 // registerInstanceCert declares the operations an instance admin uses to give the instance its cert.
@@ -200,7 +200,6 @@ func registerInstanceCert(a *api.API, svc *Service) {
 		status, err := svc.RenewInstance(ctx)
 		return statusOutputOf(status, err)
 	})
-
 }
 
 func registerRefresh(a *api.API, svc *Service) {
@@ -261,8 +260,8 @@ type window struct {
 	count int
 }
 
-// allow counts one use of key and reports whether it is within max uses per span.
-func (w *windows) allow(key string, max int, span time.Duration, now time.Time) bool {
+// allow counts one use of key and reports whether it is within the given number of uses per span.
+func (w *windows) allow(key string, uses int, span time.Duration, now time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	cur, ok := w.entries[key]
@@ -278,7 +277,7 @@ func (w *windows) allow(key string, max int, span time.Duration, now time.Time) 
 	}
 	cur.count++
 	w.entries[key] = cur
-	return cur.count <= max
+	return cur.count <= uses
 }
 
 // plainError answers with the envelope of a plain HTTP error: the generic code of the status, never defined.
@@ -287,12 +286,10 @@ func plainError(w http.ResponseWriter, status int, code apierr.Code, message str
 	if data != nil {
 		body["data"] = data
 	}
-	w.Header().Set("Content-Type", "application/json")
 	if status == http.StatusTooManyRequests {
 		w.Header().Set("Retry-After", strconv.Itoa(int(orgCertWindow.Seconds())))
 	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body) // the client is gone when this fails; nothing to do
+	httpserver.WriteJSON(w, status, body)
 }
 
 // genericCode is the code of the plain HTTP error of a status.
@@ -337,8 +334,7 @@ func registerOrgCertPush(a *api.API, svc *Service) {
 			plainError(w, status, genericCode(status), de.Message, de.Data)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"orgId": orgID}) // the client is gone when this fails
+		httpserver.WriteJSON(w, http.StatusOK, map[string]string{"orgId": orgID})
 	})
 }
 

@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 )
 
 // extras are the response headers a credential check asks for. The Authenticator sees only the
@@ -174,15 +174,13 @@ func hasBody(r *http.Request) bool {
 // refuse answers with the error envelope of the API.
 func refuse(w http.ResponseWriter, status int, code, message string) {
 	h := w.Header()
-	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "private, no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(struct {
+	httpserver.WriteJSON(w, status, struct {
 		Defined bool   `json:"defined"`
 		Code    string `json:"code"`
 		Status  int    `json:"status"`
 		Message string `json:"message"`
-	}{false, code, status, message}) // the client is gone when this fails; nothing to do
+	}{false, code, status, message})
 }
 
 // OriginOf returns the origin of an absolute http(s) URL, or false when it is not one.
@@ -256,7 +254,7 @@ func needsOriginCheck(r *http.Request, rel string) bool {
 }
 
 // checkOrigin refuses a request whose Origin (or Referer) is not the app.
-func checkOrigin(r *http.Request, appOrigin string) *Failure {
+func checkOrigin(r *http.Request, appOrigin string) *FailureError {
 	sender := r.Header.Get("Origin")
 	if sender == "" {
 		sender = r.Header.Get("Referer")
@@ -272,6 +270,6 @@ func checkOrigin(r *http.Request, appOrigin string) *Failure {
 
 // writeFailure answers with the error envelope of the API: the code of the rule (the code of the status when it has
 // none) and its message.
-func writeFailure(w http.ResponseWriter, f *Failure) {
+func writeFailure(w http.ResponseWriter, f *FailureError) {
 	api.WriteError(w, api.ErrorBody{Status: f.Status, Code: f.Code, Message: f.Message})
 }

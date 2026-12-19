@@ -40,7 +40,7 @@ func neverRetrievedIn(ctx context.Context, tx db.TenantTx, env db.Environment, r
 		return out, err
 	}
 	if m := missing(neverNeeds, present); len(m) > 0 {
-		out.Result = unavailable[NeverRetrievedContent](missingSignalsReason(m), strp(missingSignalsUnlockedBy(m)), firstGuidePath(m))
+		out.Result = unavailable[NeverRetrievedContent](missingSignalsReason(m), new(missingSignalsUnlockedBy(m)), firstGuidePath(m))
 		return out, nil
 	}
 	// The history is sorted once per request: keep it in memory (transaction-local).
@@ -89,7 +89,7 @@ func neverFigure(ctx context.Context, tx db.TenantTx, env db.Environment, read n
 		return unavailable[NeverRetrievedContent](noLiveChunks, nil, nil), nil
 	}
 	if counts.Retrieved > 0 && counts.Matched == 0 {
-		return unavailable[NeverRetrievedContent](zeroMatch, strp(zeroMatchUnlock), signalGuidePath(SignalRetrievalIDs)), nil
+		return unavailable[NeverRetrievedContent](zeroMatch, new(zeroMatchUnlock), signalGuidePath(SignalRetrievalIDs)), nil
 	}
 	num, den, err := loadRetrievalIDCoverage(ctx, tx, env)
 	if err != nil {
@@ -146,7 +146,7 @@ func readNeverLevel[T neverRow](ctx context.Context, tx db.TenantTx, env db.Envi
 	fill(&res.page, page, titles)
 	if len(found) > limit {
 		last := page[len(page)-1]
-		res.page.NextCursor = strp(encodeCursor(last.rowPosition(), *last.rowKey()))
+		res.page.NextCursor = new(encodeCursor(last.rowPosition(), *last.rowKey()))
 	}
 	return res, nil
 }

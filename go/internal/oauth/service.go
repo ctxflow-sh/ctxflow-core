@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -271,15 +272,13 @@ func (s *Service) JWKS(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	out := []map[string]any{}
-	for i := len(keys) - 1; i >= 0; i-- {
-		if !keys[i].published(s.now()) {
+	for _, key := range slices.Backward(keys) {
+		if !key.published(s.now()) {
 			continue
 		}
 		doc := map[string]any{}
-		for k, v := range keys[i].publicJWK {
-			doc[k] = v
-		}
-		doc["alg"], doc["kid"] = keys[i].alg, keys[i].id
+		maps.Copy(doc, key.publicJWK)
+		doc["alg"], doc["kid"] = key.alg, key.id
 		out = append(out, doc)
 	}
 	return map[string]any{"keys": out}, nil

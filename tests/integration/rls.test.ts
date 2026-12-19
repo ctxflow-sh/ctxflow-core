@@ -62,7 +62,7 @@ async function inContext<T>(
     }
     return fn(tx);
   });
-  return result as T;
+  return result;
 }
 
 function ledgerRow(t: Tenant, seq: number) {
@@ -99,10 +99,12 @@ describe.each(contexts)("RLS with the context of org A: $name", (ctx) => {
       projects: await tx`select id from project`,
       keys: await tx`select id from api_key`,
     }));
-    expect(projects.map((r) => r.id)).toEqual(
+    expect(projects.map((r): unknown => r.id)).toEqual(
       ctx.sees.own ? [a.projectId] : [],
     );
-    expect(keys.map((r) => r.id)).toEqual(ctx.sees.own ? [a.keyId] : []);
+    expect(keys.map((r): unknown => r.id)).toEqual(
+      ctx.sees.own ? [a.keyId] : [],
+    );
 
     const direct = await inContext(ctx, async (tx) => ({
       project: await tx`select id from project where id = ${b.projectId}`,
@@ -121,7 +123,7 @@ describe.each(contexts)("RLS with the context of org A: $name", (ctx) => {
       (tx) => tx`select tenant_id from evidence_event`,
     );
     // The ledger policy needs tenant AND project: a tenant-only context sees nothing.
-    expect(events.map((r) => r.tenant_id)).toEqual(
+    expect(events.map((r): unknown => r.tenant_id)).toEqual(
       ctx.sees.own && ctx.project !== undefined ? [a.tenantId] : [],
     );
   });
@@ -174,7 +176,7 @@ describe.each(contexts)("RLS with the context of org A: $name", (ctx) => {
 });
 
 describe("ledger is append-only for the app role", () => {
-  const own = contexts[0] as Context;
+  const own = contexts[0];
 
   it("gets permission denied (42501) on UPDATE and DELETE of its own rows", async () => {
     await expect(
@@ -210,7 +212,7 @@ async function readView(
       from ${tx(view)}`;
     if (row === undefined) throw new Error(`no result for ${view}`);
     return row;
-  }) as Promise<{ tenants: string[]; rows: number }>;
+  });
 }
 
 /** Rows of `view` that belong to the tenant, read as the superuser (no RLS). */

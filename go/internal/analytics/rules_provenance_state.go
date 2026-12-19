@@ -115,7 +115,7 @@ func deletedAfter(later []writeEvent, last int64) *AtRead {
 	for _, w := range later {
 		if w.IsDelete && w.At >= last {
 			v := noVerdict(stateStale, reasonDeleted)
-			v.NewerAt = strp(w.ISO)
+			v.NewerAt = new(w.ISO)
 			return &v
 		}
 	}
@@ -128,10 +128,10 @@ func newerWrite(later []writeEvent, key string, last int64) *AtRead {
 			continue
 		}
 		v := noVerdict(stateStale, reasonNewer)
-		v.NewerAt = strp(w.ISO)
-		v.NewerStepID = strp("step:" + w.StepSpanRef)
+		v.NewerAt = new(w.ISO)
+		v.NewerStepID = new("step:" + w.StepSpanRef)
 		if strings.HasPrefix(w.VersionKey, versionPrefix) {
-			v.NewerVersionLabel = strp(w.VersionKey[2:])
+			v.NewerVersionLabel = new(w.VersionKey[2:])
 		}
 		return &v
 	}

@@ -77,10 +77,7 @@ watch(
   },
   { immediate: true },
 );
-const failed = computed(
-  () =>
-    error.value !== undefined && error.value !== null && !isAbort(error.value),
-);
+const failed = computed(() => error.value !== null && !isAbort(error.value));
 const name = computed(() => (source === "" ? id : `${source} · ${id}`));
 useTitle(() => `${name.value} · Records · ctxflow`);
 
@@ -125,8 +122,7 @@ watch(record, (r) => {
 });
 const lineageStart = computed<ProvenanceStart | null>(() => {
   const w = current.value;
-  if (w === undefined || record.value === null || record.value === undefined)
-    return null;
+  if (w === undefined || record.value === undefined) return null;
   return {
     start: "artifact",
     kind: "record",

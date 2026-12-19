@@ -136,9 +136,9 @@ func readActionCalls(ctx context.Context, tx db.TenantTx, env db.Environment, q 
 	switch {
 	case len(read.rows) > q.Limit:
 		last := page[len(page)-1]
-		out.NextCursor = strp(encodeCursor(last.ReceivedAt, last.SpanRef))
+		out.NextCursor = new(encodeCursor(last.ReceivedAt, last.SpanRef))
 	case read.resume != nil:
-		out.NextCursor = strp(encodeCursor(read.resume.Time, read.resume.Ref))
+		out.NextCursor = new(encodeCursor(read.resume.Time, read.resume.Ref))
 	}
 	if len(page) == 0 {
 		return out, nil
@@ -237,15 +237,15 @@ func actionCallOf(environmentID string, h headRow, call *actionCallRow, agentID,
 		OccurredAt: occurredAt(call.StartedAtText, h.ReceivedAt),
 	}
 	if turnSpanID != nil {
-		item.TurnRef = strp(trace.TurnRefOf(h.TraceID, *turnSpanID))
+		item.TurnRef = new(trace.TurnRefOf(h.TraceID, *turnSpanID))
 	}
 	if conversation != nil {
 		item.ConversationKey = conversation
-		item.ConversationRef = strp(trace.ConversationRefOf(environmentID, *conversation))
+		item.ConversationRef = new(trace.ConversationRefOf(environmentID, *conversation))
 		item.ConversationTitle = titles[*conversation]
 	}
 	if call.Access != nil {
-		item.Access = strp(accessOf(*call.Access))
+		item.Access = new(accessOf(*call.Access))
 	}
 	return item
 }

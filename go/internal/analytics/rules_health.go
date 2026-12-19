@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -378,12 +379,7 @@ func newestEvent(signals []SignalCapability, among ...Signal) *string {
 }
 
 func hasSignal(list []Signal, s Signal) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 // lastEventBySide is the newest event of each side: the agent (agent turns) and the ingestion (index writes, source reads).

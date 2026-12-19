@@ -70,11 +70,15 @@ const sides = computed(() => {
 
 const RANK: Record<SideState, number> = { silent: 3, waiting: 2, receiving: 1 };
 /** The side that reads worst (agent on a tie): the one dot of the compact form. */
-const worst = computed(() =>
-  sides.value.reduce((a, b) =>
-    RANK[b.side.state] > RANK[a.side.state] ? b : a,
-  ),
-);
+const worst = computed(() => {
+  const [first] = sides.value;
+  if (first === undefined)
+    throw new Error("an ingest status has an agent side");
+  return sides.value.reduce(
+    (a, b) => (RANK[b.side.state] > RANK[a.side.state] ? b : a),
+    first,
+  );
+});
 
 /** The keys decide: the line is one phrase for both sides. */
 const blocked = computed(

@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -174,12 +175,7 @@ func wantsMetric(only []string, id string) bool {
 	if len(only) == 0 {
 		return true
 	}
-	for _, o := range only {
-		if o == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(only, id)
 }
 
 // wantsCountedMetric is whether one of retrievals with ids, tool calls linked and turns rebuilt is among only (all when only is empty).
