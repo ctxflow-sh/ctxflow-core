@@ -15,9 +15,9 @@ import (
 
 // Config is what the credential checks are built with.
 type Config struct {
-	// Secret signs the session cookie (BETTER_AUTH_SECRET).
+	// Secret signs the session cookie (CTXFLOW_AUTH_SECRET).
 	Secret string
-	// BaseURL is the public URL of the app (BETTER_AUTH_URL): it picks the cookie names and is the
+	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL): it picks the cookie names and is the
 	// origin a mutating request must come from.
 	BaseURL string
 	// TrustedIPHeader names the header that carries the client address (CTXFLOW_TRUSTED_IP_HEADER).

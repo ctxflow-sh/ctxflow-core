@@ -41,7 +41,7 @@ const TO_IMAGE = process.env["CTXFLOW_UPGRADE_TO_IMAGE"];
 /** A projection tag no release has: marks every chain as written by another projection version. */
 const OTHER_TAG = "span-projection@upgrade-test";
 
-/** The public URL of the app (`BETTER_AUTH_URL`): the containers publish on a port Docker picks, so the test sends it as `Origin`. */
+/** The public URL of the app (`CTXFLOW_BASE_URL`): the containers publish on a port Docker picks, so the test sends it as `Origin`. */
 const APP_URL = "http://localhost:3000";
 const AUTH_SECRET = "upgrade-test-secret-0123456789abcdef0123";
 const CASES = ["ctxobs", "ctxobs_sql", "ctxobs_unst"] as const;
@@ -101,8 +101,8 @@ const ownerUrl = () => stack.url("ctxflow", OWNER_PASSWORD);
 const serverEnv = (): Record<string, string> => ({
   CTXFLOW_DATABASE_URL: appUrl(),
   CTXFLOW_DATABASE_MIGRATION_URL: ownerUrl(),
-  BETTER_AUTH_SECRET: AUTH_SECRET,
-  BETTER_AUTH_URL: APP_URL,
+  CTXFLOW_AUTH_SECRET: AUTH_SECRET,
+  CTXFLOW_BASE_URL: APP_URL,
   CTXFLOW_MAIL_TRANSPORT: "log",
   CTXFLOW_AUTH_METHODS: "magic-link",
   CTXFLOW_SIGNUP: "open",
@@ -155,7 +155,7 @@ async function loggedMagicLink(container: string, email: string) {
   throw new Error(`no sign-in link was logged for ${email}`);
 }
 
-/** Sends a JSON body to an API route with the `Origin` of the app (the server checks it against `BETTER_AUTH_URL`). */
+/** Sends a JSON body to an API route with the `Origin` of the app (the server checks it against `CTXFLOW_BASE_URL`). */
 function sendJson(
   server: Pick<CoreContainer, "baseUrl">,
   cookie: string,

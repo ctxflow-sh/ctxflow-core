@@ -19,10 +19,10 @@ import (
 type Serve struct {
 	// DatabaseURL is the Postgres URL of the application role.
 	DatabaseURL string `env:"CTXFLOW_DATABASE_URL"`
-	// AuthSecret signs the session cookie (better-auth).
-	AuthSecret string `env:"BETTER_AUTH_SECRET"`
+	// AuthSecret signs the session cookie and seals stored secrets.
+	AuthSecret string `env:"CTXFLOW_AUTH_SECRET"`
 	// BaseURL is the public URL of the app: https, or http for localhost.
-	BaseURL string `env:"BETTER_AUTH_URL"`
+	BaseURL string `env:"CTXFLOW_BASE_URL"`
 	// InstanceAdmins lists the emails of the instance administrators, separated by commas.
 	InstanceAdmins string `env:"CTXFLOW_INSTANCE_ADMINS"`
 	// AuthMethods is the list of sign-in methods, "password" and "magic-link" (CTXFLOW_AUTH_METHODS); empty is the default.
@@ -83,7 +83,25 @@ func LoadServe() (Serve, error) {
 	err := env.Parse(&cfg)
 	cfg.DatabaseURL = strings.TrimSpace(cfg.DatabaseURL)
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
-	return cfg, errors.Join(err, cfg.validate())
+	return cfg, errors.Join(err, cfg.validateRenamed(os.Getenv), cfg.validate())
+}
+
+// renamedVars maps a variable name that no longer exists to its replacement.
+var renamedVars = [][2]string{
+	{"BETTER_AUTH_SECRET", "CTXFLOW_AUTH_SECRET"},
+	{"BETTER_AUTH_URL", "CTXFLOW_BASE_URL"},
+}
+
+// validateRenamed reports an old variable name that is set while its replacement is not, so that an upgrade fails with
+// a clear message instead of a generic "must be set" one.
+func (c Serve) validateRenamed(getenv func(string) string) error {
+	var errs []error
+	for _, r := range renamedVars {
+		if getenv(r[0]) != "" && getenv(r[1]) == "" {
+			errs = append(errs, fmt.Errorf("%s was renamed to %s: set the new name", r[0], r[1]))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (c Serve) validate() error {
@@ -118,21 +136,21 @@ func (c Serve) validateSPADir() error {
 	return nil
 }
 
-// minSecretLength is the shortest BETTER_AUTH_SECRET accepted.
+// minSecretLength is the shortest CTXFLOW_AUTH_SECRET accepted.
 const minSecretLength = 32
 
-// validateAuth checks BETTER_AUTH_SECRET and BETTER_AUTH_URL.
+// validateAuth checks CTXFLOW_AUTH_SECRET and CTXFLOW_BASE_URL.
 func (c Serve) validateAuth() []error {
 	var errs []error
 	if len(c.AuthSecret) < minSecretLength || c.AuthSecret == "change-me" {
-		errs = append(errs, fmt.Errorf("BETTER_AUTH_SECRET must be set to at least %d characters (openssl rand -base64 32)", minSecretLength))
+		errs = append(errs, fmt.Errorf("CTXFLOW_AUTH_SECRET must be set to at least %d characters (openssl rand -base64 32)", minSecretLength))
 	}
 	u, err := url.Parse(c.BaseURL)
 	switch {
 	case err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https"):
-		errs = append(errs, errors.New("BETTER_AUTH_URL must be set to the public absolute URL of the app, e.g. https://ctxflow.example.com"))
+		errs = append(errs, errors.New("CTXFLOW_BASE_URL must be set to the public absolute URL of the app, e.g. https://ctxflow.example.com"))
 	case u.Scheme == "http" && !isLocalHost(u.Hostname()):
-		errs = append(errs, errors.New("BETTER_AUTH_URL must use https (http only for localhost)"))
+		errs = append(errs, errors.New("CTXFLOW_BASE_URL must use https (http only for localhost)"))
 	}
 	return errs
 }

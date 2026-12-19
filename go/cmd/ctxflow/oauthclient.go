@@ -13,7 +13,7 @@ import (
 )
 
 // baseURLVar is the environment variable with the public URL of the server.
-const baseURLVar = "BETTER_AUTH_URL"
+const baseURLVar = "CTXFLOW_BASE_URL"
 
 const oauthClientUsage = `usage: ctxflow oauth-client <command> [options]
 
@@ -98,7 +98,7 @@ func addProblem(a oauthClientArgs, base string) string {
 }
 
 // runOAuthClient is the `ctxflow oauth-client` subcommand: it returns the exit code. It works against the database
-// (CTXFLOW_DATABASE_URL), with no running server; BETTER_AUTH_URL names the resource a new client is linked to.
+// (CTXFLOW_DATABASE_URL), with no running server; CTXFLOW_BASE_URL names the resource a new client is linked to.
 func runOAuthClient(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int {
 	fail := func(format string, v ...any) int {
 		say(errOut, "oauth-client: "+format+"\n", v...)

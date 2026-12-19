@@ -292,7 +292,7 @@ describe("CSRF on cookie mutations (go/internal/auth, `csrf`)", () => {
     expect(await snapshotTenant(admin, tenantA())).toEqual(before);
   });
 
-  it("a cookie mutation with the Origin of BETTER_AUTH_URL succeeds: response, row and read back", async () => {
+  it("a cookie mutation with the Origin of CTXFLOW_BASE_URL succeeds: response, row and read back", async () => {
     const name = `csrf-ok-${randomUUID()}`;
     const res = await api(
       server,

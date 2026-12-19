@@ -21,8 +21,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // The port is fixed: the Go core accepts mutating requests only from the origin of BETTER_AUTH_URL, so for `pnpm dev`
-    // set BETTER_AUTH_URL=http://localhost:5173 (the core refuses the dev origin otherwise).
+    // The port is fixed: the Go core accepts mutating requests only from the origin of CTXFLOW_BASE_URL, so for `pnpm dev`
+    // set CTXFLOW_BASE_URL=http://localhost:5173 (the core refuses the dev origin otherwise).
     strictPort: true,
     // Dev: Vite serves the SPA with HMR; API calls go to the Go core (`go run ./cmd/ctxflow serve` in go/).
     proxy: { "/api": core, "/v1": core },

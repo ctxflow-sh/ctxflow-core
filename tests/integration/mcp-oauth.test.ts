@@ -255,7 +255,7 @@ async function oauthCli(...args: string[]): Promise<string> {
     env: {
       ...process.env,
       CTXFLOW_DATABASE_URL: inject("appUrl"),
-      BETTER_AUTH_URL: server.baseUrl,
+      CTXFLOW_BASE_URL: server.baseUrl,
     },
   });
   return stdout;

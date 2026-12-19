@@ -222,29 +222,29 @@ const LONG_SECRET = "x".repeat(40);
 /** Each row: a configuration the README / .env.example says the server refuses, and the variable the message must name. */
 const REFUSED: { name: string; overrides: Overrides; mentions: string }[] = [
   {
-    name: "BETTER_AUTH_SECRET missing (required)",
-    overrides: { BETTER_AUTH_SECRET: undefined },
-    mentions: "BETTER_AUTH_SECRET",
+    name: "CTXFLOW_AUTH_SECRET missing (required)",
+    overrides: { CTXFLOW_AUTH_SECRET: undefined },
+    mentions: "CTXFLOW_AUTH_SECRET",
   },
   {
-    name: "BETTER_AUTH_SECRET shorter than 32 characters",
-    overrides: { BETTER_AUTH_SECRET: "x".repeat(31) },
-    mentions: "BETTER_AUTH_SECRET",
+    name: "CTXFLOW_AUTH_SECRET shorter than 32 characters",
+    overrides: { CTXFLOW_AUTH_SECRET: "x".repeat(31) },
+    mentions: "CTXFLOW_AUTH_SECRET",
   },
   {
-    name: "BETTER_AUTH_URL missing (a built server requires it)",
-    overrides: { BETTER_AUTH_URL: undefined },
-    mentions: "BETTER_AUTH_URL",
+    name: "CTXFLOW_BASE_URL missing (a built server requires it)",
+    overrides: { CTXFLOW_BASE_URL: undefined },
+    mentions: "CTXFLOW_BASE_URL",
   },
   {
-    name: "BETTER_AUTH_URL not an absolute URL",
-    overrides: { BETTER_AUTH_URL: "app.example.com" },
-    mentions: "BETTER_AUTH_URL",
+    name: "CTXFLOW_BASE_URL not an absolute URL",
+    overrides: { CTXFLOW_BASE_URL: "app.example.com" },
+    mentions: "CTXFLOW_BASE_URL",
   },
   {
-    name: "BETTER_AUTH_URL over plain http on a non-localhost host",
-    overrides: { BETTER_AUTH_URL: "http://app.example.com" },
-    mentions: "BETTER_AUTH_URL",
+    name: "CTXFLOW_BASE_URL over plain http on a non-localhost host",
+    overrides: { CTXFLOW_BASE_URL: "http://app.example.com" },
+    mentions: "CTXFLOW_BASE_URL",
   },
   {
     name: "magic-link enabled with no mail transport",
@@ -342,13 +342,13 @@ describe("boot: valid configuration", () => {
 
   it.each([
     {
-      name: "a BETTER_AUTH_SECRET of exactly 32 characters",
-      overrides: { BETTER_AUTH_SECRET: LONG_SECRET.slice(0, 32) },
+      name: "a CTXFLOW_AUTH_SECRET of exactly 32 characters",
+      overrides: { CTXFLOW_AUTH_SECRET: LONG_SECRET.slice(0, 32) },
       appUrl: undefined,
     },
     {
-      name: "plain http when BETTER_AUTH_URL is localhost (README: https unless localhost)",
-      overrides: { BETTER_AUTH_URL: "http://localhost:3999" },
+      name: "plain http when CTXFLOW_BASE_URL is localhost (README: https unless localhost)",
+      overrides: { CTXFLOW_BASE_URL: "http://localhost:3999" },
       appUrl: undefined,
     },
     {

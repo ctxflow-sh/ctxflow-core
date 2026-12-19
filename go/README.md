@@ -23,7 +23,7 @@ Health answers 503 when the database ping does not finish in 5 s.
 
 ## Environment
 
-Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [README](../README.md#configuration). `CTXFLOW_DATABASE_URL`, `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.
+Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [README](../README.md#configuration). `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.
 
 ## Checks
 
@@ -69,7 +69,7 @@ pnpm test:e2e                                            # the browser specs
 
 The global setup starts a Postgres stack (or uses `CTXFLOW_<IT|E2E>_{ADMIN,OWNER,APP}_URL` in CI), builds the binary once, and migrates the empty database with `ctxflow migrate` as the owner role. The build is: `vite build`, `make -C go spa` (the web app goes into the binary) and `go build -tags testbuild -o go/bin/ctxflow ./cmd/ctxflow` (`GOTMPDIR` and `GOCACHE` default to `~/.cache/go-tmp` and `~/.cache/go-build` when unset, because `/tmp` may be a small tmpfs). Set `CTXFLOW_IT_GO_BIN` to a prebuilt binary (it needs the `testbuild` tag and the embedded web app) and the setup skips the build.
 
-Every test that starts a server runs `ctxflow serve` with the environment of `tests/support/server.ts`: `CTXFLOW_DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other `CTXFLOW_*` variable the test sets.
+Every test that starts a server runs `ctxflow serve` with the environment of `tests/support/server.ts`: `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET`, `CTXFLOW_BASE_URL`, `HOST`, `PORT`, `CTXFLOW_MAIL_TRANSPORT`, `CTXFLOW_AUTH_METHODS` and every other `CTXFLOW_*` variable the test sets.
 
 ### Test build
 

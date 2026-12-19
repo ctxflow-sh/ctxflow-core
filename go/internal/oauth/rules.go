@@ -134,7 +134,7 @@ type Identity struct {
 	base        string
 }
 
-// NewIdentity returns the identity of the instance served at baseURL (BETTER_AUTH_URL).
+// NewIdentity returns the identity of the instance served at baseURL (CTXFLOW_BASE_URL).
 func NewIdentity(baseURL string) Identity {
 	base := strings.TrimRight(baseURL, "/")
 	return Identity{Issuer: base + "/api/auth", MCPResource: base + "/api/v1/mcp", base: base}

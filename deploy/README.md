@@ -31,7 +31,7 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
    ```sh
    openssl rand -hex 24      # CTXFLOW_DB_ADMIN_PASSWORD, CTXFLOW_OWNER_PASSWORD, CTXFLOW_APP_PASSWORD (URL-safe)
-   openssl rand -base64 32   # BETTER_AUTH_SECRET
+   openssl rand -base64 32   # CTXFLOW_AUTH_SECRET
    ```
 
    For encrypted backups make a key pair on **your own machine** (not on the server): `age-keygen -o backup.key`. Put the public key (`age1...`) in `CTXFLOW_BACKUP_AGE_RECIPIENT`. Keep `backup.key` in a password manager and **never copy it to the server**; you pipe it into `restore` from your own machine when you need it.
@@ -222,13 +222,13 @@ The backup of Upgrade step 1 is the newest one before the upgrade (`backup list`
 
 ### Disaster recovery on a new server
 
-Do First deploy up to the `.env` (same passwords and secrets, same kit version as the backup). Start only the database (`docker compose up -d --wait postgres`; for an external Postgres create the empty `ctxflow` database), restore with `CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore latest < backup.key` (stdin from your machine, as above), then `docker compose up -d --wait`. The empty `ctxflow` database that the Postgres container creates is accepted. Restored data keeps working only with the same `BETTER_AUTH_SECRET` (else users sign in again).
+Do First deploy up to the `.env` (same passwords and secrets, same kit version as the backup). Start only the database (`docker compose up -d --wait postgres`; for an external Postgres create the empty `ctxflow` database), restore with `CTXFLOW_RESTORE_DB=ctxflow docker compose run --rm --no-deps -T restore latest < backup.key` (stdin from your machine, as above), then `docker compose up -d --wait`. The empty `ctxflow` database that the Postgres container creates is accepted. Restored data keeps working only with the same `CTXFLOW_AUTH_SECRET` (else users sign in again).
 
 ## Rotate secrets
 
 | Secret                                           | Effect of changing it                                                                                                                                                                                                                                        | How                                                                                             |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_SECRET`                             | Every session and pending magic link is invalid: all users sign in again. Nothing else breaks.                                                                                                                                                               | Edit `.env`, `docker compose up -d core`.                                                       |
+| `CTXFLOW_AUTH_SECRET`                            | Every session and pending magic link is invalid: all users sign in again. Nothing else breaks.                                                                                                                                                               | Edit `.env`, `docker compose up -d core`.                                                       |
 | `CTXFLOW_APP_PASSWORD`, `CTXFLOW_OWNER_PASSWORD` | `bootstrap-roles` sets the new passwords in the database; `core` restarts with the new URL. Short outage.                                                                                                                                                    | Edit `.env`, `docker compose up -d --wait` (it runs `bootstrap-roles`, then restarts `core`).   |
 | `CTXFLOW_DB_ADMIN_PASSWORD`                      | Internal Postgres: the container only reads it on the first start, so change it in the database first (`ALTER ROLE postgres PASSWORD '...'`), then in `.env`. External: change it at the provider, then in `.env`. Used by `bootstrap-roles` and the backup. | `docker compose up -d --wait`.                                                                  |
 | S3 keys                                          | Backups fail until `.env` has the new key.                                                                                                                                                                                                                   | Edit `.env`, `docker compose up -d backup`, run `docker compose run --rm --no-deps backup now`. |

@@ -85,7 +85,7 @@ func (s *Service) claimKidReload() bool {
 	return true
 }
 
-// NewService returns a Service for the instance identified by id; secret is BETTER_AUTH_SECRET.
+// NewService returns a Service for the instance identified by id; secret is CTXFLOW_AUTH_SECRET.
 func NewService(pool *db.Pool, cfg Config, id Identity, secret string, fetch Fetcher, log *slog.Logger) *Service {
 	return &Service{pool: pool, cfg: cfg, id: id, secret: secret, fetch: fetch, log: log, now: time.Now}
 }
