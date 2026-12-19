@@ -19,6 +19,12 @@ linters:
     - unused
     - gocognit
     - revive
+    - ineffassign
+    - modernize
+    - exhaustive
+    - errchkjson
+    - unparam
+    - errname
     - dupl
     - misspell
     - depguard
@@ -38,6 +44,12 @@ linters:
           - unused
           - gocognit
           - revive
+          - ineffassign
+          - modernize
+          - exhaustive
+          - errchkjson
+          - unparam
+          - errname
           - dupl
           - misspell
           - depguard
@@ -45,7 +57,10 @@ linters:
   settings:
     gocognit:
       min-complexity: 15
+    exhaustive:
+      default-signifies-exhaustive: true
     revive:
+      enable-default-rules: true
       rules:
         - name: exported
         - name: package-comments
@@ -73,7 +88,7 @@ formatters:
   exclusions:
     generated: strict
   enable:
-    - gofmt
+    - gofumpt
     - goimports
   settings:
     goimports:
