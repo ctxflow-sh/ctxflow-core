@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import { ORG_ROLES, type OrgRole } from "../../shared/access";
+import { ORG_ROLES } from "../../shared/access";
 import {
   runTaskUntil,
   sendJson,
@@ -1699,7 +1699,7 @@ describe("connected apps: list and revoke (oauth.consents)", () => {
     "the $role of the org revokes their own grant",
     async ({ role }) => {
       const org = world.B;
-      const cookie = org.cookies[role as OrgRole];
+      const cookie = org.cookies[role];
       await connect(clientId, cookie);
       const [row] = await consentRows(org.userIds[role], clientId);
       const res = await revoke(cookie, row?.id ?? "");

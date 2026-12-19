@@ -116,15 +116,9 @@ const { data: textData, error: textError } = useQuery(
   })),
 );
 const text = computed(() => ({
-  value:
-    textError.value !== undefined && textError.value !== null
-      ? null
-      : (textData.value ?? undefined),
+  value: textError.value !== null ? null : (textData.value ?? undefined),
 }));
-const failed = computed(
-  () =>
-    error.value !== undefined && error.value !== null && !isAbort(error.value),
-);
+const failed = computed(() => error.value !== null && !isAbort(error.value));
 
 const title = computed(() => {
   const t = turn.value;

@@ -336,7 +336,7 @@ const controlRoutes: Record<string, ControlHandler> = {
       maxInstances: input.max_instances ?? known?.maxInstances ?? 3,
       subEnd: input.sub_end ?? known?.subEnd ?? serverNow() + 365 * DAY,
       cancelled: known?.cancelled ?? false,
-      instances: known?.instances ?? new Map(),
+      instances: known?.instances ?? new Map<string, { counter: number }>(),
     });
     return ok();
   },

@@ -215,7 +215,9 @@ describe("project export (NDJSON)", () => {
     const payloadCol = EXPORT_EVENT_COLUMNS.indexOf("payload");
     for (const r of eventRows) {
       expect(r.length).toBe(EXPORT_EVENT_COLUMNS.length);
-      expect(() => JSON.parse(r[payloadCol] ?? "")).not.toThrow();
+      expect(() => {
+        JSON.parse(r[payloadCol] ?? "");
+      }).not.toThrow();
     }
 
     const text = await getRaw(server, cookie, `${base}?format=csv&type=text`);

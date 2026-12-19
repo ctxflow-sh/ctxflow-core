@@ -115,7 +115,7 @@ export function useEnvironmentView() {
   // A missing project or environment is a 404; any other failure is an error the user can retry.
   const error = computed<unknown>(() => {
     const failure = environments.error.value ?? capsQuery.error.value;
-    if (failure !== null && failure !== undefined) {
+    if (failure !== null) {
       return isNotFound(failure)
         ? new ApiError("NOT_FOUND", {
             status: 404,

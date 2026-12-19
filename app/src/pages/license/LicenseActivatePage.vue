@@ -11,13 +11,12 @@ import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import ViewHeader from "@/components/views/ViewHeader.vue";
-import LicenseActivate, {
-  type CurrentLicense,
-} from "@/components/app/LicenseActivate.vue";
+import LicenseActivate from "@/components/app/LicenseActivate.vue";
 import {
   activationFailure,
   takeActivationToken,
   type ActivationState,
+  type CurrentLicense,
 } from "@/lib/license-view";
 import { operationKey } from "@/lib/api-client";
 import { errorReason } from "@/lib/errors";
@@ -41,7 +40,7 @@ const pendingToken = ref<string | null>(null);
 /** A reload after success has no token: the page shows success when the instance is active. */
 async function showCurrentStatus(): Promise<void> {
   try {
-    const status = await queryClient.fetchQuery(getLicenseStatusOptions());
+    const status = await queryClient.query(getLicenseStatusOptions());
     plan.value = status.plan;
     state.value = status.state === "active" ? "success" : "invalid";
   } catch {
@@ -56,7 +55,7 @@ onMounted(async () => {
     return;
   }
   try {
-    const status = await queryClient.fetchQuery(getLicenseStatusOptions());
+    const status = await queryClient.query(getLicenseStatusOptions());
     if (!status.canManage) {
       state.value = "forbidden";
       return;
@@ -101,7 +100,7 @@ async function confirm(): Promise<void> {
     if (errorReason(e) === "replace_required") {
       // The instance got a license since the page loaded: show it and ask again, never auto-confirm.
       try {
-        const status = await queryClient.fetchQuery({
+        const status = await queryClient.query({
           ...getLicenseStatusOptions(),
           staleTime: 0,
         });

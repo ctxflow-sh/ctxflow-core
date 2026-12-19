@@ -145,7 +145,8 @@ export function layoutRun(
   const qRoom = Math.max(QUANTUM, Math.round(room / QUANTUM) * QUANTUM);
   const qHeight = Math.max(QUANTUM, Math.round(height / QUANTUM) * QUANTUM);
   const key = `${measureEpoch()}|${orientation}|${qRoom}|${qHeight}`;
-  const cache = memo.get(model) ?? new Map();
+  const cache =
+    memo.get(model) ?? new Map<string, CanvasLayout<RunStepNode, RunEdge>>();
   memo.set(model, cache);
   const known = cache.get(key);
   if (known !== undefined) return known;

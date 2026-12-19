@@ -63,7 +63,7 @@ async function turnOf(tenant: Tenant, cookie: string, label: string) {
   return getJson<AnalyticsTurnDetailBody>(
     server,
     cookie,
-    `${api(tenant)}/turns/${turns.items[0]!.ref}`,
+    `${api(tenant)}/turns/${turns.items[0].ref}`,
   );
 }
 

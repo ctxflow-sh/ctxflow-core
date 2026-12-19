@@ -109,14 +109,14 @@ it("URL secrets never reach stored text, the ledger, the trace view or the expor
   const exp = await (
     await getRaw(server, cookie, `/api/v1/projects/${t.projectId}/export`)
   ).text();
-  const list = await (
+  const list: unknown = await (
     await getRaw(
       server,
       cookie,
       `/api/v1/environments/${t.environmentId}/traces?traceId=${traceId}`,
     )
   ).json();
-  const ref = (list as { items: { traceRef: string }[] }).items[0]!.traceRef;
+  const ref = (list as { items: { traceRef: string }[] }).items[0].traceRef;
   const view = await (
     await getRaw(
       server,
