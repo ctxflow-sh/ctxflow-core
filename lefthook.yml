@@ -59,4 +59,4 @@ pre-commit:
             stage_fixed: true
           - name: lint
             glob: "*.go"
-            run: ../bin/custom-gcl run --build-tags integration $(printf '%s\n' {staged_files} | xargs -n1 dirname | sort -u | sed 's|^|./|')
+            run: ../bin/custom-gcl run --build-tags integration,upgrade $(printf '%s\n' {staged_files} | xargs -n1 dirname | sort -u | sed 's|^|./|')

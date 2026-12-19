@@ -91,8 +91,8 @@ type IngestOptions struct {
 	Transform func(body any)
 }
 
-// fixtureRequests reads the requests of a gzip fixture of tests/fixtures/agent-traces.
-func fixtureRequests(t testing.TB, file string) []any {
+// FixtureRequests reads the requests (decoded JSON) of a gzip fixture file of tests/fixtures/agent-traces.
+func FixtureRequests(t testing.TB, file string) []any {
 	t.Helper()
 	zr, err := gzip.NewReader(bytes.NewReader(readFile(t, "tests/fixtures/agent-traces/"+file)))
 	if err != nil {
@@ -116,7 +116,7 @@ func IngestFixture(t testing.TB, s *Server, name string, opts IngestOptions) Ten
 // IngestFixtureInto posts the fixture name with the key of an existing tenant (or environment).
 func IngestFixtureInto(t testing.TB, s *Server, tenant Tenant, name string, opts IngestOptions) {
 	t.Helper()
-	for _, body := range fixtureRequests(t, name+".otlp.json.gz") {
+	for _, body := range FixtureRequests(t, name+".otlp.json.gz") {
 		if opts.Transform != nil {
 			opts.Transform(body)
 		}

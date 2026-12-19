@@ -67,6 +67,7 @@ The Go integration suite is its own module (`integration/`); its layout, the sta
 make -C go integration                                   # every package, one stack set up once, each package on its own database
 cd go/integration && go test -tags integration ./httpserver/ -run 'TestHTTP' -count=1 -timeout 60m   # one package alone
 pnpm test:e2e                                            # the browser specs
+make -C go upgrade                                       # the upgrade test (Docker; needs CTXFLOW_UPGRADE_FROM_IMAGE and CTXFLOW_UPGRADE_TO_IMAGE)
 ```
 
 Locally the suite uses one long-lived Postgres container (compose project `ctxflow-it`), started on first use and never stopped by a run, so tests cause no Docker network churn. Each run gets its own database in it and drops it at the end. To remove the container and its data: `docker compose -p ctxflow-it down -v` (repository root).
