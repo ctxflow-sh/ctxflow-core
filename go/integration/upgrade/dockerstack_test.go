@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -25,15 +26,17 @@ const (
 	appRole   = "ctxflow_app"
 )
 
-// run is a finished docker command: its exit status and its merged stdout and stderr.
-type run struct {
-	status int
-	output string
+// result is a finished docker command: its exit status, its merged stdout and stderr, and whether the timeout ended it.
+type result struct {
+	status   int
+	output   string
+	timedOut bool
 }
 
-// docker runs `docker args...` (killed after timeout when it is not zero) and returns its status and output. A non-zero
-// exit does not fail the test; a docker that cannot start does.
-func docker(t testing.TB, timeout time.Duration, args ...string) run {
+// docker runs `docker args...` and returns its status and output. When timeout is not zero, the command gets SIGTERM
+// after it (which the docker client passes on to its container) and SIGKILL 5 s later. A non-zero exit does not fail the
+// test; a docker that cannot start does.
+func docker(t testing.TB, timeout time.Duration, args ...string) result {
 	t.Helper()
 	ctx := context.Background()
 	if timeout > 0 {
@@ -43,16 +46,22 @@ func docker(t testing.TB, timeout time.Duration, args ...string) run {
 	}
 	cmd := exec.CommandContext(ctx, "docker")
 	cmd.Args = append(cmd.Args, args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
+	timedOut := ctx.Err() != nil
 	if err == nil {
-		return run{output: string(out)}
+		return result{output: string(out), timedOut: timedOut}
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return run{status: max(exit.ExitCode(), 1), output: string(out)}
+		return result{status: max(exit.ExitCode(), 1), output: string(out), timedOut: timedOut}
+	}
+	if timedOut {
+		// Wait reports the context error, not the exit error, of a command that the timeout ended.
+		return result{status: 1, output: string(out), timedOut: true}
 	}
 	t.Fatalf("docker %s: %v", strings.Join(args, " "), err)
-	return run{}
+	return result{}
 }
 
 // dockerOK is docker for a command that must succeed; it fails the test with the output otherwise.
@@ -132,18 +141,22 @@ func (s *dockerStack) up(t testing.TB) {
 }
 
 // run runs a one-shot command of image (migrate, rebuild, bootstrap-roles) on the stack network and keeps its log.
-func (s *dockerStack) run(t testing.TB, image string, command []string, env map[string]string, timeout time.Duration) run {
+func (s *dockerStack) run(t testing.TB, image string, command []string, env map[string]string, timeout time.Duration) result {
 	t.Helper()
 	name := fmt.Sprintf("%s-run-%d", s.id, len(s.names))
 	s.names = append(s.names, name)
 	args := append([]string{"run", "--rm", "--name", name, "--network", s.network}, envFlags(env)...)
 	r := docker(t, timeout, append(append(args, image), command...)...)
+	if r.timedOut {
+		// The container must not outlive its probe: remove it (the client may have been killed before it passed the signal on).
+		docker(t, 0, "rm", "-f", "-v", name)
+	}
 	s.logs[name] = fmt.Sprintf("$ %s (%s)\n%s", strings.Join(command, " "), image, r.output)
 	return r
 }
 
 // bootstrapRoles runs the `bootstrap-roles` command of image as the admin.
-func (s *dockerStack) bootstrapRoles(t testing.TB, image string) run {
+func (s *dockerStack) bootstrapRoles(t testing.TB, image string) result {
 	t.Helper()
 	return s.run(t, image, []string{"bootstrap-roles"}, map[string]string{
 		"CTXFLOW_ADMIN_URL":      s.url(adminRole),
@@ -231,13 +244,21 @@ func (s *dockerStack) stop(t testing.TB, name string) string {
 	return s.logs[name]
 }
 
-// down removes every container, the database and the network of this stack.
-func (s *dockerStack) down(t testing.TB) {
-	t.Helper()
-	for _, name := range append(append([]string{}, s.names...), s.db) {
-		s.stop(t, name)
+// down removes every container, the database and the network of this stack, by their name prefix. It needs no *testing.T,
+// so an interrupted run can call it too. It is best effort: what it cannot remove stays for the next cleanup by prefix.
+func (s *dockerStack) down() {
+	for id := range strings.FieldsSeq(dockerQuiet("ps", "-aq", "--filter", "name=^/"+s.id+"-")) {
+		dockerQuiet("rm", "-f", "-v", id)
 	}
-	docker(t, 0, "network", "rm", s.network)
+	dockerQuiet("network", "rm", s.network)
+}
+
+// dockerQuiet runs `docker args...` and returns its output; it ignores every failure.
+func dockerQuiet(args ...string) string {
+	cmd := exec.CommandContext(context.Background(), "docker")
+	cmd.Args = append(cmd.Args, args...)
+	out, _ := cmd.CombinedOutput()
+	return string(out)
 }
 
 // requireImage fails the test with a clear message when image is not in the local Docker image store.

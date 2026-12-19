@@ -6,22 +6,22 @@
 // ledger chain, the API keys and the session compared with what the old server held (and the figures in
 // tests/fixtures/agent-traces/expected.json).
 //
-// It needs Docker and two local images, so it is not part of `make -C go integration`; run it with `make -C go upgrade`.
-// CTXFLOW_UPGRADE_FROM_IMAGE names the previous release and CTXFLOW_UPGRADE_TO_IMAGE the image under test (both required,
-// both in the local image store; they may be the same image: a same-version upgrade keeps the data and has nothing to
-// migrate). CTXFLOW_UPGRADE_RUN_ID prefixes the names of the containers and the network, so a CI step can remove what a
-// killed run left.
+// It needs Docker and two local images, so it is not part of `make -C go integration`: run it with `make -C go upgrade`.
+// The environment variables (CTXFLOW_UPGRADE_FROM_IMAGE, CTXFLOW_UPGRADE_TO_IMAGE, CTXFLOW_UPGRADE_RUN_ID) are described
+// in the README of the repository (the upgrade test). Everything the test starts is named ctxflow-upgrade-<run id>-*; a
+// run that was killed hard is cleaned by that prefix (see the `upgrade` job of .github/workflows/ci.yml).
 package upgrade
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
 	"os"
+	"os/signal"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,9 +48,6 @@ const (
 // probeTimeout is the time a probe of the previous release may take: an image that has all it needs starts to serve.
 const probeTimeout = 15 * time.Second
 
-// fixtures are the agent-traces fixtures, one environment each.
-var fixtures = []string{"ctxobs", "ctxobs_sql", "ctxobs_unst"}
-
 // tables are the tables the old server wrote outside the ledger: they must survive the upgrade untouched.
 var tables = []string{`"user"`, "session", "organization", "member", "project", "environment", "api_key"}
 
@@ -58,12 +55,19 @@ var (
 	mustBeSet     = regexp.MustCompile(`([A-Z][A-Z0-9_]*) must be set`)
 	sessionCookie = regexp.MustCompile(`^(?:__Secure-)?[\w.-]*session_token=`)
 	linkPattern   = regexp.MustCompile(`https?://[^\s"\\]+`)
+	sessionEmail  = regexp.MustCompile(`^upgrade-.*@example\.test$`)
 )
 
 // environment is one environment of the old server: its id and the API key it was ingested with.
 type environment struct {
 	id  string
 	key string
+}
+
+// idBody is the part of a project, an environment or an API key that the test reads: its id, or the secret of a key.
+type idBody struct {
+	ID     string `json:"id"`
+	Secret string `json:"secret"`
 }
 
 // snapshot is what the old server left, taken before the upgrade.
@@ -76,7 +80,7 @@ type snapshot struct {
 type upgrade struct {
 	stack    *dockerStack
 	from, to string
-	expected expectedFigures
+	expected harness.FixtureReference
 	cookie   string
 	email    string
 	project  string
@@ -85,13 +89,19 @@ type upgrade struct {
 	current  coreContainer
 }
 
+// step is one case of the upgrade: the steps depend on each other and run in order.
+type step struct {
+	name string
+	run  func(*testing.T)
+}
+
 // TestUpgrade runs the steps of the upgrade in order; they depend on each other, so the first failure stops the run.
 func TestUpgrade(t *testing.T) {
 	u := &upgrade{
 		stack:    newDockerStack(),
 		from:     os.Getenv("CTXFLOW_UPGRADE_FROM_IMAGE"),
 		to:       os.Getenv("CTXFLOW_UPGRADE_TO_IMAGE"),
-		expected: readExpected(t),
+		expected: harness.ReadFixtureReference(t),
 		envs:     map[string]environment{},
 	}
 	if u.to == "" {
@@ -102,13 +112,11 @@ func TestUpgrade(t *testing.T) {
 	}
 	requireImage(t, "CTXFLOW_UPGRADE_FROM_IMAGE", u.from)
 	requireImage(t, "CTXFLOW_UPGRADE_TO_IMAGE", u.to)
-	t.Cleanup(func() { u.stack.down(t) })
+	t.Cleanup(u.stack.down)
+	u.removeOnInterrupt()
 	u.stack.up(t)
 
-	steps := []struct {
-		name string
-		run  func(*testing.T)
-	}{
+	steps := []step{
 		{"starts the previous release on an empty database", u.startsPreviousRelease},
 		{"creates an organization, a project and API keys through the HTTP API", u.createsProjectAndKeys},
 		{"ingests the agent-traces fixtures by OTLP/HTTP", u.ingestsFixtures},
@@ -120,16 +128,10 @@ func TestUpgrade(t *testing.T) {
 		{"keeps every ledger span through the upgrade", u.holdsLedgerSpans},
 		{"rebuilds until no chain is pending", u.rebuilds},
 	}
-	for _, name := range fixtures {
-		steps = append(steps, struct {
-			name string
-			run  func(*testing.T)
-		}{name + ": the read API matches the reference", func(t *testing.T) { u.readAPIMatches(t, name) }})
+	for _, name := range harness.AgentTraceFixtures {
+		steps = append(steps, step{name + ": the read API matches the reference", func(t *testing.T) { u.readAPIMatches(t, name) }})
 	}
-	steps = append(steps, []struct {
-		name string
-		run  func(*testing.T)
-	}{
+	steps = append(steps, []step{
 		{"keeps the old API key working", u.keepsAPIKey},
 		{"the ledger chain of every environment verifies", u.chainsVerify},
 		{"reads the organization and the user of the signed-in session", u.readsSession},
@@ -142,6 +144,22 @@ func TestUpgrade(t *testing.T) {
 			t.FailNow()
 		}
 	}
+}
+
+// removeOnInterrupt removes what the run started when the process gets an interrupt or a SIGTERM (a `go test` that is
+// cancelled, a CI job that is stopped), as t.Cleanup does at the end of the test; SIGKILL cannot be caught. Then it
+// sends the signal again with its default action, so the process ends as it would have.
+func (u *upgrade) removeOnInterrupt() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		sig := <-signals
+		u.stack.down()
+		signal.Reset(os.Interrupt, syscall.SIGTERM)
+		if s, ok := sig.(syscall.Signal); ok {
+			_ = syscall.Kill(os.Getpid(), s)
+		}
+	}()
 }
 
 // reportLogs prints the log of every container of the run, after a failed step.
@@ -206,11 +224,14 @@ func (u *upgrade) previousReleaseEnv(t *testing.T) map[string]string {
 // server is the harness view of a container: the harness only needs its base URL.
 func (c coreContainer) server() *harness.Server { return &harness.Server{BaseURL: c.baseURL} }
 
-// call sends a request to the current container as the signed-in user (no cookie before sign-in), with the Origin of the
-// app (the server checks it against CTXFLOW_BASE_URL).
-func (u *upgrade) call(t *testing.T, c coreContainer, method, path string, body any) harness.Resp {
+// user is the session of the signed-in test user.
+func (u *upgrade) user() harness.Credential { return harness.Credential{Cookie: u.cookie} }
+
+// call sends a request to a container with the Origin of the app (the server checks it against CTXFLOW_BASE_URL). The
+// reads through the harness helpers (harness.Paged, harness.OK with harness.Get) are GETs, which send the address of the
+// container as Origin: the server only checks it on a write.
+func (u *upgrade) call(t *testing.T, c coreContainer, cred harness.Credential, method, path string, body any) harness.Resp {
 	t.Helper()
-	cred := harness.Credential{Cookie: u.cookie, Anonymous: u.cookie == ""}
 	return harness.APIWithHeaders(t, c.server(), cred, map[string]string{"Origin": appURL}, method, path, body)
 }
 
@@ -233,8 +254,7 @@ func (u *upgrade) loggedMagicLink(t *testing.T, container, email string) string 
 // signUp signs a user in by email link (open sign-up) and returns the session Cookie header.
 func (u *upgrade) signUp(t *testing.T, c coreContainer, email, path string) string {
 	t.Helper()
-	u.cookie = ""
-	if asked := u.call(t, c, http.MethodPost, path, map[string]string{"email": email}); asked.Status != http.StatusOK {
+	if asked := u.call(t, c, harness.Anonymous, http.MethodPost, path, map[string]string{"email": email}); asked.Status != http.StatusOK {
 		t.Fatalf("POST %s -> %d: %s", path, asked.Status, asked.Body)
 	}
 	// The link names the public URL of the app; the container is on another port.
@@ -248,13 +268,7 @@ func (u *upgrade) signUp(t *testing.T, c coreContainer, email, path string) stri
 	if len(session) != 1 {
 		t.Fatalf("the sign-in link set %d session cookies, want 1: %v", len(session), session)
 	}
-	return strings.Join(session, "; ")
-}
-
-// okJSON requires status 200 and decodes the body into a T, with no contract check: the old server is another release.
-func okJSON[T any](t *testing.T, r harness.Resp) T {
-	t.Helper()
-	return harness.Decode[T](t, r.RequireStatus(t, http.StatusOK))
+	return session[0]
 }
 
 // migrationCount is the number of migrations goose records as applied (the baseline counts as one).
@@ -282,10 +296,10 @@ func (u *upgrade) chainHead(t *testing.T, envID string) string {
 
 // holdsLedgerSpans checks that the ledger holds the spans of the agent-traces fixtures.
 func (u *upgrade) holdsLedgerSpans(t *testing.T) {
-	for _, name := range fixtures {
+	for _, name := range harness.AgentTraceFixtures {
 		got := strings.TrimSpace(u.stack.psql(t, fmt.Sprintf(
 			"select count(*) from evidence_event where environment_id = '%s' and kind = 'span'", u.envs[name].id)))
-		harness.Equal(t, name+" ledger spans", got, strconv.Itoa(u.expected.Fixtures[name].Spans))
+		harness.Equal(t, name+" ledger spans", got, strconv.Itoa(u.expected.Counts[name].Spans))
 	}
 }
 
@@ -303,32 +317,26 @@ func (u *upgrade) startsPreviousRelease(t *testing.T) {
 func (u *upgrade) createsProjectAndKeys(t *testing.T) {
 	u.email = "upgrade-" + uuid.NewString() + "@example.test"
 	u.cookie = u.signUp(t, u.current, u.email, oldLinkPath)
-	org := u.call(t, u.current, http.MethodPost, "/api/auth/organization/create",
-		map[string]string{"name": "Upgrade", "slug": "upgrade-" + uuid.NewString()[:8]})
-	if org.Status != http.StatusOK {
-		t.Fatalf("create organization -> %d: %s", org.Status, org.Body)
-	}
-	u.project = okJSON[struct {
-		ID string `json:"id"`
-	}](t, u.call(t, u.current, http.MethodPost, "/api/v1/projects", map[string]string{"name": "agent-traces"})).ID
-	environments := okJSON[[]struct {
-		ID string `json:"id"`
-	}](t, u.call(t, u.current, http.MethodGet, "/api/v1/projects/"+u.project+"/environments", nil))
+	u.call(t, u.current, u.user(), http.MethodPost, "/api/auth/organization/create",
+		map[string]string{"name": "Upgrade", "slug": "upgrade-" + uuid.NewString()[:8]}).RequireStatus(t, http.StatusOK)
+	// The old server is another release: its bodies are read without the contract check.
+	u.project = harness.Decode[idBody](t, u.call(t, u.current, u.user(), http.MethodPost, "/api/v1/projects",
+		map[string]string{"name": "agent-traces"}).RequireStatus(t, http.StatusOK)).ID
+	environments := harness.Decode[[]idBody](t, u.call(t, u.current, u.user(), http.MethodGet,
+		"/api/v1/projects/"+u.project+"/environments", nil).RequireStatus(t, http.StatusOK))
 	// One environment per fixture: the three default environments of a project.
-	if len(environments) < len(fixtures) {
-		t.Fatalf("%d environments, want at least %d", len(environments), len(fixtures))
+	if len(environments) < len(harness.AgentTraceFixtures) {
+		t.Fatalf("%d environments, want at least %d", len(environments), len(harness.AgentTraceFixtures))
 	}
-	for i, name := range fixtures {
-		key := u.call(t, u.current, http.MethodPost,
+	for i, name := range harness.AgentTraceFixtures {
+		key := u.call(t, u.current, u.user(), http.MethodPost,
 			fmt.Sprintf("/api/v1/projects/%s/environments/%s/api-keys", u.project, environments[i].ID), map[string]string{"name": "upgrade-" + name})
-		u.envs[name] = environment{id: environments[i].ID, key: okJSON[struct {
-			Secret string `json:"secret"`
-		}](t, key).Secret}
+		u.envs[name] = environment{id: environments[i].ID, key: harness.Decode[idBody](t, key.RequireStatus(t, http.StatusOK)).Secret}
 	}
 }
 
 func (u *upgrade) ingestsFixtures(t *testing.T) {
-	for _, name := range fixtures {
+	for _, name := range harness.AgentTraceFixtures {
 		for _, body := range harness.FixtureRequests(t, name+".otlp.json.gz") {
 			if res := harness.PostTraces(t, u.current.server(), u.envs[name].key, body); res.Status != http.StatusOK {
 				t.Fatalf("%s: POST /v1/traces -> %d: %s", name, res.Status, res.Body)
@@ -348,8 +356,8 @@ func (u *upgrade) recordsOldServer(t *testing.T) {
 	if u.before.counts["project"] <= 0 {
 		t.Errorf("project rows: %d, want some", u.before.counts["project"])
 	}
-	if u.before.counts["api_key"] < len(fixtures) {
-		t.Errorf("api_key rows: %d, want at least %d", u.before.counts["api_key"], len(fixtures))
+	if u.before.counts["api_key"] < len(harness.AgentTraceFixtures) {
+		t.Errorf("api_key rows: %d, want at least %d", u.before.counts["api_key"], len(harness.AgentTraceFixtures))
 	}
 	if u.before.counts["session"] <= 0 {
 		t.Errorf("session rows: %d, want some", u.before.counts["session"])
@@ -440,21 +448,14 @@ func (u *upgrade) keepsAPIKey(t *testing.T) {
 	if bad := harness.PostTraces(t, srv, "ctx_00000000_nope", map[string]any{"resourceSpans": []any{}}); bad.Status != http.StatusUnauthorized {
 		t.Errorf("POST /v1/traces with a bad key -> %d, want 401", bad.Status)
 	}
-	projects := okJSON[[]struct {
-		ID string `json:"id"`
-	}](t, u.call(t, u.current, http.MethodGet, "/api/v1/projects", nil))
-	harness.Find(t, projects, "project "+u.project, func(p struct {
-		ID string `json:"id"`
-	},
-	) bool {
-		return p.ID == u.project
-	})
+	projects := harness.Decode[[]idBody](t, u.call(t, u.current, u.user(), http.MethodGet, "/api/v1/projects", nil).RequireStatus(t, http.StatusOK))
+	harness.Find(t, projects, "project "+u.project, func(p idBody) bool { return p.ID == u.project })
 }
 
 // verifyChain reads the chain verdict of an environment.
 func (u *upgrade) verifyChain(t *testing.T, envID string) harness.VerifyBody {
 	t.Helper()
-	return harness.OK[harness.VerifyBody](t, u.call(t, u.current, http.MethodGet, envPath(envID)+"/chain/verify", nil))
+	return harness.OK[harness.VerifyBody](t, u.call(t, u.current, u.user(), http.MethodGet, envPath(envID)+"/chain/verify", nil))
 }
 
 func (u *upgrade) chainsVerify(t *testing.T) {
@@ -463,15 +464,15 @@ func (u *upgrade) chainsVerify(t *testing.T) {
 		if !verdict.OK {
 			t.Errorf("%s: the chain does not verify: %+v", name, verdict)
 		}
-		if want := u.expected.Fixtures[name].Spans; verdict.Checked < want {
+		if want := u.expected.Counts[name].Spans; verdict.Checked < want {
 			t.Errorf("%s: %d events checked, want at least %d", name, verdict.Checked, want)
 		}
 	}
 }
 
 func (u *upgrade) readsSession(t *testing.T) {
-	session := harness.OK[harness.SessionBody](t, u.call(t, u.current, http.MethodGet, "/api/v1/auth/session", nil))
-	if !regexp.MustCompile(`^upgrade-.*@example\.test$`).MatchString(session.User.Email) {
+	session := harness.OK[harness.SessionBody](t, u.call(t, u.current, u.user(), http.MethodGet, "/api/v1/auth/session", nil))
+	if !sessionEmail.MatchString(session.User.Email) {
 		t.Errorf("session email %q, want upgrade-*@example.test", session.User.Email)
 	}
 }
@@ -529,14 +530,4 @@ func atoi(t *testing.T, text string) int {
 		t.Fatalf("not a number: %q", text)
 	}
 	return n
-}
-
-// readExpected reads tests/fixtures/agent-traces/expected.json.
-func readExpected(t *testing.T) expectedFigures {
-	t.Helper()
-	var e expectedFigures
-	if err := json.Unmarshal(harness.ReadRepoFile(t, "tests/fixtures/agent-traces/expected.json"), &e); err != nil {
-		t.Fatalf("expected.json: %v", err)
-	}
-	return e
 }

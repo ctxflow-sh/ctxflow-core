@@ -129,6 +129,6 @@ shared-check:
 check: build lint vuln quality human-check sqlc-check shared-check migration-check test
 
 # The upgrade test (go/integration/upgrade): the image of the previous release upgraded to the image under test on a database with
-# data. Needs Docker, CTXFLOW_UPGRADE_FROM_IMAGE and CTXFLOW_UPGRADE_TO_IMAGE (see integration/upgrade/upgrade_test.go). Not part of `integration`.
+# data. Needs Docker and two local images (variables: README.md, the upgrade test). Not part of `integration`. The timeout is under the CI job's 30 minutes.
 upgrade:
-	cd integration && go test -tags upgrade ./upgrade/ -count=1 -timeout 60m -v
+	cd integration && go test -tags upgrade ./upgrade/ -count=1 -timeout 25m -v
