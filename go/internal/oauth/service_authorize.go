@@ -388,8 +388,10 @@ func (s *Service) issueCode(ctx context.Context, q url.Values, scopes, resources
 	}
 	query["scope"] = strings.Join(scopes, " ")
 	query["resource"] = resources
-	value, err := json.Marshal(codeValue{Type: "authorization_code", Query: query, UserID: sess.UserID, SessionID: sess.ID,
-		ReferenceID: ref, AuthTime: sess.CreatedAt.UnixMilli(), Resource: resources})
+	value, err := json.Marshal(codeValue{
+		Type: "authorization_code", Query: query, UserID: sess.UserID, SessionID: sess.ID,
+		ReferenceID: ref, AuthTime: sess.CreatedAt.UnixMilli(), Resource: resources,
+	})
 	if err != nil {
 		return "", err
 	}
@@ -486,8 +488,10 @@ func (s *Service) saveConsent(ctx context.Context, userID, clientID, ref string,
 	return s.write(ctx, func(ctx context.Context, tx db.Unscoped) error {
 		existing, err := consentOfTx(ctx, tx, userID, clientID, &ref)
 		if errors.Is(err, errGone) {
-			return insertConsentTx(ctx, tx, InsertConsentParams{ID: id, ClientID: clientID, UserID: &userID, ReferenceID: &ref,
-				Resources: resources, Scopes: scopes, Now: now})
+			return insertConsentTx(ctx, tx, InsertConsentParams{
+				ID: id, ClientID: clientID, UserID: &userID, ReferenceID: &ref,
+				Resources: resources, Scopes: scopes, Now: now,
+			})
 		}
 		if err != nil {
 			return err

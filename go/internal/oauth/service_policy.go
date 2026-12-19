@@ -195,11 +195,15 @@ func RedirectsBound(clientID string, o Origin, redirects []string) bool {
 	return true
 }
 
-var dcrForbidden = []string{"jwks", "jwks_uri", "software_statement", "backchannel_logout_uri", "backchannel_logout_session_required",
-	"post_logout_redirect_uris", "subject_type", "dpop_bound_access_tokens"}
+var dcrForbidden = []string{
+	"jwks", "jwks_uri", "software_statement", "backchannel_logout_uri", "backchannel_logout_session_required",
+	"post_logout_redirect_uris", "subject_type", "dpop_bound_access_tokens",
+}
 
-var dcrTextLimits = map[string]int{"client_name": maxTextLength, "software_id": maxTextLength, "software_version": maxTextLength,
-	"client_uri": maxURILength, "logo_uri": maxURILength, "tos_uri": maxURILength, "policy_uri": maxURILength}
+var dcrTextLimits = map[string]int{
+	"client_name": maxTextLength, "software_id": maxTextLength, "software_version": maxTextLength,
+	"client_uri": maxURILength, "logo_uri": maxURILength, "tos_uri": maxURILength, "policy_uri": maxURILength,
+}
 
 func stringList(v any) ([]string, bool) {
 	items, ok := v.([]any)
@@ -261,8 +265,10 @@ func PublicAddr(addr netip.Addr) bool {
 
 var nonPublic = func() []netip.Prefix {
 	var out []netip.Prefix
-	for _, s := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
-		"203.0.113.0/24", "240.0.0.0/4", "255.255.255.255/32", "64:ff9b::/96", "100::/64", "2001:db8::/32", "2001::/23", "2002::/16", "fec0::/10"} {
+	for _, s := range []string{
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24",
+		"203.0.113.0/24", "240.0.0.0/4", "255.255.255.255/32", "64:ff9b::/96", "100::/64", "2001:db8::/32", "2001::/23", "2002::/16", "fec0::/10",
+	} {
 		out = append(out, netip.MustParsePrefix(s))
 	}
 	return out
@@ -487,12 +493,14 @@ func cimdLinks(body map[string]any) (map[string]*string, error) {
 
 // cimdForbidden are the fields a metadata document must not carry: server-side client settings, and the back-channel
 // logout fields.
-var cimdForbidden = []string{"disabled", "client_secret", "client_secret_expires_at", "client_id_issued_at", "skip_consent",
+var cimdForbidden = []string{
+	"disabled", "client_secret", "client_secret_expires_at", "client_id_issued_at", "skip_consent",
 	"enable_end_session", "require_pkce", "reference_id", "user_id", "resources", "clientSecret", "clientDiscoveryId", "skipConsent",
 	"enableEndSession", "requirePKCE", "referenceId", "userId", "clientId", "applicationType", "tokenEndpointAuthMethod", "redirectUris",
 	"postLogoutRedirectUris", "grantTypes", "responseTypes", "scopes", "expiresAt", "createdAt", "updatedAt", "softwareId",
 	"softwareVersion", "softwareStatement", "backchannelLogoutUri", "backchannelLogoutSessionRequired", "jwksUri", "dpopBoundAccessTokens",
-	"subjectType", "backchannel_logout_uri", "backchannel_logout_session_required"}
+	"subjectType", "backchannel_logout_uri", "backchannel_logout_session_required",
+}
 
 // cimdScopes keeps the scopes of the document that the server supports; a document with none gets all of them.
 func cimdScopes(body map[string]any) []string {

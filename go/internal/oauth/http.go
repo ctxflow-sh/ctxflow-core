@@ -323,8 +323,10 @@ func registerContract(a *api.API, svc *Service) {
 		for i, o := range c.Organizations {
 			orgs[i] = organizationDTO(o)
 		}
-		return &struct{ Body consentClientDTO }{consentClientDTO{ClientID: c.ClientID, Name: c.Name, Origin: string(c.Origin), Host: c.Host,
-			RedirectsBound: c.RedirectsBound, RedirectURIRegistered: c.RedirectURIRegistered, Organizations: orgs}}, nil
+		return &struct{ Body consentClientDTO }{consentClientDTO{
+			ClientID: c.ClientID, Name: c.Name, Origin: string(c.Origin), Host: c.Host,
+			RedirectsBound: c.RedirectsBound, RedirectURIRegistered: c.RedirectURIRegistered, Organizations: orgs,
+		}}, nil
 	})
 
 	api.Register(a, api.Operation{
@@ -339,8 +341,10 @@ func registerContract(a *api.API, svc *Service) {
 		}
 		out := make([]connectedAppDTO, len(apps))
 		for i, c := range apps {
-			out[i] = connectedAppDTO{ID: c.ID, ClientName: c.ClientName, Origin: string(c.Origin), Host: c.Host, RedirectsBound: c.RedirectsBound,
-				OrganizationID: c.OrganizationID, OrganizationName: c.OrganizationName, ApprovedAt: wire.ISO(c.ApprovedAt), LastUsedAt: wire.ISOPtr(c.LastUsedAt)}
+			out[i] = connectedAppDTO{
+				ID: c.ID, ClientName: c.ClientName, Origin: string(c.Origin), Host: c.Host, RedirectsBound: c.RedirectsBound,
+				OrganizationID: c.OrganizationID, OrganizationName: c.OrganizationName, ApprovedAt: wire.ISO(c.ApprovedAt), LastUsedAt: wire.ISOPtr(c.LastUsedAt),
+			}
 		}
 		return &struct{ Body []connectedAppDTO }{out}, nil
 	})

@@ -233,8 +233,10 @@ func (b *graphBuilder) addStart(s versionRef) {
 }
 
 func graphOfEdges(environmentID string, edges []walkEdge, direction string, starts []versionRef) walkGraph {
-	b := &graphBuilder{environmentID: environmentID, open: openArtifacts(edges, starts), farTo: direction == "forward",
-		g: walkGraph{versions: newOrdered[*versionNode](), steps: newOrdered[*stepAt]()}}
+	b := &graphBuilder{
+		environmentID: environmentID, open: openArtifacts(edges, starts), farTo: direction == "forward",
+		g: walkGraph{versions: newOrdered[*versionNode](), steps: newOrdered[*stepAt]()},
+	}
 	for _, e := range edges {
 		b.addEdge(e)
 	}

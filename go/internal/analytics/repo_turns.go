@@ -219,8 +219,9 @@ func loadAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment,
 func probeAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment, agent string) (bool, error) {
 	after, afterAt := int64(0), time.Unix(0, 0).UTC()
 	for {
-		rows, err := New(db.Q(tx)).AgentRetrievesRound(ctx, AgentRetrievesRoundParams{ReceivedFloor: env.ReceivedFrom(),
-			TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Agent: agent, AfterID: after, AfterAt: afterAt, BatchSize: retrievesBatch,
+		rows, err := New(db.Q(tx)).AgentRetrievesRound(ctx, AgentRetrievesRoundParams{
+			ReceivedFloor: env.ReceivedFrom(),
+			TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, Agent: agent, AfterID: after, AfterAt: afterAt, BatchSize: retrievesBatch,
 		})
 		if err != nil {
 			return false, fmt.Errorf("agent retrieves: %w", err)
@@ -239,15 +240,17 @@ func probeAgentRetrieves(ctx context.Context, tx db.TenantTx, env db.Environment
 
 // loadAnyRetrieval is whether the environment has at least one retrieval call.
 func loadAnyRetrieval(ctx context.Context, tx db.TenantTx, env db.Environment) (bool, error) {
-	return db.Queried(ctx, "any retrieval", New(db.Q(tx)).AnyRetrievalCall, AnyRetrievalCallParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
+	return db.Queried(ctx, "any retrieval", New(db.Q(tx)).AnyRetrievalCall, AnyRetrievalCallParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID,
 	})
 }
 
 // loadAgentInWindow is whether the environment has a turn span of the agent received in the window.
 func loadAgentInWindow(ctx context.Context, tx db.TenantTx, env db.Environment, agent string, from, to time.Time) (bool, error) {
-	return db.Queried(ctx, "agent in window", New(db.Q(tx)).AgentInWindow, AgentInWindowParams{ReceivedFloor: env.ReceivedFrom(),
-		TenantID: env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, Agent: agent,
+	return db.Queried(ctx, "agent in window", New(db.Q(tx)).AgentInWindow, AgentInWindowParams{
+		ReceivedFloor: env.ReceivedFrom(),
+		TenantID:      env.TenantID, ProjectID: env.ProjectID, EnvironmentID: env.EnvironmentID, FromAt: env.RaiseToFloor(from), ToAt: to, Agent: agent,
 	})
 }
 

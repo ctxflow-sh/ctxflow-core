@@ -84,8 +84,10 @@ func (s *Service) RegisterClient(ctx context.Context, body map[string]any) (map[
 		"response_types": c.ResponseTypes, "token_endpoint_auth_method": "none", "scope": strings.Join(c.Scopes, " "),
 		"application_type": *c.AppType,
 	}
-	for k, v := range map[string]*string{"client_name": c.Name, "client_uri": c.URI, "logo_uri": c.Icon, "tos_uri": c.TOS,
-		"policy_uri": c.Policy, "software_id": c.SoftwareID, "software_version": c.SoftwareVersion} {
+	for k, v := range map[string]*string{
+		"client_name": c.Name, "client_uri": c.URI, "logo_uri": c.Icon, "tos_uri": c.TOS,
+		"policy_uri": c.Policy, "software_id": c.SoftwareID, "software_version": c.SoftwareVersion,
+	} {
 		if v != nil {
 			out[k] = *v
 		}

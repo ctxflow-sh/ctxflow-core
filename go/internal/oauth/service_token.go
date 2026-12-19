@@ -294,8 +294,10 @@ func (s *Service) codeGrant(ctx context.Context, in TokenRequest) (map[string]an
 		return nil, err
 	}
 	sid, ref := v.SessionID, v.ReferenceID
-	return s.issue(ctx, issueParams{client: client, userID: v.UserID, scopes: scopes, resources: resources, sessionID: &sid, referenceID: &ref,
-		codeID: &codeID, authTime: time.UnixMilli(v.AuthTime)})
+	return s.issue(ctx, issueParams{
+		client: client, userID: v.UserID, scopes: scopes, resources: resources, sessionID: &sid, referenceID: &ref,
+		codeID: &codeID, authTime: time.UnixMilli(v.AuthTime),
+	})
 }
 
 type issueParams struct {
@@ -331,9 +333,11 @@ func (s *Service) issueRefresh(ctx context.Context, p issueParams, now time.Time
 				return refuse("invalid_grant", "invalid refresh token")
 			}
 		}
-		return insertRefreshTx(ctx, tx, InsertRefreshParams{ID: id, Token: secretbox.SHA256Base64(raw), ClientID: p.client.ClientID, SessionID: p.sessionID,
+		return insertRefreshTx(ctx, tx, InsertRefreshParams{
+			ID: id, Token: secretbox.SHA256Base64(raw), ClientID: p.client.ClientID, SessionID: p.sessionID,
 			UserID: p.userID, ReferenceID: p.referenceID, AuthorizationCodeID: p.codeID, Resources: p.resources, Scopes: p.scopes,
-			AuthTime: &authTime, Now: now, ExpiresAt: now.Add(RefreshTokenTTL)})
+			AuthTime: &authTime, Now: now, ExpiresAt: now.Add(RefreshTokenTTL),
+		})
 	})
 	return raw, err
 }
@@ -344,8 +348,10 @@ func (s *Service) accessClaims(p issueParams, iat, exp int64) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	claims := map[string]any{"sub": p.userID, "client_id": p.client.ClientID, "azp": p.client.ClientID, "scope": strings.Join(p.scopes, " "),
-		"iss": s.id.Issuer, "iat": iat, "exp": exp, "jti": jti, "aud": p.resources[0]}
+	claims := map[string]any{
+		"sub": p.userID, "client_id": p.client.ClientID, "azp": p.client.ClientID, "scope": strings.Join(p.scopes, " "),
+		"iss": s.id.Issuer, "iat": iat, "exp": exp, "jti": jti, "aud": p.resources[0],
+	}
 	if len(p.resources) > 1 {
 		claims["aud"] = p.resources
 	}
@@ -535,8 +541,10 @@ func (s *Service) refreshGrant(ctx context.Context, in TokenRequest) (map[string
 	if old.Revoked != nil {
 		return s.reused(ctx, old, scopes, resources)
 	}
-	p := issueParams{client: client, userID: old.UserID, scopes: scopes, resources: resources, referenceID: old.ReferenceID,
-		codeID: old.AuthorizationCodeID, authTime: old.CreatedAt, old: &old}
+	p := issueParams{
+		client: client, userID: old.UserID, scopes: scopes, resources: resources, referenceID: old.ReferenceID,
+		codeID: old.AuthorizationCodeID, authTime: old.CreatedAt, old: &old,
+	}
 	if sessionLive {
 		p.sessionID = old.SessionID
 	}

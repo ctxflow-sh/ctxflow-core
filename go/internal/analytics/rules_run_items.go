@@ -45,9 +45,11 @@ func itemName(kind, ref string, plainValueHash bool) string {
 }
 
 func (m *runModel) itemView(i *modelItem) RunItem {
-	return RunItem{Kind: i.kind, Ref: i.ref, VersionKey: i.versionKey, VersionLabel: i.versionLabel,
+	return RunItem{
+		Kind: i.kind, Ref: i.ref, VersionKey: i.versionKey, VersionLabel: i.versionLabel,
 		Name:       itemName(i.kind, i.ref, i.kind == "" && i.versionKey == "h:"+i.ref),
-		ProducedBy: m.nodesOf(i.producers), ConsumedBy: m.nodesOf(i.consumers)}
+		ProducedBy: m.nodesOf(i.producers), ConsumedBy: m.nodesOf(i.consumers),
+	}
 }
 
 // runKinds are the kinds of the items of the whole run.

@@ -411,8 +411,10 @@ func outputFiles(f fetched, ref, sha string) ([][2]string, [][]byte, error) {
 	}
 	version := fmt.Sprintf("ref: %s\nsha: %s\nsemconv: %s\nrepo: %s\n", ref, sha, r.version, repo)
 	paths := [][2]string{
-		{"go/internal/semconv", "generated.go"}, {"go/internal/semconv", "attributes.schema.json"},
-		{"tests/fixtures/conformance", "rag-turn.golden.json"}, {"tests/fixtures/conformance", "pipeline.golden.json"},
+		{"go/internal/semconv", "generated.go"},
+		{"go/internal/semconv", "attributes.schema.json"},
+		{"tests/fixtures/conformance", "rag-turn.golden.json"},
+		{"tests/fixtures/conformance", "pipeline.golden.json"},
 		{"go/internal/semconv", "VERSION"},
 	}
 	return paths, [][]byte{code, f.schema, f.rag, f.pipeline, []byte(version)}, nil

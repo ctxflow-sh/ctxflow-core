@@ -150,7 +150,6 @@ func registerStatus(a *api.API, svc *Service) {
 		}
 		return &statusResponse{Body: api.Either[adminStatusBody, reducedStatusBody]{A: &adminStatusBody{StatusBody: statusBodyOf(status), CanManage: true}}}, nil
 	})
-
 }
 
 // registerInstanceCert declares the operations an instance admin uses to give the instance its cert.
@@ -200,7 +199,6 @@ func registerInstanceCert(a *api.API, svc *Service) {
 		status, err := svc.RenewInstance(ctx)
 		return statusOutputOf(status, err)
 	})
-
 }
 
 func registerRefresh(a *api.API, svc *Service) {

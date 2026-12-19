@@ -59,8 +59,10 @@ func readProvenance(ctx context.Context, tx db.TenantTx, env db.Environment, q P
 	if err != nil {
 		return ProvenanceResult{}, err
 	}
-	out := ProvenanceResult{Direction: direction, Nodes: []provNode{}, Edges: []ProvenanceEdge{}, Start: ProvenanceStart{Match: res.startMatch},
-		Bounds: ProvenanceBounds{Depth: q.Depth}, Instrumented: instrumented}
+	out := ProvenanceResult{
+		Direction: direction, Nodes: []provNode{}, Edges: []ProvenanceEdge{}, Start: ProvenanceStart{Match: res.startMatch},
+		Bounds: ProvenanceBounds{Depth: q.Depth}, Instrumented: instrumented,
+	}
 	if len(res.starts) == 0 {
 		return out, nil
 	}
@@ -103,8 +105,10 @@ func assembleProvenance(ctx context.Context, tx db.TenantTx, env db.Environment,
 	hopsCut = hopsCut || readCut
 	addConsumptions(d, consumed, out.Direction)
 	d.edges = edgesWithEnds(d)
-	fresh, err := chainOf(ctx, tx, env, q, out.Instrumented, chainInput{steps: stepList, readAt: res.readAt,
-		walkCut: depthReached || hopsCut, ambiguous: res.startMatch != nil && *res.startMatch == "ambiguous", nodes: stateNodes})
+	fresh, err := chainOf(ctx, tx, env, q, out.Instrumented, chainInput{
+		steps: stepList, readAt: res.readAt,
+		walkCut: depthReached || hopsCut, ambiguous: res.startMatch != nil && *res.startMatch == "ambiguous", nodes: stateNodes,
+	})
 	if err != nil {
 		return ProvenanceResult{}, err
 	}
@@ -301,7 +305,9 @@ func addConsumptions(d *draft, consumed []consumption, direction string) {
 		}
 		turn.Depth = depth
 		d.nodes.set(turn.ID, &provNode{turn: &turn})
-		d.edges = append(d.edges, ProvenanceEdge{ID: "c:" + turn.TurnRef + ":" + c.nodeID, From: c.nodeID, To: turn.ID,
-			Kind: "consumption", Match: strp(c.match)})
+		d.edges = append(d.edges, ProvenanceEdge{
+			ID: "c:" + turn.TurnRef + ":" + c.nodeID, From: c.nodeID, To: turn.ID,
+			Kind: "consumption", Match: strp(c.match),
+		})
 	}
 }

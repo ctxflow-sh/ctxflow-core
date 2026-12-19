@@ -20,8 +20,10 @@ type Result struct {
 	Ignored *Tally
 }
 
-var idRe = regexp.MustCompile(`^[0-9a-f]+$`)
-var zerosRe = regexp.MustCompile(`^0+$`)
+var (
+	idRe    = regexp.MustCompile(`^[0-9a-f]+$`)
+	zerosRe = regexp.MustCompile(`^0+$`)
+)
 
 func validID(id string, bytes int) bool {
 	return len(id) == bytes*2 && idRe.MatchString(id) && !zerosRe.MatchString(id)

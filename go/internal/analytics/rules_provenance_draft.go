@@ -246,8 +246,10 @@ func factsOfVersion(n *versionNode) ArtifactFacts {
 }
 
 func artifactNodeOf(id string, n *versionNode, namespaces map[string][]string) *ArtifactNode {
-	a := &ArtifactNode{ID: id, Type: "artifact", Kind: n.Kind, Ref: n.Ref, Depth: n.depth, Start: n.start, VersionState: "unknown",
-		Namespaces: []string{}, Plain: plainOf(n.versionRef), Facts: factsOfVersion(n)}
+	a := &ArtifactNode{
+		ID: id, Type: "artifact", Kind: n.Kind, Ref: n.Ref, Depth: n.depth, Start: n.start, VersionState: "unknown",
+		Namespaces: []string{}, Plain: plainOf(n.versionRef), Facts: factsOfVersion(n),
+	}
 	if ns, ok := namespaces[n.artifactKey()]; ok {
 		a.Namespaces = ns
 	}

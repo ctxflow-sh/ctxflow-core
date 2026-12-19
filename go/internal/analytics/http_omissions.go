@@ -37,9 +37,11 @@ type toolStatsInput struct {
 	Offset int    `query:"offset" minimum:"0" maximum:"1000000" default:"0"`
 }
 
-type omissionSummaryOutput struct{ Body OmissionSummaryBody }
-type omissionsOutput struct{ Body OmissionPageBody }
-type toolStatsOutput struct{ Body ToolStatsPageBody }
+type (
+	omissionSummaryOutput struct{ Body OmissionSummaryBody }
+	omissionsOutput       struct{ Body OmissionPageBody }
+	toolStatsOutput       struct{ Body ToolStatsPageBody }
+)
 
 // parseBound is the instant of a date-time the schema already accepted.
 func parseBound(field, text string) (time.Time, error) {

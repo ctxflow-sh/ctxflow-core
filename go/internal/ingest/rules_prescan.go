@@ -76,8 +76,13 @@ var jsonLists = []struct {
 	name string
 	kind int
 }{
-	{"resourceSpans", kindContainers}, {"scopeSpans", kindContainers}, {"spans", kindSpans}, {"events", kindEvents},
-	{"links", kindLinks}, {"attributes", kindEntries}, {"values", kindEntries},
+	{"resourceSpans", kindContainers},
+	{"scopeSpans", kindContainers},
+	{"spans", kindSpans},
+	{"events", kindEvents},
+	{"links", kindLinks},
+	{"attributes", kindEntries},
+	{"values", kindEntries},
 }
 
 func listKind(name []byte) int {

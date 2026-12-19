@@ -148,8 +148,10 @@ func (r *run) plan(c chain, all bool) (*plan, error) {
 	if r.options.Dry {
 		r.total.Events += int(toCatchUp + toProject)
 	}
-	return &plan{chain: c, behind: behind, coversAll: coversAll, again: again, force: all,
-		seen: seenState{ProjectionTag: state.ProjectionTag, RebuildSeq: state.RebuildSeq}}, nil
+	return &plan{
+		chain: c, behind: behind, coversAll: coversAll, again: again, force: all,
+		seen: seenState{ProjectionTag: state.ProjectionTag, RebuildSeq: state.RebuildSeq},
+	}, nil
 }
 
 func (r *run) info(line string) {

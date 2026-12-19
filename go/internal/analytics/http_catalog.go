@@ -34,8 +34,10 @@ type CatalogChunksInput struct {
 	UnknownSource api.Optional[bool]   `query:"unknownSource"`
 }
 
-type catalogDocumentsOutput struct{ Body CatalogDocumentsBody }
-type catalogChunksOutput struct{ Body CatalogChunksBody }
+type (
+	catalogDocumentsOutput struct{ Body CatalogDocumentsBody }
+	catalogChunksOutput    struct{ Body CatalogChunksBody }
+)
 
 func (f CatalogFilter) query() CatalogQuery {
 	q := CatalogQuery{Environment: optionalText(f.Environment), Page: f.page()}
