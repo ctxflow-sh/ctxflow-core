@@ -146,6 +146,7 @@ What each `CTXFLOW_UPGRADE_MODE` does, and why a schema older than the build sto
 - **`schema-manual` and `manual`.** `core` does not migrate: run `docker compose run --rm --no-deps core migrate` before `up` (in `manual` also `rebuild` after it). Without it the server refuses to start and names the missing migration.
 - **Several instances** (rolling upgrade): supported from the previous release only; the release notes say when a migration does not allow it. What happens in the overlap: core README, "Upgrades".
 - **Going back one image version** without a restore: check out the kit of the old release (`git checkout v<old version>`, as in Roll back), set `CTXFLOW_VERSION=<old version>` and `up`. It is supported one release back: the older server starts on the newer schema because migrations keep the previous release working. A newer schema only logs a warning. Data written meanwhile stays. If it does not start, restore (Roll back).
+- **Renamed variables.** `BETTER_AUTH_SECRET` is now `CTXFLOW_AUTH_SECRET` and `BETTER_AUTH_URL` is now `CTXFLOW_BASE_URL`; the old names are not read, and `core` refuses to start with an old name set and the new one not. Put the **same value** of `BETTER_AUTH_SECRET` in `CTXFLOW_AUTH_SECRET`: a new value signs every user out and makes the stored license renewal token unreadable (see Rotate secrets). In this kit the base URL is not a variable of `.env`: `docker-compose.yml` builds `CTXFLOW_BASE_URL` as `https://$CTXFLOW_DOMAIN`, so keep the same domain. If you run the image without this kit, set `CTXFLOW_BASE_URL` to the value of `BETTER_AUTH_URL`.
 - If you come from the earlier kit, its one-shot `migrate` container stays as an orphan: `docker compose up -d --remove-orphans` removes it.
 
 ## Undo a deletion without the app
@@ -244,7 +245,7 @@ Do First deploy up to the `.env` (same passwords and secrets, same kit version a
 
 **License after changing `CTXFLOW_AUTH_SECRET`.** The renewal token that the license server gave the instance is stored encrypted with this secret. With another secret the core cannot decrypt it and treats the instance as not activated: "Renew now" fails with `not_activated`, and the cert that is stored keeps working until it expires (then grace, then expired). What to do:
 
-- With `CTXFLOW_LICENSE_KEY` in `.env`: nothing. The next background sync (started by activity) activates again with the key and stores a new token under the new secret.
+- With `CTXFLOW_LICENSE_KEY` in `.env` (and `CTXFLOW_LICENSE_SERVER_URL` set): nothing to do. Changing `.env` restarts `core`, and at its start `core` activates again with the key (`StartEnvActivation`: it runs when the stored license has no readable renewal token) and stores a new token under the new secret. If the license server cannot be reached then, the background sync that requests start tries again later.
 - Without the key (an activation token from the UI): activate again on the license page of the instance admin, and confirm the replace.
 - With `CTXFLOW_LICENSE_CERT` (offline): nothing, the cert does not use a renewal token.
 

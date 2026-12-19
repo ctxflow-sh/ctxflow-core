@@ -21,7 +21,7 @@ Without the two web-app steps the binary still builds and serves the API, but ev
 
 Health answers 503 when the database ping does not finish in 5 s.
 
-**Database limits.** A transaction that a request opens gets `statement_timeout` (`CTXFLOW_DB_STATEMENT_TIMEOUT`, default 60 s, `0` is off), set with `set_config(..., true)` in the statement that sets the tenant, and waits at most 10 s for a connection of the pool. Both end in the 503 `UNAVAILABLE` of the error catalogue. A context marked with `txmode.Background` is exempt: the job runner and `background.Group.Detached` mark theirs, and the commands (`migrate`, `sweep`, `span`, `oauth-client`) open their own pool with no limit. The job lock connection does not use these helpers.
+**Database limits.** A transaction that a request opens gets `statement_timeout` (`CTXFLOW_DB_STATEMENT_TIMEOUT`, default 60 s, `0` is off, at least 1 ms otherwise), set with `set_config(..., true)` in the statement that sets the tenant, and waits at most 10 s for a connection of the pool. The transaction turns both failures into the domain error `UNAVAILABLE`, and every HTTP error sink (the contract, `/api/auth/*`, the organization and OAuth routes, the license push, the web app) answers it as 503. A context marked with `txmode.Background` is exempt from both: the job runner, `background.Group.Detached`, the base context of the job trigger, the start-up work of `serve` (role check, license cert and activation, the missing-row warning) and the root context of every command but `serve` (`migrate`, `sweep`, `span`, `oauth-client`, `openapi`). The job lock connection does not use these helpers.
 
 ## Environment
 
