@@ -53,21 +53,6 @@ func StepsOf(t testing.TB, tenant Tenant) []StepRow {
 		order by trace_ref, started_at, span_ref`, tenant.TenantID, tenant.ProjectID, tenant.EnvironmentID)
 }
 
-// StepNamed returns the only step with the name, and fails the test when there is none or more than one.
-func StepNamed(t testing.TB, steps []StepRow, name string) StepRow {
-	t.Helper()
-	var named []StepRow
-	for _, s := range steps {
-		if s.Name == name {
-			named = append(named, s)
-		}
-	}
-	if len(named) != 1 {
-		t.Fatalf("want one step %q, got %d in %d steps", name, len(named), len(steps))
-	}
-	return named[0]
-}
-
 // EdgeRow is one artifact a step names (an input or an output), or a pair of an explicit derivation (both set). An
 // artifact is written kind:ref@version, where a plain value has the kind "plain", a version is v:<label> or h:<hash>,
 // and an unknown version has no @. An empty Input or Output means the edge has none.

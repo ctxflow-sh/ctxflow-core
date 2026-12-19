@@ -108,13 +108,16 @@ func (f *runsFixture) groupCounts(t *testing.T, cred harness.Credential, tenant 
 	return out
 }
 
+// groupRow is a group of the run list.
+type groupRow struct {
+	Key            string `json:"key"`
+	Runs           int    `json:"runs"`
+	FailedRuns     int    `json:"failedRuns"`
+	NotThroughRuns int    `json:"notThroughRuns"`
+}
+
 type pipelineGroups struct {
-	Groups []struct {
-		Key            string `json:"key"`
-		Runs           int    `json:"runs"`
-		FailedRuns     int    `json:"failedRuns"`
-		NotThroughRuns int    `json:"notThroughRuns"`
-	} `json:"groups"`
+	Groups []groupRow `json:"groups"`
 }
 
 type pipelineFacets struct {
@@ -186,7 +189,7 @@ func (f *runsFixture) checkRunList(t *testing.T) harness.PipelineRun {
 // checkFilters checks the search, the filters and the bad queries over the same dataset.
 func (f *runsFixture) checkFilters(t *testing.T) {
 	harness.Equal(t, "runs in the list", len(f.list.Items), 4)
-	miniRef := harness.RunNamed(t, f.list.Items, "mini").Ref
+	miniRef := harness.RunLabeled(t, f.list.Items, "mini").Ref
 	// Text on the pipeline name (any case) and the run ref; % is a plain character. The run ref is the raw pipeline id
 	// (pdf-page-7), so it matches too.
 	for _, c := range []struct {
@@ -277,6 +280,9 @@ func (f *runsFixture) checkPaging(t *testing.T) {
 	var got, want []string
 	for _, r := range append(slices.Clone(first.Items), second.Items...) {
 		got = append(got, r.Ref)
+	}
+	if len(f.list.Items) < 4 {
+		t.Fatalf("the list has %d runs, want at least 4", len(f.list.Items))
 	}
 	for _, r := range f.list.Items[:4] {
 		want = append(want, r.Ref)

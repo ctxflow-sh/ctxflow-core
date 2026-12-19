@@ -17,20 +17,20 @@ func (f *runsFixture) checkDetail(t *testing.T, pdf harness.PipelineRun) {
 	detail := harness.RunDetailOf(t, f.s, f.cred, f.tenant, pdf.Ref)
 	var children, steps []string
 	for _, c := range detail.Children {
-		children = append(children, c.Label())
+		children = append(children, harness.TextOr(c.Name, "-"))
 	}
 	for _, st := range detail.Steps {
 		steps = append(steps, fmt.Sprintf("%s/%s/%s/%t", st.Name, attemptText(st.Attempt), st.Status, st.Superseded))
 	}
 	harness.Equal(t, "children", children, []string{"page"})
 	harness.Equal(t, "steps", steps, []string{"ocr/1/failed/true", "ocr/2/ok/false", "split/-/ok/false", "embed/-/ok/false", "dedup/-/ok/false"})
-	split := detail.StepNamedIn(t, "split")
+	split := harness.Find(t, detail.Steps, "step split", func(s harness.RunStep) bool { return s.Name == "split" })
 	harness.Equal(t, "split", [3]any{split.Inputs, split.Outputs, split.Discarded},
 		[3]any{[]harness.KindCount{{Kind: "text", Count: 1}}, []harness.KindCount{{Kind: "chunk", Count: 50}}, 0})
-	embed := detail.StepNamedIn(t, "embed")
+	embed := harness.Find(t, detail.Steps, "step embed", func(s harness.RunStep) bool { return s.Name == "embed" })
 	harness.Equal(t, "embed", [4]any{harness.Deref(t, embed.ParentSpanRef, "parentSpanRef"), embed.Inputs, embed.Outputs, embed.Discarded},
 		[4]any{harness.SpanOf(3), []harness.KindCount{{Kind: "chunk", Count: 2}}, []harness.KindCount{{Kind: "vector", Count: 2}}, 0})
-	harness.Equal(t, "discarded by dedup", detail.StepNamedIn(t, "dedup").Discarded, 1)
+	harness.Equal(t, "discarded by dedup", harness.Find(t, detail.Steps, "step dedup", func(s harness.RunStep) bool { return s.Name == "dedup" }).Discarded, 1)
 }
 
 func attemptText(attempt *int) string {
@@ -81,7 +81,7 @@ func (f *runsFixture) checkForwardGraph(t *testing.T, pdf harness.PipelineRun) {
 
 	f.checkExpandedGroup(t, forward("&expand="+url.QueryEscape(group.GroupKey)), group)
 
-	mini := provenance(t, f.s, f.cred, f.tenant, "start=run&run="+harness.RunNamed(t, f.list.Items, "mini").Ref)
+	mini := provenance(t, f.s, f.cred, f.tenant, "start=run&run="+harness.RunLabeled(t, f.list.Items, "mini").Ref)
 	_, edges := graphShape(mini)
 	if want := fmt.Sprintf("chunk:m-1@h:%s (current) > turn [version]", hashOf(100)); !slices.Contains(edges, want) {
 		t.Errorf("no edge %q in %v", want, edges)

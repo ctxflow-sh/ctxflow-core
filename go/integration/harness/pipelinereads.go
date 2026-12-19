@@ -85,8 +85,14 @@ func RunLabels(t testing.TB, s *Server, cred Credential, tenant Tenant, query st
 	return labels
 }
 
-// RunNamed finds a run of the list by its Label and fails the test when there is none.
-func RunNamed(t testing.TB, runs []PipelineRun, label string) PipelineRun {
+// RunNamed finds a run of the list by its own name and fails the test when there is none.
+func RunNamed(t testing.TB, runs []PipelineRun, name string) PipelineRun {
+	t.Helper()
+	return Find(t, runs, "run "+name, func(r PipelineRun) bool { return r.Name != nil && *r.Name == name })
+}
+
+// RunLabeled finds a run of the list by its Label (a run of a trace has no name) and fails the test when there is none.
+func RunLabeled(t testing.TB, runs []PipelineRun, label string) PipelineRun {
 	t.Helper()
 	return Find(t, runs, "run "+label, func(r PipelineRun) bool { return r.Label() == label })
 }
@@ -166,12 +172,6 @@ type PipelineRunDetail struct {
 func RunDetailOf(t testing.TB, s *Server, cred Credential, tenant Tenant, ref string) PipelineRunDetail {
 	t.Helper()
 	return readByRef[PipelineRunDetail](t, s, cred, tenant, "/pipelines/", ref)
-}
-
-// StepNamedIn finds the first step of the detail with the name and fails the test when there is none.
-func (d PipelineRunDetail) StepNamedIn(t testing.TB, name string) RunStep {
-	t.Helper()
-	return Find(t, d.Steps, "step "+name, func(st RunStep) bool { return st.Name == name })
 }
 
 // Lineage is the freshness verdict of a retrieved item.

@@ -4,7 +4,6 @@ package analytics
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -17,13 +16,19 @@ type lineageSuite struct {
 }
 
 func TestLineage(t *testing.T) {
-	srv := harness.StartServer(t)
-	l := &lineageSuite{s: srv}
-	t.Run("gives current, stale by hash, stale by delete, unknown, ambiguous and applies a late event", l.goldenTimeline)
-	t.Run("gives the state of the source now (latest) without changing chunk validity or stale context", l.latestState)
-	t.Run("is unavailable, never 0, when retrieval ids and source reads exist but no item has a known state", l.unavailableNever0)
-	t.Run("gives stale_context to a record read at v7 after the pipeline wrote v8, and current to one read at the written v8 (data.write, C-E)", l.recordWrite)
-	t.Run("gives current to a record read that starts in the same millisecond as the end of the write of that version (OTel ms floor)", l.recordMsTie)
+	l := &lineageSuite{s: harness.StartServer(t)}
+	for _, c := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"gives current, stale by hash, stale by delete, unknown, ambiguous and applies a late event", l.goldenTimeline},
+		{"gives the state of the source now (latest) without changing chunk validity or stale context", l.latestState},
+		{"is unavailable, never 0, when retrieval ids and source reads exist but no item has a known state", l.unavailableNever0},
+		{"gives stale_context to a record read at v7 after the pipeline wrote v8, and current to one read at the written v8 (data.write, C-E)", l.recordWrite},
+		{"gives current to a record read that starts in the same millisecond as the end of the write of that version (OTel ms floor)", l.recordMsTie},
+	} {
+		t.Run(c.name, c.run)
+	}
 }
 
 type metricCoverage struct {
@@ -87,24 +92,23 @@ func (e *lineageEnv) staleOmissions(t *testing.T) omissionPage {
 	return harness.OK[omissionPage](t, harness.Get(t, e.s, e.cred, e.tenant.API()+"/omissions?"+harness.Window+"&kind=stale_context"))
 }
 
+// omissionKind is a kind of omission in the summary.
+type omissionKind struct {
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
+	Count  *int   `json:"count"`
+}
+
+// omissionSummary is GET .../omissions/summary.
+type omissionSummary struct {
+	Kinds []omissionKind `json:"kinds"`
+}
+
 // staleSummary is the stale_context row of GET .../omissions/summary.
 func (e *lineageEnv) staleSummary(t *testing.T) (status string, count *int) {
 	t.Helper()
-	summary := harness.OK[struct {
-		Kinds []struct {
-			Kind   string `json:"kind"`
-			Status string `json:"status"`
-			Count  *int   `json:"count"`
-		} `json:"kinds"`
-	}](t, harness.Get(t, e.s, e.cred, e.tenant.API()+"/omissions/summary?"+harness.Window))
-	row := harness.Find(t, summary.Kinds, "stale_context in the summary", func(k struct {
-		Kind   string `json:"kind"`
-		Status string `json:"status"`
-		Count  *int   `json:"count"`
-	},
-	) bool {
-		return k.Kind == "stale_context"
-	})
+	summary := harness.OK[omissionSummary](t, harness.Get(t, e.s, e.cred, e.tenant.API()+"/omissions/summary?"+harness.Window))
+	row := harness.Find(t, summary.Kinds, "stale_context in the summary", func(k omissionKind) bool { return k.Kind == "stale_context" })
 	return row.Status, row.Count
 }
 
@@ -363,9 +367,7 @@ func (l *lineageSuite) checkMetric(t *testing.T, e *lineageEnv) staleMetric {
 		unknown = append(unknown, fmt.Sprintf("%s=%d", u.ReasonCode, u.Count))
 	}
 	harness.Equal(t, "unknown", unknown, []string{"no_source_id=5", "no_item_hash=4", "no_published_hash=2", "source_not_observed=2"})
-	if ratio := harness.Deref(t, staleContext.Ratio, "ratio"); math.Abs(ratio-6.0/17) > 1e-9 {
-		t.Errorf("ratio %v, want %v", ratio, 6.0/17)
-	}
+	harness.Equal(t, "ratio", harness.Deref(t, staleContext.Ratio, "ratio"), 6.0/17)
 	if by := harness.TextOr(staleContext.UnlockedBy, ""); !strings.Contains(by, "ctxflow.source_id") {
 		t.Errorf("unlockedBy %q does not name ctxflow.source_id", by)
 	}

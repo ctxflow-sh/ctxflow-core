@@ -83,7 +83,7 @@ func (p *stepsSuite) malformedLists(t *testing.T) {
 		harness.StringList("ctxflow.step.output_ids", many),
 		harness.Attribute("ctxflow.step.truncated", true),
 	}}))
-	big := harness.StepNamed(t, harness.StepsOf(t, tenant), "big")
+	big := harness.Find(t, harness.StepsOf(t, tenant), "step big", func(s harness.StepRow) bool { return s.Name == "big" })
 	harness.Equal(t, "declared of big", big.Declared(), harness.StepDeclared{Truncated: true})
 	harness.Equal(t, "shape of big", harness.ShapeOf(harness.EdgesOf(t, tenant), "big"), harness.StepShape{Inputs: 1})
 	// The environment counts the dropped list in the background.
@@ -148,8 +148,8 @@ func (p *stepsSuite) attemptRange(t *testing.T) {
 		harness.StepSpan(harness.StepOptions{Name: "max", Trace: 2, Span: 2, Attempt: 2_147_483_647}),
 	)
 	steps := harness.StepsOf(t, tenant)
-	big := harness.StepNamed(t, steps, "big")
+	big := harness.Find(t, steps, "step big", func(s harness.StepRow) bool { return s.Name == "big" })
 	harness.Equal(t, "attempt of big", big.Attempt, (*int32)(nil))
 	harness.Equal(t, "declared of big", big.Declared(), harness.StepDeclared{Ignored: []string{"ctxflow.step.attempt"}})
-	harness.Equal(t, "attempt of max", harness.Deref(t, harness.StepNamed(t, steps, "max").Attempt, "attempt"), int32(2_147_483_647))
+	harness.Equal(t, "attempt of max", harness.Deref(t, harness.Find(t, steps, "step max", func(s harness.StepRow) bool { return s.Name == "max" }).Attempt, "attempt"), int32(2_147_483_647))
 }

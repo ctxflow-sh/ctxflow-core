@@ -87,13 +87,9 @@ func (f *freshnessSuite) scenario(t *testing.T, label string, plain bool, more .
 	return pdfEnv{tenant: tenant, cred: harness.OwnerCredential(t, tenant)}
 }
 
-// chainOf is the graph from the item of the read "1" (or of the read label).
-func (f *freshnessSuite) chainOf(t *testing.T, env pdfEnv, extra string, label ...string) provGraph {
+// chainOf is the graph from the item of the read, with extra query parameters.
+func (f *freshnessSuite) chainOf(t *testing.T, env pdfEnv, read, extra string) provGraph {
 	t.Helper()
-	read := "1"
-	if len(label) > 0 {
-		read = label[0]
-	}
 	return itemChain(t, f.s, env.cred, env.tenant, read, extra)
 }
 
@@ -136,7 +132,7 @@ func assertChain(t *testing.T, what string, g provGraph, state, reason string) c
 func (f *freshnessSuite) newerVersion(t *testing.T) {
 	// The base: nothing newer anywhere.
 	base := f.scenario(t, "pv-uc19-base", false)
-	g0 := f.chainOf(t, base, "")
+	g0 := f.chainOf(t, base, "1", "")
 	at := "2027-01-15T09:00:00.000Z"
 	harness.Equal(t, "chain of the base", harness.Deref(t, g0.Chain, "chain"), chain{
 		State: "current", Reason: "judged_current", At: &at, StaleNodeIDs: []string{}, Gaps: []chainGap{},
@@ -144,7 +140,7 @@ func (f *freshnessSuite) newerVersion(t *testing.T) {
 	harness.Equal(t, "atRead of the base", g0.artifactNamed(t, "c-1").AtRead, &atRead{State: "current", Reason: "latest_at_read"})
 	lineage0 := f.lineageOf(t, base)
 	// The walk cut at depth 1: unknown, chain_cut.
-	assertChain(t, "depth 1", f.chainOf(t, base, "&depth=1"), "unknown", "chain_cut")
+	assertChain(t, "depth 1", f.chainOf(t, base, "1", "&depth=1"), "unknown", "chain_cut")
 
 	f.checkWrittenBeforeRead(t, lineage0)
 	f.checkPlainAndMixed(t)
@@ -156,7 +152,7 @@ func (f *freshnessSuite) newerVersion(t *testing.T) {
 // the turn is the same; and the cases of a write after the read, in the same ms, and of a version back to v1.
 func (f *freshnessSuite) checkWrittenBeforeRead(t *testing.T, lineage0 verdict) {
 	before := f.scenario(t, "pv-uc19-before", false, harness.RequestBody("svc", ocrAgain("08:30:00", "T2", 0)))
-	g1 := f.chainOf(t, before, "")
+	g1 := f.chainOf(t, before, "1", "")
 	t1 := g1.artifactNamed(t, "t-1")
 	c := assertChain(t, "newer version", g1, "stale", "newer_version")
 	harness.Equal(t, "stale nodes", c.StaleNodeIDs, []string{t1.ID})
@@ -178,22 +174,22 @@ func (f *freshnessSuite) checkWrittenBeforeRead(t *testing.T, lineage0 verdict) 
 		}
 	}
 	// Forward from the item holds its descendants, not what the agent read: no chain.
-	if fwd := f.chainOf(t, before, "&direction=forward"); fwd.Chain != nil {
+	if fwd := f.chainOf(t, before, "1", "&direction=forward"); fwd.Chain != nil {
 		t.Errorf("forward from the item has a chain: %+v", fwd.Chain)
 	}
 
 	// After the read: current.
 	after := f.scenario(t, "pv-uc19-after", false, harness.RequestBody("svc", ocrAgain("09:30:00", "T2", 0)))
-	assertChain(t, "after the read", f.chainOf(t, after, ""), "current", "judged_current")
+	assertChain(t, "after the read", f.chainOf(t, after, "1", ""), "current", "judged_current")
 	// A write of d-1 0.5 ms after the read start (a span that ends at 09:00:00.0005): only the 1 ms floor counts it before the read.
 	same := f.scenario(t, "pv-uc19-same", false, harness.PipelineBody(harness.PipelineSpan{
 		Name: "ingest.parse", Service: "corpus", Trace: 9, Span: 12, At: "09:00:00", AtMicros: 500, SourceID: "d-1", SourceHash: harness.HexHash("d"),
 	}))
-	assertChain(t, "same ms", f.chainOf(t, same, ""), "stale", "newer_version")
+	assertChain(t, "same ms", f.chainOf(t, same, "1", ""), "stale", "newer_version")
 	// v1, v2, v1 again before the read: the last write of the version is the latest, so it is current.
 	back := f.scenario(t, "pv-uc19-back", false,
 		harness.RequestBody("svc", ocrAgain("08:30:00", "T2", 0)), harness.RequestBody("svc", ocrAgain("08:45:00", "T1", 1)))
-	gBack := f.chainOf(t, back, "")
+	gBack := f.chainOf(t, back, "1", "")
 	assertChain(t, "back to v1", gBack, "current", "judged_current")
 	text := harness.Deref(t, gBack.artifactNamed(t, "t-1").AtRead, "atRead of t-1")
 	harness.Equal(t, "atRead of t-1", [2]string{text.State, text.Reason}, [2]string{"current", "latest_at_read"})
@@ -203,13 +199,13 @@ func (f *freshnessSuite) checkWrittenBeforeRead(t *testing.T, lineage0 verdict) 
 func (f *freshnessSuite) checkPlainAndMixed(t *testing.T) {
 	// A plain value between two steps has no version: it does not block current, it is counted.
 	plain := f.scenario(t, "pv-uc19-plain", true)
-	c := assertChain(t, "plain value", f.chainOf(t, plain, ""), "current", "judged_current")
+	c := assertChain(t, "plain value", f.chainOf(t, plain, "1", ""), "current", "judged_current")
 	harness.Equal(t, "unjudged", c.Unjudged, 1)
 	// A label written after a hash cannot be ordered against it: unknown, not stale (I3).
 	mixed := f.scenario(t, "pv-uc19-mixed", false, harness.PipelineBody(harness.PipelineSpan{
 		Name: "ingest.parse", Service: "parser", Trace: 8, Span: 10, At: "08:35:00", SourceID: "d-1", SourceVersion: "v1",
 	}))
-	g3 := f.chainOf(t, mixed, "")
+	g3 := f.chainOf(t, mixed, "1", "")
 	read := harness.Deref(t, g3.artifactNamed(t, "d-1").AtRead, "atRead of d-1")
 	harness.Equal(t, "atRead of d-1", [2]string{read.State, read.Reason}, [2]string{"unknown", "unclear_later_write"})
 	assertChain(t, "mixed", g3, "unknown", "unclear")
@@ -224,13 +220,13 @@ func (f *freshnessSuite) checkDeleted(t *testing.T) {
 		}))
 	}
 	deleted := del("08:40:00")
-	g2 := f.chainOf(t, deleted, "")
+	g2 := f.chainOf(t, deleted, "1", "")
 	c := assertChain(t, "deleted", g2, "stale", "deleted")
 	harness.Equal(t, "stale nodes", c.StaleNodeIDs, []string{g2.artifactNamed(t, "d-1").ID})
 	read := harness.Deref(t, g2.artifactNamed(t, "d-1").AtRead, "atRead of d-1")
 	harness.Equal(t, "atRead of d-1", [4]any{read.State, read.Reason, read.NewerVersionLabel, read.NewerStepID},
 		[4]any{"stale", "deleted", (*string)(nil), (*string)(nil)})
-	assertChain(t, "delete at the same instant", f.chainOf(t, del("08:00:01"), ""), "stale", "deleted")
+	assertChain(t, "delete at the same instant", f.chainOf(t, del("08:00:01"), "1", ""), "stale", "deleted")
 }
 
 // checkAmbiguous checks that an item that matches two artifacts is ambiguous_item, and one with no id is in no graph.
@@ -240,9 +236,9 @@ func (f *freshnessSuite) checkAmbiguous(t *testing.T) {
 	harness.IngestOK(t, f.s, amb.tenant.Secret, upsertBody("c-9", harness.HexHash("2"), "idx-b", 12))
 	harness.IngestOK(t, f.s, amb.tenant.Secret, harness.ChunkReadBody("3", "09:02:00", []string{"c-9"}, []string{""}))
 	harness.IngestOK(t, f.s, amb.tenant.Secret, harness.ChunkReadBody("4", "09:03:00", []string{""}, []string{""}))
-	c := assertChain(t, "ambiguous item", f.chainOf(t, amb, "", "3"), "unknown", "ambiguous_item")
+	c := assertChain(t, "ambiguous item", f.chainOf(t, amb, "3", ""), "unknown", "ambiguous_item")
 	harness.Equal(t, "gaps", c.Gaps, []chainGap{})
-	if g := f.chainOf(t, amb, "", "4"); g.Chain != nil {
+	if g := f.chainOf(t, amb, "4", ""); g.Chain != nil {
 		t.Errorf("an item with no id has a chain: %+v", g.Chain)
 	}
 }

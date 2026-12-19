@@ -36,17 +36,17 @@ func (f *freshnessSuite) twoHopChain(t *testing.T) {
 		return pdfEnv{tenant: tenant, cred: harness.OwnerCredential(t, tenant)}
 	}
 	stale := run("pv-uc20-v2", true)
-	g := f.chainOf(t, stale, "")
+	g := f.chainOf(t, stale, "1", "")
 	harness.Equal(t, "stale context", f.lineageOf(t, stale).sourceVerdict(), [2]string{"stale", "version_mismatch"})
 	c := assertChain(t, "newer document", g, "stale", "newer_version")
 	harness.Equal(t, "stale nodes", c.StaleNodeIDs, []string{g.artifactNamed(t, "doc-1").ID})
 	fresh := run("pv-uc20-v1", false)
 	harness.Equal(t, "current context", f.lineageOf(t, fresh).sourceVerdict(), [2]string{"current", "version_match"})
-	assertChain(t, "same document", f.chainOf(t, fresh, ""), "current", "judged_current")
+	assertChain(t, "same document", f.chainOf(t, fresh, "1", ""), "current", "judged_current")
 	// No step in the environment: not instrumented, no chain.
 	empty := harness.SeedTenant(t, "pv-uc20-empty")
 	harness.IngestOK(t, f.s, empty.Secret, harness.ChunkReadBody("1", "09:00:00", []string{"c-1"}, []string{h1}))
-	none := f.chainOf(t, pdfEnv{tenant: empty, cred: harness.OwnerCredential(t, empty)}, "")
+	none := f.chainOf(t, pdfEnv{tenant: empty, cred: harness.OwnerCredential(t, empty)}, "1", "")
 	harness.Equal(t, "instrumented", none.Instrumented, false)
 	if none.Chain != nil {
 		t.Errorf("an environment with no steps has a chain: %+v", none.Chain)
@@ -103,13 +103,9 @@ func (f *freshnessSuite) pdf2Run(t *testing.T, env pdfEnv) harness.PipelineRun {
 	return harness.RunNamed(t, harness.PipelineRuns(t, f.s, env.cred, env.tenant, "").Items, "pdf2")
 }
 
-// notThroughOf is the inputs of the step that did not get through, as "kind:ref@version".
-func notThroughOf(items []harness.NotThroughInput) []string {
-	out := []string{}
-	for _, i := range items {
-		out = append(out, fmt.Sprintf("%s:%s@%s", i.Kind, i.Ref, i.VersionKey))
-	}
-	return out
+// pageNotThrough is the input page ref, version label null, version key "h:"+hash, as a step lists it.
+func pageNotThrough(ref, hash string) harness.NotThroughInput {
+	return harness.NotThroughInput{Kind: "page", Ref: ref, VersionKey: "h:" + hash}
 }
 
 func (f *freshnessSuite) notThrough(t *testing.T) {
@@ -135,14 +131,14 @@ func (f *freshnessSuite) checkOpenFailure(t *testing.T) {
 	detail := harness.RunDetailOf(t, f.s, open.cred, open.tenant, run.Ref)
 	harness.Equal(t, "detail not through", detail.NotThrough, 1)
 	failed := harness.Find(t, detail.Steps, "failed step", func(s harness.RunStep) bool { return s.Status == "failed" })
-	harness.Equal(t, "failed step", [2]any{failed.NotThroughCount, notThroughOf(failed.NotThrough)}, [2]any{1, []string{"page:p-3@h:P3"}})
+	harness.Equal(t, "failed step", [2]any{failed.NotThroughCount, failed.NotThrough}, [2]any{1, []harness.NotThroughInput{pageNotThrough("p-3", "P3")}})
 	for _, st := range detail.Steps {
-		if st.Status != "failed" && (st.NotThroughCount != 0 || len(st.NotThrough) != 0) {
+		if st.SpanID != failed.SpanID && (st.NotThroughCount != 0 || len(st.NotThrough) != 0) {
 			t.Errorf("step %s has inputs not through: %+v", st.Name, st.NotThrough)
 		}
 	}
 	// The chain of c-5 does not pass through ocr(p-3), but the run does: a gap that names it.
-	g := f.chainOf(t, open, "")
+	g := f.chainOf(t, open, "1", "")
 	for _, n := range g.nodesOf("step") {
 		if n.Status == "failed" {
 			t.Errorf("the chain has the failed step %s", n.ID)
@@ -152,11 +148,10 @@ func (f *freshnessSuite) checkOpenFailure(t *testing.T) {
 		[]chainGap{{StepID: "step:" + stepIDOf(t, open.tenant, failed.SpanID), Name: "ocr", NotThrough: 1}})
 }
 
-type groupRow = struct {
-	Key            string `json:"key"`
-	Runs           int    `json:"runs"`
-	FailedRuns     int    `json:"failedRuns"`
-	NotThroughRuns int    `json:"notThroughRuns"`
+// stepNotThrough is a step of a run with the inputs that did not get through it.
+type stepNotThrough struct {
+	Name       string
+	NotThrough []harness.NotThroughInput
 }
 
 // checkRetries checks that a retry takes the input over, a partial retry does not, and a pair row passes an input on.
@@ -170,7 +165,7 @@ func (f *freshnessSuite) checkRetries(t *testing.T) {
 	}))
 	rr := f.pdf2Run(t, retried)
 	harness.Equal(t, "retried run", [2]any{rr.Status, rr.NotThrough}, [2]any{"ok", 0})
-	harness.Equal(t, "gaps of the retried run", harness.Deref(t, f.chainOf(t, retried, "").Chain, "chain").Gaps, []chainGap{})
+	harness.Equal(t, "gaps of the retried run", harness.Deref(t, f.chainOf(t, retried, "1", "").Chain, "chain").Gaps, []chainGap{})
 
 	// A failed ocr that took p-1 p-2 p-3 and a later ok one that took p-1 p-2: p-3 is still not through. The first
 	// failed ocr of p-3 is retried, so only the batch is left.
@@ -184,13 +179,14 @@ func (f *freshnessSuite) checkRetries(t *testing.T) {
 		harness.StepSpan(harness.StepOptions{Name: "ocr", Trace: 20, Span: 11, At: "08:05:00", Pipeline: pl, Inputs: pages[2:], Outputs: text("t-3", "T3")}))
 	pr := f.pdf2Run(t, partial)
 	harness.Equal(t, "partial run", [2]any{pr.Status, pr.NotThrough}, [2]any{"failed", 1})
-	var withInputs []string
+	var withInputs []stepNotThrough
 	for _, st := range harness.RunDetailOf(t, f.s, partial.cred, partial.tenant, pr.Ref).Steps {
 		if st.NotThroughCount > 0 {
-			withInputs = append(withInputs, st.Name+" "+fmt.Sprint(notThroughOf(st.NotThrough)))
+			withInputs = append(withInputs, stepNotThrough{Name: st.Name, NotThrough: st.NotThrough})
 		}
 	}
-	harness.Equal(t, "steps with inputs not through", withInputs, []string{"ocr-batch [page:p-3@h:P3]"})
+	harness.Equal(t, "steps with inputs not through", withInputs,
+		[]stepNotThrough{{Name: "ocr-batch", NotThrough: []harness.NotThroughInput{pageNotThrough("p-3", "P3")}}})
 
 	// A failed step with pair rows that passed p-1 on to t-8: only p-2 is not through.
 	paired := f.pdf2(t, "pv-uc21-pairs", harness.StepSpan(harness.StepOptions{
@@ -199,8 +195,8 @@ func (f *freshnessSuite) checkRetries(t *testing.T) {
 	}))
 	pairedRun := f.pdf2Run(t, paired)
 	harness.Equal(t, "paired run", [2]any{pairedRun.Status, pairedRun.NotThrough}, [2]any{"failed", 2})
-	pairStep := harness.RunDetailOf(t, f.s, paired.cred, paired.tenant, pairedRun.Ref).StepNamedIn(t, "ocr-pair")
-	harness.Equal(t, "not through of ocr-pair", notThroughOf(pairStep.NotThrough), []string{"page:p-2@h:P2"})
+	pairStep := harness.Find(t, harness.RunDetailOf(t, f.s, paired.cred, paired.tenant, pairedRun.Ref).Steps, "step ocr-pair", func(s harness.RunStep) bool { return s.Name == "ocr-pair" })
+	harness.Equal(t, "not through of ocr-pair", pairStep.NotThrough, []harness.NotThroughInput{pageNotThrough("p-2", "P2")})
 }
 
 // checkLooseUpserts checks an upsert that failed with no pipeline and was done again in another trace: no omission; with
@@ -220,10 +216,9 @@ func (f *freshnessSuite) checkLooseUpserts(t *testing.T) {
 	upsert(34, 34, "08:30:00", "c-8", false)
 	upsert(34, 35, "08:30:05", "c-9", true)
 	harness.IngestOK(t, f.s, loose.Secret, harness.ChunkReadBody("2", "09:00:00", []string{"c-8"}, []string{harness.HexHash("8")}))
-	g := f.chainOf(t, pdfEnv{tenant: loose, cred: cred}, "", "2")
-	gaps := harness.Deref(t, g.Chain, "chain").Gaps
-	harness.Equal(t, "gaps", len(gaps), 1)
-	harness.Equal(t, "gap", [2]any{gaps[0].StepID, gaps[0].NotThrough}, [2]any{"step:" + stepIDOf(t, loose, harness.SpanOf(35)), 1})
+	g := f.chainOf(t, pdfEnv{tenant: loose, cred: cred}, "2", "")
+	gap := harness.Only(t, harness.Deref(t, g.Chain, "chain").Gaps, "gaps")
+	harness.Equal(t, "gap", [2]any{gap.StepID, gap.NotThrough}, [2]any{"step:" + stepIDOf(t, loose, harness.SpanOf(35)), 1})
 	// A trace with no pipeline id is no run: the gap above is the only place its failed span shows.
 	harness.Equal(t, "runs", len(harness.PipelineRuns(t, f.s, cred, loose, "").Items), 0)
 }

@@ -13,12 +13,13 @@ import (
 
 // recordWriteBody is a data.write span of the pipeline: the writer declares the new version of its records. The span
 // ends at endsAt plus endOffsetNs nanoseconds.
-func (b *lineageBuilder) recordWriteBody(source string, ids, versions []string, endsAt string, endOffsetNs int64) map[string]any {
+func (b *lineageBuilder) recordWriteBody(t testing.TB, source string, ids, versions []string, endsAt string, endOffsetNs int64) map[string]any {
+	t.Helper()
 	b.spans++
 	id := fmt.Sprintf("%016x", b.spans)
 	end, err := strconv.ParseInt(harness.Nano(endsAt, 0), 10, 64)
 	if err != nil {
-		panic("integration: bad time " + endsAt)
+		t.Fatalf("bad time %s: %v", endsAt, err)
 	}
 	return harness.ExportRequest(harness.ExportOptions{
 		Resource: []harness.KeyValue{harness.Attribute("service.name", "orders-pipeline")},
@@ -104,7 +105,7 @@ func (l *lineageSuite) recordWrite(t *testing.T) {
 	b := &lineageBuilder{}
 	source := "GET /customers/{id}"
 	// The writer says it changed records 1003 and 1004 to v8; the read (1003 at v7, 1004 at v8) comes after it.
-	e.ingest(t, b.recordWriteBody(source, []string{"1003", "1004"}, []string{"8", "8"}, "08:00:00", 0))
+	e.ingest(t, b.recordWriteBody(t, source, []string{"1003", "1004"}, []string{"8", "8"}, "08:00:00", 0))
 	e.ingest(t, b.recordReadBody("rec", "08:05:00", source, []string{"1003", "1004"}, []string{"7", "8"}))
 	detail := harness.TurnOf(t, l.s, e.cred, e.tenant, onlyTurnRef(t, e.tenant))
 	lineages := itemLineages(t, detail)
@@ -142,10 +143,10 @@ func (l *lineageSuite) recordMsTie(t *testing.T) {
 	b := &lineageBuilder{}
 	source := "GET /orders/{id}"
 	// v8 was written earlier, so a read judged before the v9 write would find v8 and be stale.
-	e.ingest(t, b.recordWriteBody(source, []string{"2001"}, []string{"8"}, "08:09:00", 0))
+	e.ingest(t, b.recordWriteBody(t, source, []string{"2001"}, []string{"8"}, "08:09:00", 0))
 	// The write ends at T + 0.010384 ms; the read starts at T (the OTel SDK floors a start to the ms), so its start is
 	// before the end of the write although the read came after it.
-	e.ingest(t, b.recordWriteBody(source, []string{"2001"}, []string{"9"}, "08:10:00", 10_384))
+	e.ingest(t, b.recordWriteBody(t, source, []string{"2001"}, []string{"9"}, "08:10:00", 10_384))
 	e.ingest(t, b.recordReadBody("tie", "08:10:00", source, []string{"2001"}, []string{"9"}))
 	lineages := itemLineages(t, harness.TurnOf(t, l.s, e.cred, e.tenant, onlyTurnRef(t, e.tenant)))
 	item := itemNamed(t, lineages, source+"/2001")

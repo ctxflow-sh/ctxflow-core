@@ -145,7 +145,7 @@ func (p *provenanceSuite) turnInStep(t *testing.T) {
 	cred := harness.OwnerCredential(t, tenant)
 	harness.IngestSpans(t, p.s, tenant, harness.AgentsInSteps(1, true)...)
 	run := harness.First(t, harness.PipelineRuns(t, p.s, cred, tenant, "").Items, "runs")
-	extract := harness.RunDetailOf(t, p.s, cred, tenant, run.Ref).StepNamedIn(t, "extract")
+	extract := harness.Find(t, harness.RunDetailOf(t, p.s, cred, tenant, run.Ref).Steps, "step extract", func(s harness.RunStep) bool { return s.Name == "extract" })
 	var agents []string
 	for _, turn := range extract.Turns {
 		agents = append(agents, harness.Deref(t, turn.AgentName, "agentName"))

@@ -86,9 +86,8 @@ func (l *lineageSuite) unavailableNever0(t *testing.T) {
 	e.requireUnavailable(t, "omissions", e.staleOmissions(t).Unavailable, true)
 	status, count := e.staleSummary(t)
 	harness.Equal(t, "summary", [2]any{status, count}, [2]any{"unavailable", (*int)(nil)})
-	conversations := e.conversations(t)
-	harness.Equal(t, "conversations", len(conversations), 1)
-	e.requireUnavailable(t, "conversation", conversations[0].Unavailable, false)
+	conversation := harness.Only(t, e.conversations(t), "conversations")
+	e.requireUnavailable(t, "conversation", conversation.Unavailable, false)
 	e.requireUnavailable(t, "turn", harness.TurnOf(t, e.s, e.cred, e.tenant, e.turns["unobserved"]).UnavailableOmissions, false)
 }
 

@@ -32,13 +32,13 @@ func (p *stepsSuite) nestedPipelines(t *testing.T) {
 	harness.IngestSpans(t, p.s, tenant, step("child", 5, 6, pl("c-3", "", "o-3")))
 
 	steps := harness.StepsOf(t, tenant)
-	harness.Equal(t, "parent span of inner", harness.TextOr(harness.StepNamed(t, steps, "inner").ParentSpanRef, "-"), harness.SpanOf(1))
-	harness.Equal(t, "parent span of outer", harness.TextOr(harness.StepNamed(t, steps, "outer").ParentSpanRef, "-"), "-")
+	harness.Equal(t, "parent span of inner", harness.Find(t, steps, "step inner", func(s harness.StepRow) bool { return s.Name == "inner" }).ParentSpanRef, new(harness.SpanOf(1)))
+	harness.Equal(t, "parent span of outer", harness.Find(t, steps, "step outer", func(s harness.StepRow) bool { return s.Name == "outer" }).ParentSpanRef, (*string)(nil))
 	runs := runsByRef(t, p.s, tenant)
 	for _, link := range [][2]string{{"i-1", "o-1"}, {"c-2", "o-2"}, {"c-3", "o-3"}} {
-		harness.Equal(t, "parent of "+link[0], harness.TextOr(harness.RunRefd(t, runs, link[0]).ParentRef, "-"), link[1])
+		harness.Equal(t, "parent of "+link[0], harness.RunRefd(t, runs, link[0]).ParentRef, new(link[1]))
 	}
-	harness.Equal(t, "parent of o-1", harness.TextOr(harness.RunRefd(t, runs, "o-1").ParentRef, "-"), "-")
+	harness.Equal(t, "parent of o-1", harness.RunRefd(t, runs, "o-1").ParentRef, (*string)(nil))
 
 	p.ingestRunDocumentChunk(t, tenant)
 }
@@ -64,14 +64,18 @@ func (p *stepsSuite) ingestRunDocumentChunk(t *testing.T, tenant harness.Tenant)
 			},
 		}),
 	)
-	var ingest []string
+	type stepParent struct {
+		Name   string
+		Parent *string
+	}
+	var ingest []stepParent
 	for _, st := range harness.StepsOf(t, tenant) {
 		if st.TraceRef == harness.TraceOf(6) {
-			ingest = append(ingest, st.Name+"<"+harness.TextOr(st.ParentSpanRef, "-"))
+			ingest = append(ingest, stepParent{st.Name, st.ParentSpanRef})
 		}
 	}
-	harness.Equal(t, "ingest steps", ingest, []string{
-		"ingest.run<-", "ingest.document<" + harness.SpanOf(10), "ingest.chunk<" + harness.SpanOf(11),
+	harness.Equal(t, "ingest steps", ingest, []stepParent{
+		{"ingest.run", nil}, {"ingest.document", new(harness.SpanOf(10))}, {"ingest.chunk", new(harness.SpanOf(11))},
 	})
 	edges := harness.EdgesOfTrace(harness.EdgesOf(t, tenant), harness.TraceOf(6))
 	for _, e := range edges {
@@ -93,21 +97,24 @@ func (p *stepsSuite) turnPerAgent(t *testing.T) {
 		harness.TurnOf(t, p.s, cred, tenant, turnRef(11)),
 	}
 	// Each agent turn runs in its step, with its own tokens; tool calls and items are on their own turn.
-	var steps, tools []string
+	var steps []string
+	var tools [][]string
 	for _, turn := range turns {
 		step := harness.Deref(t, turn.Step, "step of "+turn.Ref)
 		steps = append(steps, fmt.Sprintf("%s/%s/%s", step.StepName, tokenText(turn.TokensIn), tokenText(turn.TokensOut)))
+		var calls []string
 		for _, c := range turn.ToolCalls {
 			refs := make([]string, len(c.ContextItems))
 			for i, item := range c.ContextItems {
 				refs[i] = item.Ref
 			}
-			tools = append(tools, c.ToolName+":"+strings.Join(refs, ","))
+			calls = append(calls, c.ToolName+":"+strings.Join(refs, ","))
 		}
+		tools = append(tools, calls)
 		harness.Equal(t, "operations outside a tool of "+turn.Ref, len(turn.OutsideTool.Operations), 0)
 	}
 	harness.Equal(t, "steps and tokens", steps, []string{"extract/10/20", "extract/3/4", "answer/-/-"})
-	harness.Equal(t, "tool calls", tools, []string{"search:c-1,c-2", "lookup:", "search:c-3"})
+	harness.Equal(t, "tool calls per turn", tools, [][]string{{"search:c-1,c-2"}, {"lookup:"}, {"search:c-3"}})
 	// an HTTP call under a tool is the tool's and its turn's; one in the step outside the agents has no turn.
 	harness.Equal(t, "operations of the tool of the researcher",
 		len(harness.First(t, turns[0].ToolCalls, "tool calls").Activity.Operations), 1)
@@ -116,7 +123,7 @@ func (p *stepsSuite) turnPerAgent(t *testing.T) {
 	// The step lists the HTTP calls that belong to no turn: the one outside the agents (span 9). The one under the
 	// tool of the researcher (span 4) is that turn's.
 	var calls []string
-	for _, c := range run.StepNamedIn(t, "extract").Calls {
+	for _, c := range harness.Find(t, run.Steps, "step extract", func(s harness.RunStep) bool { return s.Name == "extract" }).Calls {
 		calls = append(calls, c.Span.SpanRef)
 	}
 	slices.Sort(calls)

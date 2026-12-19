@@ -136,13 +136,13 @@ func (g *runGraphSuite) buildsGraph(t *testing.T) {
 	graph := harness.OK[runGraph](t, harness.Get(t, g.s, cred, api+"/graph"))
 	harness.Equal(t, "truncated", graph.Truncated, false)
 	// The parent of the 0 ms step is the step above ingest.run, not its next sibling.
-	parents := map[string]string{}
+	parents := map[string]*string{}
 	for _, n := range graph.Nodes {
-		parents[n.ID] = harness.TextOr(n.Parent, "-")
+		parents[n.ID] = n.Parent
 	}
-	harness.Equal(t, "parents", parents, map[string]string{
-		"ingest-site": "-", "fetch-page": "ingest-site", "extract-sections": "ingest-site", "split-chunks": "ingest-site",
-		"embed-chunks": "ingest-site", "upsert-vectors": "ingest-site", "write-manifest": "ingest-site",
+	harness.Equal(t, "parents", parents, map[string]*string{
+		"ingest-site": nil, "fetch-page": new("ingest-site"), "extract-sections": new("ingest-site"), "split-chunks": new("ingest-site"),
+		"embed-chunks": new("ingest-site"), "upsert-vectors": new("ingest-site"), "write-manifest": new("ingest-site"),
 	})
 	harness.Equal(t, "edges", edgeLines(graph.Edges), []string{
 		"data extract-sections>split-chunks [section=2] false",

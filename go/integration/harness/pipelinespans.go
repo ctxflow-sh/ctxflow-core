@@ -85,11 +85,11 @@ func PipelineBody(spans ...PipelineSpan) map[string]any {
 			Attributes: p.attributes(), Status: map[string]any{"code": status},
 		}))
 	}
-	groups := make([]any, 0, len(services))
+	groups := make([]map[string]any, 0, len(services))
 	for _, service := range services {
 		groups = append(groups, ResourceGroup(service, "ctxflow-otel", bySvc[service]))
 	}
-	return map[string]any{"resourceSpans": groups}
+	return ResourceSpans(groups...)
 }
 
 // ChunkReadBody is one turn whose retrieval tool call returned chunks by id and text hash (an empty string: not
@@ -282,4 +282,13 @@ func ResourceGroup(service, scope string, spans any) map[string]any {
 		"resource":   map[string]any{"attributes": []KeyValue{Attribute("service.name", service)}},
 		"scopeSpans": []any{map[string]any{"scope": map[string]any{"name": scope}, "spans": spans}},
 	}
+}
+
+// ResourceSpans is the export request of the groups, each made by ResourceGroup.
+func ResourceSpans(groups ...map[string]any) map[string]any {
+	out := make([]any, len(groups))
+	for i, g := range groups {
+		out[i] = g
+	}
+	return map[string]any{"resourceSpans": out}
 }

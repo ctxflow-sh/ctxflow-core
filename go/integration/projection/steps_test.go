@@ -6,6 +6,7 @@
 package projection
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -99,13 +100,13 @@ func (p *stepsSuite) golden(t *testing.T) {
 		"only-step/-/ok", "outside/-/ok", "split/-/ok",
 	})
 	// The step outside the crm-sync run names no pipeline; the child run names the outer one as its parent.
-	harness.Equal(t, "pipeline of outside", harness.Deref(t, harness.StepNamed(t, steps, "outside").PipelineRef, "pipeline_ref"), "adhoc-1")
-	child := harness.StepNamed(t, steps, "lookup")
+	harness.Equal(t, "pipeline of outside", harness.Deref(t, harness.Find(t, steps, "step outside", func(s harness.StepRow) bool { return s.Name == "outside" }).PipelineRef, "pipeline_ref"), "adhoc-1")
+	child := harness.Find(t, steps, "step lookup", func(s harness.StepRow) bool { return s.Name == "lookup" })
 	harness.Equal(t, "pipeline of lookup", harness.Deref(t, child.PipelineRef, "pipeline_ref"), "crm-sync-1-enrich")
 	harness.Equal(t, "parent pipeline of lookup", harness.Deref(t, child.ParentPipelineRef, "parent_pipeline_ref"), "crm-sync-1")
 	// `fetch` runs inside `lookup`.
 	lookupSpan := replay.SpanID("000000000000000d")
-	harness.Equal(t, "parent span of fetch", harness.Deref(t, harness.StepNamed(t, steps, "fetch").ParentSpanRef, "parent_span_ref"), lookupSpan)
+	harness.Equal(t, "parent span of fetch", harness.Deref(t, harness.Find(t, steps, "step fetch", func(s harness.StepRow) bool { return s.Name == "fetch" }).ParentSpanRef, "parent_span_ref"), lookupSpan)
 
 	p.goldenEdges(t, tenant)
 
@@ -139,7 +140,7 @@ func (p *stepsSuite) goldenEdges(t *testing.T, tenant harness.Tenant) {
 	var kept []string
 	for _, e := range edges {
 		if e.Step == "ocr" && e.Attempt != nil && *e.Attempt == 1 {
-			kept = append(kept, e.Input+e.Output)
+			kept = append(kept, cmp.Or(e.Input, e.Output))
 		}
 	}
 	slices.Sort(kept)

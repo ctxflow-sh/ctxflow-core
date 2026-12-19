@@ -104,6 +104,12 @@ func (p *provenanceSuite) chunkWithDocument(t *testing.T, tenant harness.Tenant,
 	harness.Equal(t, "bounds", c1.Bounds, provBounds{Depth: 6})
 }
 
+// statusCase is a path and the status it answers.
+type statusCase struct {
+	path   string
+	status int
+}
+
 // chunkWithoutIngestChunk checks c-2: no ingest.chunk in any trace: the link document -> chunk is unobserved and has no
 // step node.
 func (p *provenanceSuite) chunkWithoutIngestChunk(t *testing.T, tenant harness.Tenant, cred harness.Credential, h2 string) {
@@ -161,10 +167,7 @@ func (p *provenanceSuite) refusedQueries(t *testing.T, tenant harness.Tenant, cr
 	cursor := func(parts ...string) string {
 		return base64.RawURLEncoding.EncodeToString([]byte(harness.JSON(t, parts)))
 	}
-	cases := []struct {
-		path   string
-		status int
-	}{
+	cases := []statusCase{
 		{base + "&turn=nope&call=" + call + "&rank=0", 404},
 		{base + "&turn=" + turnRef + "&call=nope&rank=0", 404},
 		{base + "&turn=" + turnRef + "&call=" + call + "&rank=99", 404},
@@ -176,16 +179,10 @@ func (p *provenanceSuite) refusedQueries(t *testing.T, tenant harness.Tenant, cr
 		{api + "/pipelines/nope", 404},
 	}
 	for _, time := range []string{"foo 1", "1", "2026-02-30 10:00:00+00"} {
-		cases = append(cases, struct {
-			path   string
-			status int
-		}{api + "/pipelines?" + harness.Window + "&cursor=" + cursor(time, strings.Repeat("a", 22)), 400})
+		cases = append(cases, statusCase{api + "/pipelines?" + harness.Window + "&cursor=" + cursor(time, strings.Repeat("a", 22)), 400})
 	}
 	// A run ref is free text (the raw pipeline id): "x y" is a valid ref in a cursor.
-	cases = append(cases, struct {
-		path   string
-		status int
-	}{api + "/pipelines?" + harness.Window + "&cursor=" + cursor("2026-11-18 18:24:05.729+00", "x y"), http.StatusOK})
+	cases = append(cases, statusCase{api + "/pipelines?" + harness.Window + "&cursor=" + cursor("2026-11-18 18:24:05.729+00", "x y"), http.StatusOK})
 	for _, c := range cases {
 		harness.Equal(t, c.path, harness.Get(t, p.s, cred, c.path).Status, c.status)
 	}

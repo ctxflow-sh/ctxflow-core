@@ -44,6 +44,14 @@ type ingestEvent struct {
 	version string
 }
 
+// versionOrDefault is the declared version of a source event; "v" when it declares none.
+func (e ingestEvent) versionOrDefault() string {
+	if e.version == "" {
+		return "v"
+	}
+	return e.version
+}
+
 // src is an event of the source name: key is the source id.
 func src(name, key, op, time, hash, version string) ingestEvent {
 	return ingestEvent{name: name, key: key, op: op, observedAt: at(time), hash: hash, version: version}
@@ -67,12 +75,9 @@ func (b *lineageBuilder) ingestBody(events ...ingestEvent) map[string]any {
 		p := harness.PipelineSpan{Service: e.name, Trace: b.events, Span: b.events, At: e.observedAt, SourceHash: e.hash}
 		switch {
 		case !e.index && e.op == "delete":
-			p.Name, p.SourceID, p.SourceVersion = "ingest.delete", e.key, "v"
+			p.Name, p.SourceID, p.SourceVersion = "ingest.delete", e.key, e.versionOrDefault()
 		case !e.index:
-			p.Name, p.SourceID, p.SourceVersion = "ingest.parse", e.key, e.version
-			if e.version == "" {
-				p.SourceVersion = "v"
-			}
+			p.Name, p.SourceID, p.SourceVersion = "ingest.parse", e.key, e.versionOrDefault()
 		case e.op == "delete":
 			p.Name, p.IDs, p.SourceID = "ingest.delete", []string{e.key}, e.sourceID
 		default:
@@ -95,7 +100,8 @@ type retrieval struct {
 }
 
 // metadata is the ctxflow.retrieval.item_metadata JSON text of the retrieval, or "" when it declares nothing.
-func (r retrieval) metadata() string {
+func (r retrieval) metadata(t testing.TB) string {
+	t.Helper()
 	declared := map[string]string{}
 	if r.sourceID != "" {
 		declared["ctxflow.source_id"] = r.sourceID
@@ -108,19 +114,20 @@ func (r retrieval) metadata() string {
 	}
 	text, err := json.Marshal(declared)
 	if err != nil {
-		panic("integration: " + err.Error())
+		t.Fatalf("metadata: %v", err)
 	}
 	return string(text)
 }
 
 // retrievalBody is the request of one retrieval turn in the trace.
-func retrievalBody(r retrieval, trace string) map[string]any {
+func retrievalBody(t testing.TB, r retrieval, trace string) map[string]any {
+	t.Helper()
 	turn, call := "a"+trace[len(trace)-15:], "b"+trace[len(trace)-15:]
 	identity := []harness.KeyValue{harness.Attribute("ctxflow.conversation.id", "s-"+r.label), harness.Attribute("ctxflow.end_user.id", "golden-user")}
 	callAttrs := append(append([]harness.KeyValue{}, identity...),
 		harness.Attribute("ctxflow.tool.name", "search"), harness.Attribute("ctxflow.tool.kind", "retrieval"), harness.Attribute("ctxflow.tool.status", "OK"),
 		harness.StringList("ctxflow.retrieval.item_ids", []string{r.chunk}))
-	if m := r.metadata(); m != "" {
+	if m := r.metadata(t); m != "" {
 		callAttrs = append(callAttrs, harness.StringList("ctxflow.retrieval.item_metadata", []string{m}))
 	}
 	return harness.ExportRequest(harness.ExportOptions{
@@ -168,7 +175,7 @@ func (e *lineageEnv) retrieve(t *testing.T, retrievals ...retrieval) {
 	for i, r := range retrievals {
 		trace := fmt.Sprintf("7%031d", i)
 		e.turns[r.label] = trace + "-a" + trace[len(trace)-15:]
-		e.ingest(t, retrievalBody(r, trace))
+		e.ingest(t, retrievalBody(t, r, trace))
 	}
 }
 
