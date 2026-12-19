@@ -47,8 +47,8 @@ func StringList(key string, values []string) KeyValue {
 	return arrayAttribute(key, items)
 }
 
-// intList makes an OTLP int-array attribute (the integers travel as decimal text).
-func intList(key string, values []int) KeyValue {
+// IntList makes an OTLP int-array attribute (the integers travel as decimal text).
+func IntList(key string, values []int) KeyValue {
 	items := make([]any, len(values))
 	for i, v := range values {
 		items[i] = map[string]any{"intValue": strconv.Itoa(v)}
@@ -245,7 +245,7 @@ func StepSpan(o StepOptions) OTLPSpan {
 		derived = derived || counts[i] != 0
 	}
 	if derived {
-		attrs = append(attrs, intList("ctxflow.step.output_derived_counts", counts), intList("ctxflow.step.output_derived_from", flat))
+		attrs = append(attrs, IntList("ctxflow.step.output_derived_counts", counts), IntList("ctxflow.step.output_derived_from", flat))
 	}
 	if o.Truncated {
 		attrs = append(attrs, Attribute("ctxflow.step.truncated", true))
@@ -269,4 +269,94 @@ func RecentSpan(name string, attrs ...KeyValue) map[string]any {
 	return RequestBody("it", NewSpan(SpanOptions{
 		Name: name, Trace: 1, Span: 1, At: time.Now().Add(-time.Second).UTC().Format(time.RFC3339), Attributes: attrs,
 	}))
+}
+
+// DefaultTrace is the trace id of the spans WireSpan makes when none is given.
+const DefaultTrace = "0af7651916cd43dd8448eb211c80319c"
+
+// WireSpanOptions is a span with explicit ids and the nanosecond texts as they travel. The zero value is the smallest
+// valid span: trace DefaultTrace, name "work", kind 1, one second from 1700000000 s, no attributes, status unset.
+type WireSpanOptions struct {
+	TraceID, SpanID, ParentSpanID, Name string
+	Kind                                int
+	// Start and End are the OTLP nanosecond texts.
+	Start, End string
+	// Status is {code, message}; default {code: 0}.
+	Status map[string]any
+	// DroppedAttributes is droppedAttributesCount; nil leaves it out.
+	DroppedAttributes *int
+	Attributes        []KeyValue
+	Events, Links     []any
+}
+
+// WireSpan makes the OTLP/JSON span of o, with the defaults of WireSpanOptions.
+func WireSpan(o WireSpanOptions) OTLPSpan {
+	orDefault := func(v, d string) string {
+		if v == "" {
+			return d
+		}
+		return v
+	}
+	kind, status := o.Kind, o.Status
+	if kind == 0 {
+		kind = 1
+	}
+	if status == nil {
+		status = map[string]any{"code": 0}
+	}
+	span := OTLPSpan{
+		"traceId": orDefault(o.TraceID, DefaultTrace), "spanId": o.SpanID, "parentSpanId": o.ParentSpanID,
+		"name": orDefault(o.Name, "work"), "kind": kind,
+		"startTimeUnixNano": orDefault(o.Start, "1700000000000000000"),
+		"endTimeUnixNano":   orDefault(o.End, "1700000001000000000"),
+		"attributes":        orEmpty(o.Attributes), "events": orEmpty(o.Events), "links": orEmpty(o.Links), "status": status,
+	}
+	if o.DroppedAttributes != nil {
+		span["droppedAttributesCount"] = *o.DroppedAttributes
+	}
+	return span
+}
+
+// orEmpty is items, or an empty list (never null) when there are none.
+func orEmpty[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
+// ExportOptions is one OTLP/JSON export request: one resource, one scope, the spans.
+type ExportOptions struct {
+	Resource []KeyValue
+	// ResourceDropped is the resource droppedAttributesCount; nil leaves it out.
+	ResourceDropped *int
+	// Scope defaults to {name: "it"}.
+	Scope map[string]any
+	Spans []OTLPSpan
+}
+
+// ExportRequest makes the request body of o.
+func ExportRequest(o ExportOptions) map[string]any {
+	resource := map[string]any{"attributes": orEmpty(o.Resource)}
+	if o.ResourceDropped != nil {
+		resource["droppedAttributesCount"] = *o.ResourceDropped
+	}
+	scope := o.Scope
+	if scope == nil {
+		scope = map[string]any{"name": "it"}
+	}
+	return map[string]any{"resourceSpans": []any{map[string]any{
+		"resource":   resource,
+		"scopeSpans": []any{map[string]any{"scope": scope, "spans": o.Spans}},
+	}}}
+}
+
+// SpansRequest is the export of the spans with the ids, all of DefaultTrace, under service.name service: the request
+// the ledger tests write chains with.
+func SpansRequest(service string, spanIDs ...string) map[string]any {
+	spans := make([]OTLPSpan, len(spanIDs))
+	for i, id := range spanIDs {
+		spans[i] = WireSpan(WireSpanOptions{SpanID: id})
+	}
+	return ExportRequest(ExportOptions{Resource: []KeyValue{Attribute("service.name", service)}, Spans: spans})
 }
