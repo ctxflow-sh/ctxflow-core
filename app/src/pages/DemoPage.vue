@@ -214,7 +214,7 @@ watch(theme, (value) => send({ type: "ctxflow-demo/theme", theme: value }));
         v-if="wide"
         class="truncate text-sm text-muted-foreground"
         data-testid="demo-subtitle"
-        >· Trix · {{ project?.name ?? "demo" }} · Development</span
+        >· Trix · {{ project?.name ?? "demo" }}</span
       >
       <span
         v-if="projectData !== null"
