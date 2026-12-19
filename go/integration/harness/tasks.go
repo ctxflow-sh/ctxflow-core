@@ -12,6 +12,9 @@ type SweepTask string
 // TaskPurgeSweep is the purge job of the test-build route /api/_test/tasks/<name>.
 const TaskPurgeSweep SweepTask = "purge:sweep"
 
+// TaskAuthSweep is the job that deletes expired authorization codes, long-expired refresh tokens and idle clients.
+const TaskAuthSweep SweepTask = "auth:sweep"
+
 // testPost POSTs a test-build route with the Origin it expects.
 func testPost(t testing.TB, s *Server, path string) Resp {
 	t.Helper()

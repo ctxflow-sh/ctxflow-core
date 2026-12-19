@@ -387,3 +387,17 @@ func listening(port, pid int) bool {
 
 // drain reads and closes a response body.
 func drain(r io.ReadCloser) { _, _ = io.Copy(io.Discard, r); _ = r.Close() }
+
+// OAuthClient runs `ctxflow oauth-client <args>` as an operator does, with the configuration of a default test server
+// on the port of s, and returns its standard output. It fails the test when the command fails.
+func (s *Server) OAuthClient(t testing.TB, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(context.Background(), testBinary, "oauth-client")
+	cmd.Args = append(cmd.Args, args...)
+	cmd.Env = serverEnv(newConfig(nil), s.Port)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("ctxflow oauth-client %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
