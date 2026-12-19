@@ -995,7 +995,7 @@ describe("POST /v1/traces: attributes left out", () => {
       { key: "app.plain", value: { stringValue: "kept" } },
     ]);
     // sent 2, plus ctxflow.foo (twice: duplicates of unknown keys do not reject), ctxflow_core.bar,
-    // ctxflow.unknown_top (nested ctxflow.* under an unknown top-level key: left out whole, ADR-015) and the long key
+    // ctxflow.unknown_top (nested ctxflow.* under an unknown top-level key: left out whole) and the long key
     expect(spanOf(a).droppedAttributesCount).toBe(2 + 5);
     expect(spanOf(b).attributes).toHaveLength(128);
     expect(spanOf(b).droppedAttributesCount).toBe(2);

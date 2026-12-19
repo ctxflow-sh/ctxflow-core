@@ -7,7 +7,7 @@ import (
 	"unicode"
 )
 
-// CodeToken is a taxonomy code as a whole name segment: S1..S11, C1, M3, N2.
+// CodeToken is a taxonomy code as a whole name segment: a letter among S, C, M, N followed by one or two digits.
 var CodeToken = regexp.MustCompile(`^[SCMNscmn][0-9]{1,2}$`)
 
 // SplitName splits an identifier into its words: on underscores and on lower-to-upper case changes. Digits stay with

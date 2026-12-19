@@ -55,8 +55,8 @@ quality:
 quality-update:
 	(cd tools/quality && go run . -root ../.. -update)
 
-# Names and text that must read as human: the humannames analyzer (taxonomy codes and numbered variants in Go names,
-# file names, old-server comments, odd characters) through go vet, and the same rules for the names in queries*.sql.
+# Readable domain names: the humannames analyzer (taxonomy codes and numbered variants in Go names,
+# file names, typographic or invisible characters) through go vet, and the same rules for the names in queries*.sql.
 # It fails while the tree has hits, so `check` does not run it yet; it joins `check` once the tree is clean.
 HUMANCHECK_FLAGS := -tags testbuild
 human-check:
