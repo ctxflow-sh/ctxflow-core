@@ -266,13 +266,15 @@ func RecentSpan(name string, attrs ...KeyValue) map[string]any {
 const DefaultTrace = "0af7651916cd43dd8448eb211c80319c"
 
 // WireSpanOptions is a span with explicit ids and the nanosecond texts as they travel. The zero value is the smallest
-// valid span: trace DefaultTrace, name "work", kind 1, one second from 1700000000 s, no attributes, status unset.
+// valid span: trace DefaultTrace, name "work", kind 1, one second from 1700000000 s. Like a client that leaves out
+// what it does not set, WireSpan writes parentSpanId, attributes, events, links and status only when the caller sets them
+// (an empty non-nil list is written as an empty list).
 type WireSpanOptions struct {
 	TraceID, SpanID, ParentSpanID, Name string
 	Kind                                int
 	// Start and End are the OTLP nanosecond texts.
 	Start, End string
-	// Status is {code, message}; default {code: 0}.
+	// Status is {code, message}; nil leaves it out.
 	Status map[string]any
 	// DroppedAttributes is droppedAttributesCount; nil leaves it out.
 	DroppedAttributes *int
@@ -288,19 +290,29 @@ func WireSpan(o WireSpanOptions) OTLPSpan {
 		}
 		return v
 	}
-	kind, status := o.Kind, o.Status
+	kind := o.Kind
 	if kind == 0 {
 		kind = 1
 	}
-	if status == nil {
-		status = map[string]any{"code": 0}
-	}
 	span := OTLPSpan{
-		"traceId": orDefault(o.TraceID, DefaultTrace), "spanId": o.SpanID, "parentSpanId": o.ParentSpanID,
-		"name": orDefault(o.Name, "work"), "kind": kind,
+		"traceId": orDefault(o.TraceID, DefaultTrace), "spanId": o.SpanID, "name": orDefault(o.Name, "work"), "kind": kind,
 		"startTimeUnixNano": orDefault(o.Start, "1700000000000000000"),
 		"endTimeUnixNano":   orDefault(o.End, "1700000001000000000"),
-		"attributes":        orEmpty(o.Attributes), "events": orEmpty(o.Events), "links": orEmpty(o.Links), "status": status,
+	}
+	if o.ParentSpanID != "" {
+		span["parentSpanId"] = o.ParentSpanID
+	}
+	if o.Attributes != nil {
+		span["attributes"] = o.Attributes
+	}
+	if o.Events != nil {
+		span["events"] = o.Events
+	}
+	if o.Links != nil {
+		span["links"] = o.Links
+	}
+	if o.Status != nil {
+		span["status"] = o.Status
 	}
 	if o.DroppedAttributes != nil {
 		span["droppedAttributesCount"] = *o.DroppedAttributes

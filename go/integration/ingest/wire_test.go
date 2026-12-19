@@ -19,7 +19,8 @@ const (
 	wireRPCExhausted       = 8
 )
 
-// wireSpan is harness.WireSpan with the defaults of the wire tests: span id 1111111111111111, name "w".
+// wireSpan is harness.WireSpan with the defaults of the wire tests: span id 1111111111111111, name "w", an empty parent
+// span id, no attributes and status code 0, all written.
 func wireSpan(o harness.WireSpanOptions) harness.OTLPSpan {
 	if o.SpanID == "" {
 		o.SpanID = "1111111111111111"
@@ -27,7 +28,17 @@ func wireSpan(o harness.WireSpanOptions) harness.OTLPSpan {
 	if o.Name == "" {
 		o.Name = "w"
 	}
-	return harness.WireSpan(o)
+	if o.Attributes == nil {
+		o.Attributes = []harness.KeyValue{}
+	}
+	if o.Status == nil {
+		o.Status = map[string]any{"code": 0}
+	}
+	span := harness.WireSpan(o)
+	if o.ParentSpanID == "" {
+		span["parentSpanId"] = ""
+	}
+	return span
 }
 
 // wireExport is one export request with the spans (one default span when none is given).
