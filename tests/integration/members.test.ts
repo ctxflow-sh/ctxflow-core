@@ -204,7 +204,9 @@ describe("L4 roles and the last owner", () => {
     const rolesNow = async () =>
       Object.fromEntries(
         (
-          await admin`select id, role from member where organization_id = ${t.tenantId}`
+          await admin<
+            { id: string; role: string }[]
+          >`select id, role from member where organization_id = ${t.tenantId}`
         ).map((r) => [r.id, r.role]),
       );
     expect(await rolesNow()).toEqual({
