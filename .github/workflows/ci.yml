@@ -205,7 +205,7 @@ jobs:
   # Upgrade test: a database with data, created by the image of the previous release, is upgraded by the
   # image of this commit (migrations, rebuild, reads). Needs Docker, so it builds the image here. It only runs
   # when PREVIOUS_VERSION is 0.7.0 or later (the Go core): no earlier release has a path to the Go core, so
-  # until a release after 0.7.0 exists every step below is skipped and the job passes.
+  # with an earlier PREVIOUS_VERSION every step below is skipped and the job passes.
   upgrade:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
@@ -215,7 +215,7 @@ jobs:
       packages: read
     env:
       # The previous release (tag v$PREVIOUS_VERSION, image ghcr.io/ctxflow-sh/ctxflow-core:$PREVIOUS_VERSION). Update it when a release is cut.
-      # Below 0.7.0 (or empty) the job skips its steps; it starts to run once this is 0.7.0 or later, from the 0.7.1 release.
+      # Below 0.7.0 (or empty) the job skips its steps; it runs when this is 0.7.0 or later.
       PREVIOUS_VERSION: 0.6.0
       # Prefix of the containers and networks of the test: the cleanup step removes what a cancelled run left.
       CTXFLOW_UPGRADE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -233,7 +233,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Upgrade test skipped: PREVIOUS_VERSION='$PREVIOUS_VERSION' is below 0.7.0, the first release of the Go core. It runs once a release after 0.7.0 exists and PREVIOUS_VERSION names it."
+            echo "::notice::Upgrade test skipped: PREVIOUS_VERSION='$PREVIOUS_VERSION' is below 0.7.0, the first release of the Go core. It runs when PREVIOUS_VERSION is 0.7.0 or later."
           fi
       - uses: pnpm/action-setup@v6
         if: steps.gate.outputs.run == 'true'
