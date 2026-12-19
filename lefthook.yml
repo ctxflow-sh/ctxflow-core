@@ -1,0 +1,34 @@
+# Git hooks (https://lefthook.dev). `pnpm install` installs them; skip them in an emergency with `LEFTHOOK=0 git commit`.
+# They only touch the staged files and never run tests: CI runs the full checks.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: web
+      group:
+        piped: true
+        jobs:
+          - name: prettier
+            glob: "*.{ts,mts,cts,vue,js,mjs,json,jsonc,md,css,html,yml,yaml}"
+            run: pnpm exec prettier --write --ignore-unknown {staged_files}
+            stage_fixed: true
+          - name: eslint
+            glob: "*.{ts,mts,cts,vue}"
+            run: pnpm exec eslint --max-warnings 0 --no-warn-ignored {staged_files}
+    - name: go
+      root: go/
+      group:
+        piped: true
+        jobs:
+          # Builds the golangci-lint binary with the repo's plugins; cached by a stamp, so it only rebuilds when its inputs change.
+          - name: build-lint
+            glob: "*.go"
+            run: make lint-bin
+          # Follows go/.golangci.yml, so a change of its formatters applies by itself.
+          - name: fmt
+            glob: "*.go"
+            run: ./bin/custom-gcl fmt {staged_files}
+            stage_fixed: true
+          # Lints the packages of the staged files, not the whole module.
+          - name: lint
+            glob: "*.go"
+            run: ./bin/custom-gcl run $(printf '%s\n' {staged_files} | xargs -n1 dirname | sort -u | sed 's|^|./|')
