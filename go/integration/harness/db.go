@@ -24,7 +24,13 @@ func Exec(t testing.TB, sql string, args ...any) {
 // columns, or a scalar for a one-column query.
 func Rows[T any](t testing.TB, sql string, args ...any) []T {
 	t.Helper()
-	rows, err := adminPool.Query(context.Background(), sql, args...)
+	return RowsOn[T](t, adminPool, sql, args...)
+}
+
+// RowsOn is Rows on another database (see EmptyInstance.Pool).
+func RowsOn[T any](t testing.TB, db *pgxpool.Pool, sql string, args ...any) []T {
+	t.Helper()
+	rows, err := db.Query(context.Background(), sql, args...)
 	if err != nil {
 		t.Fatalf("query %q: %v", sql, err)
 	}
@@ -43,7 +49,13 @@ func Rows[T any](t testing.TB, sql string, args ...any) []T {
 // One is Rows for a query that must return exactly one row.
 func One[T any](t testing.TB, sql string, args ...any) T {
 	t.Helper()
-	rows := Rows[T](t, sql, args...)
+	return OneOn[T](t, adminPool, sql, args...)
+}
+
+// OneOn is One on another database (see EmptyInstance.Pool).
+func OneOn[T any](t testing.TB, db *pgxpool.Pool, sql string, args ...any) T {
+	t.Helper()
+	rows := RowsOn[T](t, db, sql, args...)
 	if len(rows) != 1 {
 		t.Fatalf("query %q: want 1 row, got %d", sql, len(rows))
 	}

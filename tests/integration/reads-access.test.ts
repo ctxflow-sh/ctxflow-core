@@ -105,7 +105,7 @@ const EXCLUDED: Record<string, string> = {
   getHealth: "reads-instance.test.ts",
   getIngestHealth: "reads-instance.test.ts",
   getLegalLinks: "reads-instance.test.ts",
-  getAuthProviders: "auth-methods.test.ts",
+  getAuthProviders: "go/integration/auth",
   getRebuildStatus: "instance block",
   getDemoAgentStatus: "demo-agent block",
   getEntitlements: "entitlements block",
