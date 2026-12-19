@@ -35,7 +35,7 @@ type erasureSuite struct {
 	around string
 }
 
-// items reads a list of the environment in the window.
+// readItems reads a list of the environment in the window.
 func readItems[T any](t *testing.T, e *erasureSuite, route, extra string) []T {
 	t.Helper()
 	path := "/api/v1/environments/" + e.env.EnvironmentID + "/" + route + "?" + e.around + extra
@@ -77,7 +77,7 @@ func (a *accessSuite) pendingErasure(t *testing.T) {
 	// a window around now: the scenario is received now and nothing moves its receipt time
 	e := &erasureSuite{
 		accessSuite: a, env: harness.SeedEnvironment(t, a.w.A.Tenant, "erasure"),
-		around: "from=" + isoMs(now.Add(-24*time.Hour)) + "&to=" + isoMs(now.Add(time.Hour)),
+		around: "from=" + harness.ISOText(now.Add(-24*time.Hour)) + "&to=" + harness.ISOText(now.Add(time.Hour)),
 	}
 	harness.IngestErasureScenario(t, a.s, e.env, now)
 	t.Run("shows both users, then hides carol's lists and details at once, and shows them again after the cancel", e.hidesAndRestores)
@@ -120,11 +120,7 @@ func (e *erasureSuite) hidesAndRestores(t *testing.T) {
 	// the other user's turn is untouched
 	turn := harness.OK[harness.TurnDetail](t, harness.Get(t, e.s, e.owner,
 		"/api/v1/environments/"+e.env.EnvironmentID+"/turns/"+turnRef(harness.ErasureDave)))
-	names := make([]string, len(turn.ToolCalls))
-	for i, c := range turn.ToolCalls {
-		names[i] = c.ToolName
-	}
-	harness.Equal(t, "tool calls of dave", names, []string{"t_dave"})
+	harness.Equal(t, "tool calls of dave", harness.Pluck(turn.ToolCalls, func(c harness.ToolCall) string { return c.ToolName }), []string{"t_dave"})
 
 	harness.API(t, e.s, e.owner, http.MethodPost, erase+"/cancel", map[string]any{"userId": "carol"}).RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "lists after the cancel", e.lists(t), before)

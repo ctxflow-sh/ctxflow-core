@@ -137,7 +137,7 @@ func EventHash(t testing.TB, row EventRow, previous string, tenant Tenant) strin
 		"kind":        row.Kind,
 		"payload":     decodeNumbers(t, row.Payload),
 		"project":     tenant.ProjectID,
-		"receivedAt":  row.ReceivedAt.UTC().Truncate(time.Millisecond).Format("2006-01-02T15:04:05.000Z"),
+		"receivedAt":  ISOText(row.ReceivedAt),
 		"seq":         json.Number(strconv.Itoa(row.Seq)),
 		"tenant":      tenant.TenantID,
 		"v":           json.Number("1"),

@@ -49,7 +49,7 @@ func (l *lineageSuite) lineage(t *testing.T) map[string]any {
 func TestLineageTenantIsolation(t *testing.T) {
 	l := &lineageSuite{s: harness.StartServer(t)}
 	l.a = harness.IngestFixture(t, l.s, "ctxobs", harness.IngestOptions{})
-	l.cookie = harness.Credential{Cookie: harness.SeedSession(t, l.a)}
+	l.cookie = harness.OwnerCredential(t, l.a)
 	type chunkRead struct {
 		TurnRef  string `db:"turn_ref"`
 		ItemRef  string `db:"item_ref"`

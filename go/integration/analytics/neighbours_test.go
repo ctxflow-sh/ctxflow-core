@@ -46,11 +46,7 @@ func TestTurnNeighbours(t *testing.T) {
 
 // turnRefs lists the refs of the turns.
 func turnRefs(turns []turnSummary) []string {
-	refs := make([]string, len(turns))
-	for i, turn := range turns {
-		refs[i] = turn.Ref
-	}
-	return refs
+	return harness.Pluck(turns, func(turn turnSummary) string { return turn.Ref })
 }
 
 // readNeighbours reads the neighbours of the turn n of the environment; radius 0 sends none (the default).

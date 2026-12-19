@@ -28,7 +28,7 @@ func TestConversationTitleNewest(t *testing.T) {
 	s := harness.StartServer(t)
 	t.Run("both screens show the title declared by the span received last (arrival order, not event time)", func(t *testing.T) {
 		tenant := harness.SeedTenant(t, "title-newest")
-		owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+		owner := harness.OwnerCredential(t, tenant)
 		for _, body := range []map[string]any{
 			// Conversation "in-order": the older title arrives first.
 			titledTurn(1, 0, "conv-in-order", "Old title"), titledTurn(2, 1, "conv-in-order", "New title"),

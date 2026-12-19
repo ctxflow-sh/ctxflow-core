@@ -68,10 +68,7 @@ func retrievalTwins(suffix, callID string, from int) []harness.SpanSpec {
 
 // callKeys lists the distinct call keys of the tool calls, sorted.
 func callKeys(turn harness.TurnDetail) []string {
-	keys := make([]string, len(turn.ToolCalls))
-	for i, c := range turn.ToolCalls {
-		keys[i] = c.CallKey
-	}
+	keys := harness.Pluck(turn.ToolCalls, func(c harness.ToolCall) string { return c.CallKey })
 	return slices.Compact(slices.Sorted(slices.Values(keys)))
 }
 
@@ -79,51 +76,30 @@ type mergeSuite struct {
 	s *harness.Server
 }
 
-// mergeCase is a case of the tool call merges, and mergeGroup the describe block that holds it.
-type (
-	mergeCase struct {
-		name string
-		run  func(*testing.T)
-	}
-	mergeGroup struct {
-		title string
-		cases []mergeCase
-	}
-)
-
 func TestToolCallMerges(t *testing.T) {
 	m := &mergeSuite{s: harness.StartServer(t)}
-	groups := []mergeGroup{
-		{"one call is one call; two calls are two calls", []mergeCase{
-			{"pairs OpenInference retriever twins by gen_ai.tool.call.id", m.pairsTwins},
-			{"keeps a nested tool call with the same name and another id as its own call", m.keepsNested},
-		}},
-		{"a LlamaIndex agent whose tool retrieves", []mergeCase{
-			{"keeps the retrievals of the tool in the call of the tool", m.keepsRetrievals},
-			{"lists a tool that retrieves as a tool and its chunks as documents", m.listsToolAsTool},
-			{"lists a bare retrieval with no tool as documents only", m.listsBareRetrieval},
-			{"names the agent only when a span declares it", m.namesAgent},
-		}},
-		{"a GenAI execute_tool span that wraps an MCP request", []mergeCase{{"is one call with the MCP client and server rows", m.mcpWrap}}},
-		{"the status of a finished turn and tool call", []mergeCase{{"reads ok when the span left its status unset, and error when it failed", m.status}}},
-	}
-	for _, g := range groups {
-		t.Run(g.title, func(t *testing.T) {
-			for _, c := range g.cases {
-				t.Run(c.name, c.run)
-			}
-		})
-	}
+	t.Run("one call is one call; two calls are two calls", func(t *testing.T) {
+		t.Run("pairs OpenInference retriever twins by gen_ai.tool.call.id", m.pairsTwins)
+		t.Run("keeps a nested tool call with the same name and another id as its own call", m.keepsNested)
+	})
+	t.Run("a LlamaIndex agent whose tool retrieves", func(t *testing.T) {
+		t.Run("keeps the retrievals of the tool in the call of the tool", m.keepsRetrievals)
+		t.Run("lists a tool that retrieves as a tool and its chunks as documents", m.listsToolAsTool)
+		t.Run("lists a bare retrieval with no tool as documents only", m.listsBareRetrieval)
+		t.Run("names the agent only when a span declares it", m.namesAgent)
+	})
+	t.Run("a GenAI execute_tool span that wraps an MCP request", func(t *testing.T) {
+		t.Run("is one call with the MCP client and server rows", m.mcpWrap)
+	})
+	t.Run("the status of a finished turn and tool call", func(t *testing.T) {
+		t.Run("reads ok when the span left its status unset, and error when it failed", m.status)
+	})
 }
 
 func (m *mergeSuite) pairsTwins(t *testing.T) {
 	same := turnOf(t, m.s, "merge-oi-same", "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", append([]harness.SpanSpec{mergeTurn(5000)}, retrievalTwins("01", "call-1", 100)...))
 	harness.Equal(t, "call keys of the twins", callKeys(same), []string{"pair:call-1"})
-	pairs := make([]string, len(same.ToolCalls))
-	for i, c := range same.ToolCalls {
-		pairs[i] = c.PairID
-	}
-	harness.Equal(t, "pair ids of the twins", pairs, []string{"call-1", "call-1"})
+	harness.Equal(t, "pair ids of the twins", harness.Pluck(same.ToolCalls, func(c harness.ToolCall) string { return c.PairID }), []string{"call-1", "call-1"})
 
 	spans := append([]harness.SpanSpec{mergeTurn(5000)}, retrievalTwins("01", "call-1", 100)...)
 	distinct := turnOf(t, m.s, "merge-oi-diff", "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2", append(spans, retrievalTwins("02", "call-2", 1000)...))
@@ -142,10 +118,7 @@ func (m *mergeSuite) keepsNested(t *testing.T) {
 		ask("d000000000000001", "a000000000000001", "ask-outer", 100, 4000),
 		ask("d000000000000002", "d000000000000001", "ask-inner", 200, 3000),
 	})
-	rows := make([]string, len(turn.ToolCalls))
-	for i, c := range turn.ToolCalls {
-		rows[i] = fmt.Sprintf("%s %s %s", c.ID, c.PairID, c.CallKey)
-	}
+	rows := harness.Pluck(turn.ToolCalls, func(c harness.ToolCall) string { return fmt.Sprintf("%s %s %s", c.ID, c.PairID, c.CallKey) })
 	slices.Sort(rows)
 	harness.Equal(t, "calls [id, pairId, callKey]", rows, []string{
 		"d000000000000001 ask-outer pair:ask-outer", "d000000000000002 ask-inner pair:ask-inner",
@@ -189,10 +162,7 @@ func (m *mergeSuite) keepsRetrievals(t *testing.T) {
 	}
 	harness.Equal(t, "names of the tool rows", tools, []string{"lookup_policy"})
 	// The items are on one retrieval row; the retriever it wraps adds no item.
-	rows := make([]string, len(turn.ToolCalls))
-	for i, c := range turn.ToolCalls {
-		rows[i] = fmt.Sprintf("%s %s %d", c.ID, c.Kind, len(c.ContextItems))
-	}
+	rows := harness.Pluck(turn.ToolCalls, func(c harness.ToolCall) string { return fmt.Sprintf("%s %s %d", c.ID, c.Kind, len(c.ContextItems)) })
 	harness.Equal(t, "rows [id, kind, items]", rows, []string{"a000000000000005 tool 0", "a000000000000006 retrieval 2", "a000000000000007 retrieval 0"})
 }
 

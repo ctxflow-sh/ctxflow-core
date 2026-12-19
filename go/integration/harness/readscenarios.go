@@ -170,6 +170,15 @@ func chunkTurnSpans(c chunkTurn) []scenarioSpan {
 	return spans
 }
 
+// ChunkTurnRequest is the OTLP request of a turn of the trace label n that starts at the instant at (RFC 3339): an agent
+// turn, one LLM call and one retrieval tool call per entry of retrievals, each returning its items as {id, source} ("" as
+// the source declares none).
+func ChunkTurnRequest(n int, at time.Time, retrievals ...[][2]string) map[string]any {
+	return scenarioRequest(chunkTurnSpans(chunkTurn{
+		n: n, at: at.UTC().Format("2006-01-02T15:04:05.000Z"), conversation: "s-" + strconv.Itoa(n), model: "test-model", retrievals: retrievals,
+	}))
+}
+
 // The trace labels of the turns of the chunk scenario.
 const (
 	ChunkTurn1 = 1
@@ -497,7 +506,7 @@ const (
 func IngestErasureScenario(t testing.TB, s *Server, tenant Tenant, now time.Time) {
 	t.Helper()
 	ago := func(hours time.Duration) string {
-		return now.Add(-hours * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
+		return ISOText(now.Add(-hours * time.Hour))
 	}
 	tool := func(name string) toolCall {
 		return toolCall{label: 3, tool: name, from: 100, to: 400, ops: []string{"http-get"}}

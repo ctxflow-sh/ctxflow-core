@@ -67,7 +67,7 @@ func TestEnvironmentHealthLastTurn(t *testing.T) {
 	s := harness.StartServer(t)
 	t.Run("lastTurnAt is the start of the newest turn, whatever order the turns arrived in", func(t *testing.T) {
 		tenant := harness.SeedTenant(t, "last-turn")
-		owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+		owner := harness.OwnerCredential(t, tenant)
 		// The newest turn (hour 5) arrives first, an older one (hour 0) last: the last received is not the newest.
 		for _, turn := range []struct{ n, hour int }{{1, 5}, {2, 2}, {3, 0}} {
 			harness.IngestOK(t, s, tenant.Secret, harness.ExportOf(agentTurnResource(turn.n, turn.hour)))
@@ -76,7 +76,7 @@ func TestEnvironmentHealthLastTurn(t *testing.T) {
 	})
 	t.Run("lastTurnAt stays the newest turn after a backfill of many older turns received later", func(t *testing.T) {
 		tenant := harness.SeedTenant(t, "last-turn-backfill")
-		owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+		owner := harness.OwnerCredential(t, tenant)
 		harness.IngestOK(t, s, tenant.Secret, harness.ExportOf(agentTurnResource(1, 50)))
 		// One request with 40 older turns, all received after the newest one.
 		backfill := make([]map[string]any, 40)

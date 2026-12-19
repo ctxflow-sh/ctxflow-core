@@ -10,9 +10,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// isoMs is the time as an API takes it in a query: UTC, milliseconds.
-func isoMs(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z") }
-
 // traceRow is a trace of the trace list and spanRow a span of the span list, as these tests read them.
 type (
 	traceRow struct {
@@ -32,7 +29,7 @@ func (a *accessSuite) receiptWindow(t *testing.T) {
 		harness.IngestChunkTurn(t, a.s, env, harness.ChunkTurn4)
 		base := "/api/v1/environments/" + env.EnvironmentID
 		now := time.Now()
-		around := "from=" + isoMs(now.Add(-time.Hour)) + "&to=" + isoMs(now.Add(time.Hour))
+		around := "from=" + harness.ISOText(now.Add(-time.Hour)) + "&to=" + harness.ISOText(now.Add(time.Hour))
 		for _, route := range []string{"traces", "spans"} {
 			byEvent := harness.OK[page[map[string]any]](t, harness.Get(t, a.s, a.owner, base+"/"+route+"?"+harness.RangeD2.Query()))
 			harness.Equal(t, route+" in the window of the event time", byEvent.Items, []map[string]any{})
@@ -48,10 +45,7 @@ func (a *accessSuite) receiptWindow(t *testing.T) {
 
 // keysOf lists the keys the function makes of the items, sorted.
 func keysOf[T any](items []T, key func(T) string) []string {
-	keys := make([]string, len(items))
-	for i, item := range items {
-		keys[i] = key(item)
-	}
+	keys := harness.Pluck(items, key)
 	slices.Sort(keys)
 	return keys
 }

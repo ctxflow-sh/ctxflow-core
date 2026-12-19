@@ -23,13 +23,9 @@ func ingestSpans() []harness.PipelineSpan {
 
 func TestIngestionEvents(t *testing.T) {
 	s := harness.StartServer(t)
-	cases := map[string]func(*testing.T, *harness.Server){
-		"shows index writes and source reads with first and last seen, once per span, and isolates tenants": showsIngestionEvents,
-	}
 	t.Run("ingestion events: ingest.upsert, ingest.delete and ingest.parse (POST /v1/traces)", func(t *testing.T) {
-		for name, run := range cases {
-			t.Run(name, func(t *testing.T) { run(t, s) })
-		}
+		t.Run("shows index writes and source reads with first and last seen, once per span, and isolates tenants",
+			func(t *testing.T) { showsIngestionEvents(t, s) })
 	})
 }
 
@@ -38,6 +34,14 @@ type stepRow struct {
 	StepKind string   `db:"step_kind"`
 	SourceID *string  `db:"source_id"`
 	Chunks   []string `db:"chunks"`
+}
+
+// signalRow is a signal of the capabilities of an environment.
+type signalRow struct {
+	Signal    string  `json:"signal"`
+	Present   bool    `json:"present"`
+	FirstSeen *string `json:"firstSeen"`
+	LastSeen  *string `json:"lastSeen"`
 }
 
 // signalSeen is whether the signal is present in the capabilities of the environment, and its first and last time.
@@ -49,26 +53,16 @@ type signalSeen struct {
 func seenOf(t *testing.T, s *harness.Server, cred harness.Credential, environmentID, id string) signalSeen {
 	t.Helper()
 	capabilities := harness.OK[struct {
-		Signals []struct {
-			Signal    string  `json:"signal"`
-			Present   bool    `json:"present"`
-			FirstSeen *string `json:"firstSeen"`
-			LastSeen  *string `json:"lastSeen"`
-		} `json:"signals"`
+		Signals []signalRow `json:"signals"`
 	}](t, harness.Get(t, s, cred, "/api/v1/environments/"+environmentID+"/capabilities"))
-	for _, signal := range capabilities.Signals {
-		if signal.Signal == id {
-			return signalSeen{signal.Present, signal.FirstSeen, signal.LastSeen}
-		}
-	}
-	t.Fatalf("no signal %s", id)
-	return signalSeen{}
+	signal := harness.Find(t, capabilities.Signals, "signal "+id, func(s signalRow) bool { return s.Signal == id })
+	return signalSeen{signal.Present, signal.FirstSeen, signal.LastSeen}
 }
 
 func showsIngestionEvents(t *testing.T, s *harness.Server) {
-	a, cookie := harness.SeedOwnedTenant(t, "ingest-events")
+	a := harness.SeedTenant(t, "ingest-events")
 	b := harness.SeedEnvironment(t, a, "ingest-events-other")
-	cred := harness.Credential{Cookie: cookie}
+	cred := harness.OwnerCredential(t, a)
 	harness.IngestOK(t, s, a.Secret, harness.PipelineBody(ingestSpans()...))
 
 	steps := harness.Rows[stepRow](t, `

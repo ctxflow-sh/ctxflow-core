@@ -5,6 +5,7 @@ package trace
 import (
 	"cmp"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -206,7 +207,7 @@ func (e suite) pagedRefs(t *testing.T, o owned, endpoint, sortName string, total
 	for {
 		path := fmt.Sprintf("%s/%s?sort=%s&limit=2", base(o.tenant), endpoint, sortName)
 		if cursor != "" {
-			path += "&cursor=" + escape(cursor)
+			path += "&cursor=" + url.QueryEscape(cursor)
 		}
 		p := e.page(t, o.cred, path)
 		for _, it := range p.Items {

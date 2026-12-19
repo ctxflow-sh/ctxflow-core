@@ -49,7 +49,7 @@ func dedupSpans() []harness.SpanSpec {
 	}
 }
 
-// callRow is a tool call of a turn as the rebuild test compares it.
+// callSummary is a tool call of a turn as the rebuild test compares it.
 type callSummary struct {
 	Tool, Side string
 }
@@ -67,7 +67,7 @@ func TestSpanReadAfterRebuild(t *testing.T) {
 	})
 }
 
-// turnsOf lists the calls and the items of turns, as the compare of the two builds reads them.
+// callsAndItems lists the calls and the items of turns, as the compare of the two builds reads them.
 func callsAndItems(turns []harness.TurnDetail) (calls []callSummary, items []itemSummary) {
 	for _, turn := range turns {
 		for _, c := range turn.ToolCalls {

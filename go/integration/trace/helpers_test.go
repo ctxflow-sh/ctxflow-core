@@ -8,11 +8,9 @@ package trace
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
@@ -67,13 +65,13 @@ type suite struct {
 }
 
 // upload sends the spans, a hundred to a request, from the service defaultService.
-func (u suite) upload(t *testing.T, tenant harness.Tenant, spans ...harness.OTLPSpan) {
+func (e suite) upload(t *testing.T, tenant harness.Tenant, spans ...harness.OTLPSpan) {
 	t.Helper()
-	u.uploadFrom(t, tenant, defaultService, spans...)
+	e.uploadFrom(t, tenant, defaultService, spans...)
 }
 
 // uploadFrom sends the spans, a hundred to a request, from the service ("" sends no service.name).
-func (u suite) uploadFrom(t *testing.T, tenant harness.Tenant, service string, spans ...harness.OTLPSpan) {
+func (e suite) uploadFrom(t *testing.T, tenant harness.Tenant, service string, spans ...harness.OTLPSpan) {
 	t.Helper()
 	var resource []harness.KeyValue
 	if service != "" {
@@ -81,7 +79,7 @@ func (u suite) uploadFrom(t *testing.T, tenant harness.Tenant, service string, s
 	}
 	for start := 0; start < len(spans); start += 100 {
 		batch := spans[start:min(start+100, len(spans))]
-		harness.IngestOK(t, u.s, tenant.Secret, harness.ExportRequest(harness.ExportOptions{
+		harness.IngestOK(t, e.s, tenant.Secret, harness.ExportRequest(harness.ExportOptions{
 			Resource: resource, Scope: map[string]any{"name": "integration-scope", "version": "1.2"}, Spans: batch,
 		}))
 	}
@@ -123,9 +121,9 @@ type itemPage struct {
 }
 
 // page reads the route as the credential, requires 200 and decodes the page.
-func (u suite) page(t *testing.T, cred harness.Credential, path string) itemPage {
+func (e suite) page(t *testing.T, cred harness.Credential, path string) itemPage {
 	t.Helper()
-	return harness.Decode[itemPage](t, harness.Get(t, u.s, cred, path).RequireStatus(t, http.StatusOK))
+	return harness.Decode[itemPage](t, harness.Get(t, e.s, cred, path).RequireStatus(t, http.StatusOK))
 }
 
 // base is the route of the environment of the tenant.
@@ -140,12 +138,9 @@ type owned struct {
 // setup seeds a tenant and a session of its owner.
 func setup(t *testing.T, label string) owned {
 	t.Helper()
-	tenant, cookie := harness.SeedOwnedTenant(t, label)
-	return owned{tenant, harness.Credential{Cookie: cookie}}
+	tenant := harness.SeedTenant(t, label)
+	return owned{tenant, harness.OwnerCredential(t, tenant)}
 }
-
-// escape is url.QueryEscape.
-func escape(text string) string { return url.QueryEscape(text) }
 
 // requireCursor returns the next cursor of the page; the test fails when it has none.
 func requireCursor(t *testing.T, p itemPage) string {
@@ -155,6 +150,3 @@ func requireCursor(t *testing.T, p itemPage) string {
 	}
 	return *p.NextCursor
 }
-
-// isoMs is the time as an API takes it in a query: UTC, milliseconds.
-func isoMs(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z") }

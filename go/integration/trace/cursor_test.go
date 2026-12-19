@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -72,8 +73,8 @@ func (e suite) cursors(t *testing.T) {
 	if len(persisted) != 2 {
 		t.Fatalf("%d span rows, want 2", len(persisted))
 	}
-	from, to := isoMs(persisted[0].At.Add(-time.Second)), isoMs(persisted[1].At.Add(time.Second))
-	window := "&from=" + escape(from) + "&to=" + escape(to)
+	from, to := harness.ISOText(persisted[0].At.Add(-time.Second)), harness.ISOText(persisted[1].At.Add(time.Second))
+	window := "&from=" + url.QueryEscape(from) + "&to=" + url.QueryEscape(to)
 	for _, endpoint := range []string{"spans", "traces"} {
 		for _, sort := range []string{"newest", "oldest", "duration_desc"} {
 			e.legacyCursor(t, o, endpoint, sort, from, to, window)
@@ -122,7 +123,7 @@ func (e suite) legacyCursor(t *testing.T, o owned, endpoint, sort, from, to, win
 		"v": 1, "environmentId": o.tenant.EnvironmentID, "type": typ, "window": map[string]string{"from": from, "to": to},
 		"filters": string(filters), "sort": sort, "value": value, "ref": ref,
 	})
-	r := harness.Get(t, e.s, o.cred, path+"&cursor="+escape(old))
+	r := harness.Get(t, e.s, o.cred, path+"&cursor="+url.QueryEscape(old))
 	harness.AssertCode(t, r, http.StatusBadRequest, "VALIDATION")
 }
 
@@ -148,7 +149,7 @@ func (e suite) v2Cursor(t *testing.T, o owned, endpoint, sort, longName, longSer
 			t.Errorf("%s %s: the cursor holds %.20q", endpoint, sort, leaked)
 		}
 	}
-	harness.Equal(t, "second page", len(e.page(t, o.cred, path+"&cursor="+escape(cursor)).Items), 1)
+	harness.Equal(t, "second page", len(e.page(t, o.cred, path+"&cursor="+url.QueryEscape(cursor)).Items), 1)
 	otherType := "trace"
 	if endpoint == "traces" {
 		otherType = "span"
@@ -157,10 +158,10 @@ func (e suite) v2Cursor(t *testing.T, o owned, endpoint, sort, longName, longSer
 		"version 3": with(decoded, "v", 3), "other type": with(decoded, "type", otherType),
 		"NaN key": with(decoded, "key", map[string]any{"kind": "number", "value": "NaN"}),
 	} {
-		e.rejects(t, o, path+"&cursor="+escape(encodeCursor(t, malformed)), endpoint+" "+sort+" "+name)
+		e.rejects(t, o, path+"&cursor="+url.QueryEscape(encodeCursor(t, malformed)), endpoint+" "+sort+" "+name)
 	}
-	e.rejects(t, o, strings.Replace(path, "sort="+sort, "sort=name_desc", 1)+"&cursor="+escape(cursor), endpoint+" "+sort+" other sort")
-	e.rejects(t, o, strings.Replace(path, "q=Long", "q=other", 1)+"&cursor="+escape(cursor), endpoint+" "+sort+" other query")
+	e.rejects(t, o, strings.Replace(path, "sort="+sort, "sort=name_desc", 1)+"&cursor="+url.QueryEscape(cursor), endpoint+" "+sort+" other sort")
+	e.rejects(t, o, strings.Replace(path, "q=Long", "q=other", 1)+"&cursor="+url.QueryEscape(cursor), endpoint+" "+sort+" other query")
 }
 
 // cursorOfDeletedAnchor requires that a cursor whose anchor row is gone is refused, and that the refusal changes no
@@ -174,7 +175,7 @@ func (e suite) cursorOfDeletedAnchor(t *testing.T, o owned) {
 	harness.Exec(t, `update span_rebuild_cursor set last_seq = 0 where `+cursorOf, args...)
 	before := lastSeq(t, o.tenant)
 	harness.Exec(t, `delete from span where tenant_id = $1 and trace_ref = $2 and span_ref = $3`, o.tenant.TenantID, anchor.TraceRef, anchor.SpanRef)
-	e.rejects(t, o, path+"&cursor="+escape(requireCursor(t, first)), "cursor of a deleted anchor")
+	e.rejects(t, o, path+"&cursor="+url.QueryEscape(requireCursor(t, first)), "cursor of a deleted anchor")
 	harness.Equal(t, "rebuild cursor", lastSeq(t, o.tenant), before)
 }
 
@@ -195,7 +196,7 @@ func (e suite) staleAnchor(t *testing.T, endpoint, sort, mutation string) {
 	// can be 1 ms apart and make the window 1 day + 1 ms.
 	now := time.Now()
 	from, to := now.Add(-12*time.Hour).UTC(), now.Add(12*time.Hour).UTC()
-	requestPath := base(o.tenant) + "/" + endpoint + "?sort=" + sort + "&limit=1&from=" + escape(isoMs(from)) + "&to=" + escape(isoMs(to))
+	requestPath := base(o.tenant) + "/" + endpoint + "?sort=" + sort + "&limit=1&from=" + url.QueryEscape(harness.ISOText(from)) + "&to=" + url.QueryEscape(harness.ISOText(to))
 	issued := e.page(t, o.cred, requestPath)
 	cursor := requireCursor(t, issued)
 	anchor := harness.First(t, issued.Items, endpoint)
@@ -218,6 +219,6 @@ func (e suite) staleAnchor(t *testing.T, endpoint, sort, mutation string) {
 	}
 	harness.Exec(t, `update span_rebuild_cursor set last_seq = 0 where `+cursorOf, o.tenant.TenantID, o.tenant.ProjectID, o.tenant.EnvironmentID)
 	snapshot := lastSeq(t, o.tenant)
-	e.rejects(t, o, requestPath+"&cursor="+escape(cursor), endpoint+" "+sort+" "+mutation)
+	e.rejects(t, o, requestPath+"&cursor="+url.QueryEscape(cursor), endpoint+" "+sort+" "+mutation)
 	harness.Equal(t, endpoint+" "+sort+" "+mutation+": rebuild cursor", lastSeq(t, o.tenant), snapshot)
 }

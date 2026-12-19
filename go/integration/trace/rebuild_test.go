@@ -137,7 +137,7 @@ func (e suite) rebuildsAtStart(t *testing.T) {
 	current := harness.Deref(t, projectionTag(t, tenant), "projection tag of a new chain")
 	setProjectionTag(t, tenant, "span-projection@other")
 	pending := func(s *harness.Server) rebuildPending {
-		return harness.GetJSON[rebuildPending](t, s, cookie, "/api/v1/rebuild")
+		return harness.OKExact[rebuildPending](t, harness.Get(t, s, cookie, "/api/v1/rebuild"))
 	}
 	// `manual` mode (the default): nothing runs, and the field counts the chain.
 	manual := harness.StartServer(t, harness.WithEnv("CTXFLOW_INSTANCE_ADMINS", email))

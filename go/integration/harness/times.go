@@ -5,11 +5,17 @@ import (
 	"time"
 )
 
+// ISOText is the ISO 8601 text of the instant that an API writes: UTC, milliseconds (truncated), "Z", the format of
+// JavaScript's toISOString.
+func ISOText(at time.Time) string {
+	return at.UTC().Truncate(time.Millisecond).Format("2006-01-02T15:04:05.000Z")
+}
+
 // AssertISO fails unless got is exactly the ISO 8601 text of want that an API writes (UTC, milliseconds, "Z": the
 // format of JavaScript's toISOString).
 func AssertISO(t testing.TB, what, got string, want time.Time) {
 	t.Helper()
-	if text := want.UTC().Truncate(time.Millisecond).Format("2006-01-02T15:04:05.000Z"); got != text {
+	if text := ISOText(want); got != text {
 		t.Errorf("%s: %q, want %q", what, got, text)
 	}
 }

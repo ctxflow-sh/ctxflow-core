@@ -39,7 +39,7 @@ func TestReadAPITenantIsolation(t *testing.T) {
 	i.a = harness.IngestFixture(t, s, "ctxobs", harness.IngestOptions{})
 	// Another fixture: the turn ref is the natural key, so the same trace would exist in both.
 	i.b = harness.IngestFixture(t, s, "ctxobs_sql", harness.IngestOptions{})
-	i.cookieA = harness.Credential{Cookie: harness.SeedSession(t, i.a)}
+	i.cookieA = harness.OwnerCredential(t, i.a)
 	t.Run("answers 404 for a conversation and a turn of org B asked through the environment of org A", i.foreignIDs)
 	t.Run("returns the data of org A on the same endpoints", i.ownData)
 }
@@ -61,10 +61,7 @@ func (i *isolationSuite) ownData(t *testing.T) {
 	convA, convB, turnA := firstRef(t, i.a, "conversation"), firstRef(t, i.b, "conversation"), firstRef(t, i.a, "turn")
 
 	conversations := harness.GetJSON[page[struct{ ID string }]](t, i.s, i.cookieA, base+"/conversations?"+harness.Window+"&limit=100")
-	ids := make([]string, len(conversations.Items))
-	for k, c := range conversations.Items {
-		ids[k] = c.ID
-	}
+	ids := harness.Pluck(conversations.Items, func(c struct{ ID string }) string { return c.ID })
 	if len(ids) == 0 || !slices.Contains(ids, convA) || slices.Contains(ids, convB) {
 		t.Errorf("conversations of A: %d, with its own %v and with the one of B %v", len(ids), slices.Contains(ids, convA), slices.Contains(ids, convB))
 	}

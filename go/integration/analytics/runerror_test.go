@@ -25,9 +25,9 @@ type (
 	runRow struct {
 		Ref           string `json:"ref"`
 		Status        string `json:"status"`
-		StepCount     int    `json:"stepCount"`
-		StepNameCount int    `json:"stepNameCount"`
-		FailedSteps   int    `json:"failedSteps"`
+		StepCount     *int   `json:"stepCount"`
+		StepNameCount *int   `json:"stepNameCount"`
+		FailedSteps   *int   `json:"failedSteps"`
 	}
 	runGroup struct {
 		Key        string `json:"key"`
@@ -38,11 +38,7 @@ type (
 
 // runRefs lists the refs of the runs, in order.
 func runRefs(runs []runRow) []string {
-	refs := make([]string, len(runs))
-	for i, r := range runs {
-		refs[i] = r.Ref
-	}
-	return refs
+	return harness.Pluck(runs, func(r runRow) string { return r.Ref })
 }
 
 // runDetail is the part of a pipeline run that the tests read.
@@ -112,7 +108,7 @@ func (e *runErrorSuite) assertFailedRuns(t *testing.T, owner harness.Credential,
 
 func (e *runErrorSuite) failedEverywhere(t *testing.T) {
 	tenant := harness.SeedTenant(t, "rt-run-error")
-	owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	owner := harness.OwnerCredential(t, tenant)
 	api := "/api/v1/environments/" + tenant.EnvironmentID
 	send := func(spans ...harness.OTLPSpan) {
 		harness.IngestOK(t, e.s, tenant.Secret, harness.RequestBody("svc", spans...))
@@ -150,13 +146,13 @@ func (e *runErrorSuite) failedEverywhere(t *testing.T) {
 
 func (e *runErrorSuite) noStep(t *testing.T) {
 	tenant := harness.SeedTenant(t, "rt-run-no-step")
-	owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	owner := harness.OwnerCredential(t, tenant)
 	api := "/api/v1/environments/" + tenant.EnvironmentID
 	job := jobSpan(1, 1, "solo-001", "solo")
 	job["attributes"] = []harness.KeyValue{harness.Attribute("ctxflow.pipeline.id", "solo-001"), harness.Attribute("ctxflow.pipeline.name", "solo")}
 	harness.IngestOK(t, e.s, tenant.Secret, harness.RequestBody("svc", job))
 
-	harness.Equal(t, "the runs", e.runs(t, owner, api, "&limit=50"), []runRow{{Ref: "solo-001", Status: "failed"}})
+	harness.Equal(t, "the runs", e.runs(t, owner, api, "&limit=50"), []runRow{{Ref: "solo-001", Status: "failed", StepCount: new(0), StepNameCount: new(0), FailedSteps: new(0)}})
 	harness.Equal(t, "failed runs", runRefs(e.runs(t, owner, api, "&status=failed")), []string{"solo-001"})
 	detail := harness.GetJSON[runDetail](t, e.s, owner, api+"/pipelines/solo-001")
 	assertRunError(t, detail)
@@ -168,7 +164,7 @@ func (e *runErrorSuite) noStep(t *testing.T) {
 
 func (e *runErrorSuite) markedRoot(t *testing.T) {
 	tenant := harness.SeedTenant(t, "rt-conv-marked-root")
-	owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	owner := harness.OwnerCredential(t, tenant)
 	api := "/api/v1/environments/" + tenant.EnvironmentID
 	conversation := harness.Attribute("ctxflow.conversation.id", "s-marked")
 	root := harness.NewSpan(harness.SpanOptions{Name: "GET /chat", Trace: 1, Span: 1, To: 5000, Kind: 2, Attributes: []harness.KeyValue{conversation}})

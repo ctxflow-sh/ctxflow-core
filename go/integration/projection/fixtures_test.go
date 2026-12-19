@@ -188,7 +188,7 @@ func (f *fixtureSuite) sides(t *testing.T, name string) {
 // context is unavailable and says what unlocks it.
 func (f *fixtureSuite) usage(t *testing.T, name string) {
 	tenant, usage := f.tenants[name], f.want.Usage[name]
-	cred := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	cred := harness.OwnerCredential(t, tenant)
 	base := "/api/v1/environments/" + tenant.EnvironmentID
 	f.metrics(t, name, cred, base, usage.Metrics)
 	f.omissions(t, name, cred, base, usage.Omissions)
@@ -213,10 +213,7 @@ func (f *fixtureSuite) metrics(t *testing.T, name string, cred harness.Credentia
 	t.Helper()
 	metrics := harness.OK[struct{ Metrics []metricRow }](t, harness.Get(t, f.s, cred, base+"/metrics?"+harness.Window)).Metrics
 	for id, metric := range want {
-		got := metricRow{ID: id}
-		if i := indexOf(metrics, func(m metricRow) bool { return m.ID == id }); i >= 0 {
-			got = metrics[i]
-		}
+		got := harness.Find(t, metrics, "metric "+id, func(m metricRow) bool { return m.ID == id })
 		switch {
 		case id == "stale-context" && name == "ctxobs":
 			harness.Equal(t, id, [3]any{got.Status, got.Numerator, got.Denominator}, [3]any{"available", new(0), new(71)})
@@ -237,10 +234,7 @@ func (f *fixtureSuite) omissions(t *testing.T, name string, cred harness.Credent
 	t.Helper()
 	summary := harness.OK[struct{ Kinds []omissionKind }](t, harness.Get(t, f.s, cred, base+"/omissions/summary?"+harness.Window)).Kinds
 	for kind, count := range want {
-		var got omissionKind
-		if i := indexOf(summary, func(k omissionKind) bool { return k.Kind == kind }); i >= 0 {
-			got = summary[i]
-		}
+		got := harness.Find(t, summary, "omission kind "+kind, func(k omissionKind) bool { return k.Kind == kind })
 		switch {
 		case kind == "stale_context" && name == "ctxobs":
 			harness.Equal(t, kind, [2]any{got.Status, got.Count}, [2]any{"available", new(0)})
@@ -254,15 +248,6 @@ func (f *fixtureSuite) omissions(t *testing.T, name string, cred harness.Credent
 			requireContains(t, kind, got.Reason, count.Unavailable)
 		}
 	}
-}
-
-func indexOf[T any](items []T, match func(T) bool) int {
-	for i, item := range items {
-		if match(item) {
-			return i
-		}
-	}
-	return -1
 }
 
 // requireContains fails the test unless the reason holds the text.

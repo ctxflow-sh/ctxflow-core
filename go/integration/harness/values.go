@@ -50,3 +50,12 @@ func Eventually[T any](t testing.TB, timeout time.Duration, read func() (T, bool
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// Pluck lists what pick returns for each item, in order.
+func Pluck[T, R any](items []T, pick func(T) R) []R {
+	out := make([]R, len(items))
+	for i, item := range items {
+		out[i] = pick(item)
+	}
+	return out
+}

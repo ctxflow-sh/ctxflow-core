@@ -5,6 +5,7 @@ package trace
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -77,21 +78,13 @@ func (e suite) storesUnknownSpans(t *testing.T) {
 
 // receivedAts lists the receipt times of the items.
 func receivedAts(items []item) []string {
-	times := make([]string, len(items))
-	for i, it := range items {
-		times[i] = it.ReceivedAt
-	}
-	return times
+	return harness.Pluck(items, func(it item) string { return it.ReceivedAt })
 }
 
 // durationsOf lists the durations of the items; the test fails when one has none.
 func durationsOf(t *testing.T, items []item) []float64 {
 	t.Helper()
-	out := make([]float64, len(items))
-	for i, it := range items {
-		out[i] = harness.Deref(t, it.DurationMs, "duration of "+it.Name)
-	}
-	return out
+	return harness.Pluck(items, func(it item) float64 { return harness.Deref(t, it.DurationMs, "duration of "+it.Name) })
 }
 
 // sortedCopy returns the items sorted.
@@ -121,7 +114,7 @@ func (e suite) filterBasics(t *testing.T, o owned) {
 	if len(first.Items) != 1 {
 		t.Fatalf("%d spans in a page of limit 1", len(first.Items))
 	}
-	second := e.page(t, o.cred, root+"/spans?limit=1&sort=newest&cursor="+escape(requireCursor(t, first)))
+	second := e.page(t, o.cred, root+"/spans?limit=1&sort=newest&cursor="+url.QueryEscape(requireCursor(t, first)))
 	harness.Equal(t, "window of the second page", second.Window, first.Window)
 	if got := harness.First(t, second.Items, "second page").SpanRef; got == first.Items[0].SpanRef {
 		t.Errorf("the second page repeats the span %s", got)
@@ -149,7 +142,7 @@ func (e suite) filterBasics(t *testing.T, o owned) {
 	harness.Equal(t, "trace of alpha", [3]any{traces.Items[0].TraceID, traces.Items[0].SpanCount, traces.Items[0].ErrorCount},
 		[3]any{traceHex(10), 2, 1})
 	traceFirst := e.page(t, o.cred, root+"/traces?limit=1")
-	traceSecond := e.page(t, o.cred, root+"/traces?limit=1&cursor="+escape(requireCursor(t, traceFirst)))
+	traceSecond := e.page(t, o.cred, root+"/traces?limit=1&cursor="+url.QueryEscape(requireCursor(t, traceFirst)))
 	harness.Equal(t, "window of the second page of traces", traceSecond.Window, traceFirst.Window)
 	if got := harness.First(t, traceSecond.Items, "second page of traces").TraceRef; got == harness.First(t, traceFirst.Items, "first page of traces").TraceRef {
 		t.Errorf("the second page repeats the trace %s", got)
@@ -161,13 +154,12 @@ func (e suite) filterBasics(t *testing.T, o owned) {
 func (e suite) idsOf(t *testing.T, o owned, endpoint, query string) []string {
 	t.Helper()
 	items := e.page(t, o.cred, base(o.tenant)+"/"+endpoint+"?"+query).Items
-	ids := make([]string, len(items))
-	for i, it := range items {
-		ids[i] = it.TraceID
+	ids := harness.Pluck(items, func(it item) string {
 		if endpoint == "spans" {
-			ids[i] = it.SpanID
+			return it.SpanID
 		}
-	}
+		return it.TraceID
+	})
 	slices.Sort(ids)
 	return ids
 }
@@ -178,10 +170,7 @@ func expectedIDs(endpoint string, spans, traces []int) []string {
 	if endpoint == "spans" {
 		labels, id = spans, spanHex
 	}
-	ids := make([]string, len(labels))
-	for i, label := range labels {
-		ids[i] = id(label)
-	}
+	ids := harness.Pluck(labels, id)
 	slices.Sort(ids)
 	return ids
 }
@@ -226,7 +215,7 @@ func receiptWindow(t *testing.T, tenant harness.Tenant) (instant, next, previous
 		t.Fatalf("%d rows of the span 13, want 1", len(persisted))
 	}
 	at := persisted[0].At.Truncate(time.Millisecond)
-	format := isoMs
+	format := harness.ISOText
 	return format(at), format(at.Add(time.Millisecond)), format(at.Add(-time.Millisecond))
 }
 
@@ -257,13 +246,13 @@ func (l listOf) assertWhole(t *testing.T, what string, items []item) {
 func (l listOf) searches(t *testing.T) {
 	t.Helper()
 	for _, q := range []string{"percent%_span", traceHex(102), spanHex(13)} {
-		result := l.request(t, "q="+escape(q))
+		result := l.request(t, "q="+url.QueryEscape(q))
 		if !slices.ContainsFunc(result, func(it item) bool { return it.TraceID == traceHex(102) }) {
 			t.Errorf("%s q=%s: the trace %s is not in the answer", l.endpoint, q, traceHex(102))
 		}
 		l.assertWhole(t, "q="+q, slices.DeleteFunc(slices.Clone(result), func(it item) bool { return it.TraceID != traceHex(102) }))
 	}
-	for _, it := range l.request(t, "q="+escape("%_")) {
+	for _, it := range l.request(t, "q="+url.QueryEscape("%_")) {
 		harness.Equal(t, l.endpoint+" q=%_ trace", it.TraceID, traceHex(102))
 	}
 }
@@ -289,10 +278,10 @@ func (l listOf) combinations(t *testing.T) {
 // bounds checks that the window starts at its from and ends before its to.
 func (l listOf) bounds(t *testing.T, instant, next, previous string) {
 	t.Helper()
-	if got := l.request(t, "from="+escape(instant)+"&to="+escape(next)+"&traceId="+traceHex(102)); len(got) == 0 {
+	if got := l.request(t, "from="+url.QueryEscape(instant)+"&to="+url.QueryEscape(next)+"&traceId="+traceHex(102)); len(got) == 0 {
 		t.Errorf("%s: the window that starts at the receipt time holds nothing", l.endpoint)
 	}
-	if got := l.request(t, "from="+escape(previous)+"&to="+escape(instant)+"&traceId="+traceHex(102)); len(got) != 0 {
+	if got := l.request(t, "from="+url.QueryEscape(previous)+"&to="+url.QueryEscape(instant)+"&traceId="+traceHex(102)); len(got) != 0 {
 		t.Errorf("%s: the window that ends at the receipt time holds %d items", l.endpoint, len(got))
 	}
 }
@@ -318,7 +307,7 @@ func (e suite) rejectsMalformed(t *testing.T) {
 	other := harness.SeedEnvironment(t, o.tenant, "other")
 	e.upload(t, o.tenant, makeSpan(20, 1), makeSpan(21, 2))
 	first := e.page(t, o.cred, base(o.tenant)+"/spans?limit=1")
-	cursor := escape(requireCursor(t, first))
+	cursor := url.QueryEscape(requireCursor(t, first))
 	for _, path := range []string{
 		base(o.tenant) + "/spans?traceId=xyz",
 		base(o.tenant) + "/spans?spanId=xyz",

@@ -19,8 +19,8 @@ type plain struct {
 
 func newPlain(t *testing.T, s *harness.Server, label string) plain {
 	t.Helper()
-	tenant, cookie := harness.SeedOwnedTenant(t, label)
-	return plain{s, tenant, harness.Credential{Cookie: cookie}}
+	tenant := harness.SeedTenant(t, label)
+	return plain{s, tenant, harness.OwnerCredential(t, tenant)}
 }
 
 // send posts the spans of one trace as a request.
@@ -44,29 +44,25 @@ func TestTurnsWithoutStep(t *testing.T) {
 	s := harness.StartServer(t)
 	t.Run("traces without a step keep the turns of today", func(t *testing.T) {
 		for _, c := range []struct {
-			name string
-			run  func(*testing.T, plain)
+			label, name string
+			run         func(*testing.T, plain)
 		}{
-			{"the spans of two agents in two steps, with no step or pipeline key, give one turn of the trace that owns every tool call, item and operation", agentsWithoutKeys},
-			{"a trace with only an LLM call gets its trace-root turn; a trace with only an HTTP call gives an App call with no turn", rootTurns},
-			{"a chat CHAIN with a step that has an LLM call keeps its turn, conversation and tokens", chainWithStep},
-			{"an HTTP call in an agentless step under the tool of a chat agent is of that tool and turn, and names the step", httpInStep},
-			{"an HTTP call under data.write keeps the turn of the agent, or of the trace-root LLM call", httpUnderDataWrite},
-			{"an LLM call inside ingest.run with no agent gives the synthesized turn of the trace", llmInIngest},
-			{"two sibling agents under a CHAIN with usage, in a step: each turn has its own usage, tools and items, and the CHAIN lends none", siblingAgents},
+			{"uc14-agents", "the spans of two agents in two steps, with no step or pipeline key, give one turn of the trace that owns every tool call, item and operation", agentsWithoutKeys},
+			{"uc14-plain", "a trace with only an LLM call gets its trace-root turn; a trace with only an HTTP call gives an App call with no turn", rootTurns},
+			{"uc14-chain-step", "a chat CHAIN with a step that has an LLM call keeps its turn, conversation and tokens", chainWithStep},
+			{"uc14-tool-step", "an HTTP call in an agentless step under the tool of a chat agent is of that tool and turn, and names the step", httpInStep},
+			{"uc14-data-write", "an HTTP call under data.write keeps the turn of the agent, or of the trace-root LLM call", httpUnderDataWrite},
+			{"uc14-ingest-llm", "an LLM call inside ingest.run with no agent gives the synthesized turn of the trace", llmInIngest},
+			{"uc14-siblings", "two sibling agents under a CHAIN with usage, in a step: each turn has its own usage, tools and items, and the CHAIN lends none", siblingAgents},
 		} {
-			t.Run(c.name, func(t *testing.T) { c.run(t, newPlain(t, s, "uc14")) })
+			t.Run(c.name, func(t *testing.T) { c.run(t, newPlain(t, s, c.label)) })
 		}
 	})
 }
 
 // operationRefs lists the span refs of the operations.
 func operationRefs(ops []harness.Operation) []string {
-	refs := make([]string, len(ops))
-	for i, o := range ops {
-		refs[i] = o.Span.SpanRef
-	}
-	return refs
+	return harness.Pluck(ops, func(o harness.Operation) string { return o.Span.SpanRef })
 }
 
 func agentsWithoutKeys(t *testing.T, p plain) {
@@ -74,7 +70,7 @@ func agentsWithoutKeys(t *testing.T, p plain) {
 	turns := p.turns(t, 1)
 	// Rule 2: the outermost agent, earliest first; the other agents are no turn of their own.
 	for _, turn := range turns {
-		harness.Equal(t, "step of a turn", turn.Step == nil, true)
+		harness.Equal(t, "step of a turn is null", turn.Step.IsNull(), true)
 	}
 	var calls []harness.ToolCall
 	var ops []harness.Operation
@@ -111,7 +107,7 @@ func rootTurns(t *testing.T, p plain) {
 	if len(turns) != 1 {
 		t.Fatalf("%d turns, want 1", len(turns))
 	}
-	harness.Equal(t, "turn", [2]any{derefInt(turns[0].TokensIn), turns[0].Step == nil}, [2]any{7, true})
+	harness.Equal(t, "turn", [2]any{derefInt(turns[0].TokensIn), turns[0].Step.IsNull()}, [2]any{7, true})
 	harness.Equal(t, "turns of the HTTP trace", len(p.turns(t, 2)), 0)
 }
 
@@ -126,11 +122,8 @@ func chainWithStep(t *testing.T, p plain) {
 		t.Fatalf("%d turns, want 1", len(turns))
 	}
 	turn := turns[0]
-	step := ""
-	if turn.Step != nil {
-		step = turn.Step.StepName
-	}
-	harness.Equal(t, "turn", [3]any{derefInt(turn.TokensIn), step, turn.Conversation != nil}, [3]any{11, "ocr", true})
+	step := harness.Deref(t, turn.Step.Value, "step of the turn").StepName
+	harness.Equal(t, "turn", [3]any{derefInt(turn.TokensIn), step, turn.Conversation.Value != nil}, [3]any{11, "ocr", true})
 }
 
 func httpInStep(t *testing.T, p plain) {
@@ -173,7 +166,7 @@ func llmInIngest(t *testing.T, p plain) {
 	if len(turns) != 1 {
 		t.Fatalf("%d turns, want 1", len(turns))
 	}
-	harness.Equal(t, "turn", [2]any{derefInt(turns[0].TokensIn), turns[0].Conversation == nil}, [2]any{5, true})
+	harness.Equal(t, "turn", [2]any{derefInt(turns[0].TokensIn), turns[0].Conversation.IsNull()}, [2]any{5, true})
 }
 
 func siblingAgents(t *testing.T, p plain) {
@@ -195,10 +188,7 @@ func siblingAgents(t *testing.T, p plain) {
 	got := make([]summary, len(turns))
 	items := make([][]string, len(turns))
 	for i, turn := range turns {
-		step := ""
-		if turn.Step != nil {
-			step = turn.Step.StepName
-		}
+		step := harness.Deref(t, turn.Step.Value, "step of the turn").StepName
 		got[i] = summary{turn.Span.SpanRef, derefInt(turn.TokensIn), step}
 		items[i] = []string{}
 		for _, c := range turn.ToolCalls {
@@ -210,7 +200,7 @@ func siblingAgents(t *testing.T, p plain) {
 	harness.Equal(t, "turns", got, []summary{{p.ref(1, 3), 7, "fan"}, {p.ref(1, 6), 3, "fan"}})
 	harness.Equal(t, "items of the turns", items, [][]string{{"c-1"}, {}})
 	var tools []string
-	for _, c := range turns[0].ToolCalls {
+	for _, c := range harness.First(t, turns, "turns").ToolCalls {
 		tools = append(tools, c.ID)
 	}
 	slices.Sort(tools)

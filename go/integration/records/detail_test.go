@@ -84,7 +84,7 @@ func readPages(t *testing.T, s *harness.Server, owner harness.Credential, tenant
 
 func pagesThroughWrites(t *testing.T, s *harness.Server) {
 	tenant := harness.SeedTenant(t, "rt-record-pages")
-	owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	owner := harness.OwnerCredential(t, tenant)
 	// Nine writes of crm/c1, sent out of time order, one request each. Three share the exact microsecond (08:20:00.000000),
 	// two share 08:20:00.000005 and two share 08:30:00.
 	writes := []harness.PipelineSpan{
@@ -147,7 +147,7 @@ func assertPages(t *testing.T, pages []recordDetail, limit int, expected []strin
 
 func refusesOffsetCursor(t *testing.T, s *harness.Server) {
 	tenant := harness.SeedTenant(t, "rt-record-cursor")
-	owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	owner := harness.OwnerCredential(t, tenant)
 	harness.IngestOK(t, s, tenant.Secret, harness.PipelineBody(write(1, "c1", "v1", "08:00:00", 0)))
 	offset := base64.RawURLEncoding.EncodeToString([]byte(harness.JSON(t, []int64{2, time.Now().UnixMilli()})))
 	harness.Get(t, s, owner, recordPath(tenant, "&cursor="+url.QueryEscape(offset))).RequireStatus(t, http.StatusBadRequest)
