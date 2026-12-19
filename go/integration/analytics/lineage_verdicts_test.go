@@ -16,6 +16,7 @@ type verdictSuite struct {
 }
 
 func TestLineage(t *testing.T) {
+	t.Parallel()
 	l := &verdictSuite{s: harness.StartServer(t)}
 	t.Run("gives current, stale by hash, stale by delete, unknown, ambiguous and applies a late event", l.goldenTimeline)
 	t.Run("gives the state of the source now (latest) without changing chunk validity or stale context", l.latestState)

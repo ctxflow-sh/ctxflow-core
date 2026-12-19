@@ -14,6 +14,7 @@ type freshnessSuite struct {
 }
 
 func TestFreshness(t *testing.T) {
+	t.Parallel()
 	f := &freshnessSuite{s: harness.StartServer(t)}
 	t.Run("stale when a newer version of a link was written before the read, current when after; same ms, deleted, plain value, not comparable, cut, ambiguous and no item", f.newerVersion)
 	t.Run("the two-hop chain agrees with stale context, and an environment with no steps has no chain", f.twoHopChain)

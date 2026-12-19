@@ -259,6 +259,7 @@ type viewRange struct {
 }
 
 func TestIndexHealthAndSources(t *testing.T) {
+	t.Parallel()
 	d := &dataViews{s: harness.StartServer(t)}
 	d.main = account(t, "dv-main")
 	d.ingest(t, d.main, indexEvents()...)

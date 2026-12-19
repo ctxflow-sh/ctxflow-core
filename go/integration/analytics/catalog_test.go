@@ -67,6 +67,7 @@ type catalogSuite struct {
 }
 
 func TestCatalogEndpoints(t *testing.T) {
+	t.Parallel()
 	c := &catalogSuite{s: harness.StartServer(t)}
 	c.seed = seedCatalog(t, c.s, "catalog")
 	c.cookie = harness.OwnerCredential(t, c.seed)

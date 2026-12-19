@@ -204,6 +204,7 @@ func actionsBase(t harness.Tenant) string {
 }
 
 func TestActionsPerEndUser(t *testing.T) {
+	t.Parallel()
 	c := &actionsSuite{s: harness.StartServer(t)}
 	c.a, c.b = harness.SeedTenant(t, "act-a"), harness.SeedTenant(t, "act-b")
 	c.ingest(t, c.a, "act-agent",

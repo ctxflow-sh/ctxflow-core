@@ -13,6 +13,7 @@ import (
 const unnamedTool = "unknown"
 
 func TestTurnOperations(t *testing.T) {
+	t.Parallel()
 	s := harness.StartServer(t)
 	t.Run("shows the HTTP POST, DB UPDATE and MCP resources/read calls under their tool with the read/write mark, and an unnamed tool as unknown",
 		func(t *testing.T) { turnOperations(t, s) })

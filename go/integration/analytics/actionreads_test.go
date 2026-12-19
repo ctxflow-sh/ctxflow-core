@@ -90,6 +90,7 @@ type actionReads struct {
 }
 
 func TestActionReads(t *testing.T) {
+	t.Parallel()
 	r := &actionReads{s: harness.StartServer(t)}
 	r.w = harness.SeedWorld(t, r.s)
 	r.actions, r.empty = harness.SeedEnvironment(t, r.w.A.Tenant, "actions"), harness.SeedEnvironment(t, r.w.A.Tenant, "empty")

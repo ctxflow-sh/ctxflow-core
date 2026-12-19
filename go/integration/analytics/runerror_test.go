@@ -72,6 +72,7 @@ type runErrorSuite struct {
 }
 
 func TestRunErrorEvent(t *testing.T) {
+	t.Parallel()
 	e := &runErrorSuite{s: harness.StartServer(t)}
 	t.Run("the crm-sync-003 shape is failed in the list, the filter, the groups, the detail and Health", e.failedEverywhere)
 	t.Run("a run whose only span is a failed job span with no step is failed, has zero steps and counts in Health", e.noStep)

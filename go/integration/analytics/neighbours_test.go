@@ -18,6 +18,7 @@ type neighboursSuite struct {
 }
 
 func TestTurnNeighbours(t *testing.T) {
+	t.Parallel()
 	n := &neighboursSuite{s: harness.StartServer(t)}
 	n.w = harness.SeedWorld(t, n.s)
 	n.env = n.w.A.Tenant.EnvironmentID

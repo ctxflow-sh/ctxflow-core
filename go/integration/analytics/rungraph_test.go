@@ -17,6 +17,7 @@ type runGraphSuite struct {
 }
 
 func TestRunGraph(t *testing.T) {
+	t.Parallel()
 	g := &runGraphSuite{s: harness.StartServer(t)}
 	t.Run("builds nodes, data and order edges, items and the item path", g.buildsGraph)
 	t.Run("drops the edge of a step to itself and marks the edges of a container", g.containerEdges)

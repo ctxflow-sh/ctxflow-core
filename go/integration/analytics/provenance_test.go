@@ -18,6 +18,7 @@ type provenanceSuite struct {
 }
 
 func TestProvenance(t *testing.T) {
+	t.Parallel()
 	p := &provenanceSuite{s: harness.StartServer(t)}
 	t.Run("the chain of a retrieved chunk goes back to its document and step; no ingest.chunk gives an unobserved link; a record; a collision; an item with no id is in no chain", p.chainOfChunk)
 	t.Run("runs of a pipeline with a retried step, a child, a failed run and a run of a trace; the run graph forward, groups and limits; a replaced version", p.runs)

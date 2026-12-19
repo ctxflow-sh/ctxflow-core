@@ -121,6 +121,7 @@ func (k *knowledgeSuite) assertState(t *testing.T, label string, omissions []str
 }
 
 func TestDeletedChunksAndSources(t *testing.T) {
+	t.Parallel()
 	k := &knowledgeSuite{s: harness.StartServer(t), nextSpan: 100}
 	k.tenant = harness.SeedTenant(t, "rt-know")
 	k.cred = harness.OwnerCredential(t, k.tenant)

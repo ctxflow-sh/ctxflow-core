@@ -79,6 +79,7 @@ func (c *capabilitiesSuite) read(t *testing.T, a dataAccount) capabilities {
 }
 
 func TestCapabilities(t *testing.T) {
+	t.Parallel()
 	c := &capabilitiesSuite{s: harness.StartServer(t)}
 	t.Run("says what each signal is, whether this version collects it and what it unlocks", c.catalog)
 	t.Run("marks identity to item content hash as stopped when they were last seen over 7 days before the last turn", c.stopped)

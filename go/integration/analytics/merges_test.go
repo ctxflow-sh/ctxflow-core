@@ -77,6 +77,7 @@ type mergeSuite struct {
 }
 
 func TestToolCallMerges(t *testing.T) {
+	t.Parallel()
 	m := &mergeSuite{s: harness.StartServer(t)}
 	t.Run("one call is one call; two calls are two calls", func(t *testing.T) {
 		t.Run("pairs OpenInference retriever twins by gen_ai.tool.call.id", m.pairsTwins)
