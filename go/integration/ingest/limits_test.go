@@ -79,6 +79,7 @@ func (f *ingestSuite) gzipBody(t *testing.T) {
 }
 
 func (f *ingestSuite) longNestedKey(t *testing.T) {
+	harness.Serial(t) // bounded in time: it runs alone, see harness.Serial
 	tenant := harness.SeedTenant(t, "long-key")
 	// The leaves are spliced in as text: a 150k-entry object tree is slow to encode.
 	var leaves []string
