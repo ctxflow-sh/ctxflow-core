@@ -15,7 +15,7 @@ concurrency:
 jobs:
   # The Go integration suite (go/integration, its own module): builds the binary with `-tags testbuild`, migrates the empty
   # database and runs every package in parallel. It does not need node or pnpm: the servers serve a placeholder web app.
-  integration-go:
+  integration:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
@@ -315,7 +315,7 @@ jobs:
   # The job fails when a secret is empty or the POST fails. It runs only in the upstream repository.
   deploy-signal:
     name: Deploy signal
-    needs: [integration-go, gates, image, upgrade, e2e]
+    needs: [integration, gates, image, upgrade, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ctxflow-sh/ctxflow-core'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
