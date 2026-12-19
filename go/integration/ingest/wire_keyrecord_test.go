@@ -29,7 +29,7 @@ func awaitRejection(t testing.TB, tenant harness.Tenant, reason string) harness.
 // assertRejectedStatus reads the environment status and checks it shows the rejection of the key.
 func (w *wireSuite) assertRejectedStatus(t testing.TB, cookie string, tenant harness.Tenant, reason string) {
 	t.Helper()
-	got := harness.OK[wireStatus](t, harness.Get(t, w.s, harness.Credential{Cookie: cookie}, "/api/v1/environments/"+tenant.EnvironmentID+"/status"))
+	got := harness.OK[wireStatus](t, harness.Get(t, w.s, harness.Credential{Cookie: cookie}, tenant.API()+"/status"))
 	if got.State != "rejected" || got.Rejection.KeyID != tenant.KeyID || got.Rejection.Reason != reason {
 		t.Errorf("status %+v, want rejected by key %s: %s", got, tenant.KeyID, reason)
 	}

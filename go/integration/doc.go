@@ -40,21 +40,20 @@
 // The database: with none of the CTXFLOW_IT_{ADMIN,OWNER,APP}_URL variables set, the suite uses one long-lived compose
 // Postgres, the project ctxflow-it (a compose file the harness writes under the temp directory, the same from every
 // worktree; 1000 connections; a port Docker picks; the roles come from docker/initdb/01-roles.sh, run inside it when they
-// are missing). It is started when it is not running (a stopped one is started as it is, a running one is never
-// touched, so nothing recreates it and no connection is cut) and never stopped or removed by the suite, so a run makes no Docker network change (a bridge or veth that
-// appears or disappears makes Chromium abort its requests). Remove it by hand when you no longer need it, from the
-// repository root: `docker compose -p ctxflow-it down -v`. With all three variables set (CI) that cluster is used
-// instead; set only some of them and the suite fails.
+// are missing). It is started when it is not running (a stopped one is started as it is, a running one is never touched,
+// so nothing recreates it and no connection is cut) and never stopped or removed by the suite, so a run makes no Docker
+// network change (a bridge or veth that appears or disappears makes Chromium abort its requests). Remove it by hand when
+// you no longer need it, from the repository root: `docker compose -p ctxflow-it down -v`. With all three variables set
+// (CI) that cluster is used instead; set only some of them and the suite fails.
 //
 // Every run (SetupStack) creates its own database it_run_<id> in that cluster, migrates it with the binary and uses it
 // as the template: each package copies it into it_pkg_<id>_*, and the run drops all of them at the end. Runs in
 // parallel (several shells, CI) never share a database. A run keeps a lease (an advisory lock held by its connection
 // to the `postgres` database); the next setup drops the databases of runs whose lease is gone (a run that was killed
-// hard). CTXFLOW_IT_GO_BIN names a prebuilt binary (relative to go/); otherwise each run builds its own, go/bin/ctxflow-it-<id>
-// (with -tags testbuild), and removes it at the end. itrun
-// sets CTXFLOW_IT_PREPARED and CTXFLOW_IT_RUN so that the packages do not set the stack up again. The web app is not
-// built (that needs node): the servers serve a placeholder index.html from CTXFLOW_SPA_DIR, so the app routes answer
-// as in production.
+// hard). CTXFLOW_IT_GO_BIN names a prebuilt binary (relative to go/); otherwise each run builds its own,
+// go/bin/ctxflow-it-<id> (with -tags testbuild), and removes it at the end. itrun sets CTXFLOW_IT_PREPARED and
+// CTXFLOW_IT_RUN so that the packages do not set the stack up again. The web app is not built (that needs node): the
+// servers serve a placeholder index.html from CTXFLOW_SPA_DIR, so the app routes answer as in production.
 //
 // # Time-bound cases
 //
@@ -92,9 +91,23 @@
 // harness.One, as the superuser) and a read back through the API; errors go through harness.AssertEnvelope; a body the
 // spec describes goes through Resp.ValidateContract. A test that needs another database (EmptyInstance) opens its pool
 // with EmptyInstance.Pool and passes it to the On variants (RowsOn, OneOn, ExecOn, SeedTenantOn, ...): there is no global
-// redirect of the admin pool. Find an item in a list with harness.Find (it fails when the item is missing), never an
-// assertion inside a loop. Before adding a helper, look for one that already does it. Use t.Parallel only where the cases are independent. Do not use
-// calls gosec flags (exec with variable arguments, os.ReadFile of a variable path: use os.Root) and no nolint directive.
+// redirect of the admin pool. Use t.Parallel only where the cases are independent. Do not use calls gosec flags (exec
+// with variable arguments, os.ReadFile of a variable path: use os.Root) and no nolint directive.
+//
+// # Reading and asserting
+//
+// Before adding a helper, look for one that already does it. Each purpose has one helper:
+//
+//   - Read an answer: harness.OK (200, the body checked against go/openapi.json, decoded); OKExact is OK for a body the
+//     test compares whole (a field the type does not name fails); GetJSON is a GET that requires 200 and decodes but
+//     does not check the contract; Decode takes any status. A paged list: Paged (every item) or Pages (every page, when
+//     the test asserts the pages themselves), both through OK.
+//   - Compare: Equal (reflect.DeepEqual) for typed values; AssertJSONEqual for a decoded document that must match JSON
+//     text exactly; AssertJSONMatches for a part of a document (an object may have more keys); AssertHas and AssertLacks
+//     for the items of a list; AssertSubstring and AssertNoSubstring for a text that may be null.
+//   - Pick from a list: Find (the first that matches), First, Only (exactly one), Select (all that keep), Pluck (one
+//     field of each); Deref for a field that must not be null. Find fails when the item is missing: never put an
+//     assertion inside a loop to look for it.
 //
 // The package imports nothing from go/internal or go/cmd: constants the server owns (roles, error codes) are written by
 // hand, so the tests check the server against the specification.

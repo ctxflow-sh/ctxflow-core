@@ -201,7 +201,7 @@ func (f *suite) expiredAtRead(t *testing.T) {
 
 	ref := harness.One[string](t, `select t.trace_id || '-' || t.span_id from span t
 		where t.tenant_id = $1 and t.turn_kind = 'agent' order by t.started_at limit 1`, tenant.TenantID)
-	url := "/api/v1/environments/" + tenant.EnvironmentID + "/turns/" + ref + "/text"
+	url := tenant.API() + "/turns/" + ref + "/text"
 	read := func() turnText {
 		r := harness.Get(t, f.s, cred, url).RequireStatus(t, http.StatusOK)
 		r.ValidateContract(t)

@@ -54,7 +54,7 @@ func (sw settingsWorld) projectPath() string { return "/api/v1/projects/" + sw.w
 // textOf reads the text of the turn of a trace of organization A, as its owner.
 func (sw settingsWorld) textOf(t *testing.T, traceID string) turnText {
 	t.Helper()
-	path := "/api/v1/environments/" + sw.w.A.Tenant.EnvironmentID + "/turns/" + textTurnRef(traceID) + "/text"
+	path := sw.w.A.Tenant.API() + "/turns/" + textTurnRef(traceID) + "/text"
 	return harness.OK[turnText](t, harness.Get(t, sw.f.s, sw.w.A.As(harness.RoleOwner), path))
 }
 
@@ -275,7 +275,7 @@ func (sw settingsWorld) turnTextAccess(t *testing.T) {
 	a, b := sw.w.A, sw.w.B
 	trace := textTraceID(6, sw.tag)
 	sw.ingest(t, trace, "q6", "a6")
-	base := "/api/v1/environments/" + a.Tenant.EnvironmentID + "/turns"
+	base := a.Tenant.API() + "/turns"
 	var cases []accessCase
 	for _, c := range harness.APICredentials(a) {
 		cases = append(cases, accessCase{c.Name, c.Credential, textTurnRef(trace), base, http.StatusOK})
@@ -285,7 +285,7 @@ func (sw settingsWorld) turnTextAccess(t *testing.T) {
 		accessCase{"unknown turn", a.As(harness.RoleViewer), textTurnRef(textTraceID(7, sw.tag)), base, http.StatusNotFound},
 		accessCase{
 			"turn of another organization", a.As(harness.RoleOwner), textTurnRef(trace),
-			"/api/v1/environments/" + b.Tenant.EnvironmentID + "/turns", http.StatusNotFound,
+			b.Tenant.API() + "/turns", http.StatusNotFound,
 		},
 	)
 	for _, c := range cases {

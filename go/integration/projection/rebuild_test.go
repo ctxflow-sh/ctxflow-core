@@ -88,7 +88,7 @@ func (r rebuildSuite) readsTheSame(t *testing.T) {
 	s := r.s
 	got := harness.IngestTrace(t, s, "dedup", dedupTrace, dedupSpans(), "dedup-agent")
 	cred := harness.Credential{Cookie: got.Cookie}
-	base := "/api/v1/environments/" + got.Tenant.EnvironmentID
+	base := got.Tenant.API()
 
 	turns := harness.TraceTurns[harness.TurnDetail](t, s, cred, got.Tenant, dedupTrace)
 	if len(turns) != 1 {

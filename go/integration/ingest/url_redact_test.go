@@ -65,9 +65,9 @@ func TestURLRedact(t *testing.T) {
 		cred := harness.Credential{Cookie: cookie}
 		export := harness.Get(t, s, cred, "/api/v1/projects/"+tenant.ProjectID+"/export").RequireStatus(t, http.StatusOK)
 		list := harness.OK[struct{ Items []struct{ TraceRef string } }](t,
-			harness.Get(t, s, cred, "/api/v1/environments/"+tenant.EnvironmentID+"/traces?traceId="+urlTrace))
+			harness.Get(t, s, cred, tenant.API()+"/traces?traceId="+urlTrace))
 		ref := harness.First(t, list.Items, "the listed traces").TraceRef
-		view := harness.Get(t, s, cred, "/api/v1/environments/"+tenant.EnvironmentID+"/traces/"+ref).RequireStatus(t, http.StatusOK)
+		view := harness.Get(t, s, cred, tenant.API()+"/traces/"+ref).RequireStatus(t, http.StatusOK)
 
 		texts := joinRows(t, `select to_jsonb(x)::text from span_text x where project_id = $1`, tenant.ProjectID)
 		children := joinRows(t, `select coalesce(attributes::text, 'null') from span_event where project_id = $1

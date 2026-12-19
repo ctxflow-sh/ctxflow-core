@@ -278,7 +278,7 @@ func text(m map[string]any, key string) string {
 	return s
 }
 
-// field is String(value) of the key in the body, "" when it has none (as the log of the TypeScript stub did).
+// field is String(value) of the key in the body, "" when it has none.
 func field(m map[string]any, key string) string {
 	v, ok := m[key]
 	if !ok {

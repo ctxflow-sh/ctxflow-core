@@ -80,5 +80,5 @@ func (f *fixtureSuite) sides(t *testing.T, name string) {
 // context is computed at read time from the pipeline spans (see harness.AssertFixtureUsage).
 func (f *fixtureSuite) usage(t *testing.T, name string) {
 	tenant := f.tenants[name]
-	harness.AssertFixtureUsage(t, f.s, harness.OwnerCredential(t, tenant), "/api/v1/environments/"+tenant.EnvironmentID, name, f.want.Usage[name])
+	harness.AssertFixtureUsage(t, f.s, harness.OwnerCredential(t, tenant), tenant.API(), name, f.want.Usage[name])
 }

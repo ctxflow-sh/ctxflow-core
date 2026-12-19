@@ -430,7 +430,7 @@ func (l *lifecycle) readBackAfterSweep(t *testing.T) {
 		t.Errorf("lookup %+v, want no rows and no pending request", empty)
 	}
 	harness.AssertLacks(t, "pending erasures", harness.Pluck(l.list(t).Erasures, func(e erasureItem) string { return e.UserID }), l.user)
-	verify := harness.OK[harness.VerifyBody](t, harness.Get(t, l.s, l.owner, envPath(l.tenant)+"/chain/verify"))
+	verify := harness.OK[harness.VerifyBody](t, harness.Get(t, l.s, l.owner, l.tenant.API()+"/chain/verify"))
 	if !verify.OK {
 		t.Errorf("the chain does not verify: %+v", verify)
 	}

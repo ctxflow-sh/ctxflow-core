@@ -169,7 +169,7 @@ func OK[T any](t testing.TB, r Resp) T {
 }
 
 // OKExact is OK for a body the test compares whole: the JSON may hold no field that T does not name, so that a field
-// the server adds fails the test as it fails a TS toEqual.
+// the server adds fails the test.
 func OKExact[T any](t testing.TB, r Resp) T {
 	t.Helper()
 	r.RequireStatus(t, http.StatusOK).ValidateContract(t)

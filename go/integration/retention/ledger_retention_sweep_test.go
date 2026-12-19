@@ -68,7 +68,7 @@ func (l *ledgerSweepSuite) oldBatch(t *testing.T) (harness.Tenant, string, harne
 
 func (l *ledgerSweepSuite) verifyFrom(t *testing.T, cookie string, tenant harness.Tenant, floor, headSeq int) {
 	t.Helper()
-	r := harness.Get(t, l.s, harness.Credential{Cookie: cookie}, "/api/v1/environments/"+tenant.EnvironmentID+"/chain/verify")
+	r := harness.Get(t, l.s, harness.Credential{Cookie: cookie}, tenant.API()+"/chain/verify")
 	harness.Equal(t, "verify", harness.OKExact[harness.VerifyBody](t, r), harness.VerifyBody{OK: true, Checked: headSeq - floor, Floor: &floor})
 }
 

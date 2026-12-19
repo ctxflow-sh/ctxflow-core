@@ -118,7 +118,7 @@ type signal struct {
 // signalsOf reads the signals that go from the agent turns to the item content hash of an environment.
 func (f *eraseSuite) signalsOf(t *testing.T, cred harness.Credential, tenant harness.Tenant) []signal {
 	t.Helper()
-	body := harness.OK[struct{ Signals []signal }](t, harness.Get(t, f.s, cred, envPath(tenant)+"/capabilities"))
+	body := harness.OK[struct{ Signals []signal }](t, harness.Get(t, f.s, cred, tenant.API()+"/capabilities"))
 	wanted := []string{"agent-turns", "identity", "tools", "retrieval-ids", "item-metadata", "item-hash"}
 	return harness.Select(body.Signals, func(s signal) bool { return slices.Contains(wanted, s.Signal) })
 }
@@ -254,7 +254,7 @@ func (fl *eraseFlow) leftBehind(t *testing.T) {
 
 // chainAndExport checks that the chain verifies through the tombstones and that the export carries them as tombstones.
 func (fl *eraseFlow) chainAndExport(t *testing.T) {
-	verify := harness.OK[harness.VerifyBody](t, harness.Get(t, fl.s, fl.cred, envPath(fl.tenant)+"/chain/verify"))
+	verify := harness.OK[harness.VerifyBody](t, harness.Get(t, fl.s, fl.cred, fl.tenant.API()+"/chain/verify"))
 	if !verify.OK {
 		t.Errorf("the chain does not verify: %+v", verify)
 	}

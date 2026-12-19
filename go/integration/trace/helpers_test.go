@@ -127,7 +127,7 @@ func (e suite) page(t *testing.T, cred harness.Credential, path string) itemPage
 }
 
 // base is the route of the environment of the tenant.
-func base(tenant harness.Tenant) string { return "/api/v1/environments/" + tenant.EnvironmentID }
+func base(tenant harness.Tenant) string { return tenant.API() }
 
 // owned is a tenant and the credential of its owner.
 type owned struct {

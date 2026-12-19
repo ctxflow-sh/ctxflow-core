@@ -60,11 +60,6 @@ func TestDialects(t *testing.T) {
 	t.Run("a parent cycle between agent spans: ends the walk, no agent turn in SQL, one fallback turn in the labels", f.parentCycle)
 }
 
-// envPath is the API prefix of the environment of the trace.
-func envPath(read harness.IngestedTrace) string {
-	return "/api/v1/environments/" + read.Tenant.EnvironmentID
-}
-
 // readTurn reads the one turn of an ingested trace, as the API shows it.
 func (f *dialectSuite) readTurn(t *testing.T, read harness.IngestedTrace) turn {
 	t.Helper()
@@ -72,11 +67,11 @@ func (f *dialectSuite) readTurn(t *testing.T, read harness.IngestedTrace) turn {
 	type traceDetail struct {
 		Links struct{ Turns []struct{ Ref string } }
 	}
-	detail := harness.OK[traceDetail](t, harness.Get(t, f.s, cred, envPath(read)+"/traces/"+harness.StableRef(read.Tenant.EnvironmentID, read.TraceID)))
+	detail := harness.OK[traceDetail](t, harness.Get(t, f.s, cred, read.Tenant.API()+"/traces/"+harness.StableRef(read.Tenant.EnvironmentID, read.TraceID)))
 	if len(detail.Links.Turns) != 1 {
 		t.Fatalf("trace %s has %d turns, want 1", read.TraceID, len(detail.Links.Turns))
 	}
-	return harness.OK[turn](t, harness.Get(t, f.s, cred, envPath(read)+"/turns/"+detail.Links.Turns[0].Ref))
+	return harness.OK[turn](t, harness.Get(t, f.s, cred, read.Tenant.API()+"/turns/"+detail.Links.Turns[0].Ref))
 }
 
 // agentIDs lists the ids of the agents of the environment.
@@ -316,7 +311,7 @@ func (f *dialectSuite) mixedAgentCounts(t *testing.T) {
 		agentSpec(root, "", "boss", 0, 1000, map[string]any{"gen_ai.conversation.id": "conv-b"}),
 		agentSpec(span(1), root, "x", 0, 1000, nil),
 	}, "mixed-app"))
-	path := "/api/v1/environments/" + tenant.EnvironmentID + "/conversations/issue-counts?" + harness.Window + "&agent=x"
+	path := tenant.API() + "/conversations/issue-counts?" + harness.Window + "&agent=x"
 	counts := harness.OK[struct{ Conversations int }](t, harness.API(t, f.s, harness.Credential{Cookie: cookie}, http.MethodGet, path, nil))
 	harness.Equal(t, "conversations of the agent", counts.Conversations, 1)
 }

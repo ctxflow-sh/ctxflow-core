@@ -34,10 +34,10 @@ func (f *eraseSuite) hiddenDetails(t *testing.T) {
 	harness.Equal(t, "traces and spans", [2]int{row.Traces, row.Spans}, [2]int{1, 3})
 
 	// The detail reads of the contract (traces/{traceRef}, turns/{turnRef} and its neighbours and text).
-	page := harness.OK[tracePage](t, harness.Get(t, f.s, owner, envPath(a.Tenant)+"/traces?limit=100"))
+	page := harness.OK[tracePage](t, harness.Get(t, f.s, owner, a.Tenant.API()+"/traces?limit=100"))
 	item := harness.Find(t, page.Items, "the trace in the traces read", func(i traceItem) bool { return i.TraceID == trace })
-	turn := envPath(a.Tenant) + "/turns/" + trace + "-" + harness.SpanOf(hiddenTrace*100+1)
-	details := []string{envPath(a.Tenant) + "/traces/" + item.TraceRef, turn, turn + "/neighbours", turn + "/text"}
+	turn := a.Tenant.API() + "/turns/" + trace + "-" + harness.SpanOf(hiddenTrace*100+1)
+	details := []string{a.Tenant.API() + "/traces/" + item.TraceRef, turn, turn + "/neighbours", turn + "/text"}
 	read := func(want int) {
 		t.Helper()
 		for _, path := range details {

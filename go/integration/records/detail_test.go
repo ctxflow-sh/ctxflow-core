@@ -47,7 +47,7 @@ func write(label int, id, version, clock string, micros int) harness.PipelineSpa
 
 // recordPath is the detail route of the record crm/c1.
 func recordPath(tenant harness.Tenant, query string) string {
-	return "/api/v1/environments/" + tenant.EnvironmentID + "/data/record?source=crm&id=c1" + query
+	return tenant.API() + "/data/record?source=crm&id=c1" + query
 }
 
 func TestRecordDetail(t *testing.T) {

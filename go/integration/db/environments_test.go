@@ -61,7 +61,7 @@ func twoEnvironments(t *testing.T, s *harness.Server) {
 
 	// The API of each environment reads only its own spans, runs and provenance.
 	for _, e := range []harness.Tenant{tenant, other} {
-		page := harness.GetJSON[struct{ Items []any }](t, s, harness.Credential{Cookie: harness.SeedSession(t, e)}, "/api/v1/environments/"+e.EnvironmentID+"/spans?limit=100")
+		page := harness.GetJSON[struct{ Items []any }](t, s, harness.Credential{Cookie: harness.SeedSession(t, e)}, e.API()+"/spans?limit=100")
 		harness.Equal(t, "spans of "+e.EnvironmentID, len(page.Items), 1)
 	}
 
@@ -74,7 +74,7 @@ func twoEnvironments(t *testing.T, s *harness.Server) {
 		mine, theirs string
 	}{{tenant, 1, "only-in-a", "only-in-b"}, {other, 2, "only-in-b", "only-in-a"}} {
 		cred := harness.Credential{Cookie: harness.SeedSession(t, c.env)}
-		base := "/api/v1/environments/" + c.env.EnvironmentID
+		base := c.env.API()
 		runs := harness.GetJSON[struct {
 			Items []struct {
 				Ref       string

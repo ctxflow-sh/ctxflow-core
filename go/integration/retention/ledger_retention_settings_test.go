@@ -176,7 +176,7 @@ func (l *ledgerSettingsSuite) scope(t *testing.T) {
 		[]string{without.EnvironmentID, other.EnvironmentID})), 0)
 	harness.Equal(t, "text of the other organization", harness.Rows[string](t, `select id::text from span_text where environment_id = $1`, other.EnvironmentID), textOther)
 	// The chain of the cut environment still verifies from its floor.
-	verify := harness.Get(t, l.s, l.owner(), "/api/v1/environments/"+with.EnvironmentID+"/chain/verify")
+	verify := harness.Get(t, l.s, l.owner(), with.API()+"/chain/verify")
 	got := harness.OKExact[harness.VerifyBody](t, verify)
 	if !got.OK || got.Floor == nil || *got.Floor != floor.Seq || got.Error != nil {
 		t.Errorf("verify: %+v, want ok from floor %d", got, floor.Seq)

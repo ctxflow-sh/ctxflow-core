@@ -83,7 +83,7 @@ func (w *wireSuite) acceptedFormat(format harness.WireFormat, encoding string) f
 				DurationMs                             int
 			}
 		}
-		spans := harness.OK[page](t, harness.Get(t, w.s, harness.Credential{Cookie: cookie}, "/api/v1/environments/"+tenant.EnvironmentID+"/spans?limit=10"))
+		spans := harness.OK[page](t, harness.Get(t, w.s, harness.Credential{Cookie: cookie}, tenant.API()+"/spans?limit=10"))
 		item := harness.First(t, spans.Items, "spans")
 		if len(spans.Items) != 1 || item.TraceID != wireTrace || item.SpanID != "1111111111111111" ||
 			item.TraceRef != harness.StableRef(tenant.EnvironmentID, wireTrace) || item.ServiceName != "wire" || item.DurationMs != 1000 {

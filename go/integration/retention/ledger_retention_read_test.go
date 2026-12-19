@@ -93,7 +93,7 @@ func (l *ledgerReadSuite) seedDated(t *testing.T, label string, floor time.Time)
 		l.ingestTrace(t, tenant, n)
 	}
 	// The rows are dated out of order, which the ledger sweep refuses: the retention is cleared at the end so that a
-	// later sweep of the package does not meet this environment (the TS file only passed by the order of its files).
+	// later sweep of the package does not meet this environment.
 	t.Cleanup(func() {
 		harness.Exec(t, `update environment set ledger_retention_days = null where id = $1`, tenant.EnvironmentID)
 	})

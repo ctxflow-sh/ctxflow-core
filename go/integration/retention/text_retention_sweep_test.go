@@ -132,7 +132,7 @@ func (r turnRead) hasKnownSource() bool {
 func (f *textSuite) readTurnText(t *testing.T, cookie string, tenant harness.Tenant, ref, keptRef string) turnRead {
 	t.Helper()
 	cred := harness.Credential{Cookie: cookie}
-	base := "/api/v1/environments/" + tenant.EnvironmentID
+	base := tenant.API()
 	turn := harness.Get(t, f.s, cred, base+"/turns/"+ref).RequireStatus(t, http.StatusOK)
 	turn.ValidateContract(t)
 	return turnRead{
