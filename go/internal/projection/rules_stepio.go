@@ -69,8 +69,8 @@ func intList(a *Attributes, key string) ([]intItem, bool) {
 type sideKeys struct{ ids, kinds, hashes, basis string }
 
 var (
-	inputKeys  = sideKeys{semconv.StepInputIds, semconv.StepInputKinds, semconv.StepInputHashes, semconv.StepInputBasis}
-	outputKeys = sideKeys{semconv.StepOutputIds, semconv.StepOutputKinds, semconv.StepOutputHashes, semconv.StepOutputBasis}
+	inputKeys  = sideKeys{semconv.StepInputIDs, semconv.StepInputKinds, semconv.StepInputHashes, semconv.StepInputBasis}
+	outputKeys = sideKeys{semconv.StepOutputIDs, semconv.StepOutputKinds, semconv.StepOutputHashes, semconv.StepOutputBasis}
 )
 
 // refAt is the artifact at one position, by basis; nil when it has no id.

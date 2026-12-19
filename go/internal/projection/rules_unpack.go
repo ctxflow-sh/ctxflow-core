@@ -230,7 +230,7 @@ func itemRefOf(id, textHash *string, spanID string, position int) string {
 // where the item had none) and the records it read (`ctxflow.data.*`, a `record` item per valid id). A record whose
 // rank an item already holds is left out: a rank is one row.
 func documentsOf(a *Attributes, spanID string, isRecordWrite bool) []documentRow {
-	ids, _ := jsonList(a, semconv.RetrievalItemIds)
+	ids, _ := jsonList(a, semconv.RetrievalItemIDs)
 	hashes, _ := jsonList(a, semconv.RetrievalItemHashes)
 	scores, _ := jsonList(a, semconv.RetrievalItemScores)
 	metadata, _ := jsonList(a, semconv.RetrievalItemMetadata)

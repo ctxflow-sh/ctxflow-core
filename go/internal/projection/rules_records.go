@@ -74,7 +74,7 @@ func declaredRecords(a *Attributes) *declared {
 	if !ok || operationaccess.JSTrim(source) == "" {
 		return nil
 	}
-	ids, ok := jsonList(a, semconv.DataRecordIds)
+	ids, ok := jsonList(a, semconv.DataRecordIDs)
 	if !ok {
 		return nil
 	}

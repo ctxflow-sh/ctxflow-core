@@ -295,13 +295,15 @@ func parseRegistry(ts []byte) (registry, error) {
 	return r, nil
 }
 
-// pascal turns snake_case words into PascalCase; the word id is ID, the other words are not initialisms.
+// pascal turns snake_case words into PascalCase; the words id and ids are ID and IDs, the other words are not initialisms.
 func pascal(words []string) string {
 	var b strings.Builder
 	for _, w := range words {
 		switch {
 		case w == "id":
 			b.WriteString("ID")
+		case w == "ids":
+			b.WriteString("IDs")
 		case w != "":
 			b.WriteString(strings.ToUpper(w[:1]) + strings.ToLower(w[1:]))
 		}
