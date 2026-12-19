@@ -184,11 +184,11 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	traces := OK[struct{ Items []refItem }](t, read("/traces"))
 	runs := OK[struct{ Items []refItem }](t, read("/pipelines"))
 	alice := Find(t, conversations.Items, "conversation c-alice", func(c refItem) bool { return c.Key == "c-alice" })
-	trace := Find(t, traces.Items, "the trace of turn T2", func(tr refItem) bool { return tr.TraceID == scenarioTraceID(chunkT2.n) })
+	trace := Find(t, traces.Items, "the trace of turn T2", func(tr refItem) bool { return tr.TraceID == ScenarioTraceID(chunkT2.n) })
 	nightly := Find(t, runs.Items, "pipeline run nightly", func(r refItem) bool { return r.Name == "nightly" })
 	return ReadIDs{
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
-		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: scenarioTraceID(chunkT2.n) + "-" + scenarioSpanID(chunkT2.n, 1),
+		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: ScenarioTraceID(chunkT2.n) + "-" + ScenarioSpanID(chunkT2.n, 1),
 		TraceRef: trace.TraceRef, RunRef: nightly.Ref,
 	}
 }

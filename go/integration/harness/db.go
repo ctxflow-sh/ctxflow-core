@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,27 @@ import (
 func Exec(t testing.TB, sql string, args ...any) {
 	t.Helper()
 	if _, err := adminPool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("exec %q: %v", sql, err)
+	}
+}
+
+// ExecWithoutTriggers runs a statement as the superuser on a connection with the triggers off
+// (session_replication_role = replica): the append-only triggers of the ledger also stop the superuser, so a test that
+// needs a state the API cannot reach (a tampered chain) uses this.
+func ExecWithoutTriggers(t testing.TB, sql string, args ...any) {
+	t.Helper()
+	ctx := context.Background()
+	cfg, err := pgx.ParseConfig(AdminURL)
+	if err != nil {
+		t.Fatalf("admin URL: %v", err)
+	}
+	cfg.RuntimeParams["session_replication_role"] = "replica"
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("connect without triggers: %v", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if _, err := conn.Exec(ctx, sql, args...); err != nil {
 		t.Fatalf("exec %q: %v", sql, err)
 	}
 }
@@ -59,6 +81,31 @@ func OneOn[T any](t testing.TB, db *pgxpool.Pool, sql string, args ...any) T {
 		t.Fatalf("query %q: want 1 row, got %d", sql, len(rows))
 	}
 	return rows[0]
+}
+
+// HoldLock runs a statement that takes a row lock (select ... for update) as the superuser in a transaction that stays
+// open until release is called or the test ends. Other connections that need the lock wait for it.
+func HoldLock(t testing.TB, sql string, args ...any) (release func()) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := adminPool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatalf("lock %q: %v", sql, err)
+	}
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			if err := tx.Rollback(ctx); err != nil {
+				t.Errorf("release the lock: %v", err)
+			}
+		})
+	}
+	t.Cleanup(release)
+	return release
 }
 
 // AppTx runs fn in a transaction as the app role (ctxflow_app, subject to RLS) with the settings the server puts on a

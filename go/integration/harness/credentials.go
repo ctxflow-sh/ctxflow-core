@@ -34,3 +34,9 @@ func CredentialNamed(t testing.TB, org WorldOrg, name string) Credential {
 	t.Fatalf("unknown credential %q", name)
 	return Credential{}
 }
+
+// OwnerCredential seeds an owner of the tenant and returns their session as a credential.
+func OwnerCredential(t testing.TB, tenant Tenant) Credential {
+	t.Helper()
+	return Credential{Cookie: SeedSession(t, tenant)}
+}
