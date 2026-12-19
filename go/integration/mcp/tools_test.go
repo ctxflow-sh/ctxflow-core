@@ -95,24 +95,24 @@ func (ts *toolSuite) sameAsREST(t *testing.T, operationID string) {
 	if !slices.Contains(noData, operationID) && emptyAnswer.Match(compact.Bytes()) {
 		t.Errorf("the REST answer holds no data: %s", compact.Bytes())
 	}
-	tool := harness.CallTool(t, ts.s, key.Secret, operationID, c.Args)
+	result := harness.CallTool(t, ts.s, key.Secret, operationID, c.Args)
 	var fromREST any
 	harness.DecodeJSON(t, compact.String(), &fromREST)
-	harness.Equal(t, "tool answer", harness.ToolJSON[any](t, tool), fromREST)
+	harness.Equal(t, "tool answer", harness.ToolJSON[any](t, result), fromREST)
 	harness.AssertUnchanged(t, tenantID, before)
 }
 
 func (ts *toolSuite) foreignIDs(t *testing.T, operationID string) {
 	c := caseOf(t, operationID, ts.foreign)
 	beforeB := harness.SnapshotTenant(t, ts.w.B.Tenant.TenantID)
-	tool := harness.CallTool(t, ts.s, ts.w.A.ServiceKeys[harness.RoleAdmin].Secret, operationID, c.Args)
-	if !tool.IsError {
-		t.Fatalf("not a tool error: %+v", tool)
+	result := harness.CallTool(t, ts.s, ts.w.A.ServiceKeys[harness.RoleAdmin].Secret, operationID, c.Args)
+	if !result.IsError {
+		t.Fatalf("not a tool error: %+v", result)
 	}
-	harness.Equal(t, "error code", tool.ErrorCode(t), "NOT_FOUND")
+	harness.Equal(t, "error code", result.ErrorCode(t), "NOT_FOUND")
 	for _, secret := range []string{ts.foreign.ProjectID, ts.foreign.Env, ts.w.B.Tenant.TenantID} {
-		if strings.Contains(tool.Text(t), secret) {
-			t.Errorf("the tool error leaks %s: %s", secret, tool.Text(t))
+		if strings.Contains(result.Text(t), secret) {
+			t.Errorf("the tool error leaks %s: %s", secret, result.Text(t))
 		}
 	}
 	harness.AssertUnchanged(t, ts.w.B.Tenant.TenantID, beforeB)
@@ -123,9 +123,9 @@ func (ts *toolSuite) viewerRefused(t *testing.T) {
 	viewer := ts.w.A.ServiceKeys[harness.RoleViewer]
 	path, body := c.Request()
 	harness.AssertCode(t, harness.API(t, ts.s, harness.Bearer(viewer.Secret), http.MethodPost, path, body), http.StatusForbidden, "FORBIDDEN")
-	tool := harness.CallTool(t, ts.s, viewer.Secret, c.OperationID, c.Args)
-	if !tool.IsError {
-		t.Fatalf("not a tool error: %+v", tool)
+	result := harness.CallTool(t, ts.s, viewer.Secret, c.OperationID, c.Args)
+	if !result.IsError {
+		t.Fatalf("not a tool error: %+v", result)
 	}
-	harness.Equal(t, "error code", tool.ErrorCode(t), "FORBIDDEN")
+	harness.Equal(t, "error code", result.ErrorCode(t), "FORBIDDEN")
 }

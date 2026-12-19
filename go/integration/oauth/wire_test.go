@@ -59,8 +59,9 @@ func fresh(extra map[string]string) map[string]string {
 // postJSON POSTs a JSON body to an OAuth route of s from a fresh address.
 func postJSON(t *testing.T, s *harness.Server, path string, extra map[string]string, body any) harness.Resp {
 	t.Helper()
-	extra["Content-Type"] = "application/json"
-	return harness.Raw(t, s, http.MethodPost, path, fresh(extra), []byte(harness.JSON(t, body)))
+	headers := fresh(extra)
+	headers["Content-Type"] = "application/json"
+	return harness.Raw(t, s, http.MethodPost, path, headers, []byte(harness.JSON(t, body)))
 }
 
 // postForm POSTs a form to an OAuth route of s from a fresh address.
@@ -260,28 +261,6 @@ func (o *oauthSuite) refreshGrant(t *testing.T, clientID, refreshToken string, e
 func (o *oauthSuite) mcp(t *testing.T, token string) harness.Resp {
 	t.Helper()
 	return harness.MCP(t, o.s, token, "tools/list", map[string]any{})
-}
-
-// toolNames lists the tools the MCP server offers to the token.
-func (o *oauthSuite) toolNames(t *testing.T, token string) []string {
-	t.Helper()
-	tools := harness.MCPResult[struct{ Tools []struct{ Name string } }](t, o.mcp(t, token)).Tools
-	names := make([]string, len(tools))
-	for i, tool := range tools {
-		names[i] = tool.Name
-	}
-	return names
-}
-
-// projectsOf lists the ids of the projects listProjects returns to this OAuth token.
-func (o *oauthSuite) projectsOf(t *testing.T, token string) []string {
-	t.Helper()
-	projects := harness.ToolJSON[[]struct{ ID string }](t, harness.CallTool(t, o.s, token, "listProjects", map[string]any{}))
-	ids := make([]string, len(projects))
-	for i, p := range projects {
-		ids[i] = p.ID
-	}
-	return ids
 }
 
 // expectRestRefuses requires that the REST API refuses an OAuth token: 401 invalid_token, and no pointer to OAuth.

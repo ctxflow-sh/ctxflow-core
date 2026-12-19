@@ -28,6 +28,8 @@ type ReadCase struct {
 	Args map[string]string
 	// MCP is the x-mcp-expose of the operation.
 	MCP bool
+	// AdminOnly is true when only an owner or an admin may call it (the others get 403).
+	AdminOnly bool
 	// Scoped is true when the case names an environment or a project of the organization (a foreign id answers 404).
 	Scoped bool
 }
@@ -58,6 +60,12 @@ func (c ReadCase) Request() (path string, body any) {
 		path += "?" + query
 	}
 	return "/api/v1" + path, nil
+}
+
+// adminOnly marks a case as one that only an owner or an admin may call.
+func adminOnly(c ReadCase) ReadCase {
+	c.AdminOnly = true
+	return c
 }
 
 // readArgs makes the arguments of a case: the pairs name, value, with environmentId first.
@@ -94,7 +102,7 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listEnvironmentAgents", env+"/agents", true, ranged(readArgs(ids.Env))),
 		get("getProvenance", env+"/provenance", true, readArgs(ids.Env, "start", "run", "run", ids.RunRef)),
 		get("listSpans", env+"/spans", true, ranged(readArgs(ids.Env))),
-		get("verifyEvidenceChain", env+"/chain/verify", false, readArgs(ids.Env)),
+		adminOnly(get("verifyEvidenceChain", env+"/chain/verify", false, readArgs(ids.Env))),
 		get("listAppCallGroups", env+"/data/app-calls", true, ranged(readArgs(ids.Env))),
 		get("listAppCalls", env+"/data/app-calls/calls", false, ranged(readArgs(ids.Env, "protocol", "http"))),
 		get("getDeliveredContext", env+"/data/delivered", false, ranged(readArgs(ids.Env))),
@@ -132,9 +140,9 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("listCatalogDocuments", "/projects/{projectId}/catalog/documents", true, map[string]string{"projectId": ids.ProjectID}),
 		get("listCatalogChunks", "/projects/{projectId}/catalog/chunks", true,
 			map[string]string{"projectId": ids.ProjectID, "source": "doc://a"}),
-		get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID}),
+		adminOnly(get("listEndUserErasures", "/projects/{projectId}/end-users/erasures", false, map[string]string{"projectId": ids.ProjectID})),
 		{OperationID: "searchEndUser", Method: http.MethodPost, Template: "/projects/{projectId}/end-users/search",
-			Args: map[string]string{"projectId": ids.ProjectID, "userId": "alice"}, MCP: true, Scoped: true},
+			Args: map[string]string{"projectId": ids.ProjectID, "userId": "alice"}, MCP: true, Scoped: true, AdminOnly: true},
 		{OperationID: "getUsage", Method: http.MethodGet, Template: "/usage", Args: map[string]string{}, MCP: true},
 	}
 }

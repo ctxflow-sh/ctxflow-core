@@ -156,7 +156,7 @@ func (o *oauthSuite) assertReadBack(t *testing.T, org harness.WorldOrg, cookie, 
 	if app.LastUsedAt == nil {
 		t.Error("lastUsedAt is null")
 	}
-	harness.Equal(t, "projects of the token", o.projectsOf(t, tokens.AccessToken), []string{org.Tenant.ProjectID})
+	harness.Equal(t, "projects of the token", harness.ProjectIDs(t, o.s, tokens.AccessToken), []string{org.Tenant.ProjectID})
 }
 
 func (o *oauthSuite) denied(t *testing.T, clientID string) {
@@ -253,7 +253,7 @@ func (o *oauthSuite) refreshLifecycle(t *testing.T, clientID string) {
 	harness.Equal(t, "new row", [3]any{next.Revoked, next.ReferenceID, next.Resources},
 		[3]any{(*time.Time)(nil), &tenantA.TenantID, []string{o.mcpResource()}})
 	harness.Equal(t, "new scopes", next.Scopes, oldRow.Scopes)
-	harness.Equal(t, "projects of the token", o.projectsOf(t, rotated.AccessToken), []string{tenantA.ProjectID})
+	harness.Equal(t, "projects of the token", harness.ProjectIDs(t, o.s, rotated.AccessToken), []string{tenantA.ProjectID})
 
 	// A replay inside the window gives the same refresh token.
 	replay := harness.Decode[tokenSet](t, o.refreshGrant(t, clientID, inA.RefreshToken, nil).RequireStatus(t, http.StatusOK))

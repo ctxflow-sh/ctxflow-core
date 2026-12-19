@@ -20,6 +20,42 @@ func MCP(t testing.TB, s *Server, token, method string, params any) Resp {
 	return Raw(t, s, http.MethodPost, MCPPath, headers, []byte(body))
 }
 
+// Tool is a tool of tools/list.
+type Tool struct {
+	Name        string
+	InputSchema struct {
+		Properties map[string]any
+		Required   []string
+	}
+	Annotations struct{ ReadOnlyHint *bool }
+}
+
+// ListTools lists the tools the MCP server offers to the token.
+func ListTools(t testing.TB, s *Server, token string) []Tool {
+	t.Helper()
+	return MCPResult[struct{ Tools []Tool }](t, MCP(t, s, token, "tools/list", map[string]any{})).Tools
+}
+
+// ToolNames lists the names of the tools.
+func ToolNames(tools []Tool) []string {
+	names := make([]string, len(tools))
+	for i, tool := range tools {
+		names[i] = tool.Name
+	}
+	return names
+}
+
+// ProjectIDs lists the ids of the projects the tool listProjects returns to the token.
+func ProjectIDs(t testing.TB, s *Server, token string) []string {
+	t.Helper()
+	projects := ToolJSON[[]struct{ ID string }](t, CallTool(t, s, token, "listProjects", map[string]any{}))
+	ids := make([]string, len(projects))
+	for i, p := range projects {
+		ids[i] = p.ID
+	}
+	return ids
+}
+
 // ToolResult is the result of a tools/call: the text blocks of the answer, and whether it is a tool error.
 type ToolResult struct {
 	IsError bool `json:"isError"`

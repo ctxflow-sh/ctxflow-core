@@ -66,6 +66,9 @@ func (o *oauthSuite) registrationLifecycle(t *testing.T) {
 	}).RequireStatus(t, http.StatusCreated)
 	body := r.Map(t)
 	clientID, _ := body["client_id"].(string)
+	if clientID == "" {
+		t.Fatalf("no client_id in %s", r.Body)
+	}
 	harness.Equal(t, "token_endpoint_auth_method", body["token_endpoint_auth_method"], any("none"))
 	harness.Equal(t, "scope", body["scope"], any("mcp offline_access"))
 	if _, leaked := body["client_secret"]; leaked {

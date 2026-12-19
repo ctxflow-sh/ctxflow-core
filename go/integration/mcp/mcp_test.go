@@ -7,6 +7,7 @@
 package mcp
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -56,28 +57,9 @@ func (m *mcpSuite) tenantWithKey(t *testing.T, label string, projectScoped bool)
 	return tenant, key.Secret
 }
 
-type tool struct {
-	Name        string
-	InputSchema struct {
-		Properties map[string]any
-		Required   []string
-	}
-	Annotations struct{ ReadOnlyHint *bool }
-}
-
-// sortedKeys lists the keys of m in order.
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
-func toolNamed(t *testing.T, tools []tool, name string) tool {
+func toolNamed(t *testing.T, tools []harness.Tool, name string) harness.Tool {
 	t.Helper()
-	return harness.Find(t, tools, "tool "+name, func(c tool) bool { return c.Name == name })
+	return harness.Find(t, tools, "tool "+name, func(c harness.Tool) bool { return c.Name == name })
 }
 
 func (m *mcpSuite) listsTools(t *testing.T) {
@@ -85,15 +67,14 @@ func (m *mcpSuite) listsTools(t *testing.T) {
 	harness.MCPResult[map[string]any](t, harness.MCP(t, m.s, secret, "initialize", map[string]any{
 		"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "it", "version": "0"},
 	}))
-	tools := harness.MCPResult[struct{ Tools []tool }](t, harness.MCP(t, m.s, secret, "tools/list", map[string]any{})).Tools
+	tools := harness.ListTools(t, m.s, secret)
 
 	exposed := exposedTools(t)
 	if len(exposed) == 0 {
 		t.Fatal("the spec exposes no operation")
 	}
-	var names []string
+	names := harness.ToolNames(tools)
 	for _, c := range tools {
-		names = append(names, c.Name)
 		if c.Annotations.ReadOnlyHint == nil {
 			t.Errorf("tool %s has no readOnlyHint", c.Name)
 		}
@@ -103,12 +84,12 @@ func (m *mcpSuite) listsTools(t *testing.T) {
 	harness.Equal(t, "listProjects readOnlyHint", toolNamed(t, tools, "listProjects").Annotations.ReadOnlyHint, harness.Ptr(true))
 
 	trace := toolNamed(t, tools, "getTrace").InputSchema
-	harness.Equal(t, "getTrace properties", sortedKeys(trace.Properties), []string{"environmentId", "span", "traceRef"})
+	harness.Equal(t, "getTrace properties", slices.Sorted(maps.Keys(trace.Properties)), []string{"environmentId", "span", "traceRef"})
 	harness.Equal(t, "getTrace required", slices.Sorted(slices.Values(trace.Required)), []string{"environmentId", "traceRef"})
 	provenance := toolNamed(t, tools, "getProvenance").InputSchema
 	for _, property := range []string{"environmentId", "start", "turn", "run", "ref"} {
 		if _, ok := provenance.Properties[property]; !ok {
-			t.Errorf("getProvenance has no property %s: %v", property, sortedKeys(provenance.Properties))
+			t.Errorf("getProvenance has no property %s: %v", property, slices.Sorted(maps.Keys(provenance.Properties)))
 		}
 	}
 	harness.Equal(t, "getProvenance required", slices.Sorted(slices.Values(provenance.Required)), []string{"environmentId", "start"})
@@ -117,12 +98,7 @@ func (m *mcpSuite) listsTools(t *testing.T) {
 
 func (m *mcpSuite) callsWithKeyPermissions(t *testing.T) {
 	tenant, secret := m.tenantWithKey(t, "mcp-call", false)
-	projects := harness.ToolJSON[[]struct{ ID string }](t, harness.CallTool(t, m.s, secret, "listProjects", map[string]any{}))
-	ids := make([]string, len(projects))
-	for i, p := range projects {
-		ids[i] = p.ID
-	}
-	harness.Equal(t, "project ids", ids, []string{tenant.ProjectID})
+	harness.Equal(t, "project ids", harness.ProjectIDs(t, m.s, secret), []string{tenant.ProjectID})
 }
 
 func (m *mcpSuite) deniedCall(t *testing.T) {

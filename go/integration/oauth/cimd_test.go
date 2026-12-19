@@ -49,7 +49,7 @@ func (o *oauthSuite) cimdFirstUse(t *testing.T) {
 
 	// The client completes the flow and its token works on the MCP endpoint.
 	tokens := o.connect(t, bound, cookie)
-	harness.Equal(t, "tools", len(o.toolNames(t, tokens.AccessToken)), toolCount)
+	harness.Equal(t, "tools", len(harness.ListTools(t, o.s, tokens.AccessToken)), toolCount)
 }
 
 func (o *oauthSuite) cimdMissingDocument(t *testing.T) {

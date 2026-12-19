@@ -29,6 +29,7 @@ func (o *oauthSuite) rejoinWipes(t *testing.T) {
 	harness.Exec(t, `delete from member where organization_id = $1 and user_id = $2`, org.Tenant.TenantID, inB.UserID)
 	invited := harness.API(t, o.s, org.As(harness.RoleOwner), http.MethodPost, "/api/v1/auth/organization/invite-member",
 		map[string]any{"email": email, "role": "member"}).RequireStatus(t, http.StatusOK)
+	invited.ValidateContract(t)
 	invitation := harness.Decode[struct{ ID string }](t, invited)
 	harness.API(t, o.s, harness.Credential{Cookie: inC.Cookie}, http.MethodPost, "/api/v1/auth/organization/accept-invitation",
 		map[string]any{"invitationId": invitation.ID}).RequireStatus(t, http.StatusOK)
@@ -73,8 +74,8 @@ func (o *oauthSuite) tokenOrganization(t *testing.T) {
 	clientID := o.registerClient(t, newName("orgs"))
 	tokA := o.connect(t, clientID, o.both.cookieA)
 	tokB := o.connect(t, clientID, o.both.cookieB)
-	harness.Equal(t, "projects of A's token", o.projectsOf(t, tokA.AccessToken), []string{o.w.A.Tenant.ProjectID})
-	harness.Equal(t, "projects of B's token", o.projectsOf(t, tokB.AccessToken), []string{o.w.B.Tenant.ProjectID})
+	harness.Equal(t, "projects of A's token", harness.ProjectIDs(t, o.s, tokA.AccessToken), []string{o.w.A.Tenant.ProjectID})
+	harness.Equal(t, "projects of B's token", harness.ProjectIDs(t, o.s, tokB.AccessToken), []string{o.w.B.Tenant.ProjectID})
 	harness.Equal(t, "org of A's token", decodeJWT(t, tokA.AccessToken).payload["org"], any(o.w.A.Tenant.TenantID))
 	harness.Equal(t, "org of B's token", decodeJWT(t, tokB.AccessToken).payload["org"], any(o.w.B.Tenant.TenantID))
 }

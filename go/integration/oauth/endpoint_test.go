@@ -72,7 +72,7 @@ func (o *oauthSuite) rootDocuments(t *testing.T) {
 func (o *oauthSuite) toolsAndRest(t *testing.T) {
 	clientID := o.registerClient(t, newName("mcp-tools"))
 	tokens := o.connect(t, clientID, o.w.A.Cookies[harness.RoleMember])
-	harness.Equal(t, "tools", len(o.toolNames(t, tokens.AccessToken)), toolCount)
+	harness.Equal(t, "tools", len(harness.ListTools(t, o.s, tokens.AccessToken)), toolCount)
 	o.expectRestRefuses(t, tokens.AccessToken)
 	// The REST API is not an OAuth resource: no document, and the registered resource is the MCP server.
 	missing := harness.Raw(t, o.s, http.MethodGet, resourceDocument+"/api/v1", nil, nil)
@@ -104,14 +104,14 @@ func (o *oauthSuite) noResource(t *testing.T) {
 	token := harness.Decode[tokenSet](t, r.RequireStatus(t, http.StatusOK)).AccessToken
 	harness.Equal(t, "JWT parts", len(strings.Split(token, ".")), 3)
 	harness.Equal(t, "aud", decodeJWT(t, token).payload["aud"], any(o.mcpResource()))
-	harness.Equal(t, "tools", len(o.toolNames(t, token)), toolCount)
+	harness.Equal(t, "tools", len(harness.ListTools(t, o.s, token)), toolCount)
 }
 
 func (o *oauthSuite) seamRevoke(t *testing.T) {
 	clientID := o.registerClient(t, newName("mcp-seam"))
 	userID := o.w.B.UserIDs[harness.RoleViewer]
 	tokens := o.connect(t, clientID, o.w.B.Cookies[harness.RoleViewer])
-	harness.Equal(t, "tools", len(o.toolNames(t, tokens.AccessToken)), toolCount)
+	harness.Equal(t, "tools", len(harness.ListTools(t, o.s, tokens.AccessToken)), toolCount)
 	consent := harness.First(t, consentRows(t, userID, clientID), "consent")
 	body := harness.JSON(t, map[string]any{"userId": userID, "consentId": consent.ID})
 	harness.Raw(t, o.s, http.MethodPost, "/api/_test/revoke-consent",
@@ -129,7 +129,7 @@ func (o *oauthSuite) removedMember(t *testing.T) {
 	harness.SeedSession(t, tenant)
 	clientID := o.registerClient(t, newName("mcp-removed"))
 	token := o.connect(t, clientID, member.Cookie).AccessToken
-	harness.Equal(t, "tools", len(o.toolNames(t, token)), toolCount)
+	harness.Equal(t, "tools", len(harness.ListTools(t, o.s, token)), toolCount)
 	harness.Exec(t, `delete from member where organization_id = $1 and user_id = $2`, tenant.TenantID, member.UserID)
 	harness.Equal(t, "after removal", o.mcp(t, token).Status, http.StatusForbidden)
 }
@@ -194,7 +194,7 @@ func (o *oauthSuite) cliClient(t *testing.T) {
 	}
 	// Loopback redirects match on any port (RFC 8252).
 	token := o.connect(t, clientID, cookie, "http://127.0.0.1:51789/callback").AccessToken
-	harness.Equal(t, "tools", len(o.toolNames(t, token)), toolCount)
+	harness.Equal(t, "tools", len(harness.ListTools(t, o.s, token)), toolCount)
 
 	o.s.OAuthClient(t, "disable", clientID)
 	r := o.getAuthorize(t, url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirectURI}}, cookie)
