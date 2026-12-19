@@ -305,6 +305,7 @@ describe("sign-in methods (contract getAuthProviders)", () => {
       mail: true,
       google: false,
       github: false,
+      baseUrl: server.baseUrl,
     });
     const configured = await fetch(
       `${adminServer.baseUrl}/api/v1/auth-providers`,

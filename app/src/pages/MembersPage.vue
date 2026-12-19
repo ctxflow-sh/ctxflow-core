@@ -193,10 +193,10 @@ async function invite(): Promise<void> {
     toast.error(errorMessage(error, "Could not send the invitation."));
     return;
   }
-  if (providers.value?.mail === false) {
+  if (providers.value && !providers.value.mail) {
     createdLink.value = {
       email: invitedEmail,
-      url: invitationLink(data.id),
+      url: invitationLink(providers.value.baseUrl, data.id),
     };
   }
   email.value = "";
@@ -372,7 +372,10 @@ async function cancel(invitationId: string): Promise<void> {
                 size="sm"
                 data-testid="invitation-copy-link"
                 :aria-label="`Copy the invitation link for ${i.email}`"
-                @click="copyText(invitationLink(i.id))"
+                :disabled="!providers"
+                @click="
+                  providers && copyText(invitationLink(providers.baseUrl, i.id))
+                "
                 >Copy link</Button
               >
               <Button

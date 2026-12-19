@@ -57,6 +57,7 @@ describe("sign-in methods by configuration", () => {
       mail: false,
       google: false,
       github: false,
+      baseUrl: server.baseUrl,
     });
 
     const magic = await fetch(`${server.baseUrl}/api/auth/sign-in/magic-link`, {

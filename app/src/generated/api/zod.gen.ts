@@ -1983,6 +1983,7 @@ export const zAuthPasswordStatusBody = z.object({
 });
 
 export const zAuthProvidersBody = z.object({
+    baseUrl: z.string(),
     github: z.boolean(),
     google: z.boolean(),
     magicLink: z.boolean(),

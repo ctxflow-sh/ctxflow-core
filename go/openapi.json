@@ -9095,6 +9095,9 @@
       },
       "AuthProvidersBody": {
         "properties": {
+          "baseUrl": {
+            "type": "string"
+          },
           "github": {
             "type": "boolean"
           },
@@ -9124,7 +9127,8 @@
           "magicLink",
           "mail",
           "google",
-          "github"
+          "github",
+          "baseUrl"
         ],
         "type": "object"
       },

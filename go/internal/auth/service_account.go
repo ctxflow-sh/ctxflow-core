@@ -29,7 +29,7 @@ type AccountDeleter interface {
 
 // AccountsConfig is how the account flows are set up.
 type AccountsConfig struct {
-	// BaseURL is the public URL of the app (BETTER_AUTH_URL).
+	// BaseURL is the public URL of the app (CTXFLOW_BASE_URL).
 	BaseURL string
 	Methods Methods
 	Signup  SignupMode
@@ -243,6 +243,7 @@ func (s *Accounts) SignOut(ctx context.Context, token string) error {
 // Providers is what the login page needs to know about the sign-in methods.
 type Providers struct {
 	Password, SetupOpen, SetupAdminConfigured, MagicLink, Mail, Google, GitHub bool
+	BaseURL                                                                    string
 }
 
 // Providers reports the enabled sign-in methods and whether the instance waits for its first admin.
@@ -252,6 +253,7 @@ func (s *Accounts) Providers(ctx context.Context) (Providers, error) {
 		MagicLink:            s.cfg.Methods.Has(MethodMagicLink),
 		Mail:                 s.mailer.Configured(),
 		SetupAdminConfigured: len(s.cfg.Admins) > 0,
+		BaseURL:              s.cfg.BaseURL,
 	}
 	_, p.Google = s.cfg.Social["google"]
 	_, p.GitHub = s.cfg.Social["github"]

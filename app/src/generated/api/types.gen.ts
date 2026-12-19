@@ -1931,6 +1931,7 @@ export type AuthPasswordStatusBody = {
 };
 
 export type AuthProvidersBody = {
+    baseUrl: string;
     github: boolean;
     google: boolean;
     magicLink: boolean;
