@@ -50,11 +50,12 @@ const (
 // DayRange is a time window of the scenarios.
 type DayRange struct{ From, To string }
 
-// The windows of the scenarios: both days, the first day and the second day.
+// The windows of the scenarios: both days, the first day, the second day and a day with no data.
 var (
-	RangeAll = DayRange{rangeFrom, rangeTo}
-	RangeD1  = DayRange{rangeFrom, "2026-11-21T00:00:00.000Z"}
-	RangeD2  = DayRange{"2026-11-21T00:00:00.000Z", rangeTo}
+	RangeAll  = DayRange{rangeFrom, rangeTo}
+	RangeD1   = DayRange{rangeFrom, "2026-11-21T00:00:00.000Z"}
+	RangeD2   = DayRange{"2026-11-21T00:00:00.000Z", rangeTo}
+	RangeNone = DayRange{"2026-12-01T00:00:00.000Z", "2026-12-02T00:00:00.000Z"}
 )
 
 // Query is the from and to query parameters of the window.
@@ -476,8 +477,35 @@ func indexScenario() []scenarioSpan {
 // their event time.
 func IngestChunkScenario(t testing.TB, s *Server, tenant Tenant) {
 	t.Helper()
-	ingestVersions(t, s, tenant.Secret, chunkDrafts(t), chunkScenario())
-	alignReceived(t, tenant.EnvironmentID)
+	ingestAligned(t, s, tenant, chunkDrafts(t), chunkScenario())
+}
+
+// ingestAligned is ingestVersions into the environment of tenant, then the receipt time of its spans made their event time.
+func ingestAligned(t testing.TB, s *Server, tenant Tenant, drafts, finals []scenarioSpan) {
+	t.Helper()
+	ingestVersions(t, s, tenant.Secret, drafts, finals)
+	AlignReceived(t, tenant.EnvironmentID)
+}
+
+// IngestIndexScenario is IngestChunkScenario with the observer events of the index (the sources, their chunks and the
+// writes) in the same environment.
+func IngestIndexScenario(t testing.TB, s *Server, tenant Tenant) {
+	t.Helper()
+	ingestAligned(t, s, tenant, chunkDrafts(t), append(chunkScenario(), indexScenario()...))
+}
+
+// IngestActionScenario sends the action scenario to the environment of tenant, after a wrong first version of two tool
+// calls, and aligns the receipt time of its spans.
+func IngestActionScenario(t testing.TB, s *Server, tenant Tenant) {
+	t.Helper()
+	ingestAligned(t, s, tenant, actionDrafts(t), actionScenario())
+}
+
+// IngestRecordScenario sends the record scenario to the environment of tenant, after wrong first versions of a record
+// read and two record writes, and aligns the receipt time of its spans.
+func IngestRecordScenario(t testing.TB, s *Server, tenant Tenant) {
+	t.Helper()
+	ingestAligned(t, s, tenant, recordDrafts(t), recordScenario())
 }
 
 // IngestChunkTurn sends only the turn n (ChunkTurn1 to ChunkTurn4) of the chunk scenario to the environment of tenant.

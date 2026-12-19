@@ -149,12 +149,12 @@ func ReadCases(ids ReadIDs) []ReadCase {
 	}
 }
 
-// alignReceived makes the receipt time of every span of the environment its event time. It writes span rows outside
+// AlignReceived makes the receipt time of every span of the environment its event time. It writes span rows outside
 // the ledger: a re-projection (the cancel of an end-user erasure, a span rebuild) rebuilds the rows from the ledger and
 // undoes it, so never use it on data that goes through one. The scenarios are dated in the past and some reads window
 // on the time a span was received (traces, spans, catalog); with both equal, every window means the same under either
 // reading.
-func alignReceived(t testing.TB, environmentID string) {
+func AlignReceived(t testing.TB, environmentID string) {
 	t.Helper()
 	Exec(t, `update span set received_at = coalesce(started_at, received_at) where environment_id = $1`, environmentID)
 }
@@ -170,12 +170,9 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	t.Helper()
 	chunkEnv := w.A.Tenant
 	actionEnv, recordEnv := SeedEnvironment(t, chunkEnv, "actions"), SeedEnvironment(t, chunkEnv, "records")
-	ingestVersions(t, s, chunkEnv.Secret, chunkDrafts(t), append(append(chunkScenario(), pipelineScenario()...), indexScenario()...))
-	ingestVersions(t, s, actionEnv.Secret, actionDrafts(t), actionScenario())
-	ingestVersions(t, s, recordEnv.Secret, recordDrafts(t), recordScenario())
-	for _, env := range []Tenant{chunkEnv, actionEnv, recordEnv} {
-		alignReceived(t, env.EnvironmentID)
-	}
+	ingestAligned(t, s, chunkEnv, chunkDrafts(t), append(append(chunkScenario(), pipelineScenario()...), indexScenario()...))
+	IngestActionScenario(t, s, actionEnv)
+	IngestRecordScenario(t, s, recordEnv)
 	owner := w.A.As(RoleOwner)
 	read := func(route string) Resp {
 		return Get(t, s, owner, "/api/v1/environments/"+chunkEnv.EnvironmentID+route+"?"+rangeAll)

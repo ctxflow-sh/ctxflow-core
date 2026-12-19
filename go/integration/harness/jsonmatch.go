@@ -61,3 +61,27 @@ func arrayContains(got, want []any) bool {
 	}
 	return true
 }
+
+// AssertJSONEqual fails unless got, a decoded JSON value, equals want, JSON text, exactly: the same keys and values,
+// with no key more (a field the server adds fails it).
+func AssertJSONEqual(t testing.TB, what string, got any, want string) {
+	t.Helper()
+	if w := JSONValue(t, []byte(want)); !reflect.DeepEqual(got, w) {
+		t.Errorf("%s:\n got  %+v\n want %+v", what, got, w)
+	}
+}
+
+// JSONAt returns the value at the path of object keys in a decoded JSON value, and fails the test when a key is missing.
+func JSONAt(t testing.TB, doc any, path ...string) any {
+	t.Helper()
+	for i, key := range path {
+		object, ok := doc.(map[string]any)
+		if !ok {
+			t.Fatalf("%v is not an object: %+v", path[:i], doc)
+		}
+		if doc, ok = object[key]; !ok {
+			t.Fatalf("no key %q at %v", key, path[:i])
+		}
+	}
+	return doc
+}

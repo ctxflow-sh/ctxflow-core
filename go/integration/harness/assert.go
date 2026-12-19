@@ -3,6 +3,7 @@ package harness
 import (
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -56,4 +57,20 @@ func (r Resp) RequireStatus(t testing.TB, want int) Resp {
 		t.Fatalf("%s %s -> %d, want %d: %s", r.method, r.target, r.Status, want, r.Body)
 	}
 	return r
+}
+
+// AssertContains fails unless the text got, which may be null, holds want.
+func AssertContains(t testing.TB, what string, got *string, want string) {
+	t.Helper()
+	if got == nil || !strings.Contains(*got, want) {
+		t.Errorf("%s: %v does not hold %q", what, got, want)
+	}
+}
+
+// AssertNotContains fails when the text got, which may be null, holds unwanted.
+func AssertNotContains(t testing.TB, what string, got *string, unwanted string) {
+	t.Helper()
+	if got != nil && strings.Contains(*got, unwanted) {
+		t.Errorf("%s: %q holds %q", what, *got, unwanted)
+	}
 }
