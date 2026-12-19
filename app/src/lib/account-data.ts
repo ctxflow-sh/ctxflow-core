@@ -1,4 +1,4 @@
-/** Shapes and copy helpers shared by the account and data components (release 0.4.0). */
+/** Shapes and copy helpers shared by the account and data components. */
 
 import { plural } from "@/lib/format";
 import type { OrgRole } from "#shared/access";
