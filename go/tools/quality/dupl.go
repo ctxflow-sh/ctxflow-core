@@ -139,9 +139,9 @@ func unqualified(files []string, root string) (copies []string, cleanup func(), 
 }
 
 // blankWiring replaces with spaces the statements that only wire a suite: `t.Run(name, f)` where f is an identifier or a
-// method value (s.method, x.y.z). A suite lists its cases like this in every package, so the lists would be clones of
-// each other without being code to share. A t.Run with a func literal is a test body and stays; so does every other
-// statement. Line breaks are kept. A file that does not parse is returned as it is.
+// method value (s.method, x.y.z), or a func literal that holds only such statements. A suite lists its cases like this in every package, so the lists would be clones of
+// each other without being code to share. A t.Run with a func literal is wiring only when its body holds nothing but wiring (a group
+// of cases); with any other statement it is a test body and stays, like every other statement. Line breaks are kept. A file that does not parse is returned as it is.
 func blankWiring(src []byte) []byte {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
@@ -164,7 +164,8 @@ func blankWiring(src []byte) []byte {
 	return out
 }
 
-// isWiring reports whether expr is a call `<ident>.Run(<any>, <ident or selector chain of idents>)`.
+// isWiring reports whether expr is a call `<ident>.Run(<any>, f)` where f is an identifier or a selector chain of
+// identifiers (a function or a method value), or a func literal whose body holds only wiring statements: a group of cases.
 func isWiring(expr ast.Expr) bool {
 	call, ok := expr.(*ast.CallExpr)
 	if !ok || len(call.Args) != 2 {
@@ -177,7 +178,20 @@ func isWiring(expr ast.Expr) bool {
 	if _, ok := fn.X.(*ast.Ident); !ok {
 		return false
 	}
+	if lit, ok := call.Args[1].(*ast.FuncLit); ok {
+		return onlyWiring(lit.Body)
+	}
 	return isNameChain(call.Args[1])
+}
+
+// onlyWiring reports whether every statement of body is wiring. An empty body is not wiring.
+func onlyWiring(body *ast.BlockStmt) bool {
+	for _, st := range body.List {
+		if es, ok := st.(*ast.ExprStmt); !ok || !isWiring(es.X) {
+			return false
+		}
+	}
+	return len(body.List) > 0
 }
 
 // isNameChain reports whether expr is an identifier or a selector chain of identifiers (a function or a method value).

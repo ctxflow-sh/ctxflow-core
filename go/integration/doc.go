@@ -49,7 +49,8 @@
 // the tenant snapshot unchanged after a refusal. Write idiomatic Go: table-driven subtests for repeated shapes,
 // helpers for repeated steps. Never copy a helper: extend the harness (the duplicate-code gate covers this module). The gate
 // ignores the suite wiring, the statements `t.Run(name, s.method)` that only list the cases, so a plain list of t.Run is
-// fine; a t.Run with a func literal body is counted like any other code.
+// fine, also grouped in a t.Run whose closure holds only t.Run calls; a t.Run whose closure has any other statement is
+// counted like any other code.
 //
 // The lint gate has no test exceptions (gocognit max 15, gosec, revive), and a TestX with many closures fails it. The
 // pattern is a suite struct with one method per case, wired with t.Run (see httpserver/http_test.go):
