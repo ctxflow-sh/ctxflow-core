@@ -182,25 +182,28 @@ func PipelineBody(spans ...PipelineSpan) map[string]any {
 		if p.Instant != "" {
 			start, end = p.Instant, p.Instant
 		}
-		bySpan[p.Service] = append(bySpan[p.Service], OTLPSpan{
-			"traceId": TraceOf(p.Trace), "spanId": SpanOf(p.Span), "parentSpanId": "", "name": p.Name, "kind": 1,
-			"startTimeUnixNano": start, "endTimeUnixNano": end, "attributes": p.attributes(), "status": map[string]any{"code": status},
-		})
+		bySpan[p.Service] = append(bySpan[p.Service], WireSpan(WireSpanOptions{
+			TraceID: TraceOf(p.Trace), SpanID: SpanOf(p.Span), Name: p.Name, Kind: 1, Start: start, End: end,
+			Attributes: p.attributes(), Status: map[string]any{"code": status},
+		}))
 	}
-	return map[string]any{"resourceSpans": serviceResources(services, bySpan)}
+	return ServicesExport(services, bySpan)
 }
 
-// serviceResources is the resource spans of an OTLP request: one resource per service, in the order given, with the
-// spans of the service under the scope ctxflow-otel.
-func serviceResources[S any](services []string, bySpan map[string][]S) []any {
-	resources := make([]any, 0, len(services))
-	for _, service := range services {
-		resources = append(resources, map[string]any{
-			"resource":   map[string]any{"attributes": []KeyValue{Attribute("service.name", service)}},
-			"scopeSpans": []any{map[string]any{"scope": map[string]any{"name": "ctxflow-otel"}, "spans": bySpan[service]}},
-		})
+// ServiceResourceSpans is a resourceSpans entry of the spans of one service, under the instrumentation scope of the
+// SDK (ctxflow-otel).
+func ServiceResourceSpans(service string, spans ...OTLPSpan) map[string]any {
+	return ResourceSpans(ServiceResource(service), ScopeSpans(map[string]any{"name": "ctxflow-otel"}, spans))
+}
+
+// ServicesExport is one OTLP request with a resourceSpans entry per service, in the order given, holding the spans of
+// the service.
+func ServicesExport(services []string, bySpan map[string][]OTLPSpan) map[string]any {
+	entries := make([]map[string]any, len(services))
+	for i, service := range services {
+		entries[i] = ServiceResourceSpans(service, bySpan[service]...)
 	}
-	return resources
+	return ExportOf(entries...)
 }
 
 // RecentWindow is a window from the epoch to 60 days from now, as the date: the from and to query parameters that

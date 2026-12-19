@@ -20,6 +20,27 @@ func Exec(t testing.TB, sql string, args ...any) {
 	}
 }
 
+// ExecWithoutTriggers runs a statement as the superuser on a connection with the triggers off
+// (session_replication_role = replica): the append-only triggers of the ledger also stop the superuser, so a test that
+// needs a state the API cannot reach (a tampered chain) uses this.
+func ExecWithoutTriggers(t testing.TB, sql string, args ...any) {
+	t.Helper()
+	ctx := context.Background()
+	cfg, err := pgx.ParseConfig(AdminURL)
+	if err != nil {
+		t.Fatalf("admin URL: %v", err)
+	}
+	cfg.RuntimeParams["session_replication_role"] = "replica"
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("connect without triggers: %v", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if _, err := conn.Exec(ctx, sql, args...); err != nil {
+		t.Fatalf("exec %q: %v", sql, err)
+	}
+}
+
 // Rows runs a query as the superuser and scans every row into a T. T is a struct whose `db` tags name the
 // columns, or a scalar for a one-column query.
 func Rows[T any](t testing.TB, sql string, args ...any) []T {

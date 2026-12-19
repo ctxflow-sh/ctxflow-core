@@ -17,7 +17,7 @@ func titledTurn(n, hour int, session, title string) map[string]any {
 		harness.Attribute("ctxflow.conversation.title", title),
 	}
 	with := func(extra ...harness.KeyValue) []harness.KeyValue { return append(slices.Clone(identity), extra...) }
-	return otlpRequest(turnResource("title-agent",
+	return harness.ExportOf(harness.ServiceResourceSpans("title-agent",
 		turnSpan(n, hour, 1, 0, "agent.turn", 0, 9000, with(harness.Attribute("ctxflow.agent.operation", "invoke"))...),
 		turnSpan(n, hour, 2, 1, "agent.tool_call", 1000, 1800, with(
 			harness.Attribute("ctxflow.tool.name", "lookup"), harness.Attribute("ctxflow.tool.kind", "tool"),

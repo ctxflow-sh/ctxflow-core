@@ -44,7 +44,7 @@ func catalogTurn(n int, retrievals ...[]delivered) map[string]any {
 			harness.Attribute("ctxflow.tool.status", "OK"), harness.StringList("ctxflow.retrieval.item_ids", ids),
 			harness.StringList("ctxflow.retrieval.item_metadata", metadata)))
 	}
-	return otlpRequest(turnResource("catalog-agent", spans...))
+	return harness.ExportOf(harness.ServiceResourceSpans("catalog-agent", spans...))
 }
 
 // seedCatalog sends, through the OTLP ingest, a catalog with known counters: documents doc://a (a1, a2), doc://b (b1) and

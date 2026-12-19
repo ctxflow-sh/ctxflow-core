@@ -21,9 +21,6 @@ const t0 int64 = 1_800_000_000_000
 
 const hourMs = int64(time.Hour / time.Millisecond)
 
-// ctxflowScope is the instrumentation scope of the SDK.
-var ctxflowScope = map[string]any{"name": "ctxflow-otel"}
-
 // idPrefix is the two hex digits of n that start the trace and span ids of its turn.
 func idPrefix(n int) string { return fmt.Sprintf("%02x", n) }
 
@@ -46,26 +43,9 @@ func turnSpan(n, hour, label, parent int, name string, from, to int64, attrs ...
 	return span
 }
 
-// turnResource is the resource of the turn spans of the service.
-func turnResource(service string, spans ...harness.OTLPSpan) map[string]any {
-	return map[string]any{
-		"resource":   map[string]any{"attributes": []harness.KeyValue{harness.Attribute("service.name", service)}},
-		"scopeSpans": []any{map[string]any{"scope": ctxflowScope, "spans": spans}},
-	}
-}
-
-// otlpRequest is one OTLP request of these resources.
-func otlpRequest(resources ...map[string]any) map[string]any {
-	list := make([]any, len(resources))
-	for i, r := range resources {
-		list[i] = r
-	}
-	return map[string]any{"resourceSpans": list}
-}
-
 // agentTurnResource is one agent turn that starts hour hours after t0.
 func agentTurnResource(n, hour int) map[string]any {
-	return turnResource("last-turn-agent", turnSpan(n, hour, 1, 0, "agent.turn", 0, 5000,
+	return harness.ServiceResourceSpans("last-turn-agent", turnSpan(n, hour, 1, 0, "agent.turn", 0, 5000,
 		harness.Attribute("user.id", "alice"), harness.Attribute("session.id", "conv-"+strconv.Itoa(n)),
 		harness.Attribute("ctxflow.agent.operation", "invoke")))
 }
@@ -90,20 +70,20 @@ func TestEnvironmentHealthLastTurn(t *testing.T) {
 		owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
 		// The newest turn (hour 5) arrives first, an older one (hour 0) last: the last received is not the newest.
 		for _, turn := range []struct{ n, hour int }{{1, 5}, {2, 2}, {3, 0}} {
-			harness.IngestOK(t, s, tenant.Secret, otlpRequest(agentTurnResource(turn.n, turn.hour)))
+			harness.IngestOK(t, s, tenant.Secret, harness.ExportOf(agentTurnResource(turn.n, turn.hour)))
 		}
 		assertLastTurn(t, s, owner, tenant, 5)
 	})
 	t.Run("lastTurnAt stays the newest turn after a backfill of many older turns received later", func(t *testing.T) {
 		tenant := harness.SeedTenant(t, "last-turn-backfill")
 		owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
-		harness.IngestOK(t, s, tenant.Secret, otlpRequest(agentTurnResource(1, 50)))
+		harness.IngestOK(t, s, tenant.Secret, harness.ExportOf(agentTurnResource(1, 50)))
 		// One request with 40 older turns, all received after the newest one.
 		backfill := make([]map[string]any, 40)
 		for i := range backfill {
 			backfill[i] = agentTurnResource(i+2, i)
 		}
-		harness.IngestOK(t, s, tenant.Secret, otlpRequest(backfill...))
+		harness.IngestOK(t, s, tenant.Secret, harness.ExportOf(backfill...))
 		assertLastTurn(t, s, owner, tenant, 50)
 	})
 }

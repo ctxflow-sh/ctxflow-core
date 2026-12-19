@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -76,34 +75,24 @@ func scenarioAttribute(key string, value any) KeyValue {
 
 // otlpSpan is the OTLP/JSON form of a scenario span.
 func (s scenarioSpan) otlpSpan() OTLPSpan {
-	keys := make([]string, 0, len(s.attrs))
-	for k := range s.attrs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	attrs := make([]KeyValue, 0, len(keys))
-	for _, k := range keys {
+	attrs := make([]KeyValue, 0, len(s.attrs))
+	for _, k := range slices.Sorted(maps.Keys(s.attrs)) {
 		attrs = append(attrs, scenarioAttribute(k, s.attrs[k]))
 	}
 	parent := ""
 	if s.parent != 0 {
 		parent = ScenarioSpanID(s.trace, s.parent)
 	}
-	kind := s.kind
-	if kind == 0 {
-		kind = 1
-	}
-	return OTLPSpan{
-		"traceId": ScenarioTraceID(s.trace), "spanId": ScenarioSpanID(s.trace, s.label), "parentSpanId": parent,
-		"name": s.name, "kind": kind, "startTimeUnixNano": Nano(s.at, s.from), "endTimeUnixNano": Nano(s.at, s.to),
-		"attributes": attrs, "status": map[string]any{"code": s.status},
-	}
+	return WireSpan(WireSpanOptions{
+		TraceID: ScenarioTraceID(s.trace), SpanID: ScenarioSpanID(s.trace, s.label), ParentSpanID: parent, Name: s.name,
+		Kind: s.kind, Start: Nano(s.at, s.from), End: Nano(s.at, s.to), Attributes: attrs, Status: map[string]any{"code": s.status},
+	})
 }
 
 // scenarioRequest is one OTLP request with the spans, grouped by service (default "reads-agent").
 func scenarioRequest(spans []scenarioSpan) map[string]any {
 	var services []string
-	bySpan := map[string][]any{}
+	bySpan := map[string][]OTLPSpan{}
 	for _, s := range spans {
 		service := cmp.Or(s.service, "reads-agent")
 		if !slices.Contains(services, service) {
@@ -111,7 +100,7 @@ func scenarioRequest(spans []scenarioSpan) map[string]any {
 		}
 		bySpan[service] = append(bySpan[service], s.otlpSpan())
 	}
-	return map[string]any{"resourceSpans": serviceResources(services, bySpan)}
+	return ServicesExport(services, bySpan)
 }
 
 // ingestScenario posts the spans with the ingest key secret; each trace goes in its own request.
