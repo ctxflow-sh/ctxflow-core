@@ -104,6 +104,8 @@ func (c *certSuite) expectRejected(t *testing.T, cert string, code int, reason s
 
 func TestLicenseCert(t *testing.T) {
 	c := &certSuite{active: harness.NewCertKey(t), standby: harness.NewCertKey(t)}
+	// The first read of an instance admin creates the instance row: start from an instance that has none.
+	clearInstance(t)
 	c.s = harness.StartServer(t, harness.WithEnv("CTXFLOW_LICENSE_CACHE_SECONDS", "0"), harness.WithEnv("CTXFLOW_INSTANCE_ADMINS", certAdminEmail),
 		harness.WithTrustedKeys(c.active.Trusted(), c.standby.Trusted()))
 	c.cookie = harness.Credential{Cookie: harness.SeedMember(t, harness.SeedTenant(t, "license"),

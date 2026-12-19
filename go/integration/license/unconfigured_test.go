@@ -12,9 +12,7 @@ import (
 // TestLicenseUnconfigured runs a deployment with no license key, no license server URL and no cert. It clears the
 // licensing tables, so it is the last test of the package.
 func TestLicenseUnconfigured(t *testing.T) {
-	harness.Exec(t, `delete from licensing.instance_license`)
-	harness.Exec(t, `delete from licensing.org_license`)
-	harness.Exec(t, `delete from licensing.instance`)
+	clearInstance(t)
 	s := harness.StartServer(t)
 	tenant := harness.SeedTenant(t, "license-none")
 	cookie := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
