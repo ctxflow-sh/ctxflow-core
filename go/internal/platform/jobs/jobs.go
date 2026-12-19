@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/txmode"
 )
 
 // ErrUnknown is returned for a job name that was never registered.
@@ -125,6 +127,7 @@ func (r *Runner) RunReport(ctx context.Context, name string) (Outcome, json.RawM
 	if err != nil {
 		return Ran, nil, err
 	}
+	ctx = txmode.Background(ctx) // a job is not bound by the request limits of the database
 	select {
 	case e.sem <- struct{}{}:
 	case <-ctx.Done():

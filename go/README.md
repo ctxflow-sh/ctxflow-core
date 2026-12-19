@@ -21,6 +21,8 @@ Without the two web-app steps the binary still builds and serves the API, but ev
 
 Health answers 503 when the database ping does not finish in 5 s.
 
+**Database limits.** A transaction that a request opens gets `statement_timeout` (`CTXFLOW_DB_STATEMENT_TIMEOUT`, default 60 s, `0` is off), set with `set_config(..., true)` in the statement that sets the tenant, and waits at most 10 s for a connection of the pool. Both end in the 503 `UNAVAILABLE` of the error catalogue. A context marked with `txmode.Background` is exempt: the job runner and `background.Group.Detached` mark theirs, and the commands (`migrate`, `sweep`, `span`, `oauth-client`) open their own pool with no limit. The job lock connection does not use these helpers.
+
 ## Environment
 
 Every variable (database, auth, mail, OAuth, limits, jobs, web app directory) is listed in the [README](../README.md#configuration). `CTXFLOW_DATABASE_URL`, `CTXFLOW_AUTH_SECRET` and `CTXFLOW_BASE_URL` are required; every configuration problem is reported at once, and the process exits with a non-zero status.

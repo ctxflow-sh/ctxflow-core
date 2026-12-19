@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 
@@ -43,6 +44,9 @@ type Serve struct {
 	// Jobs is "off" to stop this process from running the background jobs (an external scheduler runs
 	// `ctxflow sweep` instead); empty or "on" runs them.
 	Jobs string `env:"CTXFLOW_JOBS"`
+	// DBStatementTimeout is the statement_timeout of the transactions of requests (CTXFLOW_DB_STATEMENT_TIMEOUT): a Go
+	// duration ("90s", "2m") or a number of seconds; "0" turns it off; empty means the default of 60 seconds. Jobs are exempt.
+	DBStatementTimeout string `env:"CTXFLOW_DB_STATEMENT_TIMEOUT"`
 	// SPADir is a directory with the built web app; empty serves the copy embedded in the binary.
 	SPADir string `env:"CTXFLOW_SPA_DIR"`
 	// Host is the listen interface; empty means all interfaces.
@@ -104,8 +108,43 @@ func (c Serve) validateRenamed(getenv func(string) string) error {
 	return errors.Join(errs...)
 }
 
+// defaultStatementTimeout is the statement_timeout of request transactions when CTXFLOW_DB_STATEMENT_TIMEOUT is unset.
+const defaultStatementTimeout = 60 * time.Second
+
+// StatementTimeout is the statement_timeout of the transactions of requests; zero means none. validate has checked the
+// setting, so a value that does not parse gives the default.
+func (c Serve) StatementTimeout() time.Duration {
+	d, err := parseStatementTimeout(c.DBStatementTimeout)
+	if err != nil {
+		return defaultStatementTimeout
+	}
+	return d
+}
+
+func parseStatementTimeout(v string) (time.Duration, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return defaultStatementTimeout, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		secs, serr := strconv.Atoi(v)
+		if serr != nil {
+			return 0, fmt.Errorf("CTXFLOW_DB_STATEMENT_TIMEOUT must be a duration (90s, 2m) or a number of seconds, 0 for none, got %q", v)
+		}
+		d = time.Duration(secs) * time.Second
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("CTXFLOW_DB_STATEMENT_TIMEOUT must not be negative, got %q", v)
+	}
+	return d, nil
+}
+
 func (c Serve) validate() error {
 	var errs []error
+	if _, err := parseStatementTimeout(c.DBStatementTimeout); err != nil {
+		errs = append(errs, err)
+	}
 	dbURL := strings.TrimSpace(c.DatabaseURL)
 	if dbURL == "" {
 		errs = append(errs, errors.New("CTXFLOW_DATABASE_URL is required (Postgres URL of the application role)"))

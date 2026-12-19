@@ -51,6 +51,9 @@ func LastOwnerViolation(err error) bool {
 // IsStatementTimeout reports whether err is Postgres cancelling a statement that ran past statement_timeout.
 func IsStatementTimeout(err error) bool { return ErrorCode(err) == "57014" }
 
+// IsAcquireTimeout reports whether err is a request that waited AcquireTimeout for a free connection of the pool.
+func IsAcquireTimeout(err error) bool { return errors.Is(err, ErrAcquireTimeout) }
+
 // Wrap names what failed: err prefixed with what, or nil when err is nil.
 func Wrap(err error, what string) error {
 	if err != nil {

@@ -72,7 +72,7 @@ func WithEnvironment(ctx context.Context, p *Pool, tenantID, limitProjectID, env
 	var env Environment
 	setup := func(ctx context.Context) error {
 		var err error
-		env, err = lookupEnvironment(ctx, tx, tenantID, limitProjectID, environmentID)
+		env, err = lookupEnvironment(ctx, tx, tenantID, limitProjectID, environmentID, p.requestTimeout(ctx))
 		h.s.projectID = env.ProjectID
 		return err
 	}
@@ -87,13 +87,18 @@ from environment
 where tenant_id = $1 and id = $2 and ($3::text is null or project_id = $3)`
 
 // lookupEnvironment sets the tenant, then reads the environment and sets its project, in one batch.
-func lookupEnvironment(ctx context.Context, tx pgx.Tx, tenantID, limitProjectID, environmentID string) (Environment, error) {
+func lookupEnvironment(ctx context.Context, tx pgx.Tx, tenantID, limitProjectID, environmentID, timeout string) (Environment, error) {
 	var only *string
 	if limitProjectID != "" {
 		only = &limitProjectID
 	}
 	var b pgx.Batch
-	b.Queue(`select set_config('app.tenant_id', $1, true), set_config('app.project_id', '', true), set_config('plan_cache_mode', 'force_custom_plan', true)`, tenantID)
+	// An empty timeout keeps the statement_timeout of the server.
+	var statementTimeout *string
+	if timeout != "" {
+		statementTimeout = &timeout
+	}
+	b.Queue(`select set_config('app.tenant_id', $1, true), set_config('app.project_id', '', true), set_config('plan_cache_mode', 'force_custom_plan', true), set_config('statement_timeout', coalesce($2, current_setting('statement_timeout')), true)`, tenantID, statementTimeout)
 	b.Queue(lookupEnvironmentSQL, tenantID, environmentID, only)
 	br := tx.SendBatch(ctx, &b)
 	if _, err := br.Exec(); err != nil {

@@ -172,7 +172,7 @@ func serve(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL})
+	pool, err := db.Open(ctx, db.Config{URL: cfg.DatabaseURL, StatementTimeout: cfg.StatementTimeout()})
 	if err != nil {
 		return err
 	}

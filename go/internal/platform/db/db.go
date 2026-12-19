@@ -8,9 +8,12 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,12 +31,24 @@ type Config struct {
 	// max_prepared_statements. The pgx default (CacheStatement) breaks when the pooler has max_prepared_statements = 0,
 	// and needs PgBouncer 1.21+ with max_prepared_statements > 0 (200 is a good value) to work.
 	ExecMode pgx.QueryExecMode
+	// StatementTimeout is the statement_timeout of every transaction a request opens (SET LOCAL, in the statement that
+	// sets the tenant); zero leaves the server setting. A transaction opened with a txmode.Background context is exempt.
+	StatementTimeout time.Duration
 }
+
+// AcquireTimeout is how long a request waits for a free connection of the pool before it fails with ErrAcquireTimeout.
+// A transaction opened with a txmode.Background context waits as long as its context allows.
+const AcquireTimeout = 10 * time.Second
+
+// ErrAcquireTimeout means no connection of the pool became free within AcquireTimeout.
+var ErrAcquireTimeout = errors.New("db: no free connection in the pool")
 
 // Pool is the connection pool. It has no query methods: the ways in are WithTenant, WithEnvironment, WithoutTenant
 // and Unscoped.
 type Pool struct {
 	p *pgxpool.Pool
+	// statementTimeout is the value of SET LOCAL statement_timeout for a request transaction, "" for none.
+	statementTimeout string
 }
 
 // Open creates the pool. It does not connect until the first use. The caller owns Close.
@@ -55,7 +70,11 @@ func Open(ctx context.Context, c Config) (*Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
-	return &Pool{p: p}, nil
+	pool := &Pool{p: p}
+	if c.StatementTimeout > 0 {
+		pool.statementTimeout = strconv.FormatInt(c.StatementTimeout.Milliseconds(), 10) + "ms"
+	}
+	return pool, nil
 }
 
 // urlSetsExecMode reports whether the connection string names default_query_exec_mode itself.
