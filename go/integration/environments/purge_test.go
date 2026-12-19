@@ -19,12 +19,12 @@ func (f *suite) parentDeleted(t *testing.T) {
 	before := harness.SnapshotTenant(t, tenant)
 	audit := harness.One[int](t, `select count(*)::int from purge_audit where tenant_id = $1`, tenant)
 	for _, action := range []string{"restore", "purge"} {
-		harness.AssertErrorCode(t, f.call(t, f.owner(), http.MethodPost, base(p.ID)+"/"+dev.ID+"/"+action, map[string]any{}), http.StatusConflict, "CONFLICT")
+		harness.AssertCode(t, f.call(t, f.owner(), http.MethodPost, base(p.ID)+"/"+dev.ID+"/"+action, map[string]any{}), http.StatusConflict, "CONFLICT")
 	}
 	harness.AssertUnchanged(t, tenant, before)
-	harness.AssertEqual(t, harness.One[int](t, `select count(*)::int from purge_audit where tenant_id = $1`, tenant), audit, "purge_audit rows")
+	harness.Equal(t, "purge_audit rows", harness.One[int](t, `select count(*)::int from purge_audit where tenant_id = $1`, tenant), audit)
 	// a live environment of a deleted project: delete is 404
-	harness.AssertErrorCode(t, f.call(t, f.owner(), http.MethodDelete, base(p.ID)+"/"+sibling.ID, nil), http.StatusNotFound, "NOT_FOUND")
+	harness.AssertCode(t, f.call(t, f.owner(), http.MethodDelete, base(p.ID)+"/"+sibling.ID, nil), http.StatusNotFound, "NOT_FOUND")
 }
 
 // path is the route of a project.
@@ -39,7 +39,7 @@ func (f *suite) graceOver(t *testing.T) {
 	harness.Exec(t, `update environment set deleted_at = now() - interval '8 days' where id = $1`, dev.ID)
 	tenant := f.w.A.Tenant.TenantID
 	before := harness.SnapshotTenant(t, tenant)
-	harness.AssertErrorCode(t, f.call(t, f.owner(), http.MethodPost, route+"/restore", map[string]any{}), http.StatusConflict, "CONFLICT")
+	harness.AssertCode(t, f.call(t, f.owner(), http.MethodPost, route+"/restore", map[string]any{}), http.StatusConflict, "CONFLICT")
 	harness.AssertUnchanged(t, tenant, before)
-	harness.AssertEqual(t, len(harness.PurgeAudit(t, p.ID, dev.ID, "cancelled")), 0, "cancelled audit rows")
+	harness.Equal(t, "cancelled audit rows", len(harness.PurgeAudit(t, p.ID, dev.ID, "cancelled")), 0)
 }

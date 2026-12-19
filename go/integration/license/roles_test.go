@@ -33,8 +33,8 @@ func (c *certSuite) adminRoutesRefused(t *testing.T, w *harness.World, each func
 				c.accept(t, c.cert(t, nil))
 				before := licensingDigest(t)
 				beforeA := harness.SnapshotTenant(t, w.A.Tenant.TenantID)
-				harness.AssertErrorCode(t, harness.API(t, c.s, w.A.As(role), http.MethodPost, route.path, route.body), http.StatusForbidden, "FORBIDDEN")
-				harness.AssertEqual(t, licensingDigest(t), before, "licensing rows")
+				harness.AssertCode(t, harness.API(t, c.s, w.A.As(role), http.MethodPost, route.path, route.body), http.StatusForbidden, "FORBIDDEN")
+				harness.Equal(t, "licensing rows", licensingDigest(t), before)
 				harness.AssertUnchanged(t, w.A.Tenant.TenantID, beforeA)
 			})
 		}
@@ -45,8 +45,8 @@ func (c *certSuite) orgCertRefreshRefused(t *testing.T, w *harness.World, each f
 	for _, role := range harness.OrgRoles[1:] {
 		each(t, string(role)+" cannot refresh the org cert (owner only): 403, nothing changed", func(t *testing.T) {
 			before := licensingDigest(t)
-			harness.AssertErrorCode(t, harness.API(t, c.s, w.A.As(role), http.MethodPost, "/api/v1/license/org-cert/refresh", map[string]any{}), http.StatusForbidden, "FORBIDDEN")
-			harness.AssertEqual(t, licensingDigest(t), before, "licensing rows")
+			harness.AssertCode(t, harness.API(t, c.s, w.A.As(role), http.MethodPost, "/api/v1/license/org-cert/refresh", map[string]any{}), http.StatusForbidden, "FORBIDDEN")
+			harness.Equal(t, "licensing rows", licensingDigest(t), before)
 		})
 	}
 }
@@ -57,7 +57,7 @@ func (c *certSuite) reducedStatus(t *testing.T, w *harness.World, each func(*tes
 			r := harness.Get(t, c.s, w.A.As(role), "/api/v1/license").RequireStatus(t, http.StatusOK)
 			r.ValidateContract(t)
 			body := r.Map(t)
-			harness.AssertEqual(t, [2]any{body["canManage"], body["state"]}, [2]any{false, "unlicensed"}, "reduced status")
+			harness.Equal(t, "reduced status", [2]any{body["canManage"], body["state"]}, [2]any{false, "unlicensed"})
 			for _, field := range []string{"instanceId", "lastRenewedAt", "keyFromEnv"} {
 				if _, present := body[field]; present {
 					t.Errorf("the reduced status holds %s", field)
@@ -79,7 +79,7 @@ func (c *certSuite) noUsableCredential(t *testing.T, each func(*testing.T, strin
 			if r.method == http.MethodPost {
 				body = []byte("{}")
 			}
-			harness.AssertErrorCode(t, harness.Raw(t, c.s, r.method, r.path, headers, body), http.StatusUnauthorized, "UNAUTHORIZED")
+			harness.AssertCode(t, harness.Raw(t, c.s, r.method, r.path, headers, body), http.StatusUnauthorized, "UNAUTHORIZED")
 		})
 	}
 	for _, r := range routes {
@@ -88,7 +88,7 @@ func (c *certSuite) noUsableCredential(t *testing.T, each func(*testing.T, strin
 			if r.method == http.MethodPost {
 				body = map[string]any{}
 			}
-			harness.AssertEqual(t, harness.API(t, c.s, harness.Bearer("not-a-credential"), r.method, r.path, body).Status, http.StatusUnauthorized, "status")
+			harness.Equal(t, "status", harness.API(t, c.s, harness.Bearer("not-a-credential"), r.method, r.path, body).Status, http.StatusUnauthorized)
 		})
 	}
 }

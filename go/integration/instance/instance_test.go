@@ -121,7 +121,7 @@ func (f *suite) health(t *testing.T) {
 	r := get(t, f.s, "/api/v1/health").RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
 	body := r.Map(t)
-	harness.AssertEqual(t, [2]any{body["status"], body["db"]}, [2]any{"ok", "ok"}, "health")
+	harness.Equal(t, "health", [2]any{body["status"], body["db"]}, [2]any{"ok", "ok"})
 	if s, _ := body["semconv"].(string); s == "" {
 		t.Errorf("health without a semconv version: %s", r.Body)
 	}
@@ -131,7 +131,7 @@ func (f *suite) health(t *testing.T) {
 func (f *suite) ingestHealthOff(t *testing.T) {
 	r := get(t, f.s, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
-	harness.AssertEqual(t, harness.Decode[ingestBody](t, r), ingestBody{Status: "off"}, "ingest health")
+	harness.Equal(t, "ingest health", harness.Decode[ingestBody](t, r), ingestBody{Status: "off"})
 }
 
 // instanceAdminServer starts a server on the database of an empty instance with the email as its instance admin.
@@ -155,35 +155,33 @@ func (f *suite) ingestHealthLifecycle(t *testing.T) {
 		t.Helper()
 		r := harness.Get(t, emptyServer, harness.Credential{Cookie: cookie}, "/api/v1/rebuild").RequireStatus(t, http.StatusOK)
 		r.ValidateContract(t)
-		harness.AssertEqual(t, r.Map(t), map[string]any{"pending": float64(0), "capped": false}, "rebuild status")
+		harness.Equal(t, "rebuild status", r.Map(t), map[string]any{"pending": float64(0), "capped": false})
 	}
-	harness.AssertEqual(t, harness.One[int](t, `select count(*)::int from evidence_event`), 0, "events of the empty instance")
+	harness.Equal(t, "events of the empty instance", harness.One[int](t, `select count(*)::int from evidence_event`), 0)
 
 	none := get(t, emptyServer, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	none.ValidateContract(t)
-	harness.AssertEqual(t, harness.Decode[ingestBody](t, none), ingestBody{Status: "empty", StaleAfterHours: ptr(24.0)}, "ingest health of an empty ledger")
+	harness.Equal(t, "ingest health of an empty ledger", harness.Decode[ingestBody](t, none), ingestBody{Status: "empty", StaleAfterHours: harness.Ptr(24.0)})
 	assertRebuildIdle()
 
 	harness.PostTraces(t, emptyServer, tenant.Secret, oneSpan(0x1001)).RequireStatus(t, http.StatusOK)
 	fresh := get(t, emptyServer, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	fresh.ValidateContract(t)
 	body := harness.Decode[ingestBody](t, fresh)
-	harness.AssertEqual(t, [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, ptr(24.0)}, "ingest health after an ingest")
+	harness.Equal(t, "ingest health after an ingest", [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, harness.Ptr(24.0)})
 	if body.AgeSeconds == nil || *body.AgeSeconds >= 600 {
 		t.Errorf("ageSeconds = %v, want under 600", body.AgeSeconds)
 	}
 	assertRebuildIdle()
 
 	stale := get(t, staleServer, "/api/v1/health/ingest")
-	refusal := harness.AssertErrorCode(t, stale, http.StatusServiceUnavailable, "INGEST_STALE")
+	refusal := harness.AssertCode(t, stale, http.StatusServiceUnavailable, "INGEST_STALE")
 	stale.ValidateContract(t)
-	harness.AssertEqual(t, [3]any{refusal.Data["status"], refusal.Data["stale"], refusal.Data["staleAfterHours"]}, [3]any{"stale", true, 1e-9}, "stale data")
+	harness.Equal(t, "stale data", [3]any{refusal.Data["status"], refusal.Data["stale"], refusal.Data["staleAfterHours"]}, [3]any{"stale", true, 1e-9})
 	if refusal.Data["ageSeconds"] == nil {
 		t.Error("the stale refusal has no ageSeconds")
 	}
 }
-
-func ptr[T any](v T) *T { return &v }
 
 func (f *suite) invalidStaleHours(t *testing.T) {
 	got := harness.StartRefused(t, harness.WithEnv("CTXFLOW_INGEST_STALE_HOURS", "not-a-number"))
@@ -204,7 +202,7 @@ func assertLegalNull(t *testing.T, s *harness.Server) {
 	t.Helper()
 	r := get(t, s, "/api/v1/legal").RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
-	harness.AssertEqual(t, strings.TrimSpace(string(r.Body)), "null", "body")
+	harness.Equal(t, "body", strings.TrimSpace(string(r.Body)), "null")
 }
 
 // assertLegalLinks checks the links and the version that legalEnv configures.
@@ -212,21 +210,21 @@ func assertLegalLinks(t *testing.T, s *harness.Server) {
 	t.Helper()
 	r := get(t, s, "/api/v1/legal").RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
-	harness.AssertEqual(t, r.Map(t), map[string]any{
+	harness.Equal(t, "legal links", r.Map(t), map[string]any{
 		"termsUrl": "https://example.test/terms", "privacyUrl": "https://example.test/privacy", "termsVersion": "2026-01",
-	}, "legal links")
+	})
 }
 
 func (f *suite) authProviders(t *testing.T) {
 	plain := get(t, f.s, "/api/v1/auth-providers").RequireStatus(t, http.StatusOK)
 	plain.ValidateContract(t)
-	harness.AssertEqual(t, plain.Map(t), map[string]any{
+	harness.Equal(t, "sign-in methods", plain.Map(t), map[string]any{
 		"password": false, "setupOpen": false, "setupAdminConfigured": false, "magicLink": true, "mail": true,
 		"google": false, "github": false, "baseUrl": f.s.BaseURL,
-	}, "sign-in methods")
+	})
 	configured := get(t, f.adminServer, "/api/v1/auth-providers").RequireStatus(t, http.StatusOK)
 	configured.ValidateContract(t)
-	harness.AssertEqual(t, configured.Map(t)["setupAdminConfigured"], any(true), "setupAdminConfigured")
+	harness.Equal(t, "setupAdminConfigured", configured.Map(t)["setupAdminConfigured"], any(true))
 }
 
 func (f *suite) rebuild(t *testing.T) {
@@ -243,13 +241,13 @@ func (f *suite) rebuild(t *testing.T) {
 		t.Run(c.name+": 403 FORBIDDEN, nothing changed", func(t *testing.T) {
 			a, b := f.w.A.Tenant.TenantID, f.w.B.Tenant.TenantID
 			aBefore, bBefore := harness.SnapshotTenant(t, a), harness.SnapshotTenant(t, b)
-			harness.AssertErrorCode(t, harness.Get(t, c.server, f.w.A.As(c.role), "/api/v1/rebuild"), http.StatusForbidden, "FORBIDDEN")
+			harness.AssertCode(t, harness.Get(t, c.server, f.w.A.As(c.role), "/api/v1/rebuild"), http.StatusForbidden, "FORBIDDEN")
 			harness.AssertUnchanged(t, a, aBefore)
 			harness.AssertUnchanged(t, b, bBefore)
 		})
 	}
 	t.Run("answers 401 UNAUTHORIZED with no session", func(t *testing.T) {
-		harness.AssertErrorCode(t, get(t, f.adminServer, "/api/v1/rebuild"), http.StatusUnauthorized, "UNAUTHORIZED")
+		harness.AssertCode(t, get(t, f.adminServer, "/api/v1/rebuild"), http.StatusUnauthorized, "UNAUTHORIZED")
 	})
 }
 
@@ -264,11 +262,11 @@ func (f *suite) readUsage(t *testing.T, org harness.WorldOrg) usageBody {
 func (f *suite) usageLifecycle(t *testing.T) {
 	a, b := f.w.A, f.w.B
 	beforeA, beforeB := f.readUsage(t, a), f.readUsage(t, b)
-	harness.AssertEqual(t, beforeA.Month, utcMonth(), "month")
-	harness.AssertEqual(t, [3]any{beforeA.Quota, beforeA.HardCap, beforeA.Exports.Limit}, [3]any{(*int)(nil), (*int)(nil), (*int)(nil)}, "limits")
-	harness.AssertEqual(t, beforeA.Exports.Used, 0, "exports used")
-	resets := harness.ParseISO(t, beforeA.ResetsAt)
-	exportsReset := harness.ParseISO(t, beforeA.Exports.ResetsAt)
+	harness.Equal(t, "month", beforeA.Month, utcMonth())
+	harness.Equal(t, "limits", [3]any{beforeA.Quota, beforeA.HardCap, beforeA.Exports.Limit}, [3]any{(*int)(nil), (*int)(nil), (*int)(nil)})
+	harness.Equal(t, "exports used", beforeA.Exports.Used, 0)
+	resets := harness.ParseTime(t, beforeA.ResetsAt)
+	exportsReset := harness.ParseTime(t, beforeA.Exports.ResetsAt)
 	if !resets.After(time.Now()) || !exportsReset.After(time.Now()) || exportsReset.After(resets) {
 		t.Errorf("resetsAt %v and exports resetsAt %v are not in the future, exports first", resets, exportsReset)
 	}
@@ -276,10 +274,10 @@ func (f *suite) usageLifecycle(t *testing.T) {
 	harness.PostTraces(t, f.s, a.IngestKey, oneSpan(0x2001)).RequireStatus(t, http.StatusOK)
 
 	afterA := f.readUsage(t, a)
-	harness.AssertEqual(t, afterA.Spans, beforeA.Spans+1, "spans of A")
-	harness.AssertEqual(t, f.readUsage(t, b), beforeB, "usage of B")
+	harness.Equal(t, "spans of A", afterA.Spans, beforeA.Spans+1)
+	harness.Equal(t, "usage of B", f.readUsage(t, b), beforeB)
 	counted := harness.One[int](t, `select sum(spans)::int from usage_counter where tenant_id = $1 and month = $2::date`, a.Tenant.TenantID, utcMonth()+"-01")
-	harness.AssertEqual(t, counted, afterA.Spans, "usage_counter spans")
+	harness.Equal(t, "usage_counter spans", counted, afterA.Spans)
 }
 
 func (f *suite) usageEveryCredential(t *testing.T) {
@@ -294,8 +292,8 @@ func (f *suite) usageEveryCredential(t *testing.T) {
 }
 
 func (f *suite) usageUnauthorized(t *testing.T) {
-	harness.AssertEqual(t, harness.Get(t, f.s, harness.Credential{Bearer: f.w.A.IngestKey}, "/api/v1/usage").Status, http.StatusUnauthorized, "status with the ingest key")
-	harness.AssertErrorCode(t, get(t, f.s, "/api/v1/usage"), http.StatusUnauthorized, "UNAUTHORIZED")
+	harness.Equal(t, "status with the ingest key", harness.Get(t, f.s, harness.Credential{Bearer: f.w.A.IngestKey}, "/api/v1/usage").Status, http.StatusUnauthorized)
+	harness.AssertCode(t, get(t, f.s, "/api/v1/usage"), http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 func (f *suite) openAPIDocument(t *testing.T) {
@@ -336,5 +334,5 @@ func (f *suite) notices(t *testing.T) {
 	if got := r.Header.Get("Content-Type"); !strings.Contains(got, "text/plain") {
 		t.Errorf("content-type %q", got)
 	}
-	harness.AssertEqual(t, string(r.Body), noticesText, "body")
+	harness.Equal(t, "body", string(r.Body), noticesText)
 }

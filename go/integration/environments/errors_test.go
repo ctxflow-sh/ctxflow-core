@@ -29,11 +29,11 @@ func (f *suite) roles(t *testing.T) {
 	for _, c := range statusByCredential {
 		t.Run(fmt.Sprintf("rename and settings update: %s -> %d", c.name, c.rename), func(t *testing.T) { f.renameAs(t, c.name, c.rename) })
 	}
-	for _, c := range []struct{ label, method, suffix string }{
+	for _, c := range []struct{ name, method, suffix string }{
 		{"delete", http.MethodDelete, ""}, {"delete-impact", http.MethodGet, "/delete-impact"},
 		{"pending-impact", http.MethodGet, "/pending-impact"}, {"restore", http.MethodPost, "/restore"}, {"purge", http.MethodPost, "/purge"},
 	} {
-		t.Run(c.label+": member, viewer and every key get 403 and nothing changes", func(t *testing.T) { f.internalDenied(t, c.label, c.method, c.suffix) })
+		t.Run(c.name+": member, viewer and every key get 403 and nothing changes", func(t *testing.T) { f.internalDenied(t, c.name, c.method, c.suffix) })
 	}
 	t.Run("deleted-environments: member, viewer and every key get 403", f.deletedEnvironmentsDenied)
 }
@@ -52,19 +52,19 @@ func (f *suite) everyCredentialReads(t *testing.T) {
 func (f *suite) createAs(t *testing.T, name string, status int) {
 	tenant := f.w.A.Tenant
 	before := harness.SnapshotTenant(t, tenant.TenantID)
-	r := f.create(t, f.w.A.CredentialNamed(t, name), tenant.ProjectID, "By "+name)
+	r := f.create(t, harness.CredentialNamed(t, f.w.A, name), tenant.ProjectID, "By "+name)
 	if status != http.StatusOK {
-		harness.AssertErrorCode(t, r, http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, r, http.StatusForbidden, "FORBIDDEN")
 		harness.AssertUnchanged(t, tenant.TenantID, before)
 		return
 	}
 	e := environment(t, r)
-	row, _ := harness.FindEnvRow(t, e.ID)
-	harness.AssertEqual(t, [2]string{row.Name, row.ProjectID}, [2]string{"By " + name, tenant.ProjectID}, "environment row")
+	row := harness.EnvRowOf(t, e.ID)
+	harness.Equal(t, "environment row", [2]string{row.Name, row.ProjectID}, [2]string{"By " + name, tenant.ProjectID})
 }
 
 func (f *suite) renameAs(t *testing.T, name string, status int) {
-	cred := f.w.A.CredentialNamed(t, name)
+	cred := harness.CredentialNamed(t, f.w.A, name)
 	_, envs := f.newProject(t, "Roles "+name)
 	target := envs[0]
 	route := base(target.ProjectID) + "/" + target.ID
@@ -72,24 +72,24 @@ func (f *suite) renameAs(t *testing.T, name string, status int) {
 	rename := f.call(t, cred, http.MethodPatch, route, map[string]any{"name": "Renamed"})
 	settings := f.call(t, cred, http.MethodPatch, route+"/settings", map[string]any{"ledgerRetentionDays": 7})
 	if status != http.StatusOK {
-		harness.AssertErrorCode(t, rename, http.StatusForbidden, "FORBIDDEN")
-		harness.AssertErrorCode(t, settings, http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, rename, http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, settings, http.StatusForbidden, "FORBIDDEN")
 		harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before)
 		return
 	}
 	rename.RequireStatus(t, http.StatusOK)
 	settings.RequireStatus(t, http.StatusOK)
-	row, _ := harness.FindEnvRow(t, target.ID)
-	harness.AssertEqual(t, [3]any{row.Name, row.Slug, row.LedgerRetentionDays}, [3]any{"Renamed", "dev", ptr(7)}, "environment row")
+	row := harness.EnvRowOf(t, target.ID)
+	harness.Equal(t, "environment row", [3]any{row.Name, row.Slug, row.LedgerRetentionDays}, [3]any{"Renamed", "dev", harness.Ptr(7)})
 }
 
 // internalDenied checks a route of audience `internal`: sessions of owner or admin only, every key gets 403.
-func (f *suite) internalDenied(t *testing.T, label, method, suffix string) {
-	p, envs := f.newProject(t, "Internal "+label)
+func (f *suite) internalDenied(t *testing.T, name, method, suffix string) {
+	p, envs := f.newProject(t, "Internal "+name)
 	live, pending := envs[0], envs[1]
 	f.call(t, f.owner(), http.MethodDelete, base(p.ID)+"/"+pending.ID, nil).RequireStatus(t, http.StatusOK)
 	target := pending
-	if label == "delete" || label == "delete-impact" {
+	if name == "delete" || name == "delete-impact" {
 		target = live
 	}
 	harness.WaitPurgeIdle(t, f.s)
@@ -100,7 +100,7 @@ func (f *suite) internalDenied(t *testing.T, label, method, suffix string) {
 		body = map[string]any{}
 	}
 	for _, c := range harness.CredentialsWithout(f.w.A, "cookie:owner", "cookie:admin") {
-		harness.AssertErrorCode(t, f.call(t, c.Credential, method, base(p.ID)+"/"+target.ID+suffix, body), http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, f.call(t, c.Credential, method, base(p.ID)+"/"+target.ID+suffix, body), http.StatusForbidden, "FORBIDDEN")
 	}
 	harness.AssertUnchanged(t, tenant, before)
 }
@@ -108,14 +108,14 @@ func (f *suite) internalDenied(t *testing.T, label, method, suffix string) {
 func (f *suite) deletedEnvironmentsDenied(t *testing.T) {
 	route := harness.ProjectsPath + "/" + f.w.A.Tenant.ProjectID + "/deleted-environments"
 	for _, c := range harness.CredentialsWithout(f.w.A, "cookie:owner", "cookie:admin") {
-		harness.AssertErrorCode(t, f.call(t, c.Credential, http.MethodGet, route, nil), http.StatusForbidden, "FORBIDDEN")
+		harness.AssertCode(t, f.call(t, c.Credential, http.MethodGet, route, nil), http.StatusForbidden, "FORBIDDEN")
 	}
 }
 
 func (f *suite) otherOrganization(t *testing.T) {
 	for _, c := range []struct {
-		label, method, suffix string
-		body                  any
+		name, method, suffix string
+		body                 any
 	}{
 		{"list", http.MethodGet, "", nil},
 		{"create", http.MethodPost, "", map[string]any{"name": "Hijack"}},
@@ -128,11 +128,11 @@ func (f *suite) otherOrganization(t *testing.T) {
 		{"settings.get", http.MethodGet, "/{e}/settings", nil},
 		{"settings.update", http.MethodPatch, "/{e}/settings", map[string]any{"ledgerRetentionDays": 5}},
 	} {
-		t.Run(c.label+" on B's project and environment answers 404 and changes nothing", func(t *testing.T) {
+		t.Run(c.name+" on B's project and environment answers 404 and changes nothing", func(t *testing.T) {
 			a, b := f.w.A.Tenant.TenantID, f.w.B.Tenant.TenantID
 			aBefore, bBefore := harness.SnapshotTenant(t, a), harness.SnapshotTenant(t, b)
 			route := base(f.w.B.Tenant.ProjectID) + strings.ReplaceAll(c.suffix, "{e}", f.w.B.Tenant.EnvironmentID)
-			harness.AssertErrorCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
+			harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
 			harness.AssertUnchanged(t, a, aBefore)
 			harness.AssertUnchanged(t, b, bBefore)
 		})
@@ -151,7 +151,7 @@ func (f *suite) foreignEnvironmentID(t *testing.T) {
 		{http.MethodGet, "/settings", nil}, {http.MethodPatch, "/settings", map[string]any{"ledgerRetentionDays": 5}},
 	} {
 		route := base(a.ProjectID) + "/" + b.EnvironmentID + c.suffix
-		harness.AssertErrorCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
+		harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusNotFound, "NOT_FOUND")
 	}
 	harness.AssertUnchanged(t, b.TenantID, bBefore)
 	harness.AssertUnchanged(t, a.TenantID, aBefore)
@@ -160,8 +160,8 @@ func (f *suite) foreignEnvironmentID(t *testing.T) {
 func (f *suite) invalidInput(t *testing.T) {
 	long := strings.Repeat("x", 41)
 	for _, c := range []struct {
-		label, method, suffix string
-		body                  any
+		name, method, suffix string
+		body                 any
 	}{
 		{"create: empty name", http.MethodPost, "", map[string]any{"name": ""}},
 		{"create: 41 characters", http.MethodPost, "", map[string]any{"name": long}},
@@ -176,15 +176,15 @@ func (f *suite) invalidInput(t *testing.T) {
 		{"settings: 1.5", http.MethodPatch, "/{e}/settings", map[string]any{"ledgerRetentionDays": 1.5}},
 		{"settings: string", http.MethodPatch, "/{e}/settings", map[string]any{"ledgerRetentionDays": "7"}},
 	} {
-		t.Run(c.label+" answers 400 VALIDATION and changes nothing", func(t *testing.T) {
+		t.Run(c.name+" answers 400 VALIDATION and changes nothing", func(t *testing.T) {
 			tenant := f.w.A.Tenant
 			before := harness.SnapshotTenant(t, tenant.TenantID)
 			route := base(tenant.ProjectID) + strings.ReplaceAll(c.suffix, "{e}", tenant.EnvironmentID)
-			harness.AssertErrorCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusBadRequest, "VALIDATION")
+			harness.AssertCode(t, f.call(t, f.owner(), c.method, route, c.body), http.StatusBadRequest, "VALIDATION")
 			harness.AssertUnchanged(t, tenant.TenantID, before)
 		})
 	}
 	t.Run("unauthenticated callers get 401", func(t *testing.T) {
-		harness.AssertErrorCode(t, harness.Raw(t, f.s, http.MethodGet, base(f.w.A.Tenant.ProjectID), nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
+		harness.AssertCode(t, harness.Raw(t, f.s, http.MethodGet, base(f.w.A.Tenant.ProjectID), nil, nil), http.StatusUnauthorized, "UNAUTHORIZED")
 	})
 }

@@ -17,22 +17,22 @@ func (f *suite) planLimit(t *testing.T) {
 		return harness.API(t, f.limited, owner, method, route, body)
 	}
 	limit := map[string]any{"code": "limit_reached", "limit": "retention.max_days", "max": float64(30)}
-	before, _ := harness.FindEnvRow(t, tenant.EnvironmentID)
+	before := harness.EnvRowOf(t, tenant.EnvironmentID)
 	for _, days := range []any{31, nil} {
-		over := harness.AssertErrorCode(t, call(http.MethodPatch, route, map[string]any{"ledgerRetentionDays": days}), http.StatusConflict, "LIMIT_EXCEEDED")
-		harness.AssertEqual(t, over.Data, limit, "limit data")
+		over := harness.AssertCode(t, call(http.MethodPatch, route, map[string]any{"ledgerRetentionDays": days}), http.StatusConflict, "LIMIT_EXCEEDED")
+		harness.Equal(t, "limit data", over.Data, limit)
 	}
-	after, _ := harness.FindEnvRow(t, tenant.EnvironmentID)
-	harness.AssertEqual(t, after, before, "environment row after the refusals")
+	after := harness.EnvRowOf(t, tenant.EnvironmentID)
+	harness.Equal(t, "environment row after the refusals", after, before)
 	ok := call(http.MethodPatch, route, map[string]any{"ledgerRetentionDays": 30}).RequireStatus(t, http.StatusOK)
-	harness.AssertEqual(t, ok.Map(t), map[string]any{"ledgerRetentionDays": float64(30)}, "settings")
-	after, _ = harness.FindEnvRow(t, tenant.EnvironmentID)
-	harness.AssertEqual(t, after.LedgerRetentionDays, ptr(30), "row ledger_retention_days")
+	harness.Equal(t, "settings", ok.Map(t), map[string]any{"ledgerRetentionDays": float64(30)})
+	after = harness.EnvRowOf(t, tenant.EnvironmentID)
+	harness.Equal(t, "row ledger_retention_days", after.LedgerRetentionDays, harness.Ptr(30))
 	// a new environment takes the limit as its retention
 	created := environment(t, call(http.MethodPost, base(tenant.ProjectID), map[string]any{"name": "Capped"}))
-	harness.AssertEqual(t, created.LedgerRetentionDays, ptr(30), "ledgerRetentionDays of a new environment")
-	row, _ := harness.FindEnvRow(t, created.ID)
-	harness.AssertEqual(t, row.LedgerRetentionDays, ptr(30), "row ledger_retention_days of a new environment")
+	harness.Equal(t, "ledgerRetentionDays of a new environment", created.LedgerRetentionDays, harness.Ptr(30))
+	row := harness.EnvRowOf(t, created.ID)
+	harness.Equal(t, "row ledger_retention_days of a new environment", row.LedgerRetentionDays, harness.Ptr(30))
 	// the limit is checked after the existence of the environment
-	harness.AssertErrorCode(t, call(http.MethodPatch, base(tenant.ProjectID)+"/env-missing/settings", map[string]any{"ledgerRetentionDays": 31}), http.StatusNotFound, "NOT_FOUND")
+	harness.AssertCode(t, call(http.MethodPatch, base(tenant.ProjectID)+"/env-missing/settings", map[string]any{"ledgerRetentionDays": 31}), http.StatusNotFound, "NOT_FOUND")
 }

@@ -35,23 +35,23 @@ func TestReads(t *testing.T) {
 		harness.PostTraces(t, f.s, f.w.A.IngestKey, harness.SimpleTraceBody("reads", i+1, harness.Attribute("ctxflow.end_user.id", user))).RequireStatus(t, http.StatusOK)
 	}
 
-	t.Run("health.get (GET /api/v1/health)", func(t *testing.T) {
+	t.Run("health.get", func(t *testing.T) {
 		t.Run("answers 200 ok without a credential, and the same for every credential", f.healthGet)
 	})
-	t.Run("health.ingest (GET /api/v1/health/ingest)", func(t *testing.T) {
+	t.Run("health.ingest", func(t *testing.T) {
 		t.Run("answers 200 off while CTXFLOW_INGEST_STALE_HOURS is unset (README: Ingest health)", f.ingestOff)
 		t.Run("answers 200 fresh with the threshold and a small age once an event was ingested", f.ingestFresh)
 		t.Run("holds no tenant data: only the four fields", f.ingestFields)
 	})
-	t.Run("legal.get (GET /api/v1/legal)", func(t *testing.T) {
+	t.Run("legal.get", func(t *testing.T) {
 		t.Run("is null when no terms acceptance is required", f.legalNull)
 		t.Run("returns the terms and privacy links and the terms version when they are configured", f.legalLinks)
 	})
-	t.Run("settings.get (GET .../projects/{projectId}/environments/{environmentId}/settings)", func(t *testing.T) {
+	t.Run("settings.get", func(t *testing.T) {
 		t.Run("reads the retention of the ledger: forever (null) by default, then what the owner set", f.settingsGet)
 		t.Run("answers 404 for an environment of another organization under our project", f.settingsForeign)
 	})
-	t.Run("endUsers.erasures (GET .../projects/{projectId}/end-users/erasures)", func(t *testing.T) {
+	t.Run("endUsers.erasures", func(t *testing.T) {
 		t.Run("is empty when nothing is pending", f.erasuresEmpty)
 		t.Run("lists the pending erasures with who asked and when they are erased for good, and drops a cancelled one", f.erasuresPending)
 	})
@@ -61,19 +61,19 @@ func (f *readsSuite) healthGet(t *testing.T) {
 	anon := get(t, f.s, "/api/v1/health").RequireStatus(t, http.StatusOK)
 	anon.ValidateContract(t)
 	body := anon.Map(t)
-	harness.AssertEqual(t, [2]any{body["status"], body["db"]}, [2]any{"ok", "ok"}, "health")
+	harness.Equal(t, "health", [2]any{body["status"], body["db"]}, [2]any{"ok", "ok"})
 	if s, _ := body["semconv"].(string); s == "" {
 		t.Errorf("health without a semconv version: %s", anon.Body)
 	}
 	signed := harness.Get(t, f.s, f.w.A.As(harness.RoleViewer), "/api/v1/health").RequireStatus(t, http.StatusOK)
-	harness.AssertEqual(t, signed.Map(t), body, "health with a credential")
+	harness.Equal(t, "health with a credential", signed.Map(t), body)
 }
 
 func (f *readsSuite) ingestOff(t *testing.T) {
 	r := get(t, f.s, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
 	body := harness.Decode[ingestBody](t, r)
-	harness.AssertEqual(t, [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"off", false, (*float64)(nil)}, "ingest health")
+	harness.Equal(t, "ingest health", [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"off", false, (*float64)(nil)})
 }
 
 func (f *readsSuite) ingestFresh(t *testing.T) {
@@ -81,7 +81,7 @@ func (f *readsSuite) ingestFresh(t *testing.T) {
 	r := get(t, f.configured, "/api/v1/health/ingest").RequireStatus(t, http.StatusOK)
 	r.ValidateContract(t)
 	body := harness.Decode[ingestBody](t, r)
-	harness.AssertEqual(t, [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, ptr(1.0)}, "ingest health")
+	harness.Equal(t, "ingest health", [3]any{body.Status, body.Stale, body.StaleAfterHours}, [3]any{"fresh", false, harness.Ptr(1.0)})
 	if body.AgeSeconds == nil || *body.AgeSeconds >= 3600 {
 		t.Errorf("ageSeconds = %v, want under 3600", body.AgeSeconds)
 	}
@@ -93,7 +93,7 @@ func (f *readsSuite) ingestFields(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	harness.AssertEqual(t, keys, []string{"ageSeconds", "stale", "staleAfterHours", "status"}, "fields")
+	harness.Equal(t, "fields", keys, []string{"ageSeconds", "stale", "staleAfterHours", "status"})
 }
 
 func (f *readsSuite) legalNull(t *testing.T) { assertLegalNull(t, f.s) }
@@ -115,24 +115,24 @@ func (f *readsSuite) settingsGet(t *testing.T) {
 			continue
 		}
 		r.ValidateContract(t)
-		harness.AssertEqual(t, r.Map(t), map[string]any{"ledgerRetentionDays": nil}, "settings of "+c.Name)
+		harness.Equal(t, "settings of "+c.Name, r.Map(t), map[string]any{"ledgerRetentionDays": nil})
 	}
 	// the owner changes the retention (a mutation: response, rows, read back, other tenant)
 	beforeA, beforeB := harness.SnapshotTenant(t, a.TenantID), harness.SnapshotTenant(t, b.TenantID)
 	set := harness.API(t, f.s, f.w.A.As(harness.RoleOwner), http.MethodPatch, own, map[string]any{"ledgerRetentionDays": 30}).RequireStatus(t, http.StatusOK)
 	set.ValidateContract(t)
-	harness.AssertEqual(t, set.Map(t), map[string]any{"ledgerRetentionDays": float64(30)}, "settings")
-	harness.AssertEqual(t, harness.One[int](t, `select ledger_retention_days from environment where id = $1`, a.EnvironmentID), 30, "ledger_retention_days")
+	harness.Equal(t, "settings", set.Map(t), map[string]any{"ledgerRetentionDays": float64(30)})
+	harness.Equal(t, "ledger_retention_days", harness.One[int](t, `select ledger_retention_days from environment where id = $1`, a.EnvironmentID), 30)
 	read := harness.Get(t, f.s, f.w.A.As(harness.RoleViewer), own).RequireStatus(t, http.StatusOK)
 	read.ValidateContract(t)
-	harness.AssertEqual(t, read.Map(t), map[string]any{"ledgerRetentionDays": float64(30)}, "settings read back")
-	harness.AssertEqual(t, harness.ChangedTables(beforeA, harness.SnapshotTenant(t, a.TenantID)), []string{"environment"}, "changed tables")
+	harness.Equal(t, "settings read back", read.Map(t), map[string]any{"ledgerRetentionDays": float64(30)})
+	harness.Equal(t, "changed tables", harness.ChangedTables(beforeA, harness.SnapshotTenant(t, a.TenantID)), []string{"environment"})
 	harness.AssertUnchanged(t, b.TenantID, beforeB)
 }
 
 func (f *readsSuite) settingsForeign(t *testing.T) {
 	r := harness.Get(t, f.s, f.w.A.As(harness.RoleOwner), settingsPath(f.w.A.Tenant.ProjectID, f.w.B.Tenant.EnvironmentID))
-	harness.AssertErrorCode(t, r, http.StatusNotFound, "NOT_FOUND")
+	harness.AssertCode(t, r, http.StatusNotFound, "NOT_FOUND")
 }
 
 // erasures reads the pending erasures of the project of A as cred.
@@ -146,7 +146,7 @@ func (f *readsSuite) erasures(t *testing.T, cred harness.Credential) []pendingEr
 }
 
 func (f *readsSuite) erasuresEmpty(t *testing.T) {
-	harness.AssertEqual(t, len(f.erasures(t, f.w.A.As(harness.RoleOwner))), 0, "pending erasures")
+	harness.Equal(t, "pending erasures", len(f.erasures(t, f.w.A.As(harness.RoleOwner))), 0)
 }
 
 func (f *readsSuite) erasuresPending(t *testing.T) {
@@ -161,19 +161,19 @@ func (f *readsSuite) erasuresPending(t *testing.T) {
 	var asked []int64
 	for _, e := range list {
 		users = append(users, e.UserID)
-		requested := harness.ParseISO(t, e.RequestedAt)
+		requested := harness.ParseTime(t, e.RequestedAt)
 		asked = append(asked, requested.UnixMilli())
 		if e.RequestedBy == nil || *e.RequestedBy != "it" {
 			t.Errorf("requestedBy of %s = %v, want it", e.UserID, e.RequestedBy)
 		}
-		if !harness.ParseISO(t, e.EraseAt).After(requested) {
+		if !harness.ParseTime(t, e.EraseAt).After(requested) {
 			t.Errorf("eraseAt %s of %s is not after requestedAt %s", e.EraseAt, e.UserID, e.RequestedAt)
 		}
 	}
 	slices.Sort(users)
-	harness.AssertEqual(t, users, []string{"alice", "bob"}, "users")
+	harness.Equal(t, "users", users, []string{"alice", "bob"})
 	// contract: oldest first
-	harness.AssertEqual(t, slices.IsSorted(asked), true, "oldest first")
+	harness.Equal(t, "oldest first", slices.IsSorted(asked), true)
 	harness.AssertUnchanged(t, f.w.A.Tenant.TenantID, before)
 
 	harness.API(t, f.s, owner, http.MethodPost, base+"/erase/cancel", map[string]any{"userId": "alice"}).RequireStatus(t, http.StatusOK)
@@ -181,5 +181,5 @@ func (f *readsSuite) erasuresPending(t *testing.T) {
 	for _, e := range f.erasures(t, owner) {
 		after = append(after, e.UserID)
 	}
-	harness.AssertEqual(t, after, []string{"bob"}, "pending after a cancel")
+	harness.Equal(t, "pending after a cancel", after, []string{"bob"})
 }

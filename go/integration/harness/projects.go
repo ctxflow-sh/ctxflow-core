@@ -39,18 +39,14 @@ const ProjectsPath = "/api/v1/projects"
 // CreateProject creates a project through the API as cred, checks the response against the contract and returns it.
 func CreateProject(t testing.TB, s *Server, cred Credential, name string) Project {
 	t.Helper()
-	r := API(t, s, cred, http.MethodPost, ProjectsPath, map[string]any{"name": name}).RequireStatus(t, http.StatusOK)
-	r.ValidateContract(t)
-	return Decode[Project](t, r)
+	return OK[Project](t, API(t, s, cred, http.MethodPost, ProjectsPath, map[string]any{"name": name}))
 }
 
 // MintAPIKey creates an ingest key of an environment through the API as cred.
 func MintAPIKey(t testing.TB, s *Server, cred Credential, projectID, environmentID, name string) MintedSecret {
 	t.Helper()
 	path := fmt.Sprintf("%s/%s/environments/%s/api-keys", ProjectsPath, projectID, environmentID)
-	r := API(t, s, cred, http.MethodPost, path, map[string]any{"name": name}).RequireStatus(t, http.StatusOK)
-	r.ValidateContract(t)
-	return Decode[MintedSecret](t, r)
+	return OK[MintedSecret](t, API(t, s, cred, http.MethodPost, path, map[string]any{"name": name}))
 }
 
 // ProjectRow is a row of the project table.
@@ -75,6 +71,16 @@ func FindProjectRow(t testing.TB, id string) (row ProjectRow, ok bool) {
 		return ProjectRow{}, false
 	}
 	return rows[0], true
+}
+
+// ProjectRowOf reads a project row as the superuser and fails the test when it does not exist.
+func ProjectRowOf(t testing.TB, id string) ProjectRow {
+	t.Helper()
+	row, ok := FindProjectRow(t, id)
+	if !ok {
+		t.Fatalf("no project row %s", id)
+	}
+	return row
 }
 
 // EnvRow is a row of the environment table.
@@ -106,6 +112,16 @@ func FindEnvRow(t testing.TB, id string) (row EnvRow, ok bool) {
 func EnvRowsOf(t testing.TB, projectID string) []EnvRow {
 	t.Helper()
 	return Rows[EnvRow](t, `select `+envColumns+` from environment where project_id = $1 order by created_at, id`, projectID)
+}
+
+// EnvRowOf reads an environment row as the superuser and fails the test when it does not exist.
+func EnvRowOf(t testing.TB, id string) EnvRow {
+	t.Helper()
+	row, ok := FindEnvRow(t, id)
+	if !ok {
+		t.Fatalf("no environment row %s", id)
+	}
+	return row
 }
 
 // KeyRow is a row of the api_key table.
@@ -177,15 +193,24 @@ const GraceMillis = GraceDays * 24 * 60 * 60 * 1000
 // GetImpact reads a delete-impact or pending-impact route as cred and checks the body against the contract.
 func GetImpact(t testing.TB, s *Server, cred Credential, route string) DeleteImpact {
 	t.Helper()
-	r := Get(t, s, cred, route).RequireStatus(t, http.StatusOK)
-	r.ValidateContract(t)
-	return Decode[DeleteImpact](t, r)
+	return OK[DeleteImpact](t, Get(t, s, cred, route))
 }
 
 // ListPending reads the deleted environments of a project that wait for their purge, as cred.
 func ListPending(t testing.TB, s *Server, cred Credential, projectID string) []PendingDeletion {
 	t.Helper()
-	r := Get(t, s, cred, ProjectsPath+"/"+projectID+"/deleted-environments").RequireStatus(t, http.StatusOK)
-	r.ValidateContract(t)
-	return Decode[[]PendingDeletion](t, r)
+	return OK[[]PendingDeletion](t, Get(t, s, cred, ProjectsPath+"/"+projectID+"/deleted-environments"))
+}
+
+// KeyRevokedAt is the revoked_at of an ingest key of a project (environmentID empty: any environment); nil when the key
+// is active. The test fails when the key does not exist.
+func KeyRevokedAt(t testing.TB, projectID, environmentID, keyID string) *time.Time {
+	t.Helper()
+	return Find(t, KeyRowsOf(t, projectID, environmentID), "api_key "+keyID, func(k KeyRow) bool { return k.ID == keyID }).RevokedAt
+}
+
+// PurgeAuditCount is the number of purge_audit rows of a tenant.
+func PurgeAuditCount(t testing.TB, tenantID string) int {
+	t.Helper()
+	return One[int](t, `select count(*)::int from purge_audit where tenant_id = $1`, tenantID)
 }

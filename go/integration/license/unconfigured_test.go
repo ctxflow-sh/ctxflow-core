@@ -24,16 +24,16 @@ func TestLicenseUnconfigured(t *testing.T) {
 			r := harness.Get(t, s, cookie, "/api/v1/entitlements").RequireStatus(t, http.StatusOK)
 			r.ValidateContract(t)
 			body := r.Map(t)
-			harness.AssertEqual(t, [3]any{body["plan"], body["license"], body["licenseSource"]}, [3]any{"free", nil, false}, "entitlements")
+			harness.Equal(t, "entitlements", [3]any{body["plan"], body["license"], body["licenseSource"]}, [3]any{"free", nil, false})
 
-			harness.AssertEqual(t, harness.API(t, s, cookie, http.MethodPost, "/api/v1/license/org-cert/refresh", map[string]any{}).Status, http.StatusNotFound, "refresh status")
+			harness.Equal(t, "refresh status", harness.API(t, s, cookie, http.MethodPost, "/api/v1/license/org-cert/refresh", map[string]any{}).Status, http.StatusNotFound)
 			harness.Get(t, s, cookie, "/api/v1/license").RequireStatus(t, http.StatusOK)
 			harness.IngestFixtureInto(t, s, tenant, "ctxobs", harness.IngestOptions{})
 
 			rows := harness.One[int](t, `select (select count(*) from licensing.instance)::int
 				+ (select count(*) from licensing.instance_license)::int
 				+ (select count(*) from licensing.org_license)::int`)
-			harness.AssertEqual(t, rows, 0, "licensing rows")
+			harness.Equal(t, "licensing rows", rows, 0)
 		})
 	})
 }

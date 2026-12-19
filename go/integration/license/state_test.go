@@ -42,7 +42,7 @@ func assertFailure(t *testing.T, r harness.Resp, code int, reason string) {
 	t.Helper()
 	e := harness.AssertEnvelope(t, r, code)
 	r.ValidateContract(t)
-	harness.AssertEqual[any](t, e.Data["reason"], reason, "reason")
+	harness.Equal[any](t, "reason", e.Data["reason"], reason)
 }
 
 // licensingDigest is the licensing tables as one text, to show that a refused call changed no row.

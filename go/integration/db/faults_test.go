@@ -92,11 +92,11 @@ func (f *suite) ledgerRows(t *testing.T) int {
 
 func (f *suite) health(t *testing.T) {
 	r := f.down(t, func() harness.Resp { return harness.Raw(t, f.s, http.MethodGet, "/api/v1/health", nil, nil) })
-	harness.AssertErrorCode(t, r, http.StatusServiceUnavailable, "DEGRADED")
+	harness.AssertCode(t, r, http.StatusServiceUnavailable, "DEGRADED")
 	f.waitHealthy(t)
 	after := harness.Raw(t, f.s, http.MethodGet, "/api/v1/health", nil, nil).RequireStatus(t, http.StatusOK)
 	body := after.Map(t)
-	harness.AssertEqual(t, [2]any{body["status"], body["db"]}, [2]any{"ok", "ok"}, "health after")
+	harness.Equal(t, "health after", [2]any{body["status"], body["db"]}, [2]any{"ok", "ok"})
 }
 
 func (f *suite) bearerMutation(t *testing.T) {
@@ -110,12 +110,12 @@ func (f *suite) bearerMutation(t *testing.T) {
 	assert5xxEnvelope(t, r)
 	f.waitHealthy(t)
 	harness.AssertUnchanged(t, tenant, before)
-	harness.AssertEqual(t, harness.One[int](t, `select count(*)::int from project where tenant_id = $1 and name = $2`, tenant, name), 0, "projects of the refused call")
+	harness.Equal(t, "projects of the refused call", harness.One[int](t, `select count(*)::int from project where tenant_id = $1 and name = $2`, tenant, name), 0)
 
 	// The server serves again without a restart: the same request now succeeds and reads back.
 	created := harness.CreateProject(t, f.s, key, name)
-	harness.AssertEqual(t, created.Name, name, "name")
-	harness.AssertEqual(t, harness.One[string](t, `select name from project where id = $1`, created.ID), name, "project row")
+	harness.Equal(t, "name", created.Name, name)
+	harness.Equal(t, "project row", harness.One[string](t, `select name from project where id = $1`, created.ID), name)
 	harness.Get(t, f.s, key, harness.ProjectsPath+"/"+created.ID).RequireStatus(t, http.StatusOK)
 }
 
@@ -134,21 +134,19 @@ func (f *suite) ingest(t *testing.T) {
 	r := f.down(t, func() harness.Resp {
 		return harness.PostTraces(t, f.s, f.w.A.IngestKey, harness.SimpleTraceBody("faults", spanLabel))
 	})
-	harness.AssertEqual(t, r.Status, http.StatusServiceUnavailable, "status")
-	harness.AssertEqual(t, r.Header.Get("Retry-After"), "5", "retry-after")
-	if !r.IsJSON() {
-		t.Errorf("content-type %q is not JSON", r.Header.Get("Content-Type"))
-	}
-	harness.AssertEqual[any](t, r.Map(t)["code"], float64(14), "OTLP status code")
+	harness.Equal(t, "status", r.Status, http.StatusServiceUnavailable)
+	harness.Equal(t, "retry-after", r.Header.Get("Retry-After"), "5")
+	harness.Equal(t, "content-type", r.Header.Get("Content-Type"), "application/json")
+	harness.Equal[any](t, "OTLP status code", r.Map(t)["code"], float64(14))
 	f.waitHealthy(t)
-	harness.AssertEqual(t, f.ledgerRows(t), rowsBefore, "ledger rows")
+	harness.Equal(t, "ledger rows", f.ledgerRows(t), rowsBefore)
 	harness.AssertUnchanged(t, tenant, before)
 
 	// After the database is back the same request is accepted and appended to the chain.
 	retry := harness.PostTraces(t, f.s, f.w.A.IngestKey, harness.SimpleTraceBody("faults", spanLabel)).RequireStatus(t, http.StatusOK)
-	harness.AssertEqual(t, string(retry.Body), `{"partialSuccess":{}}`, "ingest answer")
+	harness.Equal(t, "ingest answer", string(retry.Body), `{"partialSuccess":{}}`)
 	if f.ledgerRows(t) <= rowsBefore {
 		t.Error("the retried ingest wrote no event")
 	}
-	harness.AssertEqual(t, harness.One[int](t, `select count(*)::int from evidence_event where tenant_id = $1 and span_id = $2`, tenant, harness.SpanOf(spanLabel)), 1, "events of the span")
+	harness.Equal(t, "events of the span", harness.One[int](t, `select count(*)::int from evidence_event where tenant_id = $1 and span_id = $2`, tenant, harness.SpanOf(spanLabel)), 1)
 }

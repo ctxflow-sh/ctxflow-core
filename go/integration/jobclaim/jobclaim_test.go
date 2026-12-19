@@ -152,7 +152,7 @@ func (f *suite) recentRunNotRepeated(t *testing.T) {
 	f.ingestText(t, tenant, 0xa7)
 	time.Sleep(5 * time.Second)
 
-	harness.AssertEqual(t, jobRuns(t), before, "job runs")
+	harness.Equal(t, "job runs", jobRuns(t), before)
 	if liveTexts(t, tenant, traceID) == 0 {
 		t.Error("the text was swept although the task ran lately")
 	}
@@ -210,12 +210,11 @@ func (f *suite) expiredAtRead(t *testing.T) {
 
 	// No sweep may run during the read: every task counts as just run.
 	setJobRuns(t, "1 minute")
-	harness.AssertEqual(t, read().Prompt.State, "stored", "prompt state")
+	harness.Equal(t, "prompt state", read().Prompt.State, "stored")
 
 	harness.Exec(t, `update span_text set received_at = now() - interval '2 days' where tenant_id = $1`, tenant.TenantID)
 	got := read()
-	harness.AssertEqual(t, [4]any{got.Prompt.State, got.Prompt.Text, got.Answer.State, got.Answer.Text},
-		[4]any{"expired", (*string)(nil), "expired", (*string)(nil)}, "texts past the retention")
+	harness.Equal(t, "texts past the retention", [4]any{got.Prompt.State, got.Prompt.Text, got.Answer.State, got.Answer.Text}, [4]any{"expired", (*string)(nil), "expired", (*string)(nil)})
 	// The sweep has not run: the value is still in the database.
 	if harness.One[int](t, `select count(*)::int from span_text where tenant_id = $1 and value is not null`, tenant.TenantID) == 0 {
 		t.Error("the texts were swept")

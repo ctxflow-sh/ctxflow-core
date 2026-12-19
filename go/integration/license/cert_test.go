@@ -3,15 +3,10 @@
 package license
 
 import (
-	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -21,80 +16,53 @@ import (
 
 const (
 	day = int64(86_400)
-	// certSigningPrefix is the prefix of the signed bytes: prefix || JCS(payload) (RFC 8785).
-	certSigningPrefix = "ctxflow-license-v1\n"
 	// graceSeconds is how long a cert keeps its paid features after exp: 14 days.
 	graceSeconds = 14 * day
 	// instanceAdminEmail is the verified email of the signed-in user, listed as the instance admin of the server.
 	instanceAdminEmail = "license-instance-admin@example.test"
 )
 
-// testKey is an Ed25519 key pair; kid is 16 hex of the SHA-256 of the raw public key.
-type testKey struct {
-	kid       string
-	private   ed25519.PrivateKey
-	publicKey string
-}
+// signature is one entry of the signatures of a cert.
+type signature = map[string]any
 
-func newKey(t *testing.T) testKey {
+// resign returns cert with its signatures replaced by edit(its signatures): a test uses it to break, add or drop a
+// signature of a valid cert.
+func resign(t *testing.T, cert string, edit func([]signature) []signature) string {
 	t.Helper()
-	pub, private, err := ed25519.GenerateKey(rand.Reader)
+	var parsed struct {
+		Payload    json.RawMessage `json:"payload"`
+		Signatures []signature     `json:"signatures"`
+	}
+	if err := json.Unmarshal([]byte(cert), &parsed); err != nil {
+		t.Fatalf("cert %q: %v", cert, err)
+	}
+	parsed.Signatures = edit(parsed.Signatures)
+	out, err := json.Marshal(parsed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(pub)
-	return testKey{kid: hex.EncodeToString(sum[:])[:16], private: private, publicKey: base64.RawURLEncoding.EncodeToString(pub)}
+	return string(out)
 }
 
-// signer says how one signature of a cert is made: with a key, or as the literal text raw.
-type signer struct {
-	alg, kid string
-	key      ed25519.PrivateKey
-	raw      string
-}
-
-// jcs encodes v as canonical JSON (RFC 8785) for the values of the certs: sorted keys, integers, no HTML escaping.
-func jcs(t *testing.T, v any) []byte {
+// withSignature returns a cert of the payload whose signatures are the valid one of the active key, changed by edit.
+func (c *certSuite) withSignatures(t *testing.T, edit func([]signature) []signature) string {
 	t.Helper()
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		t.Fatal(err)
-	}
-	return bytes.TrimRight(buf.Bytes(), "\n")
+	return resign(t, c.cert(t, nil), edit)
 }
 
-// makeCert signs "ctxflow-license-v1\n" || JCS(payload) as each signer says and returns the cert as raw JSON text.
-func makeCert(t *testing.T, payload map[string]any, signers ...signer) string {
-	t.Helper()
-	message := append([]byte(certSigningPrefix), jcs(t, payload)...)
-	var signatures []map[string]any
-	for _, s := range signers {
-		sig := s.raw
-		if s.key != nil {
-			sig = base64.RawURLEncoding.EncodeToString(ed25519.Sign(s.key, message))
-		}
-		signatures = append(signatures, map[string]any{"alg": s.alg, "kid": s.kid, "sig": sig})
-	}
-	return string(jcs(t, map[string]any{"payload": payload, "signatures": signatures}))
-}
+// unknownAlg is a signature of an algorithm the core does not know.
+var unknownAlg = signature{"alg": "ML-DSA-65", "kid": "x", "sig": "AAAA"}
 
 // certSuite is what the cases of TestLicenseCert share.
 type certSuite struct {
 	s          *harness.Server
 	cookie     harness.Credential
 	instanceID string
-	active     testKey
-	standby    testKey
+	active     harness.CertKey
+	standby    harness.CertKey
 }
 
 func now() int64 { return time.Now().Unix() }
-
-// asActive signs with the active key.
-func (c *certSuite) asActive() signer {
-	return signer{alg: "Ed25519", kid: c.active.kid, key: c.active.private}
-}
 
 // payload is a valid v1 payload bound to this instance; over replaces fields.
 func (c *certSuite) payload(over map[string]any) map[string]any {
@@ -111,7 +79,7 @@ func (c *certSuite) payload(over map[string]any) map[string]any {
 // cert is a cert signed by the active key.
 func (c *certSuite) cert(t *testing.T, over map[string]any) string {
 	t.Helper()
-	return makeCert(t, c.payload(over), c.asActive())
+	return c.active.Sign(c.payload(over))
 }
 
 func (c *certSuite) postCert(t *testing.T, cert string) harness.Resp {
@@ -131,21 +99,13 @@ func (c *certSuite) status(t *testing.T) status { return licenseStatus(t, c.s, c
 func (c *certSuite) expectRejected(t *testing.T, cert string, code int, reason string) {
 	t.Helper()
 	assertFailure(t, c.postCert(t, cert), code, reason)
-	harness.AssertEqual(t, c.status(t).State, "unlicensed", "state")
+	harness.Equal(t, "state", c.status(t).State, "unlicensed")
 }
 
 func TestLicenseCert(t *testing.T) {
-	c := &certSuite{active: newKey(t), standby: newKey(t)}
-	var keys []map[string]string
-	for _, k := range []testKey{c.active, c.standby} {
-		keys = append(keys, map[string]string{"alg": "Ed25519", "kid": k.kid, "publicKey": k.publicKey})
-	}
-	ring, err := json.Marshal(keys)
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := &certSuite{active: harness.NewCertKey(t), standby: harness.NewCertKey(t)}
 	c.s = harness.StartServer(t, harness.WithEnv("CTXFLOW_LICENSE_CACHE_SECONDS", "0"), harness.WithEnv("CTXFLOW_INSTANCE_ADMINS", instanceAdminEmail),
-		harness.WithEnv("CTXFLOW_TEST_PUBLIC_KEYS", string(ring)))
+		harness.WithTrustedKeys(c.active.Trusted(), c.standby.Trusted()))
 	c.cookie = harness.Credential{Cookie: harness.SeedMember(t, harness.SeedTenant(t, "license"),
 		harness.MemberOpts{Role: harness.RoleOwner, Email: instanceAdminEmail}).Cookie}
 	c.instanceID = c.status(t).InstanceID
@@ -192,20 +152,23 @@ func TestLicenseCert(t *testing.T) {
 	})
 }
 
+// instanceIDPattern is the shape of an instance id: inst_ and 32 lowercase hex characters.
+var instanceIDPattern = regexp.MustCompile(`^inst_[0-9a-f]{32}$`)
+
 func (c *certSuite) startsUnlicensed(t *testing.T) {
 	first := c.status(t)
-	harness.AssertEqual(t, first.State, "unlicensed", "state")
-	if len(first.InstanceID) != len("inst_")+32 || !strings.HasPrefix(first.InstanceID, "inst_") {
-		t.Errorf("instanceId %q is not inst_ and 32 hex characters", first.InstanceID)
+	harness.Equal(t, "state", first.State, "unlicensed")
+	if !instanceIDPattern.MatchString(first.InstanceID) {
+		t.Errorf("instanceId %q does not match %s", first.InstanceID, instanceIDPattern)
 	}
-	harness.AssertEqual(t, c.status(t).InstanceID, first.InstanceID, "instanceId on the second read")
+	harness.Equal(t, "instanceId on the second read", c.status(t).InstanceID, first.InstanceID)
 }
 
 func (c *certSuite) acceptsValid(t *testing.T) {
 	c.accept(t, c.cert(t, nil))
 	got := c.status(t)
-	harness.AssertEqual(t, [3]any{got.State, *got.Plan, got.SubEndWarning}, [3]any{"active", "paid", false}, "status")
-	harness.AssertEqual(t, got.Features, []string{"feature_a"}, "features")
+	harness.Equal(t, "status", [3]any{got.State, harness.Deref(t, got.Plan, "plan"), got.SubEndWarning}, [3]any{"active", "paid", false})
+	harness.Equal(t, "features", got.Features, []string{"feature_a"})
 }
 
 func (c *certSuite) rejectsPayloadByte(t *testing.T) {
@@ -213,45 +176,43 @@ func (c *certSuite) rejectsPayloadByte(t *testing.T) {
 }
 
 func (c *certSuite) rejectsSignatureByte(t *testing.T) {
-	var parsed struct {
-		Payload    map[string]any      `json:"payload"`
-		Signatures []map[string]string `json:"signatures"`
-	}
-	if err := json.Unmarshal([]byte(c.cert(t, nil)), &parsed); err != nil {
-		t.Fatal(err)
-	}
-	sig := parsed.Signatures[0]["sig"]
-	first := "A"
-	if strings.HasPrefix(sig, "A") {
-		first = "B"
-	}
-	parsed.Signatures[0]["sig"] = first + sig[1:]
-	c.expectRejected(t, string(jcs(t, parsed)), http.StatusBadRequest, "bad_signature")
+	cert := c.withSignatures(t, func(sigs []signature) []signature {
+		sig := fmt.Sprint(harness.First(t, sigs, "signatures")["sig"])
+		first := "A"
+		if strings.HasPrefix(sig, "A") {
+			first = "B"
+		}
+		sigs[0]["sig"] = first + sig[1:]
+		return sigs
+	})
+	c.expectRejected(t, cert, http.StatusBadRequest, "bad_signature")
 }
 
 func (c *certSuite) rejectsUnknownKid(t *testing.T) {
-	s := c.asActive()
-	s.kid = "ffffffffffffffff"
-	c.expectRejected(t, makeCert(t, c.payload(nil), s), http.StatusBadRequest, "missing_signature")
+	cert := c.withSignatures(t, func(sigs []signature) []signature {
+		harness.First(t, sigs, "signatures")["kid"] = "ffffffffffffffff"
+		return sigs
+	})
+	c.expectRejected(t, cert, http.StatusBadRequest, "missing_signature")
 }
 
 func (c *certSuite) ignoresUnknownAlg(t *testing.T) {
-	c.accept(t, makeCert(t, c.payload(nil), signer{alg: "ML-DSA-65", kid: "x", raw: "AAAA"}, c.asActive()))
-	harness.AssertEqual(t, c.status(t).State, "active", "state")
+	c.accept(t, c.withSignatures(t, func(sigs []signature) []signature { return append([]signature{unknownAlg}, sigs...) }))
+	harness.Equal(t, "state", c.status(t).State, "active")
 }
 
 func (c *certSuite) rejectsOnlyUnknownAlg(t *testing.T) {
-	c.expectRejected(t, makeCert(t, c.payload(nil), signer{alg: "ML-DSA-65", kid: "x", raw: "AAAA"}), http.StatusBadRequest, "missing_signature")
+	c.expectRejected(t, c.withSignatures(t, func([]signature) []signature { return []signature{unknownAlg} }), http.StatusBadRequest, "missing_signature")
 }
 
 func (c *certSuite) rejectsForgedNextToValid(t *testing.T) {
-	forged := signer{alg: "Ed25519", kid: c.standby.kid, raw: "AAAA"}
-	c.expectRejected(t, makeCert(t, c.payload(nil), c.asActive(), forged), http.StatusBadRequest, "bad_signature")
+	forged := signature{"alg": "Ed25519", "kid": c.standby.Trusted().Kid, "sig": "AAAA"}
+	c.expectRejected(t, c.withSignatures(t, func(sigs []signature) []signature { return append(sigs, forged) }), http.StatusBadRequest, "bad_signature")
 }
 
 func (c *certSuite) keepsUnknownField(t *testing.T) {
 	c.accept(t, c.cert(t, map[string]any{"new_field": map[string]any{"nested": []any{1, "x", true}}}))
-	harness.AssertEqual(t, c.status(t).State, "active", "state")
+	harness.Equal(t, "state", c.status(t).State, "active")
 }
 
 func (c *certSuite) rejectsOtherInstance(t *testing.T) {
@@ -271,7 +232,7 @@ func (c *certSuite) rejectsOlderCert(t *testing.T) {
 	older := c.cert(t, map[string]any{"iat": now() - 500, "plan": "other"})
 	c.accept(t, newer)
 	assertFailure(t, c.postCert(t, older), http.StatusConflict, "older_cert")
-	harness.AssertEqual(t, *c.status(t).Plan, "paid", "plan")
+	harness.Equal(t, "plan", *c.status(t).Plan, "paid")
 	// The same cert again, and another license with an older iat, are fine.
 	c.accept(t, newer)
 	c.accept(t, c.cert(t, map[string]any{"license_id": "lic_b", "iat": now() - 900}))
@@ -280,12 +241,12 @@ func (c *certSuite) rejectsOlderCert(t *testing.T) {
 func (c *certSuite) derivesStates(t *testing.T) {
 	assertState := func(want string) {
 		t.Helper()
-		harness.AssertEqual(t, c.status(t).State, want, "state")
+		harness.Equal(t, "state", c.status(t).State, want)
 	}
 	// active, with the sub_end warning inside 30 days
 	c.accept(t, c.cert(t, map[string]any{"exp": now() + day, "sub_end": now() + 10*day}))
 	got := c.status(t)
-	harness.AssertEqual(t, [2]any{got.State, got.SubEndWarning}, [2]any{"active", true}, "active with a warning")
+	harness.Equal(t, "active with a warning", [2]any{got.State, got.SubEndWarning}, [2]any{"active", true})
 
 	// grace: past exp, inside 14 days
 	resetLicense(t)
@@ -306,7 +267,7 @@ func (c *certSuite) derivesStates(t *testing.T) {
 }
 
 func (c *certSuite) needsSession(t *testing.T) {
-	harness.AssertEqual(t, harness.Raw(t, c.s, http.MethodGet, "/api/v1/license", nil, nil).Status, http.StatusUnauthorized, "status")
+	harness.Equal(t, "status", harness.Raw(t, c.s, http.MethodGet, "/api/v1/license", nil, nil).Status, http.StatusUnauthorized)
 }
 
 // storedLicense is the row of licensing.instance_license.
@@ -325,19 +286,18 @@ func (c *certSuite) persistedLifecycle(t *testing.T) {
 	first := c.accept(t, c.cert(t, map[string]any{"iat": iat}))
 	first.ValidateContract(t)
 	got := harness.Decode[status](t, first)
-	harness.AssertEqual(t, [2]any{got.State, *got.Plan}, [2]any{"active", "paid"}, "response")
+	harness.Equal(t, "response", [2]any{got.State, harness.Deref(t, got.Plan, "plan")}, [2]any{"active", "paid"})
 
 	stored := harness.One[storedLicense](t, storedLicenseSQL)
-	harness.AssertEqual(t, [4]any{stored.LicenseID, stored.Iat, stored.RenewalToken, stored.LastRenewedAt},
-		[4]any{"lic_test", fmt.Sprint(iat), (*string)(nil), (*time.Time)(nil)}, "stored license")
+	harness.Equal(t, "stored license", [4]any{stored.LicenseID, stored.Iat, stored.RenewalToken, stored.LastRenewedAt}, [4]any{"lic_test", fmt.Sprint(iat), (*string)(nil), (*time.Time)(nil)})
 	var raw struct {
 		Payload map[string]any `json:"payload"`
 	}
 	if err := json.Unmarshal([]byte(stored.CertRaw), &raw); err != nil {
 		t.Fatal(err)
 	}
-	harness.AssertEqual(t, [2]any{raw.Payload["license_id"], raw.Payload["plan"]}, [2]any{"lic_test", "paid"}, "stored cert")
-	harness.AssertEqual(t, harness.One[string](t, `select max_iat::text from licensing.license_iat_seen where license_id = 'lic_test'`), fmt.Sprint(iat), "max_iat")
+	harness.Equal(t, "stored cert", [2]any{raw.Payload["license_id"], raw.Payload["plan"]}, [2]any{"lic_test", "paid"})
+	harness.Equal(t, "max_iat", harness.One[string](t, `select max_iat::text from licensing.license_iat_seen where license_id = 'lic_test'`), fmt.Sprint(iat))
 	if clock := harness.One[int64](t, `select max_seen_now from licensing.instance`); clock < now()-5 {
 		t.Errorf("max_seen_now = %d, want at least now - 5", clock)
 	}
@@ -346,23 +306,21 @@ func (c *certSuite) persistedLifecycle(t *testing.T) {
 	harness.Exec(t, `update licensing.instance_license set renewal_token = 'tok-kept', last_renewed_at = now()`)
 	c.accept(t, c.cert(t, map[string]any{"iat": iat + 50, "plan": "paid-2"}))
 	kept := harness.One[storedLicense](t, storedLicenseSQL)
-	harness.AssertEqual(t, [2]any{kept.RenewalToken, kept.Iat}, [2]any{ptrTo("tok-kept"), fmt.Sprint(iat + 50)}, "kept renewal state")
+	harness.Equal(t, "kept renewal state", [2]any{kept.RenewalToken, kept.Iat}, [2]any{harness.Ptr("tok-kept"), fmt.Sprint(iat + 50)})
 	if kept.LastRenewedAt == nil {
 		t.Error("last_renewed_at was cleared")
 	}
-	harness.AssertEqual(t, *c.status(t).Plan, "paid-2", "plan")
+	harness.Equal(t, "plan", *c.status(t).Plan, "paid-2")
 
 	// Another license: both are cleared and the high-water mark of each license is kept.
 	c.accept(t, c.cert(t, map[string]any{"license_id": "lic_other", "iat": iat + 60}))
 	swapped := harness.One[storedLicense](t, storedLicenseSQL)
-	harness.AssertEqual(t, [3]any{swapped.LicenseID, swapped.RenewalToken, swapped.LastRenewedAt}, [3]any{"lic_other", (*string)(nil), (*time.Time)(nil)}, "swapped license")
+	harness.Equal(t, "swapped license", [3]any{swapped.LicenseID, swapped.RenewalToken, swapped.LastRenewedAt}, [3]any{"lic_other", (*string)(nil), (*time.Time)(nil)})
 	marks := harness.Rows[string](t, `select license_id from licensing.license_iat_seen where license_id in ('lic_test', 'lic_other') order by license_id`)
-	harness.AssertEqual(t, marks, []string{"lic_other", "lic_test"}, "high-water marks")
+	harness.Equal(t, "high-water marks", marks, []string{"lic_other", "lic_test"})
 	read := c.status(t)
-	harness.AssertEqual(t, [2]any{read.State, read.LastRenewedAt}, [2]any{"active", (*int64)(nil)}, "read back")
+	harness.Equal(t, "read back", [2]any{read.State, read.LastRenewedAt}, [2]any{"active", (*int64)(nil)})
 }
-
-func ptrTo[T any](v T) *T { return &v }
 
 func (c *certSuite) rejectedLeavesRows(t *testing.T) {
 	c.accept(t, c.cert(t, nil))
@@ -373,16 +331,19 @@ func (c *certSuite) rejectedLeavesRows(t *testing.T) {
 		code   int
 		reason string
 	}{
-		{makeCert(t, c.payload(nil), signer{alg: "Ed25519", kid: c.active.kid, raw: "AAAA"}), http.StatusBadRequest, "bad_signature"},
+		{c.withSignatures(t, func(sigs []signature) []signature {
+			harness.First(t, sigs, "signatures")["sig"] = "AAAA"
+			return sigs
+		}), http.StatusBadRequest, "bad_signature"},
 		{c.cert(t, map[string]any{"scope": "org", "org_id": "x"}), http.StatusBadRequest, "wrong_scope"},
 		{c.cert(t, map[string]any{"iat": now() - 9000}), http.StatusConflict, "older_cert"},
 	} {
 		assertFailure(t, c.postCert(t, tc.cert), tc.code, tc.reason)
 	}
-	harness.AssertEqual(t, licensingDigest(t), before, "licensing rows")
+	harness.Equal(t, "licensing rows", licensingDigest(t), before)
 	// The trace a refusal leaves by design: the clock mark moved.
 	if clock := harness.One[int64](t, `select max_seen_now from licensing.instance`); clock < now()-5 {
 		t.Errorf("max_seen_now = %d, want at least now - 5", clock)
 	}
-	harness.AssertEqual(t, c.status(t).State, "active", "state")
+	harness.Equal(t, "state", c.status(t).State, "active")
 }
