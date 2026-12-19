@@ -177,13 +177,16 @@ function canonicalize(): Record<string, string> {
     next.cursor_trail = raw.cursor_trail;
   return next;
 }
+/** Orders query entries by name. */
+const byKey = (a: [string, string], b: [string, string]): number =>
+  a[0].localeCompare(b[0]);
 function sameQuery(
   a: Record<string, string>,
   b: Record<string, string>,
 ): boolean {
   return (
-    JSON.stringify(Object.entries(a).sort()) ===
-    JSON.stringify(Object.entries(b).sort())
+    JSON.stringify(Object.entries(a).sort(byKey)) ===
+    JSON.stringify(Object.entries(b).sort(byKey))
   );
 }
 async function normalizeUrl(): Promise<boolean> {

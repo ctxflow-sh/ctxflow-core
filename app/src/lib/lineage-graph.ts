@@ -981,7 +981,8 @@ export function layoutGraph(
 ): CanvasLayout<GraphNode, GraphEdge> {
   const qRoom = Math.max(QUANTUM, Math.floor(room / QUANTUM) * QUANTUM);
   const key = `${measureEpoch()}|${orientation}|${qRoom}`;
-  const cache = memo.get(graph) ?? new Map();
+  const cache =
+    memo.get(graph) ?? new Map<string, CanvasLayout<GraphNode, GraphEdge>>();
   memo.set(graph, cache);
   const known = cache.get(key);
   if (known !== undefined) return known;

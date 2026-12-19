@@ -1,4 +1,5 @@
 import type { VariantProps } from "class-variance-authority";
+import type { PrimitiveProps } from "reka-ui";
 import type { HTMLAttributes } from "vue";
 import { cva } from "class-variance-authority";
 
@@ -49,6 +50,11 @@ export const sidebarMenuButtonVariants = cva(
   },
 );
 
-export type SidebarMenuButtonVariants = VariantProps<
-  typeof sidebarMenuButtonVariants
->;
+type SidebarMenuButtonVariants = VariantProps<typeof sidebarMenuButtonVariants>;
+
+export interface SidebarMenuButtonProps extends PrimitiveProps {
+  variant?: SidebarMenuButtonVariants["variant"];
+  size?: SidebarMenuButtonVariants["size"];
+  isActive?: boolean;
+  class?: HTMLAttributes["class"];
+}

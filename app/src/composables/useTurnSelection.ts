@@ -15,7 +15,7 @@ export interface PickedItem {
 const PER_TURN = ["item", "span", "chunk", "call"] as const;
 
 function text(v: unknown): string | null {
-  const first = Array.isArray(v) ? v[0] : v;
+  const first: unknown = Array.isArray(v) ? v[0] : v;
   return typeof first === "string" && first !== "" ? first : null;
 }
 
