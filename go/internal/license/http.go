@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
+
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/auth"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api/guard"
@@ -285,12 +287,10 @@ func plainError(w http.ResponseWriter, status int, code apierr.Code, message str
 	if data != nil {
 		body["data"] = data
 	}
-	w.Header().Set("Content-Type", "application/json")
 	if status == http.StatusTooManyRequests {
 		w.Header().Set("Retry-After", strconv.Itoa(int(orgCertWindow.Seconds())))
 	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body) // the client is gone when this fails; nothing to do
+	httpserver.WriteJSON(w, status, body)
 }
 
 // genericCode is the code of the plain HTTP error of a status.
@@ -335,8 +335,7 @@ func registerOrgCertPush(a *api.API, svc *Service) {
 			plainError(w, status, genericCode(status), de.Message, de.Data)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"orgId": orgID}) // the client is gone when this fails
+		httpserver.WriteJSON(w, http.StatusOK, map[string]string{"orgId": orgID})
 	})
 }
 

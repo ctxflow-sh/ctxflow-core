@@ -394,7 +394,10 @@ func (s *Service) PipelineRunItems(ctx context.Context, c tenant.Context, enviro
 		items, next := model.itemsPage(f)
 		out = RunItemsPage{Items: items, Kinds: model.runKinds(), Truncated: truncated}
 		if next != nil {
-			b, _ := json.Marshal(next)
+			b, err := json.Marshal(next)
+			if err != nil {
+				return err
+			}
 			cur := base64.RawURLEncoding.EncodeToString(b)
 			out.NextCursor = &cur
 		}

@@ -2,13 +2,14 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/httpserver"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/internal/platform/api"
 )
@@ -174,15 +175,13 @@ func hasBody(r *http.Request) bool {
 // refuse answers with the error envelope of the API.
 func refuse(w http.ResponseWriter, status int, code, message string) {
 	h := w.Header()
-	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "private, no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(struct {
+	httpserver.WriteJSON(w, status, struct {
 		Defined bool   `json:"defined"`
 		Code    string `json:"code"`
 		Status  int    `json:"status"`
 		Message string `json:"message"`
-	}{false, code, status, message}) // the client is gone when this fails; nothing to do
+	}{false, code, status, message})
 }
 
 // OriginOf returns the origin of an absolute http(s) URL, or false when it is not one.

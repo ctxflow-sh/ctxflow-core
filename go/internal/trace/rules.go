@@ -441,7 +441,10 @@ var exponentPadding = regexp.MustCompile(`e([+-])0(\d)$`)
 
 // jsNumber is a number as JavaScript's Number#toString writes it.
 func jsNumber(f float64) string {
-	out, _ := json.Marshal(f)
+	out, err := json.Marshal(f)
+	if err != nil { // NaN and the infinities are no JSON numbers
+		return ""
+	}
 	return exponentPadding.ReplaceAllString(string(out), "e$1$2")
 }
 
