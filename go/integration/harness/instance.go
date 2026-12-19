@@ -2,10 +2,8 @@ package harness
 
 import (
 	"context"
-	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -20,7 +18,7 @@ type EmptyInstance struct {
 // fresh instance is, and drops the copy when the test ends.
 func NewEmptyInstance(t testing.TB) EmptyInstance {
 	t.Helper()
-	name := "empty_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	name := pkgDBName(runID, "empty_"+uniqueSuffix())
 	if err := copyDatabase(AdminURL, name, templateDB); err != nil {
 		t.Fatalf("empty instance: %v", err)
 	}
