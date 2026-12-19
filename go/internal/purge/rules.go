@@ -40,6 +40,8 @@ func notFound(scope Scope) *apierr.Error {
 		return apierr.NewNotFound("Environment not found")
 	case ScopeOrganization:
 		return apierr.NewNotFound("Organization not found")
+	case ScopeProject:
+		return apierr.NewNotFound("Project not found")
 	}
 	return apierr.NewNotFound("Project not found")
 }

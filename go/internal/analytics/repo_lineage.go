@@ -75,7 +75,7 @@ type itemBody struct {
 }
 
 // sliceItemOf is the slice item of a row of the slice or probe query.
-func sliceItemOf(b itemBody) (sliceItem, error) {
+func sliceItemOf(b itemBody) sliceItem {
 	declared := declaredOf(b.Declared)
 	item := LineageItem{Kind: b.Kind, ItemRef: b.ItemRef, Verifiable: b.Verifiable, Declared: declared}
 	if b.T != nil {
@@ -83,7 +83,7 @@ func sliceItemOf(b itemBody) (sliceItem, error) {
 		origin := "tool_call"
 		item.T, item.TOrigin = &t, &origin
 	}
-	return sliceItem{LineageItem: item, turn: b.TraceID, occurredAt: b.StartedAt}, nil
+	return sliceItem{LineageItem: item, turn: b.TraceID, occurredAt: b.StartedAt}
 }
 
 // sliceItemsOf decodes the rows of the slice or probe query, and whether any row says the read of calls was cut.
@@ -95,9 +95,7 @@ func sliceItemsOf(bodies [][]byte, what string) (items []sliceItem, callsCut boo
 	items = make([]sliceItem, len(rows))
 	for i, r := range rows {
 		callsCut = callsCut || r.CallsCut
-		if items[i], err = sliceItemOf(r); err != nil {
-			return nil, false, err
-		}
+		items[i] = sliceItemOf(r)
 	}
 	return items, callsCut, nil
 }

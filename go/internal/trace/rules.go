@@ -429,6 +429,8 @@ func (k Key) json() string {
 			return `{"kind":"text","fingerprint":null}`
 		}
 		return `{"kind":"text","fingerprint":` + jsString(*k.Fingerprint) + `}`
+	case KeyNumber:
+		// Written below.
 	}
 	if k.NumberNull {
 		return `{"kind":"number","value":null}`
@@ -468,6 +470,8 @@ func MakeKey(sort string, v SortValue) Key {
 		return Key{Kind: KeyNumber, Number: *v.Num}
 	case KeyStatus:
 		return Key{Kind: KeyStatus, Status: v.Status}
+	case KeyText:
+		// Built below.
 	}
 	k := Key{Kind: KeyText}
 	if v.Text != nil {

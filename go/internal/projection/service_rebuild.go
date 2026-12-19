@@ -343,6 +343,8 @@ func (r *run) rebuildChain(first *plan) (left, error) {
 		case walkedDone:
 			r.countRebuild(p.chain)
 			return leftRebuilt, nil
+		case walkedReset:
+			// The projection tag changed: the chain starts again below.
 		}
 		if r.countRebuild(p.chain) >= maxRebuildsPerChain {
 			return leftUnsettled, nil

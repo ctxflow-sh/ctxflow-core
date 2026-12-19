@@ -256,6 +256,8 @@ func tracePage(ctx context.Context, tx db.TenantTx, env db.Environment, plan Pla
 		kind = "ts"
 	case KeyNumber:
 		kind = "num"
+	case KeyStatus, KeyText:
+		// Stays "txt".
 	}
 	source := "index"
 	if scan.Walk {
