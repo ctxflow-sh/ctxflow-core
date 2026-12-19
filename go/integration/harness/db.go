@@ -83,6 +83,42 @@ func OneOn[T any](t testing.TB, db *pgxpool.Pool, sql string, args ...any) T {
 	return rows[0]
 }
 
+// Count runs a query that selects one number (select count(*)::int ...) as the superuser and returns it.
+func Count(t testing.TB, sql string, args ...any) int {
+	t.Helper()
+	return One[int](t, sql, args...)
+}
+
+// RowsWhere counts, for every table of the public schema that has the column, the rows whose column is value. The tables in
+// skip are left out (the audit outlives what it describes, so a purge test leaves it out).
+func RowsWhere(t testing.TB, column, value string, skip ...string) map[string]int {
+	t.Helper()
+	if skip == nil {
+		skip = []string{}
+	}
+	counts := map[string]int{}
+	for _, table := range Rows[string](t, `select c.table_name from information_schema.columns c
+		join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
+		where c.table_schema = 'public' and c.column_name = $1 and not c.table_name = any($2) order by c.table_name`, column, skip) {
+		counts[table] = Count(t, `select count(*)::int from `+pgx.Identifier{table}.Sanitize()+` where `+pgx.Identifier{column}.Sanitize()+` = $1`, value)
+	}
+	return counts
+}
+
+// TablesMentioning lists the tables of the public schema that hold a row whose text form contains needle: the scan an
+// erasure must leave empty. The needle is matched as plain text (no wildcard).
+func TablesMentioning(t testing.TB, needle string) []string {
+	t.Helper()
+	var hits []string
+	for _, table := range Rows[string](t, `select table_name from information_schema.tables
+		where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`) {
+		if Count(t, `select count(*)::int from `+pgx.Identifier{table}.Sanitize()+` x where strpos(x::text, $1) > 0`, needle) > 0 {
+			hits = append(hits, table)
+		}
+	}
+	return hits
+}
+
 // HoldLock runs a statement that takes a row lock (select ... for update) as the superuser in a transaction that stays
 // open until release is called or the test ends. Other connections that need the lock wait for it.
 func HoldLock(t testing.TB, sql string, args ...any) (release func()) {
@@ -138,6 +174,16 @@ func AppTx(t testing.TB, tenantID, projectID string, fn func(ctx context.Context
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// AppExec runs one statement as the app role (see AppTx) and returns its error, nil when it succeeded. A statement that
+// the role must not run returns the error the database gave.
+func AppExec(t testing.TB, tenantID, projectID, sql string, args ...any) error {
+	t.Helper()
+	return AppTx(t, tenantID, projectID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	})
 }
 
 // PgCode is the SQLSTATE of a Postgres error, or "" when err is none.

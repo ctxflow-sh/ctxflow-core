@@ -2,7 +2,9 @@ package harness
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -56,4 +58,32 @@ func (r Resp) RequireStatus(t testing.TB, want int) Resp {
 		t.Fatalf("%s %s -> %d, want %d: %s", r.method, r.target, r.Status, want, r.Body)
 	}
 	return r
+}
+
+// AssertErrorHas fails unless err is an error whose text contains want.
+func AssertErrorHas(t testing.TB, what string, err error, want string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%s: error %v, want one that says %q", what, err, want)
+	}
+}
+
+// AssertHas fails unless got holds every item of want, in any order (and may hold more).
+func AssertHas[T comparable](t testing.TB, what string, got []T, want ...T) {
+	t.Helper()
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			t.Errorf("%s: %v is missing from %v", what, w, got)
+		}
+	}
+}
+
+// AssertLacks fails when got holds any item of unwanted.
+func AssertLacks[T comparable](t testing.TB, what string, got []T, unwanted ...T) {
+	t.Helper()
+	for _, u := range unwanted {
+		if slices.Contains(got, u) {
+			t.Errorf("%s: %v must not be in %v", what, u, got)
+		}
+	}
 }

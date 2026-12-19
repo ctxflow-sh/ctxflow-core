@@ -35,6 +35,15 @@ func First[T any](t testing.TB, items []T, what string) T {
 	return items[0]
 }
 
+// Only returns the one item of items and fails the test when there are none or more than one.
+func Only[T any](t testing.TB, items []T, what string) T {
+	t.Helper()
+	if len(items) != 1 {
+		t.Fatalf("%s: %d items, want 1", what, len(items))
+	}
+	return items[0]
+}
+
 // Eventually calls read every 100 ms until it reports ok and returns its value; it fails the test after timeout. Use
 // it for what the server writes in the background.
 func Eventually[T any](t testing.TB, timeout time.Duration, read func() (T, bool)) T {
@@ -56,6 +65,17 @@ func Pluck[T, R any](items []T, pick func(T) R) []R {
 	out := make([]R, len(items))
 	for i, item := range items {
 		out[i] = pick(item)
+	}
+	return out
+}
+
+// Select lists the items of items that keep accepts, in order.
+func Select[T any](items []T, keep func(T) bool) []T {
+	var out []T
+	for _, item := range items {
+		if keep(item) {
+			out = append(out, item)
+		}
 	}
 	return out
 }

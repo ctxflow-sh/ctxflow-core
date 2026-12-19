@@ -160,6 +160,14 @@ func PurgeAudit(t testing.TB, projectID, environmentID, event string) []AuditRow
 		order by coalesce(purged_at, requested_at), event`, projectID, environmentID, event)
 }
 
+// TenantPurgeAudit lists the purge_audit rows of an event of a tenant, whatever their scope, project or environment, oldest
+// request first.
+func TenantPurgeAudit(t testing.TB, tenantID, event string) []AuditRow {
+	t.Helper()
+	return Rows[AuditRow](t, `select event, scope, project_id, environment_id, requested_by, requested_at, complete, row_counts
+		from purge_audit where tenant_id = $1 and event = $2 order by requested_at, id`, tenantID, event)
+}
+
 // DeleteImpact is what a delete or a pending deletion would remove (purge.DeleteImpact).
 type DeleteImpact struct {
 	Projects      *int    `json:"projects"`

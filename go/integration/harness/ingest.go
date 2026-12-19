@@ -125,6 +125,13 @@ func PostOneSpan(t testing.TB, s *Server, secret string) int {
 	return PostTraces(t, s, secret, body).Status
 }
 
+// PostEmptyExport posts an export with no span to /v1/traces with the ingest key secret and returns the HTTP status: 200
+// for a key that works, 401 for one that does not, and no data written.
+func PostEmptyExport(t testing.TB, s *Server, secret string) int {
+	t.Helper()
+	return PostTraces(t, s, secret, ExportOf()).Status
+}
+
 // ReadRepoFile reads a file of the checkout relative to the repository root (a fixture, for example).
 func ReadRepoFile(t testing.TB, rel string) []byte {
 	t.Helper()

@@ -388,3 +388,16 @@ func SpansRequest(service string, spanIDs ...string) map[string]any {
 	}
 	return ExportRequest(ExportOptions{Resource: []KeyValue{Attribute("service.name", service)}, Spans: spans})
 }
+
+// InputText is a span with an input text: its id and its input.value.
+type InputText struct{ SpanID, Text string }
+
+// InputTextRequest is one request with a span named name for each of the texts, each with its input.value, so that the
+// environment gets span_text rows. The spans have no resource attribute, are in the scope it and are of DefaultTrace.
+func InputTextRequest(name string, texts ...InputText) map[string]any {
+	spans := make([]OTLPSpan, len(texts))
+	for i, text := range texts {
+		spans[i] = WireSpan(WireSpanOptions{SpanID: text.SpanID, Name: name, Attributes: []KeyValue{Attribute("input.value", text.Text)}})
+	}
+	return ExportRequest(ExportOptions{Spans: spans})
+}

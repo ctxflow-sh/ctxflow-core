@@ -107,6 +107,17 @@ func SeedEnvironment(t testing.TB, tenant Tenant, label string) Tenant {
 	return env
 }
 
+// SeedIngestKey adds an ingest key to the environment of tenant and returns its secret. A key made revoked was revoked
+// three days ago by hand, as an owner who revoked it before a delete would have.
+func SeedIngestKey(t testing.TB, tenant Tenant, revoked bool) string {
+	t.Helper()
+	key := newAPIKey()
+	Exec(t, `insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash, revoked_at)
+		values ($1, $2, $3, $4, 'it', $5, $6, case when $7 then now() - interval '3 days' end)`,
+		"key-"+uuid.NewString(), tenant.TenantID, tenant.ProjectID, tenant.EnvironmentID, key.Prefix, key.Hash, revoked)
+	return key.Secret
+}
+
 // SignSession returns the Cookie header value of a session whose token is token, signed as the server does
 // (HMAC-SHA256, base64). Use it for a session row inserted by hand (SeedMember does it for the sessions it seeds).
 func SignSession(token string) string {
