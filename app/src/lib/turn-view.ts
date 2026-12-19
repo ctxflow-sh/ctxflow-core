@@ -287,7 +287,7 @@ export function callRows(turn: TurnDetail): CallRow[] {
     return [
       {
         id: first.id,
-        // Same pick as the Tools view (`go/internal/analytics/service_actions_call_page.go`): a tool row names the call (the
+        // Same pick as `bestNamed` in `go/internal/analytics/rules_turn_omissions.go`: a tool row names the call (the
         // server one first), else the server row, else the first.
         name: nameRow(spans).toolName,
         status,
