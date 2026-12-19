@@ -13,11 +13,64 @@ import (
 // ExportFormatVersion is the version of the export format the lines declare in their manifest.
 const ExportFormatVersion = 1
 
-// ExportLine is a line of the NDJSON export of a project (GET /api/v1/projects/{id}/export), with the fields of every
-// type that a test reads: the type (manifest, event, text, end) and, for the event and text lines, the trace id.
+// ExportLine is a line of the NDJSON export of a project (GET /api/v1/projects/{id}/export): the union of the fields of
+// the four types (manifest, event, text, end). A field of another type than the line's stays at its zero value. A
+// nullable field is a pointer, and Payload is the raw JSON of an event line.
 type ExportLine struct {
-	Type    string  `json:"type"`
-	TraceID *string `json:"trace_id"`
+	Type string `json:"type"`
+
+	// manifest
+	FormatVersion int              `json:"format_version"`
+	Project       ExportProject    `json:"project"`
+	Environments  []ExportEnvEntry `json:"environments"`
+	ExportedAt    string           `json:"exported_at"`
+
+	// event and text
+	EnvironmentID string  `json:"environment_id"`
+	Seq           int     `json:"seq"`
+	TraceID       *string `json:"trace_id"`
+	SpanID        *string `json:"span_id"`
+	ReceivedAt    string  `json:"received_at"`
+
+	// event
+	Kind        string          `json:"kind"`
+	EventTime   *string         `json:"event_time"`
+	Payload     json.RawMessage `json:"payload"`
+	Hash        string          `json:"hash"`
+	PrevHash    *string         `json:"prev_hash"`
+	ContentHash string          `json:"content_hash"`
+	RedactedAt  *string         `json:"redacted_at"`
+
+	// text
+	Location  string  `json:"location"`
+	Position  int     `json:"position"`
+	Key       string  `json:"key"`
+	Value     *string `json:"value"`
+	Bytes     int     `json:"bytes"`
+	Truncated bool    `json:"truncated"`
+	ExpiredAt *string `json:"expired_at"`
+
+	// end
+	Counts ExportCounts `json:"counts"`
+}
+
+// ExportProject is the project of the manifest line.
+type ExportProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+// ExportEnvEntry is an environment of the manifest line.
+type ExportEnvEntry struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ExportCounts is the number of event and text lines the end line says were written.
+type ExportCounts struct {
+	Event int `json:"event"`
+	Text  int `json:"text"`
 }
 
 // fieldKind is the JSON type a field of an export line has.
@@ -165,13 +218,19 @@ func checkCounts(t testing.TB, text string, fields map[string]json.RawMessage) {
 	}
 }
 
-// ExportLines downloads the export of a project as cred and decodes its lines. Every line must have the shape of its
-// type (manifest, event, text, end): the fields of the export format, with their types and their nullability.
+// ExportLines downloads the export of a project as cred and decodes its lines (see ParseExportLines).
 func ExportLines(t testing.TB, s *Server, cred Credential, projectID string) []ExportLine {
 	t.Helper()
 	r := Get(t, s, cred, "/api/v1/projects/"+projectID+"/export").RequireStatus(t, http.StatusOK)
+	return ParseExportLines(t, string(r.Body))
+}
+
+// ParseExportLines decodes the NDJSON body of an export. Every line must have the shape of its type (manifest, event,
+// text, end): the fields of the export format, with their types and their nullability.
+func ParseExportLines(t testing.TB, body string) []ExportLine {
+	t.Helper()
 	var lines []ExportLine
-	for text := range strings.SplitSeq(string(r.Body), "\n") {
+	for text := range strings.SplitSeq(body, "\n") {
 		if text == "" {
 			continue
 		}

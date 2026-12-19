@@ -104,8 +104,13 @@ func (c *capabilitiesSuite) catalog(t *testing.T) {
 	}
 
 	indexWrites := caps.signalOf(t, "index-writes")
-	harness.Equal(t, "index-writes", [5]any{indexWrites.Present, indexWrites.State, indexWrites.Collected, indexWrites.EmitsOnChange, indexWrites.UnlockedBy == nil && indexWrites.StoppedDaysAgo == nil},
-		[5]any{true, "active", true, true, true})
+	harness.Equal(t, "index-writes", [4]any{indexWrites.Present, indexWrites.State, indexWrites.Collected, indexWrites.EmitsOnChange}, [4]any{true, "active", true, true})
+	if indexWrites.UnlockedBy != nil {
+		t.Errorf("index-writes: unlockedBy %q, want none", *indexWrites.UnlockedBy)
+	}
+	if indexWrites.StoppedDaysAgo != nil {
+		t.Errorf("index-writes: stoppedDaysAgo %d, want none", *indexWrites.StoppedDaysAgo)
+	}
 	if !indexWrites.unlocksView("never-retrieved", "Never retrieved") {
 		t.Errorf("index-writes does not unlock the view never-retrieved: %+v", indexWrites.Unlocks)
 	}
@@ -119,7 +124,7 @@ func (c *capabilitiesSuite) catalog(t *testing.T) {
 	sourceReads := caps.signalOf(t, "source-reads")
 	harness.Equal(t, "source-reads", [7]any{sourceReads.Present, sourceReads.State, sourceReads.Collected, sourceReads.FirstSeen, sourceReads.LastSeen, sourceReads.EmitsOnChange, sourceReads.DocsPath},
 		[7]any{false, "never_seen", true, (*string)(nil), (*string)(nil), true, new(ingestionGuide)})
-	harness.AssertContains(t, "source-reads unlockedBy", sourceReads.UnlockedBy, "ingest.parse")
+	harness.AssertSubstring(t, "source-reads unlockedBy", sourceReads.UnlockedBy, "ingest.parse")
 	if !sourceReads.unlocksID("stale-context") {
 		t.Errorf("source-reads unlocks %+v, want stale-context", sourceReads.Unlocks)
 	}
@@ -131,7 +136,7 @@ func (c *capabilitiesSuite) catalog(t *testing.T) {
 		if s.StoppedDaysAgo != nil {
 			t.Errorf("%s: stoppedDaysAgo %d, want none", id, *s.StoppedDaysAgo)
 		}
-		harness.AssertContains(t, id+" unlockedBy", s.UnlockedBy, "Not collected by this version")
+		harness.AssertSubstring(t, id+" unlockedBy", s.UnlockedBy, "Not collected by this version")
 	}
 }
 

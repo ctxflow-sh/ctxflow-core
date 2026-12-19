@@ -88,9 +88,17 @@ func SeedTenantOn(t testing.TB, db *pgxpool.Pool, label string) Tenant {
 	ExecOn(t, db, `insert into project (id, tenant_id, name, slug) values ($1, $2, $3, $3)`, tenant.ProjectID, tenant.TenantID, label)
 	ExecOn(t, db, `insert into environment (id, tenant_id, project_id, name, slug) values ($1, $2, $3, 'prod', 'prod')`,
 		tenant.EnvironmentID, tenant.TenantID, tenant.ProjectID)
-	ExecOn(t, db, `insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values ($1, $2, $3, $4, 'it', $5, $6)`,
-		tenant.KeyID, tenant.TenantID, tenant.ProjectID, tenant.EnvironmentID, key.Prefix, key.Hash)
+	insertAPIKey(t, db, tenant, key, false)
 	return tenant
+}
+
+// insertAPIKey inserts the ingest key row of tenant (its KeyID, project and environment) for key. A revoked key was
+// revoked three days ago by hand, as an owner who revoked it before a delete would have.
+func insertAPIKey(t testing.TB, db *pgxpool.Pool, tenant Tenant, key apiKey, revoked bool) {
+	t.Helper()
+	ExecOn(t, db, `insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash, revoked_at)
+		values ($1, $2, $3, $4, 'it', $5, $6, case when $7 then now() - interval '3 days' end)`,
+		tenant.KeyID, tenant.TenantID, tenant.ProjectID, tenant.EnvironmentID, key.Prefix, key.Hash, revoked)
 }
 
 // SeedEnvironment adds a second environment, with its own active ingest key, to the project of tenant.
@@ -102,9 +110,18 @@ func SeedEnvironment(t testing.TB, tenant Tenant, label string) Tenant {
 	env.EnvironmentID, env.KeyID, env.Secret = "env-"+id, "key-"+id, key.Secret
 	Exec(t, `insert into environment (id, tenant_id, project_id, name, slug) values ($1, $2, $3, $4, $4)`,
 		env.EnvironmentID, tenant.TenantID, tenant.ProjectID, label)
-	Exec(t, `insert into api_key (id, tenant_id, project_id, environment_id, name, prefix, hash) values ($1, $2, $3, $4, 'it', $5, $6)`,
-		env.KeyID, tenant.TenantID, tenant.ProjectID, env.EnvironmentID, key.Prefix, key.Hash)
+	insertAPIKey(t, adminPool, env, key, false)
 	return env
+}
+
+// SeedIngestKey adds an ingest key to the environment of tenant and returns its secret; a revoked one was revoked three
+// days ago (see insertAPIKey).
+func SeedIngestKey(t testing.TB, tenant Tenant, revoked bool) string {
+	t.Helper()
+	key := newAPIKey()
+	tenant.KeyID = "key-" + uuid.NewString()
+	insertAPIKey(t, adminPool, tenant, key, revoked)
+	return key.Secret
 }
 
 // SignSession returns the Cookie header value of a session whose token is token, signed as the server does

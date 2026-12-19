@@ -67,7 +67,7 @@ func TestIngestArtifacts(t *testing.T) {
 
 func (a *artifactSuite) chunkAndUpsert(t *testing.T) {
 	tenant := harness.SeedTenant(t, "art-uc1")
-	h1, h2, h3, sourceHash := harness.HashText("1"), harness.HashText("2"), harness.HashText("3"), harness.HashText("a")
+	h1, h2, h3, sourceHash := harness.HexHash("1"), harness.HexHash("2"), harness.HexHash("3"), harness.HexHash("a")
 	// Job 1 (trace 1): parse and chunk the document. Job 2 (trace 2): upsert, no declared source.
 	harness.IngestOK(t, a.s, tenant.Secret, harness.PipelineBody(
 		harness.PipelineSpan{
@@ -127,7 +127,7 @@ func (a *artifactSuite) chunkAndUpsert(t *testing.T) {
 
 func (a *artifactSuite) failedSteps(t *testing.T) {
 	tenant := harness.SeedTenant(t, "art-uc2")
-	h1, h2 := harness.HashText("1"), harness.HashText("2")
+	h1, h2 := harness.HexHash("1"), harness.HexHash("2")
 	for _, span := range []harness.PipelineSpan{
 		{
 			Name: "ingest.chunk", Service: "indexer", Trace: 10, Span: 10, At: "08:00:00", Failed: true,
@@ -137,7 +137,7 @@ func (a *artifactSuite) failedSteps(t *testing.T) {
 		{Name: "ingest.upsert", Service: "indexer", Trace: 11, Span: 12, At: "08:10:00", Failed: true, IDs: []string{"c-g1"}, Hashes: []string{h2}},
 		{
 			Name: "ingest.parse", Service: "chunker", Trace: 12, Span: 13, At: "08:20:00", Failed: true,
-			SourceID: "doc-8", SourceVersion: "v1", SourceHash: harness.HashText("a"),
+			SourceID: "doc-8", SourceVersion: "v1", SourceHash: harness.HexHash("a"),
 		},
 		{
 			Name: "data.write", Service: "orders-pipeline", Trace: 13, Span: 14, At: "08:30:00", Failed: true,
@@ -167,7 +167,7 @@ func (a *artifactSuite) embed(t *testing.T) {
 	tenant := harness.SeedTenant(t, "art-embed")
 	harness.IngestOK(t, a.s, tenant.Secret, harness.PipelineBody(harness.PipelineSpan{
 		Name: "ingest.embed", Service: "embedder", Trace: 60, Span: 60, At: "08:00:00",
-		IDs: []string{"e-1", "e-2", "e-3"}, Hashes: []string{harness.HashText("1"), harness.HashText("2"), harness.HashText("3")},
+		IDs: []string{"e-1", "e-2", "e-3"}, Hashes: []string{harness.HexHash("1"), harness.HexHash("2"), harness.HexHash("3")},
 	}))
 	rows := harness.EdgesOf(t, tenant)
 	if len(rows) != 6 {
@@ -180,7 +180,7 @@ func (a *artifactSuite) resent(t *testing.T) {
 	tenant := harness.SeedTenant(t, "art-dup")
 	body := harness.PipelineBody(harness.PipelineSpan{
 		Name: "ingest.upsert", Service: "indexer", Trace: 70, Span: 70, At: "08:00:00", SourceID: "doc-d",
-		IDs: []string{"c-d1", "c-d2"}, Hashes: []string{harness.HashText("1"), harness.HashText("2")},
+		IDs: []string{"c-d1", "c-d2"}, Hashes: []string{harness.HexHash("1"), harness.HexHash("2")},
 	})
 	harness.IngestOK(t, a.s, tenant.Secret, body)
 	once := harness.EdgesOf(t, tenant)

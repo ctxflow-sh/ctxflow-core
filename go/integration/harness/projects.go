@@ -146,18 +146,36 @@ type AuditRow struct {
 	EnvironmentID *string        `db:"environment_id"`
 	RequestedBy   *string        `db:"requested_by"`
 	RequestedAt   *time.Time     `db:"requested_at"`
+	PurgedAt      *time.Time     `db:"purged_at"`
 	Complete      bool           `db:"complete"`
 	RowCounts     map[string]int `db:"row_counts"`
 }
 
-// PurgeAudit lists the purge_audit rows of an event of a project (environmentID empty) or of one environment, in the
-// order they happened.
+// AuditFilter picks purge_audit rows: a field left empty matches any value.
+type AuditFilter struct {
+	TenantID, ProjectID, EnvironmentID, Scope, Event string
+}
+
+// PurgeAuditRows lists the purge_audit rows that match f, in the order they happened (a purged row by its purge time).
+func PurgeAuditRows(t testing.TB, f AuditFilter) []AuditRow {
+	t.Helper()
+	return Rows[AuditRow](t, `select event, scope, project_id, environment_id, requested_by, requested_at, purged_at, complete, row_counts
+		from purge_audit
+		where ($1 = '' or tenant_id = $1) and ($2 = '' or project_id = $2) and ($3 = '' or environment_id = $3)
+			and ($4 = '' or scope = $4) and ($5 = '' or event = $5)
+		order by coalesce(purged_at, requested_at), id`, f.TenantID, f.ProjectID, f.EnvironmentID, f.Scope, f.Event)
+}
+
+// PurgeAudit lists the purge_audit rows of an event of a project (environmentID empty) or of one environment.
 func PurgeAudit(t testing.TB, projectID, environmentID, event string) []AuditRow {
 	t.Helper()
-	return Rows[AuditRow](t, `select event, scope, project_id, environment_id, requested_by, requested_at, complete, row_counts
-		from purge_audit
-		where project_id = $1 and ($2 = '' or environment_id = $2) and event = $3
-		order by coalesce(purged_at, requested_at), event`, projectID, environmentID, event)
+	return PurgeAuditRows(t, AuditFilter{ProjectID: projectID, EnvironmentID: environmentID, Event: event})
+}
+
+// TenantPurgeAudit lists the purge_audit rows of an event of a tenant, whatever their scope, project or environment.
+func TenantPurgeAudit(t testing.TB, tenantID, event string) []AuditRow {
+	t.Helper()
+	return PurgeAuditRows(t, AuditFilter{TenantID: tenantID, Event: event})
 }
 
 // DeleteImpact is what a delete or a pending deletion would remove (purge.DeleteImpact).

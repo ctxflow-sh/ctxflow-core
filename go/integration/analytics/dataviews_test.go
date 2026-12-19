@@ -3,9 +3,9 @@
 package analytics
 
 import (
+	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -109,9 +109,8 @@ func observedBody(next *int, events []observed) map[string]any {
 			names = append(names, e.name)
 		}
 		*next++
-		id := strconv.FormatInt(int64(*next), 16)
-		id = strings.Repeat("0", 16-len(id)) + id
-		at := cmpDay(e.day) + "T" + e.at + ".000000Z"
+		id := fmt.Sprintf("%016x", *next)
+		at := eventDay(e.day) + "T" + e.at + ".000000Z"
 		bySpan[e.name] = append(bySpan[e.name], harness.WireSpan(harness.WireSpanOptions{
 			TraceID: strings.Repeat("b", 16) + id, SpanID: id, Name: "ingest." + e.operation(), Kind: 1,
 			Start: harness.Nano(at, -1000), End: harness.Nano(at, 0), Attributes: e.attributes(), Status: map[string]any{"code": 0},
@@ -120,8 +119,8 @@ func observedBody(next *int, events []observed) map[string]any {
 	return harness.ServicesExport(names, bySpan)
 }
 
-// cmpDay is the day of an event: the day set, else the day of the main scenario.
-func cmpDay(day string) string {
+// eventDay is the day of an event: the day set, else the day of the main scenario.
+func eventDay(day string) string {
 	if day == "" {
 		return dvDay
 	}
@@ -299,26 +298,19 @@ func (d *dataViews) healthFigures(t *testing.T) {
 	// declared-source coverage: live chunks at `to` that declare source_id and source_version.
 	harness.AssertJSONEqual(t, "coverage.total", harness.JSONAt(t, doc, "coverage", "total"),
 		`{"status":"available","value":{"numerator":9,"denominator":10,"ratio":0.9},"reason":null,"unlockedBy":null,"docsPath":null}`)
-	type indexCoverage struct {
-		Name, Level string
-		Live        int
-		Coverage    ratioFigure
+	available := func(n, d int) string {
+		return `{"status":"available","value":` + ratioText(n, d) + `,"reason":null,"unlockedBy":null,"docsPath":null}`
 	}
-	var coverage []indexCoverage
-	for _, i := range view.Coverage.Indexes {
-		coverage = append(coverage, indexCoverage{i.IndexName, i.Level, i.LiveChunks, harness.Deref(t, i.Coverage.Value, "coverage of "+i.IndexName)})
-	}
-	harness.Equal(t, "coverage per index", coverage, []indexCoverage{
-		{"faq", "content-hashes", 1, ratioFigure{1, 1, 1}},
-		{"kb-main", "content-hashes", 9, ratioFigure{8, 9, 8.0 / 9}},
-	})
+	harness.AssertJSONEqual(t, "coverage per index", harness.JSONAt(t, doc, "coverage", "indexes"), `[
+		{"indexName":"faq","level":"content-hashes","liveChunks":1,"coverage":`+available(1, 1)+`},
+		{"indexName":"kb-main","level":"content-hashes","liveChunks":9,"coverage":`+available(8, 9)+`}]`)
 
 	// ID stability needs the history of an observer, which is not read from the spans: unavailable, never 0 %.
 	harness.Equal(t, "idStability status", view.IDStability.Status, "unavailable")
 	if view.IDStability.Value != nil {
 		t.Errorf("idStability value %v, want none", *view.IDStability.Value)
 	}
-	harness.AssertContains(t, "idStability reason", view.IDStability.Reason, "observer")
+	harness.AssertSubstring(t, "idStability reason", view.IDStability.Reason, "observer")
 
 	// Changes per day: a pipeline write has no baseline mark, so c10 is an ordinary insert.
 	harness.Equal(t, "daily status", view.Daily.Status, "available")
@@ -331,16 +323,16 @@ func (d *dataViews) healthFigures(t *testing.T) {
 	if view.Lag.Value != nil {
 		t.Errorf("lag value %v, want none", *view.Lag.Value)
 	}
-	harness.AssertContains(t, "lag reason", view.Lag.Reason, "Not measured from the pipeline")
+	harness.AssertSubstring(t, "lag reason", view.Lag.Reason, "Not measured from the pipeline")
 }
 
 func (d *dataViews) healthIsolation(t *testing.T) {
 	// The figures were read before the events of the other scopes were ingested.
 	_, doc := readData[indexHealthBody](t, d.s, d.main, "index-health", dvRange)
 	harness.Equal(t, "index health of the main environment", doc, d.healthBeforeNoise)
-	env2, _ := readData[indexHealthBody](t, d.s, d.otherEnv, "index-health", dvRange)
+	env2, env2Doc := readData[indexHealthBody](t, d.s, d.otherEnv, "index-health", dvRange)
 	tenant2, _ := readData[indexHealthBody](t, d.s, d.otherTenant, "index-health", dvRange)
-	harness.Equal(t, "coverage of the other environment", harness.Deref(t, env2.Coverage.Total.Value, "coverage"), ratioFigure{2, 2, 1})
+	harness.AssertJSONEqual(t, "coverage of the other environment", harness.JSONAt(t, env2Doc, "coverage", "total", "value"), ratioText(2, 2))
 	liveChunks := func(v indexHealthBody) []int {
 		return harness.Pluck(v.Coverage.Indexes, func(i indexCoverageRow) int { return i.LiveChunks })
 	}
@@ -364,9 +356,9 @@ func (d *dataViews) healthWithoutIndex(t *testing.T) {
 func (d *dataViews) healthWithoutSources(t *testing.T) {
 	a := account(t, "dv-index-writes-only")
 	d.ingest(t, a, observedIndex("c1", "insert", "08:00:00").declaring("doc/a", hA1, "t1"))
-	view, _ := readData[indexHealthBody](t, d.s, a, "index-health", dvRange)
+	view, doc := readData[indexHealthBody](t, d.s, a, "index-health", dvRange)
 	harness.Equal(t, "coverage status", view.Coverage.Total.Status, "available")
-	harness.Equal(t, "coverage", harness.Deref(t, view.Coverage.Total.Value, "coverage"), ratioFigure{1, 1, 1})
+	harness.AssertJSONEqual(t, "coverage", harness.JSONAt(t, doc, "coverage", "total", "value"), ratioText(1, 1))
 	assertUnavailable(t, "lag", view.Lag, "Source reads")
 	// The stability is not read from the spans: unavailable, never 0 % or 100 %.
 	assertUnavailable(t, "idStability", view.IDStability, "")
@@ -375,8 +367,8 @@ func (d *dataViews) healthWithoutSources(t *testing.T) {
 func (d *dataViews) healthWithoutEvents(t *testing.T) {
 	view, _ := readData[indexHealthBody](t, d.s, account(t, "dv-none"), "index-health", dvRange)
 	harness.Equal(t, "coverage status", view.Coverage.Total.Status, "unavailable")
-	harness.AssertContains(t, "lag unlockedBy", view.Lag.UnlockedBy, "Index writes")
-	harness.AssertContains(t, "lag unlockedBy", view.Lag.UnlockedBy, "Source reads")
+	harness.AssertSubstring(t, "lag unlockedBy", view.Lag.UnlockedBy, "Index writes")
+	harness.AssertSubstring(t, "lag unlockedBy", view.Lag.UnlockedBy, "Source reads")
 }
 
 // sourceRow is a source of GET .../data/sources.
@@ -458,7 +450,7 @@ func (d *dataViews) sourcesFixture(t *testing.T) {
 	}
 	h, f := page2.Items[0], page2.Items[1]
 	harness.Equal(t, "indexUpToDate status of doc/f", f.IndexUpToDate.Status, "unavailable")
-	harness.AssertContains(t, "indexUpToDate unlockedBy of doc/f", f.IndexUpToDate.UnlockedBy, "ctxflow.source_hash")
+	harness.AssertSubstring(t, "indexUpToDate unlockedBy of doc/f", f.IndexUpToDate.UnlockedBy, "ctxflow.source_hash")
 	harness.Equal(t, "times of doc/h", [2]string{h.LastChangedAt, h.FirstObservedAt}, [2]string{dvDay + "T08:00:00.000000Z", dvDay + "T08:00:00.000000Z"})
 }
 
@@ -528,5 +520,5 @@ func (d *dataViews) sourcesWithoutIndexHash(t *testing.T) {
 	if health.Lag.Value != nil {
 		t.Errorf("lag value %v, want none", *health.Lag.Value)
 	}
-	harness.AssertContains(t, "lag reason", health.Lag.Reason, "Not measured from the pipeline")
+	harness.AssertSubstring(t, "lag reason", health.Lag.Reason, "Not measured from the pipeline")
 }

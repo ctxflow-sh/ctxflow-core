@@ -2,7 +2,6 @@ package harness
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -70,5 +69,13 @@ func Pluck[T, R any](items []T, pick func(T) R) []R {
 	return out
 }
 
-// HashText is a text that looks like a sha256 in hex: 64 times the text c.
-func HashText(c string) string { return strings.Repeat(c, 64) }
+// Select lists the items of items that keep accepts, in order.
+func Select[T any](items []T, keep func(T) bool) []T {
+	var out []T
+	for _, item := range items {
+		if keep(item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}

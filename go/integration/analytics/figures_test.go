@@ -50,7 +50,7 @@ func assertUnavailable(t *testing.T, what string, f anyFigure, unlockedBy string
 		t.Errorf("%s: has a value", what)
 	}
 	if unlockedBy != "" {
-		harness.AssertContains(t, what+" unlockedBy", f.head().UnlockedBy, unlockedBy)
+		harness.AssertSubstring(t, what+" unlockedBy", f.head().UnlockedBy, unlockedBy)
 	}
 }
 

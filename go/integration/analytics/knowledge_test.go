@@ -130,35 +130,35 @@ func TestDeletedChunksAndSources(t *testing.T) {
 // ingestKnowledge sends the sources of the scenario: documents with deleted, kept and re-ingested chunks, and a direct write.
 func (k *knowledgeSuite) ingestKnowledge(t *testing.T) {
 	t.Helper()
-	h1, h2, h3, h9 := harness.HashText("1"), harness.HashText("2"), harness.HashText("3"), harness.HashText("9")
+	h1, h2, h3, h9 := harness.HexHash("1"), harness.HexHash("2"), harness.HexHash("3"), harness.HexHash("9")
 	times := [3]string{"08:00:00", "08:01:00", "08:02:00"}
 	later := [3]string{"08:04:00", "08:05:00", "08:06:00"}
 	// doc-a: the shape of the SDK delete: the source and its chunk ids, in a trace of its own.
-	k.post(t, k.ingestOf(1, "doc-a", "v1", harness.HashText("a"), []string{"c-1", "c-2"}, []string{h1, h2}, times)...)
+	k.post(t, k.ingestOf(1, "doc-a", "v1", harness.HexHash("a"), []string{"c-1", "c-2"}, []string{h1, h2}, times)...)
 	k.post(t, harness.PipelineSpan{
 		Name: "ingest.delete", Service: "kb", Trace: 4, Span: 8, At: "08:30:00", SourceID: "doc-a", SourceVersion: "v3", IDs: []string{"c-1", "c-2"},
 	})
 	// doc-b: a live control.
-	k.post(t, k.ingestOf(2, "doc-b", "v1", harness.HashText("b"), []string{"c-3"}, []string{h3}, times)...)
+	k.post(t, k.ingestOf(2, "doc-b", "v1", harness.HexHash("b"), []string{"c-3"}, []string{h3}, times)...)
 	// doc-c: re-ingested without deleting the v1 chunks (3 live chunks, 1 of the current version).
-	k.post(t, k.ingestOf(8, "doc-c", "v1", harness.HashText("d"), []string{"c-5", "c-6"}, []string{h1, h2}, times)...)
-	k.post(t, k.ingestOf(9, "doc-c", "v2", harness.HashText("e"), []string{"c-7"}, []string{h3}, later)...)
+	k.post(t, k.ingestOf(8, "doc-c", "v1", harness.HexHash("d"), []string{"c-5", "c-6"}, []string{h1, h2}, times)...)
+	k.post(t, k.ingestOf(9, "doc-c", "v2", harness.HexHash("e"), []string{"c-7"}, []string{h3}, later)...)
 	// doc-e: a re-ingestion cleanup: the delete of the v1 chunks is in the trace of the v2 parse.
-	k.post(t, k.ingestOf(10, "doc-e", "v1", harness.HashText("f"), []string{"c-10", "c-11"}, []string{h1, h2}, times)...)
-	k.post(t, append(k.ingestOf(11, "doc-e", "v2", harness.HashText("1"), []string{"c-12"}, []string{h3}, later), harness.PipelineSpan{
+	k.post(t, k.ingestOf(10, "doc-e", "v1", harness.HexHash("f"), []string{"c-10", "c-11"}, []string{h1, h2}, times)...)
+	k.post(t, append(k.ingestOf(11, "doc-e", "v2", harness.HexHash("1"), []string{"c-12"}, []string{h3}, later), harness.PipelineSpan{
 		Name: "ingest.delete", Service: "kb", Trace: 11, Span: 90, At: "08:07:00", SourceID: "doc-e", SourceVersion: "v2", IDs: []string{"c-10", "c-11"},
 	})...)
 	// doc-f: a chunk deleted and written again under the same id.
-	k.post(t, k.ingestOf(12, "doc-f", "v1", harness.HashText("2"), []string{"c-20"}, []string{h1}, times)...)
+	k.post(t, k.ingestOf(12, "doc-f", "v1", harness.HexHash("2"), []string{"c-20"}, []string{h1}, times)...)
 	k.post(t, harness.PipelineSpan{Name: "ingest.delete", Service: "kb", Trace: 13, Span: 91, At: "08:10:00", SourceID: "doc-f", IDs: []string{"c-20"}})
 	k.post(t, harness.PipelineSpan{
 		Name: "ingest.upsert", Service: "kb", Trace: 14, Span: 92, At: "08:20:00", SourceID: "doc-f", SourceVersion: "v1",
-		SourceHash: harness.HashText("2"), IDs: []string{"c-20"}, Hashes: []string{h1},
+		SourceHash: harness.HexHash("2"), IDs: []string{"c-20"}, Hashes: []string{h1},
 	})
 	// A direct write: no chunk step.
 	k.post(t, harness.PipelineSpan{
 		Name: "ingest.upsert", Service: "faq-loader", Trace: 3, Span: 7, At: "08:03:00", SourceID: "faq/manual.md", SourceVersion: "m1",
-		SourceHash: harness.HashText("c"), IDs: []string{"c-9"}, Hashes: []string{h9},
+		SourceHash: harness.HexHash("c"), IDs: []string{"c-9"}, Hashes: []string{h9},
 	})
 	for _, read := range []struct {
 		label, at, id, hash string

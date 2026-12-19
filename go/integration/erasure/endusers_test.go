@@ -49,10 +49,6 @@ func turnBody(u sdkUser) map[string]any {
 		harness.NewSpan(harness.SpanOptions{Name: "agent.tool_call", Trace: u.turn, Span: u.turn*10 + 2, Parent: u.turn*10 + 1, At: at, To: 500, Attributes: tool}))
 }
 
-type erasureCounts struct{ Traces, Conversations int }
-
-type searchBody struct{ Rows []erasureCounts }
-
 type pageOf[T any] struct{ Items []T }
 
 // sdkKeys is the tenant and the session the end-user checks read as, on one server.
@@ -121,8 +117,8 @@ func TestEndUserSDKKeys(t *testing.T) {
 // searchEach checks that the erasure lookup finds each user, as one trace and one conversation.
 func (k *sdkKeys) searchEach(t *testing.T, ids []string) {
 	for _, id := range ids {
-		found := harness.OK[searchBody](t, k.post(t, "search", id))
-		harness.Equal(t, "rows of "+id, found.Rows, []erasureCounts{{Traces: 1, Conversations: 1}})
+		found := harness.OK[erasureSearch](t, k.post(t, "search", id))
+		harness.Equal(t, "traces and conversations of "+id, harness.Pluck(found.Rows, func(r erasureRow) [2]int { return [2]int{r.Traces, r.Conversations} }), [][2]int{{1, 1}})
 	}
 }
 

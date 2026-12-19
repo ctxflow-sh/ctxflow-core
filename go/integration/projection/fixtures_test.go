@@ -218,10 +218,10 @@ func (f *fixtureSuite) metrics(t *testing.T, name string, cred harness.Credentia
 			harness.Equal(t, id, [3]any{got.Status, got.Numerator, got.Denominator}, [3]any{"available", new(0), new(71)})
 		case id == "stale-context":
 			harness.Equal(t, id, [2]any{got.Status, got.Numerator}, [2]any{"unavailable", (*int)(nil)})
-			harness.AssertContains(t, id, got.Reason, "Source reads")
+			harness.AssertSubstring(t, id, got.Reason, "Source reads")
 		case metric.Unavailable != "":
 			harness.Equal(t, id, got.Status, "unavailable")
-			harness.AssertContains(t, id, got.Reason, metric.Unavailable)
+			harness.AssertSubstring(t, id, got.Reason, metric.Unavailable)
 		default:
 			harness.Equal(t, id, [2]any{got.Numerator, got.Denominator}, [2]any{metric.Numerator, metric.Denominator})
 		}
@@ -239,12 +239,12 @@ func (f *fixtureSuite) omissions(t *testing.T, name string, cred harness.Credent
 			harness.Equal(t, kind, [2]any{got.Status, got.Count}, [2]any{"available", new(0)})
 		case kind == "stale_context":
 			harness.Equal(t, kind, [2]any{got.Status, got.Count}, [2]any{"unavailable", (*int)(nil)})
-			harness.AssertContains(t, kind, got.Reason, "Source reads")
+			harness.AssertSubstring(t, kind, got.Reason, "Source reads")
 		case count.Count != nil:
 			harness.Equal(t, kind, [2]any{got.Status, got.Count}, [2]any{"available", count.Count})
 		default:
 			harness.Equal(t, kind, [2]any{got.Status, got.Count}, [2]any{"unavailable", (*int)(nil)})
-			harness.AssertContains(t, kind, got.Reason, count.Unavailable)
+			harness.AssertSubstring(t, kind, got.Reason, count.Unavailable)
 		}
 	}
 }

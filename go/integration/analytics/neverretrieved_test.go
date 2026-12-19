@@ -302,7 +302,7 @@ func (n *neverSuite) idsNotInIndex(t *testing.T) {
 		n.retrievalBody(t, "some-other-id", "10:00:00", retrievalDay, ""))
 	res := n.read(t, a, "").Result
 	assertUnavailable(t, "result", res, "document.id")
-	harness.AssertContains(t, "reason", res.Reason, "do not match the index chunk ids")
+	harness.AssertSubstring(t, "reason", res.Reason, "do not match the index chunk ids")
 }
 
 func (n *neverSuite) missingSignals(t *testing.T) {
@@ -311,7 +311,7 @@ func (n *neverSuite) missingSignals(t *testing.T) {
 	n.ingest(t, bare, n.agentOnlyBody(retrievalDay))
 	none := n.read(t, bare, "").Result
 	assertUnavailable(t, "agent turns only", none, "Retrieval with IDs")
-	harness.AssertContains(t, "unlockedBy", none.UnlockedBy, "Index writes")
+	harness.AssertSubstring(t, "unlockedBy", none.UnlockedBy, "Index writes")
 	// The guide section of the first missing signal (retrieval ids).
 	harness.Equal(t, "docsPath", none.DocsPath, new(retrievalGuide))
 
@@ -320,7 +320,7 @@ func (n *neverSuite) missingSignals(t *testing.T) {
 	n.ingest(t, noIndex, n.retrievalBody(t, "c1", "10:00:00", retrievalDay, ""))
 	indexWrites := n.read(t, noIndex, "").Result
 	assertUnavailable(t, "no index writes", indexWrites, "Index writes")
-	harness.AssertNotContains(t, "unlockedBy", indexWrites.UnlockedBy, "Retrieval with IDs")
+	harness.AssertNoSubstring(t, "unlockedBy", indexWrites.UnlockedBy, "Retrieval with IDs")
 	harness.Equal(t, "docsPath", indexWrites.DocsPath, new(ingestionGuide))
 
 	// Index events but no retrieval with ids: only retrieval ids is missing.
@@ -328,7 +328,7 @@ func (n *neverSuite) missingSignals(t *testing.T) {
 	n.ingest(t, noRetrieval, n.indexBody(neverIndexEvents()))
 	retrievalIDs := n.read(t, noRetrieval, "").Result
 	assertUnavailable(t, "no retrieval ids", retrievalIDs, "Retrieval with IDs")
-	harness.AssertNotContains(t, "unlockedBy", retrievalIDs.UnlockedBy, "Index writes")
+	harness.AssertNoSubstring(t, "unlockedBy", retrievalIDs.UnlockedBy, "Index writes")
 }
 
 // neverRange is the environment of the range scenario: the ledger stamps the receipt time on its own clock, so the
@@ -393,7 +393,7 @@ func (r *neverRange) appliesRange(t *testing.T) {
 func (r *neverRange) noChunkLive(t *testing.T) {
 	res := r.read(t, r.a, "from=1970-01-01T00:00:00Z&to="+r.beforeIndex).Result
 	assertUnavailable(t, "result", res, "")
-	harness.AssertContains(t, "reason", res.Reason, "No live chunks")
+	harness.AssertSubstring(t, "reason", res.Reason, "No live chunks")
 	if res.UnlockedBy != nil {
 		t.Errorf("unlockedBy %q, want none", *res.UnlockedBy)
 	}

@@ -89,12 +89,12 @@ func localTurn(n, hour int, userID, session string) actionTurn {
 	}}
 }
 
-var (
-	alice = map[string]any{"user.id": "alice", "session.id": "conv-alice"}
-	bob   = map[string]any{"user.id": "bob", "session.id": "conv-bob"}
-	// nobody names no user: its calls are unattributed.
-	nobody = map[string]any{"session.id": "conv-nobody"}
-)
+// Identities of the calls of the actions scenario.
+func alice() map[string]any { return map[string]any{"user.id": "alice", "session.id": "conv-alice"} }
+func bob() map[string]any   { return map[string]any{"user.id": "bob", "session.id": "conv-bob"} }
+
+// nobody names no user: its calls are unattributed.
+func nobody() map[string]any { return map[string]any{"session.id": "conv-nobody"} }
 
 // actionTotals are the counts of the calls of a user, of the unattributed bucket or of the whole slice.
 type actionTotals struct {
@@ -208,12 +208,12 @@ func TestActionsPerEndUser(t *testing.T) {
 	c.a, c.b = harness.SeedTenant(t, "act-a"), harness.SeedTenant(t, "act-b")
 	c.ingest(t, c.a, "act-agent",
 		// alice: 2 remote calls (1 failed) at hour 0, 1 local call at hour 3
-		remoteTurn(1, 0, alice, []toolRun{{"search_docs", false}, {"send_email", true}}),
+		remoteTurn(1, 0, alice(), []toolRun{{"search_docs", false}, {"send_email", true}}),
 		localTurn(4, 3, "alice", "conv-alice-2"),
 		// bob: 1 remote call at hour 1
-		remoteTurn(2, 1, bob, []toolRun{{"search_docs", false}}),
+		remoteTurn(2, 1, bob(), []toolRun{{"search_docs", false}}),
 		// no user: 1 remote call at hour 2
-		remoteTurn(3, 2, nobody, []toolRun{{"search_docs", false}}))
+		remoteTurn(3, 2, nobody(), []toolRun{{"search_docs", false}}))
 	// Another service name: agents are named by their service, so tenant B has an agent A lacks.
 	c.ingest(t, c.b, "act-agent-b", remoteTurn(5, 0, map[string]any{"user.id": "mallory", "session.id": "m"}, []toolRun{{"x", false}}))
 	// Same tenant and project, other environments: one with another user, one with no identity.
@@ -377,15 +377,11 @@ func (c *actionsSuite) identityMissing(t *testing.T) {
 	}
 	reason := harness.Deref(t, users.Unavailable, "unavailable")
 	for _, word := range []string{"Identity", "session.id"} {
-		if !strings.Contains(reason, word) {
-			t.Errorf("unavailable %q does not say %q", reason, word)
-		}
+		harness.AssertSubstring(t, "unavailable", &reason, word)
 	}
 	for _, query := range []string{"user=x", "unattributed=true"} {
 		calls := readActions[actionCallsPage](t, c.s, c.credA, c.anonymous, "/calls", harness.Window+"&"+query)
-		if got := harness.Deref(t, calls.Unavailable, "unavailable with "+query); !strings.Contains(got, "Identity") {
-			t.Errorf("unavailable %q with %s does not say Identity", got, query)
-		}
+		harness.AssertSubstring(t, "unavailable with "+query, calls.Unavailable, "Identity")
 	}
 	// Without a user filter the calls only need tools.
 	all := readActions[actionCallsPage](t, c.s, c.credA, c.anonymous, "/calls", harness.Window)
