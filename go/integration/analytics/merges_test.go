@@ -172,7 +172,7 @@ func (m *mergeSuite) conversations(t *testing.T, label, traceID string, spans []
 	read := harness.IngestTrace(t, m.s, label, traceID, spans, mergeService)
 	owner := harness.Credential{Cookie: read.Cookie}
 	return harness.GetJSON[struct{ Items []conversationRow }](t, m.s, owner,
-		"/api/v1/environments/"+read.Tenant.EnvironmentID+"/conversations?"+harness.Window+"&limit=10").Items
+		read.Tenant.API()+"/conversations?"+harness.Window+"&limit=10").Items
 }
 
 func (m *mergeSuite) listsToolAsTool(t *testing.T) {

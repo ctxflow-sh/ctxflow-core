@@ -156,13 +156,11 @@ type spanSummary struct {
 	DurationMs                                             *float64
 }
 
-type spanPage struct{ Items []spanSummary }
-
 // spans lists the spans of the environment through the API.
 func (f *ingestSuite) spans(t *testing.T, cookie string, tenant harness.Tenant) []spanSummary {
 	t.Helper()
-	r := harness.Get(t, f.s, harness.Credential{Cookie: cookie}, "/api/v1/environments/"+tenant.EnvironmentID+"/spans?limit=100")
-	return harness.OK[spanPage](t, r).Items
+	r := harness.Get(t, f.s, harness.Credential{Cookie: cookie}, tenant.API()+"/spans?limit=100")
+	return harness.OK[harness.Page[spanSummary]](t, r).Items
 }
 
 // traceSummary is the summary of a trace (TraceSummary): the fields the tests read.
@@ -201,7 +199,7 @@ type ignoredKey struct {
 // ignored reads the summary of the left-out attributes from the capabilities of the environment.
 func (f *ingestSuite) ignored(t *testing.T, cookie string, tenant harness.Tenant) ignoredSummary {
 	t.Helper()
-	r := harness.Get(t, f.s, harness.Credential{Cookie: cookie}, "/api/v1/environments/"+tenant.EnvironmentID+"/capabilities")
+	r := harness.Get(t, f.s, harness.Credential{Cookie: cookie}, tenant.API()+"/capabilities")
 	return harness.OK[struct{ IgnoredAttributes ignoredSummary }](t, r).IgnoredAttributes
 }
 
@@ -218,7 +216,7 @@ func (f *ingestSuite) awaitIgnoredTotal(t *testing.T, cookie string, tenant harn
 // verify reads the chain verification of the environment.
 func (f *ingestSuite) verify(t *testing.T, cookie string, tenant harness.Tenant) map[string]any {
 	t.Helper()
-	r := harness.Get(t, f.s, harness.Credential{Cookie: cookie}, "/api/v1/environments/"+tenant.EnvironmentID+"/chain/verify")
+	r := harness.Get(t, f.s, harness.Credential{Cookie: cookie}, tenant.API()+"/chain/verify")
 	return harness.OK[map[string]any](t, r)
 }
 

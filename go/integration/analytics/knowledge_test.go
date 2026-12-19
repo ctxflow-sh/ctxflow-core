@@ -85,10 +85,10 @@ func (k *knowledgeSuite) readRecord(t *testing.T, n int, at, v string) {
 // turn is the turn of the conversation s-label.
 func (k *knowledgeSuite) turn(t *testing.T, label string) turnKnowledge {
 	t.Helper()
-	env := "/api/v1/environments/" + k.tenant.EnvironmentID
-	conversations := harness.GetJSON[page[conversationRow]](t, k.s, k.cred, env+"/conversations?"+harness.Window+"&limit=100")
+	env := k.tenant.API()
+	conversations := harness.GetJSON[harness.Page[conversationRow]](t, k.s, k.cred, env+"/conversations?"+harness.Window+"&limit=100")
 	conversation := harness.Find(t, conversations.Items, "conversation s-"+label, func(c conversationRow) bool { return c.Key == "s-"+label })
-	turns := harness.GetJSON[page[struct {
+	turns := harness.GetJSON[harness.Page[struct {
 		Ref string `json:"ref"`
 	}]](t, k.s, k.cred, env+"/conversations/"+conversation.Ref+"/turns")
 	first := harness.First(t, turns.Items, "turns of conversation s-"+label)
@@ -197,7 +197,7 @@ func (k *knowledgeSuite) scenario(t *testing.T) {
 	}
 	sources := harness.GetJSON[struct {
 		Items []sourceRow `json:"items"`
-	}](t, k.s, k.cred, "/api/v1/environments/"+k.tenant.EnvironmentID+"/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z")
+	}](t, k.s, k.cred, k.tenant.API()+"/data/sources?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z")
 	type sourceFigures struct {
 		Op                  string
 		Live                int

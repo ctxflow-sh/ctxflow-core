@@ -200,7 +200,7 @@ func (c *actionsSuite) ingest(t *testing.T, tenant harness.Tenant, service strin
 }
 
 func actionsBase(t harness.Tenant) string {
-	return "/api/v1/environments/" + t.EnvironmentID + "/actions"
+	return t.API() + "/actions"
 }
 
 func TestActionsPerEndUser(t *testing.T) {
@@ -393,8 +393,8 @@ func (c *actionsSuite) identityMissing(t *testing.T) {
 
 func (c *actionsSuite) conversationDates(t *testing.T) {
 	keys := func(query string) []string {
-		r := harness.Get(t, c.s, c.credA, "/api/v1/environments/"+c.a.EnvironmentID+"/conversations?"+query)
-		return harness.Pluck(harness.OK[page[conversationRow]](t, r).Items, func(row conversationRow) string { return row.Key })
+		r := harness.Get(t, c.s, c.credA, c.a.API()+"/conversations?"+query)
+		return harness.Pluck(harness.OK[harness.Page[conversationRow]](t, r).Items, func(row conversationRow) string { return row.Key })
 	}
 	at := func(ms int64) string { return harness.ISOText(time.UnixMilli(actionT0 + ms)) }
 	// Turns last 9 s: a range that starts 5 s in only overlaps the first conversation.
@@ -405,8 +405,8 @@ func (c *actionsSuite) conversationDates(t *testing.T) {
 	// Started in hours 1 and 2.
 	harness.Equal(t, "hours 1 and 2", keys("from="+at(actionHour)+"&to="+at(3*actionHour)), []string{"conv-nobody", "conv-bob"})
 	// A filter keeps the keyset: pages of one add up to the whole filtered list.
-	first := harness.OK[page[conversationRow]](t, harness.Get(t, c.s, c.credA,
-		"/api/v1/environments/"+c.a.EnvironmentID+"/conversations?"+harness.Window+"&user=alice&limit=1"))
+	first := harness.OK[harness.Page[conversationRow]](t, harness.Get(t, c.s, c.credA,
+		c.a.API()+"/conversations?"+harness.Window+"&user=alice&limit=1"))
 	harness.Equal(t, "conversations on the first page", len(first.Items), 1)
 	if first.NextCursor == nil {
 		t.Error("no cursor after the first page of the conversations of alice")

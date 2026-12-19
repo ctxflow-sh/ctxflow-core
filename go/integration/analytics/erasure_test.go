@@ -38,8 +38,8 @@ type erasureSuite struct {
 // readItems reads a list of the environment in the window.
 func readItems[T any](t *testing.T, e *erasureSuite, route, extra string) []T {
 	t.Helper()
-	path := "/api/v1/environments/" + e.env.EnvironmentID + "/" + route + "?" + e.around + extra
-	return harness.OK[page[T]](t, harness.Get(t, e.s, e.owner, path)).Items
+	path := e.env.API() + "/" + route + "?" + e.around + extra
+	return harness.OK[harness.Page[T]](t, harness.Get(t, e.s, e.owner, path)).Items
 }
 
 // lists reads the conversations, calls, tools, users, traces and spans of the environment.
@@ -67,7 +67,7 @@ func (e *erasureSuite) details(t *testing.T) []string {
 		func(c conversationRow) bool { return c.Key == "c-carol" })
 	trace := harness.Find(t, readItems[traceRow](t, e, "traces", ""), "trace of carol",
 		func(tr traceRow) bool { return tr.TraceID == harness.ScenarioTraceID(harness.ErasureCarol) })
-	base := "/api/v1/environments/" + e.env.EnvironmentID
+	base := e.env.API()
 	turn := base + "/turns/" + turnRef(harness.ErasureCarol)
 	return []string{turn, turn + "/text", turn + "/neighbours", base + "/traces/" + trace.TraceRef, base + "/conversations/" + conversation.Ref + "/turns"}
 }
@@ -119,7 +119,7 @@ func (e *erasureSuite) hidesAndRestores(t *testing.T) {
 	e.assertDetails(t, details, http.StatusNotFound)
 	// the other user's turn is untouched
 	turn := harness.OK[harness.TurnDetail](t, harness.Get(t, e.s, e.owner,
-		"/api/v1/environments/"+e.env.EnvironmentID+"/turns/"+turnRef(harness.ErasureDave)))
+		e.env.API()+"/turns/"+turnRef(harness.ErasureDave)))
 	harness.Equal(t, "tool calls of dave", harness.Pluck(turn.ToolCalls, func(c harness.ToolCall) string { return c.ToolName }), []string{"t_dave"})
 
 	harness.API(t, e.s, e.owner, http.MethodPost, erase+"/cancel", map[string]any{"userId": "carol"}).RequireStatus(t, http.StatusOK)

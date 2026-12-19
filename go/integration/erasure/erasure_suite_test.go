@@ -152,9 +152,6 @@ func endUsersPath(projectID string) string {
 	return harness.ProjectsPath + "/" + projectID + "/end-users"
 }
 
-// envPath is the route of an environment.
-func envPath(tenant harness.Tenant) string { return "/api/v1/environments/" + tenant.EnvironmentID }
-
 // act calls search, erase or erase/cancel of a project for a user.
 func (f *eraseSuite) act(t *testing.T, cred harness.Credential, projectID, action, userID string) harness.Resp {
 	t.Helper()
@@ -164,7 +161,7 @@ func (f *eraseSuite) act(t *testing.T, cred harness.Credential, projectID, actio
 // principals lists the principal of each conversation of an environment ("" for a conversation with none).
 func (f *eraseSuite) principals(t *testing.T, cred harness.Credential, tenant harness.Tenant) []string {
 	t.Helper()
-	page := harness.OK[pageOf[struct{ PrincipalRef *string }]](t, harness.Get(t, f.s, cred, envPath(tenant)+"/conversations?"+harness.Window+"&limit=100"))
+	page := harness.OK[harness.Page[struct{ PrincipalRef *string }]](t, harness.Get(t, f.s, cred, tenant.API()+"/conversations?"+harness.Window+"&limit=100"))
 	return harness.Pluck(page.Items, func(c struct{ PrincipalRef *string }) string {
 		if c.PrincipalRef == nil {
 			return ""
@@ -177,7 +174,7 @@ func (f *eraseSuite) principals(t *testing.T, cred harness.Credential, tenant ha
 func (f *eraseSuite) traces(t *testing.T, cred harness.Credential, tenant harness.Tenant) []string {
 	t.Helper()
 	page := harness.Eventually(t, 60*time.Second, func() (tracePage, bool) {
-		p := harness.OK[tracePage](t, harness.Get(t, f.s, cred, envPath(tenant)+"/traces?limit=100"))
+		p := harness.OK[tracePage](t, harness.Get(t, f.s, cred, tenant.API()+"/traces?limit=100"))
 		return p, p.Indexing.State == "ready"
 	})
 	return harness.Pluck(page.Items, func(i traceItem) string { return i.TraceID })
@@ -186,7 +183,7 @@ func (f *eraseSuite) traces(t *testing.T, cred harness.Credential, tenant harnes
 // spanTraces lists the trace ids of the spans read.
 func (f *eraseSuite) spanTraces(t *testing.T, cred harness.Credential, tenant harness.Tenant) []string {
 	t.Helper()
-	page := harness.OK[pageOf[struct{ TraceID string }]](t, harness.Get(t, f.s, cred, envPath(tenant)+"/spans?limit=100"))
+	page := harness.OK[harness.Page[struct{ TraceID string }]](t, harness.Get(t, f.s, cred, tenant.API()+"/spans?limit=100"))
 	return harness.Pluck(page.Items, func(i struct{ TraceID string }) string { return i.TraceID })
 }
 

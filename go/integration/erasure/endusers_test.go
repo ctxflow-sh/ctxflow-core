@@ -49,8 +49,6 @@ func turnBody(u sdkUser) map[string]any {
 		harness.NewSpan(harness.SpanOptions{Name: "agent.tool_call", Trace: u.turn, Span: u.turn*10 + 2, Parent: u.turn*10 + 1, At: at, To: 500, Attributes: tool}))
 }
 
-type pageOf[T any] struct{ Items []T }
-
 // sdkKeys is the tenant and the session the end-user checks read as, on one server.
 type sdkKeys struct {
 	s      *harness.Server
@@ -65,14 +63,14 @@ func (k *sdkKeys) post(t *testing.T, action, userID string) harness.Resp {
 
 func (k *sdkKeys) get(t *testing.T, path string) harness.Resp {
 	t.Helper()
-	return harness.Get(t, k.s, k.cookie, "/api/v1/environments/"+k.tenant.EnvironmentID+path)
+	return harness.Get(t, k.s, k.cookie, k.tenant.API()+path)
 }
 
 // actionUsers is the end users of the tools page.
 func (k *sdkKeys) actionUsers(t *testing.T) []string {
 	t.Helper()
 	var refs []string
-	for _, item := range harness.OK[pageOf[struct{ UserRef string }]](t, k.get(t, "/actions/users?"+harness.Window+"&limit=100")).Items {
+	for _, item := range harness.OK[harness.Page[struct{ UserRef string }]](t, k.get(t, "/actions/users?"+harness.Window+"&limit=100")).Items {
 		refs = append(refs, item.UserRef)
 	}
 	return refs
@@ -138,12 +136,12 @@ func (k *sdkKeys) eraseAll(t *testing.T, ids []string, other sdkUser) {
 		harness.OK[struct{}](t, k.post(t, "erase", id))
 	}
 	var traces []string
-	for _, i := range harness.OK[pageOf[struct{ TraceID string }]](t, k.get(t, "/traces?limit=100")).Items {
+	for _, i := range harness.OK[harness.Page[struct{ TraceID string }]](t, k.get(t, "/traces?limit=100")).Items {
 		traces = append(traces, i.TraceID)
 	}
 	harness.Equal(t, "traces", traces, []string{harness.TraceOf(other.turn)})
 	var principals []*string
-	for _, i := range harness.OK[pageOf[struct{ PrincipalRef *string }]](t, k.get(t, "/conversations?"+harness.Window+"&limit=100")).Items {
+	for _, i := range harness.OK[harness.Page[struct{ PrincipalRef *string }]](t, k.get(t, "/conversations?"+harness.Window+"&limit=100")).Items {
 		principals = append(principals, i.PrincipalRef)
 	}
 	harness.Equal(t, "conversations", principals, []*string{new(other.id)})

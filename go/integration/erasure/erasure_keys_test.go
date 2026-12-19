@@ -77,9 +77,9 @@ func (f *eraseSuite) nestedTurns(t *testing.T) {
 		generic(32, traceSpan{n: 1, attrs: []harness.KeyValue{agentRoot, harness.Attribute("user.id", user), conversation}}))
 	row := f.searchRow(t, cred, tenant.ProjectID, user)
 	// What the conversation API shows for the conversation of the user.
-	list := harness.OK[pageOf[struct{ Ref string }]](t, harness.Get(t, f.s, cred, envPath(tenant)+"/conversations?"+harness.Window+"&limit=100"))
+	list := harness.OK[harness.Page[struct{ Ref string }]](t, harness.Get(t, f.s, cred, tenant.API()+"/conversations?"+harness.Window+"&limit=100"))
 	conversationRef := harness.Only(t, list.Items, "conversations").Ref
-	turns := harness.OK[pageOf[struct{}]](t, harness.Get(t, f.s, cred, envPath(tenant)+"/conversations/"+conversationRef+"/turns"))
+	turns := harness.OK[harness.Page[struct{}]](t, harness.Get(t, f.s, cred, tenant.API()+"/conversations/"+conversationRef+"/turns"))
 	harness.Equal(t, "traces, conversations and turns of the lookup", [3]int{row.Traces, row.Conversations, row.Turns},
 		[3]int{2, len(list.Items), len(turns.Items)})
 	// The sub-agent under the tool is no turn: one turn per trace.
@@ -99,8 +99,8 @@ func (f *eraseSuite) sharedLabel(t *testing.T) {
 	harness.Equal(t, "span rows of alice", harness.One[int](t,
 		`select count(*)::int from span where environment_id = $1 and end_user_ref = $2`, tenant.EnvironmentID, alice), 0)
 	// The user filter does not list the erased id either.
-	filtered := harness.Get(t, f.s, cred, envPath(tenant)+"/conversations?"+harness.Window+"&user="+alice)
-	harness.Equal(t, "conversations of the erased user", len(harness.OK[pageOf[struct{}]](t, filtered).Items), 0)
+	filtered := harness.Get(t, f.s, cred, tenant.API()+"/conversations?"+harness.Window+"&user="+alice)
+	harness.Equal(t, "conversations of the erased user", len(harness.OK[harness.Page[struct{}]](t, filtered).Items), 0)
 
 	f.act(t, cred, tenant.ProjectID, "erase/cancel", alice).RequireStatus(t, http.StatusOK)
 	harness.Equal(t, "label after the cancel", f.principals(t, cred, tenant), []string{alice})

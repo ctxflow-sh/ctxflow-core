@@ -224,9 +224,9 @@ type conversationSummary struct {
 // call, through the API.
 func readTurnOf(t testing.TB, s *harness.Server, cred harness.Credential, tenant harness.Tenant, label string) (turnRef, call string) {
 	t.Helper()
-	conversations := harness.OK[page[conversationSummary]](t, harness.Get(t, s, cred, tenant.API()+"/conversations?"+harness.Window+"&limit=100"))
+	conversations := harness.OK[harness.Page[conversationSummary]](t, harness.Get(t, s, cred, tenant.API()+"/conversations?"+harness.Window+"&limit=100"))
 	conversation := harness.Find(t, conversations.Items, "conversation s-"+label, func(c conversationSummary) bool { return c.Key == "s-"+label })
-	turns := harness.OK[page[struct {
+	turns := harness.OK[harness.Page[struct {
 		Ref string `json:"ref"`
 	}]](t, harness.Get(t, s, cred, tenant.API()+"/conversations/"+conversation.Ref+"/turns"))
 	first := harness.First(t, turns.Items, "turns of s-"+label)

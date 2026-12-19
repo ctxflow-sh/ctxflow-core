@@ -119,7 +119,7 @@ func (f *suite) openSession(t *testing.T, cred harness.Credential) sessionBody {
 // projectIDs lists the ids of the projects that cred sees.
 func (f *suite) projectIDs(t *testing.T, cred harness.Credential) []string {
 	t.Helper()
-	return harness.Pluck(harness.OK[[]harness.Project](t, harness.Get(t, f.on, cred, harness.ProjectsPath)), func(p harness.Project) string { return p.ID })
+	return harness.ListedProjectIDs(t, harness.Get(t, f.on, cred, harness.ProjectsPath))
 }
 
 func (f *suite) walkKeys(t *testing.T) {

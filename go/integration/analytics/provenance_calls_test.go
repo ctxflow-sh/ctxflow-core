@@ -63,7 +63,7 @@ type appCallGroups struct {
 	} `json:"items"`
 }
 
-type appCallRows = page[struct {
+type appCallRows = harness.Page[struct {
 	TraceID string `json:"traceId"`
 }]
 

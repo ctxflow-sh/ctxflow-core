@@ -109,7 +109,7 @@ func (e *runErrorSuite) assertFailedRuns(t *testing.T, owner harness.Credential,
 func (e *runErrorSuite) failedEverywhere(t *testing.T) {
 	tenant := harness.SeedTenant(t, "rt-run-error")
 	owner := harness.OwnerCredential(t, tenant)
-	api := "/api/v1/environments/" + tenant.EnvironmentID
+	api := tenant.API()
 	send := func(spans ...harness.OTLPSpan) {
 		harness.IngestOK(t, e.s, tenant.Secret, harness.RequestBody("svc", spans...))
 	}
@@ -147,7 +147,7 @@ func (e *runErrorSuite) failedEverywhere(t *testing.T) {
 func (e *runErrorSuite) noStep(t *testing.T) {
 	tenant := harness.SeedTenant(t, "rt-run-no-step")
 	owner := harness.OwnerCredential(t, tenant)
-	api := "/api/v1/environments/" + tenant.EnvironmentID
+	api := tenant.API()
 	job := jobSpan(1, 1, "solo-001", "solo")
 	job["attributes"] = []harness.KeyValue{harness.Attribute("ctxflow.pipeline.id", "solo-001"), harness.Attribute("ctxflow.pipeline.name", "solo")}
 	harness.IngestOK(t, e.s, tenant.Secret, harness.RequestBody("svc", job))
@@ -165,7 +165,7 @@ func (e *runErrorSuite) noStep(t *testing.T) {
 func (e *runErrorSuite) markedRoot(t *testing.T) {
 	tenant := harness.SeedTenant(t, "rt-conv-marked-root")
 	owner := harness.OwnerCredential(t, tenant)
-	api := "/api/v1/environments/" + tenant.EnvironmentID
+	api := tenant.API()
 	conversation := harness.Attribute("ctxflow.conversation.id", "s-marked")
 	root := harness.NewSpan(harness.SpanOptions{Name: "GET /chat", Trace: 1, Span: 1, To: 5000, Kind: 2, Attributes: []harness.KeyValue{conversation}})
 	agent := harness.AgentSpan("support", harness.SpanOptions{

@@ -112,7 +112,7 @@ type conversationOmissions struct {
 // conversations reads the conversations of the environment.
 func (e *lineageEnv) conversations(t *testing.T) []conversationOmissions {
 	t.Helper()
-	return harness.OK[page[conversationOmissions]](t, harness.Get(t, e.s, e.cred, e.tenant.API()+"/conversations?"+harness.Window)).Items
+	return harness.OK[harness.Page[conversationOmissions]](t, harness.Get(t, e.s, e.cred, e.tenant.API()+"/conversations?"+harness.Window)).Items
 }
 
 // assertPair fails unless the pair of fields of the item is the wanted one; what names the item and field the pair.

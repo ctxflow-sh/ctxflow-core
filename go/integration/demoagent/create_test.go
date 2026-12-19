@@ -4,7 +4,6 @@ package demoagent
 
 import (
 	"net/http"
-	neturl "net/url"
 	"slices"
 	"testing"
 	"time"
@@ -27,14 +26,6 @@ type envRow struct {
 	LedgerRetentionDays *int   `db:"ledger_retention_days"`
 }
 
-// spanPage is a page of the spans of an environment: the end of each span.
-type spanPage struct {
-	Items []struct {
-		EndedAt *string `json:"endedAt"`
-	} `json:"items"`
-	NextCursor *string `json:"nextCursor"`
-}
-
 // freshOrg is an organization of its own (no demo project yet) and its owner.
 func freshOrg(t *testing.T, label string) (harness.Tenant, harness.Credential) {
 	t.Helper()
@@ -46,22 +37,14 @@ func freshOrg(t *testing.T, label string) (harness.Tenant, harness.Credential) {
 func (f *suite) devSpanEnds(t *testing.T, cred harness.Credential, environmentID string) []time.Time {
 	t.Helper()
 	var ends []time.Time
-	path := "/api/v1/environments/" + environmentID + "/spans?limit=100"
-	for cursor := (*string)(nil); ; {
-		url := path
-		if cursor != nil {
-			url += "&cursor=" + neturl.QueryEscape(*cursor)
-		}
-		page := harness.OK[spanPage](t, harness.Get(t, f.on, cred, url))
-		for _, span := range page.Items {
-			if span.EndedAt != nil {
-				ends = append(ends, harness.ParseTime(t, *span.EndedAt))
-			}
-		}
-		if cursor = page.NextCursor; cursor == nil {
-			return ends
+	for _, span := range harness.Paged[struct {
+		EndedAt *string `json:"endedAt"`
+	}](t, f.on, cred, "/api/v1/environments/"+environmentID+"/spans?limit=100") {
+		if span.EndedAt != nil {
+			ends = append(ends, harness.ParseTime(t, *span.EndedAt))
 		}
 	}
+	return ends
 }
 
 // create calls the create route as cred.

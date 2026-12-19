@@ -21,12 +21,6 @@ type (
 	}
 )
 
-// page is a page of a list of the API: the items and the cursor of the next page (null on the last).
-type page[T any] struct {
-	Items      []T     `json:"items"`
-	NextCursor *string `json:"nextCursor"`
-}
-
 // metricRow is a metric of the environment metrics, and omissionKindRow a kind of the omission summary.
 type (
 	metricRow       struct{ Status string }

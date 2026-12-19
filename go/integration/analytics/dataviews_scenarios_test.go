@@ -369,24 +369,14 @@ func (v *viewsOverScenarios) versionsFilters(t *testing.T) {
 
 func (v *viewsOverScenarios) versionsPages(t *testing.T) {
 	var seen []string
-	cursor, pages := "", 0
-	for {
-		query := harness.RangeAll.Query() + "&limit=2"
-		if cursor != "" {
-			query += "&cursor=" + url.QueryEscape(cursor)
-		}
-		page := v.versions(t, v.records, query)
+	pages := harness.Pages[recordVersion](t, v.s, v.records.cred, v.records.dataPath("record-versions", harness.RangeAll.Query()+"&limit=2"))
+	for i, page := range pages {
 		if len(page.Items) > 2 {
-			t.Errorf("page %d has %d items, want at most 2", pages+1, len(page.Items))
+			t.Errorf("page %d has %d items, want at most 2", i+1, len(page.Items))
 		}
-		seen = append(seen, sourceIDs(page)...)
-		pages++
-		if page.NextCursor == nil || pages >= 10 {
-			break
-		}
-		cursor = *page.NextCursor
+		seen = append(seen, harness.Pluck(page.Items, func(r recordVersion) string { return r.SourceID })...)
 	}
-	harness.Equal(t, "pages", pages, 3)
+	harness.Equal(t, "pages", len(pages), 3)
 	harness.Equal(t, "records of the pages", seen, recordOrder)
 }
 

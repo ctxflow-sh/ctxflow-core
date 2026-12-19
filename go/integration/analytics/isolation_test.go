@@ -45,7 +45,7 @@ func TestReadAPITenantIsolation(t *testing.T) {
 }
 
 func (i *isolationSuite) foreignIDs(t *testing.T) {
-	base := "/api/v1/environments/" + i.a.EnvironmentID
+	base := i.a.API()
 	for _, path := range []string{
 		base + "/conversations/" + firstRef(t, i.b, "conversation") + "/turns",
 		base + "/turns/" + firstRef(t, i.b, "turn"),
@@ -57,16 +57,16 @@ func (i *isolationSuite) foreignIDs(t *testing.T) {
 }
 
 func (i *isolationSuite) ownData(t *testing.T) {
-	base := "/api/v1/environments/" + i.a.EnvironmentID
+	base := i.a.API()
 	convA, convB, turnA := firstRef(t, i.a, "conversation"), firstRef(t, i.b, "conversation"), firstRef(t, i.a, "turn")
 
-	conversations := harness.GetJSON[page[struct{ ID string }]](t, i.s, i.cookieA, base+"/conversations?"+harness.Window+"&limit=100")
+	conversations := harness.GetJSON[harness.Page[struct{ ID string }]](t, i.s, i.cookieA, base+"/conversations?"+harness.Window+"&limit=100")
 	ids := harness.Pluck(conversations.Items, func(c struct{ ID string }) string { return c.ID })
 	if len(ids) == 0 || !slices.Contains(ids, convA) || slices.Contains(ids, convB) {
 		t.Errorf("conversations of A: %d, with its own %v and with the one of B %v", len(ids), slices.Contains(ids, convA), slices.Contains(ids, convB))
 	}
 
-	turns := harness.GetJSON[page[struct {
+	turns := harness.GetJSON[harness.Page[struct {
 		ConversationRef string `json:"conversationRef"`
 	}]](t, i.s, i.cookieA, base+"/conversations/"+convA+"/turns")
 	if len(turns.Items) == 0 {
@@ -89,7 +89,7 @@ func (i *isolationSuite) ownData(t *testing.T) {
 		t.Errorf("no metric is available: %+v", metrics.Metrics)
 	}
 
-	omissions := harness.GetJSON[page[struct{}]](t, i.s, i.cookieA, base+"/omissions?"+harness.Window+"&limit=100")
+	omissions := harness.GetJSON[harness.Page[struct{}]](t, i.s, i.cookieA, base+"/omissions?"+harness.Window+"&limit=100")
 	if len(omissions.Items) == 0 {
 		t.Error("no omission")
 	}
@@ -107,7 +107,7 @@ func (i *isolationSuite) ownData(t *testing.T) {
 func (i *isolationSuite) ownCatalog(t *testing.T) {
 	t.Helper()
 	catalog := "/api/v1/projects/" + i.a.ProjectID + "/catalog"
-	documents := harness.GetJSON[page[struct {
+	documents := harness.GetJSON[harness.Page[struct {
 		SourceID *string `json:"sourceId"`
 	}]](t, i.s, i.cookieA, catalog+"/documents")
 	first := harness.First(t, documents.Items, "documents of the catalog")
@@ -115,7 +115,7 @@ func (i *isolationSuite) ownCatalog(t *testing.T) {
 	if first.SourceID != nil {
 		query = "source=" + url.QueryEscape(*first.SourceID)
 	}
-	chunks := harness.GetJSON[page[struct{}]](t, i.s, i.cookieA, catalog+"/chunks?"+query)
+	chunks := harness.GetJSON[harness.Page[struct{}]](t, i.s, i.cookieA, catalog+"/chunks?"+query)
 	if len(chunks.Items) == 0 {
 		t.Errorf("no chunk for %s", query)
 	}

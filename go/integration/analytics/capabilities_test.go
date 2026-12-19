@@ -75,7 +75,7 @@ type capabilitiesSuite struct {
 // read reads the capabilities of the account.
 func (c *capabilitiesSuite) read(t *testing.T, a dataAccount) capabilities {
 	t.Helper()
-	return harness.OK[capabilities](t, harness.Get(t, c.s, a.cred, "/api/v1/environments/"+a.tenant.EnvironmentID+"/capabilities"))
+	return harness.OK[capabilities](t, harness.Get(t, c.s, a.cred, a.tenant.API()+"/capabilities"))
 }
 
 func TestCapabilities(t *testing.T) {

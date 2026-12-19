@@ -27,18 +27,18 @@ func (a *accessSuite) receiptWindow(t *testing.T) {
 		// T4 happened on day 2 of the scenarios; it is received now, and nothing here moves its receipt time
 		env := harness.SeedEnvironment(t, a.w.A.Tenant, "unaligned")
 		harness.IngestChunkTurn(t, a.s, env, harness.ChunkTurn4)
-		base := "/api/v1/environments/" + env.EnvironmentID
+		base := env.API()
 		now := time.Now()
 		around := "from=" + harness.ISOText(now.Add(-time.Hour)) + "&to=" + harness.ISOText(now.Add(time.Hour))
 		for _, route := range []string{"traces", "spans"} {
-			byEvent := harness.OK[page[map[string]any]](t, harness.Get(t, a.s, a.owner, base+"/"+route+"?"+harness.RangeD2.Query()))
+			byEvent := harness.OK[harness.Page[map[string]any]](t, harness.Get(t, a.s, a.owner, base+"/"+route+"?"+harness.RangeD2.Query()))
 			harness.Equal(t, route+" in the window of the event time", byEvent.Items, []map[string]any{})
-			byReceipt := harness.OK[page[map[string]any]](t, harness.Get(t, a.s, a.owner, base+"/"+route+"?"+around))
+			byReceipt := harness.OK[harness.Page[map[string]any]](t, harness.Get(t, a.s, a.owner, base+"/"+route+"?"+around))
 			if len(byReceipt.Items) == 0 {
 				t.Errorf("%s in a window around now: none", route)
 			}
 		}
-		traces := harness.OK[page[traceRow]](t, harness.Get(t, a.s, a.owner, base+"/traces?"+around))
+		traces := harness.OK[harness.Page[traceRow]](t, harness.Get(t, a.s, a.owner, base+"/traces?"+around))
 		harness.Equal(t, "traces around now", keysOf(traces.Items, func(tr traceRow) string { return tr.TraceID }), []string{harness.ScenarioTraceID(harness.ChunkTurn4)})
 	})
 }

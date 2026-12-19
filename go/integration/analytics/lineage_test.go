@@ -38,7 +38,7 @@ func (l *lineageSuite) postDeleteEvents(t *testing.T, tenant harness.Tenant) {
 // lineage is the lineage of the item in the detail of its turn; the test fails when the turn does not hold the item.
 func (l *lineageSuite) lineage(t *testing.T) harness.Lineage {
 	t.Helper()
-	detail := harness.GetJSON[harness.TurnDetail](t, l.s, l.cookie, "/api/v1/environments/"+l.a.EnvironmentID+"/turns/"+l.turnRef)
+	detail := harness.GetJSON[harness.TurnDetail](t, l.s, l.cookie, l.a.API()+"/turns/"+l.turnRef)
 	var items []harness.ContextItem
 	for _, c := range detail.ToolCalls {
 		items = append(items, c.ContextItems...)

@@ -51,7 +51,7 @@ type (
 		counted
 	}
 	documentsPage struct {
-		page[documentRow]
+		harness.Page[documentRow]
 		Coverage struct {
 			Retrieved     int `json:"retrieved"`
 			WithoutSource int `json:"withoutSource"`
@@ -97,7 +97,7 @@ func readAll[T any](t *testing.T, s *harness.Server, cred harness.Credential, ro
 		if cursor != "" {
 			query += "&cursor=" + url.QueryEscape(cursor)
 		}
-		p := harness.GetJSON[page[T]](t, s, cred, route(query))
+		p := harness.GetJSON[harness.Page[T]](t, s, cred, route(query))
 		if len(p.Items) > 1 {
 			t.Fatalf("a page of %d items with limit=1", len(p.Items))
 		}
@@ -148,7 +148,7 @@ func (c *catalogSuite) chunkCounts(t *testing.T) {
 		{"source=doc%3A%2F%2Fb", []chunkRow{{"b1", counted{2, 2}}}},
 		{"unknownSource=true", []chunkRow{{"x1", counted{1, 1}}}},
 	} {
-		got := harness.GetJSON[page[chunkRow]](t, c.s, c.cookie, c.chunksPath(want.query))
+		got := harness.GetJSON[harness.Page[chunkRow]](t, c.s, c.cookie, c.chunksPath(want.query))
 		harness.Equal(t, "chunks of "+want.query, got.Items, want.chunks)
 	}
 }

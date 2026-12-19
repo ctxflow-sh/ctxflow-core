@@ -38,7 +38,7 @@ func TestConversationTitleNewest(t *testing.T) {
 			harness.IngestOK(t, s, tenant.Secret, body)
 		}
 
-		env := "/api/v1/environments/" + tenant.EnvironmentID
+		env := tenant.API()
 		list := harness.GetJSON[struct{ Items []conversationRow }](t, s, owner, env+"/conversations?"+harness.Window+"&limit=100")
 		calls := harness.GetJSON[struct{ Items []callRow }](t, s, owner, env+"/actions/calls?"+harness.Window+"&limit=100")
 

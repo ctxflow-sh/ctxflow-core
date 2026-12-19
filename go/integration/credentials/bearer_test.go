@@ -13,17 +13,6 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-type idOnly struct{ ID string }
-
-func projectIDs(t *testing.T, r harness.Resp) []string {
-	t.Helper()
-	var ids []string
-	for _, p := range harness.OK[[]idOnly](t, r) {
-		ids = append(ids, p.ID)
-	}
-	return ids
-}
-
 func (cs *credSuite) scope(t *testing.T) {
 	t.Run("refuses a key limited to one project on the procedures that act on the organization", func(t *testing.T) {
 		tenant, cookie := tenantWithOwner(t, "bearer-org-scope")
@@ -66,7 +55,7 @@ func (cs *credSuite) keysReadProjects(t *testing.T) {
 	service := cs.createServiceKey(t, cookie, map[string]any{"name": "ci", "role": "viewer"})
 	personal := cs.createPersonalToken(t, cookie)
 	for _, secret := range []string{service.Secret, personal.Secret} {
-		harness.Equal(t, "projects", projectIDs(t, cs.get(t, secret, "/api/v1/projects")), []string{tenant.ProjectID})
+		harness.Equal(t, "projects", harness.ListedProjectIDs(t, cs.get(t, secret, "/api/v1/projects")), []string{tenant.ProjectID})
 	}
 }
 
@@ -160,8 +149,8 @@ func (cs *credSuite) projectKey(t *testing.T) {
 	otherProject, otherEnvironment := seedSecondProject(t, tenant)
 	key := cs.createServiceKey(t, cookie, map[string]any{"name": "p", "role": "admin", "projectId": tenant.ProjectID})
 
-	harness.Equal(t, "projects", projectIDs(t, cs.get(t, key.Secret, "/api/v1/projects")), []string{tenant.ProjectID})
-	harness.Equal(t, "own environment", cs.get(t, key.Secret, "/api/v1/environments/"+tenant.EnvironmentID+"/status").Status, 200)
+	harness.Equal(t, "projects", harness.ListedProjectIDs(t, cs.get(t, key.Secret, "/api/v1/projects")), []string{tenant.ProjectID})
+	harness.Equal(t, "own environment", cs.get(t, key.Secret, tenant.API()+"/status").Status, 200)
 	for _, path := range []string{
 		"/api/v1/environments/" + otherEnvironment + "/status",
 		"/api/v1/projects/" + otherProject,

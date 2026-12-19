@@ -58,7 +58,7 @@ type lastTurn struct {
 // assertLastTurn fails unless the health of the environment says that the newest turn started hour hours after t0.
 func assertLastTurn(t *testing.T, s *harness.Server, owner harness.Credential, tenant harness.Tenant, hour int) {
 	t.Helper()
-	health := harness.GetJSON[lastTurn](t, s, owner, "/api/v1/environments/"+tenant.EnvironmentID+"/health?"+harness.Window)
+	health := harness.GetJSON[lastTurn](t, s, owner, tenant.API()+"/health?"+harness.Window)
 	got := harness.Deref(t, health.LastTurnAt, "lastTurnAt")
 	harness.AssertTimeText(t, "lastTurnAt", got, time.UnixMilli(t0+int64(hour)*hourMs))
 }

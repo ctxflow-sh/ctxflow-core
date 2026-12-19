@@ -4,7 +4,6 @@ package analytics
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -148,8 +147,8 @@ type turnToolCall struct {
 
 func (r *actionReads) callIDs(t *testing.T) {
 	listed := readActions[actionCallsPage](t, r.s, r.viewer, r.actions, "/calls", harness.RangeAll.Query())
-	conversations := harness.OK[page[conversationRow]](t, harness.Get(t, r.s, r.viewer,
-		"/api/v1/environments/"+r.actions.EnvironmentID+"/conversations?"+harness.RangeAll.Query()))
+	conversations := harness.OK[harness.Page[conversationRow]](t, harness.Get(t, r.s, r.viewer,
+		r.actions.API()+"/conversations?"+harness.RangeAll.Query()))
 	refOf := map[string]string{}
 	for _, c := range conversations.Items {
 		refOf[c.Key] = c.Ref
@@ -157,7 +156,7 @@ func (r *actionReads) callIDs(t *testing.T) {
 	for _, call := range listed.Items {
 		turn := harness.OK[struct {
 			ToolCalls []turnToolCall `json:"toolCalls"`
-		}](t, harness.Get(t, r.s, r.viewer, "/api/v1/environments/"+r.actions.EnvironmentID+"/turns/"+call.TurnRef))
+		}](t, harness.Get(t, r.s, r.viewer, r.actions.API()+"/turns/"+call.TurnRef))
 		view := harness.Find(t, turn.ToolCalls, "the call "+call.ID+" in its turn", func(v turnToolCall) bool { return v.SpanRef == call.ID })
 		harness.Equal(t, "tool of call "+call.ID, view.ToolName, call.ToolName)
 		harness.Equal(t, "span ref of call "+call.ID, call.Span.SpanRef, call.ID)
@@ -187,21 +186,11 @@ func (r *actionReads) callFilters(t *testing.T) {
 func (r *actionReads) callPages(t *testing.T) {
 	whole := readActions[actionCallsPage](t, r.s, r.viewer, r.actions, "/calls", harness.RangeAll.Query())
 	var seen []string
-	cursor, pages := "", 0
-	for {
-		query := harness.RangeAll.Query() + "&limit=2"
-		if cursor != "" {
-			query += "&cursor=" + url.QueryEscape(cursor)
-		}
-		p := readActions[actionCallsPage](t, r.s, r.viewer, r.actions, "/calls", query)
+	pages := harness.Pages[actionCallRow](t, r.s, r.viewer, actionsBase(r.actions)+"/calls?"+harness.RangeAll.Query()+"&limit=2")
+	for _, p := range pages {
 		seen = append(seen, harness.Pluck(p.Items, func(c actionCallRow) string { return c.ID })...)
-		pages++
-		if p.NextCursor == nil || pages >= 10 {
-			break
-		}
-		cursor = *p.NextCursor
 	}
-	harness.Equal(t, "pages", pages, 3)
+	harness.Equal(t, "pages", len(pages), 3)
 	harness.Equal(t, "calls of the pages", seen, harness.Pluck(whole.Items, func(c actionCallRow) string { return c.ID }))
 }
 

@@ -62,7 +62,7 @@ type dataAccount struct {
 
 // dataPath is a route of the data views of the environment.
 func (a dataAccount) dataPath(route, query string) string {
-	return "/api/v1/environments/" + a.tenant.EnvironmentID + "/data/" + route + "?" + query
+	return a.tenant.API() + "/data/" + route + "?" + query
 }
 
 // readData reads a data view of the account, requires 200 and the contract, and returns the body decoded into a T and

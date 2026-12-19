@@ -36,6 +36,12 @@ type Environment struct {
 // ProjectsPath is the collection of projects.
 const ProjectsPath = "/api/v1/projects"
 
+// ListedProjectIDs lists the ids of the projects in the answer of GET ProjectsPath, checked against the contract.
+func ListedProjectIDs(t testing.TB, r Resp) []string {
+	t.Helper()
+	return Pluck(OK[[]Project](t, r), func(p Project) string { return p.ID })
+}
+
 // CreateProject creates a project through the API as cred, checks the response against the contract and returns it.
 func CreateProject(t testing.TB, s *Server, cred Credential, name string) Project {
 	t.Helper()
