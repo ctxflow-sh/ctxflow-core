@@ -22,7 +22,7 @@ const releaseTimeout = 5 * time.Second
 // call, outside the app pool, and closed by release. The work the lock guards uses the pool, so the lock must not take
 // one of its connections: a few jobs holding a connection each could leave the work with none. The connection uses a
 // copy of the pool's connection config (same URL, TLS, runtime parameters). A transaction-level lock, unlike a
-// session-level one, is safe behind a transaction-mode pooler (PgBouncer, the pooled Neon URL): the pooler keeps one
+// session-level one, is safe behind a transaction-mode pooler (PgBouncer, a pooled connection URL): the pooler keeps one
 // server connection for a whole transaction, and the lock ends with it, so it can never stay on a connection handed to
 // another client. When the process dies, the connection and the lock go. A hung run is cut by
 // idle_in_transaction_session_timeout (set locally to lockIdleTimeout).

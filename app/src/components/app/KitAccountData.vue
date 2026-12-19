@@ -59,15 +59,15 @@ const accountImpact: DeleteImpact = {
 };
 
 const members: MemberRow[] = [
-  { id: "m1", userId: "u1", email: "ana@acme.io", role: "owner" },
-  { id: "m2", userId: "u2", email: "luis@acme.io", role: "admin" },
-  { id: "m3", userId: "u3", email: "marta@acme.io", role: "member" },
-  { id: "m4", userId: "u4", email: "pau@acme.io", role: "viewer" },
+  { id: "m1", userId: "u1", email: "ana@example.com", role: "owner" },
+  { id: "m2", userId: "u2", email: "luis@example.com", role: "admin" },
+  { id: "m3", userId: "u3", email: "marta@example.com", role: "member" },
+  { id: "m4", userId: "u4", email: "pau@example.com", role: "viewer" },
 ];
 const twoOwners: MemberRow[] = [
-  { id: "m1", userId: "u1", email: "ana@acme.io", role: "owner" },
-  { id: "m2", userId: "u2", email: "luis@acme.io", role: "owner" },
-  { id: "m3", userId: "u3", email: "marta@acme.io", role: "viewer" },
+  { id: "m1", userId: "u1", email: "ana@example.com", role: "owner" },
+  { id: "m2", userId: "u2", email: "luis@example.com", role: "owner" },
+  { id: "m3", userId: "u3", email: "marta@example.com", role: "viewer" },
 ];
 
 const noShared = {
@@ -185,7 +185,7 @@ const noop = (): void => {};
         v-model:open="confirmOpen"
         :title="
           confirmCase === 'plain'
-            ? 'Remove marta@acme.io?'
+            ? 'Remove marta@example.com?'
             : 'Delete project “checkout-agent”?'
         "
         :expected="confirmCase === 'plain' ? undefined : 'checkout-agent'"
@@ -303,7 +303,7 @@ const noop = (): void => {};
           data-testid="kit-account-ok"
         >
           <AccountSettings
-            email="ana@acme.io"
+            email="ana@example.com"
             :impact="accountImpact"
             :now="NOW"
           />
@@ -313,7 +313,7 @@ const noop = (): void => {};
           data-testid="kit-account-blocked"
         >
           <AccountSettings
-            email="ana@acme.io"
+            email="ana@example.com"
             :impact="accountImpact"
             :now="NOW"
             :blocked-by="[{ id: 'org-1', organization: 'Acme', members: 5 }]"
