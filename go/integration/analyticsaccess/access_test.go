@@ -1,6 +1,6 @@
 //go:build integration
 
-package analytics
+package analyticsaccess
 
 import (
 	"maps"
@@ -122,7 +122,9 @@ func TestReadAccess(t *testing.T) {
 	})
 	t.Run("read procedures: another organization's ids", func(t *testing.T) {
 		scoped := operations(func(c harness.ReadCase) bool { return c.Scoped })
-		t.Run("answers 404 NOT_FOUND and leaks nothing of B", func(t *testing.T) { eachOperation(t, scoped, a.foreignIDs) })
+		t.Run("answers 404 NOT_FOUND and leaks nothing of B", func(t *testing.T) {
+			eachOperation(t, scoped, a.foreignIDs)
+		})
 		t.Run("answers 404 for an environment or project id that does not exist (owner)", func(t *testing.T) {
 			eachOperation(t, scoped, a.unknownIDs)
 		})

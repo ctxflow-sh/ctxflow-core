@@ -27,11 +27,11 @@ func scenarioCallOf(c actionCallRow) scenarioCall {
 
 // scenarioCalls are the five calls of the action scenario, newest first.
 var scenarioCalls = []scenarioCall{
-	{"update_order", "ok", nil, new("cc"), turnRef(harness.ActionTurn3), "2026-11-21T09:00:01.000Z", "write"},
-	{"get_order", "ok", new("bob"), new("cb"), turnRef(harness.ActionTurn2), "2026-11-20T10:00:01.000Z", "read"},
-	{"get_order", "error", new("alice"), new("ca"), turnRef(harness.ActionTurn1), "2026-11-20T09:00:02.000Z", "unknown"},
-	{"get_order", "ok", new("alice"), new("ca"), turnRef(harness.ActionTurn1), "2026-11-20T09:00:01.000Z", "read"},
-	{"update_order", "ok", new("alice"), new("ca"), turnRef(harness.ActionTurn1), "2026-11-20T09:00:00.100Z", "write"},
+	{"update_order", "ok", nil, new("cc"), harness.TurnRef(harness.ActionTurn3), "2026-11-21T09:00:01.000Z", "write"},
+	{"get_order", "ok", new("bob"), new("cb"), harness.TurnRef(harness.ActionTurn2), "2026-11-20T10:00:01.000Z", "read"},
+	{"get_order", "error", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), "2026-11-20T09:00:02.000Z", "unknown"},
+	{"get_order", "ok", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), "2026-11-20T09:00:01.000Z", "read"},
+	{"update_order", "ok", new("alice"), new("ca"), harness.TurnRef(harness.ActionTurn1), "2026-11-20T09:00:00.100Z", "write"},
 }
 
 // toolTarget is a destination of a tool.

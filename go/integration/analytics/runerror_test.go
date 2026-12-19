@@ -175,6 +175,6 @@ func (e *runErrorSuite) markedRoot(t *testing.T) {
 
 	conversations := harness.GetJSON[struct{ Items []conversationRow }](t, e.s, owner, api+"/conversations?"+harness.Window+"&limit=100")
 	found := harness.Find(t, conversations.Items, "conversation s-marked", func(c conversationRow) bool { return c.Key == "s-marked" })
-	turns := harness.GetJSON[struct{ Items []turnSummary }](t, e.s, owner, api+"/conversations/"+found.Ref+"/turns")
-	harness.Equal(t, "turns of the conversation", turnRefs(turns.Items), []string{harness.TraceOf(1) + "-" + harness.SpanOf(2)})
+	turns := harness.GetJSON[struct{ Items []harness.TurnSummary }](t, e.s, owner, api+"/conversations/"+found.Ref+"/turns")
+	harness.Equal(t, "turns of the conversation", harness.TurnRefs(turns.Items), []string{harness.TraceOf(1) + "-" + harness.SpanOf(2)})
 }

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"strconv"
 	"testing"
 )
 
@@ -113,4 +114,33 @@ func (r IngestedTrace) Turn(t testing.TB, s *Server) TurnDetail {
 		t.Fatalf("trace %s has %d turns, want 1", r.TraceID, len(turns))
 	}
 	return turns[0]
+}
+
+// TurnSummary is a turn of the neighbours of a turn.
+type TurnSummary struct {
+	Ref       string  `json:"ref"`
+	Seq       *int    `json:"seq"`
+	TraceID   string  `json:"traceId"`
+	TokensIn  *int    `json:"tokensIn"`
+	TokensOut *int    `json:"tokensOut"`
+	Model     *string `json:"model"`
+	Status    *string `json:"status"`
+}
+
+// TurnRef is the ref of the turn n of a scenario: its trace id and the id of its first span.
+func TurnRef(n int) string { return ScenarioTraceID(n) + "-" + ScenarioSpanID(n, 1) }
+
+// TurnRefs lists the refs of the turns.
+func TurnRefs(turns []TurnSummary) []string {
+	return Pluck(turns, func(turn TurnSummary) string { return turn.Ref })
+}
+
+// ReadNeighbours reads the neighbours of the turn n of the environment; radius 0 sends none (the default).
+func ReadNeighbours(t testing.TB, s *Server, cred Credential, env string, turn, radius int) []TurnSummary {
+	t.Helper()
+	path := "/api/v1/environments/" + env + "/turns/" + TurnRef(turn) + "/neighbours"
+	if radius != 0 {
+		path += "?radius=" + strconv.Itoa(radius)
+	}
+	return OK[[]TurnSummary](t, Get(t, s, cred, path))
 }

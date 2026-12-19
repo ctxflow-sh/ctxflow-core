@@ -1,6 +1,6 @@
 //go:build integration
 
-package analytics
+package analyticsaccess
 
 import (
 	"slices"

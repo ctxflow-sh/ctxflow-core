@@ -10,26 +10,12 @@ import (
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 )
 
-// turnSummary is a turn of the neighbours of a turn.
-type turnSummary struct {
-	Ref       string  `json:"ref"`
-	Seq       *int    `json:"seq"`
-	TraceID   string  `json:"traceId"`
-	TokensIn  *int    `json:"tokensIn"`
-	TokensOut *int    `json:"tokensOut"`
-	Model     *string `json:"model"`
-	Status    *string `json:"status"`
-}
-
 type neighboursSuite struct {
 	s      *harness.Server
 	w      *harness.World
 	env    string
 	viewer harness.Credential
 }
-
-// turnRef is the ref of the turn n of a scenario: its trace id and the id of its first span.
-func turnRef(n int) string { return harness.ScenarioTraceID(n) + "-" + harness.ScenarioSpanID(n, 1) }
 
 func TestTurnNeighbours(t *testing.T) {
 	n := &neighboursSuite{s: harness.StartServer(t)}
@@ -42,21 +28,6 @@ func TestTurnNeighbours(t *testing.T) {
 	t.Run("returns the exact turns, in conversation order", n.exactTurns)
 	t.Run("gives each turn its position, tokens (latest version of the LLM call), model and status", n.turnFacts)
 	t.Run("is 404 for a turn that is not in the environment, and 400 for a radius out of 1..20", n.errors)
-}
-
-// turnRefs lists the refs of the turns.
-func turnRefs(turns []turnSummary) []string {
-	return harness.Pluck(turns, func(turn turnSummary) string { return turn.Ref })
-}
-
-// readNeighbours reads the neighbours of the turn n of the environment; radius 0 sends none (the default).
-func readNeighbours(t *testing.T, s *harness.Server, cred harness.Credential, env string, turn, radius int) []turnSummary {
-	t.Helper()
-	path := "/api/v1/environments/" + env + "/turns/" + turnRef(turn) + "/neighbours"
-	if radius != 0 {
-		path += "?radius=" + strconv.Itoa(radius)
-	}
-	return harness.OK[[]turnSummary](t, harness.Get(t, s, cred, path))
 }
 
 func (n *neighboursSuite) exactTurns(t *testing.T) {
@@ -77,22 +48,22 @@ func (n *neighboursSuite) exactTurns(t *testing.T) {
 			before := harness.SnapshotTenant(t, n.w.A.Tenant.TenantID)
 			var want []string
 			for _, turn := range c.expected {
-				want = append(want, turnRef(turn))
+				want = append(want, harness.TurnRef(turn))
 			}
-			harness.Equal(t, "turns", turnRefs(readNeighbours(t, n.s, n.viewer, n.env, c.turn, c.radius)), want)
+			harness.Equal(t, "turns", harness.TurnRefs(harness.ReadNeighbours(t, n.s, n.viewer, n.env, c.turn, c.radius)), want)
 			harness.AssertUnchanged(t, n.w.A.Tenant.TenantID, before)
 		})
 	}
 }
 
 func (n *neighboursSuite) turnFacts(t *testing.T) {
-	row := func(turn, seq, in, out int) turnSummary {
-		return turnSummary{
-			Ref: turnRef(turn), Seq: &seq, TraceID: harness.ScenarioTraceID(turn), TokensIn: &in, TokensOut: &out,
+	row := func(turn, seq, in, out int) harness.TurnSummary {
+		return harness.TurnSummary{
+			Ref: harness.TurnRef(turn), Seq: &seq, TraceID: harness.ScenarioTraceID(turn), TokensIn: &in, TokensOut: &out,
 			Model: new("gpt-4o"), Status: new("ok"),
 		}
 	}
-	harness.Equal(t, "turns", readNeighbours(t, n.s, n.viewer, n.env, harness.ChunkTurn2, 1), []turnSummary{
+	harness.Equal(t, "turns", harness.ReadNeighbours(t, n.s, n.viewer, n.env, harness.ChunkTurn2, 1), []harness.TurnSummary{
 		row(harness.ChunkTurn1, 1, 100, 20), row(harness.ChunkTurn2, 2, 50, 10), row(harness.ChunkTurn3, 3, 30, 5),
 	})
 }
@@ -100,12 +71,12 @@ func (n *neighboursSuite) turnFacts(t *testing.T) {
 func (n *neighboursSuite) errors(t *testing.T) {
 	owner := n.w.A.As(harness.RoleOwner)
 	path := "/api/v1/environments/" + n.env + "/turns/"
-	missing := harness.Get(t, n.s, owner, path+turnRef(harness.ActionTurn1)+"/neighbours")
+	missing := harness.Get(t, n.s, owner, path+harness.TurnRef(harness.ActionTurn1)+"/neighbours")
 	if missing.Status != http.StatusNotFound {
 		t.Errorf("a turn that is not in the environment -> %d, want 404: %s", missing.Status, missing.Body)
 	}
 	for _, radius := range []int{0, 21} {
-		r := harness.Get(t, n.s, owner, path+turnRef(harness.ChunkTurn2)+"/neighbours?radius="+strconv.Itoa(radius))
+		r := harness.Get(t, n.s, owner, path+harness.TurnRef(harness.ChunkTurn2)+"/neighbours?radius="+strconv.Itoa(radius))
 		if r.Status != http.StatusBadRequest {
 			t.Errorf("radius %d -> %d, want 400: %s", radius, r.Status, r.Body)
 		}
