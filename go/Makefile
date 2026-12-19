@@ -1,6 +1,6 @@
 # Go gates. CI runs `make check`. The linters live in their own module (tools.mod) and the ratchet in tools/quality (its own go.mod),
 # so they stay out of the dependencies of the binary.
-.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test integration sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
+.PHONY: build spa notices fmt lint lint-bin vuln quality quality-update human-check test integration upgrade sqlc sqlc-check migration-check migration-lock jet demo-sample demo-sample-check semconv-sync shared-gen shared-check check
 
 # spa copies the built web app (`pnpm exec vite build` in the repository root: dist/app) and public/ into the package that
 # go:embed reads, so the next `go build` ships it. `check` does not need it: a build without it embeds a placeholder.
@@ -41,13 +41,13 @@ fmt: lint-bin
 lint: lint-bin
 	go vet ./...
 	go vet -tags testbuild ./...
-	(cd integration && go vet -tags integration ./...)
+	(cd integration && go vet -tags integration ./... && go vet -tags upgrade ./upgrade/)
 	(cd tools/layers && go vet ./... && go test ./...)
 	(cd tools/quality && go vet ./...)
 	$(LINT) fmt --diff ./...
 	$(LINT) run ./...
 	$(LINT) run --build-tags testbuild ./...
-	(cd integration && ../$(LINT) fmt --diff ./... && ../$(LINT) run --build-tags integration ./...)
+	(cd integration && ../$(LINT) fmt --diff ./... && ../$(LINT) run --build-tags integration ./... && ../$(LINT) run --build-tags upgrade ./upgrade/)
 
 vuln:
 	go tool -modfile=tools.mod govulncheck ./...
@@ -127,3 +127,8 @@ shared-check:
 	go run ./tools/sharedgen -check
 
 check: build lint vuln quality human-check sqlc-check shared-check migration-check test
+
+# The upgrade test (go/integration/upgrade): the image of the previous release upgraded to the image under test on a database with
+# data. Needs Docker, CTXFLOW_UPGRADE_FROM_IMAGE and CTXFLOW_UPGRADE_TO_IMAGE (see integration/upgrade/upgrade_test.go). Not part of `integration`.
+upgrade:
+	cd integration && go test -tags upgrade ./upgrade/ -count=1 -timeout 60m -v

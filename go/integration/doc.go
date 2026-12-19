@@ -10,6 +10,7 @@
 //	                             (config, httpserver, ...)
 //	go/integration/licensestub/  the license-server stub, a library for the tests and cmd/licensestub for the e2e
 //	go/integration/cmd/itrun/    runs the whole suite on one stack
+//	go/integration/upgrade/      the upgrade test (build tag upgrade, Docker images, not part of itrun): `make -C go upgrade`
 //
 // A test goes to the domain package it tests. A test file above about 1,500 lines is split by use case inside its
 // package. Where each level of test lives: unit tests next to the code in go/internal, integration tests here in

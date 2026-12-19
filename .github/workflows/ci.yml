@@ -235,16 +235,13 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Upgrade test skipped: PREVIOUS_VERSION='$PREVIOUS_VERSION' is below 0.7.0, the first release of the Go core. It runs when PREVIOUS_VERSION is 0.7.0 or later."
           fi
-      - uses: pnpm/action-setup@v6
-        if: steps.gate.outputs.run == 'true'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-go@v6
         if: steps.gate.outputs.run == 'true'
         with:
-          node-version-file: .nvmrc
-          # A self-hosted runner keeps its pnpm store; the Actions cache only downloads it again (slowly).
-          cache: ${{ vars.CI_RUNNER != 'self-hosted' && 'pnpm' || '' }}
-      - run: pnpm install --frozen-lockfile
-        if: steps.gate.outputs.run == 'true'
+          go-version-file: go/go.mod
+          # Same rule as the other Go jobs: a self-hosted runner keeps its own Go caches.
+          cache: ${{ vars.CI_RUNNER != 'self-hosted' }}
+          cache-dependency-path: go/integration/go.sum
       # Same builder choice as the `image` job.
       - uses: docker/setup-buildx-action@v3
         if: steps.gate.outputs.run == 'true'
@@ -289,12 +286,12 @@ jobs:
           fi
           echo "image=$image" >> "$GITHUB_OUTPUT"
       # Starts the previous image, ingests the agent-traces fixtures, upgrades to the current image and reads them back.
-      - run: pnpm test:upgrade
+      - run: make -C go upgrade
         if: steps.gate.outputs.run == 'true'
         env:
           CTXFLOW_UPGRADE_FROM_IMAGE: ${{ steps.previous.outputs.image }}
           CTXFLOW_UPGRADE_TO_IMAGE: ${{ env.CURRENT_IMAGE }}
-      # A self-hosted runner keeps what a timed-out or cancelled run left (vitest dies before its teardown): remove the
+      # A self-hosted runner keeps what a timed-out or cancelled run left (the test dies before its teardown): remove the
       # containers and networks of this run by their name prefix, then its images and files.
       - if: always() && steps.gate.outputs.run == 'true'
         run: |

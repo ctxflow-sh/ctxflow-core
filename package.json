@@ -15,7 +15,6 @@
     "api:generate": "pnpm api:openapi && openapi-ts",
     "check:api": "node scripts/check-api.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:upgrade": "vitest run --config vitest.upgrade.config.ts",
     "test:e2e": "playwright test",
     "quality": "node scripts/quality.ts",
     "quality:update": "node scripts/quality.ts --update",

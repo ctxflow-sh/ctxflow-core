@@ -94,7 +94,7 @@ The ctxflow core: ingestion, evidence ledger, span read model, analytics, API, c
 | `app/`               | Web UI: Vue SPA (Vite, Vue Router, TanStack Query)                                                                                     |
 | `app/src/generated/` | The API client, types and zod schemas of the web UI and the tests, generated from `go/openapi.json`                                    |
 | `shared/`            | What the web UI and the tests share that Go does not define: display rules and constants (roles and error codes are generated from Go) |
-| `tests/`             | Integration, e2e and upgrade suites: black-box over HTTP against the binary                                                            |
+| `tests/`             | Integration and e2e suites: black-box over HTTP against the binary                                                                     |
 | `scripts/`           | Scripts of the TypeScript side (API client check, quality ratchet)                                                                     |
 | `docker/`            | The image entrypoint and the script that creates the database roles                                                                    |
 | `deploy/`            | The self-hosting kit (compose stack, Caddy, backups): [deploy/README.md](deploy/README.md)                                             |
@@ -469,7 +469,7 @@ The ledger module is the only code that reads or writes evidence (everything goe
 
 To check isolation by hand: `docker compose up -d --wait postgres`, `ctxflow migrate`, seed as the owner role (the owner is subject to RLS too: run `select set_config('app.tenant_id', ...)` first, one transaction per tenant), start the server with `CTXFLOW_DATABASE_URL` as `ctxflow_app`, and check the isolation and the `permission denied` on `UPDATE`/`DELETE` by connecting as `ctxflow_app`. The test suites (`pnpm test:integration`, `pnpm test:e2e`) are described in [go/README.md](go/README.md), Integration and e2e tests.
 
-The upgrade test (`pnpm test:upgrade`) upgrades a database with data from the previous Go release image to the current one (`ctxflow migrate`, then serve): data, ledger chain, API keys and session are checked after the upgrade. It needs Docker and two local images, both required: `CTXFLOW_UPGRADE_TO_IMAGE` (for example built with `docker build -t ctxflow-core:local .`) and `CTXFLOW_UPGRADE_FROM_IMAGE`. The same image may be both (a same-version upgrade: data kept, nothing to migrate). CI runs it as the job `upgrade` (it needs a previous release image to upgrade from), and `release.yml` requires a green CI run before it builds the image.
+The upgrade test (`make -C go upgrade`) upgrades a database with data from the previous Go release image to the current one (`ctxflow migrate`, then serve): data, ledger chain, API keys and session are checked after the upgrade. It needs Docker and two local images, both required: `CTXFLOW_UPGRADE_TO_IMAGE` (for example built with `docker build -t ctxflow-core:local .`) and `CTXFLOW_UPGRADE_FROM_IMAGE`. The same image may be both (a same-version upgrade: data kept, nothing to migrate). CI runs it as the job `upgrade` (it needs a previous release image to upgrade from), and `release.yml` requires a green CI run before it builds the image.
 
 ### Read model
 
