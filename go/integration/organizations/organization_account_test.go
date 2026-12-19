@@ -81,29 +81,6 @@ func TestAccountDelete(t *testing.T) {
 	t.Run("a link with an unknown token answers 404 and changes nothing", f.unknownLink)
 }
 
-// requestDeleteLink asks for the account delete mail and returns the verification row of the link.
-func (f *orgSuite) requestDeleteLink(t *testing.T, c harness.Credential, userID string) (token string, expiresAt time.Time) {
-	t.Helper()
-	f.ok(t, c, http.MethodPost, "/api/v1/auth/delete-user", map[string]any{})
-	rows := harness.Rows[verificationRow](t, `select identifier, expires_at from verification
-		where identifier like 'delete-account-%' and value = $1`, userID)
-	if len(rows) != 1 {
-		t.Fatalf("%d delete-account rows, want 1", len(rows))
-	}
-	return strings.TrimPrefix(rows[0].Identifier, "delete-account-"), rows[0].ExpiresAt
-}
-
-// verificationRow is a row of the verification table.
-type verificationRow struct {
-	Identifier string    `db:"identifier"`
-	ExpiresAt  time.Time `db:"expires_at"`
-}
-
-func linkRowCount(t *testing.T, token string) int {
-	t.Helper()
-	return len(harness.Rows[int](t, `select 1 from verification where identifier = $1`, "delete-account-"+token))
-}
-
 func (f *orgSuite) requestAndOpen(t *testing.T) {
 	solo, shared := harness.SeedTenant(t, "acct-solo"), harness.SeedTenant(t, "acct-shared")
 	email := "acct-" + solo.TenantID + "@example.test"
@@ -132,7 +109,8 @@ func (f *orgSuite) requestAndOpen(t *testing.T) {
 	assertSame(t, "also deletes", body.Impact.AlsoDeletesOrganizations, []string{"acct-solo"})
 
 	// request: a verification row, no other change
-	link, expiresAt := f.requestDeleteLink(t, c, user.UserID)
+	row := harness.RequestAccountDeleteLink(t, f.s, c, user.UserID)
+	link, expiresAt := row.DeleteAccountToken(), row.ExpiresAt
 	if ttl := time.Until(expiresAt); ttl <= 23*time.Hour || ttl > 24*time.Hour {
 		t.Errorf("the token expires in %v, want between 23 and 24 h", ttl)
 	}
@@ -155,16 +133,12 @@ func (f *orgSuite) requestAndOpen(t *testing.T) {
 
 func (f *orgSuite) assertAccountRemoved(t *testing.T, user harness.Member, link string) {
 	t.Helper()
-	assertSame(t, "link rows", linkRowCount(t, link), 0)
-	for what, sql := range map[string]string{
-		"user":    `select count(*)::int from "user" where id = $1`,
-		"session": `select count(*)::int from session where user_id = $1`,
-		"member":  `select count(*)::int from member where user_id = $1`,
-	} {
-		if got := harness.One[int](t, sql, user.UserID); got != 0 {
-			t.Errorf("%s: %d rows left, want 0", what, got)
-		}
-	}
+	assertSame(t, "link rows", harness.AccountLinkRows(t, link), 0)
+	assertNoRows(t, user.UserID, []namedQuery{
+		{"user", `select count(*)::int from "user" where id = $1`},
+		{"session", `select count(*)::int from session where user_id = $1`},
+		{"member", `select count(*)::int from member where user_id = $1`},
+	})
 }
 
 // assertSoloMarked checks that the sole-member organization is marked, with everything under it.
@@ -175,7 +149,7 @@ func (f *orgSuite) assertSoloMarked(t *testing.T, solo harness.Tenant, userID st
 		t.Fatalf("marker %+v, want one requested by the user", markers)
 	}
 	at := markers[0].RequestedAt
-	if !allAt(deletionTimes(projectsOf(t, solo.TenantID)), at) || !allAt(deletionTimes(envsOf(t, solo.TenantID)), at) || !allAt(revocationTimes(keysOf(t, solo.TenantID)), at) {
+	if !allAt(deletionTimes(projectsOf(t, solo.TenantID)), at) || !allAt(deletionTimes(envsOf(t, solo.TenantID)), at) || !allAt(deletionTimes(keysOf(t, solo.TenantID)), at) {
 		t.Errorf("the projects, environments and keys of the organization are not all marked at %v", at)
 	}
 	audit := orgAudit(t, solo.TenantID, "requested")
@@ -194,7 +168,11 @@ func (f *orgSuite) assertSharedKept(t *testing.T, shared harness.Tenant, tokenID
 	assertSame(t, "personal token rows", len(harness.Rows[string](t, `select id from apikey where id = $1`, tokenID)), 1)
 	assertSame(t, "marker of the other organization", len(markerOf(t, shared.TenantID)), 0)
 	assertSame(t, "other organization rows", len(harness.Rows[string](t, `select id from organization where id = $1`, shared.TenantID)), 1)
-	for _, p := range projectsOf(t, shared.TenantID) {
+	projects := projectsOf(t, shared.TenantID)
+	if len(projects) == 0 {
+		t.Error("the other organization has no project")
+	}
+	for _, p := range projects {
 		if p.DeletedAt != nil {
 			t.Errorf("project %s of the other organization is deleted", p.ID)
 		}
@@ -210,13 +188,13 @@ func (f *orgSuite) foreignLink(t *testing.T) {
 	user := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleOwner, Email: "acct-foreign-" + tenant.TenantID + "@example.test"})
 	stranger := harness.SeedMember(t, harness.SeedTenant(t, "acct-stranger"), harness.MemberOpts{})
 	before := harness.SnapshotTenant(t, tenant.TenantID)
-	link, _ := f.requestDeleteLink(t, cookie(user.Cookie), user.UserID)
+	link := harness.RequestAccountDeleteLink(t, f.s, cookie(user.Cookie), user.UserID).DeleteAccountToken()
 
 	foreign := f.call(t, cookie(stranger.Cookie), http.MethodGet, "/api/auth/delete-user/callback?token="+link, nil)
 	if foreign.Status != http.StatusNotFound {
 		t.Errorf("link opened by another user -> %d, want 404: %s", foreign.Status, foreign.Body)
 	}
-	assertSame(t, "link rows", linkRowCount(t, link), 1)
+	assertSame(t, "link rows", harness.AccountLinkRows(t, link), 1)
 	assertSame(t, "users", len(harness.Rows[string](t, `select id from "user" where id = $1`, user.UserID)), 1)
 	assertSame(t, "marker", len(markerOf(t, tenant.TenantID)), 0)
 	harness.AssertUnchanged(t, tenant.TenantID, before)

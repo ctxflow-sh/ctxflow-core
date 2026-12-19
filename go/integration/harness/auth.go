@@ -57,11 +57,11 @@ var clientCounter atomic.Int64
 // address is in 10.<prefix>.x.y.
 func FromNewClient(prefix int) map[string]string {
 	n := int(clientCounter.Add(1) - 1)
-	return FromClient(prefix, n)
+	return fromClient(prefix, n)
 }
 
-// FromClient returns the headers of a request from the client address 10.<prefix>.<n/250>.<n%250+1>.
-func FromClient(prefix, n int) map[string]string {
+// fromClient returns the headers of a request from the client address 10.<prefix>.<n/250>.<n%250+1>.
+func fromClient(prefix, n int) map[string]string {
 	return map[string]string{"x-test-client-ip": fmt.Sprintf("10.%d.%d.%d", prefix, n/250, n%250+1)}
 }
 
@@ -88,3 +88,86 @@ func (s *Server) LoggedLink(t testing.TB, email, subject string) string {
 
 // HoursUntil returns how many hours from now the time at is.
 func HoursUntil(at time.Time) float64 { return time.Until(at).Hours() }
+
+// SignSession returns the Cookie header value of a session whose token is token, signed as the server does. Use it
+// for a session row inserted by hand (SeedMember does it for the sessions it seeds).
+func SignSession(token string) string { return sessionCookie(token) }
+
+// SessionBody is the part of GET /api/v1/auth/session that the tests read.
+type SessionBody struct {
+	User struct {
+		Email         string `json:"email"`
+		EmailVerified bool   `json:"emailVerified"`
+	} `json:"user"`
+	Session struct {
+		ActiveOrganizationID *string `json:"activeOrganizationId"`
+	} `json:"session"`
+}
+
+// NoOrganization is how SessionOrganizations shows a session with no active organization.
+const NoOrganization = "null"
+
+// SessionOrganizations lists the active organization of every session of a user, oldest session first, and
+// NoOrganization for a session with none.
+func SessionOrganizations(t testing.TB, userID string) []string {
+	t.Helper()
+	return Rows[string](t, `select coalesce(active_organization_id, 'null') from session where user_id = $1 order by created_at, id`, userID)
+}
+
+// VerificationRow is a row of the verification table.
+type VerificationRow struct {
+	Identifier string    `db:"identifier"`
+	Value      string    `db:"value"`
+	ExpiresAt  time.Time `db:"expires_at"`
+}
+
+// DeleteAccountRows lists the account delete links of a user (verification rows), oldest first.
+func DeleteAccountRows(t testing.TB, userID string) []VerificationRow {
+	t.Helper()
+	return Rows[VerificationRow](t, `select identifier, value, expires_at from verification
+		where identifier like 'delete-account-%' and value = $1 order by created_at`, userID)
+}
+
+// DeleteAccountToken is the token of the link in a DeleteAccountRows row.
+func (v VerificationRow) DeleteAccountToken() string {
+	return strings.TrimPrefix(v.Identifier, "delete-account-")
+}
+
+// RequestAccountDeleteLink asks for the account delete mail as cred, requires 200 and returns the newest link row.
+func RequestAccountDeleteLink(t testing.TB, s *Server, cred Credential, userID string) VerificationRow {
+	t.Helper()
+	if res := API(t, s, cred, http.MethodPost, "/api/v1/auth/delete-user", map[string]any{}); res.Status != http.StatusOK {
+		t.Fatalf("delete-user -> %d: %s", res.Status, res.Body)
+	}
+	rows := DeleteAccountRows(t, userID)
+	if len(rows) == 0 {
+		t.Fatal("no delete-account verification row")
+	}
+	return rows[len(rows)-1]
+}
+
+// AccountLinkRows counts the verification rows of an account delete link token.
+func AccountLinkRows(t testing.TB, token string) int {
+	t.Helper()
+	return len(Rows[int](t, `select 1 from verification where identifier = $1`, "delete-account-"+token))
+}
+
+// UserExists reports whether the user row exists.
+func UserExists(t testing.TB, userID string) bool {
+	t.Helper()
+	return len(Rows[int](t, `select 1 from "user" where id = $1`, userID)) > 0
+}
+
+// Find returns the first item of items for which match holds, and fails the test when there is none: a lookup that
+// must not pass when the item is missing.
+func Find[T any](t testing.TB, items []T, what string, match func(T) bool) T {
+	t.Helper()
+	for _, item := range items {
+		if match(item) {
+			return item
+		}
+	}
+	t.Fatalf("%s: not found among %d items", what, len(items))
+	var zero T
+	return zero
+}

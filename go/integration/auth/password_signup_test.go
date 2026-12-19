@@ -4,6 +4,7 @@ package auth
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,17 +77,6 @@ func sessionOf(t *testing.T, s *harness.Server, cookie string) harness.Resp {
 	return harness.Get(t, s, harness.Credential{Cookie: cookie}, "/api/v1/auth/session")
 }
 
-// sessionBody is the part of GET /api/v1/auth/session the cases read.
-type sessionBody struct {
-	User struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"emailVerified"`
-	} `json:"user"`
-	Session struct {
-		ActiveOrganizationID *string `json:"activeOrganizationId"`
-	} `json:"session"`
-}
-
 // assertErrorCode checks the status and the envelope code of a refusal.
 func assertErrorCode(t *testing.T, res harness.Resp, status int, code string) harness.Envelope {
 	t.Helper()
@@ -133,6 +123,12 @@ func TestPasswordSignUpGate(t *testing.T) {
 	t.Run("changes a password, revokes the other sessions and refuses a repeat", f.changePassword)
 }
 
+// verificationIdentifiers lists the identifiers of the verification rows, in a stable order.
+func (f *gateSuite) verificationIdentifiers(t *testing.T) []string {
+	t.Helper()
+	return harness.RowsOn[string](t, f.db, `select identifier from verification order by identifier`)
+}
+
 func (f *gateSuite) providers(t *testing.T) authProviders { return providersOf(t, f.s) }
 
 func (f *gateSuite) firstAdmin(t *testing.T) {
@@ -153,7 +149,7 @@ func (f *gateSuite) firstAdmin(t *testing.T) {
 	}
 
 	// Listed (any case): created verified, signed in.
-	verificationsBefore := harness.RowsOn[string](t, f.db, `select identifier from verification`)
+	verificationsBefore := f.verificationIdentifiers(t)
 	created := f.setup(t, account{Name: "Admin", Email: strings.ToUpper(adminEmail), Password: password})
 	if created.Status != http.StatusOK {
 		t.Fatalf("setup -> %d: %s", created.Status, created.Body)
@@ -176,7 +172,7 @@ func (f *gateSuite) firstAdmin(t *testing.T) {
 // assertAdminCreated checks the rows and the answers after the first admin was created.
 func (f *gateSuite) assertAdminCreated(t *testing.T, created harness.Resp, cookie string, verificationsBefore []string) {
 	t.Helper()
-	session := harness.Decode[sessionBody](t, sessionOf(t, f.s, cookie))
+	session := harness.Decode[harness.SessionBody](t, sessionOf(t, f.s, cookie))
 	if session.User.Email != adminEmail || !session.User.EmailVerified {
 		t.Errorf("session user %+v, want %s verified", session.User, adminEmail)
 	}
@@ -205,7 +201,7 @@ func (f *gateSuite) assertAdminCreated(t *testing.T, created harness.Resp, cooki
 			t.Errorf("%q returned %d rows, want 0", q, got)
 		}
 	}
-	if got := harness.RowsOn[string](t, f.db, `select identifier from verification`); len(got) != len(verificationsBefore) {
+	if got := f.verificationIdentifiers(t); !slices.Equal(got, verificationsBefore) {
 		t.Errorf("verification rows %v, want %v: the setup left some", got, verificationsBefore)
 	}
 	if body := harness.Decode[map[string]any](t, created); len(body) != 1 || body["userId"] != u.ID {
@@ -276,7 +272,7 @@ func (f *gateSuite) joinWithRightID(t *testing.T, a account, email, id string) {
 	if created.Status != http.StatusOK {
 		t.Fatalf("join -> %d: %s", created.Status, created.Body)
 	}
-	session := harness.Decode[sessionBody](t, sessionOf(t, f.s, created.SessionCookie()))
+	session := harness.Decode[harness.SessionBody](t, sessionOf(t, f.s, created.SessionCookie()))
 	if session.User.Email != email || !session.User.EmailVerified {
 		t.Errorf("session user %+v, want %s verified", session.User, email)
 	}
@@ -342,7 +338,7 @@ func (f *gateSuite) failedSignIn(t *testing.T) {
 	if ok.Status != http.StatusOK {
 		t.Fatalf("sign-in -> %d: %s", ok.Status, ok.Body)
 	}
-	if body := harness.Decode[sessionBody](t, ok); body.User.Email != adminEmail {
+	if body := harness.Decode[harness.SessionBody](t, ok); body.User.Email != adminEmail {
 		t.Errorf("sign-in user %q, want %s", body.User.Email, adminEmail)
 	}
 	// A user who has no password (a magic-link or social account).
@@ -351,12 +347,13 @@ func (f *gateSuite) failedSignIn(t *testing.T) {
 	if first.Status != http.StatusUnauthorized {
 		t.Fatalf("wrong password -> %d, want 401", first.Status)
 	}
-	for name, res := range map[string]harness.Resp{
-		"unknown email":   f.signIn(t, "nobody@example.test", password),
-		"no password set": f.signIn(t, "no-password@example.test", password),
+	for _, c := range []struct{ name, email string }{
+		{"unknown email", "nobody@example.test"},
+		{"no password set", "no-password@example.test"},
 	} {
+		res := f.signIn(t, c.email, password)
 		if res.Status != first.Status || string(res.Body) != string(first.Body) {
-			t.Errorf("%s: %d %s, want the answer of a wrong password: %d %s", name, res.Status, res.Body, first.Status, first.Body)
+			t.Errorf("%s: %d %s, want the answer of a wrong password: %d %s", c.name, res.Status, res.Body, first.Status, first.Body)
 		}
 	}
 }
@@ -379,22 +376,22 @@ func (f *gateSuite) activeOrganization(t *testing.T) {
 	mk("marked-older", "2025-01-01T00:00:00Z", true)
 	mk("live-newer", "2025-03-01T00:00:00Z", false)
 	otherSessions := harness.RowsOn[string](t, f.db, `select id from session where user_id <> $1 order by id`, userID)
-	verificationsBefore := harness.RowsOn[string](t, f.db, `select identifier from verification`)
+	verificationsBefore := f.verificationIdentifiers(t)
 
 	res := f.signIn(t, f.guest, password)
 	if res.Status != http.StatusOK {
 		t.Fatalf("sign-in -> %d: %s", res.Status, res.Body)
 	}
-	session := harness.Decode[sessionBody](t, sessionOf(t, f.s, res.SessionCookie()))
+	session := harness.Decode[harness.SessionBody](t, sessionOf(t, f.s, res.SessionCookie()))
 	if got := session.Session.ActiveOrganizationID; got == nil || *got != live {
 		t.Errorf("active organization %v, want %s", got, live)
 	}
 	// No verification, account or user change; other users' sessions stay.
-	if got := harness.RowsOn[string](t, f.db, `select identifier from verification`); len(got) != len(verificationsBefore) {
+	if got := f.verificationIdentifiers(t); !slices.Equal(got, verificationsBefore) {
 		t.Errorf("verification rows %v, want %v", got, verificationsBefore)
 	}
 	after := harness.RowsOn[string](t, f.db, `select id from session where user_id <> $1 order by id`, userID)
-	if strings.Join(after, ",") != strings.Join(otherSessions, ",") {
+	if !slices.Equal(after, otherSessions) {
 		t.Errorf("other sessions %v, want %v", after, otherSessions)
 	}
 	// A refused sign-in leaves no session.
@@ -402,7 +399,7 @@ func (f *gateSuite) activeOrganization(t *testing.T) {
 	if bad := f.signIn(t, f.guest, "wrong password at all"); bad.Status != http.StatusUnauthorized {
 		t.Errorf("wrong password -> %d, want 401", bad.Status)
 	}
-	if got := harness.RowsOn[string](t, f.db, `select id from session order by id`); strings.Join(got, ",") != strings.Join(sessionsBefore, ",") {
+	if got := harness.RowsOn[string](t, f.db, `select id from session order by id`); !slices.Equal(got, sessionsBefore) {
 		t.Errorf("sessions %v after a refused sign-in, want %v", got, sessionsBefore)
 	}
 }

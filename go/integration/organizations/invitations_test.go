@@ -212,15 +212,9 @@ func (f *invSuite) acceptByWrongUser(t *testing.T, st *invitedState) {
 	assertSame(t, "members after a wrong accept", memberRows(t, st.tenant.TenantID), st.membersBefore)
 }
 
-// sessionOrgs lists the active organization of every session of a user.
-func sessionOrgs(t *testing.T, userID string) []*string {
-	t.Helper()
-	return harness.Rows[*string](t, `select active_organization_id from session where user_id = $1 order by id`, userID)
-}
-
 func (f *invSuite) acceptByRecipient(t *testing.T, st *invitedState, g grants) {
 	t.Helper()
-	otherSessions := sessionOrgs(t, st.other.UserID)
+	otherSessions := harness.SessionOrganizations(t, st.other.UserID)
 	res := f.call(t, cookie(st.invitee.Cookie), http.MethodPost, authOrg+"/accept-invitation", map[string]any{"invitationId": st.id})
 	if res.Status != http.StatusOK {
 		t.Fatalf("accept -> %d: %s", res.Status, res.Body)
@@ -239,8 +233,8 @@ func (f *invSuite) acceptByRecipient(t *testing.T, st *invitedState, g grants) {
 	wantMembers := append(slices.Clone(st.membersBefore), st.invitee.UserID+":viewer")
 	slices.Sort(wantMembers)
 	assertSame(t, "members after the accept", memberRows(t, st.tenant.TenantID), wantMembers)
-	assertSame(t, "the session of the invitee", sessionOrgs(t, st.invitee.UserID), []*string{&st.tenant.TenantID})
-	assertSame(t, "the sessions of the other user", sessionOrgs(t, st.other.UserID), otherSessions)
+	assertSame(t, "the session of the invitee", harness.SessionOrganizations(t, st.invitee.UserID), []string{st.tenant.TenantID})
+	assertSame(t, "the sessions of the other user", harness.SessionOrganizations(t, st.other.UserID), otherSessions)
 	// The invitee's OAuth grants for the inviting organization are revoked; the rest stay.
 	assertSame(t, "OAuth grants after the accept", g.remaining(t), g.keep)
 	f.readBackAccepted(t, st)
@@ -249,7 +243,7 @@ func (f *invSuite) acceptByRecipient(t *testing.T, st *invitedState, g grants) {
 func (f *invSuite) readBackAccepted(t *testing.T, st *invitedState) {
 	t.Helper()
 	session := f.call(t, cookie(st.invitee.Cookie), http.MethodGet, "/api/v1/auth/session", nil)
-	if body := harness.Decode[sessionBody](t, session); body.Session.ActiveOrganizationID == nil || *body.Session.ActiveOrganizationID != st.tenant.TenantID {
+	if body := harness.Decode[harness.SessionBody](t, session); body.Session.ActiveOrganizationID == nil || *body.Session.ActiveOrganizationID != st.tenant.TenantID {
 		t.Errorf("session %s, want active in %s", session.Body, st.tenant.TenantID)
 	}
 	orgs := f.call(t, cookie(st.invitee.Cookie), http.MethodGet, authOrg+"/list", nil)
@@ -263,13 +257,6 @@ func (f *invSuite) readBackAccepted(t *testing.T, st *invitedState) {
 	if res := preview(t, f.s, st.id); res.Status != http.StatusNotFound {
 		t.Errorf("preview of an accepted invitation -> %d, want 404", res.Status)
 	}
-}
-
-// sessionBody is the part of GET /api/v1/auth/session the cases read.
-type sessionBody struct {
-	Session struct {
-		ActiveOrganizationID *string `json:"activeOrganizationId"`
-	} `json:"session"`
 }
 
 func (f *invSuite) acceptAgain(t *testing.T, st *invitedState) {
@@ -288,7 +275,7 @@ func (f *invSuite) cancel(t *testing.T) {
 	id := idOf(t, f.invite(t, cookie(owner.Cookie), invitee.Email, harness.RoleMember))
 	siblingBefore := invitationOf(t, idOf(t, sibling))
 	membersBefore := memberRows(t, tenant.TenantID)
-	sessionsBefore := sessionOrgs(t, invitee.UserID)
+	sessionsBefore := harness.SessionOrganizations(t, invitee.UserID)
 
 	res := f.call(t, cookie(adminMember.Cookie), http.MethodPost, authOrg+"/cancel-invitation", map[string]any{"invitationId": id})
 	if body := harness.Decode[map[string]any](t, res); res.Status != http.StatusOK || body["id"] != id || body["status"] != "canceled" {
@@ -300,7 +287,7 @@ func (f *invSuite) cancel(t *testing.T) {
 	// Must not change: other invitations, members, sessions.
 	assertSame(t, "the other invitation", invitationOf(t, siblingBefore.ID), siblingBefore)
 	assertSame(t, "members", memberRows(t, tenant.TenantID), membersBefore)
-	assertSame(t, "the sessions of the invitee", sessionOrgs(t, invitee.UserID), sessionsBefore)
+	assertSame(t, "the sessions of the invitee", harness.SessionOrganizations(t, invitee.UserID), sessionsBefore)
 
 	// Read back: preview 404, accept 400.
 	if res := preview(t, f.s, id); res.Status != http.StatusNotFound {

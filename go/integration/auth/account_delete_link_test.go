@@ -4,7 +4,6 @@ package auth
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
@@ -24,18 +23,6 @@ func TestAccountDeleteByLink(t *testing.T) {
 	t.Run("a link issued to user A and used by user B is refused and stays usable by A", f.foreignLink)
 }
 
-// requestLink requests the account delete mail and returns the token of its link (read from the verification row).
-func (f *deleteLinkSuite) requestLink(t *testing.T, m harness.Member) string {
-	t.Helper()
-	res := harness.API(t, f.s, harness.Credential{Cookie: m.Cookie}, http.MethodPost, authBase+"/delete-user", map[string]any{})
-	if res.Status != http.StatusOK {
-		t.Fatalf("delete-user -> %d: %s", res.Status, res.Body)
-	}
-	identifier := harness.One[string](t, `select identifier from verification
-		where identifier like 'delete-account-%' and value = $1 order by created_at desc limit 1`, m.UserID)
-	return strings.TrimPrefix(identifier, "delete-account-")
-}
-
 func (f *deleteLinkSuite) openLink(t *testing.T, m harness.Member, token string) harness.Resp {
 	t.Helper()
 	return harness.Get(t, f.s, harness.Credential{Cookie: m.Cookie}, "/api/auth/delete-user/callback?token="+token)
@@ -48,16 +35,6 @@ func (f *deleteLinkSuite) setRole(t *testing.T, owner harness.Member, memberID s
 	if res.Status != http.StatusOK {
 		t.Fatalf("update-member-role %s -> %d: %s", role, res.Status, res.Body)
 	}
-}
-
-func userExists(t *testing.T, userID string) bool {
-	t.Helper()
-	return len(harness.Rows[int](t, `select 1 from "user" where id = $1`, userID)) > 0
-}
-
-func linkRows(t *testing.T, token string) int {
-	t.Helper()
-	return len(harness.Rows[int](t, `select 1 from verification where identifier = $1`, "delete-account-"+token))
 }
 
 func (f *deleteLinkSuite) assertSessionGone(t *testing.T, m harness.Member) {
@@ -75,8 +52,8 @@ func (f *deleteLinkSuite) blockedLink(t *testing.T) {
 
 	// With a co-owner the request is accepted and a link is issued.
 	f.setRole(t, owner, otherMember, harness.RoleOwner)
-	token := f.requestLink(t, owner)
-	if got := linkRows(t, token); got != 1 {
+	token := harness.RequestAccountDeleteLink(t, f.s, harness.Credential{Cookie: owner.Cookie}, owner.UserID).DeleteAccountToken()
+	if got := harness.AccountLinkRows(t, token); got != 1 {
 		t.Fatalf("%d link rows, want 1", got)
 	}
 
@@ -86,7 +63,7 @@ func (f *deleteLinkSuite) blockedLink(t *testing.T) {
 		t.Fatalf("blocked link -> %d, want 409: %s", res.Status, res.Body)
 	}
 	// Nothing is deleted and the link is not burnt.
-	if !userExists(t, owner.UserID) || linkRows(t, token) != 1 {
+	if !harness.UserExists(t, owner.UserID) || harness.AccountLinkRows(t, token) != 1 {
 		t.Error("the user or the link is gone after a refused link")
 	}
 	if got := harness.Rows[int](t, `select 1 from organization_deletion where tenant_id = $1`, tenant.TenantID); len(got) != 0 {
@@ -102,7 +79,7 @@ func (f *deleteLinkSuite) blockedLink(t *testing.T) {
 	if res := f.openLink(t, owner, token); res.Status != http.StatusOK {
 		t.Fatalf("link -> %d, want 200: %s", res.Status, res.Body)
 	}
-	if userExists(t, owner.UserID) || linkRows(t, token) != 0 {
+	if harness.UserExists(t, owner.UserID) || harness.AccountLinkRows(t, token) != 0 {
 		t.Error("the user or the link is still there after the delete")
 	}
 	// The session of the deleted user is gone, and the organization stays.
@@ -115,21 +92,21 @@ func (f *deleteLinkSuite) blockedLink(t *testing.T) {
 func (f *deleteLinkSuite) foreignLink(t *testing.T) {
 	a := harness.SeedMember(t, harness.SeedTenant(t, "adl-a"), harness.MemberOpts{Role: harness.RoleOwner})
 	b := harness.SeedMember(t, harness.SeedTenant(t, "adl-b"), harness.MemberOpts{Role: harness.RoleOwner})
-	token := f.requestLink(t, a)
+	token := harness.RequestAccountDeleteLink(t, f.s, harness.Credential{Cookie: a.Cookie}, a.UserID).DeleteAccountToken()
 
 	stolen := f.openLink(t, b, token)
 	if stolen.Status < 400 || stolen.Status >= 500 {
 		t.Errorf("link of A opened by B -> %d, want a 4xx", stolen.Status)
 	}
 	// Neither user is deleted and the link is not burnt.
-	if !userExists(t, a.UserID) || !userExists(t, b.UserID) || linkRows(t, token) != 1 {
+	if !harness.UserExists(t, a.UserID) || !harness.UserExists(t, b.UserID) || harness.AccountLinkRows(t, token) != 1 {
 		t.Error("a user or the link is gone after the link of A was opened by B")
 	}
 
 	if res := f.openLink(t, a, token); res.Status != http.StatusOK {
 		t.Fatalf("link opened by A -> %d, want 200: %s", res.Status, res.Body)
 	}
-	if userExists(t, a.UserID) || !userExists(t, b.UserID) {
+	if harness.UserExists(t, a.UserID) || !harness.UserExists(t, b.UserID) {
 		t.Error("A must be deleted and B kept")
 	}
 	f.assertSessionGone(t, a)

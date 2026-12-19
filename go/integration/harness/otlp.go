@@ -440,3 +440,10 @@ func IngestTrace(t testing.TB, s *Server, label, traceID string, spans []SpanSpe
 	}
 	return IngestedTrace{Tenant: tenant, Cookie: SeedSession(t, tenant), TraceID: traceID}
 }
+
+// PostOneSpan posts a request with one span to /v1/traces with the ingest key secret and returns the HTTP status.
+func PostOneSpan(t testing.TB, s *Server, secret string) int {
+	t.Helper()
+	body := RequestBody("it", NewSpan(SpanOptions{Name: "one-span", Trace: 1, Span: 1}))
+	return PostTraces(t, s, secret, body).Status
+}

@@ -14,12 +14,6 @@ func MemberID(t testing.TB, tenantID, userID string) string {
 	return One[string](t, `select id from member where organization_id = $1 and user_id = $2`, tenantID, userID)
 }
 
-// UserIDOf returns the id of the user with email.
-func UserIDOf(t testing.TB, email string) string {
-	t.Helper()
-	return One[string](t, `select id from "user" where email = $1`, email)
-}
-
 // InvitationOpts describes an invitation row for SeedInvitation; the zero value is a pending invitation for a
 // member that expires in one day.
 type InvitationOpts struct {
@@ -54,14 +48,3 @@ func SeedInvitationOn(t testing.TB, db *pgxpool.Pool, tenantID string, o Invitat
 		id, tenantID, o.Email, o.Status, o.Expires, o.InviterID)
 	return id
 }
-
-// PostOneSpan posts a request with one span to /v1/traces with the ingest key secret and returns the HTTP status.
-func PostOneSpan(t testing.TB, s *Server, secret string) int {
-	t.Helper()
-	body := RequestBody("it", NewSpan(SpanOptions{Name: "one-span", Trace: 1, Span: 1}))
-	return PostTraces(t, s, secret, body).Status
-}
-
-// SignSession returns the Cookie header value of a session whose token is token, signed as the server does. Use it
-// for a session row inserted by hand (SeedMember does it for the sessions it seeds).
-func SignSession(token string) string { return sessionCookie(token) }

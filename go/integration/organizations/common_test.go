@@ -5,6 +5,8 @@ package organizations
 import (
 	"net/http"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
@@ -83,7 +85,7 @@ func bearerCredentials(t *testing.T, org harness.WorldOrg) []harness.NamedCreden
 	t.Helper()
 	var out []harness.NamedCredential
 	for _, c := range harness.AllCredentials(org) {
-		if len(c.Name) < 7 || c.Name[:7] != "cookie:" {
+		if !strings.HasPrefix(c.Name, "cookie:") {
 			out = append(out, c)
 		}
 	}
@@ -121,10 +123,39 @@ func invitationOf(t *testing.T, id string) invitationRow {
 	return rows[0]
 }
 
-// memberRows lists "user:role" of the members of an organization, by user.
+// memberRows lists "user:role" of the members of an organization, sorted in Go (the database collation may order the
+// ids differently from a byte comparison).
 func memberRows(t *testing.T, tenantID string) []string {
 	t.Helper()
-	return harness.Rows[string](t, `select user_id || ':' || role from member where organization_id = $1 order by user_id`, tenantID)
+	rows := harness.Rows[string](t, `select user_id || ':' || role from member where organization_id = $1`, tenantID)
+	slices.Sort(rows)
+	return rows
+}
+
+// namedResp is the answer of a call with the name of the case it belongs to, for tables that run several calls.
+type namedResp struct {
+	name string
+	res  harness.Resp
+}
+
+// namedQuery is a count query with a name, for assertNoRows.
+type namedQuery struct{ name, sql string }
+
+// assertNoRows fails for every query whose count with arg is not 0.
+func assertNoRows(t *testing.T, arg string, queries []namedQuery) {
+	t.Helper()
+	for _, q := range queries {
+		if got := harness.One[int](t, q.sql, arg); got != 0 {
+			t.Errorf("%s: %d rows left, want 0", q.name, got)
+		}
+	}
+}
+
+// sortedCopy returns a sorted copy of a list of ids.
+func sortedCopy(items []string) []string {
+	out := slices.Clone(items)
+	slices.Sort(out)
+	return out
 }
 
 // assertSame fails when got and want differ.

@@ -130,12 +130,15 @@ func (f *membersSuite) lastOwner(t *testing.T) {
 	ownerMember := harness.MemberID(t, tenant.TenantID, owner.UserID)
 	before := harness.SnapshotTenant(t, tenant.TenantID)
 
-	for route, body := range map[string]map[string]any{
-		"update-member-role": {"memberId": ownerMember, "role": "admin"},
-		"remove-member":      {"memberIdOrEmail": ownerMember},
-		"leave":              {"organizationId": tenant.TenantID},
+	for _, c := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"update-member-role", map[string]any{"memberId": ownerMember, "role": "admin"}},
+		{"remove-member", map[string]any{"memberIdOrEmail": ownerMember}},
+		{"leave", map[string]any{"organizationId": tenant.TenantID}},
 	} {
-		assertDomainRefused(t, f.post(t, cookie(owner.Cookie), authOrg+"/"+route, body), http.StatusConflict, "needs at least one owner")
+		assertDomainRefused(t, f.post(t, cookie(owner.Cookie), authOrg+"/"+c.name, c.body), http.StatusConflict, "needs at least one owner")
 	}
 	if got := roleOf(t, ownerMember); got != "owner" {
 		t.Errorf("the owner is now %q, want owner", got)
@@ -154,14 +157,14 @@ func (f *membersSuite) adminLimits(t *testing.T) {
 		return f.post(t, cookie(m.Cookie), authOrg+"/update-member-role", map[string]any{"memberId": id, "role": role})
 	}
 
-	for name, res := range map[string]harness.Resp{
-		"demote the owner":   change(adminM, ownerMember, harness.RoleMember),
-		"grant owner":        change(adminM, plainMember, harness.RoleOwner),
-		"make oneself owner": change(adminM, adminMember, harness.RoleOwner),
-		"remove the owner":   f.post(t, cookie(adminM.Cookie), authOrg+"/remove-member", map[string]any{"memberIdOrEmail": ownerMember}),
+	for _, c := range []namedResp{
+		{"demote the owner", change(adminM, ownerMember, harness.RoleMember)},
+		{"grant owner", change(adminM, plainMember, harness.RoleOwner)},
+		{"make oneself owner", change(adminM, adminMember, harness.RoleOwner)},
+		{"remove the owner", f.post(t, cookie(adminM.Cookie), authOrg+"/remove-member", map[string]any{"memberIdOrEmail": ownerMember})},
 	} {
-		if res.Status != http.StatusForbidden {
-			t.Errorf("admin tries to %s -> %d, want 403", name, res.Status)
+		if c.res.Status != http.StatusForbidden {
+			t.Errorf("admin tries to %s -> %d, want 403", c.name, c.res.Status)
 		}
 	}
 	assertSame(t, "roles", memberRoles(t, tenant.TenantID, false), map[string]string{ownerMember: "owner", adminMember: "admin", plainMember: "member"})
@@ -198,13 +201,13 @@ func (f *membersSuite) lowRolesRefused(t *testing.T, role harness.Role) {
 	other := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleViewer})
 	otherMember := harness.MemberID(t, tenant.TenantID, other.UserID)
 
-	for name, res := range map[string]harness.Resp{
-		"role change": f.post(t, cookie(actor.Cookie), authOrg+"/update-member-role", map[string]any{"memberId": otherMember, "role": "admin"}),
-		"removal":     f.post(t, cookie(actor.Cookie), authOrg+"/remove-member", map[string]any{"memberIdOrEmail": otherMember}),
-		"transfer":    f.post(t, cookie(actor.Cookie), orgAPI+"/transfer-ownership", map[string]any{"memberId": otherMember}),
+	for _, c := range []namedResp{
+		{"role change", f.post(t, cookie(actor.Cookie), authOrg+"/update-member-role", map[string]any{"memberId": otherMember, "role": "admin"})},
+		{"removal", f.post(t, cookie(actor.Cookie), authOrg+"/remove-member", map[string]any{"memberIdOrEmail": otherMember})},
+		{"transfer", f.post(t, cookie(actor.Cookie), orgAPI+"/transfer-ownership", map[string]any{"memberId": otherMember})},
 	} {
-		if res.Status != http.StatusForbidden {
-			t.Errorf("%s by a %s -> %d, want 403", name, role, res.Status)
+		if c.res.Status != http.StatusForbidden {
+			t.Errorf("%s by a %s -> %d, want 403", c.name, role, c.res.Status)
 		}
 	}
 	if got := roleOf(t, otherMember); got != "viewer" {
@@ -250,7 +253,7 @@ func (f *membersSuite) closedSignUp(t *testing.T) {
 // activeOrgOf reads the active organization of a session.
 func (f *membersSuite) activeOrgOf(t *testing.T, cookieValue string) *string {
 	t.Helper()
-	return harness.Decode[sessionBody](t, harness.Get(t, f.s, cookie(cookieValue), "/api/v1/auth/session")).Session.ActiveOrganizationID
+	return harness.Decode[harness.SessionBody](t, harness.Get(t, f.s, cookie(cookieValue), "/api/v1/auth/session")).Session.ActiveOrganizationID
 }
 
 func (f *membersSuite) assertActiveOrg(t *testing.T, what, cookieValue string, want *string) {
@@ -303,7 +306,7 @@ func (f *membersSuite) leave(t *testing.T, tenant harness.Tenant, leaver harness
 	if got := roleOf(t, leaverMember); got != "" {
 		t.Errorf("the leaver is still a %s", got)
 	}
-	assertSame(t, "sessions of the leaver", sessionOrgs(t, leaver.UserID), []*string{nil})
+	assertSame(t, "sessions of the leaver", harness.SessionOrganizations(t, leaver.UserID), []string{harness.NoOrganization})
 	if got := roleOf(t, targetMember); got != "admin" {
 		t.Errorf("the other member is %q, want admin", got)
 	}
@@ -336,7 +339,7 @@ func (f *membersSuite) removeByEmail(t *testing.T, owner, target harness.Member,
 		t.Errorf("GET /projects as the removed member -> %d, want 403", gone.Status)
 	}
 	// The refused tenant request clears the stale active org.
-	assertSame(t, "sessions of the removed member", sessionOrgs(t, target.UserID), []*string{nil})
+	assertSame(t, "sessions of the removed member", harness.SessionOrganizations(t, target.UserID), []string{harness.NoOrganization})
 	if list := harness.Get(t, f.s, cookie(owner.Cookie), authOrg+"/list-members"); strings.Contains(string(list.Body), target.UserID) {
 		t.Errorf("list-members still shows the removed member: %s", list.Body)
 	}
@@ -380,8 +383,8 @@ func (f *membersSuite) lowRolesAreForbidden(t *testing.T) {
 
 func (f *membersSuite) noSessionIsRefused(t *testing.T) {
 	cases := []struct {
-		route string
-		body  map[string]any
+		name string
+		body map[string]any
 	}{
 		{"update-member-role", map[string]any{"memberId": "x", "role": "admin"}},
 		{"remove-member", map[string]any{"memberIdOrEmail": "x"}},
@@ -389,9 +392,9 @@ func (f *membersSuite) noSessionIsRefused(t *testing.T) {
 		{"set-active", map[string]any{"organizationId": f.w.A.Tenant.TenantID}},
 	}
 	for _, c := range cases {
-		t.Run(c.route+" with no session gets 401 UNAUTHORIZED and A and B are unchanged", func(t *testing.T) {
+		t.Run(c.name+" with no session gets 401 UNAUTHORIZED and A and B are unchanged", func(t *testing.T) {
 			before := snapshotsOf(t, f.w)
-			assertRefused(t, f.post(t, harness.Anonymous, authOrg+"/"+c.route, c.body), http.StatusUnauthorized, "UNAUTHORIZED")
+			assertRefused(t, f.post(t, harness.Anonymous, authOrg+"/"+c.name, c.body), http.StatusUnauthorized, "UNAUTHORIZED")
 			assertBothUnchanged(t, f.w, before)
 		})
 	}
@@ -436,20 +439,20 @@ func (f *membersSuite) otherOrganizationIsRefused(t *testing.T) {
 // cancel-invitation are in invitations_test.go, which varies the client address).
 func (f *membersSuite) bearerIsRefused(t *testing.T) {
 	cases := []struct {
-		route string
-		body  map[string]any
+		name string
+		body map[string]any
 	}{
 		{"update-member-role", map[string]any{"memberId": "x", "role": "admin"}},
 		{"remove-member", map[string]any{"memberIdOrEmail": "x"}},
 		{"set-active", map[string]any{"organizationId": "x"}},
 	}
 	for _, c := range cases {
-		t.Run(c.route+" with a Bearer credential gets 401 UNAUTHORIZED and A and B are unchanged", func(t *testing.T) {
+		t.Run(c.name+" with a Bearer credential gets 401 UNAUTHORIZED and A and B are unchanged", func(t *testing.T) {
 			before := snapshotsOf(t, f.w)
 			for _, cred := range bearerCredentials(t, f.w.A) {
-				res := f.post(t, cred.Credential, authOrg+"/"+c.route, c.body)
+				res := f.post(t, cred.Credential, authOrg+"/"+c.name, c.body)
 				if got := harness.AssertAuthError(t, res, http.StatusUnauthorized); got.Code != "UNAUTHORIZED" {
-					t.Errorf("%s %s: code %s, want UNAUTHORIZED", c.route, cred.Name, got.Code)
+					t.Errorf("%s %s: code %s, want UNAUTHORIZED", c.name, cred.Name, got.Code)
 				}
 			}
 			assertBothUnchanged(t, f.w, before)

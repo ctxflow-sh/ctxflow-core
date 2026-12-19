@@ -67,9 +67,9 @@ type lifecycleState struct {
 	other   harness.Tenant
 	// projectQ is a second project, deleted on its own first.
 	projectQ  string
-	qDeleted  *time.Time
+	qDeleted  time.Time
 	handKey   string
-	handKeyAt *time.Time
+	handKeyAt time.Time
 	invited   string
 	bBefore   harness.TenantSnapshot
 	otherSnap harness.TenantSnapshot
@@ -107,14 +107,11 @@ func (f *orgSuite) prepareLifecycle(t *testing.T) *lifecycleState {
 	created.ValidateContract(t)
 	st.projectQ = idOf(t, created)
 	f.ok(t, st.owner, http.MethodDelete, projectsPath+"/"+st.projectQ, nil)
-	st.qDeleted = deletedAt(projectsOf(t, st.tid), st.projectQ)
-	if st.qDeleted == nil {
-		t.Fatal("the project deleted on its own has no deletion time")
-	}
+	st.qDeleted = requireTime(t, "the project deleted on its own", deletedAt(t, projectsOf(t, st.tid), st.projectQ))
 	keys := fmt.Sprintf("%s/%s/environments/%s/api-keys", projectsPath, a.ProjectID, a.EnvironmentID)
 	st.handKey = idOf(t, f.ok(t, st.owner, http.MethodPost, keys, map[string]any{"name": "hand"}))
 	f.ok(t, st.owner, http.MethodPost, keys+"/"+st.handKey+"/revoke", map[string]any{})
-	st.handKeyAt = revokedAt(keysOf(t, st.tid), st.handKey)
+	st.handKeyAt = requireTime(t, "the key revoked by hand", deletedAt(t, keysOf(t, st.tid), st.handKey))
 	if got := f.ingest(t, w.A.IngestKey); got != http.StatusOK {
 		t.Fatalf("ingest -> %d, want 200", got)
 	}
@@ -153,11 +150,9 @@ func (f *orgSuite) assertLiveImpact(t *testing.T, st *lifecycleState) {
 func (f *orgSuite) deleteOrganization(t *testing.T, st *lifecycleState) {
 	t.Helper()
 	// the owner's sessions before: A and the other organization
-	wantSessions := []string{st.other.TenantID, st.tid}
-	slices.Sort(wantSessions)
-	assertSame(t, "the sessions of the owner", activeOrgs(t, st.ownerID), wantSessions)
-	st.members = jsonRows(t, `select to_jsonb(m)::text from member m where organization_id = $1 order by id`, st.tid)
-	st.apikeys = jsonRows(t, `select to_jsonb(a)::text from apikey a where reference_id = $1 order by id`, st.tid)
+	assertSame(t, "the sessions of the owner", sortedCopy(harness.SessionOrganizations(t, st.ownerID)), sortedCopy([]string{st.other.TenantID, st.tid}))
+	st.members = harness.Rows[string](t, `select to_jsonb(m)::text from member m where organization_id = $1 order by id`, st.tid)
+	st.apikeys = harness.Rows[string](t, `select to_jsonb(a)::text from apikey a where reference_id = $1 order by id`, st.tid)
 	st.otherSnap = harness.SnapshotTenant(t, st.other.TenantID)
 
 	res := f.ok(t, st.owner, http.MethodDelete, orgAPI, nil)
@@ -187,26 +182,20 @@ func (f *orgSuite) assertCascade(t *testing.T, st *lifecycleState) {
 	t.Helper()
 	at := st.marker.RequestedAt
 	projects := projectsOf(t, st.tid)
-	if got := deletedAt(projects, st.tenant.ProjectID); got == nil || !got.Equal(at) {
+	if got := deletedAt(t, projects, st.tenant.ProjectID); got == nil || !got.Equal(at) {
 		t.Errorf("project deleted at %v, want %v", got, at)
 	}
-	if got := deletedAt(projects, st.projectQ); got == nil || !got.Equal(*st.qDeleted) {
+	if got := deletedAt(t, projects, st.projectQ); got == nil || !got.Equal(st.qDeleted) {
 		t.Errorf("the early project deleted at %v, want %v", got, st.qDeleted)
 	}
-	var envs []*time.Time
-	for _, e := range envsOf(t, st.tid) {
-		if e.ProjectID == st.tenant.ProjectID {
-			envs = append(envs, e.DeletedAt)
-		}
-	}
-	if !allAt(envs, at) {
+	if envs := environmentTimes(t, st.tid, st.tenant.ProjectID); !allAt(envs, at) {
 		t.Errorf("environments deleted at %v, want %v", envs, at)
 	}
 	keys := keysOf(t, st.tid)
-	if got := revokedAt(keys, st.tenant.KeyID); got == nil || !got.Equal(at) {
+	if got := deletedAt(t, keys, st.tenant.KeyID); got == nil || !got.Equal(at) {
 		t.Errorf("key revoked at %v, want %v", got, at)
 	}
-	if got := revokedAt(keys, st.handKey); got == nil || !got.Equal(*st.handKeyAt) {
+	if got := deletedAt(t, keys, st.handKey); got == nil || !got.Equal(st.handKeyAt) {
 		t.Errorf("hand-revoked key at %v, want %v", got, st.handKeyAt)
 	}
 	requested := orgAudit(t, st.tid, "requested")
@@ -224,12 +213,12 @@ func (f *orgSuite) assertKeptAndMoved(t *testing.T, st *lifecycleState) {
 	if got := harness.One[string](t, `select status from invitation where id = $1`, st.invited); got != "canceled" {
 		t.Errorf("invitation status %s, want canceled", got)
 	}
-	assertSame(t, "members", jsonRows(t, `select to_jsonb(m)::text from member m where organization_id = $1 order by id`, st.tid), st.members)
-	assertSame(t, "service keys", jsonRows(t, `select to_jsonb(a)::text from apikey a where reference_id = $1 order by id`, st.tid), st.apikeys)
+	assertSame(t, "members", harness.Rows[string](t, `select to_jsonb(m)::text from member m where organization_id = $1 order by id`, st.tid), st.members)
+	assertSame(t, "service keys", harness.Rows[string](t, `select to_jsonb(a)::text from apikey a where reference_id = $1 order by id`, st.tid), st.apikeys)
 	// the owner's moved to the other organization, everyone else's cleared
-	assertSame(t, "the sessions of the owner", activeOrgs(t, st.ownerID), []string{st.other.TenantID, st.other.TenantID})
+	assertSame(t, "the sessions of the owner", harness.SessionOrganizations(t, st.ownerID), []string{st.other.TenantID, st.other.TenantID})
 	for _, role := range []harness.Role{harness.RoleAdmin, harness.RoleMember, harness.RoleViewer} {
-		assertSame(t, string(role)+" sessions", activeOrgs(t, st.w.A.UserIDs[role]), []string{"null"})
+		assertSame(t, string(role)+" sessions", harness.SessionOrganizations(t, st.w.A.UserIDs[role]), []string{harness.NoOrganization})
 	}
 	harness.AssertUnchanged(t, st.w.B.Tenant.TenantID, st.bBefore)
 	assertSame(t, "tables changed in the other organization", harness.ChangedTables(st.otherSnap, harness.SnapshotTenant(t, st.other.TenantID)), []string{"session"})
@@ -240,9 +229,10 @@ func (f *orgSuite) readBackAfterDelete(t *testing.T, st *lifecycleState) {
 	at := st.marker.RequestedAt
 	want := []pendingOrg{{ID: st.tid, RequestedAt: at.UTC().Format(msISO), PurgeAfter: at.Add(7 * day).UTC().Format(msISO)}}
 	got := deletedList(t, f.s, st.owner)
-	if len(got) == 1 {
-		want[0].Name = got[0].Name
+	if len(got) != 1 || got[0].Name == "" {
+		t.Fatalf("deleted list %+v, want one organization with a name", got)
 	}
+	want[0].Name = got[0].Name
 	assertSame(t, "deleted list", got, want)
 	assertSame(t, "deleted list of an admin", deletedList(t, f.s, cookieOf(st.w.A, harness.RoleAdmin)), []pendingOrg{})
 
@@ -273,14 +263,14 @@ func (f *orgSuite) assertStaleSession(t *testing.T, st *lifecycleState) {
 	viewer := st.w.A.UserIDs[harness.RoleViewer]
 	harness.Exec(t, `update session set active_organization_id = $1 where user_id = $2`, st.tid, viewer)
 	assertEnvelopeCode(t, f.call(t, cookieOf(st.w.A, harness.RoleViewer), http.MethodGet, projectsPath, nil), http.StatusForbidden, "FORBIDDEN")
-	assertSame(t, "the viewer sessions", activeOrgs(t, viewer), []string{"null"})
+	assertSame(t, "the viewer sessions", harness.SessionOrganizations(t, viewer), []string{harness.NoOrganization})
 	// Deleting it again from such a session: 403 "This organization was deleted", nothing is written (one `requested`
 	// row, the marker is the same).
 	harness.Exec(t, `update session set active_organization_id = $1 where user_id = $2 and active_organization_id = $3`, st.tid, st.ownerID, st.other.TenantID)
 	assertEnvelopeCode(t, f.call(t, st.owner, http.MethodDelete, orgAPI, nil), http.StatusForbidden, "FORBIDDEN")
 	assertSame(t, "the marker", markerOf(t, st.tid), []markerRow{st.marker})
 	// only the session of this request is cleared; the owner's other session still points at it
-	assertSame(t, "the sessions of the owner", activeOrgs(t, st.ownerID), []string{st.tid, "null"})
+	assertSame(t, "the sessions of the owner", sortedCopy(harness.SessionOrganizations(t, st.ownerID)), sortedCopy([]string{st.tid, harness.NoOrganization}))
 	if got := f.ingest(t, st.w.A.IngestKey); got != http.StatusUnauthorized {
 		t.Errorf("ingest in a deleted organization -> %d, want 401", got)
 	}
@@ -292,13 +282,13 @@ func (f *orgSuite) refuseRestore(t *testing.T, st *lifecycleState) {
 	t.Helper()
 	body := map[string]any{"organizationId": st.tid}
 	cancelledBefore := orgAudit(t, st.tid, "cancelled")
-	for name, res := range map[string]harness.Resp{
-		"admin":    f.call(t, cookieOf(st.w.A, harness.RoleAdmin), http.MethodPost, orgAPI+"/restore", body),
-		"stranger": f.call(t, cookieOf(st.w.B, harness.RoleOwner), http.MethodPost, orgAPI+"/restore", body),
-		"unknown":  f.call(t, st.owner, http.MethodPost, orgAPI+"/restore", map[string]any{"organizationId": "org-missing"}),
+	for _, c := range []namedResp{
+		{"admin", f.call(t, cookieOf(st.w.A, harness.RoleAdmin), http.MethodPost, orgAPI+"/restore", body)},
+		{"stranger", f.call(t, cookieOf(st.w.B, harness.RoleOwner), http.MethodPost, orgAPI+"/restore", body)},
+		{"unknown", f.call(t, st.owner, http.MethodPost, orgAPI+"/restore", map[string]any{"organizationId": "org-missing"})},
 	} {
-		if got := harness.AssertEnvelope(t, res, http.StatusForbidden); got.Code != "FORBIDDEN" {
-			t.Errorf("restore by %s: code %s, want FORBIDDEN", name, got.Code)
+		if got := harness.AssertEnvelope(t, c.res, http.StatusForbidden); got.Code != "FORBIDDEN" {
+			t.Errorf("restore by %s: code %s, want FORBIDDEN", c.name, got.Code)
 		}
 	}
 	assertSame(t, "the marker", markerOf(t, st.tid), []markerRow{st.marker})
@@ -315,23 +305,23 @@ func (f *orgSuite) restore(t *testing.T, st *lifecycleState) {
 		t.Errorf("the marker is still there: %+v", got)
 	}
 	projects := projectsOf(t, st.tid)
-	if got := deletedAt(projects, st.tenant.ProjectID); got != nil {
+	if got := deletedAt(t, projects, st.tenant.ProjectID); got != nil {
 		t.Errorf("the project is still deleted at %v", got)
 	}
 	// the project deleted on its own stays deleted
-	if got := deletedAt(projects, st.projectQ); got == nil || !got.Equal(*st.qDeleted) {
+	if got := deletedAt(t, projects, st.projectQ); got == nil || !got.Equal(st.qDeleted) {
 		t.Errorf("the early project deleted at %v, want %v", got, st.qDeleted)
 	}
-	for _, e := range envsOf(t, st.tid) {
-		if e.ProjectID == st.tenant.ProjectID && e.DeletedAt != nil {
-			t.Errorf("environment %s is still deleted", e.ID)
+	for _, deleted := range environmentTimes(t, st.tid, st.tenant.ProjectID) {
+		if deleted != nil {
+			t.Errorf("an environment is still deleted at %v", deleted)
 		}
 	}
 	keys := keysOf(t, st.tid)
-	if got := revokedAt(keys, st.tenant.KeyID); got != nil {
+	if got := deletedAt(t, keys, st.tenant.KeyID); got != nil {
 		t.Errorf("the key is still revoked at %v", got)
 	}
-	if got := revokedAt(keys, st.handKey); got == nil || !got.Equal(*st.handKeyAt) {
+	if got := deletedAt(t, keys, st.handKey); got == nil || !got.Equal(st.handKeyAt) {
 		t.Errorf("hand-revoked key at %v, want %v", got, st.handKeyAt)
 	}
 	cancelled := orgAudit(t, st.tid, "cancelled")
@@ -415,24 +405,23 @@ func (f *orgSuite) deleteAgainAndPurgeNow(t *testing.T, st *lifecycleState) {
 func (f *orgSuite) assertSweep(t *testing.T, st *lifecycleState) {
 	t.Helper()
 	f.sweepOrganization(t, st.tid)
-	for what, sql := range map[string]string{
-		"project":               `select count(*)::int from project where tenant_id = $1`,
-		"environment":           `select count(*)::int from environment where tenant_id = $1`,
-		"api_key":               `select count(*)::int from api_key where tenant_id = $1`,
-		"organization_deletion": `select count(*)::int from organization_deletion where tenant_id = $1`,
-		"member":                `select count(*)::int from member where organization_id = $1`,
-		"invitation":            `select count(*)::int from invitation where organization_id = $1`,
-	} {
-		if got := harness.One[int](t, sql, st.tid); got != 0 {
-			t.Errorf("%s: %d rows left, want 0", what, got)
-		}
-	}
+	assertNoRows(t, st.tid, []namedQuery{
+		{"project", `select count(*)::int from project where tenant_id = $1`},
+		{"environment", `select count(*)::int from environment where tenant_id = $1`},
+		{"api_key", `select count(*)::int from api_key where tenant_id = $1`},
+		{"organization_deletion", `select count(*)::int from organization_deletion where tenant_id = $1`},
+		{"member", `select count(*)::int from member where organization_id = $1`},
+		{"invitation", `select count(*)::int from invitation where organization_id = $1`},
+	})
 	purged := orgAudit(t, st.tid, "purged")
 	if len(purged) == 0 || !purged[len(purged)-1].Complete {
 		t.Errorf("purged audit %+v, want rows ending complete", purged)
 	}
-	for event, want := range map[string]int{"requested": 2, "cancelled": 1, "expedited": 1} {
-		assertSame(t, event+" audit rows", len(orgAudit(t, st.tid, event)), want)
+	for _, c := range []struct {
+		event string
+		want  int
+	}{{"requested", 2}, {"cancelled", 1}, {"expedited", 1}} {
+		assertSame(t, c.event+" audit rows", len(orgAudit(t, st.tid, c.event)), c.want)
 	}
 	// users stay; the other organizations are as they were
 	assertSame(t, "owner rows", len(harness.Rows[string](t, `select id from "user" where id = $1`, st.ownerID)), 1)
@@ -505,19 +494,19 @@ func (f *orgSuite) assertForbidden(t *testing.T, label string, cred harness.Name
 func (f *orgSuite) refusedToNonOwners(t *testing.T) {
 	a := f.shared.A
 	ownerOnly := []struct {
-		label, method, path string
-		body                any
+		name, method, path string
+		body               any
 	}{
 		{"delete", http.MethodDelete, orgAPI, nil},
 		{"delete-impact", http.MethodGet, orgAPI + "/delete-impact", nil},
 		{"transfer-ownership", http.MethodPost, orgAPI + "/transfer-ownership", map[string]any{"memberId": "x"}},
 	}
 	for _, c := range ownerOnly {
-		t.Run(c.label+": admin, member, viewer and every key get 403 and nothing changes", func(t *testing.T) {
+		t.Run(c.name+": admin, member, viewer and every key get 403 and nothing changes", func(t *testing.T) {
 			before := harness.SnapshotTenant(t, a.Tenant.TenantID)
 			for _, cred := range harness.APICredentials(a) {
 				if cred.Name != "cookie:owner" {
-					f.assertForbidden(t, c.label, cred, c.method, c.path, c.body)
+					f.assertForbidden(t, c.name, cred, c.method, c.path, c.body)
 				}
 			}
 			harness.AssertUnchanged(t, a.Tenant.TenantID, before)
@@ -565,8 +554,8 @@ func (f *orgSuite) validationErrors(t *testing.T) {
 	a := f.shared.A
 	ownerA := cookieOf(a, harness.RoleOwner)
 	validation := []struct {
-		label, path string
-		body        map[string]any
+		name, path string
+		body       map[string]any
 	}{
 		{"restore: missing organizationId", orgAPI + "/restore", map[string]any{}},
 		{"restore: empty organizationId", orgAPI + "/restore", map[string]any{"organizationId": ""}},
@@ -576,7 +565,7 @@ func (f *orgSuite) validationErrors(t *testing.T) {
 		{"transfer: empty memberId", orgAPI + "/transfer-ownership", map[string]any{"memberId": ""}},
 	}
 	for _, c := range validation {
-		t.Run(c.label+" answers 400 VALIDATION and changes nothing", func(t *testing.T) {
+		t.Run(c.name+" answers 400 VALIDATION and changes nothing", func(t *testing.T) {
 			before := harness.SnapshotTenant(t, a.Tenant.TenantID)
 			assertEnvelopeCode(t, f.call(t, ownerA, http.MethodPost, c.path, c.body), http.StatusBadRequest, "VALIDATION")
 			harness.AssertUnchanged(t, a.Tenant.TenantID, before)

@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ctxflow-sh/ctxflow-core/go/integration/harness"
 
@@ -112,13 +111,6 @@ func TestSignInMethodsAtBoot(t *testing.T) {
 	}
 }
 
-// verificationRow is a row of the verification table.
-type verificationRow struct {
-	Identifier string    `db:"identifier"`
-	Value      string    `db:"value"`
-	ExpiresAt  time.Time `db:"expires_at"`
-}
-
 // mailSuite is what the cases of TestVerificationRowsAndSessions share: a server with mail on.
 type mailSuite struct {
 	s *harness.Server
@@ -140,7 +132,7 @@ func (f *mailSuite) deleteRequest(t *testing.T) {
 	if res := harness.API(t, f.s, cred, http.MethodPost, deleteUser, map[string]any{}); res.Status != http.StatusOK {
 		t.Fatalf("delete-user -> %d: %s", res.Status, res.Body)
 	}
-	rows := deleteTokens(t, owner.UserID)
+	rows := harness.DeleteAccountRows(t, owner.UserID)
 	if len(rows) != 1 {
 		t.Fatalf("%d delete-account rows, want 1", len(rows))
 	}
@@ -168,7 +160,7 @@ func (f *mailSuite) deleteRequest(t *testing.T) {
 	if blocked.Status != http.StatusConflict || !strings.Contains(string(blocked.Body), "You are the only owner of") {
 		t.Errorf("blocked request -> %d %s, want 409 \"You are the only owner of\"", blocked.Status, blocked.Body)
 	}
-	if got := len(deleteTokens(t, owner.UserID)); got != 1 {
+	if got := len(harness.DeleteAccountRows(t, owner.UserID)); got != 1 {
 		t.Errorf("%d delete-account rows after the refusal, want 1", got)
 	}
 	anon := harness.API(t, f.s, harness.Anonymous, http.MethodPost, deleteUser, map[string]any{})
@@ -177,20 +169,13 @@ func (f *mailSuite) deleteRequest(t *testing.T) {
 	}
 }
 
-// deleteTokens returns the delete-account verification rows of a user.
-func deleteTokens(t *testing.T, userID string) []verificationRow {
-	t.Helper()
-	return harness.Rows[verificationRow](t, `select identifier, value, expires_at from verification
-		where identifier like 'delete-account-%' and value = $1`, userID)
-}
-
 func (f *mailSuite) magicLink(t *testing.T) {
 	tenant := harness.SeedTenant(t, "am-magic")
 	email := "magic-" + uuid.NewString() + "@example.test"
 	member := harness.SeedMember(t, tenant, harness.MemberOpts{Role: harness.RoleMember, Email: email})
 	// The verification rows of this sign-in: their JSON value names the email.
-	rowsOfEmail := func() []verificationRow {
-		return harness.Rows[verificationRow](t, `select identifier, value, expires_at from verification where value like $1`, "%"+email+"%")
+	rowsOfEmail := func() []harness.VerificationRow {
+		return harness.Rows[harness.VerificationRow](t, `select identifier, value, expires_at from verification where value like $1`, "%"+email+"%")
 	}
 	if got := len(rowsOfEmail()); got != 0 {
 		t.Fatalf("%d verification rows before the request, want 0", got)
@@ -211,16 +196,16 @@ func (f *mailSuite) magicLink(t *testing.T) {
 	link := f.s.LoggedLink(t, email, "Your ctxflow sign-in link")
 	f.assertHashedToken(t, link, rows[0])
 
-	sessionsBefore := sessionsOf(t, member.UserID)
+	sessionsBefore := harness.SessionOrganizations(t, member.UserID)
 	verified := harness.GetNoFollow(t, link, nil)
 	if verified.Status >= http.StatusBadRequest || strings.Contains(verified.Header.Get("Location"), "error=") {
 		t.Fatalf("verify -> %d, location %q", verified.Status, verified.Header.Get("Location"))
 	}
-	sessions := sessionsOf(t, member.UserID)
+	sessions := harness.SessionOrganizations(t, member.UserID)
 	if len(sessions) != len(sessionsBefore)+1 {
 		t.Fatalf("%d sessions, want %d", len(sessions), len(sessionsBefore)+1)
 	}
-	if got := sessions[len(sessions)-1]; got == nil || *got != tenant.TenantID {
+	if got := sessions[len(sessions)-1]; got != tenant.TenantID {
 		t.Errorf("the new session is active in %v, want %s", got, tenant.TenantID)
 	}
 	// Single use: the row is consumed, a second visit makes no session.
@@ -231,13 +216,13 @@ func (f *mailSuite) magicLink(t *testing.T) {
 	if !strings.Contains(replay.Header.Get("Location"), "error=") {
 		t.Errorf("replay location %q, want an error", replay.Header.Get("Location"))
 	}
-	if got := len(sessionsOf(t, member.UserID)); got != len(sessions) {
+	if got := len(harness.SessionOrganizations(t, member.UserID)); got != len(sessions) {
 		t.Errorf("%d sessions after the replay, want %d", got, len(sessions))
 	}
 }
 
 // assertHashedToken checks that the verification row holds the SHA-256 of the token in the link, never the token.
-func (f *mailSuite) assertHashedToken(t *testing.T, link string, row verificationRow) {
+func (f *mailSuite) assertHashedToken(t *testing.T, link string, row harness.VerificationRow) {
 	t.Helper()
 	parsed, err := url.Parse(link)
 	if err != nil {
@@ -254,10 +239,4 @@ func (f *mailSuite) assertHashedToken(t *testing.T, link string, row verificatio
 	if got := harness.Rows[string](t, `select id from verification where identifier = $1 or value = $1`, token); len(got) != 0 {
 		t.Errorf("the token itself is stored in %d rows", len(got))
 	}
-}
-
-// sessionsOf returns the active organization of every session of a user, oldest first.
-func sessionsOf(t *testing.T, userID string) []*string {
-	t.Helper()
-	return harness.Rows[*string](t, `select active_organization_id from session where user_id = $1 order by created_at`, userID)
 }
