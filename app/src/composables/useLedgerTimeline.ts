@@ -40,6 +40,8 @@ export interface LedgerTimelineSource {
   open: () => { seq: number; time: number } | null;
   /** The time the window centres on when no event is open (the first row of the table). */
   fallback: () => number | null;
+  /** The window a link asks for (its `from` and `to`): the first window when there is one. */
+  linked: () => TimeWindow | null;
 }
 
 /**
@@ -209,6 +211,12 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
           ? null
           : spreadTime(shownEvents.value, open.seq, open.time);
       if (current === null) {
+        const link = source.linked();
+        if (link !== null) {
+          const w = clampWindow(link, r);
+          place(w, true, covers(w, r));
+          return;
+        }
         const at = placed ?? fallback;
         if (at === null) return;
         const w = initialWindow(at, r);

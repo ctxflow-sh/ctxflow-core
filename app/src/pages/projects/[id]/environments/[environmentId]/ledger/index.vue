@@ -39,6 +39,7 @@ import { useViewReads, useWindowRead } from "@/composables/useWindowRead";
 import { errorStatus } from "@/lib/errors";
 import { parseSeq, withGaps } from "@/lib/ledger";
 import { readableEventQuery } from "@/lib/ledger-reads";
+import { isoBound } from "@/lib/range";
 import {
   queryBounds,
   rangeLabel,
@@ -76,10 +77,23 @@ const urlCursor = computed(() => param("cursor") || undefined);
 const anchor = ref<number | null>(
   urlCursor.value === undefined ? openSeq.value : null,
 );
+/** The window a link carries (`?from=&to=`, written next to the cursor of a windowed table); null without a valid one. */
+function linkedWindow(): TimeWindow | null {
+  const from = isoBound(param("from"));
+  const to = isoBound(param("to"));
+  if (from === undefined || to === undefined) return null;
+  const w = { from: Date.parse(from), to: Date.parse(to) };
+  return w.from < w.to ? w : null;
+}
+const linked = urlCursor.value === undefined ? null : linkedWindow();
 /** The window the cursor of the link was made for: a cursor belongs to one window ("" is the whole chain). */
-const cursorWindow = ref("");
+const cursorWindow = ref(
+  linked === null
+    ? ""
+    : `${queryBounds(linked).from}/${queryBounds(linked).to}`,
+);
 /** The window the table follows (the timeline window, narrower than the whole chain), as its read bounds. */
-const followedWindow = ref<TimeWindow | null>(null);
+const followedWindow = ref<TimeWindow | null>(linked);
 const tableBounds = computed(() =>
   followedWindow.value === null ? null : queryBounds(followedWindow.value),
 );
@@ -257,15 +271,21 @@ const timeline = useLedgerTimeline({
     detailEvent.value && detailTime.value !== null
       ? { seq: detailEvent.value.seq, time: detailTime.value }
       : null,
+  linked: () => linked,
   fallback: () => {
     const first = events.value[0];
     return first === undefined ? null : Date.parse(first.receivedAt);
   },
 });
 // The timeline reads after the table (it starts from the table's first row), so the table follows its window here.
-watch(timeline.tableWindow, (w) => (followedWindow.value = w), {
-  immediate: true,
-});
+// A linked window holds until the timeline has placed its window.
+watch(
+  timeline.settled,
+  (settled) => {
+    if (settled !== null) followedWindow.value = timeline.tableWindow.value;
+  },
+  { immediate: true },
+);
 /** The wait of the timeline reads, after the shared delay: the lanes and the loading bar show it. */
 const timelineLate = useAfterDelay(() => timeline.busy.value);
 /** The window the card draws before the first one is known. */
@@ -288,8 +308,14 @@ function moveWindow(next: TimeWindow): void {
   if (urlCursor.value !== undefined) go({ cursor: null });
   timeline.setWindow(next);
 }
-watch(timeline.tableWindow, () => {
+watch(timeline.tableWindow, (w) => {
   if (timeline.tableMovedByUser.value) return;
+  // The window of the link was placed: the cursor of the link is for it.
+  if (
+    w !== null &&
+    cursorWindow.value === queryBounds(w).from + "/" + queryBounds(w).to
+  )
+    return;
   if (openSeq.value !== null) anchor.value = openSeq.value;
   if (urlCursor.value !== undefined) go({ cursor: null });
 });
@@ -323,7 +349,12 @@ const neighbour = ref<{
 let navigation: Promise<unknown> = Promise.resolve();
 /** Writes the query of the page: `seq` and the table page; the rest stays. */
 function go(
-  change: { seq?: number | null; cursor?: string | null },
+  change: {
+    seq?: number | null;
+    cursor?: string | null;
+    /** The window of a windowed table, written with its cursor; null for the whole chain. */
+    window?: { from: string; to: string } | null;
+  },
   how: "push" | "replace" = "replace",
 ): void {
   const query = { ...route.query };
@@ -334,6 +365,13 @@ function go(
   if (change.cursor !== undefined) {
     if (change.cursor === null) delete query.cursor;
     else query.cursor = change.cursor;
+    // The window travels with the cursor: no cursor, no window; a cursor of the whole chain has none.
+    delete query.from;
+    delete query.to;
+    if (change.cursor !== null && change.window) {
+      query.from = change.window.from;
+      query.to = change.window.to;
+    }
   }
   navigation = router[how]({ query });
 }
@@ -428,7 +466,7 @@ function older(): void {
   if (!next || last === undefined) return;
   edge.value = { cursor: next, seq: last.seq, from: "older" };
   cursorWindow.value = tableKey.value;
-  go({ cursor: next }, "push");
+  go({ cursor: next, window: tableBounds.value }, "push");
 }
 function newer(): void {
   const next = page.value?.newerCursor;
@@ -436,7 +474,7 @@ function newer(): void {
   if (!next || first === undefined) return;
   edge.value = { cursor: next, seq: first.seq, from: "newer" };
   cursorWindow.value = tableKey.value;
-  go({ cursor: next }, "push");
+  go({ cursor: next, window: tableBounds.value }, "push");
 }
 
 // Neighbours of the open event.
