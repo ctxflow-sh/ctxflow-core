@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,8 @@ const (
 	setupEnvironment = "dev"
 	// generatedPasswordBytes is the random bytes of a generated password (hex: twice as many characters).
 	generatedPasswordBytes = 12
+	// setupDrainTimeout is how long setup waits for the background work before it cancels it.
+	setupDrainTimeout = 10 * time.Second
 )
 
 const setupUsage = `usage: ctxflow setup [options]
@@ -166,6 +169,7 @@ type setupOutput struct {
 	SampleSpans int    `json:"sampleSpans"`
 	Hint        string `json:"hint"`
 	Error       string `json:"error,omitempty"`
+	Code        string `json:"code,omitempty"`
 }
 
 // setupDeps are the services that `setup` calls, built like the server builds them but with no route and no
@@ -179,6 +183,8 @@ type setupDeps struct {
 	creds    *credentials.Service
 	ingest   *ingest.Service
 	meter    *limits.Service
+	// bg tracks the background work of the services (the first ignored-span tally, a license sync).
+	bg *background.Group
 }
 
 func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string, logger *slog.Logger) (*setupDeps, error) {
@@ -202,7 +208,7 @@ func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string,
 		return nil, err
 	}
 	// The CLI runs with the database credentials, which is more than the operator list of the server: the given email
-	// is the admin of this one call, and password sign-in is on. The HTTP setup route keeps its own rules.
+	// is the admin of this one call (password sign-in was checked to be on). The HTTP setup route keeps its own rules.
 	accounts := auth.NewAccounts(pool, auth.AccountsConfig{
 		BaseURL: base, Methods: auth.Methods{auth.MethodPassword}, Admins: map[string]bool{email: true},
 	}, mailer, nil, logger)
@@ -217,6 +223,7 @@ func newSetupDeps(pool *db.Pool, base, email string, getenv func(string) string,
 		creds:    credentials.NewService(pool, logger, maxDays),
 		ingest:   ingest.NewService(pool, ledger.NewService(pool), spantext.NewService(pool), ingest.HardCapFunc(meter.HardCap), logger, bg, projections.Hook),
 		meter:    meter,
+		bg:       bg,
 	}, nil
 }
 
@@ -243,6 +250,11 @@ func (d *setupDeps) setupAdmin(ctx context.Context, a setupArgs, out *setupOutpu
 		return auth.User{}, atStep("admin", err)
 	}
 	out.Admin.ID, out.Admin.Email, out.Admin.Password = session.User.ID, session.User.Email, a.password
+	out.Hint = "Add " + a.email + " to CTXFLOW_INSTANCE_ADMINS of the server to use the instance-admin routes. The secrets above are shown once."
+	// The sign-up opened a session that nobody gets the token of: drop it, so no dead credential stays.
+	if err := d.accounts.SignOut(ctx, session.Token); err != nil {
+		return session.User, atStep("admin session", err)
+	}
 	return session.User, nil
 }
 
@@ -314,8 +326,23 @@ func (d *setupDeps) setupSample(ctx context.Context, c tenant.Context, out *setu
 	return atStep("sample data", err)
 }
 
+// finish waits for the background work of the services, up to setupDrainTimeout, and then writes the ignored tallies
+// still pending, like `drain` of the server. It runs before the pool closes.
+func (d *setupDeps) finish(ctx context.Context) {
+	waitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), setupDrainTimeout)
+	defer cancel()
+	if err := d.bg.Wait(waitCtx); err != nil {
+		d.bg.Cancel()
+		settle, cancelSettle := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		_ = d.bg.Wait(settle) // the tasks end as their context does
+		cancelSettle()
+	}
+	d.ingest.Flush(context.WithoutCancel(ctx))
+}
+
 // runSetup runs the steps in order; each is its own transaction, so out holds what exists when one fails.
 func (d *setupDeps) runSetup(ctx context.Context, a setupArgs, base string, out *setupOutput) error {
+	defer d.finish(ctx)
 	user, err := d.setupAdmin(ctx, a, out)
 	if err != nil {
 		return err
@@ -330,17 +357,104 @@ func (d *setupDeps) runSetup(ctx context.Context, a setupArgs, base string, out 
 	if a.sample {
 		err = d.setupSample(ctx, c, out)
 	}
-	// The ingest service tallies in the background: write what is pending before the process ends.
-	d.ingest.Flush(ctx)
 	return err
+}
+
+// The stable codes of a failed setup, in the "code" field of the JSON object.
+const (
+	codeInvalidInput     = "invalid_input"
+	codeInvalidConfig    = "invalid_config"
+	codeConnectionFailed = "connection_failed"
+	codeAlreadySetUp     = "already_set_up"
+	codePasswordDisabled = "password_disabled"
+	codeStepFailed       = "step_failed"
+)
+
+// codedError is an error with the stable code of the failure.
+type codedError struct {
+	code string
+	err  error
+}
+
+func (e *codedError) Error() string { return e.err.Error() }
+func (e *codedError) Unwrap() error { return e.err }
+
+func coded(code string, err error) error { return &codedError{code: code, err: err} }
+
+// checkPasswordEnabled refuses when the server's sign-in methods (CTXFLOW_AUTH_METHODS, parsed like the server does)
+// leave out the password: the admin password would not sign in.
+func checkPasswordEnabled(getenv func(string) string) error {
+	methods, err := auth.ParseMethods(getenv("CTXFLOW_AUTH_METHODS"), false)
+	if err != nil {
+		return coded(codeInvalidConfig, err)
+	}
+	if !methods.Has(auth.MethodPassword) {
+		return coded(codePasswordDisabled, errors.New("CTXFLOW_AUTH_METHODS does not include password: the admin password could not sign in. Nothing was changed"))
+	}
+	return nil
+}
+
+// executeSetup checks the environment, opens the database and runs the steps. Its error is coded.
+func executeSetup(ctx context.Context, a setupArgs, base string, getenv func(string) string, result *setupOutput) error {
+	dbURL := strings.TrimSpace(getenv(databaseURLVar))
+	if dbURL == "" {
+		return coded(codeInvalidConfig, errors.New(databaseURLVar+" is not set (Postgres URL of the ctxflow_app role)"))
+	}
+	if err := checkPasswordEnabled(getenv); err != nil {
+		return err
+	}
+	pool, err := db.Open(ctx, db.Config{URL: dbURL})
+	if err != nil {
+		return coded(codeConnectionFailed, errors.New(strings.ReplaceAll(errorLine(err), dbURL, "<url>")))
+	}
+	defer pool.Close()
+	// The pool connects on first use: ping now, so a database that cannot be reached is a connection failure.
+	if err := pool.Ping(ctx); err != nil {
+		return coded(codeConnectionFailed, errors.New(strings.ReplaceAll(errorLine(err), dbURL, "<url>")))
+	}
+	if a.password == "" {
+		if a.password, err = randomPassword(); err != nil {
+			return coded(codeStepFailed, err)
+		}
+	}
+	deps, err := newSetupDeps(pool, base, a.email, getenv, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return coded(codeInvalidConfig, err)
+	}
+	err = deps.runSetup(ctx, a, base, result)
+	if err != nil && !errors.As(err, new(*codedError)) {
+		err = coded(setupCodeOf(err), err)
+	}
+	return redactedError(err, dbURL)
+}
+
+// redactedError is err with the database URL taken out of its message, and its code kept.
+func redactedError(err error, dbURL string) error {
+	if err == nil {
+		return nil
+	}
+	code := codeStepFailed
+	if ce, ok := errors.AsType[*codedError](err); ok {
+		code = ce.code
+	}
+	return coded(code, errors.New(strings.ReplaceAll(errorLine(err), dbURL, "<url>")))
+}
+
+// setupCodeOf is the code of a failed step.
+func setupCodeOf(err error) string {
+	var f *stepError
+	if errors.As(err, &f) && f.step == "admin" && isAlreadySetUp(f.err) {
+		return codeAlreadySetUp
+	}
+	return codeStepFailed
 }
 
 // runSetupCommand is the `ctxflow setup` subcommand: it returns the exit code.
 func runSetupCommand(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int {
 	a, err := parseSetupArgs(args)
 	if err != nil {
-		say(errOut, "setup: %s\n%s\n", errorLine(err), setupUsage)
-		return exitFailed
+		a.json = slices.Contains(args, "--json") || slices.Contains(args, "-json")
+		return reportSetup(a, &setupOutput{}, coded(codeInvalidInput, err), out, errOut)
 	}
 	if a.help {
 		say(out, "%s\n", setupUsage)
@@ -348,67 +462,46 @@ func runSetupCommand(ctx context.Context, args []string, getenv func(string) str
 	}
 	base := strings.TrimRight(strings.TrimSpace(getenv(baseURLVar)), "/")
 	if p := setupProblem(a, base); p != "" {
-		say(errOut, "setup: %s\n%s\n", p, setupUsage)
-		return exitFailed
-	}
-	dbURL := strings.TrimSpace(getenv(databaseURLVar))
-	if dbURL == "" {
-		say(errOut, "setup: %s is not set (Postgres URL of the ctxflow_app role).\n", databaseURLVar)
-		return exitFailed
-	}
-	redact := func(err error) string { return strings.ReplaceAll(errorLine(err), dbURL, "<url>") }
-	pool, err := db.Open(ctx, db.Config{URL: dbURL})
-	if err != nil {
-		say(errOut, "setup: %s\n", redact(err))
-		return exitFailed
-	}
-	defer pool.Close()
-	if a.password == "" {
-		if a.password, err = randomPassword(); err != nil {
-			say(errOut, "setup: %s\n", redact(err))
-			return exitFailed
-		}
-	}
-	deps, err := newSetupDeps(pool, base, a.email, getenv, slog.New(slog.DiscardHandler))
-	if err != nil {
-		say(errOut, "setup: %s\n", redact(err))
-		return exitFailed
+		return reportSetup(a, &setupOutput{}, coded(codeInvalidInput, errors.New(p)), out, errOut)
 	}
 	result := &setupOutput{BaseURL: base, WebURL: base}
-	result.Hint = "Add " + a.email + " to CTXFLOW_INSTANCE_ADMINS of the server to use the instance-admin routes. The secrets above are shown once."
-	runErr := deps.runSetup(ctx, a, base, result)
-	return reportSetup(a, result, runErr, redact, out, errOut)
+	return reportSetup(a, result, executeSetup(ctx, a, base, getenv, result), out, errOut)
 }
 
-// reportSetup prints the result and says how the run ended.
-func reportSetup(a setupArgs, result *setupOutput, runErr error, redact func(error) string, out, errOut io.Writer) int {
+// reportSetup prints the result and says how the run ended. With --json it always prints one JSON object.
+func reportSetup(a setupArgs, result *setupOutput, runErr error, out, errOut io.Writer) int {
 	if runErr != nil {
-		result.Error = setupErrorMessage(runErr, redact)
+		result.Error, result.Code = setupErrorMessage(runErr), codeStepFailed
+		if ce, ok := errors.AsType[*codedError](runErr); ok {
+			result.Code = ce.code
+		}
 	}
-	if result.Admin.ID == "" {
-		// Nothing was created: there is nothing to print but the reason.
-		say(errOut, "setup: %s\n", result.Error)
-		return exitFailed
-	}
-	if a.json {
+	switch {
+	case a.json:
 		printSetupJSON(result, out)
-	} else {
+	case result.Admin.ID != "":
 		printSetupText(result, out)
 	}
-	if runErr != nil {
-		say(errOut, "setup: %s\nThe steps before it were done and are listed above; they are not undone.\n", result.Error)
-		return exitFailed
+	if runErr == nil {
+		return exitOK
 	}
-	return exitOK
+	say(errOut, "setup: %s\n", result.Error)
+	if result.Admin.ID != "" {
+		say(errOut, "The steps before it were done and are listed above; they are not undone.\n")
+	}
+	if result.Code == codeInvalidInput && !a.json {
+		say(errOut, "%s\n", setupUsage)
+	}
+	return exitFailed
 }
 
 // setupErrorMessage is the line that says why setup stopped.
-func setupErrorMessage(err error, redact func(error) string) string {
-	var f *stepError
-	if errors.As(err, &f) && f.step == "admin" && isAlreadySetUp(f.err) {
+func setupErrorMessage(err error) string {
+	var ce *codedError
+	if errors.As(err, &ce) && ce.code == codeAlreadySetUp {
 		return "the instance is already set up (it has a user). Nothing was changed."
 	}
-	return redact(err)
+	return errorLine(err)
 }
 
 // isAlreadySetUp reports whether err is the refusal of a setup on an instance that has a user.
@@ -417,10 +510,20 @@ func isAlreadySetUp(err error) bool {
 	return errors.As(err, &de) && de.Code == apierr.AlreadySetUp
 }
 
+// setupFailureOut is the JSON object of a setup that created nothing.
+type setupFailureOut struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
 func printSetupJSON(result *setupOutput, out io.Writer) {
-	b, err := json.MarshalIndent(result, "", "  ")
+	var doc any = result
+	if result.Admin.ID == "" {
+		doc = setupFailureOut{Error: result.Error, Code: result.Code}
+	}
+	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		say(out, "{\"error\":%q}\n", err.Error())
+		say(out, "{\"error\":%q,\"code\":%q}\n", err.Error(), codeStepFailed)
 		return
 	}
 	say(out, "%s\n", b)
@@ -430,8 +533,12 @@ func printSetupText(r *setupOutput, out io.Writer) {
 	say(out, "web url          %s\n", r.WebURL)
 	say(out, "admin email      %s\n", r.Admin.Email)
 	say(out, "admin password   %s\n", r.Admin.Password)
-	say(out, "organization     %s (%s) %s\n", r.Organization.Name, r.Organization.Slug, r.Organization.ID)
-	say(out, "project          %s (%s) %s\n", r.Project.Name, r.Project.Slug, r.Project.ID)
+	if r.Organization.ID != "" {
+		say(out, "organization     %s (%s) %s\n", r.Organization.Name, r.Organization.Slug, r.Organization.ID)
+	}
+	if r.Project.ID != "" {
+		say(out, "project          %s (%s) %s\n", r.Project.Name, r.Project.Slug, r.Project.ID)
+	}
 	for _, e := range r.Environments {
 		say(out, "environment      %s %s\n", e.Slug, e.ID)
 	}
