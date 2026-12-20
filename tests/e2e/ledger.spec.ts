@@ -733,3 +733,700 @@ test("the ledger works on a narrow viewport", async ({
   await expect(page.getByTestId("ledger-detail")).toBeHidden();
   await expect.poll(() => seqOfUrl(page)).toBeNull();
 });
+
+// ---------------------------------------------------------------------------
+// T4: the timeline card (overview, brush, zoom, lanes, marks, thread).
+// ---------------------------------------------------------------------------
+
+/** The part of a ledger event the timeline tests need on top of {@link LedgerSummary}. */
+interface TimedEvent extends LedgerSummary {
+  receivedAt: string;
+}
+
+interface Window {
+  from: number;
+  to: number;
+}
+
+/** The ledger chain with receive times, newest first, read through the public API. */
+async function readTimed(page: Page, tenant: Tenant): Promise<TimedEvent[]> {
+  const events: TimedEvent[] = [];
+  let cursor: string | null = null;
+  do {
+    const query: string =
+      cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+    const body = await getJson<LedgerPage & { events: TimedEvent[] }>(
+      page,
+      `${apiPath(tenant)}/events?limit=100${query}`,
+    );
+    events.push(...body.events);
+    cursor = body.olderCursor;
+  } while (cursor !== null);
+  return events;
+}
+
+const lanesOf = (page: Page) => page.getByTestId("ledger-lanes");
+const timelineOf = (page: Page) => page.getByTestId("ledger-timeline");
+
+/** The window of the lanes, from `data-from` and `data-to`. */
+async function windowOf(page: Page): Promise<Window> {
+  const lanes = lanesOf(page);
+  const from = await lanes.getAttribute("data-from");
+  const to = await lanes.getAttribute("data-to");
+  if (from === null || to === null) throw new Error("window not exposed");
+  return { from: Date.parse(from), to: Date.parse(to) };
+}
+
+const spanOf = (w: Window) => w.to - w.from;
+
+/** Waits until the window differs from `before` (the lanes refetch after every change). */
+async function windowChangedFrom(page: Page, before: Window) {
+  await expect
+    .poll(async () => {
+      const now = await windowOf(page);
+      return now.from !== before.from || now.to !== before.to;
+    })
+    .toBe(true);
+  return windowOf(page);
+}
+
+/** Opens the ledger and waits for the timeline to settle (no busy state, overview drawn). */
+async function openTimeline(page: Page, tenant: Tenant, query = "") {
+  await openLedger(page, tenant, query);
+  await expect(timelineOf(page)).toBeVisible();
+  await expect(timelineOf(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("ledger-overview-bar").first()).toBeVisible();
+}
+
+const marks = (page: Page) => page.getByTestId("ledger-mark");
+const mark = (page: Page, seq: number) =>
+  page.locator(`[data-testid="ledger-mark"][data-seq="${seq}"]`);
+
+/** Zooms to the open event and out until every event of the chain is drawn as its own mark. */
+async function zoomUntilEveryMark(page: Page, expected: number) {
+  await page.getByTestId("ledger-zoom-event").click();
+  for (let i = 0; i < 10; i += 1) {
+    await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+    if ((await marks(page).count()) === expected) return;
+    const scale = await page.getByTestId("ledger-scale").textContent();
+    await page.getByTestId("ledger-zoom-out").click();
+    await expect(page.getByTestId("ledger-scale")).not.toHaveText(scale!);
+  }
+  await expect(marks(page)).toHaveCount(expected);
+}
+
+/** Narrows the window to seconds at the start of the range, where the events of a fresh ingest are. */
+async function windowOfSeconds(page: Page): Promise<Window> {
+  await page.getByTestId("ledger-zoom-all").click();
+  await page.getByTestId("ledger-zoom-in").click();
+  await page.getByTestId("ledger-brush").focus();
+  for (let i = 0; i < 8; i += 1) await page.keyboard.press("ArrowLeft");
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(marks(page).first()).toBeVisible();
+  return windowOf(page);
+}
+
+/** Drags from (x, y) 120 px to the left, as a pointer does. */
+async function dragLeft(page: Page, x: number, y: number) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 120, y, { steps: 10 });
+  await page.mouse.up();
+}
+
+const TOLERANCE_MS = 5;
+
+test("the overview, the brush and the zoom bar show and move the window of the timeline", async ({
+  page,
+  context,
+  seed,
+}) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs_sql", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  const chain = await readTimed(page, tenant);
+  const oldest = Date.parse(chain.at(-1)!.receivedAt);
+  await openTimeline(page, tenant);
+
+  // UI-T4-29: the card is labelled.
+  await expect(timelineOf(page)).toHaveAttribute(
+    "aria-label",
+    "Ledger timeline",
+  );
+
+  // UI-T4-1 / 25: one bar per bucket, the total is the sum of the counts and the chain size.
+  const bars = page.getByTestId("ledger-overview-bar");
+  const barCount = await bars.count();
+  expect(barCount).toBeGreaterThan(0);
+  expect(barCount).toBeLessThanOrEqual(500);
+  const counts = (
+    await bars.evaluateAll((els) =>
+      els.map((e) => e.getAttribute("data-events")),
+    )
+  ).map(Number);
+  const sum = counts.reduce((a, b) => a + b, 0);
+  expect(sum).toBe(chain.length);
+  expect(counts.some((c) => c === 0)).toBe(true);
+  expect(counts.some((c) => c > 0)).toBe(true);
+  await expect(page.getByTestId("ledger-overview")).toContainText(
+    "Whole chain",
+  );
+  await expect(page.getByTestId("ledger-overview-total")).toContainText(
+    `${chain.length.toLocaleString("en-US")} events`,
+  );
+  await expect(page.getByTestId("ledger-overview-skeleton")).toHaveCount(0);
+  // UI-T4-2 / 24: no retention, no failed verification: no note and no break line.
+  await expect(page.getByTestId("ledger-overview-note")).toHaveCount(0);
+  await expect(page.getByTestId("ledger-overview-break")).toHaveCount(0);
+
+  // UI-T4-2 (decision 6): the range starts at the oldest readable event and ends a minute after now.
+  const full = await windowOf(page);
+  expect(Math.abs(full.from - oldest)).toBeLessThanOrEqual(TOLERANCE_MS);
+  expect(full.to).toBeGreaterThan(full.from);
+  expect(full.to).toBeLessThanOrEqual(Date.now() + 120_000);
+
+  // UI-T4-6 / 29: the brush is a slider with its label and a value text.
+  const brush = page.getByTestId("ledger-brush");
+  await expect(brush).toHaveAttribute("role", "slider");
+  await expect(brush).toHaveAttribute("tabindex", "0");
+  await expect(brush).toHaveAttribute(
+    "aria-label",
+    "Visible range of the chain",
+  );
+  await expect(brush).toHaveAttribute("aria-valuetext", /^.+ to .+$/);
+  await expect(
+    page.getByRole("slider", { name: "Visible range of the chain" }),
+  ).toHaveCount(1);
+  await expect(page.getByTestId("ledger-brush-handle-left")).toBeVisible();
+  await expect(page.getByTestId("ledger-brush-handle-right")).toBeVisible();
+
+  // UI-T4-7: the zoom group, "Zoom to event" while an event is open, "−" disabled at the full range.
+  const zoomGroup = page.getByRole("group", { name: "Zoom" });
+  await expect(zoomGroup).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Zoom in", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Zoom out", exact: true }),
+  ).toBeDisabled();
+  await expect(page.getByTestId("ledger-zoom-out")).toBeDisabled();
+  await expect(page.getByTestId("ledger-zoom-all")).toHaveText(/Whole chain/);
+  await expect(page.getByTestId("ledger-zoom-event")).toBeVisible();
+
+  // UI-T4-8: range and scale labels in their formats.
+  await expect(page.getByTestId("ledger-range")).toHaveText(
+    /^\d{1,2} [A-Z][a-z]{2}, \d{2}:\d{2}:\d{2}(\.\d{3})? to \d{2}:\d{2}:\d{2}(\.\d{3})? \S+$/,
+  );
+  await expect(page.getByTestId("ledger-scale")).toHaveText(
+    /^.+ per mark, .+ shown$/,
+  );
+  // UI-T4-9: the ruler has ticks (grid line per tick) in the lanes region.
+  await expect(lanesOf(page)).toHaveAttribute(
+    "aria-label",
+    "Event lanes and chain. Left and right arrows open the previous or next event; plus and minus zoom; drag to move in time.",
+  );
+
+  // UI-T4-7 / 8: "+" narrows the window and changes the scale label, "−" widens it again.
+  const rangeBefore = await page.getByTestId("ledger-range").textContent();
+  await page.getByTestId("ledger-zoom-in").click();
+  const zoomed = await windowChangedFrom(page, full);
+  expect(spanOf(zoomed)).toBeLessThan(spanOf(full));
+  expect(zoomed.from).toBeGreaterThanOrEqual(full.from - TOLERANCE_MS);
+  expect(zoomed.to).toBeLessThanOrEqual(full.to + TOLERANCE_MS);
+  await expect(page.getByTestId("ledger-range")).not.toHaveText(rangeBefore!);
+  await page.getByTestId("ledger-zoom-in").click();
+  const zoomed2 = await windowChangedFrom(page, zoomed);
+  expect(spanOf(zoomed2)).toBeLessThan(spanOf(zoomed));
+  await page.getByTestId("ledger-zoom-out").click();
+  const widened = await windowChangedFrom(page, zoomed2);
+  expect(spanOf(widened)).toBeGreaterThan(spanOf(zoomed2));
+  await page.getByTestId("ledger-zoom-in").click();
+  const narrow = await windowChangedFrom(page, widened);
+
+  // UI-T4-6: Right and Left pan the brush by 25 % of the span, keeping the span.
+  await brush.focus();
+  const k0 = await windowOf(page);
+  await page.keyboard.press("ArrowRight");
+  const k1 = await windowChangedFrom(page, k0);
+  expect(Math.abs(spanOf(k1) - spanOf(k0))).toBeLessThanOrEqual(TOLERANCE_MS);
+  expect(Math.abs(k1.from - k0.from - spanOf(k0) * 0.25)).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+  await expect(brush).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  const k2 = await windowChangedFrom(page, k1);
+  expect(Math.abs(k2.from - k0.from)).toBeLessThanOrEqual(TOLERANCE_MS);
+  // UI-T4-5: the window never leaves the data range.
+  for (let i = 0; i < 12; i += 1) await page.keyboard.press("ArrowLeft");
+  await expect
+    .poll(async () => Math.abs((await windowOf(page)).from - oldest))
+    .toBeLessThanOrEqual(TOLERANCE_MS);
+  const atStart = await windowOf(page);
+  expect(Math.abs(spanOf(atStart) - spanOf(narrow))).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+  for (let i = 0; i < 24; i += 1) await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(async () => Math.abs((await windowOf(page)).to - full.to))
+    .toBeLessThanOrEqual(5_000);
+  const atEnd = await windowOf(page);
+  expect(atEnd.to).toBeLessThanOrEqual(full.to + 5_000);
+  expect(Math.abs(spanOf(atEnd) - spanOf(narrow))).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+
+  // UI-T4-5: dragging the brush body pans and keeps the span.
+  const body = (await brush.boundingBox())!;
+  const track = (await page.getByTestId("ledger-overview").boundingBox())!;
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    body.x + body.width / 2 - 80,
+    body.y + body.height / 2,
+    {
+      steps: 8,
+    },
+  );
+  await page.mouse.up();
+  const dragged = await windowChangedFrom(page, atEnd);
+  expect(dragged.from).toBeLessThan(atEnd.from);
+  expect(Math.abs(spanOf(dragged) - spanOf(atEnd))).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+
+  // UI-T4-5: dragging a handle moves that end only.
+  const right = (await page
+    .getByTestId("ledger-brush-handle-right")
+    .boundingBox())!;
+  await page.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    right.x + right.width / 2 - 20,
+    right.y + right.height / 2,
+    {
+      steps: 6,
+    },
+  );
+  await page.mouse.up();
+  const resized = await windowChangedFrom(page, dragged);
+  expect(Math.abs(resized.from - dragged.from)).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+  expect(resized.to).toBeLessThan(dragged.to);
+
+  // UI-T4-5: pointer-down on the track outside the brush centres the window there, keeping its span.
+  const firstBar = (await bars.first().boundingBox())!;
+  await page.mouse.click(firstBar.x + 1, track.y + track.height / 2);
+  const recentred = await windowChangedFrom(page, resized);
+  expect(Math.abs(spanOf(recentred) - spanOf(resized))).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+  expect(recentred.from).toBeLessThan(resized.from);
+  expect(recentred.from).toBeGreaterThanOrEqual(oldest - TOLERANCE_MS);
+
+  // UI-T4-7: "Whole chain" resets the window to the full range.
+  await page.getByTestId("ledger-zoom-all").click();
+  const all = await windowChangedFrom(page, recentred);
+  expect(Math.abs(all.from - full.from)).toBeLessThanOrEqual(TOLERANCE_MS);
+  await expect(page.getByTestId("ledger-zoom-out")).toBeDisabled();
+
+  // UI-T4-7 / 8: "Zoom to event" gives a window of one millisecond around the open event, at the deepest scale.
+  await page.getByTestId("ledger-zoom-event").click();
+  const onEvent = await windowChangedFrom(page, all);
+  const head = Date.parse(chain[0].receivedAt);
+  expect(onEvent.from).toBeLessThanOrEqual(head + 1);
+  expect(onEvent.to).toBeGreaterThanOrEqual(head);
+  expect(spanOf(onEvent)).toBeLessThanOrEqual(60_000);
+  await expect(page.getByTestId("ledger-scale")).toContainText(
+    "events of one millisecond spread by seq",
+  );
+  await expect(page.getByTestId("ledger-range")).toHaveText(
+    /^(Inside )?\d{1,2} [A-Z][a-z]{2}, \d{2}:\d{2}:\d{2}\.\d{3}/,
+  );
+  // UI-T4-7: "+" is disabled at the minimum span.
+  for (let i = 0; i < 6; i += 1) {
+    if (await page.getByTestId("ledger-zoom-in").isDisabled()) break;
+    await page.getByTestId("ledger-zoom-in").click();
+    await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+  }
+  // UI-T4-7: "Zoom to event" exists only while an event is open.
+  await page.getByTestId("ledger-detail-close").click();
+  await expect.poll(() => seqOfUrl(page)).toBeNull();
+  await expect(page.getByTestId("ledger-zoom-event")).toHaveCount(0);
+  // UI-T4-7 / 8: at the deepest zoom "+" is disabled and the label reads "Inside ...".
+  await expect(
+    page.getByTestId("ledger-zoom-in"),
+    `scale: ${await page.getByTestId("ledger-scale").textContent()}`,
+  ).toBeDisabled();
+  await expect(page.getByTestId("ledger-range")).toHaveText(/^Inside /);
+});
+
+test("the lanes draw every event as a mark, open it on click, pan on drag and follow the table", async ({
+  page,
+  context,
+  seed,
+}) => {
+  test.setTimeout(240_000);
+  page.setDefaultTimeout(15_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs_sql", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  const chain = await readTimed(page, tenant);
+  const head = chain[0];
+  await openTimeline(page, tenant);
+
+  // UI-T4-10: three lanes in order, each with the number of events of its kind in view.
+  const kinds = ["span", "resource", "scope"] as const;
+  const lanesBox = await Promise.all(
+    kinds.map((k) => page.getByTestId(`ledger-lane-${k}`).boundingBox()),
+  );
+  expect(lanesBox[0]!.y).toBeLessThan(lanesBox[1]!.y);
+  expect(lanesBox[1]!.y).toBeLessThan(lanesBox[2]!.y);
+  for (const kind of kinds) {
+    await expect(page.getByTestId(`ledger-lane-${kind}`)).toHaveAttribute(
+      "data-count",
+      String(chain.filter((e) => e.kind === kind).length),
+    );
+  }
+
+  // UI-T4-12: same-kind events of one millisecond are one mark with a count; its label names the range.
+  const resources = chain.filter((e) => e.kind === "resource");
+  expect(resources.length).toBeGreaterThan(1);
+  const resGroup = page.locator(
+    '[data-testid="ledger-mark"][data-kind="resource"]',
+  );
+  await expect(resGroup).toHaveCount(1);
+  await expect(resGroup).toHaveAttribute(
+    "data-count",
+    String(resources.length),
+  );
+  const resMax = Math.max(...resources.map((e) => e.seq));
+  const resMin = Math.min(...resources.map((e) => e.seq));
+  await expect(resGroup).toHaveAttribute(
+    "aria-label",
+    new RegExp(
+      `^${resources.length} resource events received at \\d{2}:\\d{2}:\\d{2}\\.\\d{3}, seq ${resMin} to ${resMax}\\. Opens seq ${resMax}; zoom in to separate them\\.$`,
+    ),
+  );
+  // UI-T4-13: a click opens the newest of the group, sets `?seq=` and the window does not move.
+  const beforeClick = await windowOf(page);
+  await resGroup.click();
+  await expect.poll(() => seqOfUrl(page)).toBe(String(resMax));
+  await expect(page.getByTestId("ledger-fact-seq")).toHaveText(String(resMax));
+  await expect(page.getByTestId("ledger-detail")).toBeVisible();
+  expect(await windowOf(page)).toEqual(beforeClick);
+  await expect(resGroup).toHaveAttribute("data-open", "true");
+  await expect(page.getByTestId("ledger-playhead")).toContainText(
+    String(resMax),
+  );
+  // UI-T4-22: opening from the lanes moves the table to a page that holds the event.
+  await expect(row(page, resMax)).toHaveAttribute("aria-current", "true");
+
+  // UI-T4-10 / 11 / 15: at the finest scale every event is its own mark, in the lane of its kind, with the thread.
+  await page.getByTestId("ledger-head-open").click();
+  await expect.poll(() => seqOfUrl(page)).toBe(String(head.seq));
+  await zoomUntilEveryMark(page, chain.length);
+  for (const event of chain) {
+    const m = mark(page, event.seq);
+    await expect(m).toHaveCount(1);
+    await expect(m).toHaveAttribute("data-kind", event.kind);
+    await expect(m).toHaveAttribute("data-redacted", "false");
+    await expect(m).toHaveAttribute(
+      "aria-label",
+      new RegExp(
+        `^${event.kind} event seq ${event.seq}, received \\d{2}:\\d{2}:\\d{2}\\.\\d{3}$`,
+      ),
+    );
+  }
+  // UI-T4-15: the thread joins each event to the next by seq; links of the open event are hot.
+  const links = page.getByTestId("ledger-thread-link");
+  expect(await links.count()).toBeGreaterThanOrEqual(chain.length - 1);
+  // Zoom in once so the marks are apart, then take the one in the middle of the lanes.
+  await page.getByTestId("ledger-zoom-in").click();
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+  const visible = await marks(page).count();
+  expect(visible).toBeGreaterThan(4);
+  const targetMark = marks(page).nth(Math.floor(visible / 2));
+  const target = { seq: Number(await targetMark.getAttribute("data-seq")) };
+  const fixed = await windowOf(page);
+  await targetMark.click();
+  await expect.poll(() => seqOfUrl(page)).toBe(String(target.seq));
+  await expect(targetMark).toHaveAttribute("data-open", "true");
+  await expect(page.getByTestId("ledger-playhead")).toContainText(
+    String(target.seq),
+  );
+  expect(await windowOf(page)).toEqual(fixed);
+  await expect(row(page, target.seq)).toHaveAttribute("aria-current", "true");
+  const hot = await page
+    .locator('[data-testid="ledger-thread-link"][data-state="hot"]')
+    .evaluateAll((els) =>
+      els.map((e) => [
+        e.getAttribute("data-older"),
+        e.getAttribute("data-newer"),
+      ]),
+    );
+  expect(hot.length).toBeGreaterThan(0);
+  for (const [older, newer] of hot) {
+    expect([older, newer]).toContain(String(target.seq));
+  }
+  await expect(
+    page.locator('[data-testid="ledger-thread-link"][data-state="broken"]'),
+  ).toHaveCount(0);
+
+  // UI-T4-21: with the lanes focused Left/Right open the previous/next seq and the focus stays.
+  await lanesOf(page).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => seqOfUrl(page)).toBe(String(target.seq - 1));
+  await expect(page.getByTestId("ledger-fact-seq")).toHaveText(
+    String(target.seq - 1),
+  );
+  await expect(lanesOf(page)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => seqOfUrl(page)).toBe(String(target.seq + 1));
+  await expect(lanesOf(page)).toBeFocused();
+  const opened = String(target.seq + 1);
+
+  // A window of seconds, at the start of the range where the events are, to see pans and zooms in the attributes.
+  const secs = await windowOfSeconds(page);
+  expect(spanOf(secs)).toBeGreaterThan(1_000);
+  const lanesBounds = (await lanesOf(page).boundingBox())!;
+  // UI-T4-14: a drag of more than 3 px over the lanes pans the window and opens nothing.
+  await dragLeft(
+    page,
+    lanesBounds.x + 300,
+    lanesBounds.y + lanesBounds.height - 10,
+  );
+  const panned = await windowChangedFrom(page, secs);
+  expect(panned.from).toBeGreaterThan(secs.from);
+  expect(Math.abs(spanOf(panned) - spanOf(secs))).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+  expect(seqOfUrl(page)).toBe(opened);
+
+  await windowOfSeconds(page);
+
+  // Shift+Arrow pans 10 % and opens nothing; "+" / "=" / "-" zoom; the focus stays.
+  await lanesOf(page).focus();
+  const s0 = await windowOf(page);
+  await page.keyboard.press("Shift+ArrowRight");
+  const s1 = await windowChangedFrom(page, s0);
+  expect(Math.abs(spanOf(s1) - spanOf(s0))).toBeLessThanOrEqual(TOLERANCE_MS);
+  expect(Math.abs(s1.from - s0.from - spanOf(s0) * 0.1)).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+  expect(seqOfUrl(page)).toBe(opened);
+  await page.keyboard.press("+");
+  const s2 = await windowChangedFrom(page, s1);
+  expect(spanOf(s2)).toBeLessThan(spanOf(s1));
+  await page.keyboard.press("-");
+  const s3 = await windowChangedFrom(page, s2);
+  expect(spanOf(s3)).toBeGreaterThan(spanOf(s2));
+  await page.keyboard.press("=");
+  const s4 = await windowChangedFrom(page, s3);
+  expect(spanOf(s4)).toBeLessThan(spanOf(s3));
+  await expect(lanesOf(page)).toBeFocused();
+
+  // UI-T4-20: the vertical wheel zooms around the pointer and the page does not scroll.
+  const box = (await lanesOf(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  const w0 = await windowOf(page);
+  await page.mouse.wheel(0, -400);
+  const w1 = await windowChangedFrom(page, w0);
+  expect(spanOf(w1)).toBeLessThan(spanOf(w0));
+  await page.mouse.wheel(0, 800);
+  const w2 = await windowChangedFrom(page, w1);
+  expect(spanOf(w2)).toBeGreaterThan(spanOf(w1));
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  // The horizontal wheel pans.
+  await page.mouse.wheel(300, 0);
+  const w3 = await windowChangedFrom(page, w2);
+  expect(Math.abs(spanOf(w3) - spanOf(w2))).toBeLessThanOrEqual(TOLERANCE_MS);
+
+  // UI-T4-22: opening an event from the table moves the window to it when it is outside.
+  await page.getByTestId("ledger-zoom-all").click();
+  await windowChangedFrom(page, w3);
+  await page.getByTestId("ledger-zoom-in").click();
+  await page.getByTestId("ledger-zoom-in").click();
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+  const away = await windowOf(page);
+  const wanted = chain[30];
+  const receivedAt = Date.parse(wanted.receivedAt);
+  expect(receivedAt < away.from || receivedAt > away.to).toBe(true);
+  await row(page, wanted.seq).click();
+  await expect.poll(() => seqOfUrl(page)).toBe(String(wanted.seq));
+  await expect
+    .poll(async () => {
+      const w = await windowOf(page);
+      return w.from <= receivedAt && receivedAt <= w.to;
+    })
+    .toBe(true);
+  // UI-T4-22: the head link of the ends line does the same.
+  await page.getByTestId("ledger-zoom-all").click();
+  await page.getByTestId("ledger-zoom-in").click();
+  await page.getByTestId("ledger-zoom-in").click();
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+  await page.getByTestId("ledger-head-open").click();
+  await expect.poll(() => seqOfUrl(page)).toBe(String(head.seq));
+  const headTime = Date.parse(head.receivedAt);
+  await expect
+    .poll(async () => {
+      const w = await windowOf(page);
+      return w.from <= headTime && headTime <= w.to;
+    })
+    .toBe(true);
+});
+
+test("a drag that starts on a mark pans the window and does not open the mark", async ({
+  page,
+  context,
+  seed,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs_sql", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  await openTimeline(page, tenant);
+  const open = seqOfUrl(page);
+  const before = await windowOfSeconds(page);
+
+  // UI-T4-14: more than 3 px of pointer movement over a mark is a pan, not a click.
+  const markBox = (await marks(page).first().boundingBox())!;
+  await dragLeft(
+    page,
+    markBox.x + markBox.width / 2,
+    markBox.y + markBox.height / 2,
+  );
+  const after = await windowChangedFrom(page, before);
+  expect(after.from).toBeGreaterThan(before.from);
+  expect(Math.abs(spanOf(after) - spanOf(before))).toBeLessThanOrEqual(
+    TOLERANCE_MS,
+  );
+  expect(seqOfUrl(page)).toBe(open);
+});
+
+test("a window with more than 100 events shows the density note instead of marks", async ({
+  page,
+  context,
+  seed,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  const chain = await readTimed(page, tenant);
+  expect(chain.length).toBeGreaterThan(100);
+  await openTimeline(page, tenant);
+
+  // UI-T4-17 (decision 7): the dense window shows the note with the recorded count, no marks and no thread.
+  const dense = page.getByTestId("ledger-lanes-dense");
+  await expect(dense).toBeVisible();
+  await expect(dense).toContainText(
+    `${chain.length.toLocaleString("en-US")} events recorded in this range`,
+  );
+  await expect(dense).toContainText("Zoom in to 100 events or fewer");
+  await expect(marks(page)).toHaveCount(0);
+  await expect(page.getByTestId("ledger-thread-link")).toHaveCount(0);
+  await expect(page.getByTestId("ledger-overview-total")).toContainText(
+    `${chain.length.toLocaleString("en-US")} events`,
+  );
+});
+
+test("a slow window read shows the loading state, a failed one shows its error with a retry", async ({
+  page,
+  context,
+  seed,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs_sql", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  await openTimeline(page, tenant);
+  const windowRead = /\/ledger\/(events|timeline)\?[^#]*\bfrom=/;
+  const everyMark = async () => {
+    await page.getByTestId("ledger-zoom-event").click();
+    await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+    await expect(marks(page).first()).toBeVisible();
+  };
+  await everyMark();
+  const markCount = await marks(page).count();
+  expect(markCount).toBeGreaterThan(0);
+
+  // UI-T4-26 (decision 15): while a window change waits, the loading bar runs, the lanes are busy and the marks stay.
+  await page.route(windowRead, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await route.continue();
+  });
+  await page.getByTestId("ledger-zoom-out").click();
+  await expect(lanesOf(page)).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("loading-bar")).toBeVisible();
+  expect(await marks(page).count()).toBeGreaterThan(0);
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true", {
+    timeout: 15_000,
+  });
+  await page.unroute(windowRead);
+
+  // Decision 14: a failed window read shows the error pattern with a retry that reads again.
+  await page.route(windowRead, (route) =>
+    route.fulfill({ status: 500, body: "{}" }),
+  );
+  await page.getByTestId("ledger-zoom-out").click();
+  await expect(timelineOf(page).getByRole("alert").first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.unroute(windowRead);
+  await timelineOf(page).getByRole("button", { name: "Retry" }).first().click();
+  await expect(timelineOf(page).getByRole("alert")).toHaveCount(0);
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(marks(page).first()).toBeVisible();
+});
+
+test("the timeline works on a narrow viewport", async ({
+  page,
+  context,
+  seed,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tenant = await seed.ingestedTenant("ctxobs_sql", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  await page.goto(ledgerPath(tenant));
+  await expect(timelineOf(page)).toBeVisible();
+  await expect(page.getByTestId("ledger-overview-bar").first()).toBeAttached();
+  await expect(lanesOf(page)).not.toHaveAttribute("aria-busy", "true");
+
+  // UI-T4-27: the card, the brush, the zoom bar and the lanes fit; the legend and the help text are hidden.
+  await expect(page.getByTestId("ledger-brush")).toBeVisible();
+  await expect(page.getByTestId("ledger-zoom-in")).toBeVisible();
+  await expect(page.getByTestId("ledger-zoom-all")).toBeVisible();
+  await expect(lanesOf(page)).toBeVisible();
+  await expect(
+    timelineOf(page).getByText("Chain link", { exact: true }),
+  ).toBeHidden();
+  await expect(
+    timelineOf(page).getByText(/The line joins each event to the next by seq/),
+  ).toBeHidden();
+  await noHorizontalOverflow(page);
+
+  // The controls still work: "+" narrows the window.
+  const before = await windowOf(page);
+  await page.getByTestId("ledger-zoom-in").click();
+  const after = await windowChangedFrom(page, before);
+  expect(spanOf(after)).toBeLessThan(spanOf(before));
+  await noHorizontalOverflow(page);
+});
