@@ -57,7 +57,7 @@ The code that runs in your agent (SDKs for Python, Node.js and PHP, the semantic
 
 **Hosted.** Sign in at [app.ctxflow.sh](https://app.ctxflow.sh), create a project and an API key, and follow the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) to send your first trace.
 
-**Self-hosted.** The image `ghcr.io/ctxflow-sh/ctxflow-core` (amd64 and arm64) and the compose kit in [`deploy/`](deploy/README.md) run ctxflow on one Linux server with Docker: Caddy with automatic TLS, the core, Postgres (or your managed Postgres) and daily backups to S3-compatible storage.
+**Self-hosted.** The image `ghcr.io/ctxflow-sh/ctxflow-core` (amd64 and arm64) and the compose kit in [`deploy/`](deploy/README.md) run ctxflow on one Linux server with Docker: Caddy with automatic TLS, the core, Postgres (or your managed Postgres) and daily backups to S3-compatible storage. To try it on your machine first, use the [local trial compose](deploy/README.md#local-trial) (Postgres and the core, no domain).
 
 ```sh
 git clone https://github.com/ctxflow-sh/ctxflow-core && cd ctxflow-core
