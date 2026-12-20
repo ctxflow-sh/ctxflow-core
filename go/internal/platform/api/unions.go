@@ -10,6 +10,9 @@ import (
 // takes it without importing the contract library.
 type Registry = huma.Registry
 
+// Context is the request of an input type's `Resolve` method: it fills or checks the input after the contract decoded it.
+type Context = huma.Context
+
 // Schema is the schema of a type in the document, the result of a `Schema` method.
 type Schema = huma.Schema
 

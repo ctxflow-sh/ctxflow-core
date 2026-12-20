@@ -34,7 +34,7 @@ func (s *Service) NeverRetrieved(ctx context.Context, c tenant.Context, environm
 
 // neverRetrievedIn is NeverRetrieved over the snapshot of tx.
 func neverRetrievedIn(ctx context.Context, tx db.TenantTx, env db.Environment, r Range, level string, after *neverCursor, limit int) (NeverRetrieved, error) {
-	out := NeverRetrieved{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To)}
+	out := NeverRetrieved{EnvironmentID: env.EnvironmentID, Range: windowRange(&r.From, &r.To, r.Defaulted)}
 	present, err := loadSignals(ctx, tx, env)
 	if err != nil {
 		return out, err

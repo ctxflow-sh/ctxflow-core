@@ -24,10 +24,31 @@ type EnvironmentPath struct {
 	EnvironmentID string `path:"environmentId" minLength:"1"`
 }
 
-// RangeQuery is the window of a view: `from` inclusive, `to` exclusive.
+// DefaultWindow is the window of a view with no `from` and no `to`: the last 24 hours (as the trace reads).
+const DefaultWindow = 24 * time.Hour
+
+// RangeQuery is the window of a view: `from` inclusive, `to` exclusive. A missing `to` is now and a missing `from` is
+// `to` minus DefaultWindow; Resolve fills them before the handler runs.
 type RangeQuery struct {
-	From time.Time `query:"from" required:"true"`
-	To   time.Time `query:"to" required:"true"`
+	From      time.Time `query:"from"`
+	To        time.Time `query:"to"`
+	defaulted bool
+}
+
+// Resolve fills the bounds the caller left out.
+func (q *RangeQuery) Resolve(api.Context) []error {
+	q.fillDefaults(time.Now())
+	return nil
+}
+
+// fillDefaults sets a missing `to` to now and a missing `from` to `to` minus DefaultWindow.
+func (q *RangeQuery) fillDefaults(now time.Time) {
+	if q.To.IsZero() {
+		q.To, q.defaulted = now.UTC().Truncate(time.Millisecond), true
+	}
+	if q.From.IsZero() {
+		q.From, q.defaulted = q.To.Add(-DefaultWindow), true
+	}
 }
 
 // PageQuery is the paging of a list: an opaque cursor from the previous page's `nextCursor`, and the page size.
@@ -77,7 +98,7 @@ func ctxOf(t guard.Tenant) tenant.Context {
 	return tenant.Context{TenantID: t.TenantID, ProjectID: t.ProjectID}
 }
 
-func (q RangeQuery) window() Range { return Range(q) }
+func (q RangeQuery) window() Range { return Range{From: q.From, To: q.To, Defaulted: q.defaulted} }
 
 // validationAt is a VALIDATION error of one field.
 func validationAt(field, message string) error {
@@ -148,7 +169,7 @@ func registerCapabilities(a *api.API, svc *Service) {
 func registerDataViews(a *api.API, svc *Service) {
 	registerRead(a, dataTag, "getIndexHealth", "data/index-health", "Health of the index of an environment",
 		"Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). "+
-			"A figure whose signal is missing is `unavailable`, never 0.", true,
+			"A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*indexHealthOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err
@@ -157,7 +178,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			return &indexHealthOutput{Body: indexHealthBody(out)}, err
 		})
 	registerRead(a, dataTag, "getSourceFreshness", "data/sources", "Freshness of the sources of an environment",
-		"Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor.", true,
+		"Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *sourcesInput) (*sourceFreshnessOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err
@@ -167,7 +188,7 @@ func registerDataViews(a *api.API, svc *Service) {
 		})
 	registerRead(a, dataTag, "getRecordsRead", "data/records", "Records the tools read, by data source",
 		"By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: "+
-			"an open one is bounded. Paginated with a cursor. Ids and counts only, never the content of a row.", true,
+			"an open one is bounded. Without `from` and `to` the window is the last 24 hours. Paginated with a cursor. Ids and counts only, never the content of a row.", true,
 		func(ctx context.Context, t guard.Tenant, in *sourcesInput) (*recordsReadOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err
@@ -176,7 +197,7 @@ func registerDataViews(a *api.API, svc *Service) {
 			return &recordsReadOutput{Body: out}, err
 		})
 	registerRead(a, dataTag, "listRecordVersions", "data/record-versions", "The records of a window one by one",
-		"Latest read, latest written version, writer and time. `from` and `to` are required (at most 30 days apart); `source` keeps one data source. "+
+		"Latest read, latest written version, writer and time. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. `source` keeps one data source. "+
 			"Ids and versions only, never the content of a row.", false,
 		func(ctx context.Context, t guard.Tenant, in *recordVersionsInput) (*recordVersionsOutput, error) {
 			if err := in.checkWindow(); err != nil {
@@ -191,7 +212,7 @@ func registerDataViews(a *api.API, svc *Service) {
 		})
 	registerRead(a, dataTag, "getDeliveredContext", "data/delivered", "Chunks given to the model in a range",
 		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
-			"Ids and counts only, never content.", false,
+			"Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*deliveredOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err
@@ -201,7 +222,7 @@ func registerDataViews(a *api.API, svc *Service) {
 		})
 	registerRead(a, dataTag, "getNeverRetrieved", "data/never-retrieved", "Live chunks that no agent retrieved in a range",
 		"By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, "+
-			"the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.", true,
+			"the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *neverRetrievedInput) (*neverRetrievedOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err

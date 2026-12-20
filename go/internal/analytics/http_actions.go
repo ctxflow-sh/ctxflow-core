@@ -42,7 +42,7 @@ type (
 func registerActions(a *api.API, svc *Service) {
 	registerRead(a, actionsTag, "listActionCalls", "actions/calls", "Tool calls of an environment",
 		"Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, "+
-			"`unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads.", true,
+			"`unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *actionCallsInput) (*actionCallsOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err
@@ -56,7 +56,7 @@ func registerActions(a *api.API, svc *Service) {
 			return &actionCallsOutput{Body: actionCallPageBody(out)}, err
 		})
 	registerRead(a, actionsTag, "listToolTargets", "actions/tools/targets", "Destinations of one tool in a window",
-		"Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. `from` and `to` are required (at most 30 days). "+
+		"Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. Without `from` and `to` the window is the last 24 hours; at most 30 days. "+
 			"The per-tool view embeds the first ones; this reads the rest.", false,
 		func(ctx context.Context, t guard.Tenant, in *toolTargetsInput) (*toolTargetsOutput, error) {
 			if err := in.checkWindow(); err != nil {
@@ -69,7 +69,7 @@ func registerActions(a *api.API, svc *Service) {
 		})
 	registerRead(a, actionsTag, "listActionUsers", "actions/users", "Tool calls per end user",
 		"Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. "+
-			"Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified.", false,
+			"Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *actionUsersInput) (*actionUsersOutput, error) {
 			if err := in.checkOrder(); err != nil {
 				return nil, err

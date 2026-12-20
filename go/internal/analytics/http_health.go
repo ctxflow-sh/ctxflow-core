@@ -25,7 +25,7 @@ func registerHealth(a *api.API, svc *Service) {
 		Summary: "Health of an environment",
 		Description: "Its landing view: the four tiles (stale context, missing retrieval, never retrieved, failed tools), the secondary figures, at most 5 " +
 			"\"Needs attention\" rows and the figures that are not measured, and the data side (what was received, the pipeline runs, the artifacts, the " +
-			"freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot.",
+			"freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot. Without `from` and `to` the window is the last 24 hours.",
 		Audience: api.AudiencePublic, Status: api.StatusDone, Scope: api.ScopeProject,
 		MCP:    &api.MCP{Expose: true, Description: "Good first read of an environment: its landing view, with what needs attention."},
 		Errors: []apierr.Code{apierr.Validation, apierr.NotFound},

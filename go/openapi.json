@@ -18254,7 +18254,7 @@
     },
     "/environments/{environmentId}/actions/calls": {
       "get": {
-        "description": "Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, `unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads.",
+        "description": "Newest first (keyset on event time, call id), with status, remote/local, conversation and turn. `user` keeps one user, `unattributed=true` the calls with no user; plus `from`, `to` and `agent` as the other reads. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listActionCalls",
         "parameters": [
           {
@@ -18270,7 +18270,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18280,7 +18279,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18496,7 +18494,7 @@
     },
     "/environments/{environmentId}/actions/tools": {
       "get": {
-        "description": "`from` and `to` are required (at most 30 days): calls with reads, writes and `unknown`, failures, median and p95 duration, and the endpoints and tables the operations of the tool reached. `agent` keeps one agent.",
+        "description": "Without `from` and `to` the window is the last 24 hours; at most 30 days. Calls with reads, writes and `unknown`, failures, median and p95 duration, and the endpoints and tables the operations of the tool reached. `agent` keeps one agent.",
         "operationId": "listToolStats",
         "parameters": [
           {
@@ -18512,7 +18510,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18522,7 +18519,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18708,7 +18704,7 @@
     },
     "/environments/{environmentId}/actions/tools/targets": {
       "get": {
-        "description": "Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. `from` and `to` are required (at most 30 days). The per-tool view embeds the first ones; this reads the rest.",
+        "description": "Endpoints, tables and MCP resources, most calls first, a page at a time from `offset`. Without `from` and `to` the window is the last 24 hours; at most 30 days. The per-tool view embeds the first ones; this reads the rest.",
         "operationId": "listToolTargets",
         "parameters": [
           {
@@ -18724,7 +18720,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18734,7 +18729,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18944,7 +18938,7 @@
     },
     "/environments/{environmentId}/actions/users": {
       "get": {
-        "description": "Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified.",
+        "description": "Calls, failures and remote/local per user (identity `user.id`), most calls first (keyset), plus the explicit unattributed bucket. Filtered by `from` (inclusive), `to` (exclusive) and `agent`. The user is not verified. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listActionUsers",
         "parameters": [
           {
@@ -18960,7 +18954,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -18970,7 +18963,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19182,7 +19174,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19192,7 +19183,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19702,7 +19692,7 @@
     },
     "/environments/{environmentId}/conversations": {
       "get": {
-        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`).",
+        "description": "Newest first (keyset on first_seen, id), filtered by `agent`, `user` (the user id as received), `document`, `kind` and `from` (inclusive) / `to` (exclusive). `dateMode` picks whether the range bounds first_seen (`started`, default) or overlaps the activity (`active`). Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -19718,7 +19708,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19728,7 +19717,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -19975,7 +19963,7 @@
     },
     "/environments/{environmentId}/conversations/issue-counts": {
       "get": {
-        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0.",
+        "description": "How many of the conversations that match the list filters (`agent`, `user`, `document`, `from`, `to`, `dateMode`; no page, no `kind`) have at least one omission of each kind, and how many match in all. A kind the environment cannot compute is null, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getConversationIssueCounts",
         "parameters": [
           {
@@ -19991,7 +19979,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20001,7 +19988,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20411,7 +20397,7 @@
     },
     "/environments/{environmentId}/data/app-calls": {
       "get": {
-        "description": "The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, median and p95. `from` and `to` are required (at most 30 days apart). Never content: no query, SQL, arguments or results.",
+        "description": "The HTTP, database and MCP calls of traces with no turn, grouped by service, protocol, host and route template with counts, median and p95. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. Never content: no query, SQL, arguments or results.",
         "operationId": "listAppCallGroups",
         "parameters": [
           {
@@ -20427,7 +20413,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20437,7 +20422,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20613,7 +20597,7 @@
     },
     "/environments/{environmentId}/data/app-calls/calls": {
       "get": {
-        "description": "The group is named by service, protocol, host and template (an absent key is null), newest first, paginated with a cursor. `from` and `to` are required.",
+        "description": "The group is named by service, protocol, host and template (an absent key is null), newest first, paginated with a cursor. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listAppCalls",
         "parameters": [
           {
@@ -20629,7 +20613,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20639,7 +20622,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20878,7 +20860,7 @@
     },
     "/environments/{environmentId}/data/delivered": {
       "get": {
-        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content.",
+        "description": "Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getDeliveredContext",
         "parameters": [
           {
@@ -20894,7 +20876,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -20904,7 +20885,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21069,7 +21049,7 @@
     },
     "/environments/{environmentId}/data/index-health": {
       "get": {
-        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0.",
+        "description": "Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getIndexHealth",
         "parameters": [
           {
@@ -21085,7 +21065,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21095,7 +21074,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21260,7 +21238,7 @@
     },
     "/environments/{environmentId}/data/never-retrieved": {
       "get": {
-        "description": "By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.",
+        "description": "By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getNeverRetrieved",
         "parameters": [
           {
@@ -21276,7 +21254,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21286,7 +21263,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21698,7 +21674,7 @@
     },
     "/environments/{environmentId}/data/record-versions": {
       "get": {
-        "description": "Latest read, latest written version, writer and time. `from` and `to` are required (at most 30 days apart); `source` keeps one data source. Ids and versions only, never the content of a row.",
+        "description": "Latest read, latest written version, writer and time. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. `source` keeps one data source. Ids and versions only, never the content of a row.",
         "operationId": "listRecordVersions",
         "parameters": [
           {
@@ -21714,7 +21690,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21724,7 +21699,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21920,7 +21894,7 @@
     },
     "/environments/{environmentId}/data/records": {
       "get": {
-        "description": "By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: an open one is bounded. Paginated with a cursor. Ids and counts only, never the content of a row.",
+        "description": "By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: an open one is bounded. Without `from` and `to` the window is the last 24 hours. Paginated with a cursor. Ids and counts only, never the content of a row.",
         "operationId": "getRecordsRead",
         "parameters": [
           {
@@ -21936,7 +21910,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -21946,7 +21919,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22132,7 +22104,7 @@
     },
     "/environments/{environmentId}/data/sources": {
       "get": {
-        "description": "Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor.",
+        "description": "Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getSourceFreshness",
         "parameters": [
           {
@@ -22148,7 +22120,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22158,7 +22129,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22344,7 +22314,7 @@
     },
     "/environments/{environmentId}/health": {
       "get": {
-        "description": "Its landing view: the four tiles (stale context, missing retrieval, never retrieved, failed tools), the secondary figures, at most 5 \"Needs attention\" rows and the figures that are not measured, and the data side (what was received, the pipeline runs, the artifacts, the freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot.",
+        "description": "Its landing view: the four tiles (stale context, missing retrieval, never retrieved, failed tools), the secondary figures, at most 5 \"Needs attention\" rows and the figures that are not measured, and the data side (what was received, the pipeline runs, the artifacts, the freshness of the context), over `from` (inclusive) and `to` (exclusive). One snapshot. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getEnvironmentHealth",
         "parameters": [
           {
@@ -22360,7 +22330,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22370,7 +22339,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22536,7 +22504,7 @@
     },
     "/environments/{environmentId}/metrics": {
       "get": {
-        "description": "Each as numerator and denominator, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A metric whose signals are missing is `unavailable` with the reason.",
+        "description": "Each as numerator and denominator, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A metric whose signals are missing is `unavailable` with the reason. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getEnvironmentMetrics",
         "parameters": [
           {
@@ -22552,7 +22520,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22562,7 +22529,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22737,7 +22703,7 @@
     },
     "/environments/{environmentId}/omissions": {
       "get": {
-        "description": "Newest first (keyset on time, turn, kind, subject), filtered by `kind`, `from` (inclusive), `to` (exclusive) and `agent`. Kinds whose signals are missing are listed in `unavailable` and give no rows.",
+        "description": "Newest first (keyset on time, turn, kind, subject), filtered by `kind`, `from` (inclusive), `to` (exclusive) and `agent`. Kinds whose signals are missing are listed in `unavailable` and give no rows. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listOmissions",
         "parameters": [
           {
@@ -22753,7 +22719,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22763,7 +22728,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22973,7 +22937,7 @@
     },
     "/environments/{environmentId}/omissions/summary": {
       "get": {
-        "description": "Count per kind, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A kind whose signals are missing is `unavailable` with the reason, never 0.",
+        "description": "Count per kind, filtered by `from` (inclusive), `to` (exclusive) and `agent`. A kind whose signals are missing is `unavailable` with the reason, never 0. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "getOmissionSummary",
         "parameters": [
           {
@@ -22989,7 +22953,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -22999,7 +22962,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -23174,7 +23136,7 @@
     },
     "/environments/{environmentId}/pipelines": {
       "get": {
-        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all.",
+        "description": "Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; `status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. `instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.",
         "operationId": "listPipelineRuns",
         "parameters": [
           {
@@ -23190,7 +23152,6 @@
             "explode": false,
             "in": "query",
             "name": "from",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -23200,7 +23161,6 @@
             "explode": false,
             "in": "query",
             "name": "to",
-            "required": true,
             "schema": {
               "format": "date-time",
               "type": "string"

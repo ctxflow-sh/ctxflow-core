@@ -89,7 +89,7 @@ func registerPipelines(a *api.API, svc *Service) {
 	registerRead(a, pipelinesTag, "listPipelineRuns", "pipelines", "Pipeline runs of an environment",
 		"Newest first (keyset on start time and ref): the runs the application declared and the steps of a trace with none. `from` and `to` bound the start of the run; "+
 			"`status`, `q`, `name`, `worker`, `step` and the artifact filter narrow it. With `groupBy` it returns the groups, and with a `group` as well the runs of that group. "+
-			"`instrumented` is false when the environment has no step at all.", true,
+			"`instrumented` is false when the environment has no step at all. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *pipelinesInput) (*pipelinesOutput, error) {
 			if err := in.check(); err != nil {
 				return nil, err
