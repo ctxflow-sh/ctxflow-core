@@ -52,7 +52,26 @@ cd deploy && cp .env.example .env && chmod 600 .env
 
 To build the image from this checkout instead of pulling it (a local trial, or before the first release exists), add the build file: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`; the image gets the tag `CTXFLOW_VERSION`.
 
-For a trial without a public domain, set `CTXFLOW_DOMAIN=localhost` (or a LAN name): Caddy then uses its own internal CA (browsers warn). Magic links use `https://$CTXFLOW_DOMAIN` (no port): use the standard ports 80/443 for such a trial.
+For a trial on your own machine, use the local compose file instead (see "Local trial" below). `CTXFLOW_DOMAIN=localhost` also works with this kit, but Caddy then uses its own internal CA and browsers warn.
+
+## Local trial
+
+[`local/compose.yaml`](local/compose.yaml) runs Postgres and the core on your machine: no Caddy, no domain, no backups. The server listens on `127.0.0.1` only (port 3000, or `CTXFLOW_PORT`); Postgres is not published. Use it to try ctxflow or to develop against it, not for a server.
+
+```sh
+cd deploy/local
+(umask 077; cat > .env <<EOF
+CTXFLOW_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+CTXFLOW_OWNER_PASSWORD=$(openssl rand -hex 24)
+CTXFLOW_APP_PASSWORD=$(openssl rand -hex 24)
+CTXFLOW_AUTH_SECRET=$(openssl rand -base64 32)
+EOF
+)
+docker compose up -d --wait
+(umask 077; docker compose run --rm core setup --sample --json > setup.json)
+```
+
+`setup` creates the first admin (email `admin@ctxflow.local` and a generated password, unless you pass `--email` and `--password`), an organization, a project with its `dev`, `staging` and `prod` environments, an ingest key for `dev`, a viewer service key for the MCP server and, with `--sample`, a week of sample traces in `dev`. `setup.json` holds the password and both keys, which are shown once: keep it private and never commit it. Open `http://localhost:3000` and sign in. To use another admin email, set `CTXFLOW_ADMIN_EMAIL` in `.env` and pass the same value to `setup --email`. `CTXFLOW_IMAGE` sets the image (default: the `0.7` tag of `ghcr.io/ctxflow-sh/ctxflow-core`). `docker compose down -v` removes the stack and its data. A step-by-step guide is on the docs site: [Run ctxflow locally](https://docs.ctxflow.sh/getting-started/run-locally/).
 
 ## External (managed) Postgres
 

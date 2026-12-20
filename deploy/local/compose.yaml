@@ -1,0 +1,97 @@
+# ctxflow local trial: Postgres + core on your machine, nothing else. No Caddy, no TLS, no backups.
+# For a server, use ../docker-compose.yml (runbook: ../README.md).
+#
+# 1. Create `.env` next to this file, with fresh secrets (keep the file private):
+#
+#      (umask 077; cat > .env <<EOF
+#      CTXFLOW_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+#      CTXFLOW_OWNER_PASSWORD=$(openssl rand -hex 24)
+#      CTXFLOW_APP_PASSWORD=$(openssl rand -hex 24)
+#      CTXFLOW_AUTH_SECRET=$(openssl rand -base64 32)
+#      EOF
+#      )
+#
+#    Optional in `.env`: CTXFLOW_PORT (host port, default 3000), CTXFLOW_ADMIN_EMAIL (default admin@ctxflow.local,
+#    the email that `setup` creates by default; pass the same value to `setup --email`), CTXFLOW_IMAGE.
+# 2. Start it:            docker compose up -d --wait
+# 3. Create the account:  (umask 077; docker compose run --rm core setup --sample --json > setup.json)
+#                         setup.json holds the admin password and the keys, shown once: never commit it.
+# 4. Open http://localhost:3000 (or your CTXFLOW_PORT) and sign in.
+# Remove everything, data included:  docker compose down -v
+
+name: ctxflow-local
+
+x-core: &core
+  image: ${CTXFLOW_IMAGE:-ghcr.io/ctxflow-sh/ctxflow-core:0.7}
+
+services:
+  postgres:
+    # Same pinned image as the production kit. No published ports: only `core` reaches it.
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${CTXFLOW_DB_ADMIN_PASSWORD:?set CTXFLOW_DB_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: ctxflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot: creates the database roles (safe to repeat).
+  bootstrap-roles:
+    <<: *core
+    command: ["bootstrap-roles"]
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${CTXFLOW_DB_ADMIN_PASSWORD:?set CTXFLOW_DB_ADMIN_PASSWORD in .env}
+      PGDATABASE: ctxflow
+      PGSSLMODE: disable
+      CTXFLOW_DB: ctxflow
+      CTXFLOW_OWNER_PASSWORD: ${CTXFLOW_OWNER_PASSWORD:?set CTXFLOW_OWNER_PASSWORD in .env}
+      CTXFLOW_APP_PASSWORD: ${CTXFLOW_APP_PASSWORD:?set CTXFLOW_APP_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  core:
+    <<: *core
+    restart: unless-stopped
+    # Loopback only: the server is reachable from this machine, not from the network.
+    ports:
+      - "127.0.0.1:${CTXFLOW_PORT:-3000}:3000"
+    environment:
+      CTXFLOW_DATABASE_MIGRATION_URL: postgres://ctxflow:${CTXFLOW_OWNER_PASSWORD:?set CTXFLOW_OWNER_PASSWORD in .env}@postgres:5432/ctxflow?sslmode=disable
+      CTXFLOW_DATABASE_URL: postgres://ctxflow_app:${CTXFLOW_APP_PASSWORD:?set CTXFLOW_APP_PASSWORD in .env}@postgres:5432/ctxflow?sslmode=disable
+      CTXFLOW_UPGRADE_MODE: auto
+      CTXFLOW_AUTH_SECRET: ${CTXFLOW_AUTH_SECRET:?set CTXFLOW_AUTH_SECRET in .env}
+      # The server accepts plain http only for localhost.
+      CTXFLOW_BASE_URL: http://localhost:${CTXFLOW_PORT:-3000}
+      CTXFLOW_AUTH_METHODS: password
+      CTXFLOW_INSTANCE_ADMINS: ${CTXFLOW_ADMIN_EMAIL:-admin@ctxflow.local}
+    depends_on:
+      bootstrap-roles:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:3000/api/v1/health",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+
+volumes:
+  pgdata:
