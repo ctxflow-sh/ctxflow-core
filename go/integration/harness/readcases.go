@@ -18,6 +18,8 @@ type ReadIDs struct {
 	ConversationRef, TurnRef, TraceRef, RunRef string
 	// LedgerHash is the hash of the first ledger event of Env; the case falls back to a well-formed unknown hash.
 	LedgerHash string
+	// VerificationID is a verification of the chain of Env that has ended.
+	VerificationID string
 }
 
 // ReadCase is one read procedure of the API with a request that answers 200 over the scenarios.
@@ -114,6 +116,8 @@ func ReadCases(ids ReadIDs) []ReadCase {
 		get("getLedgerEvent", env+"/ledger/events/{seq}", true, readArgs(ids.Env, "seq", "1")),
 		get("findLedgerEvent", env+"/ledger/hashes/{hash}", true, readArgs(ids.Env, "hash", ledgerHash)),
 		get("getLedgerTimeline", env+"/ledger/timeline", true, ranged(readArgs(ids.Env))),
+		get("listLedgerVerifications", env+"/ledger/verifications", true, readArgs(ids.Env)),
+		get("getLedgerVerification", env+"/ledger/verifications/{verificationId}", true, readArgs(ids.Env, "verificationId", ids.VerificationID)),
 		get("listAppCallGroups", env+"/data/app-calls", true, ranged(readArgs(ids.Env))),
 		get("listAppCalls", env+"/data/app-calls/calls", false, ranged(readArgs(ids.Env, "protocol", "http"))),
 		get("getDeliveredContext", env+"/data/delivered", false, ranged(readArgs(ids.Env))),
@@ -194,10 +198,14 @@ func SeedReadWorld(t testing.TB, s *Server, w *World) ReadIDs {
 	alice := Find(t, conversations.Items, "conversation c-alice", func(c refItem) bool { return c.Key == "c-alice" })
 	trace := Find(t, traces.Items, "the trace of turn T2", func(tr refItem) bool { return tr.TraceID == ScenarioTraceID(chunkT2.n) })
 	nightly := Find(t, runs.Items, "pipeline run nightly", func(r refItem) bool { return r.Name == "nightly" })
+	// a verification that ended, for the reads of verifications: it ends before any test takes a snapshot
+	started := DecodeVerification(t, StartVerification(t, s, owner, chunkEnv.EnvironmentID), http.StatusAccepted)
+	verification, _ := WaitVerification(t, s, owner, chunkEnv.EnvironmentID, started.ID)
 	return ReadIDs{
 		ProjectID: chunkEnv.ProjectID, Env: chunkEnv.EnvironmentID, RecordEnv: recordEnv.EnvironmentID,
 		ActionEnv: actionEnv.EnvironmentID, ConversationRef: alice.Ref, TurnRef: ScenarioTraceID(chunkT2.n) + "-" + ScenarioSpanID(chunkT2.n, 1),
 		TraceRef: trace.TraceRef, RunRef: nightly.Ref,
-		LedgerHash: One[string](t, `select hash from evidence_event where environment_id = $1 and seq = 1`, chunkEnv.EnvironmentID),
+		LedgerHash:     One[string](t, `select hash from evidence_event where environment_id = $1 and seq = 1`, chunkEnv.EnvironmentID),
+		VerificationID: verification.ID,
 	}
 }
