@@ -155,19 +155,25 @@ const edge = ref<{
   seq: number;
   from: "newer" | "older";
 } | null>(null);
+/** The ends of the chain the table holds: all of them with the whole chain, else those the window reaches. */
+const tableReach = computed(() =>
+  followedWindow.value === null
+    ? { oldest: true, newest: true }
+    : timeline.reach(followedWindow.value),
+);
 const rows = computed(() => {
   const p = page.value;
   if (p === null) return [];
   const cameFrom = edge.value?.cursor === cursor.value ? edge.value : null;
   // The head page starts at the head; the oldest page ends at the floor when only a floor cut the chain.
-  // Inside a window the newest and oldest pages end at the window, not at the chain: no gap row there.
-  const whole = tableBounds.value === null;
+  // Inside a window the newest and oldest pages end at the window, unless the window holds that end of the chain.
+  const { oldest, newest } = tableReach.value;
   let above: number | null = null;
-  if (p.newerCursor === null) above = whole ? p.head.seq + 1 : null;
+  if (p.newerCursor === null) above = newest ? p.head.seq + 1 : null;
   else if (cameFrom?.from === "older") above = cameFrom.seq;
   let below: number | null = null;
   if (p.olderCursor === null)
-    below = whole && p.retentionFrom === null ? (p.floor?.seq ?? 0) : null;
+    below = oldest && p.retentionFrom === null ? (p.floor?.seq ?? 0) : null;
   else if (cameFrom?.from === "newer") below = cameFrom.seq;
   return withGaps(p.events, { above, below });
 });
@@ -334,7 +340,7 @@ const showRetentionNote = computed(() => {
     p === null ||
     last === undefined ||
     p.olderCursor !== null ||
-    tableBounds.value !== null
+    !tableReach.value.oldest
   )
     return false;
   return p.floor !== null || (p.retentionFrom !== null && last.seq > 1);

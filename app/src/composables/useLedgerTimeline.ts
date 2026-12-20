@@ -305,6 +305,13 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
       if (skip !== seq) skip = null;
     },
     clearSkip: () => (skip = null),
+    /** Which ends of the kept range the window `w` holds: its oldest event and (up to now) its newest. */
+    reach: (w: TimeWindow): { oldest: boolean; newest: boolean } => {
+      const r = range.value;
+      return r === null
+        ? { oldest: true, newest: true }
+        : { oldest: w.from <= r.from, newest: w.to >= r.to - END_MARGIN_MS };
+    },
     /** Asks for the end of the range again (a read of the page). */
     refreshEnd: () => (end.value = endNow()),
     oldestSeq: computed(() => oldestEvent.value?.seq ?? null),
