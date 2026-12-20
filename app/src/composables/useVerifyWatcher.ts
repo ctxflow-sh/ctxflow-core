@@ -98,12 +98,17 @@ export function useVerifyWatcher(): void {
     });
   }
 
+  /** The latest verifications of the environment of the entry, read from the server (never from the cache). */
+  function latest(entry: Followed) {
+    return queryClient.query({
+      ...verificationsQuery(entry.environmentId),
+      staleTime: 0,
+    });
+  }
+
   async function read(entry: Followed): Promise<void> {
     try {
-      const data = await queryClient.query({
-        ...verificationsQuery(entry.environmentId),
-        staleTime: 0,
-      });
+      const data = await latest(entry);
       failing.delete(entry.environmentId);
       const newest = data.verifications[0];
       if (newest === undefined || isEnded(newest)) {
@@ -130,10 +135,7 @@ export function useVerifyWatcher(): void {
   /** A page loaded while a run is active: the environment on screen is read once and its active run is followed. */
   async function discover(entry: Followed): Promise<void> {
     try {
-      const data = await queryClient.query({
-        ...verificationsQuery(entry.environmentId),
-        staleTime: 0,
-      });
+      const data = await latest(entry);
       const newest = data.verifications[0];
       if (newest !== undefined && !isEnded(newest)) followVerification(entry);
     } catch {

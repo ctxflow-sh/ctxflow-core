@@ -168,7 +168,7 @@ function readLedgerVerify(ids: { projectId: string; environmentId: string }) {
     }
   }
 
-  const state = reactive({
+  return reactive({
     list,
     run,
     activity,
@@ -185,5 +185,4 @@ function readLedgerVerify(ids: { projectId: string; environmentId: string }) {
     retrying: computed(() => isRetrying(ids.environmentId)),
     start,
   });
-  return state;
 }
