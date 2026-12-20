@@ -77,10 +77,10 @@ const urlCursor = computed(() => param("cursor") || undefined);
 const anchor = ref<number | null>(
   urlCursor.value === undefined ? openSeq.value : null,
 );
-/** The window a link carries (`?from=&to=`, written next to the cursor of a windowed table); null without a valid one. */
+/** The window a link carries (`?windowFrom=&windowTo=`, written next to the cursor of a windowed table); null without a valid one. */
 function linkedWindow(): TimeWindow | null {
-  const from = isoBound(param("from"));
-  const to = isoBound(param("to"));
+  const from = isoBound(param("windowFrom"));
+  const to = isoBound(param("windowTo"));
   if (from === undefined || to === undefined) return null;
   const w = { from: Date.parse(from), to: Date.parse(to) };
   return w.from < w.to ? w : null;
@@ -366,11 +366,11 @@ function go(
     if (change.cursor === null) delete query.cursor;
     else query.cursor = change.cursor;
     // The window travels with the cursor: no cursor, no window; a cursor of the whole chain has none.
-    delete query.from;
-    delete query.to;
+    delete query.windowFrom;
+    delete query.windowTo;
     if (change.cursor !== null && change.window) {
-      query.from = change.window.from;
-      query.to = change.window.to;
+      query.windowFrom = change.window.from;
+      query.windowTo = change.window.to;
     }
   }
   navigation = router[how]({ query });

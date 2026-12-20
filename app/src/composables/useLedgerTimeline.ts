@@ -40,7 +40,7 @@ export interface LedgerTimelineSource {
   open: () => { seq: number; time: number } | null;
   /** The time the window centres on when no event is open (the first row of the table). */
   fallback: () => number | null;
-  /** The window a link asks for (its `from` and `to`): the first window when there is one. */
+  /** The window a link asks for (its `windowFrom` and `windowTo`): the first window when there is one. */
   linked: () => TimeWindow | null;
 }
 
