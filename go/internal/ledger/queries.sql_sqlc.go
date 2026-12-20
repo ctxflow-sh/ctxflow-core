@@ -290,24 +290,29 @@ func (q *Queries) LatestStoredContent(ctx context.Context, arg LatestStoredConte
 }
 
 const ledgerEvent = `-- name: LedgerEvent :one
-SELECT e.seq, e.kind, e.hash, e.prev_hash, e.content_hash, e.received_at, e.event_time, e.trace_id, e.span_id,
-       e.redacted_at, e.payload,
+WITH ev AS MATERIALIZED (
+  SELECT e.tenant_id, e.project_id, e.environment_id, e.seq, e.kind, e.hash, e.prev_hash, e.content_hash,
+         e.received_at, e.event_time, e.trace_id, e.span_id, e.redacted_at, e.payload
+  FROM evidence_event e
+  WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
+    AND ($4::bigint IS NULL OR e.seq = $4::bigint)
+    AND ($5::text IS NULL OR e.hash = $5::text)
+    AND e.seq > $6::bigint AND e.received_at >= $7
+    AND NOT EXISTS (
+      SELECT 1 FROM end_user_erasure_trace t
+      WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
+        AND t.trace_id = e.trace_id)
+  ORDER BY e.seq
+  LIMIT 1
+)
+SELECT ev.seq, ev.kind, ev.hash, ev.prev_hash, ev.content_hash, ev.received_at, ev.event_time, ev.trace_id, ev.span_id,
+       ev.redacted_at, ev.payload,
        n.hash AS next_hash, s.trace_ref AS span_trace_ref, s.span_ref
-FROM evidence_event e
-LEFT JOIN evidence_event n ON n.tenant_id = e.tenant_id AND n.project_id = e.project_id
-                          AND n.environment_id = e.environment_id AND n.seq = e.seq + 1
-LEFT JOIN span s ON s.tenant_id = e.tenant_id AND s.project_id = e.project_id AND s.environment_id = e.environment_id
-                AND s.seq = e.seq AND e.kind = 'span'
-WHERE e.tenant_id = $1 AND e.project_id = $2 AND e.environment_id = $3
-  AND ($4::bigint IS NULL OR e.seq = $4::bigint)
-  AND ($5::text IS NULL OR e.hash = $5::text)
-  AND e.seq > $6::bigint AND e.received_at >= $7
-  AND NOT EXISTS (
-    SELECT 1 FROM end_user_erasure_trace t
-    WHERE t.tenant_id = e.tenant_id AND t.project_id = e.project_id AND t.environment_id = e.environment_id
-      AND t.trace_id = e.trace_id)
-ORDER BY e.seq
-LIMIT 1
+FROM ev
+LEFT JOIN evidence_event n ON n.tenant_id = ev.tenant_id AND n.project_id = ev.project_id
+                          AND n.environment_id = ev.environment_id AND n.seq = (SELECT k.seq + 1 FROM ev AS k)
+LEFT JOIN span s ON s.tenant_id = ev.tenant_id AND s.project_id = ev.project_id AND s.environment_id = ev.environment_id
+                AND s.seq = ev.seq AND ev.kind = 'span'
 `
 
 type LedgerEventParams struct {
@@ -342,6 +347,8 @@ type LedgerEventRow struct {
 // every read of an environment runs with plan_cache_mode = force_custom_plan (see db.WithEnvironment), so the planner
 // sees the NULL and keeps only the key that is set. Readable: after the stored floor, received at or after the
 // retention start, not of a trace with a pending end-user erasure.
+// The next row is found with `(SELECT k.seq + 1 FROM ev AS k)`, a parameter of the plan: under row level security a
+// condition such as `n.seq = e.seq + 1` cannot use the seq index (int8pl is not leakproof) and would read the chain.
 func (q *Queries) LedgerEvent(ctx context.Context, arg LedgerEventParams) (LedgerEventRow, error) {
 	row := q.db.QueryRow(ctx, ledgerEvent,
 		arg.TenantID,
