@@ -4,3 +4,4 @@
 docker-compose.override.yml
 origin/*
 !origin/.gitkeep
+local/setup.json

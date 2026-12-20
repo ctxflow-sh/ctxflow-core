@@ -60,7 +60,7 @@ For a trial on your own machine, use the local compose file instead (see "Local 
 
 ```sh
 cd deploy/local
-(umask 077; cat > .env <<EOF
+[ -e .env ] || (umask 077; cat > .env <<EOF
 CTXFLOW_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
 CTXFLOW_OWNER_PASSWORD=$(openssl rand -hex 24)
 CTXFLOW_APP_PASSWORD=$(openssl rand -hex 24)
@@ -68,10 +68,10 @@ CTXFLOW_AUTH_SECRET=$(openssl rand -base64 32)
 EOF
 )
 docker compose up -d --wait
-(umask 077; docker compose run --rm core setup --sample --json > setup.json)
+[ -e setup.json ] || (umask 077; docker compose run --rm core setup --sample --json > setup.json)
 ```
 
-`setup` creates the first admin (email `admin@ctxflow.local` and a generated password, unless you pass `--email` and `--password`), an organization, a project with its `dev`, `staging` and `prod` environments, an ingest key for `dev`, a viewer service key for the MCP server and, with `--sample`, a week of sample traces in `dev`. `setup.json` holds the password and both keys, which are shown once: keep it private and never commit it. Open `http://localhost:3000` and sign in. To use another admin email, set `CTXFLOW_ADMIN_EMAIL` in `.env` and pass the same value to `setup --email`. `CTXFLOW_IMAGE` sets the image (default: the `0.7` tag of `ghcr.io/ctxflow-sh/ctxflow-core`). `docker compose down -v` removes the stack and its data. A step-by-step guide is on the docs site: [Run ctxflow locally](https://docs.ctxflow.sh/getting-started/run-locally/).
+`setup` creates the first admin (the email is `CTXFLOW_ADMIN_EMAIL` from `.env`, default `admin@ctxflow.local`, and a generated password, unless you pass `--email` and `--password`), an organization, a project with its `dev`, `staging` and `prod` environments, an ingest key for `dev`, a viewer service key for the MCP server and, with `--sample`, a week of sample traces in `dev`. `setup.json` holds the password and both keys, which are shown once: keep it private, never commit it and never overwrite it (the guards above skip a step whose file exists; if `setup` fails half way, keep the file, it lists what was created). Likewise do not create `.env` again while the `ctxflow-local_pgdata` volume exists: the volume keeps the passwords of its `.env`. Open `http://localhost:3000` and sign in. `CTXFLOW_IMAGE` sets the image (default: the `0.7` tag of `ghcr.io/ctxflow-sh/ctxflow-core`). `docker compose down -v` removes the stack and its data; delete `.env` and `setup.json` then. A step-by-step guide is on the docs site: [Run ctxflow locally](https://docs.ctxflow.sh/getting-started/run-locally/).
 
 ## External (managed) Postgres
 

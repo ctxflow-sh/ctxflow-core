@@ -1,9 +1,11 @@
 # ctxflow local trial: Postgres + core on your machine, nothing else. No Caddy, no TLS, no backups.
 # For a server, use ../docker-compose.yml (runbook: ../README.md).
 #
-# 1. Create `.env` next to this file, with fresh secrets (keep the file private):
+# 1. Create `.env` next to this file, once, with fresh secrets. If `.env` or the `ctxflow-local_pgdata` volume
+#    already exists, do NOT create it again: the volume keeps the passwords of the `.env` it was made with, and a new
+#    `.env` would not match it (and would sign everyone out). Keep the volume and its `.env` together.
 #
-#      (umask 077; cat > .env <<EOF
+#      [ -e .env ] || (umask 077; cat > .env <<EOF
 #      CTXFLOW_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
 #      CTXFLOW_OWNER_PASSWORD=$(openssl rand -hex 24)
 #      CTXFLOW_APP_PASSWORD=$(openssl rand -hex 24)
@@ -11,13 +13,14 @@
 #      EOF
 #      )
 #
-#    Optional in `.env`: CTXFLOW_PORT (host port, default 3000), CTXFLOW_ADMIN_EMAIL (default admin@ctxflow.local,
-#    the email that `setup` creates by default; pass the same value to `setup --email`), CTXFLOW_IMAGE.
+#    Optional in `.env`: CTXFLOW_PORT (host port, default 3000), CTXFLOW_ADMIN_EMAIL (default admin@ctxflow.local;
+#    `setup` uses it as the admin email), CTXFLOW_IMAGE.
 # 2. Start it:            docker compose up -d --wait
-# 3. Create the account:  (umask 077; docker compose run --rm core setup --sample --json > setup.json)
-#                         setup.json holds the admin password and the keys, shown once: never commit it.
+# 3. Create the account, once: [ -e setup.json ] || (umask 077; docker compose run --rm core setup --sample --json > setup.json)
+#                         setup.json holds the admin password and the keys, shown once: never commit it, never
+#                         overwrite it. If `setup` fails half way, keep setup.json: it lists what was created.
 # 4. Open http://localhost:3000 (or your CTXFLOW_PORT) and sign in.
-# Remove everything, data included:  docker compose down -v
+# Remove everything, data included:  docker compose down -v   (then delete .env and setup.json)
 
 name: ctxflow-local
 
