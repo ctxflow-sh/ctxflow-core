@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 )
@@ -136,4 +137,32 @@ func WaitVerification(t testing.TB, s *Server, cred Credential, environmentID, i
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// StartVerificationsConcurrently calls startLedgerVerification n times at the same time as cred and returns the answers.
+// A transport error fails the test after every request has ended.
+func StartVerificationsConcurrently(t testing.TB, s *Server, cred Credential, environmentID string, n int) []Resp {
+	t.Helper()
+	h := http.Header{}
+	if cred.Cookie != "" {
+		h.Set("Cookie", cred.Cookie)
+		h.Set("Origin", s.BaseURL)
+	} else {
+		h.Set("Authorization", "Bearer "+cred.Bearer)
+	}
+	answers := make([]Resp, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			answers[i], errs[i] = send(http.DefaultClient, http.MethodPost, s.BaseURL+VerificationsPath(environmentID), h, nil)
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("start verification (request %d): %v", i, err)
+		}
+	}
+	return answers
 }

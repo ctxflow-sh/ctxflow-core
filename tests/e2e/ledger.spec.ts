@@ -1095,6 +1095,11 @@ test("a failed verification shows a persistent toast on any page that opens the 
   await expect(page.getByTestId("ledger-verify-badge-break")).toContainText(
     "Chain breaks here",
   );
+  // The table row of the breaking event carries the red dot.
+  await expect(row(page, target.seq).getByTestId("ledger-dot")).toHaveAttribute(
+    "data-broken",
+    "true",
+  );
 
   // UI-T5-4, UI-T5-5: the idle row keeps the failed result and opens the same event.
   const last = page.getByTestId("ledger-verify-last");
@@ -1104,4 +1109,43 @@ test("a failed verification shows a persistent toast on any page that opens the 
     `failed at event #${target.seq}: hash mismatch`,
   );
   await expect(page.getByTestId("ledger-verify-view-event")).toBeVisible();
+});
+
+test("after a full page load of another page the final toast still shows when the run ends", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  const { head } = await getJson<LedgerPage>(
+    page,
+    `${apiPath(tenant)}/events?limit=1`,
+  );
+  await openLedger(page, tenant);
+
+  const release = await holdLedger(admin);
+  try {
+    await verifyButton(page).click();
+    await expect(verifyStatus(page)).toHaveAttribute("data-phase", "running");
+    // UI-T5-20 and the owner decision after the T5 review: a full load (not a client-side navigation) of another
+    // page of the environment follows the active run.
+    await page.goto(
+      `/projects/${tenant.projectId}/environments/${tenant.environmentId}`,
+    );
+    await expect(page.getByTestId("nav-traces")).toBeVisible();
+    await expect(verifyStatus(page)).toHaveCount(0);
+  } finally {
+    await release();
+  }
+
+  await expect(page.getByTestId("ledger-verify-toast-ok")).toContainText(
+    `Chain verified up to event ${head.seq}`,
+    { timeout: 30_000 },
+  );
 });

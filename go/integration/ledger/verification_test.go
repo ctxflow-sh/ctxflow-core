@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,12 +34,15 @@ func TestLedgerVerification(t *testing.T) {
 	t.Run("lets every role of the organization read the verifications, only owners and admins start one", l.verifyRoles)
 	t.Run("does not let another organization read or start a verification", l.verifyIsolation)
 	t.Run("continues a verification after the server was killed in the middle of it", l.verifyResume)
+	t.Run("goes on from the new floor when the retention removes events while it runs, and says so", l.verifyFloorRises)
+	t.Run("answers simultaneous starts with one run (one 202, the rest 200) and one unit", l.verifySimultaneous)
 }
 
 // TestLedgerVerificationLimit checks verify.per_day on the verifications that start in the background (AC-9).
 func TestLedgerVerificationLimit(t *testing.T) {
 	l := &ledgerSuite{s: harness.StartServer(t, harness.WithEnv("CTXFLOW_LIMITS_VERIFY_PER_DAY", "3"))}
 	t.Run("spends a unit per verification that starts, answers 429 over the limit without reading the chain, and leaves other organizations alone", l.verifyLimit)
+	t.Run("answers the second of two simultaneous starts with 200, not 429, when one unit is left", l.verifyLastUnit)
 }
 
 // verifiable seeds a tenant whose chain holds a resource, a scope and the spans, and returns it with its owner.
@@ -415,4 +419,89 @@ func (l *ledgerSuite) verifyLimit(t *testing.T) {
 	harness.Equal(t, "counter of the other organization", verifiesToday(t, b.TenantID), new(1))
 	harness.Equal(t, "counter of the first organization", verifiesToday(t, a.TenantID), new(3))
 	harness.Equal(t, "limit of the other organization", harness.ListVerifications(t, l.s, ownerB, b.EnvironmentID).Limit.UsedToday, 1)
+}
+
+// simultaneous starts n verifications at once with the ledger locked (so the first one stays active) and checks the
+// answers: one 202 and n-1 times 200, all of the same run, and one unit.
+func (l *ledgerSuite) simultaneous(t *testing.T, tenant harness.Tenant, owner harness.Credential, n, unitsBefore int) {
+	t.Helper()
+	unlock := lockLedger(t)
+	answers := harness.StartVerificationsConcurrently(t, l.s, owner, tenant.EnvironmentID, n)
+	var statuses []int
+	var ids []string
+	for _, r := range answers {
+		statuses = append(statuses, r.Status)
+		if r.Status == http.StatusOK || r.Status == http.StatusAccepted {
+			ids = append(ids, harness.DecodeVerification(t, r, r.Status).ID)
+		}
+	}
+	slices.Sort(statuses)
+	want := []int{http.StatusOK, http.StatusAccepted}
+	if n > 2 {
+		want = append(slices.Repeat([]int{http.StatusOK}, n-1), http.StatusAccepted)
+	}
+	harness.Equal(t, "statuses", statuses, want)
+	harness.Equal(t, "ids", slices.Compact(slices.Sorted(slices.Values(ids))), ids[:1])
+	harness.Equal(t, "units spent", verifiesToday(t, tenant.TenantID), new(unitsBefore+1))
+	harness.Equal(t, "runs", executions(t, tenant.EnvironmentID), unitsBefore+1)
+	unlock()
+	harness.WaitVerification(t, l.s, owner, tenant.EnvironmentID, ids[0])
+}
+
+func (l *ledgerSuite) verifySimultaneous(t *testing.T) {
+	for _, n := range []int{2, 2, 6} {
+		tenant, owner := l.verifiable(t, "verify-simultaneous", "a1a1a1a1a1a1a1a1")
+		l.simultaneous(t, tenant, owner, n, 0)
+	}
+}
+
+func (l *ledgerSuite) verifyLastUnit(t *testing.T) {
+	tenant, owner := l.verifiable(t, "verify-last-unit", "a1a1a1a1a1a1a1a1")
+	for range 2 {
+		started := l.start(t, owner, tenant, http.StatusAccepted)
+		harness.WaitVerification(t, l.s, owner, tenant.EnvironmentID, started.ID)
+	}
+	harness.Equal(t, "units before", verifiesToday(t, tenant.TenantID), new(2))
+	l.simultaneous(t, tenant, owner, 2, 2)
+	harness.Equal(t, "units at the end", verifiesToday(t, tenant.TenantID), new(3))
+}
+
+// verifyFloorRises moves the ledger of a tenant ten days back, adds a batch of today, starts a verification and
+// holds it after its first step; then the retention cut removes the old batch and the run goes on from the new floor.
+func (l *ledgerSuite) verifyFloorRises(t *testing.T) {
+	tenant := harness.IngestFixture(t, l.s, "ctxobs", harness.IngestOptions{})
+	owner := harness.Credential{Cookie: harness.SeedSession(t, tenant)}
+	const tenDaysAgo = `date_trunc('day', now()) - interval '10 days' + interval '12 hours'`
+	// the ledger is append-only: the update runs with the triggers off, only to date the first batch
+	harness.ExecWithoutTriggers(t, `update evidence_event set received_at = `+tenDaysAgo+` where environment_id = $1`, tenant.EnvironmentID)
+	oldHead := harness.HeadOf(t, tenant)
+	harness.IngestFixtureInto(t, l.s, tenant, "ctxobs", harness.IngestOptions{Transform: harness.RenewIDs("dead", "")})
+	head := harness.HeadOf(t, tenant)
+	if head.Seq <= oldHead.Seq {
+		t.Fatalf("the second batch wrote no event: head %d after %d", head.Seq, oldHead.Seq)
+	}
+	settings := "/api/v1/projects/" + tenant.ProjectID + "/environments/" + tenant.EnvironmentID + "/settings"
+	harness.API(t, l.s, owner, http.MethodPatch, settings, map[string]any{"ledgerRetentionDays": 3}).RequireStatus(t, http.StatusOK)
+
+	// the run reads the floor and the head (none cut yet), then its next step waits on the locked ledger
+	unlock := lockLedger(t)
+	started := l.start(t, owner, tenant, http.StatusAccepted)
+	waitLedgerReaders(t)
+	harness.Eventually(t, 30*time.Second, func() (bool, bool) {
+		return true, harness.GetVerification(t, l.s, owner, tenant.EnvironmentID, started.ID).PhaseIndex >= 1
+	})
+	// that step is dropped, as a restart would, and the retention cuts the old batch while the run is waiting
+	harness.Exec(t, `select pg_terminate_backend(pid) from pg_stat_activity
+		where wait_event_type = 'Lock' and datname = current_database() and pid <> pg_backend_pid()`)
+	unlock()
+	harness.RunTaskUntil(t, l.s, harness.TaskLedgerSweep, func() bool {
+		return harness.One[int](t, `select count(*)::int from evidence_event where environment_id = $1 and seq <= $2`, tenant.EnvironmentID, oldHead.Seq) == 0
+	}, 0)
+
+	final, seen := harness.WaitVerification(t, l.s, owner, tenant.EnvironmentID, started.ID)
+	assertProgress(t, append([]harness.Verification{started}, seen...))
+	harness.Equal(t, "status", final.Status, "succeeded")
+	harness.Equal(t, "result", final.Result, &harness.VerificationResult{
+		OK: true, Checked: head.Seq - oldHead.Seq, UpTo: head.Seq, Floor: &oldHead.Seq, FloorRaised: true,
+	})
 }
