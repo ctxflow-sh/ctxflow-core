@@ -100,7 +100,7 @@ Requests are checked against the account tables and their stored formats. Points
 
 ## Background work without crons
 
-There is no cron, no ticker and no queue. Physical clean-up (the purge sweep of what was soft-deleted, the retention
+There is no cron, no ticker and no process that polls a queue. Physical clean-up (the purge sweep of what was soft-deleted, the retention
 sweeps) runs as named jobs of the process (`internal/platform/jobs`), started by activity (`internal/jobclaim`).
 Correctness never depends on a job: what a job does late, or not at all, only delays the removal of data that is
 already hidden from every read.
@@ -154,6 +154,58 @@ already hidden from every read.
   fails (2 for an unknown name). A job another process is running is skipped, which is not a failure. It does not touch
   `job_run`. Use it from an external scheduler (a Kubernetes CronJob) with `CTXFLOW_JOBS=off` on the servers.
 - `CTXFLOW_JOBS=off` stops `serve` from claiming jobs on activity and from the run at start; any other value than `on` or `off` is refused.
+
+### Executions with state: `internal/platform/runs`
+
+Work that must show its progress, survive a restart and keep a history (the verification of a ledger chain, and later the
+sweeps above) is a **kind** of the `runs` library; the package documentation has the API (`Kind`, `Register`, `Start`,
+`Get`, `List`). The rules the code relies on:
+
+- **State lives in `job_execution`**, one row per execution: scope (instance, or tenant, project and environment), status
+  (`queued`, `running`, `succeeded`, `failed`), the typed `input`, `cursor` and `result`, the phase (`phase`,
+  `phase_index`, `phase_count`) with `done` and `total` inside it, an optional `note`, `attempts`, `error` and the times.
+  "Paused" is not stored: it is a running execution whose `heartbeat_at` is older than a threshold, derived when it is
+  read. The table has row-level security by tenant (forced); an instance execution has no tenant and no tenant sees it.
+  `ctxflow_job_execution_scope(id)` (a definer function of the purger role) gives the tenant of an execution from its id,
+  because the queue row carries only that id. The app role cannot delete from the table: the clean-up and the purge do
+  it through functions of the purger role. Reads narrow with the scope index (`=` on the three ids, `IS NULL` for the
+  instance) and the unique active index (one probe), never with `IS NOT DISTINCT FROM`, which cannot use an index.
+- **The executor is gue v6** (table `gue_jobs`, owned by the migration, queue `runs`). A step is one transaction: the
+  queue row is locked, the execution row is locked, the transaction gets a `statement_timeout` (the kind's
+  `StepTimeout`, else `Config.StepTimeout`, one minute; `db.WithStatementTimeout`), the kind's `Step` runs in a savepoint with
+  the tenant of the execution set, the cursor, progress and heartbeat are written, and the next step is queued, or the execution is closed.
+  All in the same transaction, so a process that dies loses nothing and repeats nothing. `platform/db` makes that possible:
+  `Pool.SQL` is a `database/sql` view of the pool for gue, and `Capture` gives the tenant handles on the transaction gue
+  began (`db/queue.go`).
+- **Work runs on demand, never in the background by itself.** `Start` queues and kicks; `Runner.Boot` (server start)
+  queues the first execution of each periodic kind and works the queue once; `Runner.Activity` is called with
+  `trigger.Kick` on request activity and makes no query: it looks at an in-memory "a step may be due at T" mark that
+  the last pass of the queue left, and works the queue when it is due or when the last look is older than five minutes
+  (so a step that another process left when it stopped is found while requests arrive). While there is activity that
+  costs at most two indexed queries every five minutes (the work of the queue and the look at what is due); an idle
+  server makes none.
+  `ctxflow sweep` (all jobs, or the name `runs`) queues the periodic kinds that have none and works what is due, with
+  `CTXFLOW_JOBS=off` too. A retry or a periodic
+  kind waits for the next activity after its time. `CTXFLOW_JOBS=off` turns `Boot`, `Kick` and `Activity` off; `Start`
+  still queues.
+- **Retries** follow the kind's `Retry` (attempts and backoff); after the last one the execution is `failed` with its
+  `error` and `attempts`. A failure outside the step (the database was not reachable, the commit failed) goes to the
+  queue's own backoff (5 s doubling to 5 minutes); after eight such tries the execution is closed as `failed` too. Only
+  those failures count against the eight: a retry of the kind, or a wait for a kind this process does not know (a rolling
+  deploy), queues a new row. A
+  retry waits for activity after its time, and an execution waiting for its retry is not reported as paused until the
+  backoff and the pause threshold have both passed. If Neon suspends the database while a connection is half open (not verified against Neon yet; the first real
+  use will exercise it), the step ends at its context deadline (the statement timeout plus ten seconds) and the client drops the connection; the
+  step transaction is short, so Postgres releases its locks when it sees the connection gone, and the queue row is
+  taken again. Two active executions of one kind and scope cannot exist (a unique index): `Start` returns the
+  active one.
+- **History.** The periodic kind `runs.history` deletes the finished executions older than `CTXFLOW_JOBS_HISTORY_DAYS`
+  (default 90), 1000 per step, never an active one and never the latest finished one (succeeded or failed) of each
+  kind and scope. It reads the oldest finished rows by their own index. The purge of an environment, a project
+  or an organization deletes its executions (`ctxflow_purge_step`).
+- **Test build.** `POST /api/_test/runs/{kind}` works an execution to its end in the request and answers with its final
+  state. The execution keeps a queue row (due in five minutes), so one that does not end is resumed by the queue; an
+  execution already active for the kind (the periodic one queued at start) is the one that runs.
 
 ## Retention and erasure: hidden at read time
 

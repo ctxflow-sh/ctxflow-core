@@ -8,11 +8,13 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,6 +51,9 @@ type Pool struct {
 	p *pgxpool.Pool
 	// statementTimeout is the value of SET LOCAL statement_timeout for a request transaction, "" for none.
 	statementTimeout string
+	// sql is the database/sql view of the pool (SQL), opened on first use.
+	sqlOnce sync.Once
+	sql     *sql.DB
 }
 
 // Open creates the pool. It does not connect until the first use. The caller owns Close.
@@ -87,7 +92,10 @@ func urlSetsExecMode(dsn string) bool {
 }
 
 // Close releases every connection.
-func (p *Pool) Close() { p.p.Close() }
+func (p *Pool) Close() {
+	p.closeSQL()
+	p.p.Close()
+}
 
 // Ping checks that one connection works.
 func (p *Pool) Ping(ctx context.Context) error {

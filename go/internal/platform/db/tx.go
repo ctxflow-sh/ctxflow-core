@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -90,8 +91,19 @@ func (p *Pool) begin(ctx context.Context, snapshot bool) (pgx.Tx, error) {
 	return tx, nil
 }
 
+type statementTimeoutKey struct{}
+
+// WithStatementTimeout gives every transaction opened with the returned context the statement_timeout d, in place of
+// the request limit (or of the none that background work has): a step of background work has a limit of its own.
+func WithStatementTimeout(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, statementTimeoutKey{}, d)
+}
+
 // requestTimeout is the statement_timeout a transaction of ctx starts with, "" when it has none.
 func (p *Pool) requestTimeout(ctx context.Context) string {
+	if d, ok := ctx.Value(statementTimeoutKey{}).(time.Duration); ok {
+		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	}
 	if txmode.IsBackground(ctx) {
 		return ""
 	}
