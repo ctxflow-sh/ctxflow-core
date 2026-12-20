@@ -78,7 +78,12 @@ export function zoomWindow(
   const span = spanOf(w);
   const next = Math.min(Math.max(span * factor, MIN_SPAN_MS), spanOf(range));
   const share = span === 0 ? 0.5 : (anchor - w.from) / span;
-  const from = anchor - share * next;
+  let from = anchor - share * next;
+  // Narrower than a millisecond: stay inside the one under the anchor, so the window is "inside" it.
+  if (next < 1) {
+    const ms = Math.floor(anchor);
+    from = Math.min(Math.max(from, ms), ms + 1 - next);
+  }
   return clampWindow({ from, to: from + next }, range);
 }
 
@@ -208,7 +213,7 @@ function clockOf(t: number, withMs: boolean): string {
 export function rangeLabel(w: TimeWindow): string {
   const zone = zoneLabel(new Date(w.from));
   const day = dayMonthOf(new Date(w.from));
-  if (spanOf(w) < 1 && Math.floor(w.from) === Math.floor(w.to)) {
+  if (spanOf(w) < 1 && Math.floor(w.from) === Math.floor(w.to - 0.002)) {
     return `Inside ${day}, ${clockOf(w.from, true)} ${zone}`;
   }
   const withMs = spanOf(w) < MINUTE;

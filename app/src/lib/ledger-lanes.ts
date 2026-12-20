@@ -93,8 +93,8 @@ export interface LaneView {
   brokenSeq: number | null;
   headSeq: number;
   floor: LedgerFloorBody | null;
-  /** The window starts at the start of the readable chain. */
-  atChainStart: boolean;
+  /** The oldest event that can be read (null until known): the chain starts there. */
+  oldestSeq: number | null;
   /** A read of the window is on its way (shown after the shared wait). */
   loading: boolean;
   /** Nothing of the window has been read yet. */
@@ -111,8 +111,7 @@ export interface LaneInput {
   brokenSeq: number | null;
   headSeq: number;
   floor: LedgerFloorBody | null;
-  /** True when the window starts at the start of the readable chain. */
-  atChainStart: boolean;
+  oldestSeq: number | null;
 }
 
 interface Placed {
@@ -287,15 +286,12 @@ export function layoutLanes(input: LaneInput): LaneLayout {
   const stubs: EdgeStub[] = [];
   const oldest = placed[0];
   const newest = placed[placed.length - 1];
-  const floorAdjacent =
-    oldest !== undefined &&
-    input.floor !== null &&
-    oldest.event.seq === input.floor.seq + 1;
+  const isOldestKept =
+    oldest !== undefined && oldest.event.seq === input.oldestSeq;
   if (
     oldest !== undefined &&
     oldest.event.prevHash !== null &&
-    !floorAdjacent &&
-    !input.atChainStart &&
+    !isOldestKept &&
     oldest.x > 0
   ) {
     stubs.push({ side: "left", x: oldest.x, y: yOf(oldest), edge: 0 });
@@ -308,7 +304,7 @@ export function layoutLanes(input: LaneInput): LaneLayout {
     stubs.push({ side: "right", x: newest.x, y: yOf(newest), edge: width });
   }
   const floorStub =
-    oldest !== undefined && floorAdjacent && input.floor !== null
+    oldest !== undefined && isOldestKept && input.floor !== null
       ? { x: oldest.x, y: yOf(oldest), floor: input.floor }
       : null;
 

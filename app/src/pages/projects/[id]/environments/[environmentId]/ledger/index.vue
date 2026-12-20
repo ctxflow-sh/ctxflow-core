@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { useEventListener, useMediaQuery, useTitle } from "@vueuse/core";
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
+import { toast } from "vue-sonner";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import EdgePage from "@/components/app/EdgePage.vue";
 import LedgerDetail from "@/components/ledger/LedgerDetail.vue";
@@ -165,9 +166,16 @@ const timelineWindow = computed(
 const timelineRange = computed(
   () => timeline.range.value ?? { from: 0, to: 1 },
 );
-const atChainStart = computed(
-  () => timelineWindow.value.from <= timelineRange.value.from + 1,
-);
+// The end of the range follows the clock at each read of the page and when the tab comes back.
+watch(page, () => timeline.refreshEnd());
+useEventListener(document, "visibilitychange", () => {
+  if (document.visibilityState === "visible") timeline.refreshEnd();
+});
+// The flag that keeps the window still after an open from the lanes lasts for that event only.
+watch(openSeq, (seq) => timeline.keepSkipFor(seq));
+watch(detailFailed, (failed) => {
+  if (failed) timeline.clearSkip();
+});
 /** The last row is the oldest event that can be read, and the retention cut the chain there. */
 const showRetentionNote = computed(() => {
   const p = page.value;
@@ -222,6 +230,27 @@ async function stepFromLanes(direction: "prev" | "next"): Promise<void> {
   await navigation;
   if (openSeq.value === null) openHead();
   else await openNeighbour(direction);
+}
+/** Opens the table at the oldest event of the window of the lanes (the link of a dense window). */
+async function viewWindowInTable(): Promise<void> {
+  const from = timeline.window.value?.from;
+  if (from === undefined) return;
+  searching.value = true;
+  try {
+    const found = await queryClient.query(
+      listLedgerEventsOptions({
+        path: { environmentId: view.environmentId },
+        query: { atTime: new Date(Math.floor(from)).toISOString(), limit: 1 },
+      }),
+    );
+    const first = found.events[0];
+    if (first !== undefined) openEvent(first.seq);
+    else toast.error("No event of this range could be read");
+  } catch {
+    toast.error("The table did not open. Try again.");
+  } finally {
+    searching.value = false;
+  }
 }
 function openHead(): void {
   if (page.value !== null) openEvent(page.value.head.seq);
@@ -498,24 +527,6 @@ const link = computed(
                 </Button>
               </PanelEmpty>
               <template v-else>
-                <Alert
-                  v-if="timeline.failed.value"
-                  variant="destructive"
-                  class="mx-4 mt-3 w-auto"
-                  data-testid="ledger-timeline-error"
-                >
-                  <AlertTitle>The timeline did not load</AlertTitle>
-                  <AlertDescription class="space-y-3">
-                    <p>The server did not answer a read of the timeline.</p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="ledger-timeline-retry"
-                      @click="timeline.retry()"
-                      >Retry</Button
-                    >
-                  </AlertDescription>
-                </Alert>
                 <LedgerTimeline
                   v-if="
                     !timeline.failed.value || timeline.window.value !== null
@@ -533,12 +544,18 @@ const link = computed(
                   :floor="page.floor"
                   :retention-from="page.retentionFrom"
                   :retention-days="retentionDays"
-                  :at-chain-start="atChainStart"
+                  :oldest-seq="timeline.oldestSeq.value"
+                  :error="timeline.failed.value"
+                  :blank="
+                    timeline.window.value === null && !timeline.skeleton.value
+                  "
                   :loading="timelineLate"
                   :skeleton="timeline.skeleton.value"
                   @update:window="timeline.setWindow"
                   @open="openFromLanes"
                   @step="(direction) => void stepFromLanes(direction)"
+                  @retry="timeline.retry()"
+                  @view-table="void viewWindowInTable()"
                 />
                 <div class="flex items-center gap-3 px-4 pt-3 pb-2">
                   <h2 class="text-sm font-semibold">Events</h2>

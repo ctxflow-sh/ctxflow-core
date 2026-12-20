@@ -1,5 +1,5 @@
 import { refDebounced } from "@vueuse/core";
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
 import { spreadTime } from "@/lib/ledger-lanes";
 import {
@@ -10,6 +10,10 @@ import {
   queryBounds,
   type TimeWindow,
 } from "@/lib/ledger-timeline";
+import type {
+  LedgerEventSummaryBody,
+  LedgerTimelineBucketBody,
+} from "@/generated/api/types.gen";
 import {
   getLedgerTimelineOptions,
   listLedgerEventsOptions,
@@ -45,30 +49,38 @@ export interface LedgerTimelineSource {
 export function useLedgerTimeline(source: LedgerTimelineSource) {
   const { reads, environmentId } = source;
   const path = { environmentId };
-  const end =
+  const endNow = (): number =>
     Math.ceil((Date.now() + END_MARGIN_MS) / END_MARGIN_MS) * END_MARGIN_MS;
+  // The range runs to now (plus a margin); the page asks for it again at each read of the page.
+  const end = ref(endNow());
 
-  // Without a retention the range starts at the oldest readable event: `at=1` lands on it.
+  // The oldest readable event: `at=1` lands on it (hidden traces are skipped). Without a retention the
+  // range starts at its time; the floor stub hangs from it.
   const oldest = useWindowRead(reads, {
     query: () => listLedgerEventsOptions({ path, query: { at: 1, limit: 1 } }),
-    enabled: () => source.retentionFrom() === null,
+    enabled: () => source.retentionFrom() !== undefined,
     secondary: true,
   });
+  const oldestEvent = computed(() => oldest.data.value?.events[0] ?? null);
+  /** The chain has no event that can be read (all hidden, or none). */
+  const empty = computed(
+    () => oldest.data.value != null && oldestEvent.value === null,
+  );
   const start = computed<number | null>(() => {
     const retention = source.retentionFrom();
     if (retention === undefined) return null;
-    const iso = retention ?? oldest.data.value?.events[0]?.receivedAt;
+    const iso = retention ?? oldestEvent.value?.receivedAt;
     return iso === undefined ? null : Date.parse(iso);
   });
   const range = computed<TimeWindow | null>(() =>
-    start.value !== null && start.value < end
-      ? { from: start.value, to: end }
+    start.value !== null && start.value < end.value
+      ? { from: start.value, to: end.value }
       : null,
   );
 
   const overviewRead = useWindowRead(reads, {
     query: () => {
-      const r = range.value ?? { from: end - 1, to: end };
+      const r = range.value ?? { from: end.value - 1, to: end.value };
       const bounds = queryBounds(r);
       return getLedgerTimelineOptions({
         path,
@@ -100,6 +112,19 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     enabled: () => bounds.value !== null,
     secondary: true,
   });
+  // The count of the window, once the buckets answer for the window now asked (not a previous one).
+  const count = computed<number | null>(() => {
+    const data = bucketsRead.data.value;
+    const b = bounds.value;
+    if (data == null || b === null || Date.parse(data.to) !== Date.parse(b.to))
+      return null;
+    return data.buckets.reduce((sum, x) => sum + x.events, 0);
+  });
+  // A window of more than the dense limit draws its density: its events are not read.
+  const eventsWanted = computed(
+    () =>
+      count.value !== null && count.value > 0 && count.value <= EVENTS_LIMIT,
+  );
   const eventsRead = useWindowRead(reads, {
     query: () =>
       listLedgerEventsOptions({
@@ -109,9 +134,27 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
           limit: EVENTS_LIMIT,
         },
       }),
-    enabled: () => bounds.value !== null,
+    enabled: () => bounds.value !== null && eventsWanted.value,
     secondary: true,
   });
+  // What is on screen stays while the next window is read, and when its read fails.
+  const shownEvents = shallowRef<LedgerEventSummaryBody[]>([]);
+  watch(
+    [eventsRead.data, count],
+    ([data, n]) => {
+      if (n === 0) shownEvents.value = [];
+      else if (data != null) shownEvents.value = data.events;
+    },
+    { immediate: true },
+  );
+  const shownBuckets = shallowRef<LedgerTimelineBucketBody[]>([]);
+  watch(
+    bucketsRead.data,
+    (data) => {
+      if (data != null) shownBuckets.value = data.buckets;
+    },
+    { immediate: true },
+  );
 
   // The window starts around the open event; a later event moves it only when it is too near an edge.
   let skip: number | null = null;
@@ -123,11 +166,7 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
       const placed =
         open === null
           ? null
-          : spreadTime(
-              eventsRead.data.value?.events ?? [],
-              open.seq,
-              open.time,
-            );
+          : spreadTime(shownEvents.value, open.seq, open.time);
       if (current === null) {
         const at = placed ?? fallback;
         if (at !== null) win.value = initialWindow(at, r);
@@ -145,18 +184,18 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     { immediate: true },
   );
 
-  const recorded = computed(() => {
-    const buckets = bucketsRead.data.value?.buckets;
-    return buckets === undefined
+  const recorded = computed(() =>
+    bucketsRead.data.value == null
       ? null
-      : buckets.reduce((sum, b) => sum + b.events, 0);
-  });
+      : shownBuckets.value.reduce((sum, b) => sum + b.events, 0),
+  );
   const waiting = computed(
     () =>
       win.value !== null &&
       (win.value !== settled.value ||
         bucketsRead.status.value === "pending" ||
-        eventsRead.status.value === "pending"),
+        eventsRead.status.value === "pending" ||
+        (eventsWanted.value && eventsRead.status.value === "idle")),
   );
   const loadingOverview = computed(
     () =>
@@ -177,9 +216,18 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     setWindow,
     /** The next move of the window came from the lanes: the opened event does not recentre it. */
     skipRecentre: (seq: number) => (skip = seq),
+    /** Forgets that flag unless it is for `seq` (the event the URL now shows). */
+    keepSkipFor: (seq: number | null) => {
+      if (skip !== seq) skip = null;
+    },
+    clearSkip: () => (skip = null),
+    /** Asks for the end of the range again (a read of the page). */
+    refreshEnd: () => (end.value = endNow()),
+    oldestSeq: computed(() => oldestEvent.value?.seq ?? null),
+    empty,
     overview: computed(() => overviewRead.data.value?.buckets ?? null),
-    windowBuckets: computed(() => bucketsRead.data.value?.buckets ?? []),
-    events: computed(() => eventsRead.data.value?.events ?? []),
+    windowBuckets: shownBuckets,
+    events: shownEvents,
     recorded,
     /** A read of the window or the overview is on its way. */
     busy: computed(() => waiting.value || loadingOverview.value),
@@ -187,6 +235,7 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     skeleton: computed(
       () =>
         !failed.value &&
+        !empty.value &&
         (range.value === null ||
           win.value === null ||
           loadingOverview.value ||

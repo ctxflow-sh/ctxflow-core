@@ -6,7 +6,7 @@
  * density instead. It draws what `layoutLanes` returns and asks its parent to move the window.
  */
 import { useElementSize } from "@vueuse/core";
-import { computed, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 import LedgerKindGlyph from "@/components/ledger/LedgerKindGlyph.vue";
 import { shortHash } from "@/lib/format";
 import {
@@ -41,6 +41,7 @@ const emit = defineEmits<{
   "update:window": [TimeWindow];
   open: [seq: number];
   step: [direction: "prev" | "next"];
+  viewTable: [];
   resize: [width: number];
 }>();
 
@@ -68,7 +69,7 @@ const layout = computed(() =>
     brokenSeq: props.brokenSeq,
     headSeq: props.headSeq,
     floor: props.floor,
-    atChainStart: props.atChainStart,
+    oldestSeq: props.oldestSeq,
   }),
 );
 const height = computed(
@@ -123,13 +124,17 @@ function markOpen(mark: LaneMark): boolean {
   return props.openSeq === mark.seq;
 }
 
-// Dragging: a press that moves more than the slop pans the window and swallows the click.
+// Dragging: the press is followed on the window from the first pixel, so a drag that starts on a mark
+// (or leaves the lanes) pans; one that moves more than the slop swallows the click.
 let press: { x: number; start: TimeWindow; moved: boolean } | null = null;
 let swallow = false;
 const dragging = ref(false);
 function onDown(event: PointerEvent): void {
   if (event.button !== 0 || !ready.value) return;
   press = { x: event.clientX, start: props.window, moved: false };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
 }
 function onMove(event: PointerEvent): void {
   if (press === null) return;
@@ -137,7 +142,6 @@ function onMove(event: PointerEvent): void {
   if (!press.moved && Math.abs(dx) > CLICK_SLOP_PX) {
     press.moved = true;
     dragging.value = true;
-    stage.value?.setPointerCapture(event.pointerId);
   }
   if (press.moved) {
     set(panWindow(press.start, (-dx / width.value) * span.value, props.range));
@@ -148,9 +152,16 @@ function onUp(): void {
     swallow = true;
     setTimeout(() => (swallow = false), 0);
   }
+  endPress();
+}
+function endPress(): void {
   press = null;
   dragging.value = false;
+  window.removeEventListener("pointermove", onMove);
+  window.removeEventListener("pointerup", onUp);
+  window.removeEventListener("pointercancel", onUp);
 }
+onScopeDispose(endPress);
 function onClickCapture(event: MouseEvent): void {
   if (!swallow) return;
   event.stopPropagation();
@@ -244,9 +255,6 @@ function onKey(event: KeyboardEvent): void {
       ]"
       :style="{ height: `${height}px` }"
       @pointerdown="onDown"
-      @pointermove="onMove"
-      @pointerup="onUp"
-      @pointercancel="onUp"
       @click.capture="onClickCapture"
       @wheel.prevent="onWheel"
     >
@@ -328,6 +336,14 @@ function onKey(event: KeyboardEvent): void {
             >
             recorded in this range. Zoom in to {{ DENSE_LIMIT }} events or fewer
             to see each event and the chain.
+            <button
+              type="button"
+              class="ml-1 text-primary hover:underline"
+              data-testid="ledger-lanes-dense-table"
+              @click="emit('viewTable')"
+            >
+              View in the table
+            </button>
           </div>
         </template>
         <template v-else>
