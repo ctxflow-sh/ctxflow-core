@@ -36,7 +36,7 @@ func (a *accessSuite) expectError(t *testing.T, c harness.ReadCase, args map[str
 }
 
 func (a *accessSuite) inputErrors(t *testing.T) {
-	t.Run("answers 400 VALIDATION without `to`, without `from` and with `from` after `to`", func(t *testing.T) {
+	t.Run("answers 200 over the default window without `to` or without `from`, and 400 VALIDATION with `from` after `to` or a malformed `from`", func(t *testing.T) {
 		ranged := operations(func(c harness.ReadCase) bool {
 			_, hasFrom := c.Args["from"]
 			return hasFrom && !slices.Contains(listsWithOptionalRange, c.OperationID)
@@ -96,9 +96,19 @@ func (a *accessSuite) rangeErrors(t *testing.T, op string) {
 		delete(args, name)
 		return args
 	}
-	for _, args := range []map[string]string{
-		without("to"), without("from"), withArgs(c, "from", to, "to", from), withArgs(c, "from", "yesterday"),
-	} {
+	// A missing bound is defaulted (to is now, from is to minus 24 hours), not refused.
+	// The 30-day cap stays: the fixture `from` is long before now, so a read with the cap refuses a missing `to`.
+	if slices.Contains(longWindowReads, op) {
+		a.expectError(t, c, without("to"), http.StatusBadRequest, "VALIDATION")
+	} else {
+		onlyFrom := c
+		onlyFrom.Args = without("to")
+		a.call(t, a.owner, onlyFrom).RequireStatus(t, http.StatusOK)
+	}
+	onlyTo := c
+	onlyTo.Args = without("from")
+	a.call(t, a.owner, onlyTo).RequireStatus(t, http.StatusOK)
+	for _, args := range []map[string]string{withArgs(c, "from", to, "to", from), withArgs(c, "from", "yesterday")} {
 		a.expectError(t, c, args, http.StatusBadRequest, "VALIDATION")
 	}
 }

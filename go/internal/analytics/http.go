@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -24,16 +25,18 @@ type EnvironmentPath struct {
 	EnvironmentID string `path:"environmentId" minLength:"1"`
 }
 
-// RangeQuery is the window of a view: `from` inclusive, `to` exclusive.
+// RangeQuery is the window of a view: `from` inclusive, `to` exclusive. A missing bound is filled by Service.orderedRange
+// or Service.cappedRange, before the checks: see rangeOf.
 type RangeQuery struct {
-	From time.Time `query:"from" required:"true"`
-	To   time.Time `query:"to" required:"true"`
+	From      time.Time `query:"from"`
+	To        time.Time `query:"to"`
+	defaulted bool
 }
 
 // PageQuery is the paging of a list: an opaque cursor from the previous page's `nextCursor`, and the page size.
 type PageQuery struct {
 	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
-	Cursor string `query:"cursor" minLength:"1" maxLength:"200"`
+	Cursor string `query:"cursor" minLength:"1" maxLength:"232"`
 }
 
 func (p PageQuery) page() Page { return Page(p) }
@@ -77,7 +80,67 @@ func ctxOf(t guard.Tenant) tenant.Context {
 	return tenant.Context{TenantID: t.TenantID, ProjectID: t.ProjectID}
 }
 
-func (q RangeQuery) window() Range { return Range(q) }
+// orderedRange resolves the window of a read (see rangeOf) and refuses it when `from` is not before `to`. cursor, when the
+// read is paged, is the cursor of the request: the window it carries is taken out of it.
+func (s *Service) orderedRange(q *RangeQuery, cursor *string) error {
+	if err := s.resolveRange(q, cursor); err != nil {
+		return err
+	}
+	return q.checkOrder()
+}
+
+// cappedRange is orderedRange for a read that also refuses a window of over 30 days.
+func (s *Service) cappedRange(q *RangeQuery, cursor *string) error {
+	if err := s.resolveRange(q, cursor); err != nil {
+		return err
+	}
+	return q.checkWindow()
+}
+
+// offsetRange is cappedRange for a read paged by `offset`: it has no cursor to carry the window, so a later page must name it.
+func (s *Service) offsetRange(q *RangeQuery, offset int) error {
+	if offset > 0 && (q.From.IsZero() || q.To.IsZero()) {
+		return validationAt("offset", "a later page needs `from` and `to`: pass the `window` of the first page")
+	}
+	return s.cappedRange(q, nil)
+}
+
+// resolveRange fills the bounds of q the caller left out, with the service clock or the window of the cursor.
+func (s *Service) resolveRange(q *RangeQuery, cursor *string) error {
+	var text string
+	if cursor != nil {
+		text = *cursor
+	}
+	out, inner, err := rangeOf(*q, text, s.now())
+	if errors.Is(err, errWindowCursor) {
+		return invalidCursor()
+	}
+	if err != nil {
+		return err
+	}
+	*q = out
+	if cursor != nil {
+		*cursor = inner
+	}
+	return nil
+}
+
+// nextCursor is the cursor of the next page of a read over q: it carries the window when the API filled a bound.
+func (q RangeQuery) nextCursor(next *string) *string {
+	if next == nil || !q.defaulted {
+		return next
+	}
+	return new(windowCursor(Range{From: q.From, To: q.To}, *next))
+}
+
+// wrapNeverCursor puts the window in the cursor of the page of a never retrieved figure.
+func (q RangeQuery) wrapNeverCursor(out *NeverRetrieved) {
+	if v := out.Result.Value; v != nil {
+		v.Page.NextCursor = q.nextCursor(v.Page.NextCursor)
+	}
+}
+
+func (q RangeQuery) window() Range { return Range{From: q.From, To: q.To, Defaulted: q.defaulted} }
 
 // validationAt is a VALIDATION error of one field.
 func validationAt(field, message string) error {
@@ -148,38 +211,40 @@ func registerCapabilities(a *api.API, svc *Service) {
 func registerDataViews(a *api.API, svc *Service) {
 	registerRead(a, dataTag, "getIndexHealth", "data/index-health", "Health of the index of an environment",
 		"Declared-source coverage of the live chunks, ID stability, changes per day and lag from the source, over `from` (inclusive) and `to` (exclusive). "+
-			"A figure whose signal is missing is `unavailable`, never 0.", true,
+			"A figure whose signal is missing is `unavailable`, never 0. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*indexHealthOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
 			out, err := svc.IndexHealth(ctx, ctxOf(t), in.EnvironmentID, in.window())
 			return &indexHealthOutput{Body: indexHealthBody(out)}, err
 		})
 	registerRead(a, dataTag, "getSourceFreshness", "data/sources", "Freshness of the sources of an environment",
-		"Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor.", true,
+		"Per source the last version, when it changed and whether the index has it; deleted sources that are still in the index first. Paginated with a cursor. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *sourcesInput) (*sourceFreshnessOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			out, err := svc.SourceFreshness(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.page())
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &sourceFreshnessOutput{Body: sourceFreshnessBody(out)}, err
 		})
 	registerRead(a, dataTag, "getRecordsRead", "data/records", "Records the tools read, by data source",
 		"By declared data source (`ctxflow.data.source`) with the distinct records of each and the ones written. The range is at most the 30 days before its end: "+
-			"an open one is bounded. Paginated with a cursor. Ids and counts only, never the content of a row.", true,
+			"an open one is bounded. Without `from` and `to` the window is the last 24 hours. Paginated with a cursor. Ids and counts only, never the content of a row.", true,
 		func(ctx context.Context, t guard.Tenant, in *sourcesInput) (*recordsReadOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			out, err := svc.RecordsRead(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.page())
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &recordsReadOutput{Body: out}, err
 		})
 	registerRead(a, dataTag, "listRecordVersions", "data/record-versions", "The records of a window one by one",
-		"Latest read, latest written version, writer and time. `from` and `to` are required (at most 30 days apart); `source` keeps one data source. "+
+		"Latest read, latest written version, writer and time. Without `from` and `to` the window is the last 24 hours; at most 30 days apart. `source` keeps one data source. "+
 			"Ids and versions only, never the content of a row.", false,
 		func(ctx context.Context, t guard.Tenant, in *recordVersionsInput) (*recordVersionsOutput, error) {
-			if err := in.checkWindow(); err != nil {
+			if err := svc.cappedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			var source *string
@@ -187,13 +252,14 @@ func registerDataViews(a *api.API, svc *Service) {
 				source = &in.Source
 			}
 			out, err := svc.RecordVersions(ctx, ctxOf(t), in.EnvironmentID, in.window(), source, in.page())
+			out.NextCursor = in.nextCursor(out.NextCursor)
 			return &recordVersionsOutput{Body: out}, err
 		})
 	registerRead(a, dataTag, "getDeliveredContext", "data/delivered", "Chunks given to the model in a range",
 		"Total, per turn, the distribution of turns by chunks delivered and the documents delivered most. Without retrieval ids the figure is `unavailable` with the reason and what unlocks it. "+
-			"Ids and counts only, never content.", false,
+			"Ids and counts only, never content. Without `from` and `to` the window is the last 24 hours.", false,
 		func(ctx context.Context, t guard.Tenant, in *dataViewInput) (*deliveredOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, nil); err != nil {
 				return nil, err
 			}
 			out, err := svc.Delivered(ctx, ctxOf(t), in.EnvironmentID, in.window())
@@ -201,12 +267,13 @@ func registerDataViews(a *api.API, svc *Service) {
 		})
 	registerRead(a, dataTag, "getNeverRetrieved", "data/never-retrieved", "Live chunks that no agent retrieved in a range",
 		"By document or by chunk (`level`), keyset-paged. Without retrieval ids or index writes, with no live chunk, or when the retrieved ids do not match the chunk ids of the index, "+
-			"the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only.", true,
+			"the figure is `unavailable` with the reason and what unlocks it. Ids, versions and counts only. Without `from` and `to` the window is the last 24 hours.", true,
 		func(ctx context.Context, t guard.Tenant, in *neverRetrievedInput) (*neverRetrievedOutput, error) {
-			if err := in.checkOrder(); err != nil {
+			if err := svc.orderedRange(&in.RangeQuery, &in.Cursor); err != nil {
 				return nil, err
 			}
 			out, err := svc.NeverRetrieved(ctx, ctxOf(t), in.EnvironmentID, in.window(), in.Level, in.page())
+			in.wrapNeverCursor(&out)
 			return &neverRetrievedOutput{Body: neverRetrievedBody(out)}, err
 		})
 }
