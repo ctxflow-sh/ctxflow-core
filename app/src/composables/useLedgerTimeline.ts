@@ -1,5 +1,5 @@
 import { refDebounced } from "@vueuse/core";
-import { computed, ref, shallowRef, watch } from "vue";
+import { computed, ref, shallowRef, toRaw, watch } from "vue";
 import { useWindowRead, type ViewReads } from "@/composables/useWindowRead";
 import { spreadTime } from "@/lib/ledger-lanes";
 import {
@@ -94,23 +94,45 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
 
   const win = ref<TimeWindow | null>(null);
   const settled = refDebounced(win, SETTLE_MS);
+  /**
+   * How each window came to be, kept apart from the window: whether the user moved it (a recentre or the
+   * first window did not) and whether it is the whole chain. "Whole chain" is a mode set when the window is
+   * made, so a range that grows later never changes it.
+   */
+  const origin = new WeakMap<TimeWindow, { user: boolean; whole: boolean }>();
+  // The refs wrap a window in a proxy: the key is the plain object.
+  const originOf = (
+    w: TimeWindow,
+  ): { user: boolean; whole: boolean } | undefined => origin.get(toRaw(w));
+  /** True when `w` reaches both ends of `r` (the end of the range is `END_MARGIN_MS` past now, so it has every event). */
+  const covers = (w: TimeWindow, r: TimeWindow): boolean =>
+    w.from <= r.from && w.to >= r.to - END_MARGIN_MS;
+  function place(w: TimeWindow, user: boolean, whole: boolean): void {
+    origin.set(w, { user, whole });
+    win.value = w;
+  }
+  /** The window moved by the user (the lanes, the brush, the keys, "Show the whole chain"). */
   function setWindow(next: TimeWindow): void {
     const r = range.value;
-    if (r !== null) win.value = clampWindow(next, r);
+    if (r === null) return;
+    const w = clampWindow(next, r);
+    place(w, true, covers(w, r));
   }
   const bounds = computed(() =>
     settled.value === null ? null : queryBounds(settled.value),
   );
   /**
-   * The window the events table follows: the settled window while it covers less than the whole kept
-   * range, else null (the table pages the whole chain). The end of the range is `END_MARGIN_MS` past now,
-   * so a window that reaches within that margin of it has every event.
+   * The window the events table follows: the settled window, unless it is the whole chain (then null: the
+   * table pages the whole chain).
    */
   const tableWindow = computed<TimeWindow | null>(() => {
     const w = settled.value;
-    const r = range.value;
-    if (w === null || r === null) return null;
-    return w.from <= r.from && w.to >= r.to - END_MARGIN_MS ? null : w;
+    return w === null || originOf(w)?.whole === true ? null : w;
+  });
+  /** The settled window was put there by the user, not by a recentre or the first placement. */
+  const tableMovedByUser = computed(() => {
+    const w = settled.value;
+    return w !== null && originOf(w)?.user === true;
   });
   /** The window moved and its reads have not started yet (the debounce is running). */
   const settling = computed(() => win.value !== settled.value);
@@ -170,25 +192,27 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     { immediate: true },
   );
 
-  // The window starts around the open event; a later event moves it only when it is too near an edge.
+  // The window starts around the open event; a later event moves it only when it is too near an edge. A
+  // change of the range alone (its end grows with the clock) never moves it.
   let skip: number | null = null;
   watch(
     [range, source.open, source.fallback],
     ([r, open, fallback], previous) => {
-      const [lastRange, lastOpen] = previous;
+      const lastOpen = previous[1];
       if (r === null) return;
       const current = win.value;
-      // Once placed, the window follows the open event or the range, not the rows of the table.
       const sameOpen =
         open?.seq === lastOpen?.seq && open?.time === lastOpen?.time;
-      if (current !== null && r === lastRange && sameOpen) return;
+      if (current !== null && sameOpen) return;
       const placed =
         open === null
           ? null
           : spreadTime(shownEvents.value, open.seq, open.time);
       if (current === null) {
         const at = placed ?? fallback;
-        if (at !== null) win.value = initialWindow(at, r);
+        if (at === null) return;
+        const w = initialWindow(at, r);
+        place(w, false, covers(w, r));
         return;
       }
       if (open === null) return;
@@ -197,7 +221,8 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
         return;
       }
       if (placed !== null && !inMiddle(current, placed)) {
-        win.value = centreWindow(current, placed, r);
+        const w = centreWindow(current, placed, r);
+        place(w, false, originOf(current)?.whole === true);
       }
     },
     { immediate: true },
@@ -236,6 +261,7 @@ export function useLedgerTimeline(source: LedgerTimelineSource) {
     settled,
     settling,
     tableWindow,
+    tableMovedByUser,
     setWindow,
     /** The next move of the window came from the lanes: the opened event does not recentre it. */
     skipRecentre: (seq: number) => (skip = seq),

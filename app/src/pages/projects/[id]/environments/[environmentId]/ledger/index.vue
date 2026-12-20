@@ -66,8 +66,6 @@ const verify = useLedgerVerify({
 /** Rows the page shows as placeholders: the first load, and a page change. */
 const FIRST_PLACEHOLDERS = 6;
 const PAGE_PLACEHOLDERS = 8;
-/** A change of the table window this soon after a move of the user came from that move (the read waits 200 ms). */
-const USER_MOVE_MS = 1000;
 /** From this width the detail has room next to the list and the head opens by itself. */
 const wide = useMediaQuery("(min-width: 768px)");
 
@@ -183,10 +181,30 @@ const paging = computed(
     page.value !== null &&
     (listRead.status.value === "pending" || timeline.settling.value),
 );
+/** The window key the rows on screen were read for: a later window keeps these rows until its own page answers. */
+const rowsKey = ref(tableKey.value);
+watch(
+  () => listRead.data.value,
+  () => (rowsKey.value = tableKey.value),
+  {
+    flush: "sync",
+  },
+);
+/** The rows on screen belong to the window the table follows now. */
+const rowsCurrent = computed(() => rowsKey.value === tableKey.value);
+/** The event the URL asks for is still being read: if it lies outside the window, the window will move to it. */
+const awaitingOpen = computed(
+  () =>
+    anchor.value !== null &&
+    openSeq.value !== null &&
+    detailEvent.value === undefined &&
+    !detailFailed.value,
+);
 /** The window has no readable event. */
 const windowEmpty = computed(
   () =>
     tableBounds.value !== null &&
+    !awaitingOpen.value &&
     page.value !== null &&
     events.value.length === 0 &&
     !paging.value &&
@@ -196,6 +214,7 @@ const windowEmpty = computed(
 const pagingLate = useAfterDelay(() => paging.value);
 const placeholder = computed(() => {
   if (page.value === null) return FIRST_PLACEHOLDERS;
+  if (awaitingOpen.value && events.value.length === 0) return PAGE_PLACEHOLDERS;
   return pagingLate.value ? PAGE_PLACEHOLDERS : 0;
 });
 /** The event of the detail: undefined while it loads, null when it cannot be read. */
@@ -263,16 +282,14 @@ useEventListener(document, "visibilitychange", () => {
 });
 // The window moved by the user shows the newest page of the new window; one moved to follow the open event
 // (a recentre, the first window) shows the page that starts at that event.
-let lastUserMove = 0;
 /** The window the user asked for (the lanes, the brush, the keys): the table starts again at its newest page. */
 function moveWindow(next: TimeWindow): void {
-  lastUserMove = Date.now();
   anchor.value = null;
   if (urlCursor.value !== undefined) go({ cursor: null });
   timeline.setWindow(next);
 }
-watch(tableKey, () => {
-  if (Date.now() - lastUserMove < USER_MOVE_MS) return;
+watch(timeline.tableWindow, () => {
+  if (timeline.tableMovedByUser.value) return;
   if (openSeq.value !== null) anchor.value = openSeq.value;
   if (urlCursor.value !== undefined) go({ cursor: null });
 });
@@ -324,7 +341,8 @@ function go(
 /** Opens an event; when the table page lacks it the table moves to a page that starts at it. */
 function openEvent(seq: number): void {
   neighbour.value = null;
-  if (events.value.some((e) => e.seq === seq)) {
+  // The rows kept from the previous window do not count: only a page read for the window now followed does.
+  if (rowsCurrent.value && events.value.some((e) => e.seq === seq)) {
     go({ seq });
     return;
   }
@@ -522,6 +540,17 @@ async function findByHash(hash: string): Promise<"found" | "notfound"> {
   }
 }
 
+/** The server refused the cursor of the link (it was made for another window): the page shows no error for it. */
+const cursorRefused = computed(
+  () => cursor.value !== undefined && errorStatus(listRead.error.value) === 400,
+);
+// A link with a cursor the read cannot use (a reload of a page of a window) shows the newest page instead.
+watch(cursorRefused, (refused) => {
+  if (!refused) return;
+  anchor.value = null;
+  go({ cursor: null });
+});
+
 /** Reads the page again; a cursor the server refuses is dropped. */
 function retry(): void {
   if (cursor.value !== undefined && errorStatus(listRead.error.value) === 400) {
@@ -578,7 +607,7 @@ const link = computed(
         <template #list>
           <div class="flex min-h-full flex-col">
             <Alert
-              v-if="listRead.error.value !== null"
+              v-if="listRead.error.value !== null && !cursorRefused"
               variant="destructive"
               class="m-4 w-auto"
               data-testid="ledger-page-error"
@@ -600,7 +629,10 @@ const link = computed(
             </Alert>
             <template v-if="page === null">
               <div
-                v-if="loading.skeleton.value && listRead.error.value === null"
+                v-if="
+                  loading.skeleton.value &&
+                  (listRead.error.value === null || cursorRefused)
+                "
                 aria-busy="true"
                 data-testid="ledger-loading"
               >
