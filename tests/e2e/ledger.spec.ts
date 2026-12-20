@@ -304,6 +304,9 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   // "Open" in the ends line opens the head.
   await page.getByTestId("ledger-head-open").click();
   await expect.poll(() => seqOfUrl(page)).toBe(String(head.seq));
+  // Opening an event moves the table to it: wait for that read before paging.
+  await expect(row(page, head.seq)).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("ledger-table-loading")).toHaveCount(0);
 
   // Older and Newer follow the cursors of the API; the last page has Older disabled.
   const seen: number[] = [...(await rowSeqs(page))];
@@ -329,6 +332,10 @@ test("a user reads the ledger: navigation, ends line, table, pages and detail on
   await expect(row(page, oldest.seq)).toContainText("none");
   await row(page, oldest.seq).click();
   await expect(page.getByTestId("ledger-first-event")).toBeVisible();
+  // Opening an event moves the table to it: wait for that read before paging back.
+  await expect(row(page, oldest.seq)).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("ledger-table-loading")).toHaveCount(0);
+  await expect(page.getByTestId("ledger-page-newer")).toBeEnabled();
   await expect(page.getByTestId("ledger-fact-prev-hash")).toHaveText("—");
   await expect(page.getByTestId("ledger-detail-prev")).toHaveCount(0);
   // And back to the newest page.
@@ -1316,7 +1323,11 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
   const wanted = chain[30];
   const receivedAt = Date.parse(wanted.receivedAt);
   expect(receivedAt < away.from || receivedAt > away.to).toBe(true);
-  await row(page, wanted.seq).click();
+  // The table lists only the events of the window, so its row is not there: the hash search opens the event.
+  await expect(row(page, wanted.seq)).toHaveCount(0);
+  const search = page.getByTestId("ledger-hash-search");
+  await search.fill(wanted.hash);
+  await search.press("Enter");
   await expect.poll(() => seqOfUrl(page)).toBe(String(wanted.seq));
   await expect
     .poll(async () => {
@@ -1324,6 +1335,8 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
       return w.from <= receivedAt && receivedAt <= w.to;
     })
     .toBe(true);
+  // The window recentred first, then the table follows: the row of the event is there and current.
+  await expect(row(page, wanted.seq)).toHaveAttribute("aria-current", "true");
   // The head link of the ends line does the same.
   await page.getByTestId("ledger-zoom-all").click();
   await page.getByTestId("ledger-zoom-in").click();
@@ -1338,6 +1351,7 @@ test("the lanes draw every event as a mark, open it on click, pan on drag and fo
       return w.from <= headTime && headTime <= w.to;
     })
     .toBe(true);
+  await expect(row(page, head.seq)).toHaveAttribute("aria-current", "true");
 });
 
 test("a drag that starts on a mark pans the window and does not open the mark", async ({
@@ -1370,7 +1384,7 @@ test("a drag that starts on a mark pans the window and does not open the mark", 
   expect(seqOfUrl(page)).toBe(open);
 });
 
-test("a window with more than 100 events shows the density note instead of marks", async ({
+test("a window with more than 500 events shows the density note instead of marks", async ({
   page,
   context,
   seed,
@@ -1382,7 +1396,7 @@ test("a window with more than 100 events shows the density note instead of marks
   });
   await seed.signIn(context, tenant);
   const chain = await readTimed(page, tenant);
-  expect(chain.length).toBeGreaterThan(100);
+  expect(chain.length).toBeGreaterThan(500);
   await openTimeline(page, tenant);
 
   // The dense window shows the note with the recorded count, no marks and no thread.
@@ -1391,7 +1405,7 @@ test("a window with more than 100 events shows the density note instead of marks
   await expect(dense).toContainText(
     `${chain.length.toLocaleString("en-US")} events recorded in this range`,
   );
-  await expect(dense).toContainText("Zoom in to 100 events or fewer");
+  await expect(dense).toContainText("Zoom in to 500 events or fewer");
   await expect(marks(page)).toHaveCount(0);
   await expect(page.getByTestId("ledger-thread-link")).toHaveCount(0);
   await expect(page.getByTestId("ledger-overview-total")).toContainText(
@@ -1406,6 +1420,173 @@ test("a window with more than 100 events shows the density note instead of marks
     .click({ timeout: 10_000 });
   await expect.poll(() => seqOfUrl(page)).not.toBeNull();
   await expect(page.getByTestId("ledger-detail")).toBeVisible();
+});
+
+/**
+ * Spreads the receive times of the ledger of `tenant` over time, one event every `stepSeconds` ending now, with the
+ * triggers off (a state the API cannot reach: events are received within seconds of each other). The default window
+ * of the timeline (18 minutes before the head, 2 after) then holds only the newest events of the chain.
+ */
+async function spreadReceiveTimes(
+  admin: postgres.Sql,
+  tenant: Tenant,
+  stepSeconds: number,
+) {
+  await admin.begin(async (sql) => {
+    await sql`set local session_replication_role = replica`;
+    await sql`
+      update evidence_event e
+      set received_at = now() - ((h.max_seq - e.seq) * ${stepSeconds}) * interval '1 second'
+      from (select max(seq) as max_seq from evidence_event where environment_id = ${tenant.environmentId}) h
+      where e.environment_id = ${tenant.environmentId}`;
+  });
+}
+
+/** The seqs of `chain` (newest first) received inside `w`, as the table of the page must list them. */
+const eventsInWindow = (chain: TimedEvent[], w: Window): number[] =>
+  chain
+    .filter((e) => {
+      const at = Date.parse(e.receivedAt);
+      return w.from <= at && at <= w.to;
+    })
+    .map((e) => e.seq);
+
+/** Walks Older from the open table and returns every seq it lists, newest first. */
+async function walkTable(page: Page): Promise<number[]> {
+  const seen: number[] = [...(await rowSeqs(page))];
+  for (let i = 0; i < 100; i += 1) {
+    if (!(await page.getByTestId("ledger-page-older").isEnabled())) break;
+    const before = (await rowSeqs(page))[0];
+    await page.getByTestId("ledger-page-older").click();
+    await expect.poll(async () => (await rowSeqs(page))[0]).not.toBe(before);
+    seen.push(...(await rowSeqs(page)));
+  }
+  return seen;
+}
+
+test("the events table lists only the events of the timeline window, follows pans and zooms, and the whole chain comes back with one button", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(240_000);
+  page.setDefaultTimeout(15_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  await spreadReceiveTimes(admin, tenant, 7);
+  const chain = await readTimed(page, tenant);
+  expect(chain.length).toBeGreaterThan(500);
+  await openTimeline(page, tenant);
+
+  // The window is narrower than the chain: the line and the button show, the table holds the events of the window only.
+  const windowLine = page.getByTestId("ledger-table-window");
+  const showAll = page.getByTestId("ledger-table-window-all");
+  await expect(windowLine).toBeVisible();
+  await expect(windowLine).toContainText(
+    "Showing the events of the timeline window",
+  );
+  await expect(showAll).toHaveText("Show the whole chain");
+  const initial = await windowOf(page);
+  const inWindow = eventsInWindow(chain, initial);
+  expect(inWindow.length).toBeGreaterThan(PAGE_SIZE);
+  expect(inWindow.length).toBeLessThan(chain.length);
+  await expect.poll(() => rowSeqs(page)).toEqual(inWindow.slice(0, PAGE_SIZE));
+  // Older and Newer page inside the window and stop at its oldest event.
+  expect(await walkTable(page)).toEqual(inWindow);
+  await expect(page.getByTestId("ledger-page-older")).toBeDisabled();
+  // The ends line keeps describing the whole chain.
+  await expect(page.getByTestId("ledger-ends")).toContainText(
+    `seq ${chain[0].seq}`,
+  );
+
+  // A zoom re-reads the table at the newest page of the new window.
+  await page.getByTestId("ledger-zoom-in").click();
+  const zoomed = await windowChangedFrom(page, initial);
+  expect(spanOf(zoomed)).toBeLessThan(spanOf(initial));
+  const zoomedSeqs = eventsInWindow(chain, zoomed);
+  expect(zoomedSeqs.length).toBeGreaterThan(0);
+  expect(zoomedSeqs.length).toBeLessThan(inWindow.length);
+  await expect
+    .poll(async () => JSON.stringify(await rowSeqs(page)))
+    .toBe(JSON.stringify(zoomedSeqs.slice(0, PAGE_SIZE)));
+  await expect(windowLine).toBeVisible();
+
+  // A pan with the keyboard moves the window to older events and the table follows.
+  await page.getByTestId("ledger-brush").focus();
+  await page.keyboard.press("ArrowLeft");
+  const panned = await windowChangedFrom(page, zoomed);
+  expect(panned.from).toBeLessThan(zoomed.from);
+  const pannedSeqs = eventsInWindow(chain, panned);
+  expect(pannedSeqs.length).toBeGreaterThan(0);
+  expect(pannedSeqs).not.toEqual(zoomedSeqs);
+  expect(Math.max(...pannedSeqs)).toBeLessThan(Math.max(...zoomedSeqs));
+  await expect
+    .poll(async () => JSON.stringify(await rowSeqs(page)))
+    .toBe(JSON.stringify(pannedSeqs.slice(0, PAGE_SIZE)));
+
+  // "Show the whole chain" sets the window to the whole range: the line is gone and the table pages the whole chain.
+  await showAll.click();
+  await expect(windowLine).toHaveCount(0);
+  await expect(showAll).toHaveCount(0);
+  await expect
+    .poll(() => rowSeqs(page))
+    .toEqual(chain.slice(0, PAGE_SIZE).map((e) => e.seq));
+  expect(await walkTable(page)).toEqual(chain.map((e) => e.seq));
+  await expect(page.getByTestId("ledger-table-window-empty")).toHaveCount(0);
+});
+
+test("a window with 101 to 500 events draws its marks and no density note", async ({
+  page,
+  context,
+  seed,
+  admin,
+}) => {
+  test.setTimeout(240_000);
+  page.setDefaultTimeout(15_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const tenant = await seed.ingestedTenant("ctxobs", {
+    transform: shiftFixtureToNow,
+  });
+  await seed.signIn(context, tenant);
+  await spreadReceiveTimes(admin, tenant, 7);
+  const chain = await readTimed(page, tenant);
+  await openTimeline(page, tenant);
+
+  // The default window holds more than 100 and at most 500 of the 570 recorded events.
+  const inWindow = eventsInWindow(chain, await windowOf(page));
+  expect(inWindow.length).toBeGreaterThan(100);
+  expect(inWindow.length).toBeLessThanOrEqual(500);
+  expect(inWindow.length).toBeLessThan(chain.length);
+
+  // Marks and thread are drawn, every event of the window sits in the lane of its kind, and no density note shows.
+  await expect(page.getByTestId("ledger-lanes-dense")).toHaveCount(0);
+  await expect(marks(page).first()).toBeVisible();
+  await expect(page.getByTestId("ledger-thread-link").first()).toBeAttached();
+  const kinds = ["span", "resource", "scope"] as const;
+  const counts = await Promise.all(
+    kinds.map(async (kind) =>
+      Number(
+        await page
+          .getByTestId(`ledger-lane-${kind}`)
+          .getAttribute("data-count"),
+      ),
+    ),
+  );
+  expect(counts.reduce((a, b) => a + b, 0)).toBe(inWindow.length);
+  await expect(page.getByTestId("ledger-overview-total")).toContainText(
+    `${chain.length.toLocaleString("en-US")} events`,
+  );
+
+  // The whole chain (570 events) is above 500: the note shows there.
+  await page.getByTestId("ledger-zoom-all").click();
+  await expect(page.getByTestId("ledger-lanes-dense")).toContainText(
+    `${chain.length.toLocaleString("en-US")} events recorded in this range`,
+  );
+  await expect(marks(page)).toHaveCount(0);
 });
 
 test("a slow window read shows the loading state, a failed one shows its error with a retry", async ({

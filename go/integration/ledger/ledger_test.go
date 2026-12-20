@@ -37,7 +37,7 @@ func TestLedger(t *testing.T) {
 		t.Run("pages from the head to the oldest event with the older cursor and back with the newer cursor", l.listPages)
 		t.Run("at and atTime start the page at an event and go to older events", l.listAt)
 		t.Run("from and to keep the events received in the window, cursors included", l.listWindow)
-		t.Run("answers 400 for invalid combinations and values, and for the cursor of another window or environment", l.listInvalid)
+		t.Run("answers 400 for invalid combinations and values, and for the cursor of another window or environment; accepts limit 500 and answers 422 for 501", l.listInvalid)
 		t.Run("gets an event by seq and by hash (uppercase too) with its links and payload", l.getByHash)
 		t.Run("answers 404 and 400 for the seq and the hash that no event matches", l.getFailures)
 		t.Run("returns a tombstone as redacted, with no trace, span or refs", l.tombstone)
@@ -559,7 +559,6 @@ func (l *ledgerSuite) listInvalid(t *testing.T) {
 		{"from after to", []string{"from", hoursIn(6), "to", hoursIn(2)}, "", []string{"from", "to"}},
 		{"from equal to to", []string{"from", hoursIn(2), "to", hoursIn(2)}, "", []string{"from", "to"}},
 		{"limit 0", []string{"limit", "0"}, "", []string{"limit"}},
-		{"limit 101", []string{"limit", "101"}, "", []string{"limit"}},
 		{"limit not a number", []string{"limit", "many"}, "", []string{"limit"}},
 		{"at 0", []string{"at", "0"}, "", []string{"at"}},
 		{"at negative", []string{"at", "-4"}, "", []string{"at"}},
@@ -584,6 +583,17 @@ func (l *ledgerSuite) listInvalid(t *testing.T) {
 			c.assertInvalid(t, "events", tc.names, tc.pairs...)
 		})
 	}
+	t.Run("accepts limit 101 and limit 500, the largest page", func(t *testing.T) {
+		for _, limit := range []string{"101", "500"} {
+			page := c.list(t, "limit", limit)
+			harness.AssertLedgerEvents(t, "events of limit "+limit, page.Events, c.desc(1, 14))
+		}
+	})
+	t.Run("answers 422 VALIDATION for limit 501 and changes nothing", func(t *testing.T) {
+		before := harness.SnapshotTenant(t, c.tenant.TenantID)
+		harness.AssertCode(t, c.get(t, "events", "limit", "501"), http.StatusUnprocessableEntity, "VALIDATION")
+		harness.AssertUnchanged(t, c.tenant.TenantID, before)
+	})
 }
 
 // expectedEvent is the event a read must give for a ledger row: its summary, the hashes of its neighbours, resource and
